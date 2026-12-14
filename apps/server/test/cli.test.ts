@@ -220,7 +220,7 @@ describe("package scripts", () => {
       // A tool with its own fixed configuration (openapi) passes it in; the others read the environment as it is.
       return /loadConfigOrExit\(\)/.test(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"));
     });
-    expect(reading.map(([name]) => name).sort()).toEqual(["console-access", "dev", "migrate", "rotate-secrets", "seed"]);
+    expect(reading.map(([name]) => name).sort()).toEqual(["console-access", "dev", "migrate", "rotate-secrets", "seed", "site-facts"]);
     for (const [name, cmd] of reading) expect(cmd, name).toContain("--env-file-if-exists=../../.env");
   });
 });
