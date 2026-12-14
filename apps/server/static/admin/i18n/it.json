@@ -2405,6 +2405,7 @@
 "Large": "Grande",
 "Extra large": "Molto grande",
 "Font": "Carattere",
+"Font and text size": "Carattere e dimensione del testo",
 "Text size": "Dimensione del testo",
 "Font names": "Nomi dei caratteri",
 "As on the site: the chat takes the font of the page it is on. Other fonts: font names separated by commas; the site must load them, and the device's own font is used for any it does not have.": "Come nel sito: la chat usa il carattere della pagina in cui si trova. Altri caratteri: nomi dei caratteri separati da virgole; il sito deve caricarli, e dove mancano si usa il carattere del dispositivo.",

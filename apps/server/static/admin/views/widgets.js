@@ -821,13 +821,16 @@ function widgetLook(f, t, assistantsList) {
       ),
       // The start of the conversation: the greeting and the introduction as messages, or the welcome page. Pictures at
       // an address are frames, as the console shows no image at an address.
-      h("div", { class: `wl-chat${mode === "dark" ? " dark" : ""}` }, hero ? heroStart() : bubbleStart()),
+      h("div", { class: `wl-chat${mode === "dark" ? " dark" : ""}` }, ...(hero ? heroStart() : [bubbleStart()])),
       button,
     ];
     stage.replaceChildren(...parts.filter(Boolean));
 
+    function answerIcon() {
+      return f.messageAvatar.value === "hide" ? null : answers ? glyph("wl-answer-icon") : h("span", { class: "wl-answer-icon" }, picture(16));
+    }
     function bubbleStart() {
-      const avatar = f.messageAvatar.value === "hide" ? null : answers ? glyph("wl-answer-icon") : h("span", { class: "wl-answer-icon" }, picture(16));
+      const avatar = answerIcon();
       return h(
         "div",
         { class: "wl-answer" },
@@ -835,14 +838,18 @@ function widgetLook(f, t, assistantsList) {
         h("span", { class: "wl-bubbles" }, h("span", { class: "wl-bubble" }, h("i")), f.intro.value.trim() ? h("span", { class: "wl-bubble" }, h("i"), h("i")) : null),
       );
     }
+    // The welcome page, then the first answer, where the picture beside the answers shows.
     function heroStart() {
-      return h(
-        "div",
-        { class: "wl-hero" },
-        greeting ? glyph("wl-welcome") : null,
-        h("span", { class: "wl-lines wl-title" }, h("i")),
-        f.intro.value.trim() ? h("span", { class: "wl-lines" }, h("i"), h("i")) : null,
-      );
+      return [
+        h(
+          "div",
+          { class: "wl-hero" },
+          greeting ? glyph("wl-welcome") : null,
+          h("span", { class: "wl-lines wl-title" }, h("i")),
+          f.intro.value.trim() ? h("span", { class: "wl-lines" }, h("i"), h("i")) : null,
+        ),
+        h("div", { class: "wl-answer" }, answerIcon(), h("span", { class: "wl-bubbles" }, h("span", { class: "wl-bubble" }, h("i"), h("i")))),
+      ];
     }
   }
   for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.launcherLabelMode, f.position, f.assistantId, f.welcomeStyle, f.messageAvatar]) el.addEventListener("change", update);
@@ -1421,7 +1428,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
             ),
           ),
           group(
-            tx("Text"),
+            tx("Font and text size"),
             null,
             two(
               h(

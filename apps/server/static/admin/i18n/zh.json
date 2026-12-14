@@ -2405,6 +2405,7 @@
 "Large": "大",
 "Extra large": "特大",
 "Font": "字体",
+"Font and text size": "字体和字号",
 "Text size": "文字大小",
 "Font names": "字体名称",
 "As on the site: the chat takes the font of the page it is on. Other fonts: font names separated by commas; the site must load them, and the device's own font is used for any it does not have.": "与网站相同：聊天使用所在页面的字体。其他字体：用逗号分隔的字体名称；字体须由网站自行加载，设备上没有的字体用设备自带字体代替。",

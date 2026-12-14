@@ -1,6 +1,6 @@
 // The widget and assistant editors in categories (lib/sections.js): every setting is in a category and still saved,
 // a value refused in a hidden category brings it on screen, the footer says what is not saved, links open a category.
-import { expect, openCategory, openPage, seed, signIn, test } from "./helpers.js";
+import { expect, openPage, seed, signIn, test } from "./helpers.js";
 
 const categories = (dialog) => dialog.getByRole("tablist", { name: "Settings categories" });
 const category = (dialog, name) => categories(dialog).getByRole("tab", { name: new RegExp(`^${name}`) });
@@ -36,10 +36,11 @@ test("the widget editor: every setting is in a category, and a save without chan
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toHaveCount(0);
   const after = await api(request, "GET", `/widgets/${widgetId}`);
-  // An empty field is saved as null (cleared), as before the categories: the same widget either way.
+  // An empty field is saved as null (cleared) and a feature not set yet as its default, as before the categories: the
+  // same widget either way.
   const set = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null));
   expect(set(after.theme)).toEqual(set(before.theme));
-  expect(after.features).toEqual(before.features);
+  expect(after.features).toMatchObject(before.features);
   expect(after.allowedOrigins).toEqual(before.allowedOrigins);
 });
 
@@ -55,7 +56,7 @@ test("the widget editor saves a change in each category, and says what is not sa
     await expect(unsaved).toBeHidden();
 
     await category(dialog, "Appearance").click();
-    await dialog.getByLabel("Corner radius").fill("6");
+    await dialog.getByRole("spinbutton", { name: "Corner radius" }).fill("6");
     await expect(unsaved).toBeVisible();
     // The category says it has a change, also to screen readers.
     await expect(category(dialog, "Appearance")).toHaveAccessibleName(/changed, not saved yet/);
