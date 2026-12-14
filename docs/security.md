@@ -73,8 +73,10 @@ style-src   'self'
 - `connect-src`: the API and the streamed answers (`fetch`, no WebSocket), and the widget's texts in the visitor's
   language (`i18n/<code>.json`, next to `loader.js`). Blocked, the widget's own texts show in English.
 - `img-src`: `blob:` for images the visitor attaches (and attachments shown again), plus the host of the widget's
-  own icon (`iconUrl`) and of its moving image (`iconUrlAnimated`), if it has them: the assistant server itself when
-  the icon is the organization's logo (`GET /v1/widgets/{id}/logo`). Built-in icons are inline SVG; a blocked image falls back to one.
+  own icon (`iconUrl`), of its moving image (`iconUrlAnimated`) and of its header, answer and start-screen pictures
+  (`headerIconUrl`, `messageIconUrl`, `welcomeImageUrl`, 1.0.49), if it has them: the assistant server itself when
+  the icon is the organization's logo (`GET /v1/widgets/{id}/logo`). Built-in icons are inline SVG; a blocked image falls back to one,
+  or, for those three pictures, to the chat as without them.
 - `style-src`: nothing for the widget, see below. No `font-src` (the widget downloads no fonts), no `frame-src`.
 
 ### Is `'unsafe-inline'` needed for styles?

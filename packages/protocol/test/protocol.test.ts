@@ -510,3 +510,42 @@ describe("button styles and moving hints (1.0.47)", () => {
     expect(PublicWidgetConfig.safeParse({ ...config, launcherLook: false }).success).toBe(false);
   });
 });
+
+describe("pictures of the header, beside answers and on the start screen (1.0.49)", () => {
+  const KEYS = ["headerIconUrl", "messageIconUrl", "welcomeImageUrl"] as const;
+  const theme = (extra: object) => WidgetInput.safeParse({ assistantId: "ast_1", name: "W", theme: extra });
+  const config = { widgetId: "wgt_1", assistant: { name: "A", greeting: "Hi", suggestions: [], placeholder: null, disclaimer: null }, theme: {}, defaultLocale: null, features: { feedback: true, sources: true, history: true }, protocolVersion: "1" };
+  const all = {
+    headerIconUrl: "https://cdn.example.org/mark.svg",
+    messageIconUrl: "https://cdn.example.org/mark-64.png",
+    welcomeImageUrl: "https://cdn.example.org/mascot-320.png",
+  };
+
+  it("keeps https addresses and null as sent, in the input, the patch and both responses", () => {
+    expect(theme(all).data?.theme).toMatchObject(all);
+    expect(WidgetPatch.parse({ theme: all }).theme).toMatchObject(all);
+    const none = { headerIconUrl: null, messageIconUrl: null, welcomeImageUrl: null };
+    expect(theme(none).data?.theme).toMatchObject(none);
+    expect(PublicWidgetConfig.parse({ ...config, theme: all }).theme).toMatchObject(all);
+    expect(PublicWidgetConfig.parse({ ...config, theme: none }).theme).toMatchObject(none);
+  });
+
+  it("refuses an address that is not https, or too long", () => {
+    for (const k of KEYS) {
+      expect(theme({ [k]: "http://cdn.example.org/a.png" }).success, k).toBe(false);
+      expect(theme({ [k]: "javascript:alert(1)" }).success, k).toBe(false);
+      expect(theme({ [k]: "data:image/png;base64,AAAA" }).success, k).toBe(false);
+      expect(theme({ [k]: "https://cdn.example.org/a b.png" }).success, k).toBe(false);
+      expect(theme({ [k]: `https://cdn.example.org/${"x".repeat(2048)}` }).success, k).toBe(false);
+    }
+  });
+
+  it("stores nothing for a widget that sets none of them, and reads a public config without them (older servers)", () => {
+    const plain = WidgetInput.parse({ assistantId: "ast_1", name: "W" });
+    const read = PublicWidgetConfig.parse(config).theme;
+    for (const k of KEYS) {
+      expect(plain.theme).not.toHaveProperty(k);
+      expect(read).not.toHaveProperty(k);
+    }
+  });
+});

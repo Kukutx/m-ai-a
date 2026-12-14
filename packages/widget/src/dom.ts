@@ -3,6 +3,7 @@ import { fileKind, fileSize } from "./format.js";
 import type { Strings } from "./i18n/types.js";
 import { opensNewTab } from "./links.js";
 import type { RenderOptions } from "./markdown.js";
+import { safeImageUrl } from "./shared.js";
 
 const svg = (body: string, size = 18, cls = "") =>
   `<svg${cls ? ` class="${cls}"` : ""} viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
@@ -77,6 +78,29 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   }
   for (const c of children) if (c) e.append(c);
   return e;
+}
+
+/** Theme images that could not be loaded on this page (its CSP blocks them, removed from their site): unset from then on. */
+const broken = new Set<string>();
+
+/**
+ * A decorative image of the theme (1.0.49: the header's, beside answers, on the start screen) at an address the widget
+ * may show, as the button's icon; null when unset, not such an address, or one that already failed here. It keeps the
+ * size it is given while it loads. One that cannot be loaded calls `onFail`, and counts as unset afterwards.
+ */
+export function themeImage(url: string | null | undefined, apiBase: string, cls: string, size: number, onFail: (img: HTMLImageElement) => void): HTMLImageElement | null {
+  const src = safeImageUrl(url, apiBase);
+  if (!src || broken.has(src)) return null;
+  const img = h("img", { class: cls, alt: "" });
+  img.width = img.height = size;
+  img.decoding = "async";
+  img.referrerPolicy = "no-referrer";
+  img.onerror = () => {
+    broken.add(src);
+    onFail(img);
+  };
+  img.src = src;
+  return img;
 }
 
 /** The three animated dots of a status line. */

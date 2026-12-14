@@ -19,7 +19,7 @@ import { handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
 import { Composer } from "./composer.js";
 import { keptAck, PrivacyAck } from "./privacy-ack.js";
-import { I, h, label } from "./dom.js";
+import { I, h, label, themeImage } from "./dom.js";
 import { errorText } from "./format.js";
 import en from "./i18n/en.js";
 import { LAUNCHER_TEXTS, ships } from "./i18n/launcher.js";
@@ -39,6 +39,7 @@ import {
   resolveLook,
   safeImageUrl,
   type AppHandle,
+  type Look,
   type MountContext,
   type UserTokenProvider,
   type WidgetOptions,
@@ -840,7 +841,7 @@ class App {
       searchAck: this.searchAck,
     });
     const help = (this.help = new HelpView(screen));
-    const home = (this.home = { env, chat, showChat: () => this.showChat(), search: (q) => help.open(q) });
+    const home = (this.home = { env, chat, apiBase: ctx.options.apiBase, showChat: () => this.showChat(), search: (q) => help.open(q) });
     this.list = new MessageView(body, {
       env,
       nav,
@@ -1059,15 +1060,7 @@ class App {
     const position = o.position ?? cfg?.theme.position ?? "bottom-right";
     this.panel.classList.toggle("ga-left", position === "bottom-left");
     this.titleText.textContent = cfg?.assistant.name ?? "";
-    const look = resolveLook(o, cfg?.theme);
-    const ownImage = safeImageUrl(look.iconUrl, look.apiBase) !== null;
-    this.avatar.classList.toggle("ga-avatar-img", ownImage);
-    // An image that cannot be loaded: the built-in icon on the coloured tile instead.
-    const builtIn = () => {
-      this.avatar.classList.remove("ga-avatar-img");
-      this.avatar.replaceChildren(lookIcon({ icon: look.icon }, 18));
-    };
-    this.avatar.replaceChildren(lookIcon(look, ownImage ? 28 : 18, builtIn));
+    this.drawAvatar(resolveLook(o, cfg?.theme), cfg?.theme.headerIconUrl);
     this.syncLauncher();
     this.composer.configure();
     this.panel.lang = env.lang;
@@ -1079,6 +1072,23 @@ class App {
     this.applyTheme();
     this.applyLabels();
     this.chrome();
+  }
+
+  /**
+   * The header's picture: its own image (`headerIconUrl`, 1.0.49) when set, else the button's (`look`). An image that
+   * cannot be loaded leaves the next one: the button's image, then its built-in icon on the coloured tile.
+   */
+  private drawAvatar(look: Look, header?: string | null) {
+    const own = themeImage(header, this.ctx.options.apiBase, "ga-look-img", 34, () => this.drawAvatar(look));
+    const image = !!own || safeImageUrl(look.iconUrl, look.apiBase) !== null;
+    this.avatar.classList.toggle("ga-avatar-img", image);
+    this.avatar.classList.toggle("ga-avatar-own", !!own);
+    // An image that cannot be loaded: the built-in icon on the coloured tile instead.
+    const builtIn = () => {
+      this.avatar.classList.remove("ga-avatar-img");
+      this.avatar.replaceChildren(lookIcon({ icon: look.icon }, 18));
+    };
+    this.avatar.replaceChildren(own ?? lookIcon(look, image ? 28 : 18, builtIn));
   }
 
   private applyTheme() {
