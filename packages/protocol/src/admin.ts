@@ -929,8 +929,12 @@ export const TEXT_SIZE_FACTORS: Record<(typeof TEXT_SIZES)[number], number> = { 
 /**
  * A CSS font list: family names, each plain (letters, digits, spaces, hyphens, underscores) or in matching quotes (also
  * dots), separated by commas. Nothing else, so the value cannot end the CSS declaration it is written into.
+ *
+ * A plain name ends with a letter, digit, hyphen or underscore: spaces before a comma belong to the separator only, so
+ * the check takes linear time (a name that could also end in spaces made it take exponential time on a crafted value).
  */
-export const FONT_STACK = /^\s*(?:"[\p{L}\p{N} ._-]+"|'[\p{L}\p{N} ._-]+'|[\p{L}_-][\p{L}\p{N} _-]*)(?:\s*,\s*(?:"[\p{L}\p{N} ._-]+"|'[\p{L}\p{N} ._-]+'|[\p{L}_-][\p{L}\p{N} _-]*))*\s*$/u;
+export const FONT_STACK =
+  /^\s*(?:"[\p{L}\p{N} ._-]+"|'[\p{L}\p{N} ._-]+'|[\p{L}_-](?:[\p{L}\p{N} _-]*[\p{L}\p{N}_-])?)(?:\s*,\s*(?:"[\p{L}\p{N} ._-]+"|'[\p{L}\p{N} ._-]+'|[\p{L}_-](?:[\p{L}\p{N} _-]*[\p{L}\p{N}_-])?))*\s*$/u;
 
 /** An image the widget loads from an https:// address, or null. */
 const HttpsImageUrl = () => z.string().max(2048).regex(/^https:\/\/\S+$/, "an https:// image URL").nullable().optional();

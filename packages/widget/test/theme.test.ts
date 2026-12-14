@@ -454,7 +454,7 @@ describe("fonts and text size (1.0.49)", () => {
     document.body.style.fontFamily = '"Titillium Web", Geneva, sans-serif';
     expect(fontOf({ font: "site" })).toBe(`"Titillium Web", Geneva, sans-serif,${SYSTEM_FONT}`);
     document.body.style.fontFamily = "";
-    expect(fontOf({ font: "site" })).toMatch(new RegExp(`${SYSTEM_FONT.replace(/[()]/g, "\\$&")}$`));
+    expect(fontOf({ font: "site" })).toMatch(new RegExp(`${SYSTEM_FONT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
   });
 
   it("scales text by the saved size and by the visitor's browser text size, not by the page's html font size", () => {

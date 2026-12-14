@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  FONT_STACK,
   ackParts,
   Assistant,
   AssistantInput,
@@ -573,6 +574,16 @@ describe("fonts and text size (1.0.49)", () => {
     for (const bad of ["Arial;}", "Arial{", "url(x)", "Arial<", '"Titillium Web, Arial', "'Open Sans", "Arial\\3b", "Arial,", ",Arial", "1Font", "x".repeat(201)]) {
       expect(theme({ font: "custom", fontStack: bad }).success, bad).toBe(false);
     }
+  });
+
+  it("checks a crafted font list in linear time (no catastrophic backtracking)", () => {
+    // Spaces that could end a name or start the separator made this take exponential time: about 1 s at 76 characters,
+    // twice as long with each 3 more (the limit is 200).
+    const crafted = `-,-${" ,-".repeat(24)}!`;
+    const start = performance.now();
+    expect(theme({ font: "custom", fontStack: crafted }).success).toBe(false);
+    expect(FONT_STACK.test(`-,-${" ,-".repeat(65)}`)).toBe(true);
+    expect(performance.now() - start).toBeLessThan(50);
   });
 
   it("stores nothing for a widget that sets none of them, and reads a public config without them (older servers)", () => {
