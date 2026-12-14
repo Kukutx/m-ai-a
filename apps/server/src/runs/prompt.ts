@@ -620,14 +620,28 @@ const pinnedOf = (refs: { labels: Set<number>; defined: Set<number> }) => new Se
 
 type PagePassage = Pick<SourcePassage, "index" | "documentId" | "sourceId" | "url" | "title" | "heading" | "published" | "eventStart">;
 
+/** A title as two sources' copies of one page are compared: case, accents and runs of spaces folded. */
+const foldedTitle = (title: string | null | undefined) =>
+  (title ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/gu, " ").trim();
+/** What stands between a page's title and the site's name after it ("Festa di primavera - Comune di Esempio"). */
+const SITE_NAME_SEPARATORS = [" - ", " – ", " — ", " | ", " · ", ": "];
+/** Whether two titles name one item: equal once folded, or one is the other with the site's name after it. */
+function sameItemTitle(a: string | null | undefined, b: string | null | undefined): boolean {
+  const [x, y] = [foldedTitle(a), foldedTitle(b)];
+  if (x === y) return true;
+  const [short, long] = x.length < y.length ? [x, y] : [y, x];
+  return short !== "" && SITE_NAME_SEPARATORS.some((separator) => long.startsWith(short + separator));
+}
+
 /**
  * The number each source number stands under, as an answer is read from its start: the same document, or
  * the same page address (pageAddress) in another source; in a PDF, each of its pages is a page (pdfPageOf). A page
  * keeps the number the answer gives it first; a later number of that page becomes that one. A pinned number keeps its
  * own. Documents of one source at one address with different titles, or with one title and different days, stay apart:
  * they are different items that link to one page (a list of questions, a calendar, the home page), and under one number
- * one would cite the other. A passage joins a page only when it is one page with each passage already under it, so
- * another source's page at that address never joins two such items.
+ * one would cite the other. Documents of two sources at one address are one page only when their titles name one item
+ * (sameItemTitle): another source's page at an address such items share (the home page) keeps its own number. A
+ * passage joins a page only when it is one page with each passage already under it.
  */
 class PageNumbers {
   /** For each document and each address (in a PDF, with its page): the numbers of its rows, in the order they came. */
@@ -659,14 +673,16 @@ class PageNumbers {
     this.rows.set(n, [n]);
   }
   /**
-   * Whether two passages that share a key are of one page: one document, documents of two sources (or of unknown ones),
-   * or documents of one source with one title and the same days where both have them (a page sent in parts; a weekly
-   * market on two days is two events, as eventsInRange tells them apart).
+   * Whether two passages that share a key are of one page: one document, documents of unknown sources, documents of
+   * two sources whose titles name one item, or documents of one source with one title, the same event start and the same
+   * publication day where both have them (a page sent in parts; a weekly market on two days is two events, as
+   * eventsInRange tells them apart).
    */
   private onePage(a: PagePassage, b: PagePassage): boolean {
-    if (a.documentId === b.documentId || !a.sourceId || !b.sourceId || a.sourceId !== b.sourceId) return true;
-    const sameDay = (x: string | null | undefined, y: string | null | undefined) => !x || !y || x === y;
-    return a.title === b.title && sameDay(a.eventStart, b.eventStart) && sameDay(a.published, b.published);
+    if (a.documentId === b.documentId || !a.sourceId || !b.sourceId) return true;
+    if (a.sourceId !== b.sourceId) return sameItemTitle(a.title, b.title);
+    const agree = (x: string | null | undefined, y: string | null | undefined) => !x || !y || x === y;
+    return a.title === b.title && agree(a.eventStart, b.eventStart) && agree(a.published?.slice(0, 10), b.published?.slice(0, 10));
   }
 }
 

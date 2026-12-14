@@ -46,8 +46,8 @@ describe("citations of one page", () => {
     const r = citedAnswer("Il servizio [1] costa 22,21 euro [2]; la TARI [4].", two);
     expect(r.text).toBe("Il servizio [1] costa 22,21 euro [1]; la TARI [4].");
     expect(r.citations).toEqual([{ ...toCitation(two[0]!), title: "CIE (servizio)" }, toCitation(card[3]!)]);
-    // Also when retrieval says which source each passage is in.
-    const sourced = two.map((s, i) => ({ ...s, sourceId: ["api", "web", "web"][i] }));
+    // Also when retrieval says which source each passage is in, and the two titles name one item.
+    const sourced = two.map((s, i) => ({ ...s, sourceId: ["api", "web", "web"][i], ...(i === 0 ? { title: "Carta d'identita elettronica | Comune di Esempio" } : {}) }));
     expect(citedAnswer("Il servizio [1] costa 22,21 euro [2]; la TARI [4].", sourced).text).toBe("Il servizio [1] costa 22,21 euro [1]; la TARI [4].");
   });
 
@@ -93,25 +93,44 @@ describe("citations of one page", () => {
     expect((answer.match(/[\s\S]{1,4}/gu) ?? []).map((piece) => marks.take(piece)).join("") + marks.take("", true)).toBe(r.text);
   });
 
-  it("never joins two items of one source through another source's page at their address, in any order", () => {
+  it("never files two items of one source, or another source's page at their address, under one number, in any order", () => {
     const HOME = "https://comune.example/";
     const passages: SourcePassage[] = [
       { index: 1, documentId: "faq-imu", sourceId: "api", title: "Quando si paga l'IMU?", url: HOME, heading: null, content: "L'IMU si paga in due rate." },
       { index: 2, documentId: "evento-festa", sourceId: "api", title: "Festa di primavera", url: HOME, heading: null, content: "Sabato in piazza dalle 16." },
       { index: 3, documentId: "home", sourceId: "sito", title: "Comune di Esempio", url: HOME, heading: null, content: "Notizie, eventi e servizi." },
     ];
-    // The other source's page cited first: the two items still keep apart.
-    const r = citedAnswer("Il portale [3]. L'IMU in due rate [1]. La festa sabato [2].", passages);
-    expect(r.text).toBe("Il portale [3]. L'IMU in due rate [3]. La festa sabato [2].");
-    expect(r.citations.map((c) => c.index)).toEqual([2, 3]);
-    // In any order: two rows, and never the question and the event under one number.
+    // The home page never takes an item's number: a sentence about the event cites the site, not the tax question.
+    const r = citedAnswer("L'IMU si paga in due rate [1]. Il sito annuncia la festa di sabato [3].", passages);
+    expect(r.text).toBe("L'IMU si paga in due rate [1]. Il sito annuncia la festa di sabato [3].");
+    expect(r.citations.map((c) => c.index)).toEqual([1, 3]);
+    // In any order: each keeps its own number and row.
     const said = { 1: "L'IMU in due rate", 2: "La festa sabato", 3: "Il portale" } as Record<number, string>;
     for (const order of [[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1]]) {
       const answer = order.map((n) => `${said[n]} [${n}].`).join(" ");
       const out = citedAnswer(answer, passages);
-      const numberOf = (n: number) => Number(new RegExp(`${said[n]} \\[(\\d+)\\]`, "u").exec(out.text)![1]);
-      expect(out.citations, answer).toHaveLength(2);
-      expect(numberOf(1), answer).not.toBe(numberOf(2));
+      expect(out.text, answer).toBe(answer);
+      expect(out.citations.map((c) => c.index).sort(), answer).toEqual([1, 2, 3]);
+    }
+    // One question and the home page alone.
+    const one = [passages[0]!, { ...passages[2]!, index: 2 }];
+    expect(citedAnswer("L'IMU si paga in due rate [1]. Il sito [2].", one).text).toBe("L'IMU si paga in due rate [1]. Il sito [2].");
+  });
+
+  it("joins one item reached through two sources when their titles name it, also with the site's name after one", () => {
+    const PAGE_FESTA = "https://comune.example/eventi/festa-di-primavera";
+    const api: SourcePassage = { index: 1, documentId: "api-festa", sourceId: "api", title: "Festa di primavera", url: PAGE_FESTA, heading: null, content: "Sabato in piazza dalle 16." };
+    const crawled = (title: string): SourcePassage => ({ index: 2, documentId: "web-festa", sourceId: "web", title, url: `${PAGE_FESTA}/`, heading: null, content: "Alle 18 il concerto." });
+    for (const title of ["Festa di primavera", "festa di  Primavera", "Festa di primavera - Comune di Esempio", "Festa di primavera – Comune di Esempio", "Festa di primavera | Comune di Esempio", "Festa di primavera · Comune di Esempio", "Festa di primavera: Comune di Esempio"]) {
+      expect(citedAnswer("La festa [1], il concerto [2].", [api, crawled(title)]).text, title).toBe("La festa [1], il concerto [1].");
+    }
+    // Accents folded.
+    const città = { ...api, title: "Città in festa" };
+    expect(citedAnswer("La festa [1], il concerto [2].", [città, crawled("Citta in festa | Comune di Esempio")]).text).toBe("La festa [1], il concerto [1].");
+    // Titles that name different items keep their own numbers, in both orders.
+    for (const title of ["Festa d'estate", "Festa di primavera 2026", "Comune di Esempio"]) {
+      expect(citedAnswer("La festa [1], il concerto [2].", [api, crawled(title)]).text, title).toBe("La festa [1], il concerto [2].");
+      expect(citedAnswer("Il concerto [2], la festa [1].", [api, crawled(title)]).text, title).toBe("Il concerto [2], la festa [1].");
     }
   });
 
@@ -135,6 +154,25 @@ describe("citations of one page", () => {
     expect(citedAnswer("Primo avviso [1], secondo avviso [2].", [news(1, "avviso-1", "2027-01-10"), news(2, "avviso-2", "2027-02-10")]).text).toBe("Primo avviso [1], secondo avviso [2].");
     // One event sent in parts (one title, one day) is still one page.
     expect(citedAnswer("Il mercato [1], le bancarelle [2].", [market(1, "mercato-a", "2027-03-15"), market(2, "mercato-b", "2027-03-15")]).text).toBe("Il mercato [1], le bancarelle [1].");
+  });
+
+  it("joins parts of one page by their day: a time on one part, or a day on only one part, keeps them one page", () => {
+    const NEWS = "https://comune.example/notizie/avviso";
+    const part = (index: number, documentId: string, dates: Partial<SourcePassage>): SourcePassage => ({
+      index,
+      documentId,
+      sourceId: "notizie",
+      title: "Avviso",
+      url: NEWS,
+      heading: null,
+      content: "Testo dell'avviso.",
+      ...dates,
+    });
+    // Published on one day, one part with the time.
+    expect(citedAnswer("Primo [1], secondo [2].", [part(1, "a", { published: "2027-01-10" }), part(2, "b", { published: "2027-01-10T08:00:00Z" })]).text).toBe("Primo [1], secondo [1].");
+    // A day on only one part: one page.
+    expect(citedAnswer("Primo [1], secondo [2].", [part(1, "a", { published: "2027-01-10" }), part(2, "b", { published: null })]).text).toBe("Primo [1], secondo [1].");
+    expect(citedAnswer("Primo [1], secondo [2].", [part(1, "a", { eventStart: "2027-03-15" }), part(2, "b", {})]).text).toBe("Primo [1], secondo [1].");
   });
 
   it("names a page once in a group of markers, and keeps the group's other markers and separators", () => {
