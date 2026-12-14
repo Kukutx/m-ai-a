@@ -464,7 +464,7 @@ describe.skipIf(!DB)("citations across turns (postgres)", () => {
     const sections = ["## Come si richiede", "La carta d'identità elettronica si richiede all'anagrafe su appuntamento.", "## Costi", "La carta d'identità elettronica costa 22,21 euro."];
     const cardDoc = await admin("PUT", `/sources/${pages.id}/documents`, { title: "Carta d'identità elettronica", url: page, content: sections.join("\n\n") }, 200);
     await admin("PUT", `/sources/${pages.id}/documents`, { title: "SPID", url: "https://comune.example/servizi/spid", content: "Con SPID o con la carta d'identità elettronica si accede ai servizi online." }, 200);
-    const apiDoc = await admin("PUT", `/sources/${api.id}/documents`, { title: "Carta d'identità elettronica | Comune di Esempio", url: "https://Comune.example/servizi/carta-identita/", content: "Scheda del servizio carta d'identità elettronica." }, 200);
+    const apiDoc = await admin("PUT", `/sources/${api.id}/documents`, { title: "Carta d’Identità Elettronica", url: "https://Comune.example/servizi/carta-identita/", content: "Scheda del servizio carta d'identità elettronica." }, 200);
     const own = { modelAlias: "cites-all", sourceIds: [pages.id, api.id], followUps: false, queryRewrite: false, agenticSearch: false };
     const assistant = (await admin("POST", "/assistants", { name: "Pagine", ...own }, 201)).id as string;
     const widget = (await admin("POST", "/widgets", { assistantId: assistant, name: "Pagine", allowedOrigins: [ORIGIN] }, 201)).widget.id as string;
