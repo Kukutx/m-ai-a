@@ -30,6 +30,8 @@ export const STYLES = /* css */ `
   --ga-radius:16px;--ga-radius-sm:min(8px,var(--ga-radius));--ga-radius-md:min(12px,var(--ga-radius));
   --ga-radius-bubble:min(18px,var(--ga-radius));--ga-radius-input:min(22px,calc(var(--ga-radius) * 1.4));
   --ga-radius-control:50%;--ga-radius-pill:999px;--ga-avatar-radius:50%;--ga-composer-focus:var(--ga-focus);
+  /* the frame of an inline chat: 0 and none for one docked to the edges of a side panel */
+  --ga-inline-radius:var(--ga-radius);--ga-inline-border:1px solid var(--ga-border);
   /* layout */
   --ga-width:400px;--ga-max-height:680px;--ga-offset-x:20px;--ga-offset-y:20px;--ga-launcher-size:56px;--ga-gap:12px;--ga-z-index:2147483000;--ga-z-index-open:${DEFAULT_Z_INDEX_OPEN};
   --ga-panel-bottom:calc(var(--ga-offset-y) + var(--ga-launcher-size) + var(--ga-gap));
@@ -82,7 +84,7 @@ export const STYLES = /* css */ `
 }
 /* inline mode: fills the host element, sits in the page flow */
 .ga-panel.ga-inline,.ga-panel.ga-inline.ga-open{position:relative;inset:auto;z-index:var(--ga-z-index);width:100%;height:100%;min-height:360px;
-  border-radius:var(--ga-radius);border:1px solid var(--ga-border);box-shadow:none;transform:none;transition:none}
+  border-radius:var(--ga-inline-radius);border:var(--ga-inline-border);box-shadow:none;transform:none;transition:none}
 @media (prefers-reduced-motion:reduce){.ga-panel{transition:none}}
 /* The loader hides the whole widget when printing (:host); this keeps the panel out of a printed page with it. */
 @media print{.ga-panel{display:none!important}}

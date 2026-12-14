@@ -534,25 +534,24 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   }
   // Esc: a hover hint goes wherever the focus is; in the widget, Esc closes whatever hint shows (as its ×), the loader's
   // single hint too, and the focus in the hint goes to the button.
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (e.key != "Escape") return;
-      const inside = e.composedPath().includes(root.host);
-      if (!own) {
-        // The loader's hint: as its × pressed from the keyboard.
-        if (inside) root.querySelector<HTMLElement>(".ga-teaser-close")?.click();
-        return;
-      }
-      if (!shown) return;
-      if (inside) {
-        const from = focusIn;
-        end();
-        if (from) give();
-      } else if (shown == "hover") hide();
-    },
-    true,
-  );
+  const onKey = (e: KeyboardEvent) => {
+    // The widget was removed (destroy, or started again by the React package): no longer listened to.
+    if (!root.host.isConnected) return document.removeEventListener("keydown", onKey, true);
+    if (e.key != "Escape") return;
+    const inside = e.composedPath().includes(root.host);
+    if (!own) {
+      // The loader's hint: as its × pressed from the keyboard.
+      if (inside) root.querySelector<HTMLElement>(".ga-teaser-close")?.click();
+      return;
+    }
+    if (!shown) return;
+    if (inside) {
+      const from = focusIn;
+      end();
+      if (from) give();
+    } else if (shown == "hover") hide();
+  };
+  document.addEventListener("keydown", onKey, true);
   api.on("open", () => {
     clearTimeout(timer);
     still = true;

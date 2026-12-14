@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.52 (Unreleased)
+
+### New
+
+- **React package for admin panels and apps: `@m-ai-a/react`.** A `<MAiA server widget />` component shows the chat inline in a box of the page (a side panel, always open) or as the floating button, with the script tag's options as props; a `useMAiA()` hook gives `open`, `close`, `ask`, `search`, `identify`, `setContext`, `registerTool` (typed arguments) and `on`. React 18 and 19, StrictMode, and server rendering (Next.js App Router: a `"use client"` module that touches no browser object on import). The loader is added once; unmounting removes the widget and its listeners, and mounting again starts it from the script already loaded, keeping tools, listeners, context and identity. Each server serves the package of its version at `/widget/m-ai-a-react.tgz`, and each release carries `m-ai-a-react-<version>.tgz`; not on npm yet. A back-office example in `examples/react-admin`. For this the loader keeps its start function (`window.__mAiABoot`), and `destroy()` now also stops a widget still loading (its config or chat UI on the way) and removes the chat's media-query listeners (the button's keyboard listener goes at the next key press); a widget started again uses the button-style file already loaded, and one destroyed while that file loads shows no hint: loader +22 B gzip (8842 of 8908 B). Two design tokens, `--ga-inline-radius` and `--ga-inline-border`, take the frame off an inline chat docked in a side panel. See [docs/react.md](docs/react.md).
+
 ## 1.0.49
 
 ### Before you upgrade
