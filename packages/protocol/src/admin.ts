@@ -1219,6 +1219,13 @@ export const ApiFieldMap = z.object({
   body: z.union([JsonPath.min(1), z.array(JsonPath.min(1)).min(1).max(20)]),
   published: JsonPath.min(1).optional(),
   modified: JsonPath.min(1).optional(),
+  /**
+   * When the item is an event (1.0.49): the field with its date, or its first and last day (`2026-12-19`,
+   * `Sab, Dic 19 2026 - Dom, Dic 20 2026`, `20 dicembre 2026`). Search can then list and count the events of a period.
+   */
+  eventDate: JsonPath.min(1).optional(),
+  /** The event's last day, when the API gives it in a field of its own (1.0.49). */
+  eventEnd: JsonPath.min(1).optional(),
 });
 export type ApiFieldMap = z.infer<typeof ApiFieldMap>;
 
@@ -1240,6 +1247,11 @@ const ApiSourceFields = {
   pagination: ApiPagination.default({ type: "none" }),
   /** How a date with the year last is read (`01/02/2026`): `dmy` day first (when left out), `mdy` month first. */
   dateOrder: ApiDateOrder.optional(),
+  /**
+   * The site's page that lists all its events (1.0.49), with `fields.eventDate`: given to visitors when a period has more
+   * events than an answer lists.
+   */
+  eventsUrl: HttpUrl.optional(),
 };
 
 /**
@@ -1263,6 +1275,8 @@ export const ApiSourceSettings = z.object({
   pagination: ApiPagination,
   /** Left out: `dmy`. */
   dateOrder: ApiDateOrder.optional(),
+  /** Left out: none (1.0.49). */
+  eventsUrl: z.string().optional(),
   headerNames: z.array(z.string()),
   /** Saved under another SECRET_KEY, so they cannot be read: enter them again. Left out before 1.0.43. */
   headersUnreadable: z.boolean().optional(),
@@ -1501,6 +1515,9 @@ export const ApiSourceTestResult = z.object({
       url: z.string().nullable(),
       published: z.string().nullable(),
       modified: z.string().nullable(),
+      /** The event's first and last day (YYYY-MM-DD), with `fields.eventDate` (1.0.49); end null for one day. */
+      eventStart: z.string().nullable().optional(),
+      eventEnd: z.string().nullable().optional(),
       content: z.string(),
     }),
   ),
@@ -1581,6 +1598,12 @@ export const DocumentInput = z.object({
   /** When the content was published / last changed (ISO 8601 date or date-time). The assistant uses them to tell current information from old. */
   publishedAt: IsoDate.nullable().optional(),
   modifiedAt: IsoDate.nullable().optional(),
+  /**
+   * When the document is an event (1.0.49): its first and last day (ISO 8601; a time is ignored). Search can then list
+   * and count the events of a period. Without `eventStart`, `eventEnd` is ignored.
+   */
+  eventStart: IsoDate.nullable().optional(),
+  eventEnd: IsoDate.nullable().optional(),
 });
 export type DocumentInput = z.infer<typeof DocumentInput>;
 
