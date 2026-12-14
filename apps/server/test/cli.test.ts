@@ -12,7 +12,7 @@ import { demoOrigins, isLocalAddress, readSeedOptions, SEED_DEFAULTS } from "../
 import { migrate } from "../src/db/migrate.js";
 import { createSql } from "../src/db/pool.js";
 import { LANGUAGE_FILES } from "../src/i18n/languages/index.js";
-import { DEMO_SITES } from "../src/templates/demoSites.js";
+import { GALLERY_SITES as DEMO_SITES } from "../src/templates/gallery.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const server = fileURLToPath(new URL("..", import.meta.url));
@@ -106,6 +106,7 @@ describe("command names in hints", () => {
       // The demo gallery comes with it (1.0.49): every widget allows this server's own site only, the gallery's with a daily budget.
       expect(r.stdout).toContain(`Demo gallery (${DEMO_SITES.length} example sites`);
       expect(r.stdout).toContain("\n  https://assistant.example.org/demo\n");
+      for (const site of DEMO_SITES) expect(r.stdout).toContain(`/demo?site=${site.template}&lang=${site.lang} `);
       const widgets = await sql<{ name: string; allowed_origins: string[]; daily_token_budget: number | null }[]>`
         SELECT name, allowed_origins, daily_token_budget FROM widgets ORDER BY created_at, id`;
       expect(widgets.map((x) => x.name)).toEqual(["Demo widget", ...DEMO_SITES.map((x) => `${x.brand} demo widget`)]);

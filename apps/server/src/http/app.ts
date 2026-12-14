@@ -31,7 +31,7 @@ import { playbookRoutes } from "./routes/playbooks.js";
 import { opsRoutes } from "./routes/ops.js";
 import { publicRoutes } from "./routes/public.js";
 import { serveDir } from "./static.js";
-import { demoSitesPayload, findDemoGallery } from "../templates/gallery.js";
+import { demoSitesPayload, findDemoGallery, galleryKey } from "../templates/gallery.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -240,7 +240,7 @@ export function createApp(s: Services): Hono<AppEnv> {
         return new Map<string, string>();
       });
       c.header("cache-control", "no-cache");
-      return c.json(sites.map((site) => ({ ...site, widgetId: ids.get(site.template) ?? null })));
+      return c.json(sites.map((site) => ({ ...site, widgetId: ids.get(galleryKey(site)) ?? null })));
     });
   }
 

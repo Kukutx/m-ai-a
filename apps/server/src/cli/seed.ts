@@ -156,10 +156,10 @@ m-ai-a is ready.
         dailyTokenBudget: 300_000,
       });
       console.log(`
-Demo gallery (${sites.length} example sites, one per assistant template):
+Demo gallery (${sites.length} example sites, one per assistant template and language):
 
   ${cfg.PUBLIC_BASE_URL}/demo
-${sites.map((s) => `\n  ${s.brand.padEnd(22)} /demo?site=${s.template.padEnd(17)} widget ${s.widgetId}  eval suite ${s.suiteId}`).join("")}
+${sites.map((s) => `\n  ${s.brand.padEnd(22)} /demo?site=${s.template}&lang=${s.lang} widget ${s.widgetId}  eval suite ${s.suiteId}`).join("")}
 `);
     } catch (err) {
       // Asked for: a failure is the run's. With the first setup: that setup (and its key, printed above) stands.

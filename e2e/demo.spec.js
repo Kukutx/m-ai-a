@@ -84,3 +84,31 @@ test("without parameters the page shows the example sites the server has, each a
   await expect(page.locator("#gallery")).toBeHidden();
   expect(await page.evaluate(() => window.violations)).toEqual([]);
 });
+
+test("Italian sites appear only once and keep their own widget", async ({ page }) => {
+  await page.route("**/demo/sites.json", async (route) => {
+    const response = await route.fetch();
+    const sites = await response.json();
+    await route.fulfill({ response, json: sites.map((s) => ({ ...s, widgetId: s.lang === "it" ? seed().widgetId : "wgt_other" })) });
+  });
+  await page.goto("/demo?lang=it");
+  await expect(page.locator("#tabs a")).toHaveCount(7);
+  await expect(page.locator("html")).toHaveAttribute("lang", "it");
+  await expect(page.locator("#ask button").first()).toContainText("Chiedi");
+  await expect(page.locator("script[data-widget-id]")).toHaveAttribute("data-widget-id", seed().widgetId);
+  await page.locator("#tabs a").nth(1).click();
+  await expect(page.locator("#tabs a").nth(1)).toHaveAttribute("aria-current", "page");
+});
+
+test("a partial installation keeps the requested industry when falling back to English", async ({ page }) => {
+  await page.route("**/demo/sites.json", async (route) => {
+    const response = await route.fetch();
+    const sites = await response.json();
+    await route.fulfill({ response, json: sites.map((s) => ({
+      ...s, widgetId: s.lang === "en" || s.template === "customer-support" ? seed().widgetId : null,
+    })) });
+  });
+  await page.goto("/demo?lang=it&site=education");
+  await expect(page.locator("#nav .logo")).toHaveText("Westlake College");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+});

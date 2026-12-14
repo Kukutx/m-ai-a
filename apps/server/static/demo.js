@@ -19,6 +19,9 @@ const PRODUCT = {
 const el = (tag, props, text) => Object.assign(document.createElement(tag), props, text === undefined ? {} : { textContent: text });
 
 function render(site, others, current) {
+  const it = site.lang === "it";
+  document.documentElement.lang = site.lang || "en";
+  if (it) document.querySelector("#tabs strong").textContent = "Un assistente, tanti settori";
   document.title = `${site.brand} · m-ai-a demo`;
   document.documentElement.style.setProperty("--accent", site.accent);
   const nav = document.getElementById("nav");
@@ -30,18 +33,18 @@ function render(site, others, current) {
   document.getElementById("lead").textContent = site.lead;
   const ask = document.getElementById("ask");
   for (const q of site.suggestions) {
-    const b = el("button", { type: "button" }, `Ask “${q}”`);
+    const b = el("button", { type: "button" }, it ? `Chiedi “${q}”` : `Ask “${q}”`);
     b.onclick = () => window.MAiA?.ask(q);
     ask.append(b);
   }
-  document.getElementById("topicsTitle").textContent = others ? "What the assistant knows on this site" : "";
+  document.getElementById("topicsTitle").textContent = others ? (it ? "Cosa sa l’assistente di questo sito" : "What the assistant knows on this site") : "";
   document.getElementById("topics").append(...site.topics.map((t) => {
     const c = el("div", { className: "card" });
     c.append(el("h3", {}, t.title), el("p", {}, t.summary));
     return c;
   }));
   if (others) {
-    document.getElementById("footer").textContent = `${site.brand} is a fictional ${site.kind.toLowerCase()} made for this demo. Each site has its own knowledge, assistant settings and widget theme; the code is the same.`;
+    document.getElementById("footer").textContent = it ? `${site.brand} è un esempio creato per questa demo. Ogni sito ha contenuti, impostazioni e colori propri.` : `${site.brand} is a fictional ${site.kind.toLowerCase()} made for this demo. Each site has its own knowledge, assistant settings and widget theme; the code is the same.`;
     const tabs = document.getElementById("tabs");
     for (const o of others) {
       const u = new URLSearchParams(params);
@@ -71,12 +74,20 @@ async function start() {
   if (gallery.length || !widget) {
     const all = await fetch("/demo/sites.json").then((r) => (r.ok ? r.json() : [])).catch(() => []);
     // The widgets named in the address, else those of the gallery installed on this server.
-    const ids = new Map(gallery.length ? gallery : all.filter((s) => s.widgetId).map((s) => [s.template, s.widgetId]));
-    const sites = all.filter((s) => ids.has(s.template));
-    const current = sites.find((s) => s.template === params.get("site")) ?? sites[0];
+    const requested = params.get("lang") || (gallery.length ? "en" : navigator.language);
+    const lang = /^it(-|$)/i.test(requested) ? "it" : "en";
+    const explicit = new Map(gallery);
+    const installed = all.filter((s) => gallery.length ? explicit.has(s.template) : s.widgetId);
+    // Keep an installed site paired with its own assistant, including on English-only installations.
+    const preferred = installed.filter((s) => s.lang === lang);
+    const other = installed.filter((s) => s.lang !== lang);
+    const selected = params.get("site");
+    const matches = (site) => site.template === selected;
+    const sites = preferred.length && (preferred.some(matches) || !other.some(matches)) ? preferred : other;
+    const current = sites.find(matches) ?? sites[0];
     if (current) {
       render(current, sites, current.template);
-      embed(ids.get(current.template));
+      embed(explicit.get(current.template) || current.widgetId);
       return;
     }
   }

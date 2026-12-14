@@ -17,7 +17,7 @@ import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
 import { listTemplates, TEMPLATES } from "../src/templates/assistants.js";
-import { DEMO_SITES } from "../src/templates/demoSites.js";
+import { GALLERY_SITES as DEMO_SITES } from "../src/templates/gallery.js";
 import { installDemoGallery } from "../src/templates/gallery.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -61,7 +61,7 @@ describe("assistant templates", () => {
   });
 
   it("has one demo site per template, with knowledge behind every evaluation question", () => {
-    expect(DEMO_SITES.map((s) => s.template).sort()).toEqual(TEMPLATES.map((t) => t.id).sort());
+    for (const lang of ["en", "it"]) expect(DEMO_SITES.filter((s) => s.lang === lang).map((s) => s.template).sort()).toEqual(TEMPLATES.map((t) => t.id).sort());
     for (const site of DEMO_SITES) {
       const text = site.docs.map((d) => d.content).join("\n").toLowerCase();
       expect(site.evals.length, site.brand).toBeGreaterThanOrEqual(3);
@@ -179,6 +179,9 @@ describe.skipIf(!DB)("demo gallery", () => {
     expect(sites.map((x: { template: string }) => x.template)).toEqual(DEMO_SITES.map((x) => x.template));
     expect(sites[0]).toMatchObject({ brand: DEMO_SITES[0]!.brand, accent: DEMO_SITES[0]!.accent });
     expect(sites[0].topics).toHaveLength(DEMO_SITES[0]!.docs.length);
+    for (const site of DEMO_SITES.filter((d) => d.lang === "it")) {
+      expect(sites.find((s: { brand: string }) => s.brand === site.brand)?.suggestions).toEqual(site.evals.map((e) => e.question));
+    }
     expect(sites[0].suggestions.length).toBeGreaterThan(0);
     expect((await app.request("/demo")).status).toBe(200);
   });
@@ -193,6 +196,14 @@ describe.skipIf(!DB)("demo gallery", () => {
     const other = await createTenant(sql, "Other");
     await installDemoGallery(deps, other, opts);
     expect(await galleryWidgets()).toEqual(installed.map((x) => x.widgetId));
+
+    // A repurposed assistant must not put another source on the public demo page.
+    await sql`UPDATE assistants SET source_ids = ARRAY[${installed[1]!.sourceId}]::text[] WHERE id = ${installed[0]!.assistantId}`;
+    try {
+      expect((await galleryWidgets())[0]).toBeNull();
+    } finally {
+      await sql`UPDATE assistants SET source_ids = ARRAY[${installed[0]!.sourceId}]::text[] WHERE id = ${installed[0]!.assistantId}`;
+    }
 
     // Partly installed: a site whose widget was removed, or whose assistant an operator made, is left out.
     await sql`DELETE FROM widgets WHERE id = ${installed[1]!.widgetId}`;
