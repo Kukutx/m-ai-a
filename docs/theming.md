@@ -171,11 +171,19 @@ Saved per widget (console, or `theme` in the admin API). Empty or absent means t
 | `intro` | A paragraph under the greeting (up to 300 characters). |
 | `suggestionsTitle`, `linksTitle` | Headings over the suggested questions and the links, instead of the built-in "Frequently asked questions" / "Online services" in the visitor's language (up to 60 characters). |
 | `icon`, `iconUrl` | Icon of the button and the header: `chat` (default), `help`, `support`, `sparkle`, or `brand` for the organization's logo from the console look, served by the assistant server ([api.md](api.md#widget-icon)); `iconUrl`, a square image at an `https://` address. An image that cannot be loaded shows the built-in icon. An image on another host is requested from that host on every page view, which sees the visitor's IP address; the built-in icons and the logo make no request to another host. |
+| `headerIconUrl` | The chat header's own image (an `https://` address, 1.0.49), in place of the icon or `iconUrl` there; the button keeps its own. Shown whole at 34 px (40 px with the `institutional` preset's coloured header), without the tile or the ring. One that cannot be loaded leaves the header as without it: `iconUrl`, then the built-in icon. Absent: as before. |
+| `messageIconUrl` | A small round image (an `https://` address, 1.0.49) beside each answer of the assistant and its "writing" dots, 28 px at the top of the answer, which with its sources, cards and buttons starts after it; not beside a person's replies, the visitor's questions or notices. One that cannot be loaded goes from every answer, and later answers come without it. Absent: as before, no image. |
+| `welcomeImageUrl` | A picture above the greeting on the start screen (an `https://` address, 1.0.49), 120 px high (80 px in a window at most 640 px high, none at most 480 px high), at the start of the line. Decorative: no alternative text. One that cannot be loaded leaves nothing in its place. Absent: as before. |
 | `links[].icon` | Icon of a link: `link` (default), `doc`, `calendar`, `user`, `alert`, `phone`, `mail`, `pin`. |
 | `privacyUrl` | The privacy notice, linked in the footer. Not the same as `notice` / `noticeUrl`, which is an announcement. |
 | `privacyAck` | `{ enabled, texts, reaskDays, alsoBefore }`: visitors acknowledge the privacy notice before their first question or file, in a short block above the input box (not a consent); `alsoBefore` (`conversation`, `search`; none by default) asks for it before a new conversation or a search too. Needs `privacyUrl`. See [api.md](api.md#privacy-acknowledgement). |
 | `feedbackStyle`, `messageMeta`, `sections` | Layout variants (above). |
 | `zIndex`, `zIndexOpen`, `offsetX`, `offsetY` | Stacking and position (above); an embed option wins. |
+
+The three pictures have no page attribute; they need nothing else from the widget (no extra file) and keep their size
+while they load, so nothing moves when one comes late. Use still images: the widget adds no motion to them, so an
+animated one would move also for visitors who reduce motion. Like `iconUrl`, an image on another host is requested from
+that host, which sees the visitor's IP address, and a site's Content Security Policy must allow it (`img-src`).
 
 ## Button styles and hints
 

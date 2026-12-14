@@ -883,6 +883,9 @@ export type LauncherStyle = (typeof LAUNCHER_STYLES)[number];
 /** Sizes of the floating button in px (1.0.47); 56 is the size without the setting. */
 export const LAUNCHER_SIZES = [56, 64, 72] as const;
 
+/** An image the widget loads from an https:// address, or null. */
+const HttpsImageUrl = () => z.string().max(2048).regex(/^https:\/\/\S+$/, "an https:// image URL").nullable().optional();
+
 /**
  * Theme fields added in 1.0.41, written once for the theme input and both responses.
  * Absent or null = the preset's default.
@@ -941,6 +944,12 @@ const ThemeExtras = {
     .regex(/^https:\/\/\S+$/, "an https:// image URL")
     .nullable()
     .optional(),
+  /** The chat header's image (https, 1.0.49), instead of `iconUrl` or the built-in icon there; absent = as before. */
+  headerIconUrl: HttpsImageUrl(),
+  /** A small round image beside each answer of the assistant (https, 1.0.49), not beside a person's replies; absent = none. */
+  messageIconUrl: HttpsImageUrl(),
+  /** A picture above the greeting on the start screen (https, 1.0.49), decorative; absent = none. */
+  welcomeImageUrl: HttpsImageUrl(),
 };
 
 /**
