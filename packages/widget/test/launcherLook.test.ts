@@ -789,31 +789,41 @@ describe("after the review of 1.0.47", () => {
     expect(hint()!.querySelectorAll(".ga-line")).toHaveLength(3);
   });
 
-  it("beside the picture with text, the hint shows above the button as with every style: its bubble stays", async () => {
+  it("beside the picture with text, the hint takes the text's place: one prompt at a time, never a second one above", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const app = recordingApp();
     await load({ ...capsule, teaser: "Ciao!", teaserDelay: 1 });
-    // No rule of its own for the hint, nothing hides the bubble (on a narrow screen the picture is alone, hint or not).
-    const rules = host()
-      .shadowRoot!.adoptedStyleSheets.filter((s) => (s as CSSStyleSheet & { gaName?: string }).gaName === "launcher-look")
-      .flatMap((s) => [...s.cssRules].map((r) => withoutOldTokens(r.cssText)));
-    const isNarrow = (css: string) => css.startsWith("@media (max-width:575px)") || css.startsWith("@media (max-width: 575px)");
-    expect(rules.filter(isNarrow)).toHaveLength(1);
-    const wide = rules.filter((css) => !isNarrow(css)).join("");
-    expect(wide).not.toMatch(/\.ga-teaser[\s,{]|~ ?\.ga-teaser|ga-hint-on/);
-    expect(wide).not.toMatch(/\.ga-l-capsule[^{}]*ga-launcher-label[^{}]*\{[^}]*(visibility: ?hidden|display: ?none)/);
+    // The text and the hint are one pill tucked under the picture, with the site's colour as a line under the text.
+    const sheet = lookSheet();
+    expect(sheet).toMatch(/\.ga-l-capsule \.ga-launcher-label[^{}]*\{[^}]*margin-right: ?calc\(/);
+    expect(sheet).toMatch(/\.ga-teaser\.ga-teaser-side[^{}]*\{[^}]*right: ?calc\(var\(--ga-offset-x, ?20px\) \+ var\(--ga-launcher-size, ?56px\) ?\/ ?2\)/);
+    expect(sheet).toMatch(/\.ga-l-side-hint[^{}]*\.ga-launcher-label[^{}]*\{[^}]*display: ?none/);
     await vi.advanceTimersByTimeAsync(999);
     expect(hint()).toBeNull();
+    expect(launcher().classList.contains("ga-l-side-hint")).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    // The loader's hint, once: one line, a status message.
+    // The hint, beside the picture in the text's place: the text is hidden while it shows.
     expect(hintText()).toBe("Ciao!");
-    expect(hint()!.querySelector(".ga-lines")).toBeNull();
+    expect(hint()!.classList.contains("ga-teaser-side")).toBe(true);
+    expect(launcher().classList.contains("ga-l-side-hint")).toBe(true);
+    expect(host().shadowRoot!.querySelectorAll(".ga-teaser")).toHaveLength(1);
     expect(hint()!.getAttribute("role")).toBe("status");
     expect(sessionStorage.getItem(KEY)).toBe("1");
     hint()!.querySelector<HTMLButtonElement>(".ga-teaser-text")!.click();
     await settle();
     expect(app.opened()).toBe(1);
     expect(hint()).toBeNull();
+    expect(launcher().classList.contains("ga-l-side-hint")).toBe(false);
+  });
+
+  it("a button with its text inside it (pill) shows its hint beside it too, never above it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    recordingApp();
+    await load({ ...capsule, launcherStyle: "pill", teaser: "Ciao!", teaserDelay: 0 });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(hintText()).toBe("Ciao!");
+    expect(hint()!.classList.contains("ga-teaser-side")).toBe(true);
+    expect(launcher().classList.contains("ga-l-side-hint")).toBe(true);
   });
 
   it("the text beside the picture has a × of its own: pressed, the text and the hint go for the tab", async () => {
@@ -826,7 +836,7 @@ describe("after the review of 1.0.47", () => {
     expect(x()!.type).toBe("button");
     expect(x()!.getAttribute("aria-label")).toBe("Dismiss: Chiedi a noi");
     expect(launcher().classList.contains("ga-l-x")).toBe(true);
-    expect(lookSheet()).toMatch(/\.ga-l-capsule\.ga-l-x \.ga-launcher-label[^{}]*\{[^}]*padding-right: ?40px/);
+    expect(lookSheet()).toMatch(/\.ga-l-capsule\.ga-l-x \.ga-launcher-label[^{}]*\{[^}]*padding-right: ?calc\(var\(--ga-launcher-size, ?56px\) ?\/ ?2 \+ 42px\)/);
     // From the keyboard (no pointer: detail 0) the focus goes to the button; the text goes, the button stays.
     x()!.click();
     expect(x()).toBeNull();

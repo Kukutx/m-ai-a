@@ -2,6 +2,15 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.50 (Unreleased)
+
+### Fixes
+
+- **One prompt beside the button, never two.** A button with text (`pill`, `avatar-capsule`) showed its hint in a second bubble above the text («Chiedi a M-AI-A» under «Come richiedo la palestra comunale?»). The hint now takes the text's place in the same pill and the text comes back when it ends; a round button without text keeps the hint above it. The server marks such a widget for the button's styles file (`launcherLook`), so its public config gains that one field.
+- **The text beside the picture is one pill tucked under it**, with a thin line in the accent colour under the text, in the site's colours and font, light and dark; its × sits next to the picture.
+- **Hover shows the pill, steady.** With the pointer on a button with text (or keyboard focus) and a hint set, the pill shows the greeting (a rotating widget without one: its first question) and stays still while the pointer rests; a hint closed under the pointer does not come back until the pointer leaves; a touch opens the chat as before. A button whose text shows on hover only (`launcherLabelMode: "hover"`) keeps showing its text.
+- **No flash of blue when the chat opens right after the page loads.** Opened before its settings arrived, the chat drew the default theme for a frame before the site's colours; it now keeps the colours the loader already drew until the settings come.
+
 ## 1.0.49
 
 ### Before you upgrade

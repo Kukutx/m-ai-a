@@ -31,7 +31,9 @@ export const LEAVE_MS = 1000;
 
 const FONT = `var(--ga-font,${SYSTEM_FONT})`;
 const SHADOW = "var(--ga-launcher-shadow,0 6px 24px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.12))";
-const CARD_SHADOW = "0 8px 28px rgba(16,24,40,.18),0 1px 4px rgba(16,24,40,.1)";
+/** The pill of the button text and of a hint beside the button: one shape, tucked under the picture. */
+const PILL_SHADOW = "0 4px 18px rgba(16,24,40,.12),0 1px 3px rgba(16,24,40,.08)";
+const PILL_BORDER = "1px solid color-mix(in srgb,var(--ga-accent) 16%,transparent)";
 const ACCENT_BG = "var(--ga-launcher-bg,var(--ga-accent))";
 const ACCENT_FG = "var(--ga-launcher-fg,var(--ga-accent-text))";
 /** The disc behind a picture on the button (its content box): a transparent mascot stands on the button colour. */
@@ -53,6 +55,11 @@ const HALO = "0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,
  */
 function lookCss(side: string, rtl: boolean, size: string): string {
   const dir = (side == "left") != rtl ? "row" : "row-reverse";
+  const far = side == "left" ? "right" : "left";
+  // The pill's height: three quarters of the picture, more when the visitor's text is larger.
+  const PILL_H = `max(calc(${SIZE}*.72),calc(14.5px*var(--ga-text-scale,1)*1.3 + 18px))`;
+  // A thin line in the site's colour under the text, growing towards the picture.
+  const LINE = `linear-gradient(to ${side},color-mix(in srgb,var(--ga-accent) 18%,transparent),var(--ga-accent)) ${far} 20px bottom 9px/calc(100% - 20px) 2px no-repeat`;
   return /* css */ `${size}
 :host .ga-launcher.ga-pill{height:calc(${SIZE} - 4px)}
 :host .ga-l-icon .ga-look-icon svg,:host .ga-l-icon .ga-look-img,:host .ga-l-avatar .ga-look-icon svg,:host .ga-l-capsule .ga-look-icon svg{width:calc(${SIZE}*15/28);height:calc(${SIZE}*15/28)}
@@ -70,16 +77,18 @@ object-fit:cover;background:${DISC} content-box,var(--ga-bg,#fff)}
 :host .ga-l-avatar .ga-look-img.ga-fit,:host .ga-l-capsule .ga-look-img.ga-fit{position:relative;object-fit:contain;border:0;border-radius:0;background:none;box-shadow:none;pointer-events:none;
 padding:calc((${SIZE} - var(--ga-fit)*(${SIZE} - 8px))/2)}
 :host .ga-l-avatar.ga-l-fit:not([aria-expanded=true]){background:#fff;box-shadow:${RING},${SHADOW}}
-:host .ga-l-capsule.ga-l-fit:not([aria-expanded=true])::before{content:"";position:absolute;top:0;${side}:0;width:${SIZE};height:${SIZE};border-radius:50%;background:#fff;box-shadow:${RING},${SHADOW}}
+:host .ga-l-capsule.ga-l-fit:not([aria-expanded=true])::before{content:"";position:absolute;top:0;${side}:0;z-index:1;width:${SIZE};height:${SIZE};border-radius:50%;background:#fff;box-shadow:${RING},${SHADOW}}
 :host([data-ga-scheme=dark]) .ga-l-avatar.ga-l-fit,:host([data-ga-scheme=dark]) .ga-l-capsule.ga-l-fit::before{background:var(--ga-surface,#25272c)}
 :host .ga-l-capsule.ga-launcher{width:auto;height:${SIZE};max-width:calc(100vw - 40px);padding:0;display:flex;flex-direction:${dir};align-items:center;gap:12px;
 background:none;border:0;box-shadow:none;border-radius:calc(${SIZE}/2);color:var(--ga-fg,#16181d);white-space:normal}
-:host .ga-l-capsule>.ga-look-img,:host .ga-l-capsule>.ga-look-icon{flex:none;box-sizing:border-box;width:${SIZE};height:${SIZE};border-radius:50%;box-shadow:${SHADOW}}
+:host .ga-l-capsule.ga-launcher:not([aria-expanded=true]){gap:0}
+:host .ga-l-capsule>.ga-look-img,:host .ga-l-capsule>.ga-look-icon{position:relative;z-index:2;flex:none;box-sizing:border-box;width:${SIZE};height:${SIZE};border-radius:50%;box-shadow:${SHADOW}}
 :host .ga-l-capsule>.ga-look-icon{border:var(--ga-launcher-border,none);background:${ACCENT_BG};color:${ACCENT_FG};box-shadow:${SHADOW}}
-:host .ga-l-capsule .ga-launcher-label,:host .ga-l-capsule:not(.ga-pill)::after{min-width:0;padding:10px 16px;border-radius:var(--ga-launcher-pill-radius,26px);
-background:var(--ga-bg,#fff);color:var(--ga-fg,#16181d);box-shadow:${CARD_SHADOW};font:600 14.5px/1.25 ${FONT};font-size:calc(14.5px * var(--ga-text-scale,1));
-display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:break-word;text-wrap:balance}
-:host([data-ga-scheme=dark]) .ga-l-capsule .ga-launcher-label,:host([data-ga-scheme=dark]) .ga-l-capsule::after{background:var(--ga-surface,#25272c);color:var(--ga-fg,#ececee)}
+:host .ga-l-capsule .ga-launcher-label,:host .ga-l-capsule:not(.ga-pill)::after{position:relative;z-index:0;display:block;box-sizing:border-box;min-width:0;
+height:${PILL_H};line-height:calc(${PILL_H} - 4px);margin-${side}:calc(${SIZE}/-2);padding-block:0;padding-${far}:20px;padding-${side}:calc(${SIZE}/2 + 16px);
+border:${PILL_BORDER};border-radius:999px;background:${LINE},var(--ga-bg,#fff);color:var(--ga-fg,#16181d);box-shadow:${PILL_SHADOW};
+font:600 14.5px/1 ${FONT};font-size:calc(14.5px * var(--ga-text-scale,1));line-height:calc(${PILL_H} - 4px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:host([data-ga-scheme=dark]) .ga-l-capsule .ga-launcher-label,:host([data-ga-scheme=dark]) .ga-l-capsule::after{background:${LINE},var(--ga-surface,#25272c);color:var(--ga-fg,#ececee)}
 :host .ga-l-capsule:focus-visible{box-shadow:${HALO}}
 :host .ga-l-avatar:focus-visible{box-shadow:${RING},${HALO}}
 :host :is(.ga-l-avatar,.ga-l-capsule).ga-launcher:hover{filter:none;transform:none}
@@ -90,8 +99,8 @@ display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hi
 :host :is(.ga-l-side-hint,.ga-l-label-off,.ga-l-hover-label:not(:hover):not(:focus-visible)){gap:0}
 :host :is(.ga-l-side-hint,.ga-l-label-off,.ga-l-hover-label:not(:hover):not(:focus-visible)) .ga-launcher-label,
 :host :is(.ga-l-side-hint,.ga-l-label-off,.ga-l-hover-label:not(:hover):not(:focus-visible)):not(.ga-pill)::after{display:none}
-:host .ga-l-capsule.ga-l-x .ga-launcher-label,:host .ga-l-capsule.ga-l-x:not(.ga-pill)::after{padding-${side}:40px}
-.ga-l-label-close{position:fixed;bottom:calc(var(--ga-offset-y,20px) + (${SIZE} - 28px)/2);${side}:calc(var(--ga-offset-x,20px) + ${SIZE} + 18px);
+:host .ga-l-capsule.ga-l-x .ga-launcher-label,:host .ga-l-capsule.ga-l-x:not(.ga-pill)::after{padding-${side}:calc(${SIZE}/2 + 42px)}
+.ga-l-label-close{position:fixed;bottom:calc(var(--ga-offset-y,20px) + (${SIZE} - 28px)/2);${side}:calc(var(--ga-offset-x,20px) + ${SIZE} + 8px);
 z-index:var(--ga-z-index,2147483000);box-sizing:border-box;width:28px;height:28px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;
 background:transparent;color:var(--ga-muted,#5b6270);font:400 20px/1 ${FONT};cursor:pointer;transition:background-color .15s,color .15s}
 .ga-l-label-close:hover{background:var(--ga-surface-2,rgba(16,24,40,.07));color:var(--ga-fg,#16181d)}
@@ -100,15 +109,19 @@ background:transparent;color:var(--ga-muted,#5b6270);font:400 20px/1 ${FONT};cur
 @media (max-width:575px){:host .ga-l-capsule:not([aria-expanded=true]){gap:0}
 :host .ga-l-capsule .ga-launcher-label,:host .ga-l-capsule:not(.ga-pill)::after,.ga-l-label-close{display:none}}
 :host .ga-l-pill:is(.ga-l-side-hint,.ga-l-hover-label:not(:hover):not(:focus-visible)):not([aria-expanded=true]){width:${SIZE};height:${SIZE};border-radius:var(--ga-launcher-radius,50%);padding:0;justify-content:center}
-.ga-teaser.ga-teaser-side{bottom:var(--ga-offset-y,20px);${side}:calc(var(--ga-offset-x,20px) + ${SIZE} + 12px);
-max-width:min(280px,calc(100vw - var(--ga-offset-x,20px) - ${SIZE} - 36px));min-height:${SIZE};box-sizing:border-box;
-border-inline-start:0;border-radius:var(--ga-launcher-pill-radius,24px);align-items:center}
+.ga-teaser.ga-teaser-side{bottom:calc(var(--ga-offset-y,20px) + ${SIZE}/2);translate:0 min(50%,calc(var(--ga-offset-y,20px) + ${SIZE}/2 - 8px));${side}:calc(var(--ga-offset-x,20px) + ${SIZE}/2);
+z-index:calc(var(--ga-z-index,2147483000) - 1);max-width:min(380px,calc(100vw - var(--ga-offset-x,20px) - ${SIZE}/2 - 16px));min-height:${PILL_H};
+box-sizing:border-box;gap:6px;padding-block:8px 13px;padding-${far}:20px;padding-${side}:calc(${SIZE}/2 + 8px);border:${PILL_BORDER};
+border-radius:calc(${PILL_H}/2);background:${LINE},var(--ga-bg,#fff);box-shadow:${PILL_SHADOW};align-items:center;font-weight:600;line-height:1.3;
+animation:ga-pill-in .25s ease-out}
+:host([data-ga-scheme=dark]) .ga-teaser.ga-teaser-side{background:${LINE},var(--ga-surface,#25272c)}
+@keyframes ga-pill-in{from{opacity:0}to{opacity:1}}
 :host .ga-launcher-label,:host .ga-l-pill::after,:host .ga-l-capsule::after,.ga-teaser-text,.ga-line{unicode-bidi:plaintext;text-align:start}
 .ga-lines{display:grid;align-items:center}
 .ga-line{grid-area:1/1;visibility:hidden}
 .ga-line.ga-now{visibility:visible;animation:ga-line-in .25s ease-out}
 @keyframes ga-line-in{from{opacity:0}to{opacity:1}}
-@media (prefers-reduced-motion:reduce){.ga-line.ga-now{animation:none}:host .ga-l-avatar.ga-launcher:hover,:host .ga-l-capsule:hover>:is(.ga-look-img,.ga-look-icon){transform:none!important}}
+@media (prefers-reduced-motion:reduce){.ga-line.ga-now,.ga-teaser.ga-teaser-side{animation:none}:host .ga-l-avatar.ga-launcher:hover,:host .ga-l-capsule:hover>:is(.ga-look-img,.ga-look-icon){transform:none!important}}
 @media (forced-colors:active){:host .ga-l-capsule .ga-launcher-label,:host .ga-l-capsule::after,:host .ga-l-capsule::before,.ga-teaser-side{border:1px solid CanvasText}
 .ga-l-label-close{color:ButtonText}}`;
 }
@@ -216,7 +229,11 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   const rotate = t.teaserMode == "rotate" && !reduce && lines.length > 1;
   /** The one line of a hint that does not rotate: the greeting, or in `rotate` a question alone (no greeting set). */
   const single = rotate ? "" : t.teaserMode == "rotate" && !reduce ? (lines[0] ?? "") : greeting;
-  const hover = t.teaserOnHover === true && !!greeting;
+  // On hover (and keyboard focus) a button with text, or the round picture beside it, shows its pill with the greeting
+  // (in `rotate` a question alone without one), steady under the pointer, also after the tab's own hint has ended. Only
+  // with a hint set, and not where the text itself shows on hover (launcherLabelMode "hover").
+  const hinted = !!greeting || (t.teaserMode == "rotate" && lines.length > 0);
+  const hover = (t.teaserOnHover === true && !!greeting) || ((capsule || style == "pill") && hinted && t.launcherLabelMode != "hover");
   const delay = Math.max(0, Math.min(120, options.teaserDelay ?? t.teaserDelay ?? 8)) * 1000;
 
   // ------------------------------------------------------------ pictures
@@ -322,7 +339,8 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
 
   // ------------------------------------------------------------ the hint
   /** Its own hint: rotating, with hover, a question alone, beside the button, or without ×; else the loader's. */
-  const beside = t.teaserPlacement == "beside";
+  // Beside the button whenever the button shows text: one prompt at a time, the hint in the text's own place.
+  const beside = t.teaserPlacement == "beside" || capsule || style == "pill";
   const closable = rotate || t.teaserClosable !== false;
   const own = rotate || hover || single != greeting || beside || !closable;
   let hint: HTMLDivElement | null = null;
@@ -330,6 +348,8 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   let line = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let leave: ReturnType<typeof setTimeout> | undefined;
+  /** Closed by the visitor with the pointer on it: the button that comes back under the pointer does not bring it back. */
+  let veto = false;
   /** The pointer on the hint, the focus in it: its line stays (nobody presses a question they have not read). */
   let onHint = false;
   let focusIn = false;
@@ -350,6 +370,7 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   /** Ends the hint for this tab: its close button, Esc in the widget, a press on it, or the chat opened. */
   function end() {
     clearTimeout(timer);
+    if (onHint || hovered) (veto = true), document.addEventListener("pointermove", unveto, { passive: true });
     still = true;
     remember();
     hide();
@@ -365,7 +386,13 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     if (!hint) {
       hint = document.createElement("div");
       hint.className = "ga-teaser" + (beside ? " ga-teaser-side" : "");
-      if (beside) launcher.classList.add("ga-l-side-hint");
+      if (beside) {
+        // At least as wide as the text it replaces: the pill never shrinks under a pointer resting on its far end.
+        const r = launcher.getBoundingClientRect();
+        const disc = launcher.querySelector(".ga-look-img,.ga-look-icon")?.getBoundingClientRect().width || r.height;
+        if (r.width > disc + 1) hint.style.minWidth = `${r.width - disc / 2}px`;
+        launcher.classList.add("ga-l-side-hint");
+      }
       // Today's single hint is a status message; a rotating one is never read out line by line.
       if (status) hint.setAttribute("role", "status");
       body = document.createElement("button");
@@ -429,6 +456,14 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     else body!.removeAttribute("aria-describedby");
     shown = kind;
     paint();
+  }
+  /** The veto ends once the pointer has left the button (or moves elsewhere): a new hover shows the hint again. */
+  function lift() {
+    veto = false;
+    document.removeEventListener("pointermove", unveto);
+  }
+  function unveto(e: PointerEvent) {
+    if (!e.composedPath().includes(launcher)) lift();
   }
   /** The pointer or the focus left the button or the hint: a hover hint goes a second after both have left. */
   function away() {
@@ -501,6 +536,7 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     launcher.addEventListener("pointerenter", (e) => {
       if (e.pointerType == "touch") return;
       hovered = true;
+      if (veto) return paint();
       if (hover && !shown) show(0, "hover");
       else clearTimeout(leave);
       paint();
@@ -508,6 +544,7 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     launcher.addEventListener("pointerleave", (e) => {
       if (e.pointerType == "touch") return;
       hovered = false;
+      lift();
       away();
     });
   }

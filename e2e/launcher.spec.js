@@ -98,11 +98,13 @@ test("each style and size draws its button, with the label as its name", async (
       expect(Math.round(box.height), style).toBe(size - 4);
       await expect(button.locator(".ga-launcher-label")).toHaveText("Ask the town");
     } else {
-      // The picture round at the size, the text in a bubble beside it, within the window.
+      // The picture round at the size, the text in a pill tucked under it (its end behind the circle's near half), within
+      // the window.
       const disc = await button.locator(".ga-look-img").boundingBox();
       expect([Math.round(disc.width), Math.round(disc.height)]).toEqual([size, size]);
       const bubble = await button.locator(".ga-launcher-label").boundingBox();
-      expect(bubble.x + bubble.width).toBeLessThan(disc.x);
+      expect(bubble.x + bubble.width).toBeGreaterThan(disc.x);
+      expect(bubble.x + bubble.width).toBeLessThanOrEqual(disc.x + disc.width / 2 + 1);
       expect(bubble.x).toBeGreaterThan(0);
     }
     if (style.startsWith("avatar")) await expect(button.locator("img.ga-look-img")).toHaveAttribute("src", pictures.still);
@@ -496,44 +498,46 @@ test("a greeting on hover stays while the pointer rests on the button; the rotat
   await expect(page.locator(".ga-teaser .ga-line")).toHaveCount(3);
 });
 
-test("beside the picture with text: the hint shows above the button, the bubble stays, and a pointer resting on the bubble keeps both steady", async ({ page, request }) => {
+test("beside the picture with text, the hint takes the text's place in the same pill, one prompt at a time; a pointer resting on it keeps it steady", async ({ page, request }) => {
   const pictures = await buttonPictures(page);
   const w = await town.widget(request, { launcherStyle: "avatar-capsule", launcherLabel: "Ask the town, we are here", iconUrl: pictures.still, teaser: "Hi!", teaserDelay: 1, teaserOnHover: true });
   await openPaused(page, w.id);
   const label = launcher(page).locator(".ga-launcher-label");
   const box = await label.boundingBox();
-  // Shown once by itself: the loader's hint above the button, as with every style; the bubble stays as it is.
+  const disc = await launcher(page).locator(".ga-look-img").boundingBox();
+  // Shown once by itself: in the text's place, centred on the picture and tucked under it; never a second bubble.
   await page.clock.runFor(1000);
   await expect(hintText(page)).toHaveText("Hi!");
+  await expect(hint(page)).toHaveCount(1);
   await expect(hint(page)).toHaveAttribute("role", "status");
   await page.clock.resume();
   await page.waitForTimeout(300);
-  await expect(label).toHaveCSS("visibility", "visible");
-  expect(await label.boundingBox()).toEqual(box);
-  const button = await launcher(page).boundingBox();
-  const above = await hint(page).boundingBox();
-  expect(above.y + above.height).toBeLessThanOrEqual(button.y);
-  // A press on the bubble opens the chat: nothing unseen takes it.
-  expect(await label.evaluate((el) => el.getRootNode().elementFromPoint(el.getBoundingClientRect().x + 20, el.getBoundingClientRect().y + el.offsetHeight / 2) === el)).toBe(true);
+  await expect(label).toBeHidden();
+  const pill = await hint(page).boundingBox();
+  expect(Math.abs(pill.y + pill.height / 2 - (disc.y + disc.height / 2))).toBeLessThanOrEqual(1);
+  expect(pill.x + pill.width).toBeGreaterThan(disc.x);
+  expect(pill.x + pill.width).toBeLessThanOrEqual(disc.x + disc.width / 2 + 1);
+  // A press on the pill's text reaches it: nothing unseen takes it.
+  const text = page.locator(".ga-teaser-text");
+  expect(await text.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(el.getRootNode().elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);
+  // Closed: the text comes back where it was, and a press on it opens the chat.
   await page.getByRole("button", { name: "Dismiss", exact: true }).click();
   await expect(hint(page)).toHaveCount(0);
-  // The pointer rests on the far end of the bubble (the greeting is shorter): it shows and stays, the button keeps its
-  // size.
+  await expect(label).toBeVisible();
+  expect(await label.boundingBox()).toEqual(box);
+  expect(await label.evaluate((el) => el.getRootNode().elementFromPoint(el.getBoundingClientRect().x + 20, el.getBoundingClientRect().y + el.offsetHeight / 2) === el)).toBe(true);
+  // The pointer comes back and rests on the far end of the text: the greeting shows in its place and stays still.
   await page.mouse.move(box.x - 200, box.y - 200);
   await page.mouse.move(box.x + 8, box.y + box.height / 2);
   await expect(hintText(page)).toHaveText("Hi!");
-  // Hovered, the button rises by 1 px as today's does (a short transition); then it stays put.
   await page.waitForTimeout(400);
-  const hovered = await label.boundingBox();
-  expect({ ...hovered, y: 0 }).toEqual({ ...box, y: 0 });
-  expect(Math.abs(hovered.y - box.y)).toBeLessThanOrEqual(1);
-  const seen = [];
+  const held = await hint(page).boundingBox();
   for (let i = 0; i < 12; i++) {
     await page.waitForTimeout(250);
-    seen.push((await hint(page).count()) > 0);
+    await expect(hint(page)).toHaveCount(1);
+    expect(await hint(page).boundingBox()).toEqual(held);
   }
-  expect(seen.every(Boolean)).toBe(true);
-  expect(await label.boundingBox()).toEqual(hovered);
+  await expect(page.locator(".ga-teaser .ga-line")).toHaveCount(1);
 });
 
 for (const how of ["the keyboard", "the mouse"])
@@ -621,7 +625,7 @@ for (const [screen, viewport] of [
   ["desktop", { width: 1920, height: 1080 }],
   ["laptop", { width: 1366, height: 768 }],
 ])
-  test(`the picture with text's rotating hint shows above the button, clear of a bar fixed at the page's bottom (${screen})`, async ({ page, request }) => {
+  test(`the picture with text's rotating hint takes the text's place: over a bar fixed at the page's bottom it covers no more than the button does (${screen})`, async ({ page, request }) => {
     await page.setViewportSize(viewport);
     // A consent bar as sites have: across the bottom, its buttons in a centred column.
     await page.addInitScript(() =>
@@ -644,7 +648,7 @@ for (const [screen, viewport] of [
       teaserDelay: 2,
     });
     await openPaused(page, w.id);
-    const bar = await page.locator("#bar").boundingBox();
+    await expect(page.locator("#bar")).toBeVisible();
     for (const [run, line] of [
       [2000, "Hello, I am the town's virtual assistant. How can I help you?"],
       [4000, Q1],
@@ -652,14 +656,16 @@ for (const [screen, viewport] of [
       await page.clock.runFor(run);
       await expect(hintText(page)).toHaveText(line);
       const box = await hint(page).boundingBox();
-      const button = await launcher(page).boundingBox();
-      expect(box.y + box.height, line).toBeLessThanOrEqual(button.y);
-      expect(box.y + box.height, line).toBeLessThanOrEqual(bar.y);
+      const disc = await launcher(page).locator(".ga-look-img").boundingBox();
+      // The pill stays within the button's band: no higher and no lower than the picture.
+      expect(box.y, line).toBeGreaterThanOrEqual(disc.y - 1);
+      expect(box.y + box.height, line).toBeLessThanOrEqual(disc.y + disc.height + 1);
+      expect(box.x, line).toBeGreaterThanOrEqual(0);
     }
   });
 
 for (const position of ["bottom-right", "bottom-left"]) {
-  test(`on a right-to-left page the picture with text keeps its picture in the corner, its hint above it, each text in its own direction (${position})`, async ({ page, request }) => {
+  test(`on a right-to-left page the picture with text keeps its picture in the corner, its hint in the text's place beside it, each text in its own direction (${position})`, async ({ page, request }) => {
     await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => document.documentElement.setAttribute("dir", "rtl")));
     const pictures = await buttonPictures(page);
     const w = await town.widget(request, { position, launcherStyle: "avatar-capsule", launcherLabel: "Ask the town?", iconUrl: pictures.still, teaser: "Hello, how can I help?", teaserDelay: 0 });
@@ -669,18 +675,22 @@ for (const position of ["bottom-right", "bottom-left"]) {
     const width = page.viewportSize().width;
     const disc = await launcher(page).locator(".ga-look-img").boundingBox();
     const bubble = await hint(page).boundingBox();
+    // The pill tucked under the picture, on its page side, centred on it.
     if (position === "bottom-right") {
       expect(Math.round(disc.x + disc.width)).toBe(width - 20);
-      expect(Math.round(bubble.x + bubble.width)).toBe(width - 20);
+      expect(Math.round(bubble.x + bubble.width)).toBe(Math.round(disc.x + disc.width / 2));
     } else {
       expect(Math.round(disc.x)).toBe(20);
-      expect(Math.round(bubble.x)).toBe(20);
+      expect(Math.round(bubble.x)).toBe(Math.round(disc.x + disc.width / 2));
     }
-    expect(bubble.y + bubble.height).toBeLessThanOrEqual(disc.y);
+    expect(Math.abs(bubble.y + bubble.height / 2 - (disc.y + disc.height / 2))).toBeLessThanOrEqual(1);
     // The bubble follows the page (its × on the left), its English text runs left to right: the question mark last, on
     // the right; the button text too.
     await expect(hint(page)).toHaveCSS("direction", "rtl");
     for (const el of [page.locator(".ga-teaser-text"), launcher(page).locator(".ga-launcher-label")]) {
+      // The button text shows once the hint is closed.
+      if (!(await el.isVisible())) await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+      await expect(el).toBeVisible();
       const [first, last] = await el.evaluate((e) => {
         const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
         const node = walk.nextNode();
@@ -889,7 +899,9 @@ test("a side hint replaces the label without leaving a narrow screen", async ({ 
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.y + box.height).toBeLessThanOrEqual(600);
-  expect(box.x + box.width).toBeLessThanOrEqual((await launcher(page).boundingBox()).x);
+  // Tucked under the button's near half, never past its middle.
+  const button = await launcher(page).boundingBox();
+  expect(box.x + box.width).toBeLessThanOrEqual(button.x + button.width / 2 + 1);
   await hintText(page).click();
   await expect(page.locator(".ga-panel")).toBeVisible();
 });
