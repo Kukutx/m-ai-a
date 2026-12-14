@@ -139,6 +139,15 @@ describe("the version a visitor acknowledges", () => {
     expect(given(widget({}, {}, `${NOTICE}/v2`), V1049, "it-IT")).toBe(false);
   });
 
+  it("asks again for 1.0.49's version where a new language's text is the same but its notice address came since", () => {
+    // The widget's own Slovenian text, read on 1.0.49 too; a Slovenian address of its own, which 1.0.49 did not link.
+    const slAddress = widget({ sl: "Prebral sem [obvestilo] občine" }, { sl: { privacyUrl: `${NOTICE}-sl` } });
+    expect(given(slAddress, "nWtbyIT5g25ORznm", "sl-SI")).toBe(false);
+    for (const l of ["it-IT", "en-GB"]) expect(given(slAddress, "nWtbyIT5g25ORznm", l), l).toBe(true);
+    expect(slAddress.earlier?.languages).toContain("it");
+    expect(slAddress.earlier?.languages).not.toContain("sl");
+  });
+
   it("takes a 1.0.49 version before a search only where it still counts, and refuses with the visitor's notice", () => {
     const w = { id: "wgt_1", default_locale: "it", texts: {}, theme: { privacyUrl: NOTICE, privacyAck: { enabled: true, texts: {}, reaskDays: null, alsoBefore: ["search"] } } } as never;
     expect(() => requireAckBefore(w, "search", V1049, "it-IT")).not.toThrow();
@@ -465,5 +474,18 @@ describe.skipIf(!DB)("privacy acknowledgement over the public API (postgres)", (
     const rows = await sql<{ id: string; privacy_ack_version: string }[]>`SELECT id, privacy_ack_version FROM conversations WHERE id IN ${sql([fresh, started.id])}`;
     // The English visitor's current version is English's own (its built-in text differs from the main one).
     expect(Object.fromEntries(rows.map((r) => [r.id, r.privacy_ack_version]))).toEqual({ [fresh]: cfg.version, [started.id]: cfg.versions.en });
+  });
+
+  it("asks again after the days set a visitor whose conversation holds 1.0.49's version", async () => {
+    await setAck({ enabled: true, reaskDays: 30 });
+    const V1049 = "UFo5uaLExm_kOwgo";
+    expect((await json(req("GET", `/v1/widgets/${widgetId}/config`), 200)).privacyAck.earlier.version).toBe(V1049);
+    const token = await session("it-IT", "anon-privacy-v149-days-visitor");
+    const recent = await newConversation(token);
+    const old = await newConversation(token);
+    await sql`UPDATE conversations SET privacy_ack_version = ${V1049}, privacy_ack_at = now() - interval '29 days' WHERE id = ${recent}`;
+    await sql`UPDATE conversations SET privacy_ack_version = ${V1049}, privacy_ack_at = now() - interval '31 days' WHERE id = ${old}`;
+    await settled(token, (await json(ask(token, recent), 202)).run.id);
+    expect((await json(ask(token, old), 428)).error.details.reaskDays).toBe(30);
   });
 });

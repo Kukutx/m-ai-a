@@ -256,6 +256,17 @@ describe("acknowledgement of the privacy notice", () => {
     expect(s.sent.filter((r) => r.path.endsWith("/privacy-ack")).map((r) => r.body)).toEqual([{ version: "v-it" }]);
   });
 
+  it("does not count the version 1.0.49 kept longer than the days set, nor keep it as the current one", async () => {
+    const at = Date.now() - 31 * 86_400_000;
+    window.localStorage.setItem("m-ai-a:wgt_1:privacyAck", `v49,${at}`);
+    server({ ...ACK, version: "v-it", reaskDays: 30, earlier: { version: "v49", languages: ["it", "en"] } }, "v-it");
+    const w = mount("it");
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    expect(shown(w)).toBe(true);
+    expect(window.localStorage.getItem("m-ai-a:wgt_1:privacyAck")).toBe(`v49,${at}`);
+  });
+
   it("does not count the version 1.0.49 kept for a visitor whose notice changed (a Slovenian one)", async () => {
     window.localStorage.setItem("m-ai-a:wgt_1:privacyAck", `v49,${Date.now()}`);
     server({ ...ACK, version: "v-it", versions: { sl: "v-sl" }, earlier: { version: "v49", languages: ["it", "en"] } }, "v-sl");
