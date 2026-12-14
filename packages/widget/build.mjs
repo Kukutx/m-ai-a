@@ -279,7 +279,8 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // gzip) for the label's close button remembered per tab, the moving image once per tab, the always or on-hover label,
 // the hint above or beside the button with its own close, and the ring drawn around transparent pictures.
 // 190 KB (2026-12-14, 1.0.49; measured 193,632 / 59,612 B gzip): all of the above together; that file 18,656 / 6,940 B.
-const BUDGET = { loader: 20 * 1024, loaderGzip: 8.3 * 1024, app: 190 * 1024, look: 19 * 1024 };
+// 191 KB (2026-12-14, 1.0.49; measured 194,778 / 59,918 B gzip, 1,146 B more): SVG pictures drawn in the site's colour.
+const BUDGET = { loader: 20 * 1024, loaderGzip: 8.3 * 1024, app: 191 * 1024, look: 19 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

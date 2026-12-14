@@ -32,11 +32,18 @@ function sse(text: string): Response {
   return { ok: true, status: 200, headers: new Headers(), body: stream } as unknown as Response;
 }
 
+/** Files the image host serves, by address (the rest: not found). */
+const files = new Map<string, { type: string; body: string }>();
+const served = (f: { type: string; body: string }) =>
+  ({ ok: true, status: 200, statusText: "", headers: new Headers({ "content-type": f.type }), text: async () => f.body }) as unknown as Response;
+
 /** The server, with `theme` over a plain one; `stored`: the messages of a conversation an earlier page kept. */
 function server(theme: Json, stored?: Json[]) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (u: string, init?: RequestInit) => {
+      const hosted = files.get(u);
+      if (hosted) return served(hosted);
       const path = new URL(u).pathname;
       const file = languageFile(path);
       if (file) return file;
@@ -118,6 +125,7 @@ beforeEach(() => {
   }
 });
 afterEach(() => {
+  files.clear();
   for (const h of mounted.splice(0)) h.destroy();
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
@@ -129,7 +137,8 @@ describe("the header's own image (headerIconUrl)", () => {
     const button = url("avatar.png");
     const w = mount({ iconUrl: button, headerIconUrl: header });
     w.handle.open();
-    await until(() => w.$(".ga-avatar img"));
+    // An SVG is shown once the widget knows whether it takes the site's colour (this one does not: kept as it is).
+    await until(() => w.$(".ga-avatar img")?.getAttribute("src"));
     const avatar = w.$(".ga-avatar")!;
     expect(avatar.className).toBe("ga-avatar ga-avatar-img ga-avatar-own");
     const img = avatar.querySelector("img")!;
@@ -165,11 +174,24 @@ describe("the header's own image (headerIconUrl)", () => {
   });
 
   it("without a button image, one that cannot be loaded leaves the built-in icon; an address it may not show counts as unset", async () => {
-    const w = mount({ icon: "help", headerIconUrl: url("mark.svg") });
+    const mark = url("mark.svg");
+    // The file is still being read when the image fails.
+    let release = () => {};
+    const w = mount({ icon: "help", headerIconUrl: mark });
+    const real = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (u, init) => {
+      if (u === mark) await new Promise<void>((r) => (release = r));
+      return real(u, init);
+    });
     w.handle.open();
     await until(() => w.$(".ga-avatar img"));
-    fail(w.$(".ga-avatar img")!);
+    const gone = w.$(".ga-avatar img")!;
+    fail(gone);
     expect(w.$(".ga-avatar")!.className).toBe("ga-avatar");
+    // Failed while the widget was still finding out whether it takes a colour: not loaded again afterwards.
+    release();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(gone.getAttribute("src")).toBeNull();
     expect(w.$(".ga-avatar svg")).not.toBeNull();
     for (const bad of ["http://cdn.example.org/mark.svg", "javascript:alert(1)"]) {
       const v = mount({ headerIconUrl: bad });
@@ -275,6 +297,96 @@ describe("the picture above the greeting (welcomeImageUrl)", () => {
     w.handle.close();
     await opened(w);
     expect(w.$(".ga-welcome-img")).toBeNull();
+  });
+});
+
+describe("an SVG made to take the site's colour (its styles read --maia-colore or --ga-accent)", () => {
+  const SVG = "image/svg+xml";
+  const mark = (v = "--maia-colore") =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" style="display:block"><style>.r{fill:#116777;fill:var(${v},#116777)}</style><circle class="r" cx="5" cy="5" r="5"/></svg>`;
+  // happy-dom does not carry custom properties into a shadow tree, as browsers do: the accent an image inherits there.
+  const ACCENT = "#0e6674";
+  beforeEach(() => {
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element, pseudo?: string | null) => {
+      const style = real(el, pseudo);
+      if (!(el instanceof HTMLImageElement)) return style;
+      return new Proxy(style, {
+        get: (t, k) => (k === "getPropertyValue" ? (n: string) => (n === "--ga-accent" ? ` ${ACCENT}` : t.getPropertyValue(n)) : Reflect.get(t, k)),
+      });
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+  /** The SVG an image shows, read back from its data: address. */
+  const shown = (img: Element) => {
+    const src = img.getAttribute("src")!;
+    expect(src.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
+    return decodeURIComponent(src.slice(src.indexOf(",") + 1));
+  };
+
+  it("is shown in the widget's accent, in the header, beside answers and above the greeting, read once", async () => {
+    const header = url("mark.svg");
+    files.set(header, { type: SVG, body: mark() });
+    const welcome = url("welcome.svg");
+    files.set(welcome, { type: `${SVG}; charset=utf-8`, body: mark("--ga-accent") });
+    const w = mount({ headerIconUrl: header, messageIconUrl: header, welcomeImageUrl: welcome });
+    await opened(w);
+    await until(() => w.$(".ga-avatar img")?.getAttribute("src") && w.$(".ga-welcome-img")?.getAttribute("src"));
+    const accent = ACCENT;
+    for (const img of [w.$(".ga-avatar img")!, w.$(".ga-welcome-img")!]) {
+      const svg = shown(img);
+      expect(svg).toContain(`style="display:block;--maia-colore:${accent};--ga-accent:${accent}"`);
+      // The file's own drawing is kept as it is.
+      expect(svg).toContain('<circle class="r" cx="5" cy="5" r="5"');
+    }
+    expect(w.$(".ga-avatar img")!.getAttribute("data-src")).toBe(header);
+    await ask(w);
+    await until(() => w.$(".ga-msg-icon")?.getAttribute("src"));
+    expect(shown(w.$(".ga-msg-icon")!)).toContain(`--maia-colore:${accent}`);
+    const reads = vi.mocked(fetch).mock.calls.filter(([u]) => u === header);
+    expect(reads).toHaveLength(1);
+  });
+
+  it("one not made to take a colour, or not an SVG, keeps its own colours and its address", async () => {
+    const plain = url("plain.svg");
+    files.set(plain, { type: SVG, body: '<svg xmlns="http://www.w3.org/2000/svg"><circle fill="#116777" r="5"/></svg>' });
+    const html = url("page.svg");
+    files.set(html, { type: "text/html", body: mark() });
+    const w = mount({ headerIconUrl: plain, welcomeImageUrl: html });
+    await opened(w);
+    await until(() => w.$(".ga-avatar img")?.getAttribute("src") && w.$(".ga-welcome-img")?.getAttribute("src"));
+    expect(w.$(".ga-avatar img")!.getAttribute("src")).toBe(plain);
+    expect(w.$(".ga-welcome-img")!.getAttribute("src")).toBe(html);
+  });
+
+  it("a host that does not allow reading it, or a file that is not a whole SVG: the file as it is", async () => {
+    const closed = url("closed.svg");
+    const broken = url("broken.svg");
+    files.set(broken, { type: SVG, body: `${mark()}<g>` });
+    const w = mount({ headerIconUrl: closed, welcomeImageUrl: broken });
+    const real = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (u, init) => {
+      if (u === closed) throw new TypeError("Failed to fetch");
+      return real(u, init);
+    });
+    await opened(w);
+    await until(() => w.$(".ga-avatar img")?.getAttribute("src") && w.$(".ga-welcome-img")?.getAttribute("src"));
+    expect(w.$(".ga-avatar img")!.getAttribute("src")).toBe(closed);
+    expect(w.$(".ga-welcome-img")!.getAttribute("src")).toBe(broken);
+  });
+
+  it("a page whose rules refuse data: images shows the file as it is; only the file itself failing counts as broken", async () => {
+    const header = url("mark.svg");
+    files.set(header, { type: SVG, body: mark() });
+    const w = mount({ icon: "help", headerIconUrl: header });
+    await opened(w);
+    await until(() => w.$(".ga-avatar img")?.getAttribute("src")?.startsWith("data:"));
+    const img = w.$(".ga-avatar img")!;
+    fail(img);
+    expect(img.getAttribute("src")).toBe(header);
+    expect(w.$(".ga-avatar")!.className).toBe("ga-avatar ga-avatar-img ga-avatar-own");
+    fail(img);
+    expect(w.$(".ga-avatar")!.className).toBe("ga-avatar");
   });
 });
 

@@ -314,7 +314,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
  */
 function answerIcon(d: MessageDeps, kept: HTMLImageElement | null): HTMLImageElement | null {
   const url = d.env.cfg?.theme.messageIconUrl;
-  if (kept && kept.src === safeImageUrl(url, d.client.base)) return kept;
+  if (kept && kept.dataset.src === safeImageUrl(url, d.client.base)) return kept;
   return themeImage(url, d.client.base, "ga-msg-icon", 28, (img) => {
     const root = img.getRootNode() as Document | ShadowRoot;
     root.querySelectorAll(".ga-with-icon").forEach((m) => m.classList.remove("ga-with-icon"));
