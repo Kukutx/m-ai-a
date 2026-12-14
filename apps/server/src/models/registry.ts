@@ -6,6 +6,8 @@ import { OutputMarking, Region, type ModelAliasInfo, type ModelAliasProblem, typ
 import type { Config } from "../config.js";
 import { AnthropicChat } from "./anthropic.js";
 import { ExtractiveChat } from "./extractive.js";
+import { GeminiChat, THINKING_LEVELS } from "./gemini.js";
+import { googleCredentials } from "./googleAuth.js";
 import { OpenAICompatibleChat, OpenAICompatibleEmbeddings } from "./openaiCompatible.js";
 import { HttpReranker, type Reranker } from "./rerank.js";
 import type { VectorSearchOptions } from "../knowledge/retrieve.js";
@@ -19,6 +21,13 @@ import { regionOf } from "./region.js";
 
 /** The alias whose assistants keep their data on this network, or with services trusted for it. */
 export const PRIVATE_ALIAS = "private";
+
+/** A model id that goes into a Google API path as it is (`gemini-2.5-flash`, `gemini-2.0-flash-001`). */
+const GEMINI_MODEL = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+/** A Google Cloud project id, also an older one with a domain (`example.com:my-project`). */
+const GOOGLE_PROJECT = /^(?:[a-z][a-z0-9.-]*:)?[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
+/** A Vertex AI location: `global`, a multi-region (`eu`, `us`) or a region (`europe-west8`). */
+const GOOGLE_LOCATION = /^(?:global|eu|us|[a-z]+-[a-z]+\d+)$/;
 
 /**
  * models.json — the only place that names vendors. Assistants reference aliases.
@@ -72,6 +81,56 @@ const DeploymentSchema = z.discriminatedUnion("provider", [
     /** How its answers are marked as AI-generated (OUTPUT_MARKINGS), as the operator knows it; unset = not stated. */
     outputMarking: OutputMarking.optional(),
     /** Where it processes the data (eu, non_eu, unknown), when the default for its address is wrong. */
+    region: Region.optional(),
+  }),
+  z.object({
+    id: z.string(),
+    provider: z.literal("vertex"),
+    /** A Gemini model id (`gemini-2.5-flash`): Google's own models on Vertex AI. */
+    model: z.string().regex(GEMINI_MODEL, "a Gemini model id such as gemini-2.5-flash"),
+    /** The Google Cloud project whose Vertex AI is called (and billed). */
+    project: z.string().regex(GOOGLE_PROJECT, "a Google Cloud project id: 6 to 30 lowercase letters, digits and hyphens, starting with a letter"),
+    /** Where the calls are processed: a region (`europe-west8`), a multi-region (`eu`, `us`) or `global`. */
+    location: z.string().regex(GOOGLE_LOCATION, "a Vertex AI location such as europe-west8, eu or global"),
+    /** A key file (a service account's); unset: Application Default Credentials. */
+    credentialsFile: z.string().min(1).optional(),
+    /** true: may get the data of `private` assistants (trusted); false or unset: outside this network. */
+    private: z.boolean().optional(),
+    /** The model accepts images (every Gemini model does). */
+    vision: z.boolean().default(true),
+    /** Gemini 3 and later: how much the model thinks before it answers. */
+    thinkingLevel: z.enum(THINKING_LEVELS).optional(),
+    /** Gemini 2.5: tokens the model may think (0: off where the model allows it; -1: the model's choice). */
+    thinkingBudget: z.number().int().min(-1).max(32_768).optional(),
+    /** Longest time one streamed answer may take, in ms (default 120000). */
+    timeoutMs: z.number().int().min(1000).max(300_000).optional(),
+    /** Longest wait for the first token, in ms (default MODEL_FIRST_TOKEN_TIMEOUT_MS). */
+    firstTokenTimeoutMs: z.number().int().min(1000).max(300_000).optional(),
+    /** Longest pause between two tokens, in ms (default MODEL_STALL_TIMEOUT_MS). */
+    stallTimeoutMs: z.number().int().min(1000).max(300_000).optional(),
+    /** Calls in progress at most; more go to the next deployment of the alias. */
+    maxConcurrent: z.number().int().min(1).max(10_000).optional(),
+    /** How its answers are marked as AI-generated (OUTPUT_MARKINGS), as the operator knows it; unset = not stated. */
+    outputMarking: OutputMarking.optional(),
+    /** Where it processes the data (eu, non_eu, unknown), when the default for its location is wrong. */
+    region: Region.optional(),
+  }),
+  z.object({
+    id: z.string(),
+    provider: z.literal("gemini"),
+    /** A Gemini model id (`gemini-2.5-flash`) on Google's Gemini API. */
+    model: z.string().regex(GEMINI_MODEL, "a Gemini model id such as gemini-2.5-flash"),
+    /** A Gemini API key (Google AI Studio). */
+    apiKey: z.string().optional(),
+    private: z.boolean().optional(),
+    vision: z.boolean().default(true),
+    thinkingLevel: z.enum(THINKING_LEVELS).optional(),
+    thinkingBudget: z.number().int().min(-1).max(32_768).optional(),
+    timeoutMs: z.number().int().min(1000).max(300_000).optional(),
+    firstTokenTimeoutMs: z.number().int().min(1000).max(300_000).optional(),
+    stallTimeoutMs: z.number().int().min(1000).max(300_000).optional(),
+    maxConcurrent: z.number().int().min(1).max(10_000).optional(),
+    outputMarking: OutputMarking.optional(),
     region: Region.optional(),
   }),
   z.object({ id: z.string(), provider: z.literal("builtin-extractive") }),
@@ -176,6 +235,10 @@ export function readModelsFile(path: string, env: NodeJS.ProcessEnv = process.en
       if (ids.has(d.id)) problems.push(`deployments[${i}].id: "${d.id}" is used by another deployment`);
       ids.add(d.id);
       if ("baseUrl" in d && d.baseUrl && !isHttpUrl(d.baseUrl)) problems.push(`deployments[${i}].baseUrl: "${d.baseUrl}" is not an http(s) address`);
+      // Google refuses a request with both (and each generation of models one of them).
+      if ((d.provider === "vertex" || d.provider === "gemini") && d.thinkingLevel !== undefined && d.thinkingBudget !== undefined) {
+        problems.push(`deployments[${i}]: set thinkingLevel (Gemini 3 and later) or thinkingBudget (Gemini 2.5), not both`);
+      }
     });
     for (const [alias, list] of Object.entries(file.aliases)) {
       list.forEach((id, i) => {
@@ -1222,6 +1285,25 @@ function buildDeployment(d: ModelsFile["deployments"][number]): ChatModel {
         vision: d.vision,
         contextTokens: d.contextTokens,
         ...(d.timeoutMs ? { timeoutMs: d.timeoutMs } : {}),
+        firstTokenTimeoutMs: d.firstTokenTimeoutMs,
+        stallTimeoutMs: d.stallTimeoutMs,
+        privateOverride: d.private,
+        fetch: cappedFetch(),
+        region: d.region,
+      });
+    case "vertex":
+    case "gemini":
+      return new GeminiChat({
+        id: d.id,
+        model: d.model,
+        backend:
+          d.provider === "vertex"
+            ? { kind: "vertex", project: d.project, location: d.location, credentials: googleCredentials({ projectId: d.project, credentialsFile: d.credentialsFile }) }
+            : { kind: "gemini", apiKey: d.apiKey || undefined },
+        vision: d.vision,
+        thinkingLevel: d.thinkingLevel,
+        thinkingBudget: d.thinkingBudget,
+        timeoutMs: d.timeoutMs,
         firstTokenTimeoutMs: d.firstTokenTimeoutMs,
         stallTimeoutMs: d.stallTimeoutMs,
         privateOverride: d.private,
