@@ -321,12 +321,22 @@ input[type=color]{width:44px;height:34px;padding:2px;cursor:pointer}
 .wl-avatar.img{background:transparent;color:inherit}
 .wl-head.solid .wl-avatar{width:36px;height:36px;border-radius:50%;background:transparent;color:inherit;box-shadow:inset 0 0 0 2px currentColor}
 .wl-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wl-head.solid .wl-avatar.own,.wl-avatar.own{width:34px;height:34px;border-radius:0;box-shadow:none;background:transparent;color:inherit}
+.wl-chat{flex:1 1 100%;max-width:280px;display:grid;gap:10px;padding:12px;border:1px solid #e4e6ea;border-radius:10px;background:#fff;color:#5f6672}
+.wl-chat.dark{background:#17181b;color:#9a9ca3;border-color:#2c2e33}
+.wl-welcome svg{width:48px;height:48px}
+.wl-answer{display:flex;align-items:flex-start;gap:10px}
+.wl-answer-icon{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;border:1px solid currentColor}
+.wl-answer-icon svg{width:16px;height:16px}
+.wl-lines{flex:1;display:grid;gap:6px;padding-top:4px}
+.wl-lines i{display:block;height:8px;border-radius:4px;background:currentColor;opacity:.25}
+.wl-lines i+i{width:70%}
 .wl-launcher{width:var(--wl-size,56px);height:var(--wl-size,56px);border-radius:50%;background:var(--wl-accent);color:var(--wl-text);display:grid;place-items:center;flex:none;box-shadow:0 6px 24px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.12)}
 .wl-launcher.pill{width:auto;max-width:100%;height:calc(var(--wl-size,56px) - 4px);border-radius:26px;padding:0 20px 0 16px;display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px}
 .wl-launcher.square{border-radius:4px}
-.wl-launcher.avatar,.wl-disc{overflow:hidden;box-shadow:inset 0 0 0 2px var(--wl-accent),inset 0 0 0 4px #fff,0 6px 24px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.12)}
-.wl-launcher.avatar.img,.wl-launcher.img .wl-disc{background:#fff;color:#16181d}
-.wl-launcher.avatar img,.wl-disc img{box-sizing:border-box;width:100%;height:auto;aspect-ratio:1;padding:2px;border:2px solid var(--wl-accent);border-radius:50%;object-fit:cover;background:#fff}
+.wl-launcher.avatar,.wl-disc{overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.12)}
+.wl-launcher.avatar.img,.wl-launcher.img .wl-disc{background:var(--wl-accent);color:#16181d}
+.wl-launcher.avatar img,.wl-disc img{box-sizing:border-box;width:100%;height:auto;aspect-ratio:1;border-radius:50%;object-fit:cover;background:var(--wl-accent)}
 .wl-launcher.avatar img.fit,.wl-disc img.fit{object-fit:contain;border:0;border-radius:0;background:none;padding:calc((var(--wl-size,56px) - var(--wl-fit)*(var(--wl-size,56px) - 8px))/2)}
 .wl-launcher.avatar-capsule{width:auto;max-width:100%;background:none;box-shadow:none;display:flex;flex-direction:row-reverse;align-items:center;gap:12px;font-weight:600;font-size:15px}
 .wl-launcher.avatar-capsule.left{flex-direction:row}
@@ -535,3 +545,14 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .rerun li{border-bottom:1px solid var(--border);padding-bottom:8px}
 .rerun li>.row{justify-content:space-between}
 .rerun li .notice{margin:6px 0 0}
+/* Operator hours (views/hours.js): a day and its ranges on one line; a range's two times side by side. */
+.hours-schedule{display:grid;gap:12px;margin-top:12px}
+.hours-schedule[hidden]{display:none}
+.hours-day{display:grid;grid-template-columns:minmax(7rem,11rem) 1fr;gap:8px 12px;align-items:start;padding:8px 0;border-top:1px solid var(--border)}
+.hours-day:first-of-type{border-top:0}
+.hours-ranges{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;min-height:34px}
+.hours-range{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
+.hours-range input[type=time]{width:auto}
+.hours-date{display:grid;gap:6px;align-content:start}
+.hours-date input[type=date]{width:auto;max-width:100%}
+@container (max-width:520px){.hours-day{grid-template-columns:1fr;gap:6px}}

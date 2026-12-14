@@ -3,6 +3,7 @@ import { fileKind, fileSize } from "./format.js";
 import type { Strings } from "./i18n/types.js";
 import { opensNewTab } from "./links.js";
 import type { RenderOptions } from "./markdown.js";
+import { safeImageUrl } from "./shared.js";
 
 const svg = (body: string, size = 18, cls = "") =>
   `<svg${cls ? ` class="${cls}"` : ""} viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
@@ -27,6 +28,7 @@ export const I = {
   chevron: svg('<path d="M9 6l6 6-6 6"/>', 16, "ga-dir"),
   more: svg('<circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/>', 20),
   history: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>'),
+  keep: svg('<path d="M6 3h12v18l-6-4-6 4z"/>'),
   back: svg('<path d="M15 18l-6-6 6-6"/>'),
   close: svg(P.cross),
   expand: svg('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>'),
@@ -76,6 +78,129 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   }
   for (const c of children) if (c) e.append(c);
   return e;
+}
+
+/** Theme images that could not be loaded on this page (its CSP blocks them, removed from their site): unset from then on. */
+const broken = new Set<string>();
+
+/**
+ * A decorative image of the theme (1.0.49: the header's, beside answers, on the start screen) at an address the widget
+ * may show, as the button's icon; null when unset, not such an address, or one that already failed here. It keeps the
+ * size it is given while it loads. One that cannot be loaded calls `onFail`, and counts as unset afterwards.
+ * An SVG made to take the site's colour is shown in the widget's accent (see `inAccent`); `data-src` keeps its address.
+ * Only files on the assistant's server or on the page's own site are read for that: elsewhere a plain logo on a host
+ * that refuses cross-origin reads would cost every page view a refused request and a console error.
+ */
+export function themeImage(url: string | null | undefined, apiBase: string, cls: string, size: number, onFail: (img: HTMLImageElement) => void): HTMLImageElement | null {
+  const src = safeImageUrl(url, apiBase);
+  if (!src || broken.has(src)) return null;
+  const img = h("img", { class: cls, alt: "" });
+  img.width = img.height = size;
+  img.decoding = "async";
+  img.referrerPolicy = "no-referrer";
+  img.dataset.src = src;
+  const failed = () => {
+    // A picture already replaced (a redrawn header) is out of sight: its failure leaves the one shown in place.
+    if (!img.isConnected) return;
+    broken.add(src);
+    onFail(img);
+  };
+  img.onerror = failed;
+  if (dataRefused || !tintable(src, apiBase)) img.src = src;
+  else
+    void inAccent(img, src)
+      .catch(() => null)
+      .then((coloured) => {
+        if (broken.has(src)) return;
+        if (!coloured) img.src = src;
+        else {
+          // A page whose rules refuse data: images shows the file as it is, and the next ones are not tried.
+          img.onerror = () => {
+            dataRefused = true;
+            img.onerror = failed;
+            img.classList.remove("ga-in-accent");
+            img.src = src;
+          };
+          // Marked, so a header in the same colour can set it on a disc of the panel's background.
+          img.classList.add("ga-in-accent");
+          img.src = coloured;
+        }
+      });
+  return img;
+}
+
+/** An SVG on the assistant's server or on the page's own site, the hosts the widget may read it from. */
+function tintable(src: string, apiBase: string): boolean {
+  const url = new URL(src);
+  if (!/\.svg$/i.test(url.pathname)) return false;
+  try {
+    return url.origin === new URL(apiBase, location.href).origin || url.origin === location.origin;
+  } catch {
+    return false;
+  }
+}
+
+/** Set once the page refuses a data: image: every picture is then shown as its file. */
+let dataRefused = false;
+
+/** The text of each SVG read once on this page (null: not readable, not an SVG, or not made to take a colour). */
+const svgs = new Map<string, Promise<string | null>>();
+
+/** What an SVG reads to take the site's colour: the M-AI-A mark's files ("colori-comune") and the widget's own name. */
+const COLOUR_VARS = ["--maia-colore", "--ga-accent"];
+const READS_COLOUR = /var\(\s*--(?:maia-colore|ga-accent)\s*[,)]/;
+const MAX_SVG = 300_000;
+
+function readSvg(src: string): Promise<string | null> {
+  let text = svgs.get(src);
+  if (!text) {
+    text = fetch(src, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer" })
+      .then(async (r) => {
+        if (!r.ok || !/svg/i.test(r.headers.get("content-type") ?? "") || Number(r.headers.get("content-length")) > MAX_SVG) return null;
+        const body = await r.text();
+        return body.length <= MAX_SVG && READS_COLOUR.test(body) ? body : null;
+      })
+      .catch(() => null);
+    svgs.set(src, text);
+  }
+  return text;
+}
+
+/**
+ * The SVG at `src` in the widget's accent, as a data: address, when it is made to take a colour (its styles read
+ * `--maia-colore` or `--ga-accent`); null otherwise, and when its host does not allow cross-origin reads. An `<img>`
+ * keeps the page's CSS variables out, so the colour is written on the file's own root element; as an image it still
+ * runs no script and loads nothing else. A file that does not read them keeps its own colours.
+ */
+async function inAccent(img: HTMLImageElement, src: string): Promise<string | null> {
+  const text = await readSvg(src);
+  if (!text || !img.isConnected) return null;
+  const accent = getComputedStyle(img).getPropertyValue("--ga-accent").trim();
+  // A colour and nothing else: it goes into the file's style attribute.
+  if (!/^[#\w\s(),.%/+-]{3,80}$/.test(accent)) return null;
+  const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+  const root = doc.documentElement;
+  if (root.localName !== "svg" || doc.getElementsByTagName("parsererror").length) return null;
+  const own = root.getAttribute("style")?.trim();
+  root.setAttribute("style", `${own ? `${own.replace(/;$/, "")};` : ""}${COLOUR_VARS.map((v) => `${v}:${accent}`).join(";")}`);
+  img.dataset.accent = accent;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(doc))}`;
+}
+
+/**
+ * Draws again, in the widget's accent of now, the pictures drawn in an earlier one: an accent read from the site
+ * ("auto") or set by the host page can change after they are drawn (opening, the system's dark mode).
+ */
+export function retint(root: ParentNode) {
+  root.querySelectorAll<HTMLImageElement>("img.ga-in-accent").forEach((img) => {
+    const src = img.dataset.src;
+    if (!src || getComputedStyle(img).getPropertyValue("--ga-accent").trim() === img.dataset.accent) return;
+    void inAccent(img, src)
+      .catch(() => null)
+      .then((coloured) => {
+        if (coloured && img.classList.contains("ga-in-accent")) img.src = coloured;
+      });
+  });
 }
 
 /** The three animated dots of a status line. */

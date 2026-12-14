@@ -13,6 +13,7 @@ import {
   CreateRunResponse,
   ErrorCode,
   FeedbackRequest,
+  HandoffContactRequest,
   HandoffRequest,
   HandoffResult,
   Message,
@@ -45,7 +46,7 @@ import {
   type Owner,
   type RunRow,
 } from "../../db/store.js";
-import { ApiError, badRequest, conflictBecause, notFound, widgetPaused } from "../../lib/errors.js";
+import { ApiError, badRequest, conflictBecause, forbidden, notFound, widgetPaused } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
 import { metrics } from "../../lib/metrics.js";
 import { pageUrlOnly, redactPii } from "../../lib/pii.js";
@@ -53,7 +54,7 @@ import { ackGiven, ackNotice, privacyAckOf, privacyAckRequired, requireAckBefore
 import { budgetUsedUp as usedUp } from "../../lib/rateLimit.js";
 import { lostRunMessage, pausedRunMessage, type RefusedRun } from "../../runs/executor.js";
 import { RunEventInbox } from "../../runs/events.js";
-import { requestHandoff } from "../../runs/handoff.js";
+import { handoffTaken, requestHandoff } from "../../runs/handoff.js";
 import { cancelRequest } from "../../runs/handoffWaits.js";
 import {
   claimAttachments,
@@ -949,6 +950,61 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
     async (c) => {
       const conv = await ownedConversationOr404(c, param(c, "id"));
       return c.json(toConversation(await cancelRequest({ sql, bus: s.bus, log: s.log }, conv)));
+    },
+  );
+  route(
+    app,
+    {
+      method: "post",
+      path: "/v1/conversations/{id}/handoff/contact",
+      tag: "Chat",
+      summary: "Leave a contact for the team",
+      description:
+        "1.0.49, only with the widget's `contactForm` on (else 403 `contact_form_off`). Where the visitor would only get the " +
+        "office's contacts (after the wait limit, or outside operator hours when a request is not passed on), they leave an " +
+        "e-mail address or a phone number and an optional short message. It is stored with the request for a person (a new " +
+        "one when none is open, also outside operator hours; no limit on the wait), shown in the console Inbox and sent in the " +
+        "`handoff.requested` webhook as `contact`; it is deleted with the conversation. Needs the privacy acknowledgement " +
+        "like a question (428 `privacy_ack_required`). When a person already joined, nothing is stored (409 `handoff_taken`): " +
+        "the visitor writes to them in the chat. Limits (429): 3 contacts per conversation and `CONTACTS_PER_HOUR_IP` per client " +
+        "IP per hour, besides the visitor's requests for a person.",
+      auth: "session",
+      body: HandoffContactRequest,
+      response: { status: 200, schema: HandoffResult },
+    },
+    async (c, { body }) => {
+      const sess = c.get("session");
+      const widget = c.get("widget");
+      const conv = await ownedConversationOr404(c, param(c, "id"));
+      if (widget.features.contactForm !== true) throw forbidden("the leave-a-contact form is off for this widget", { reason: "contact_form_off" });
+      const assistant = await getAssistant(sql, widget.tenant_id, conv.assistant_id);
+      if (!assistant?.handoff.enabled) throw badRequest("human handoff is not enabled for this assistant");
+      requireAck(c, conv);
+      if (conv.mode === "human") throw handoffTaken();
+      // Shares the limit of requests for a person (a contact is one); each one notifies the team, so also per
+      // conversation and per client IP (new anonymous visitors are cheap).
+      await s.limiter.hit(`handoff:sub:${sess.widgetId}:${sess.subjectId}`, 10, 3600);
+      await s.limiter.hit(`contact:conv:${conv.id}`, 3, 3600);
+      await s.limiter.hit(`contact:ip:${c.get("clientIp")}`, s.cfg.CONTACTS_PER_HOUR_IP, 3600);
+      const result = await requestHandoff(
+        { sql, models: s.models, log: s.log, bus: s.bus },
+        {
+          tenantId: conv.tenant_id,
+          conversationId: conv.id,
+          assistant,
+          reason: null,
+          trigger: "visitor",
+          subject: { id: sess.subjectId, kind: sess.subjectKind, name: sess.subjectName, email: sess.subjectEmail ?? null },
+          locales: [sess.locale, widget.default_locale],
+          contact: {
+            email: body.email ?? null,
+            phone: body.phone ?? null,
+            message: body.message ? (assistant.redact_pii ? redactPii(body.message) : body.message) : null,
+            at: new Date().toISOString(),
+          },
+        },
+      );
+      return c.json(result);
     },
   );
   route(

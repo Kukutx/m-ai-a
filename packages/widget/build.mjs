@@ -269,9 +269,35 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // the name of that file (a second hash, counted as above), and no hint while paused or opened at load. Their code is
 // that file (launcher.<hash>.js, 14,340 / 5,938 B), with its own budget: 15 KB (was 14 KB for 12,710 B before the
 // review's fixes). Only widgets that use the styles fetch it, so it costs a default widget nothing.
-// Five more languages (1.0.49): the launcher labels and hints, plus logical padding in the panel.
-// Measured 8,606 B gzip for the loader, 183.5 KB for the chat and 15.2 KB for the launcher.
-const BUDGET = { loader: 20 * 1024, loaderGzip: 8.5 * 1024, app: 184 * 1024, look: 15.5 * 1024 };
+// 185 KB (2026-12-14, 1.0.49; measured 189,007 / 58,205 B gzip, 1,636 / 487 B more than 187,371 / 57,718): the theme's
+// pictures, the header's own image, the one beside the assistant's answers and the one above the greeting.
+// 187 KB (2026-12-14, 1.0.49; measured 191,408 / 58,998 B gzip, 4,037 B more than 187,371): keeping a conversation on
+// this device from the menu (the item and its line, the notice, the kept record with its days, a reopened tab's History).
+// 189 KB (2026-12-14, 1.0.49; measured 193,064 / 59,470 B gzip): both of the above together.
+// 2026-12-14, 1.0.49: app 184 KB (measured 187,945 / 57,862 B gzip) for the welcome screen kept after a declined
+// handoff and the focus kept in the chat when a suggested question goes; that file 19 KB (measured 18,563 / 6,921 B
+// gzip) for the label's close button remembered per tab, the moving image once per tab, the always or on-hover label,
+// the hint above or beside the button with its own close, and the ring drawn around transparent pictures.
+// 190 KB (2026-12-14, 1.0.49; measured 193,632 / 59,612 B gzip): all of the above together; that file 18,656 / 6,940 B.
+// 191 KB (2026-12-14, 1.0.49; measured 194,778 / 59,918 B gzip, 1,146 B more): SVG pictures drawn in the site's colour.
+// 185 KB (2026-12-14, 1.0.49; measured 189,251 / 58,252 B gzip, 1,880 / 534 B more than 187,371 / 57,718, which left
+// 21 B under 183 KB): operator hours. Whether someone from the team answers now, on the start screen and as a dot on the
+// person button; a request not passed on outside hours shown with the office's contacts and no wait; a wait outside
+// hours that says when the team is back; the settings read again once the opening or closing time has passed. The
+// loader is unchanged (19,754 B).
+// 190 KB (2026-12-14, 1.0.49; measured 193,682 / 59,340 B gzip, 4,431 / 1,326 B more than 189,251 / 58,014): the
+// leave-a-contact form (its fields, checks, privacy line, English texts and styles), off unless the widget turns it on.
+// 197 KB (2026-12-14, 1.0.49; measured 201,081 / 61,819 B gzip): all of the above together, with operator hours and the
+// leave-a-contact form. The chat UI is still loaded only on hover or open; the loader every page loads is unchanged.
+// 2026-12-14, 1.0.49: loader 21 / 8.7 KB (measured 20,785 B / 8,820 B gzip with the hash, about 1,000 / 400 B more than
+// 19,760 B before) and app 198 KB (measured 202,262 / 62,065 B gzip with the welcome picture fix, about 1,200 B more than without): the font
+// settings. The button and the hint use the saved font and text size before the chat is loaded, so the loader reads the
+// page's font and the visitor's browser text size itself; every text size of the chat takes the scale.
+// App 199 KB (2026-12-14, 1.0.49; measured 202,876 / 62,483 B gzip, 614 B more): pictures in the site's colour read
+// only from the assistant's host or the page's own site, follow a new accent, and a refused one is not asked again.
+// App 200 KB (2026-12-14, 1.0.49; measured 203,847 / 62,653 B gzip): the leave-a-contact form's review fixes (the privacy
+// acknowledgement, a person who joined meanwhile).
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.7 * 1024, app: 200 * 1024, look: 19 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

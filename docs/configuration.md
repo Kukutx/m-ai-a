@@ -186,6 +186,7 @@ Per-IP limits count an IPv6 client by its /64 network (one subscriber gets a who
 | `MAX_STREAMS_PER_SUBJECT` / `MAX_STREAMS_PER_IP` | `8` / `200` | Open answer streams per visitor and per client IP in this process; each one checks the database every few seconds. Past them the widget tries again for about half a minute, then the answer fails. |
 | `MAX_FOLLOW_STREAMS_PER_SUBJECT` / `MAX_FOLLOW_STREAMS_PER_IP` | `8` / `500` | Open conversation streams (a chat followed for a person joining and replying) per visitor and per client IP in this process, counted apart from answer streams so chats left open never take an answer's place. Each chat that is open and shown holds one, as does each page of a visitor waiting for a person; each checks the database about every 4 seconds while idle. Offices and mobile carriers put many visitors behind one IP: allow one per chat open at once there. Past the limit the widget keeps retrying (up to every 30 seconds) and answers still work. |
 | `UPLOADS_PER_HOUR_IP` | `60` | Attachment uploads per client IP per hour (besides 30 per visitor per hour). |
+| `CONTACTS_PER_HOUR_IP` | `20` | Contacts left with the leave-a-contact form (1.0.49) per client IP per hour, besides 3 per conversation; each one notifies the team and has a model write a summary. Past it: 429 `rate_limited`. |
 | `UPLOAD_BYTES_PER_DAY_SUBJECT` | `52428800` (50 MiB) | Attachment bytes per visitor per UTC day, across conversations. |
 | `UPLOAD_STORAGE_PER_TENANT` | `0` (no cap) | Attachment bytes stored per tenant, e.g. `2147483648` for 2 GiB; past it, uploads get 429 and a warning is logged. |
 | `RATE_LIMIT_ADMIN_SEARCHES_PER_MINUTE` | `60` | Searches of *Knowledge → Test search* (`GET /v1/admin/assistants/{id}/search`) per tenant per minute, all its admins and keys together; each may call the embeddings model. Past it: 429 `rate_limited` with `Retry-After`. |
@@ -265,6 +266,8 @@ Settings come from five layers, from the broadest to the narrowest: the server (
 | Corner radius | Widget `theme.radius` | **Note:** applied only with the `default` preset; the other presets keep their own. |
 | Accent colour | Widget; page `data-accent-color` (or `auto`); the site's own brand colour | An explicit page colour, then the site colour (with `auto`, or with the `institutional` preset when one is found), then the widget's, then `#2563eb`. **Note:** with `institutional` the site's brand colour wins over the saved one, and only that preset darkens the accent for contrast. |
 | Button style and size, rotating hint, hint on hover, moving image (`launcherStyle`, `launcherSize`, `teaserMode`, `teaserOnHover`, `iconUrlAnimated`, 1.0.47) | Widget only | **Note:** absent, the button and the hint are as before ([theming](theming.md#button-styles-and-hints)). |
+| Header image, image beside the answers, picture above the greeting (`headerIconUrl`, `messageIconUrl`, `welcomeImageUrl`, 1.0.49) | Widget only | **Note:** absent, the header, the answers and the start screen are as before ([theming](theming.md#start-screen-and-header)). |
+| Font and text size (`font`, `fontStack`, `textSize`, 1.0.49) | Widget only | **Note:** absent, the chat uses the style's font at its sizes, times the visitor's own browser text size ([theming](theming.md#fonts)). |
 | Light or dark mode, z-index of the button and of the open panel, offsets, position, launcher icon and label, teaser, storage | Widget; page | Page. The button's z-index falls back to the preset's (1035 for `institutional`), then 2147483000; the open panel's (`zIndexOpen`, `data-z-index-open`) to the preset's, then 2147483646, above accessibility and cookie widgets ([theming](theming.md#the-open-panel)). |
 | Interface language | Without texts in other languages: page `data-locale`; widget default language; the page's `<html lang>`; browser; then the main texts' language (`mainLocale`: the widget's language, else `DEFAULT_LANGUAGE`). With them (1.0.43): the visitor's choice in the ⋯ menu; `data-locale`; `<html lang>`; the browser's languages; `mainLocale` | In that order, everywhere (without versions the widget's default comes first, because the texts written in the console are in it; many sites also set a wrong `<html lang>`): the button, the chat, dictation, and the language the widget sends with the session and each question. With versions only the languages offered count (the main texts' language and each language with a version that the widget has an interface for), so interface and texts never mix; a site with a wrong `<html lang>` fixes it with `data-locale`, a visitor with the menu, which remembers the choice. **Note:** a language the widget has no texts for still sets the direction (right to left for Arabic, Hebrew, Persian, Urdu…); its texts come from the next language in the list that the widget has, else `mainLocale`, else English. With none named, the page's own `dir="rtl"` turns the panel too. The chat UI holds English; the other interface languages are files next to it (`i18n/<code>.json`), fetched for the language in use: see [theming](theming.md). |
 | Visitor texts in other languages | Assistant `texts` and `mainLanguage`; widget `texts` (1.0.43) | Per language, field by field over the main texts: a field without a version shows the main text, except the suggested questions, which never come from another language (a question is sent as typed, so it would bring an answer in that other language): each language shows its own typed list, then the items of the assistant's feed and of its most used verified answers in that language ([besides the typed questions](knowledge.md#besides-the-typed-questions)), as far as the check against the sources lets each show in the current mode ([when only quotes answer](#when-only-quotes-answer)), and none when it has nothing of its own; only the languages the widget offers get a list. `links` are replaced as a whole. `mainLanguage` says which language an assistant's main texts are in, so an assistant serving widgets in several languages shows each the right version (`null`: the language of the widget showing them). The server picks the refusal, the support message, the team name and the handoff message by the language the visitor writes in. At most 30 languages each; versions in a language the widget has no interface for are kept and not shown. |
@@ -300,9 +303,10 @@ Message contents, prompts and tool arguments are never recorded in spans.
 
 ```bash
 node dist/cli/migrate.js            # apply migrations (the server also does this on start)
-node dist/cli/seed.js               # first-run setup with demo data
+node dist/cli/seed.js               # first-run setup with demo data and the demo gallery
 node dist/cli/seed.js --new-admin-key
-node dist/cli/seed.js --demo-gallery   # add (or refresh) one example site per assistant template; safe to repeat
+node dist/cli/seed.js --demo-gallery     # add (or refresh) one example site per assistant template; safe to repeat
+node dist/cli/seed.js --no-demo-gallery  # first-run setup without the demo gallery
 node dist/cli/openapi.js > openapi.json
 node dist/cli/rotateSecrets.js [--dry-run]   # re-encrypt stored secrets with SECRET_KEY
 node dist/cli/consoleAccess.js <command> --tenant <id> [--email <e-mail>]   # let people back into a console (in a terminal; see operations.md)
@@ -315,6 +319,17 @@ assistant and a demo widget. The assistant's texts, the language they are in
 which the operating system sets); each text can be replaced, as an option or an
 environment variable (the option wins).
 The demo knowledge stays English: it documents the product.
+
+The first run also adds the demo gallery: one fictional site per assistant
+template in each language, seven in English and seven in Italian (knowledge, assistant, widget and evaluation questions), which
+`/demo` shows without parameters in the browser's language (Italian or English, else English); `?lang=it` or `?lang=en`
+chooses, and `/demo?site=online-store&lang=it` opens the Italian shop. On a server that has only the English sites,
+`--demo-gallery` adds the Italian ones and leaves the others as they are. Each
+gallery widget has a daily budget of 300,000 tokens. `--no-demo-gallery` or
+`SEED_DEMO_GALLERY=false` leaves it out; `--demo-gallery` (or
+`SEED_DEMO_GALLERY=true`) adds or refreshes it on any run, also on a server
+already seeded. If adding it fails on the first run, the setup is kept and the
+command says so: run `--demo-gallery` later.
 
 | Option | Variable | Default |
 |---|---|---|

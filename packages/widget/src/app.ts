@@ -15,11 +15,11 @@ import type { PublicWidgetConfig } from "@m-ai-a/protocol";
 import { ApiError, Client, notTheirs } from "./client.js";
 import { ChatController, type ChatView } from "./chat/controller.js";
 import { MessageView } from "./chat/message-view.js";
-import { handoffTexts } from "./chat/human.js";
+import { availability, handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
 import { Composer } from "./composer.js";
 import { keptAck, PrivacyAck } from "./privacy-ack.js";
-import { I, h, label } from "./dom.js";
+import { I, h, label, retint, themeImage } from "./dom.js";
 import { errorText } from "./format.js";
 import en from "./i18n/en.js";
 import { LAUNCHER_TEXTS, ships } from "./i18n/launcher.js";
@@ -39,6 +39,7 @@ import {
   resolveLook,
   safeImageUrl,
   type AppHandle,
+  type Look,
   type MountContext,
   type UserTokenProvider,
   type WidgetOptions,
@@ -147,6 +148,8 @@ class App {
   private menu!: HTMLDivElement;
   private newBtn!: HTMLButtonElement;
   private historyBtn!: HTMLButtonElement;
+  /** Keep the conversation on this device, or stop (1.0.49): its text, and under it what that means. */
+  private keepBtn!: HTMLButtonElement;
   /** The language choices in the menu (two or more languages offered). */
   private langGroup!: HTMLDivElement;
   private expandBtn!: HTMLButtonElement;
@@ -475,7 +478,14 @@ class App {
     this.pushHistory();
     this.ctx.emit("open");
     // Paused: the settings are read again at an open a minute later (they are cached for a minute), so a resume shows the chat.
-    if (this.raw?.paused && Date.now() - this.settingsAt > 60e3) this.configPromise = null;
+    // With operator hours (1.0.49): also once the team's opening or closing time they say has passed, and a minute later
+    // (whether someone of the team is online changes at any time; the settings are cached for a minute).
+    const team = this.raw?.handoff?.availability;
+    if (
+      ((this.raw?.paused || team) && Date.now() - this.settingsAt > 60e3) ||
+      Date.parse((team?.open ? team.closesAt : team?.opensAt) ?? "") <= this.client.now()
+    )
+      this.configPromise = null;
     this.ready()
       .then(async () => {
         // Paused: the stored conversation is read first. A person may handle it (it goes on, shown now), and it is
@@ -730,8 +740,14 @@ class App {
     // "More" menu: new conversation, history and the language, so the title keeps its room.
     this.newBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.compose }, h("span"));
     this.historyBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.history }, h("span"));
+    this.keepBtn = h(
+      "button",
+      // Named by its first line only: the line under it is its description (else read twice).
+      { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.keep, hidden: true, "aria-labelledby": "ga-keep-text", "aria-describedby": "ga-keep-hint" },
+      h("span", { class: "ga-menu-text" }, h("span", { id: "ga-keep-text" }), h("span", { class: "ga-menu-hint", id: "ga-keep-hint" })),
+    );
     this.langGroup = h("div", { class: "ga-menu-group", role: "group", hidden: true });
-    this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.langGroup);
+    this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.keepBtn, this.langGroup);
     this.menuBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.more, "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "ga-menu" });
     this.expandBtn = h("button", { class: "ga-icon-btn ga-expand", type: "button", html: I.expand });
     const closeBtn = (this.closeBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.close }));
@@ -832,7 +848,7 @@ class App {
       searchAck: this.searchAck,
     });
     const help = (this.help = new HelpView(screen));
-    const home = (this.home = { env, chat, showChat: () => this.showChat(), search: (q) => help.open(q) });
+    const home = (this.home = { env, chat, apiBase: ctx.options.apiBase, showChat: () => this.showChat(), search: (q) => help.open(q) });
     this.list = new MessageView(body, {
       env,
       nav,
@@ -870,6 +886,10 @@ class App {
     this.historyBtn.addEventListener("click", () => {
       this.closeMenu(false);
       void showHistory(screen, chat);
+    });
+    this.keepBtn.addEventListener("click", () => {
+      this.closeMenu(true);
+      this.keepChat();
     });
     this.menuBtn.addEventListener("click", () => (this.menu.hidden ? this.openMenu() : this.closeMenu(true)));
     this.menuBtn.addEventListener("keydown", (e) => {
@@ -909,6 +929,46 @@ class App {
   }
 
   // ---------------------------------------------------------------- "more" menu (menu button pattern)
+  /**
+   * The menu's item to keep the conversation on screen on this device, or to stop keeping it (1.0.49): with a
+   * conversation in the chat, on widgets that offer it (see Client.keepDays).
+   */
+  private syncKeep() {
+    const t = this.env.t;
+    const id = this.chat.conversationId;
+    const days = this.client.keepDays;
+    const until = id && days ? this.client.keptUntil(id) : null;
+    this.keepBtn.hidden = !id || !days || this.nav.view !== "chat";
+    const [text, hint] = this.keepBtn.querySelectorAll<HTMLElement>(".ga-menu-text > span");
+    text!.textContent = until ? t.keepStop : days === 1 ? t.keepForOne : t.keepFor.replace("{n}", String(days));
+    hint!.textContent = until ? t.keptUntil.replace("{date}", this.untilText(until)) : t.keepHint;
+  }
+
+  /** Keeps the conversation on this device, or stops keeping it; a notice says what that means, the server's keeping too. */
+  private keepChat() {
+    const id = this.chat.conversationId;
+    if (!id) return;
+    const t = this.env.t;
+    let said: string;
+    if (this.client.keptUntil(id) !== null) {
+      this.client.unkeep(id);
+      said = t.unkept;
+    } else {
+      const until = this.client.keep(id);
+      if (until === null) return void this.showBanner(t.errorGeneric); // storage full or blocked meanwhile
+      said = t.kept.replace("{date}", this.untilText(until));
+    }
+    this.syncKeep();
+    this.showBanner(`${said} ${t.keepServer}`, true);
+  }
+
+  /** When keeping ends, in the visitor's language and time zone: the day and the time, the year when it is not this one. */
+  private untilText(ms: number): string {
+    const d = new Date(ms);
+    const year = d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined;
+    return d.toLocaleString(this.env.lang, { weekday: "long", day: "numeric", month: "long", year, hour: "numeric", minute: "2-digit" });
+  }
+
   private menuItems(): HTMLButtonElement[] {
     return [...this.menu.querySelectorAll<HTMLButtonElement>("[role=menuitem],[role=menuitemradio]")].filter((b) => !b.hidden);
   }
@@ -947,6 +1007,8 @@ class App {
   }
 
   private openMenu(last = false) {
+    // Kept or not may have changed in another tab.
+    this.syncKeep();
     const items = this.menuItems();
     if (!items.length) return;
     this.menu.hidden = false;
@@ -1005,15 +1067,7 @@ class App {
     const position = o.position ?? cfg?.theme.position ?? "bottom-right";
     this.panel.classList.toggle("ga-left", position === "bottom-left");
     this.titleText.textContent = cfg?.assistant.name ?? "";
-    const look = resolveLook(o, cfg?.theme);
-    const ownImage = safeImageUrl(look.iconUrl, look.apiBase) !== null;
-    this.avatar.classList.toggle("ga-avatar-img", ownImage);
-    // An image that cannot be loaded: the built-in icon on the coloured tile instead.
-    const builtIn = () => {
-      this.avatar.classList.remove("ga-avatar-img");
-      this.avatar.replaceChildren(lookIcon({ icon: look.icon }, 18));
-    };
-    this.avatar.replaceChildren(lookIcon(look, ownImage ? 28 : 18, builtIn));
+    this.drawAvatar(resolveLook(o, cfg?.theme), cfg?.theme.headerIconUrl);
     this.syncLauncher();
     this.composer.configure();
     this.panel.lang = env.lang;
@@ -1027,11 +1081,30 @@ class App {
     this.chrome();
   }
 
+  /**
+   * The header's picture: its own image (`headerIconUrl`, 1.0.49) when set, else the button's (`look`). An image that
+   * cannot be loaded leaves the next one: the button's image, then its built-in icon on the coloured tile.
+   */
+  private drawAvatar(look: Look, header?: string | null) {
+    const own = themeImage(header, this.ctx.options.apiBase, "ga-look-img", 34, () => this.drawAvatar(look));
+    const image = !!own || safeImageUrl(look.iconUrl, look.apiBase) !== null;
+    this.avatar.classList.toggle("ga-avatar-img", image);
+    this.avatar.classList.toggle("ga-avatar-own", !!own);
+    // An image that cannot be loaded: the built-in icon on the coloured tile instead.
+    const builtIn = () => {
+      this.avatar.classList.remove("ga-avatar-img");
+      this.avatar.replaceChildren(lookIcon({ icon: look.icon }, 18));
+    };
+    this.avatar.replaceChildren(own ?? lookIcon(look, image ? 28 : 18, builtIn));
+  }
+
   private applyTheme() {
     const state = resolveTheme(this.ctx.options, this.env.cfg?.theme, Boolean(this.mediaDark?.matches), DEFAULT_ACCENT);
     this.panel.classList.toggle("ga-dark", state.dark);
     const before = this.env.vars;
     const v = (this.env.vars = applyTheme(this.ctx.root, state));
+    // Pictures drawn in the site's colour follow a new one.
+    retint(this.ctx.root);
     // Variants that change what is drawn (not only how): draw the view again.
     if (before && (before.feedback !== v.feedback || before.meta !== v.meta || before.sections !== v.sections)) this.redraw();
   }
@@ -1071,7 +1144,12 @@ class App {
     const t = this.env.t;
     const { human } = this.chat;
     const requested = human.pending || human.mode === "human";
-    label(this.handoffBtn, requested ? t.handoffRequested : this.env.cfg?.handoff?.label || t.talkToHuman);
+    // With operator hours (1.0.49): a dot on the button says whether someone answers now, its name says when (the text).
+    const team = requested ? null : availability(this.env);
+    const name = this.env.cfg?.handoff?.label || t.talkToHuman;
+    label(this.handoffBtn, requested ? t.handoffRequested : team ? `${name}. ${team.text}` : name);
+    if (team) this.handoffBtn.dataset.open = String(team.open);
+    else delete this.handoffBtn.dataset.open;
     if (requested) {
       this.handoffBtn.setAttribute("aria-disabled", "true");
       this.failed?.remove();
@@ -1098,9 +1176,12 @@ class App {
     }
     const minutes = Math.max(0, Math.floor((this.client.now() - since) / 60_000));
     const t = this.env.t;
-    const text = minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(this.env.lang).format(minutes)) : t.handoffWaiting;
+    // Outside operator hours (1.0.49): that the visitor waits and when the team is back, not the minutes waited.
+    const team = availability(this.env);
+    const closed = team && !team.open ? team.text : null;
+    const text = !closed && minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(this.env.lang).format(minutes)) : t.handoffWaiting;
     if (this.waitText.textContent !== text) this.waitText.textContent = text;
-    this.waitMore.textContent = t.handoffMeanwhile;
+    this.waitMore.textContent = closed ?? t.handoffMeanwhile;
     this.waitMore.hidden = this.nav.view === "paused";
     this.cancelBtn.hidden = !cancel;
     if (cancel && this.cancelBtn.textContent !== cancel) this.cancelBtn.textContent = cancel;
@@ -1178,6 +1259,7 @@ class App {
     // With tabs, Messages has its own "new conversation" button.
     this.newBtn.hidden = gate || (tabs && v !== "chat");
     this.historyBtn.hidden = gate || !env.cfg?.features.history || tabs;
+    this.syncKeep();
     this.handoffBtn.hidden = gate || !env.cfg?.handoff?.enabled;
     this.menuBtn.hidden = !this.menuItems().length;
     if (this.menuBtn.hidden) this.closeMenu(false);
@@ -1365,7 +1447,7 @@ class App {
     // Asked first (1.0.47): the card in the conversation; nothing is sent before Yes.
     if (human.confirming()) {
       if (this.nav.view !== "chat") this.renderChat();
-      return human.offer();
+      return human.offer(this.pointerInput);
     }
     this.handoffBtn.setAttribute("aria-disabled", "true");
     try {
@@ -1425,12 +1507,14 @@ class App {
     if (had) back(), requestAnimationFrame(back);
   }
 
-  /** An error or notice above the composer (in every view), announced at once. */
-  private showBanner(text: string) {
+  /** An error or notice above the composer (in every view), announced at once. `info`: it confirms, nothing went wrong. */
+  private showBanner(text: string, info = false) {
     if (!this.built) return;
     const t = this.env.t;
     const close = h("button", { class: "ga-icon-btn", type: "button", html: I.x, "aria-label": t.dismiss, title: t.dismiss });
-    const banner = h("div", { class: "ga-banner", role: "alert" }, h("span", { class: "ga-banner-text", text }), close);
+    // An error interrupts (alert); a confirmation is read out politely.
+    const banner = h("div", { class: info ? "ga-banner ga-banner-info" : "ga-banner", role: info ? undefined : "alert" }, h("span", { class: "ga-banner-text", text }), close);
+    if (info) this.announce(text);
     close.addEventListener("click", () => {
       banner.remove();
       if (this.nav.view === "chat") this.composer.input.focus();

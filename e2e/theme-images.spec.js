@@ -1,0 +1,75 @@
+import { answeringAssistant, expect, openPage, seed, signIn, test } from "./helpers.js";
+
+// The theme's pictures of 1.0.49 (the header's image, the image beside the answers, the picture above the greeting):
+// set in the console's widget form, whose preview shows a frame where each goes, saved, and drawn by the widget on the
+// demo page. A widget of its own, so the seeded one stays as the other tests expect it.
+const MARK = "https://images.example.test/mark.svg";
+const MASCOT = "https://images.example.test/mascot.svg";
+
+let town;
+test.beforeAll(async ({ request }) => {
+  town = await answeringAssistant(request);
+});
+test.afterAll(async ({ request }) => {
+  await town?.remove(request);
+});
+
+/** The pictures, served at https://images.example.test/ (the demo page allows images from https sites). */
+async function pictures(page) {
+  const disc = (fill) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><circle cx="48" cy="48" r="44" fill="${fill}"/></svg>`;
+  await page.route("https://images.example.test/**", (route) =>
+    route.fulfill({ status: 200, contentType: "image/svg+xml", body: disc(route.request().url().includes("mark") ? "#116777" : "#5dc198") }),
+  );
+}
+
+test("the console saves the three pictures and previews where each goes; the widget draws them, and empty fields leave them out", async ({ page, request }, info) => {
+  const headers = { authorization: `Bearer ${seed().adminKey}` };
+  const w = await town.widget(request, {}, { name: "Pictures e2e" });
+  const theme = async () => (await (await request.get(`/v1/admin/widgets/${w.id}`, { headers })).json()).theme;
+  await signIn(page);
+  await openPage(page, "widgets");
+  await page.locator("tr", { hasText: "Pictures e2e" }).getByRole("button", { name: "Edit" }).click();
+  const form = page.locator("dialog[open]").last();
+  const preview = form.locator(".wl");
+  await expect(preview.locator(".wl-avatar.own")).toHaveCount(0);
+  await expect(preview.locator(".wl-chat")).toHaveCount(0);
+  await form.getByLabel("Header image (optional)").fill(MARK);
+  await expect(preview.locator(".wl-avatar.own svg")).toBeVisible();
+  await form.getByLabel("Image beside the answers (optional)").fill(MARK);
+  await expect(preview.locator(".wl-answer-icon svg")).toBeVisible();
+  await form.getByLabel("Picture in the welcome message (optional)").fill(MASCOT);
+  await expect(preview.locator(".wl-welcome svg")).toBeVisible();
+  await form.locator("fieldset", { has: page.locator("legend", { hasText: "Icon of the button and the header" }) }).screenshot({ path: info.outputPath("console-pictures.png") });
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect.poll(theme).toMatchObject({ headerIconUrl: MARK, messageIconUrl: MARK, welcomeImageUrl: MASCOT });
+
+  // The widget: the header's image, the picture above the greeting and the one beside the answer, each loaded.
+  await pictures(page);
+  await page.goto(`/demo?widget=${w.id}`);
+  await page.locator(".ga-launcher").click();
+  const loaded = (sel) => page.locator(sel).evaluate((img) => img.complete && img.naturalWidth > 0);
+  await expect(page.locator(".ga-avatar.ga-avatar-own img")).toHaveAttribute("src", MARK);
+  await expect(page.locator(".ga-welcome > img.ga-welcome-img")).toHaveAttribute("src", MASCOT);
+  await expect.poll(() => loaded(".ga-welcome-img")).toBe(true);
+  // Wait for the panel's open scale transition (160ms) to finish before measuring rendered height: 120px where there is
+  // room, 14% of a shorter window's height, never under 64px.
+  const wanted = await page.evaluate(() => Math.min(120, Math.max(64, innerHeight * 0.14)));
+  await expect.poll(async () => Math.abs((await page.locator(".ga-welcome-img").evaluate((img) => img.getBoundingClientRect().height)) - wanted)).toBeLessThan(0.5);
+  await page.locator(".ga-suggestion").first().click();
+  const icon = page.locator(".ga-msg-assistant.ga-with-icon > img.ga-msg-icon").first();
+  await expect(icon).toHaveAttribute("src", MARK);
+  await expect.poll(() => loaded(".ga-msg-icon")).toBe(true);
+  // The answer starts after the picture, which sits at its top.
+  const [pic, text] = await Promise.all([icon.boundingBox(), page.locator(".ga-msg-assistant .ga-content").first().boundingBox()]);
+  expect(pic.width).toBe(28);
+  expect(text.x).toBeGreaterThanOrEqual(pic.x + pic.width);
+
+  // Emptied in the console: left out of the saved theme.
+  await page.goto("/admin/");
+  await openPage(page, "widgets");
+  await page.locator("tr", { hasText: "Pictures e2e" }).getByRole("button", { name: "Edit" }).click();
+  const again = page.locator("dialog[open]").last();
+  for (const label of ["Header image (optional)", "Image beside the answers (optional)", "Picture in the welcome message (optional)"]) await again.getByLabel(label).fill("");
+  await again.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => Object.keys(await theme()).filter((k) => ["headerIconUrl", "messageIconUrl", "welcomeImageUrl"].includes(k))).toEqual([]);
+});

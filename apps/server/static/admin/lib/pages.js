@@ -7,6 +7,7 @@ import { assistants } from "../views/assistants.js";
 import { auditLog } from "../views/audit.js";
 import { conversations } from "../views/conversations.js";
 import { evals } from "../views/evals.js";
+import { hours } from "../views/hours.js";
 import { inbox } from "../views/inbox.js";
 import { insights } from "../views/insights.js";
 import { knowledge } from "../views/knowledge.js";
@@ -21,7 +22,7 @@ import { widgets } from "../views/widgets.js";
 
 export const GROUPS = () => [
   [null, ["overview"]],
-  [tx("Activity"), ["inbox", "conversations", "insights"]],
+  [tx("Activity"), ["inbox", "hours", "conversations", "insights"]],
   [tx("Build"), ["assistants", "models", "knowledge", "actions", "playbooks", "mcp", "evals"]],
   [tx("Deploy"), ["widgets", "webhooks"]],
   [tx("Administration"), ["team", "audit", "settings"]],
@@ -29,6 +30,7 @@ export const GROUPS = () => [
 export const VIEWS = {
   overview: { title: tx("Overview"), render: overview, perm: "analytics:read" },
   inbox: { title: tx("Inbox"), render: inbox, perm: "conversations:read" },
+  hours: { title: tx("Operator hours"), render: hours, perm: "config:read" },
   conversations: { title: tx("Conversations"), render: conversations, perm: "conversations:read" },
   insights: { title: tx("Insights"), render: insights, perm: "analytics:read" },
   assistants: { title: tx("Assistants"), render: assistants, perm: "config:read" },

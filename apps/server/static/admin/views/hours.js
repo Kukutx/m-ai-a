@@ -1,0 +1,354 @@
+// ------------------------------------------------------------------ operator hours (when people answer requests for a person)
+// A thin page over GET and PUT /v1/admin/operator-hours: the server checks the schedule and computes whether it is open now.
+import { allowed } from "../lib/auth.js";
+import { LANG, tx } from "../lib/i18n.js";
+import { announce, api, busySubmit, errorNotice, field, guardUnsaved, h, markUnsaved, notice, present, readOnly, viewerZone } from "../lib/ui.js";
+
+/** As the server: at most this many ranges on a day, and this many special days. */
+const MAX_RANGES = 4;
+const MAX_EXCEPTIONS = 200;
+const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+/** Week day names in the console's language, Monday first (1 January 2024 was a Monday). */
+const dayName = (i) => {
+  const name = new Intl.DateTimeFormat(LANG, { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 1 + i)));
+  return name.charAt(0).toLocaleUpperCase(LANG) + name.slice(1);
+};
+
+/** A day in a time zone as YYYY-MM-DD. */
+const dayIn = (at, timeZone) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+const clockIn = (at, timeZone) => new Intl.DateTimeFormat(LANG, { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
+
+/** When something happens, in the schedule's time zone: "today at 09:00", "tomorrow at 09:00", "Monday 15 December at 09:00". */
+export function whenText(iso, timeZone, now = new Date()) {
+  const at = new Date(iso);
+  const days = Math.round((Date.parse(dayIn(at, timeZone)) - Date.parse(dayIn(now, timeZone))) / 86_400_000);
+  const time = clockIn(at, timeZone);
+  if (days === 0) return tx("today at {0}", time);
+  if (days === 1) return tx("tomorrow at {0}", time);
+  return tx("{0} at {1}", new Intl.DateTimeFormat(LANG, { timeZone, weekday: "long", day: "numeric", month: "long" }).format(at), time);
+}
+
+/** The saved schedule's state now, as GET says it (null: no schedule, always open). */
+export function statusText(status, timeZone, now = new Date()) {
+  if (!status) return tx("No operator hours: requests for a person are accepted at any time.");
+  if (status.open) {
+    if (!status.closesAt) return tx("Now: someone from the team is available.");
+    const closes = new Date(status.closesAt);
+    return dayIn(closes, timeZone) === dayIn(now, timeZone)
+      ? tx("Now: someone from the team is available until {0}.", clockIn(closes, timeZone))
+      : tx("Now: someone from the team is available. Next closing: {0}.", whenText(status.closesAt, timeZone, now));
+  }
+  return status.opensAt ? tx("Now: outside hours. Next opening: {0}.", whenText(status.opensAt, timeZone, now)) : tx("Now: outside hours, with no opening in the next 400 days.");
+}
+
+/** The Inbox's line while the saved schedule is closed; null while open or without a schedule. */
+export function outsideHoursBanner(view, now = new Date()) {
+  if (!view?.hours || !view.status || view.status.open) return null;
+  const tz = view.hours.timeZone;
+  const when = view.status.opensAt ? whenText(view.status.opensAt, tz, now) : null;
+  const text =
+    view.hours.outsideHours === "message"
+      ? when
+        ? tx("Outside operator hours. Requests received now will be answered from {0}.", when)
+        : tx("Outside operator hours. Requests received now wait here until the team is back.")
+      : when
+        ? tx("Outside operator hours, next opening {0}. Visitors who ask for a person now see the contacts, and no request comes in here.", when)
+        : tx("Outside operator hours. Visitors who ask for a person now see the contacts, and no request comes in here.");
+  return h("p", { class: "notice warn", role: "status" }, text, " ", h("a", { href: "#/hours", text: tx("Operator hours") }));
+}
+
+/** An end at midnight: the server's "24:00", "00:00" in a time field (which stops at 23:59). */
+const shownEnd = (to) => (to === "24:00" ? "00:00" : to);
+const savedEnd = (to) => (to === "00:00" ? "24:00" : to);
+const copyRanges = (ranges) => ranges.map((r) => ({ from: r.from, to: r.to }));
+
+/** The form's state from a saved schedule, or a starting one: Monday to Friday 9:00–17:00 in the browser's time zone. */
+export function stateOf(hours) {
+  return {
+    always: !hours,
+    timeZone: hours?.timeZone ?? (viewerZone() === "UTC" ? "Europe/Rome" : viewerZone()),
+    weekly: Object.fromEntries(DAY_KEYS.map((d, i) => [d, hours ? (hours.weekly?.[d] ?? []).map((r) => ({ from: r.from, to: shownEnd(r.to) })) : i < 5 ? [{ from: "09:00", to: "17:00" }] : []])),
+    exceptions: (hours?.exceptions ?? []).map((e) => ({ date: e.date, yearly: !!e.yearly, ranges: e.ranges.map((r) => ({ from: r.from, to: shownEnd(r.to) })), note: e.note ?? "" })),
+    outsideHours: hours?.outsideHours ?? "contact",
+    message: hours?.message ?? "",
+    // Versions in other languages (set through the API): kept as they are.
+    messages: hours?.messages,
+  };
+}
+
+/** PUT /operator-hours's body from the form's state. */
+export function inputOf(s) {
+  if (s.always) return { hours: null };
+  const ranges = (list) => list.map((r) => ({ from: r.from, to: savedEnd(r.to) }));
+  return {
+    hours: {
+      timeZone: s.timeZone.trim(),
+      weekly: Object.fromEntries(DAY_KEYS.map((d) => [d, ranges(s.weekly[d])])),
+      exceptions: s.exceptions.map((e) => ({ date: e.date, yearly: e.yearly, ranges: ranges(e.ranges), note: e.note.trim() || null })),
+      outsideHours: s.outsideHours,
+      message: s.message.trim() || null,
+      ...(s.messages ? { messages: s.messages } : {}),
+    },
+  };
+}
+
+export async function hours(main) {
+  const view = await api("GET", "/operator-hours");
+  draw(main, view);
+}
+
+function draw(main, view, savedNotice = false) {
+  const write = allowed("config:write");
+  const s = stateOf(view.hours);
+  const msg = h("div", {}, savedNotice ? notice(tx("Saved.")) : null);
+  // Adding or removing a range is a change too (no input event): the form is made below, before any click.
+  const changed = () => markUnsaved(form);
+
+  /** A day's ranges (week day or special day): times, Remove, Add a range; "Closed" when none. */
+  const rangesBox = (ranges, name, label) => {
+    const box = h("div", { class: "hours-ranges" });
+    const redraw = (focusLast = false) => {
+      box.replaceChildren(
+        ...present(ranges.map((r, i) => {
+          const from = h("input", { type: "time", name: `${name}.${i}.from`, value: r.from, required: true, "aria-label": tx("{0}, range {1}: from", label, i + 1), "data-label": tx("{0}, range {1}: from", label, i + 1) });
+          const to = h("input", { type: "time", name: `${name}.${i}.to`, value: r.to, required: true, "aria-label": tx("{0}, range {1}: to", label, i + 1), "data-label": tx("{0}, range {1}: to", label, i + 1) });
+          from.addEventListener("input", () => (r.from = from.value));
+          to.addEventListener("input", () => (r.to = to.value));
+          return h(
+            "span",
+            { class: "hours-range" },
+            from,
+            h("span", { "aria-hidden": "true", text: "–" }),
+            to,
+            write
+              ? h("button", {
+                  class: "btn ghost small",
+                  type: "button",
+                  text: tx("Remove"),
+                  "aria-label": tx("Remove range {0} of {1}", i + 1, label),
+                  onclick: () => {
+                    ranges.splice(i, 1);
+                    redraw();
+                    changed();
+                    box.querySelector("input, button")?.focus();
+                  },
+                })
+              : null,
+          );
+        }),
+        ranges.length ? null : h("span", { class: "muted", text: tx("Closed") }),
+        write && ranges.length < MAX_RANGES
+          ? h("button", {
+              class: "btn small",
+              type: "button",
+              text: tx("Add a range"),
+              "aria-label": tx("Add a range to {0}", label),
+              onclick: () => {
+                const last = ranges.at(-1);
+                ranges.push(!last ? { from: "09:00", to: "13:00" } : last.to && last.to <= "14:00" && last.to !== "00:00" ? { from: "14:00", to: "17:00" } : { from: "", to: "" });
+                redraw(true);
+                changed();
+              },
+            })
+          : null,
+        ),
+      );
+      if (focusLast) box.querySelectorAll("input[type=time]")[ranges.length * 2 - 2]?.focus();
+    };
+    redraw();
+    return { el: box, redraw };
+  };
+
+  // Week days.
+  const dayBoxes = {};
+  const days = h(
+    "fieldset",
+    { class: "box", name: "hours.weekly" },
+    h("legend", { text: tx("Weekly hours") }),
+    DAY_KEYS.map((d, i) => {
+      dayBoxes[d] = rangesBox(s.weekly[d], `hours.weekly.${d}`, dayName(i));
+      return h("div", { class: "hours-day" }, h("strong", { text: dayName(i) }), dayBoxes[d].el);
+    }),
+    write
+      ? h(
+          "div",
+          { class: "row" },
+          h("button", {
+            class: "btn small",
+            type: "button",
+            text: tx("Copy Monday's hours to Tuesday–Friday"),
+            onclick: () => {
+              for (const d of ["tue", "wed", "thu", "fri"]) {
+                s.weekly[d].splice(0, s.weekly[d].length, ...copyRanges(s.weekly.mon));
+                dayBoxes[d].redraw();
+              }
+              changed();
+              announce(tx("Monday's hours copied to Tuesday–Friday."));
+            },
+          }),
+        )
+      : null,
+    h("p", { class: "muted small", style: "margin:0", text: tx("24-hour clock. An end at 00:00 is midnight: to stay open past midnight, end the day at 00:00 and start the next day at 00:00.") }),
+  );
+
+  // Special days (holidays, days with other hours).
+  const exceptionList = h("div");
+  const addException = h("button", {
+    class: "btn small",
+    type: "button",
+    text: tx("Add a special day"),
+    onclick: () => {
+      s.exceptions.push({ date: "", yearly: false, ranges: [], note: "" });
+      drawExceptions();
+      changed();
+      exceptionList.querySelectorAll("input[type=date]")[s.exceptions.length - 1]?.focus();
+    },
+  });
+  const drawExceptions = () => {
+    exceptionList.replaceChildren(
+      ...present(s.exceptions.map((e, i) => {
+        const label = e.date ? tx("Special day {0} ({1})", i + 1, e.date) : tx("Special day {0}", i + 1);
+        const date = h("input", { type: "date", name: `hours.exceptions.${i}.date`, value: e.date, required: true, "aria-label": tx("Special day {0}: date", i + 1), "data-label": tx("Special day {0}: date", i + 1) });
+        date.addEventListener("input", () => (e.date = date.value));
+        const yearly = h("input", { type: "checkbox", name: `hours.exceptions.${i}.yearly`, checked: e.yearly });
+        yearly.addEventListener("change", () => (e.yearly = yearly.checked));
+        const note = h("input", { name: `hours.exceptions.${i}.note`, value: e.note, maxlength: 100, placeholder: tx("e.g. Christmas"), "aria-label": tx("Special day {0}: note for the team", i + 1), "data-label": tx("Special day {0}: note for the team", i + 1) });
+        note.addEventListener("input", () => (e.note = note.value));
+        return h(
+          "div",
+          { class: "hours-day" },
+          h("div", { class: "hours-date" }, date, h("label", { class: "check small" }, yearly, tx("Every year"))),
+          h(
+            "div",
+            { class: "hours-date" },
+            rangesBox(e.ranges, `hours.exceptions.${i}.ranges`, label).el,
+            h(
+              "div",
+              { class: "row" },
+              h("span", { style: "flex:1 1 200px" }, note),
+              write
+                ? h("button", {
+                    class: "btn ghost small",
+                    type: "button",
+                    text: tx("Remove the day"),
+                    "aria-label": tx("Remove {0}", label),
+                    onclick: () => {
+                      s.exceptions.splice(i, 1);
+                      drawExceptions();
+                      changed();
+                      addException.focus();
+                    },
+                  })
+                : null,
+            ),
+          ),
+        );
+      }),
+      s.exceptions.length ? null : h("p", { class: "muted small", style: "margin:0", text: tx("No special days.") }),
+      ),
+    );
+    addException.hidden = !write || s.exceptions.length >= MAX_EXCEPTIONS;
+  };
+  drawExceptions();
+  const exceptions = h(
+    "fieldset",
+    { class: "box", name: "hours.exceptions" },
+    h("legend", { text: tx("Special days") }),
+    h("p", { class: "muted small", style: "margin:0", text: tx("Holidays and days with other hours. A day without ranges is closed. A date of one year wins over the same day every year.") }),
+    exceptionList,
+    h("div", { class: "row" }, addException),
+  );
+
+  // Outside hours.
+  const message = h("textarea", { name: "hours.message", rows: 3, maxlength: 1000, dir: "auto", value: s.message });
+  message.addEventListener("input", () => (s.message = message.value));
+  const messageField = field(
+    tx("Message outside hours"),
+    message,
+    tx("Optional. Empty: a built-in text in the visitor's language, saying that nobody is available now and when the team is back. The contacts of the assistant's handoff settings follow it."),
+  );
+  const outsideOption = (value, label, hint) => {
+    const input = h("input", { type: "radio", name: "hours.outsideHours", value, checked: s.outsideHours === value });
+    input.addEventListener("change", () => {
+      s.outsideHours = value;
+      messageField.hidden = value !== "contact";
+    });
+    return h("label", { class: "choice" }, input, h("span", {}, h("strong", { text: label }), h("span", { class: "small muted", text: hint })));
+  };
+  messageField.hidden = s.outsideHours !== "contact";
+  const outside = h(
+    "fieldset",
+    { class: "box" },
+    h("legend", { text: tx("When a visitor asks for a person outside these hours") }),
+    h(
+      "div",
+      { class: "choices" },
+      outsideOption("contact", tx("Show the contacts"), tx("Nothing reaches the team. The visitor reads that nobody is available now, when the team is back, and the office's contacts.")),
+      outsideOption("message", tx("Record the request"), tx("The request waits in the Inbox, marked as left outside hours. The visitor reads when the team will reply.")),
+    ),
+    messageField,
+  );
+
+  // Time zone.
+  const zone = h("input", { name: "hours.timeZone", value: s.timeZone, maxlength: 64, required: true, list: "hours-timezones" });
+  zone.addEventListener("input", () => (s.timeZone = zone.value));
+  const zoneField = h("div", { class: "two" }, field(tx("Time zone"), zone, tx("Where the hours are, e.g. Europe/Rome. Changes of summer time are followed.")));
+  const zones = h("datalist", { id: "hours-timezones" }, (Intl.supportedValuesOf?.("timeZone") ?? []).map((z) => h("option", { value: z })));
+
+  const schedule = h("div", { class: "hours-schedule" }, zoneField, zones, days, exceptions, outside);
+  const modeOption = (always, label, hint) => {
+    const input = h("input", { type: "radio", name: "hours-mode", value: always ? "always" : "schedule", checked: s.always === always });
+    input.addEventListener("change", () => {
+      s.always = always;
+      schedule.hidden = always;
+    });
+    return h("label", { class: "choice" }, input, h("span", {}, h("strong", { text: label }), h("span", { class: "small muted", text: hint })));
+  };
+  schedule.hidden = s.always;
+
+  const form = h(
+    "form",
+    {
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          try {
+            const saved = await api("PUT", "/operator-hours", inputOf(s));
+            done();
+            announce(tx("Saved."));
+            main.replaceChildren();
+            draw(main, saved, true);
+          } catch (err) {
+            msg.replaceChildren(errorNotice(err, form));
+          }
+        }),
+    },
+    h(
+      "fieldset",
+      { class: "field" },
+      h("legend", { text: tx("When requests for a person are answered") }),
+      h(
+        "div",
+        { class: "choices" },
+        modeOption(true, tx("At any time"), tx("Without operator hours a request for a person is accepted at any time, as before.")),
+        modeOption(false, tx("On a weekly schedule"), tx("Outside these hours the visitor is told that nobody is available and when the team is back.")),
+      ),
+    ),
+    schedule,
+    msg,
+    write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
+  );
+  const done = guardUnsaved(form);
+  if (!write) readOnly(form);
+
+  main.append(
+    h(
+      "div",
+      { class: "card" },
+      h("p", { class: "muted", style: "margin-top:0", text: tx("When people of the organization answer requests for a person, for every assistant with human handoff on. The widget shows visitors whether someone is available, and the Inbox says when it is outside hours.") }),
+      h("p", { class: `notice${view.status && !view.status.open ? " warn" : ""}`, role: "status", text: statusText(view.status, view.hours?.timeZone ?? "UTC") }),
+      write ? null : h("p", { class: "muted small", text: tx("Your role can see the operator hours but not change them.") }),
+      form,
+    ),
+  );
+}

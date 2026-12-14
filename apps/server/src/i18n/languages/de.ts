@@ -39,6 +39,7 @@ export default {
     },
     handoffUnavailable: "Im Moment ist niemand aus dem Team erreichbar.",
     nextAvailable: "Das Team ist {when} wieder da.",
+    availableNow: "Jemand aus dem Team ist jetzt erreichbar.",
     availableUntil: "Jemand aus dem Team ist bis {time} Uhr erreichbar.",
     handoffRecorded: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Sie erhalten hier {when} eine Antwort.",
     when: {

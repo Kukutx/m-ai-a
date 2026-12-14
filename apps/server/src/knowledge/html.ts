@@ -1,4 +1,5 @@
 import { parse, type HTMLElement, type Node, NodeType, TextNode } from "node-html-parser";
+import { eventRangeOf } from "./eventDates.js";
 import { withoutLinkTargets } from "./tokenize.js";
 
 export interface ExtractedPage {
@@ -12,6 +13,9 @@ export interface ExtractedPage {
   /** Publication / last-update dates the page declares in its metadata (ISO 8601), if any. */
   published: string | null;
   modified: string | null;
+  /** When the page is one event (schema.org Event markup): its first and last day (YYYY-MM-DD); end null for one day. */
+  eventStart: string | null;
+  eventEnd: string | null;
 }
 
 /** The base address of HTML that has none (a Word file, an API field, an uploaded page): its relative links lead nowhere. */
@@ -199,6 +203,8 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
     .filter((u): u is string => u !== null);
 
   const dates = pageDates(html, meta);
+  // Read before the walk below removes parts of the tree.
+  const event = pageEvent(root, html, dates.published);
   const ctx = linkContext(root, baseUrl);
   const main = contentRoot(root, html);
   removeAll(selectInside(main, DROP));
@@ -220,7 +226,56 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
     noindex: /\b(noindex|none)\b/.test(robots),
     nofollow: /\b(nofollow|none)\b/.test(robots),
     ...dates,
+    eventStart: event?.start ?? null,
+    eventEnd: event?.end ?? null,
   };
+}
+
+/** schema.org types of an event: Event and its subtypes (MusicEvent, ExhibitionEvent…), and Festival. */
+const EVENT_TYPE = /(?:Event|^Festival)$/;
+
+/**
+ * The days of the one event a page describes, from schema.org markup: JSON-LD, microdata (`itemprop="startDate"`) or
+ * microformats (`dt-start`). A page with several events (a listing, a calendar) describes none of them alone: null.
+ */
+function pageEvent(root: HTMLElement, html: string, published: string | null) {
+  const o = { reference: published };
+  const events: Record<string, unknown>[] = [];
+  for (const body of jsonLdBlocks(html)) {
+    let data: unknown;
+    try {
+      data = JSON.parse(body);
+    } catch {
+      continue;
+    }
+    const collect = (v: unknown, depth: number) => {
+      if (depth > 4 || !v || typeof v !== "object") return;
+      if (Array.isArray(v)) return v.forEach((x) => collect(x, depth + 1));
+      const e = v as Record<string, unknown>;
+      const types = [e["@type"]].flat().filter((t): t is string => typeof t === "string").map((t) => t.replace(/^(?:https?:\/\/schema\.org\/|schema:)/i, ""));
+      if (types.some((t) => EVENT_TYPE.test(t)) && e.startDate !== undefined) events.push(e);
+      if (e["@graph"]) collect(e["@graph"], depth + 1);
+    };
+    collect(data, 0);
+  }
+  if (events.length > 1) return null;
+  if (events[0]) return eventRangeOf(events[0].startDate, events[0].endDate, o);
+  // Microdata and microformats: the value in `content` or `datetime`, else the element's text.
+  const one = (sel: string) => {
+    const all = root.querySelectorAll(sel);
+    if (all.length !== 1) return all.length ? null : undefined;
+    const el = all[0]!;
+    return el.getAttribute("content") ?? el.getAttribute("datetime") ?? el.text;
+  };
+  for (const [start, end] of [
+    ["[itemprop=startDate]", "[itemprop=endDate]"],
+    [".h-event .dt-start", ".h-event .dt-end"],
+  ] as const) {
+    const s = one(start);
+    if (s === null) return null;
+    if (s !== undefined) return eventRangeOf(s, one(end), o);
+  }
+  return null;
 }
 
 const PUBLISHED_META = [

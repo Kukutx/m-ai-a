@@ -42,15 +42,23 @@ export function maskedArgumentRefusal(tool: Pick<RunTool, "kind">, input: Record
 export const SEARCH_TOOL = "search_knowledge";
 export const HANDOFF_TOOL = "handoff_to_human";
 
+const DAY = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
+
 export const searchToolDef: ToolDef = {
   name: SEARCH_TOOL,
   description:
     "Search the knowledge base (documentation, help articles) and return numbered passages you can cite. " +
     "Use it when the sources already provided do not answer the question: try different keywords, synonyms, " +
-    "the product's own terms, or look up a related topic. Do not repeat a search with the same query.",
+    "the product's own terms, or look up a related topic. Do not repeat a search with the same query. " +
+    "For events on a date or in a period (today, this weekend, the next 30 days, a month, a year), also give `from` and `to`: " +
+    "the result then lists every event dated in that period, in date order, with how many there are in all.",
   parameters: {
     type: "object",
-    properties: { query: { type: "string", minLength: 2, maxLength: 300, description: "Search terms or a question." } },
+    properties: {
+      query: { type: "string", minLength: 2, maxLength: 300, description: "Search terms or a question." },
+      from: { ...DAY, description: "First day of the period, YYYY-MM-DD (from the current date in the user's message)." },
+      to: { ...DAY, description: "Last day of the period, YYYY-MM-DD; the same as `from` for one day." },
+    },
     required: ["query"],
     additionalProperties: false,
   },
@@ -110,8 +118,9 @@ export type HandoffOutcome = Pick<HandoffResult, "message" | "url" | "available"
  * must not say it again; anything else it writes is in the question's language (`answerIn`, when known).
  * `foreign`: the message is in another language than the user's (see handoffForeign), so the model tells them once in
  * theirs only that the team has been notified, promising nothing the message does not say.
- * The request's other fields (`recorded`, `available`, `opensAt`, 1.0.47) are not read yet. The form with a message
- * and a link is the same as `{ message, url }`.
+ * Outside operator hours (1.0.49): not `recorded`, nothing reached the team, so the model must not say it did; recorded
+ * while nobody is `available`, it must not promise a quick reply. The form with a message and a link is the same as
+ * `{ message, url }`.
  */
 export function handoffResult(r: HandoffOutcome, answerIn: string | undefined, foreign?: boolean): string;
 export function handoffResult(message: string, url: string | null, answerIn: string | undefined, foreign?: boolean): string;
@@ -119,7 +128,15 @@ export function handoffResult(...args: [HandoffOutcome, string | undefined, bool
   const [r, answerIn, foreign = false] = typeof args[0] === "string" ? [{ message: args[0], url: args[1] ?? null }, args[2], args[3]] : [args[0], args[1] as string | undefined, args[2] as boolean | undefined];
   const { message, url } = r;
   const language = answerIn ? `in ${answerIn}, the language of their question` : "in the language of their question";
+  if (r.recorded === false)
+    return (
+      `Nobody from the team is available now (outside the organization's hours), so the request was NOT passed on. The user already sees this in the chat: "${message}"${url ? `, with a link to ${url}` : ""}. ` +
+      `Do not say that the team was notified or that someone will reply, and do not repeat, paraphrase or translate it${url ? " or the link" : ""}. ` +
+      `If the sources give the office's own contacts or opening hours, give them, ${language}. If the user also asked something else, answer only that, ${language}.`
+    );
+  const later = r.recorded && r.available === false ? "Nobody can reply before the team is back (the message says when): do not promise a quick reply. " : "";
   return (
+    later +
     `The team has been notified. The user already sees this confirmation in the chat: "${message}"${url ? `, with a link to ${url}` : ""}. ` +
     (foreign
       ? `It is in another language than the user's: tell them once, in one short sentence ${language}, only that the team has been notified. Add nothing it does not say (no reply, time or channel of your own), do not translate the rest of it${url ? " and do not repeat the link" : ""}. `

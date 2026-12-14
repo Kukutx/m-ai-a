@@ -305,6 +305,12 @@ const REASONS = {
   placeholder_in_host: (f) => tx("{0}: write the site in the address. Only the path and the query may take values from the arguments.", f),
   country: (f) => tx("{0}: choose a country from the list.", f),
   range_empty: () => tx("The end of the period must come after its start."),
+  hours_time: (f) => tx("{0}: write a time such as 09:00 (24-hour clock).", f),
+  hours_order: (f) => tx("{0}: the end must come after the start, on the same day. To stay open past midnight, end the day at 00:00 and start the next day at 00:00.", f),
+  hours_overlap: (f) => tx("{0}: overlaps another range of the same day.", f),
+  hours_date: (f) => tx("{0}: not a day of the calendar.", f),
+  hours_duplicate_date: (f) => tx("{0}: this day is already in the list.", f),
+  hours_never_open: () => tx("Add at least one range, on a week day or a special day. To stop requests for a person altogether, turn off human handoff in the assistant."),
   range_too_long: (f, d) => tx("This period is too long for these figures: at most {0} days. Choose a longer step (a day or a month) or a shorter period.", fmtNumber(d.maximum)),
 };
 
@@ -856,6 +862,7 @@ export function copyButton(text) {
 const ICONS = {
   overview: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   inbox: "M3 13h5l1.5 3h5l1.5-3h5M5.5 5h13L21 13v6H3v-6z",
+  hours: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
   conversations: "M4 5h16v11H9.5L5 20v-4H4z",
   insights: "M5 20V11M12 20V4M19 20v-6",
   assistants: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z",

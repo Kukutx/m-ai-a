@@ -1,6 +1,6 @@
 /**
  * Fictional example sites, one per assistant template, for the demo gallery
- * (`pnpm seed --demo-gallery`, then /demo). Each has a small knowledge base and
+ * (added by the first `pnpm seed`, or `pnpm seed --demo-gallery`; shown at /demo). Each has a small knowledge base and
  * a few evaluation questions, so every use case can be tried and measured.
  */
 export interface DemoSite {
@@ -14,6 +14,11 @@ export interface DemoSite {
   lead: string;
   accent: string;
   docs: { slug: string; title: string; content: string }[];
+  /**
+   * The questions offered on the page and in the chat, each one of `evals` (so its answer is proven to be in `docs`);
+   * absent: the template's suggestions in the site's language.
+   */
+  suggestions?: string[];
   evals: { question: string; mustInclude: string[] }[];
 }
 

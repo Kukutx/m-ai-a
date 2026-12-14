@@ -1,7 +1,7 @@
 /**
  * 1.0.47 groundwork (operator hours, answer languages, form of address): what is stored and read, the API's checks,
  * the new server texts, and that nothing changes while nothing new is set (public configs and prompts are byte for
- * byte as in 1.0.46, apart from the citation rule's new sentence). The API part needs TEST_DATABASE_URL (the schema is dropped and recreated); it is skipped otherwise.
+ * byte as in 1.0.46, apart from the citation and event instructions). The API part needs TEST_DATABASE_URL (the schema is dropped and recreated); it is skipped otherwise.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -54,10 +54,22 @@ afterEach(() => {
 const week = { timeZone: "Europe/Rome", weekly: { mon: [{ from: "09:00", to: "13:00" }] } };
 
 describe("nothing changes while nothing new is set", () => {
-  it("writes every prompt byte for byte as 1.0.46, apart from the citation rule's new sentence", () => {
+  it("writes every prompt byte for byte as 1.0.46, apart from the citation and event instructions", () => {
     const digest = (t: string) => createHash("sha256").update(t).digest("hex");
     const now: Record<string, string> = {};
-    for (const [name, p] of promptCases(AnswerStyle.parse)) now[name] = digest(p.system ? buildSystemPrompt(p.system) : buildUserTurn(p.user!));
+    const search = " When the user asks which events there are, or how many, on a date or in a period, call it with `from` and `to` worked out from the current date: list only events whose dates fall in that period, and give how many there are from the count it returns, never one of your own or one no result states.";
+    const dates = " An event's own days are event_start and event_end, with event_start_when and event_end_when.";
+    const order = "by their event days, else a date";
+    for (const [name, p] of promptCases(AnswerStyle.parse)) {
+      if (p.system) {
+        const prompt = buildSystemPrompt(p.system);
+        expect(prompt.includes(search), name).toBe(Boolean(p.system.tools?.search));
+        expect(prompt, name).toContain(dates);
+        expect(prompt, name).toContain(order);
+        // Keep checking every byte outside the three additions for dated events.
+        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date"));
+      } else now[name] = digest(buildUserTurn(p.user!));
+    }
     expect(Object.keys(now).length).toBeGreaterThan(400);
     expect(now).toEqual(BEFORE.prompts);
   });

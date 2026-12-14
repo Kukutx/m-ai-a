@@ -1,7 +1,9 @@
 // The script of the demo page (demo.html), a page a host would own: it draws ordinary site
-// content, and the assistant arrives from one script tag. ?gallery=template:wgt_...,... switches
-// between example sites; ?widget=wgt_... shows a single generic page. A file of its own, as the
-// page's Content-Security-Policy runs no inline script.
+// content, and the assistant arrives from one script tag. Without parameters it shows the example
+// sites the server has installed, in the browser's language when the gallery has it (?lang=it or
+// ?lang=en chooses, ?site=<template> picks a site); ?gallery=template:wgt_...,... names the sites and
+// widgets itself; ?widget=wgt_... shows a single generic page. A file of its own, as the page's
+// Content-Security-Policy runs no inline script.
 const params = new URLSearchParams(location.search);
 const PRODUCT = {
   brand: "Your product", kind: "Any website or app", nav: ["Docs", "Pricing", "Support"],
@@ -15,9 +17,30 @@ const PRODUCT = {
   ],
   suggestions: ["How do I embed the assistant?", "How do signed-in users work?"],
 };
+// The page's own words in each language of the gallery (the sites' texts come from /demo/sites.json); English for another.
+const LABELS = {
+  en: {
+    bar: "One widget, many kinds of site:",
+    ask: (q) => `Ask “${q}”`,
+    knows: "What the assistant knows on this site",
+    footer: (s) => `${s.brand} is a fictional ${s.kind.toLowerCase()} made for this demo. Each site has its own knowledge, assistant settings and widget theme; the code is the same.`,
+  },
+  it: {
+    bar: "Lo stesso assistente, siti di ogni tipo:",
+    ask: (q) => `Chiedi «${q}»`,
+    knows: "Cosa sa l’assistente di questo sito",
+    footer: (s) => `${s.brand} è un sito fittizio creato per questa demo. Ogni sito ha contenuti, impostazioni dell’assistente e colori propri; il codice è lo stesso.`,
+  },
+};
 const el = (tag, props, text) => Object.assign(document.createElement(tag), props, text === undefined ? {} : { textContent: text });
+const baseLanguage = (l) => (l || "").trim().toLowerCase().split(/[-_]/)[0];
 
 function render(site, others, current) {
+  const lang = site.lang || "en";
+  const t = LABELS[lang] ?? LABELS.en;
+  // Before the widget loads: a widget without a language of its own takes the page's, so page and chat match.
+  document.documentElement.lang = lang;
+  document.querySelector("#tabs strong").textContent = t.bar;
   document.title = `${site.brand} · m-ai-a demo`;
   document.documentElement.style.setProperty("--accent", site.accent);
   const nav = document.getElementById("nav");
@@ -29,18 +52,18 @@ function render(site, others, current) {
   document.getElementById("lead").textContent = site.lead;
   const ask = document.getElementById("ask");
   for (const q of site.suggestions) {
-    const b = el("button", { type: "button" }, `Ask “${q}”`);
+    const b = el("button", { type: "button" }, t.ask(q));
     b.onclick = () => window.MAiA?.ask(q);
     ask.append(b);
   }
-  document.getElementById("topicsTitle").textContent = others ? "What the assistant knows on this site" : "";
-  document.getElementById("topics").append(...site.topics.map((t) => {
-    const c = el("div", { className: "card" });
-    c.append(el("h3", {}, t.title), el("p", {}, t.summary));
-    return c;
+  document.getElementById("topicsTitle").textContent = others ? t.knows : "";
+  document.getElementById("topics").append(...site.topics.map((c) => {
+    const card = el("div", { className: "card" });
+    card.append(el("h3", {}, c.title), el("p", {}, c.summary));
+    return card;
   }));
   if (others) {
-    document.getElementById("footer").textContent = `${site.brand} is a fictional ${site.kind.toLowerCase()} made for this demo. Each site has its own knowledge, assistant settings and widget theme; the code is the same.`;
+    document.getElementById("footer").textContent = t.footer(site);
     const tabs = document.getElementById("tabs");
     for (const o of others) {
       const u = new URLSearchParams(params);
@@ -66,19 +89,30 @@ function embed(widget) {
 
 async function start() {
   const gallery = (params.get("gallery") ?? "").split(",").map((p) => p.split(":")).filter((p) => p.length === 2 && p[1]);
-  if (gallery.length) {
-    const all = await fetch("/demo/sites.json").then((r) => r.json()).catch(() => []);
-    const ids = new Map(gallery);
-    const sites = all.filter((s) => ids.has(s.template));
-    const current = sites.find((s) => s.template === params.get("site")) ?? sites[0];
+  const widget = params.get("widget");
+  if (gallery.length || !widget) {
+    const all = await fetch("/demo/sites.json").then((r) => (r.ok ? r.json() : [])).catch(() => []);
+    // The widgets named in the address, else those of the gallery installed on this server.
+    const explicit = new Map(gallery);
+    const installed = all.filter((s) => (gallery.length ? explicit.has(s.template) : s.widgetId));
+    const offered = [...new Set(installed.map((s) => s.lang))];
+    // ?lang, else the browser's languages in order; an address naming its widgets is English (the links seed printed).
+    const asked = params.get("lang") ? [params.get("lang")] : gallery.length ? ["en"] : [...(navigator.languages ?? []), navigator.language];
+    const lang = asked.map(baseLanguage).find((l) => offered.includes(l)) ?? (offered.includes("en") ? "en" : offered[0]);
+    // A site asked for that this language lacks is shown in a language that has it, with that language's sites only.
+    const selected = params.get("site");
+    const has = (l) => installed.some((s) => s.lang === l && s.template === selected);
+    const shown = !selected || has(lang) ? lang : (offered.find(has) ?? lang);
+    if (shown !== lang) params.set("lang", shown);
+    const sites = installed.filter((s) => s.lang === shown);
+    const current = sites.find((s) => s.template === selected) ?? sites[0];
     if (current) {
       render(current, sites, current.template);
-      embed(ids.get(current.template));
+      embed(explicit.get(current.template) || current.widgetId);
       return;
     }
   }
   render(PRODUCT, null, null);
-  const widget = params.get("widget");
   if (widget) embed(widget);
   else document.getElementById("warn").hidden = false;
 }

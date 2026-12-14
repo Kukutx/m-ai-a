@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# One-click self-host with Docker: creates .env (with a random SECRET_KEY), starts Postgres + server, seeds demo data (a getting-started assistant plus one example site per use case).
+# One-click self-host with Docker: creates .env (with a random SECRET_KEY), starts Postgres + server, seeds demo data (a getting-started assistant plus one example site per use case, shown at /demo).
+# Options go to the seed: ./scripts/quickstart.sh --no-demo-gallery leaves the example sites out (or SEED_DEMO_GALLERY=false in .env).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -18,4 +19,4 @@ for _ in $(seq 1 60); do
   if docker compose exec -T server node -e "fetch('http://127.0.0.1:8787/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then break; fi
   sleep 2
 done
-docker compose exec -T server node dist/cli/seed.js --demo-gallery
+docker compose exec -T server node dist/cli/seed.js ${1+"$@"}

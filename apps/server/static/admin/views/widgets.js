@@ -648,6 +648,13 @@ const WIDGET_BG = { light: "#ffffff", dark: "#17181b" };
 const IMAGE_GLYPH =
   '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 3 3 3-3 5 5"/></svg>';
 
+/** The picture frame in a span of class `cls`. */
+const glyph = (cls) => {
+  const span = h("span", { class: cls });
+  span.innerHTML = IMAGE_GLYPH;
+  return span;
+};
+
 // The widget's built-in icons and text colours (built with the widget), loaded once; null when the bundle is missing.
 let lookModule;
 const loadLook = () => (lookModule ??= import("/widget/look.js").catch(() => null));
@@ -672,7 +679,24 @@ function widgetLook(f, t, assistantsList) {
     f.iconUrlAnimated,
     tx("An https:// address of the same picture in motion, played once (for example an animated WebP). The button plays it for 5 seconds when the page opens, with the hint and on hover; once a hint has shown in the visit, or the visitor has opened the chat, later pages show the still image, as for visitors who reduce motion; without a hint it plays on every page until the chat is opened."),
   );
+  // The header's, the answers' and the start screen's own pictures (1.0.49), whatever the icon.
+  const headerField = field(
+    tx("Header image (optional)"),
+    f.headerIconUrl,
+    tx("An https:// address of the image in the chat header, in place of the icon above (for example the logo without text). If it cannot be loaded, the header shows the icon above."),
+  );
+  const messageField = field(
+    tx("Image beside the answers (optional)"),
+    f.messageIconUrl,
+    tx("An https:// address of a small round image shown beside each answer of the assistant, not beside the replies of a person. If it cannot be loaded, the answers show without it."),
+  );
+  const welcomeField = field(
+    tx("Picture in the welcome message (optional)"),
+    f.welcomeImageUrl,
+    tx("An https:// address of a still picture shown above the greeting on the start screen (for example the mascot, square, shown 120 px high). If it cannot be loaded, the start screen shows without it."),
+  );
   const shapeField = field(tx("Button shape"), f.launcherShape);
+  const labelModeField = field(tx("Show button text"), f.launcherLabelMode, tx("On hover and focus: keeps only the button visible until the pointer rests on it."));
   const labelHelp = h("span");
   const stage = h("div", { class: "wl", "aria-hidden": "true" });
   const caption = h("p", { class: "small muted", text: tx("The image at the address is not shown in this preview.") });
@@ -703,7 +727,10 @@ function widgetLook(f, t, assistantsList) {
     f.iconUrl.required = choice === "url";
     // A moving image stands in for a still one only.
     movingField.hidden = choice !== "url" && choice !== "brand";
-    caption.hidden = choice !== "url";
+    const header = !!f.headerIconUrl.value.trim();
+    const answers = !!f.messageIconUrl.value.trim();
+    const greeting = !!f.welcomeImageUrl.value.trim();
+    caption.hidden = choice !== "url" && !header && !answers && !greeting;
     brandNote.hidden = choice !== "brand";
     brandNote.className = logo ? "small muted" : "notice warn small";
     brandNote.textContent = logo
@@ -737,18 +764,19 @@ function widgetLook(f, t, assistantsList) {
     // What the button text does, and the shape, for the style chosen (a picture is always round).
     const picturing = style === "avatar" || style === "avatar-capsule";
     shapeField.hidden = picturing;
+    labelModeField.hidden = style !== "pill" && style !== "avatar-capsule";
     labelHelp.textContent =
       style === "avatar-capsule"
         ? tx("Shown in a bubble beside the picture, e.g. \"Ask us\". On a narrow screen it can take two lines.")
         : f.launcherStyle.value === "icon" || style === "avatar"
           ? tx("Not shown on a round button or a picture: it names the button for screen readers, e.g. \"Ask us\".")
           : tx("Shown next to the icon, e.g. \"Ask us\". Makes the button easier to notice.");
-    const words = style === "pill" || style === "avatar-capsule" ? label || tx("Virtual assistant") : "";
+    const words = f.launcherLabelMode.value !== "hover" && (style === "pill" || style === "avatar-capsule") ? label || tx("Virtual assistant") : "";
     const iconSize = style === "avatar" || style === "avatar-capsule" ? (image ? 56 : 30) : words ? 22 : 30;
     const button = h(
       "div",
       // Beside the picture, the text is on the page's side: on its right in the bottom left corner.
-      { class: `wl-launcher ${style}${f.launcherShape.value === "square" && !picturing ? " square" : ""}${image ? " img" : ""}${f.position.value === "bottom-left" ? " left" : ""}` },
+      { class: `wl-launcher ${!words && style === "pill" ? "icon" : style}${f.launcherShape.value === "square" && !picturing ? " square" : ""}${image ? " img" : ""}${f.position.value === "bottom-left" ? " left" : ""}` },
       style === "avatar-capsule" ? h("span", { class: "wl-disc" }, picture(iconSize)) : picture(iconSize),
       words ? h("span", { class: "wl-words", text: words }) : null,
     );
@@ -757,14 +785,25 @@ function widgetLook(f, t, assistantsList) {
       h(
         "div",
         { class: `wl-head${mode === "dark" ? " dark" : ""}${preset === "institutional" ? " solid" : ""}` },
-        h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18)),
+        header
+          ? glyph("wl-avatar img own")
+          : h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18)),
         h("span", { class: "wl-name", text: name }),
       ),
       button,
+      // The start screen's picture and an answer's, when set: frames, as the console shows no image at an address.
+      answers || greeting
+        ? h(
+            "div",
+            { class: `wl-chat${mode === "dark" ? " dark" : ""}` },
+            greeting ? glyph("wl-welcome") : null,
+            h("span", { class: "wl-answer" }, answers ? glyph("wl-answer-icon") : null, h("span", { class: "wl-lines" }, h("i"), h("i"))),
+          )
+        : null,
     );
   }
-  for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.position, f.assistantId]) el.addEventListener("change", update);
-  for (const el of [f.accent, f.iconUrl, f.launcherLabel]) el.addEventListener("input", update);
+  for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.launcherLabelMode, f.position, f.assistantId]) el.addEventListener("change", update);
+  for (const el of [f.accent, f.iconUrl, f.launcherLabel, f.headerIconUrl, f.messageIconUrl, f.welcomeImageUrl]) el.addEventListener("input", update);
   update();
   loadLook().then((m) => {
     look = m;
@@ -780,7 +819,7 @@ function widgetLook(f, t, assistantsList) {
       h(
         "div",
         { class: "two" },
-        h("div", { class: "wl-col" }, field(tx("Icon"), f.icon), brandNote, urlField, movingField),
+        h("div", { class: "wl-col" }, field(tx("Icon"), f.icon), brandNote, urlField, movingField, headerField, messageField, welcomeField),
         h("div", { class: "wl-col" }, h("p", { class: "small muted", text: tx("Preview") }), stage, caption),
       ),
       h("div", { class: "two" }, field(tx("Button text"), f.launcherLabel, labelHelp), shapeField),
@@ -794,6 +833,7 @@ function widgetLook(f, t, assistantsList) {
         ),
         field(tx("Button size"), f.launcherSize),
       ),
+      labelModeField,
     ),
     /** An image at an address keeps the saved built-in icon, shown when the image cannot be loaded. A moving image only with a still one. */
     value: () => {
@@ -923,6 +963,25 @@ function widgetForm(w, assistantsList, done, settings = null) {
     mode: choice(Object.entries(THEMES()), t.mode ?? "auto"),
     position: choice([["bottom-right", tx("Bottom right")], ["bottom-left", tx("Bottom left")]], t.position ?? "bottom-right"),
     radius: h("input", { type: "number", min: 0, max: 24, value: String(t.radius ?? 16) }),
+    font: choice(
+      [
+        ["", tx("As in the style")],
+        ["site", tx("As on the site")],
+        ["system", tx("The device's own font")],
+        ["custom", tx("Other fonts")],
+      ],
+      t.font && t.font !== "preset" ? t.font : "",
+    ),
+    fontStack: h("input", { value: t.fontStack ?? "", maxlength: 200, placeholder: "\"Titillium Web\", Arial" }),
+    textSize: choice(
+      [
+        ["small", tx("Small")],
+        ["", tx("Normal")],
+        ["large", tx("Large")],
+        ["xlarge", tx("Extra large")],
+      ],
+      t.textSize && t.textSize !== "normal" ? t.textSize : "",
+    ),
     feedbackStyle: choice([AS_STYLE(), ["icons", tx("Icons")], ["text", tx("Text (\"Was this answer helpful? Yes / No\")")]], t.feedbackStyle ?? ""),
     messageMeta: choice([AS_STYLE(), ["none", tx("Time only")], ["name-time", tx("Name and time")]], t.messageMeta ?? ""),
     sections: choice([AS_STYLE(), ["true", tx("Yes")], ["false", tx("No")]], typeof t.sections === "boolean" ? String(t.sections) : ""),
@@ -940,12 +999,18 @@ function widgetForm(w, assistantsList, done, settings = null) {
       ],
       t.launcherStyle ?? "",
     ),
+    launcherLabelMode: choice([["", tx("Always")], ["hover", tx("On hover and focus")]], t.launcherLabelMode === "hover" ? "hover" : ""),
     launcherSize: choice([["", tx("Standard (56 px)")], ["64", tx("Large (64 px)")], ["72", tx("Extra large (72 px)")]], t.launcherSize ? String(t.launcherSize) : ""),
     iconUrlAnimated: h("input", { type: "url", value: t.iconUrlAnimated ?? "", placeholder: "https://…/avatar.webp" }),
+    headerIconUrl: h("input", { type: "url", value: t.headerIconUrl ?? "", placeholder: "https://…/mark.svg" }),
+    messageIconUrl: h("input", { type: "url", value: t.messageIconUrl ?? "", placeholder: "https://…/mark-64.png" }),
+    welcomeImageUrl: h("input", { type: "url", value: t.welcomeImageUrl ?? "", placeholder: "https://…/welcome-320.png" }),
     teaser: h("input", { value: t.teaser ?? "", maxlength: 140, placeholder: tx("none") }),
     teaserDelay: h("input", { type: "number", min: 0, max: 120, value: String(t.teaserDelay ?? 8) }),
     teaserMode: choice([["", tx("Once per visit")], ["rotate", tx("With the suggested questions, in turn")]], t.teaserMode === "rotate" ? "rotate" : ""),
     teaserOnHover: h("input", { type: "checkbox", checked: t.teaserOnHover === true }),
+    teaserPlacement: choice([["", tx("Above the button")], ["beside", tx("Beside the button")]], t.teaserPlacement === "beside" ? "beside" : ""),
+    teaserClosable: h("input", { type: "checkbox", checked: t.teaserClosable !== false }),
     zIndex: h("input", { type: "number", min: 0, max: 2147483647, value: t.zIndex ?? "", placeholder: tx("As in the style") }),
     zIndexOpen: h("input", { type: "number", min: 0, max: 2147483647, value: t.zIndexOpen ?? "", placeholder: tx("As in the style") }),
     offsetX: h("input", { type: "number", min: 0, max: 400, value: t.offsetX ?? "", placeholder: tx("As in the style") }),
@@ -973,9 +1038,12 @@ function widgetForm(w, assistantsList, done, settings = null) {
     sources: h("input", { type: "checkbox", checked: w ? w.features.sources : true }),
     history: h("input", { type: "checkbox", checked: w ? w.features.history : true }),
     storage: choice([["local", tx("In the browser (also after closing)")], ["session", tx("Only in the open tab")]], w?.features.storage ?? "local"),
+    keep: h("input", { type: "checkbox", checked: w?.features.keep === true }),
+    keepDays: h("input", { type: "number", min: 1, max: 30, step: 1, value: w?.features.keepDays ?? 7 }),
     voice: h("input", { type: "checkbox", checked: w ? w.features.voice : false }),
     attachments: h("input", { type: "checkbox", checked: w ? w.features.attachments : false }),
     helpCenter: h("input", { type: "checkbox", checked: w ? w.features.helpCenter : false }),
+    contactForm: h("input", { type: "checkbox", checked: w ? w.features.contactForm === true : false }),
   };
   // An assistant the list lacks (chosen since it was read): offered by its id, so a save keeps it, not the first one.
   if (w && !assistantsList.some((a) => a.id === w.assistantId)) f.assistantId.append(h("option", { value: w.assistantId, text: w.assistantId }));
@@ -1007,6 +1075,35 @@ function widgetForm(w, assistantsList, done, settings = null) {
   const syncAccess = () => (signIn.hidden = f.access.value !== "signed-in");
   f.access.addEventListener("change", syncAccess);
   syncAccess();
+  // The font names matter only with "Other fonts" (1.0.49).
+  const fontStackField = field(tx("Font names"), f.fontStack, tx("E.g. \"Titillium Web\", Arial. Letters, digits, spaces, hyphens and quotes only."));
+  const syncFont = () => {
+    fontStackField.hidden = f.font.value !== "custom";
+    f.fontStack.required = f.font.value === "custom";
+  };
+  f.font.addEventListener("change", syncFont);
+  syncFont();
+  // Keeping a conversation on the visitor's device (1.0.49): only with "Only in the open tab", the days only when on.
+  const keepDaysField = field(tx("Days kept on the device"), f.keepDays, tx("1 to 30 calendar days from when the visitor chooses to keep it. The menu shows the end date."));
+  const keepBox = h(
+    "div",
+    {},
+    checkWithHint(
+      f.keep,
+      tx("Visitors can keep a conversation on their device"),
+      tx("The chat's menu lets visitors keep a conversation, so it reopens after the browser is closed. Meanwhile anyone using the same browser can open it: on kiosks and other public computers, leave this off. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way."),
+    ),
+    h("div", { class: "two" }, keepDaysField),
+  );
+  const syncKeep = () => {
+    keepBox.hidden = f.storage.value !== "session";
+    keepDaysField.hidden = !f.keep.checked;
+    // A hidden field never blocks saving.
+    f.keepDays.disabled = keepBox.hidden || keepDaysField.hidden;
+  };
+  f.storage.addEventListener("change", syncKeep);
+  f.keep.addEventListener("change", syncKeep);
+  syncKeep();
   // The privacy notice address is optional until visitors are asked to confirm they have read it.
   const privacyNotice = field(tx("Privacy notice (optional)"), f.privacyUrl, tx("The address of your privacy notice. The chat links it at the bottom as \"Privacy notice\"."));
   const syncPrivacyNotice = () => {
@@ -1018,7 +1115,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
   syncPrivacyNotice();
   // Each control is named after its place in the API, so a refused value is marked where it is.
   const PATHS = { origins: "allowedOrigins", locale: "defaultLocale", budget: "dailyTokenBudget", accent: "theme.accentColor", storage: "features.storage" };
-  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "helpCenter"];
+  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "helpCenter", "keep", "keepDays", "contactForm"];
   const TOP = ["name", "assistantId", "access", "signInUrl", "signInMessage"];
   for (const [k, el] of Object.entries(f)) {
     if (el instanceof HTMLElement) el.name = PATHS[k] ?? (TOP.includes(k) ? k : FEATURES.includes(k) ? `features.${k}` : `theme.${k}`);
@@ -1069,19 +1166,30 @@ function widgetForm(w, assistantsList, done, settings = null) {
             mode: f.mode.value,
             position: f.position.value,
             radius: Number(f.radius.value),
+            // The fonts of 1.0.49: left out at their defaults, so the public config stays as it was.
+            font: f.font.value || undefined,
+            fontStack: f.font.value === "custom" ? (textOrNull(f.fontStack) ?? undefined) : undefined,
+            textSize: f.textSize.value || undefined,
             feedbackStyle: f.feedbackStyle.value || undefined,
             messageMeta: f.messageMeta.value || undefined,
             sections: f.sections.value ? f.sections.value === "true" : undefined,
             ...look.value(),
             launcherShape: f.launcherShape.value || undefined,
+            // The pictures of 1.0.49: left out when empty, so the public config stays as it was.
+            headerIconUrl: textOrNull(f.headerIconUrl) ?? undefined,
+            messageIconUrl: textOrNull(f.messageIconUrl) ?? undefined,
+            welcomeImageUrl: textOrNull(f.welcomeImageUrl) ?? undefined,
             launcherLabel: textOrNull(f.launcherLabel),
             // The button settings of 1.0.47: left out at their defaults, so the widget stays as it was.
             launcherStyle: f.launcherStyle.value || undefined,
+            launcherLabelMode: f.launcherLabelMode.value || undefined,
             launcherSize: f.launcherSize.value ? Number(f.launcherSize.value) : undefined,
             teaser: textOrNull(f.teaser),
             teaserDelay: Number(f.teaserDelay.value) || 0,
             teaserMode: f.teaserMode.value || undefined,
             teaserOnHover: f.teaserOnHover.checked || undefined,
+            teaserPlacement: f.teaserPlacement.value || undefined,
+            teaserClosable: f.teaserClosable.checked ? undefined : false,
             zIndex: numberOrNull(f.zIndex),
             zIndexOpen: numberOrNull(f.zIndexOpen),
             offsetX: numberOrNull(f.offsetX),
@@ -1108,9 +1216,13 @@ function widgetForm(w, assistantsList, done, settings = null) {
             sources: f.sources.checked,
             history: f.history.checked,
             storage: f.storage.value,
+            keep: f.keep.checked,
+            // Hidden: what was saved stays (a value typed there never blocks saving); empty: the default.
+            keepDays: f.keepDays.disabled ? w?.features.keepDays : f.keepDays.value === "" ? undefined : Number(f.keepDays.value),
             voice: f.voice.checked,
             attachments: f.attachments.checked,
             helpCenter: f.helpCenter.checked,
+            contactForm: f.contactForm.checked,
           },
         };
         if (JSON.stringify(body.texts) === openedTexts) delete body.texts;
@@ -1164,6 +1276,25 @@ function widgetForm(w, assistantsList, done, settings = null) {
     h(
       "div",
       { class: "two" },
+      h(
+        "div",
+        { class: "wl-col" },
+        field(
+          tx("Font"),
+          f.font,
+          tx("As on the site: the chat takes the font of the page it is on. Other fonts: font names separated by commas; the site must load them, and the device's own font is used for any it does not have."),
+        ),
+        fontStackField,
+      ),
+      field(
+        tx("Text size"),
+        f.textSize,
+        tx("Applies to all the chat's text, on top of the text size each visitor has set in the browser, which the chat always follows."),
+      ),
+    ),
+    h(
+      "div",
+      { class: "two" },
       field(tx("Line under messages"), f.messageMeta, tx("The line under the visitor's messages. Answers and replies always show who wrote them.")),
       field(tx("Start screen headings"), f.sections, tx("Headings over the suggested questions and over the links.")),
     ),
@@ -1178,6 +1309,12 @@ function widgetForm(w, assistantsList, done, settings = null) {
         tx("With the suggested questions: the hint message, then the assistant's suggested questions in the visitor's language, 4 seconds each, at most three rounds, on the first page of the visit only. A click on a question asks it. Closing the hint or opening the chat stops it; for visitors who reduce motion, only the hint message shows."),
       ),
       checkWithHint(f.teaserOnHover, tx("Show the hint message on hover"), tx("When the pointer is on the button, and when it has the keyboard focus. It goes a second after the pointer leaves, or with Esc.")),
+    ),
+    h(
+      "div",
+      { class: "two" },
+      field(tx("Hint position"), f.teaserPlacement, tx("Beside the button: shows in the side bubble in place of the button text, so two boxes never stack.")),
+      checkWithHint(f.teaserClosable, tx("Show close button on hint"), tx("Rotating hints always have a close button. With focus on the widget, Esc dismisses the hint.")),
     ),
     h(
       "fieldset",
@@ -1205,9 +1342,15 @@ function widgetForm(w, assistantsList, done, settings = null) {
     ),
     h("div", { class: "row" }, h("label", { class: "check" }, f.feedback, tx("Feedback buttons")), h("label", { class: "check" }, f.sources, tx("Show sources")), h("label", { class: "check" }, f.history, tx("Conversation history"))),
     field(tx("Where the conversation is kept"), f.storage, tx("Only in the open tab: the conversation is forgotten when the visitor closes the tab, so on shared computers, as in libraries and at public counters, the next person does not see it.")),
+    keepBox,
     checkWithHint(f.voice, tx("Voice input"), tx("Voice input uses the browser's speech recognition; Chrome and Edge send the audio to their vendor's speech service, Safari may process it on the device.")),
     checkWithHint(f.attachments, tx("Attachments"), tx("Visitors can attach files (PDF, Word, text) and screenshots. Files work with any language model; images need a model that can see them (see AI models).")),
     checkWithHint(f.helpCenter, tx("Help center tabs"), tx("Home, Messages and Help tabs at the bottom of the panel. Help lists the knowledge as articles visitors can browse, search and read.")),
+    checkWithHint(
+      f.contactForm,
+      tx("Leave-a-contact form"),
+      tx("When nobody from the team can answer (after the wait limit, or outside operator hours), visitors may leave an e-mail or a phone number and a short message, shown in the Inbox. Turn it on only once your privacy notice covers it."),
+    ),
     notes.el,
     msg,
     canWrite ? h("div", { class: "row" }, notes.for(h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") }))) : null,

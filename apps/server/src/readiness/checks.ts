@@ -159,7 +159,7 @@ export interface ReadinessContext {
     /** The acknowledgement of the privacy notice before the first question (theme.privacyAck; off when absent). */
     privacyAck: { enabled: boolean; texts: Record<string, string>; reaskDays: number | null; alsoBefore?: readonly string[] };
     /** What the chat keeps and sends from the visitor's browser: conversation history and where, voice, attachments. */
-    features: { history: boolean; storage: string; voice: boolean; attachments: boolean; feedback: boolean };
+    features: { history: boolean; storage: string; voice: boolean; attachments: boolean; feedback: boolean; /** Days a visitor may keep a conversation on their device (1.0.49); absent: off. */ keep?: number };
     /** `everyone`, or `signed-in` (the site sends who the visitor is). */
     access: string;
     /** Paused since `at` (ISO) by `by`, with what visitors see; null while it runs (1.0.45). */
@@ -371,8 +371,8 @@ export const PRIVACY_REVIEW_COVERS: Readonly<Record<string, (ctx: ReadinessConte
       ...(urls.length ? { urls } : {}),
     };
   },
-  /** Conversation history in the visitor's browser, and where it is kept. */
-  history: (ctx) => ({ history: ctx.widget.features.history, storage: ctx.widget.features.storage }),
+  /** Conversation history in the visitor's browser, and where it is kept (and for how long a visitor may keep one, 1.0.49). */
+  history: (ctx) => ({ history: ctx.widget.features.history, storage: ctx.widget.features.storage, ...(ctx.widget.features.keep ? { keep: ctx.widget.features.keep } : {}) }),
   /** Feedback on answers: with it on, visitors may write a comment, kept with the message. */
   feedback: (ctx) => ctx.widget.features.feedback,
   /** The weekly analysis of the conversations. */
