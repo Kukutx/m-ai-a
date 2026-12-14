@@ -3563,6 +3563,8 @@ describe("an empty chat starts as a conversation (theme.welcomeStyle, 1.0.50)", 
 });
 
 describe("opening the chat again with a conversation on this device (1.0.50)", () => {
+  // Whether this tab had the chat open on its last page (sessionStorage): every test starts from a new tab.
+  beforeEach(() => sessionStorage.clear());
   const msg = (m: Json) => ({ conversationId: "conv_1", citations: [], status: "complete", feedback: null, createdAt: OLD, ...m });
   const SECRET = "Il mio codice fiscale è nella pratica 42";
   const stored: Route = (path) => {
@@ -3574,13 +3576,17 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
   type W = ReturnType<typeof mount>;
   const button = (w: W, text: string) => w.$$(".ga-resume .ga-btn").find((b) => b.textContent === text) as HTMLButtonElement;
   const shows = (w: W) => w.root.textContent!.includes(SECRET) || w.root.textContent!.includes("L'anagrafe è aperta");
+  // A conversation kept on this device, in a new tab.
   const device = (more: Record<string, string> = {}) =>
+    sessionStorage.clear() ??
     vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1", "m-ai-a:wgt_1:active": `${Date.now() - 60_000}c`, ...more }));
 
   it("closed and opened again on the same page (a shared computer): the question, nothing of the conversation until Continue", async () => {
     const w = mount(undefined, ASK);
     await ask(w);
     expect(shows(w)).toBe(true);
+    // The answer read out to screen readers is in the live region too.
+    await until(() => w.root.textContent!.includes("Risposta pronta"));
     w.handle.close();
     w.handle.open();
     await until(() => w.$(".ga-resume"));
@@ -3648,11 +3654,11 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     }
   });
 
-  it("'continue' shows it as before; 'new' starts one; the chat open when the page loads is never asked about", async () => {
+  it("'continue' shows it as before; 'new' starts one; a page that opens the chat itself is asked too, without the focus", async () => {
     for (const [theme, open, want] of [
       [{ resumeConversation: "continue" }, false, "shown"],
       [{ resumeConversation: "new" }, false, "new"],
-      [ASK, true, "shown"],
+      [ASK, true, "asked"],
     ] as const) {
       device();
       const w = mount(undefined, theme, stored, { open });
@@ -3660,34 +3666,79 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
       await until(() => w.$(".ga-welcome") || w.$(".ga-msg"));
       await tick();
       await tick();
-      expect(w.$(".ga-resume"), want).toBeNull();
+      expect(!!w.$(".ga-resume"), want).toBe(want === "asked");
       expect(w.root.textContent!.includes(SECRET), want).toBe(want === "shown");
+      if (open) expect(w.root.activeElement, want).toBeNull();
       w.handle.destroy();
     }
   });
 
-  it("another page of the site, left with the chat open: shown as it was; closed by the visitor, or kept by an older version: asked", async () => {
-    // The page is left (hidden) with the chat open: no close is recorded.
+  it("another page in the same tab, left with the chat open: shown as it was; another tab, or a tab closed with it open: asked", async () => {
+    // The page is left (hidden) with the chat open: only this tab keeps that.
     const first = mount(undefined, ASK);
     await ask(first);
     Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
     document.dispatchEvent(new Event("visibilitychange"));
     delete (document as { hidden?: boolean }).hidden;
+    expect(sessionStorage.getItem("m-ai-a:wgt_1:open")).toBe("1");
     expect(localStorage.getItem("m-ai-a:wgt_1:active")).toMatch(/^\d+$/);
-    for (const [active, asked] of [[String(Date.now() - 60_000), false], [`${Date.now() - 60_000}c`, true], [null, true]] as const) {
-      device(active === null ? {} : { "m-ai-a:wgt_1:active": active });
-      if (active === null) localStorage.removeItem("m-ai-a:wgt_1:active");
+    first.handle.destroy();
+    for (const [tab, asked] of [["same tab", false], ["another tab", true], ["no time kept", true]] as const) {
+      device(tab === "no time kept" ? {} : {});
+      if (tab === "no time kept") localStorage.removeItem("m-ai-a:wgt_1:active");
+      if (tab === "same tab") sessionStorage.setItem("m-ai-a:wgt_1:open", "1");
+      else sessionStorage.clear();
       const w = mount(undefined, ASK, stored);
       w.handle.open();
       await until(() => w.$(".ga-resume") || w.root.textContent!.includes(SECRET));
-      expect(!!w.$(".ga-resume"), String(active)).toBe(asked);
-      expect(w.root.textContent!.includes(SECRET), String(active)).toBe(!asked);
+      expect(!!w.$(".ga-resume"), tab).toBe(asked);
+      expect(w.root.textContent!.includes(SECRET), tab).toBe(!asked);
       w.handle.destroy();
     }
+    sessionStorage.clear();
   });
 
-  it("the menu deletes the conversation from this device, said to screen readers", async () => {
+  it("the question not answered: a reload, another page or a close and open asks again, and nothing of it is read", async () => {
+    sessionStorage.clear();
+    device();
+    const before = localStorage.getItem("m-ai-a:wgt_1:active");
+    const a = mount(undefined, ASK, stored);
+    a.handle.open();
+    await until(() => a.$(".ga-resume"));
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete (document as { hidden?: boolean }).hidden;
+    a.handle.close();
+    expect(localStorage.getItem("m-ai-a:wgt_1:active")).toBe(before);
+    expect(sessionStorage.getItem("m-ai-a:wgt_1:open")).toBeNull();
+    a.handle.open();
+    await until(() => a.$(".ga-resume"));
+    a.handle.destroy();
+    const b = mount(undefined, ASK, stored);
+    b.handle.open();
+    await until(() => b.$(".ga-resume"));
+    await tick();
+    expect(shows(b)).toBe(false);
+    expect([...a.sent, ...b.sent].some((r) => r.path.startsWith("/v1/conversations/conv_1"))).toBe(false);
+  });
+
+  it("closed and opened again: nothing of the conversation on screen while the settings are read", async () => {
+    sessionStorage.clear();
     const w = mount(undefined, ASK);
+    await ask(w);
+    w.handle.close();
+    w.handle.open();
+    expect(w.$<HTMLElement>(".ga-body")!.style.visibility).toBe("hidden");
+    await until(() => w.$(".ga-resume"));
+    expect(w.$<HTMLElement>(".ga-body")!.style.visibility).toBe("");
+  });
+
+  it("the menu deletes the conversation from this device: History here no longer lists it; said to screen readers", async () => {
+    const listed: Route = (path, method) =>
+      path === "/v1/conversations" && method === "GET"
+        ? json({ items: [{ id: "conv_1", title: "Anagrafe", createdAt: OLD, updatedAt: OLD }, { id: "conv_2", title: "Tari", createdAt: OLD, updatedAt: OLD }], nextCursor: null })
+        : undefined;
+    const w = mount(undefined, ASK, listed);
     await ask(w);
     w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
     const item = w.$$("[role=menuitem]").find((b) => b.textContent === "Cancella conversazione")!;
@@ -3696,6 +3747,10 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
     expect(w.$(".ga-msg")).toBeNull();
     await until(() => w.root.textContent!.includes("Conversazione cancellata da questo dispositivo."));
+    w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
+    w.$$("[role=menuitem]")[1]!.click(); // History
+    await until(() => w.$(".ga-history-open"));
+    expect(w.$$(".ga-history-open span").map((e) => e.textContent)).toEqual(["Tari"]);
   });
 
   it("messageAvatar 'hide': no picture beside the answers, which take the whole width", async () => {

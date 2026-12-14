@@ -154,6 +154,8 @@ class App {
    * ask about (theme.resumeConversation, 1.0.50): a close sets it back.
    */
   private resumed = false;
+  /** The announcement about to be read out (announce). */
+  private announcing = 0;
   private historyBtn!: HTMLButtonElement;
   /** Keep the conversation on this device, or stop (1.0.49): its text, and under it what that means. */
   private keepBtn!: HTMLButtonElement;
@@ -493,8 +495,16 @@ class App {
       Date.parse((team?.open ? team.closesAt : team?.opensAt) ?? "") <= this.client.now()
     )
       this.configPromise = null;
+    // A conversation on screen from before: out of sight until it is known whether to ask first (the settings may be
+    // read again, which takes a moment), so nothing of one the visitor closed shows meanwhile (1.0.50).
+    const veil = !this.resumed && !this.ctx.options.inline && (!!chat.conversationId || chat.messages.length > 0);
+    if (veil) this.body.style.visibility = "hidden";
     this.ready()
       .then(async () => {
+        // Opened again with a conversation on this device (1.0.50), first: one the visitor closed is asked about, with
+        // nothing of it on screen or read from the server, also for the paused screen (theme.resumeConversation).
+        const asked = this.resumeGate(desktop);
+        this.body.style.visibility = "";
         // Paused: the stored conversation is read first. A person may handle it (it goes on, shown now), and it is
         // followed meanwhile, so a person taking it over replaces the paused screen with it.
         if (this.pausedNow() && chat.conversationId && !chat.messages.length) await chat.load(chat.conversationId, () => !this.pausedNow() && nav.view === "chat");
@@ -510,9 +520,7 @@ class App {
         }
         // Signed-in users only: the sign-in screen hides the input, so focus moves on.
         if (this.client.signInOnly && !(await this.checkAccess(true))) return this.focusIfIdle(desktop);
-        // Opened again with a conversation on this device (1.0.50): one left long ago starts new; one the visitor closed
-        // is asked about first, with nothing of it on screen (theme.resumeConversation).
-        if (this.resumeGate(auto, desktop)) return;
+        if (asked) return;
         if (tabsOn(this.env) && nav.view === "chat" && !chat.messages.length && !chat.running) {
           // Help center tabs: open on Home, with the last conversation ready to continue. If the
           // visitor goes somewhere else meanwhile, they stay there (and see it, if they went to the chat).
@@ -533,7 +541,10 @@ class App {
         }
         else if (!chat.messages.length && nav.view === "chat") this.renderChat();
       })
-      .catch((err) => this.showBanner(errorText(this.env.t, err)));
+      .catch((err) => {
+        this.body.style.visibility = "";
+        this.showBanner(errorText(this.env.t, err));
+      });
     // Inline and automatic opens never take focus from the page. On touch screens, focusing the
     // input would pop the keyboard over the greeting: the close button takes focus instead.
     if (this.ctx.options.inline || auto) return;
@@ -1459,39 +1470,50 @@ class App {
     this.chat.reset();
   }
 
-  /** The conversation goes from this device (1.0.50): no longer kept, a new one in its place; said to screen readers. */
+  /**
+   * The conversation goes from this device (1.0.50): no longer kept nor listed in History here, a new one in its place;
+   * said to screen readers. The server keeps it (History's own delete removes it there).
+   */
   private clearChat() {
     const id = this.chat.conversationId;
-    if (id) this.client.unkeep(id);
+    if (id) {
+      this.client.unkeep(id);
+      this.client.hide(id);
+    }
     this.newChat();
     this.announce(this.env.t.chatCleared);
   }
 
   /**
    * The visitor was here now: the time a conversation left alone is measured from (theme.resumeAfterMinutes, 1.0.50).
-   * `closed`: they closed the chat (a "c" after the time), so the next open asks; a page left with it open does not.
+   * `closed`: they closed the chat. Otherwise this tab has it open, and keeps that for its next pages only (in
+   * sessionStorage), so another tab, or another person after the tab is closed, is asked first. Nothing changes while
+   * the question is on screen: a reload or another page asks again, from the same time.
    */
   private markActive(closed = false) {
-    this.client.set("active", `${Date.now()}${closed ? "c" : ""}`);
+    if (this.chat.isHeld) return;
+    this.client.set("active", String(Date.now()));
+    this.client.set("open", closed ? null : "1", "session");
   }
 
   /**
    * At an open, with a conversation on this device (1.0.50). Left alone longer than theme.resumeAfterMinutes (30; 0:
-   * never), a new one starts, nothing asked. Opened by the visitor after they closed the chat (not after leaving a page
-   * with it open, nor opened by the page, `auto`), theme.resumeConversation decides: `ask` (default) shows the question
-   * and nothing of the conversation, `new` starts one, `continue` shows it as before. Unknown (no time kept, as from
-   * an older version) counts as closed. True when the question is on screen.
+   * never), a new one starts, nothing asked. Otherwise, unless this tab had the chat open on its last page,
+   * theme.resumeConversation decides: `ask` (default) shows the question and nothing of the conversation (also when the
+   * page opens the chat, without taking the focus), `new` starts one, `continue` shows it as before. True when the
+   * question is on screen.
    */
-  private resumeGate(auto: boolean, desktop: boolean): boolean {
+  private resumeGate(desktop: boolean): boolean {
     const { chat } = this;
     const theme = this.env.cfg?.theme;
     const id = chat.conversationId;
-    const last = this.client.get("active") ?? "";
-    const at = parseInt(last, 10) || 0;
-    const closed = !at || last.endsWith("c");
-    this.markActive();
+    const at = parseInt(this.client.get("active") ?? "", 10) || 0;
+    // This tab had the chat open on its last page, or the visitor chose to keep this conversation on the device (1.0.49,
+    // where its notice says that anyone using this browser can open it): shown as before.
+    const leftOpen = this.client.get("open", "session") === "1" || (!!id && this.client.keptUntil(id) !== null);
     if (!id || chat.running || this.resumed || this.ctx.options.inline) {
       this.resumed = true;
+      this.markActive();
       return false;
     }
     this.resumed = true;
@@ -1500,11 +1522,15 @@ class App {
     // Never left for a new one by itself while a person handles it or a request for one waits (it may take hours).
     const human = chat.human.mode === "human" || chat.human.pending || chat.human.note()?.c === id;
     const stale = !human && minutes > 0 && at > 0 && Date.now() - at > minutes * 60_000;
-    if (stale || (!auto && closed && mode === "new")) {
+    if (stale || (!leftOpen && mode === "new")) {
       chat.reset(false);
+      this.markActive();
       return false;
     }
-    if (auto || !closed || mode !== "ask") return false;
+    if (leftOpen || mode !== "ask") {
+      this.markActive();
+      return false;
+    }
     this.askResume(desktop);
     return true;
   }
@@ -1514,6 +1540,9 @@ class App {
     const { chat, nav } = this;
     const t = this.env.t;
     const id = chat.putAside();
+    // The last answer read out stays in the live region's text: it goes too, also one about to be read out.
+    clearTimeout(this.announcing);
+    this.live.textContent = "";
     nav.view = "chat";
     this.chrome();
     const go = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: t.resumeContinue });
@@ -1526,12 +1555,17 @@ class App {
     );
     go.addEventListener("click", () => {
       card.remove();
-      if (id) void chat.load(id, () => nav.view === "chat").then(() => this.opened && this.composer.focus());
+      if (id)
+        void chat.load(id, () => nav.view === "chat").then(() => {
+          this.markActive(!this.opened);
+          if (this.opened) this.composer.focus();
+        });
     });
+    // As the menu's New chat: a conversation kept on this device stays in History (Delete conversation removes it).
     fresh.addEventListener("click", () => {
-      if (id) this.client.unkeep(id);
       card.remove();
       this.newChat();
+      this.markActive(!this.opened);
     });
     this.body.replaceChildren(card, welcome(this.home));
     this.body.scrollTop = 0;
@@ -1633,7 +1667,8 @@ class App {
 
   private announce(text: string | Part[]) {
     this.live.textContent = "";
-    setTimeout(() => this.live.replaceChildren(...(typeof text === "string" ? [text] : text.map((p) => h("span", { lang: p.lang, text: `${p.text} ` })))), 50);
+    clearTimeout(this.announcing);
+    this.announcing = window.setTimeout(() => this.live.replaceChildren(...(typeof text === "string" ? [text] : text.map((p) => h("span", { lang: p.lang, text: `${p.text} ` })))), 50);
   }
 }
 

@@ -268,6 +268,9 @@ export class ChatController {
 
   /** The conversation put out of sight by putAside(), until the visitor chooses. */
   private held = false;
+  get isHeld(): boolean {
+    return this.held;
+  }
 
   /**
    * The stored conversation out of sight until the visitor chooses (1.0.50, theme.resumeConversation "ask"): nothing of it

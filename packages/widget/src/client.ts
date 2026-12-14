@@ -119,7 +119,7 @@ function randomId(): string {
  * Kept for one identity (the one `who` names): dropped when another one uses this browser. "lang": the language chosen in
  * the menu; "shown": the conversations History lists in a tab that took up a kept one (see Client.listed).
  */
-const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown", "active"];
+const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown", "active", "hidden"];
 
 const DAY = 86_400_000;
 /** Days a kept conversation stays when the config does not say (the server's KEEP_DAYS_DEFAULT), and at most. */
@@ -303,6 +303,20 @@ export class Client {
     return Math.min(k.u, addDays(k.t, this.keepFor));
   }
 
+  /** History here lists conversation `id` no more (1.0.50, Delete conversation in the menu); the last 50 are kept. */
+  hide(id: string) {
+    this.set("hidden", JSON.stringify([...this.hiddenIds().filter((c) => c !== id), id].slice(-50)));
+  }
+
+  private hiddenIds(): string[] {
+    try {
+      const v: unknown = JSON.parse(this.get("hidden") ?? "[]");
+      return Array.isArray(v) ? v.filter((c): c is string => typeof c === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+
   /** This device keeps conversation `id` no more (a tab showing it keeps it until it closes, as any other). */
   unkeep(id: string) {
     const all = this.kept();
@@ -314,6 +328,7 @@ export class Client {
    * tab that kept it: of that visitor's conversations, it lists only the kept ones and those used in it.
    */
   listed(id: string): boolean {
+    if (this.hiddenIds().includes(id)) return false;
     const shown = this.shown();
     return !shown || shown.includes(id) || this.keptUntil(id) !== null;
   }
