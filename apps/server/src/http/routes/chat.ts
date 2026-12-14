@@ -517,7 +517,6 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       if (body.attachmentIds?.length && widget.features.attachments !== true) {
         throw new ApiError(ErrorCode.FilesUnavailable, "attachments are not enabled for this assistant");
       }
-      if (!body.content && !body.attachmentIds?.length) throw badRequest("content: a question, or files with attachmentIds");
       const context = cleanContext(body.context);
 
       const ticket = s.executor.reserve(c.get("clientIp"));
@@ -1039,7 +1038,6 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const conv = await ownedConversationOr404(c, param(c, "id"));
       requireAck(c, conv);
       if (conv.mode !== "human") throw conflictBecause("nobody from the team has joined; ask with POST /v1/conversations/{id}/runs", "assistant_mode", { mode: "assistant" });
-      if (!body.content && !body.attachmentIds?.length) throw badRequest("content: a message, or files with attachmentIds");
       if (body.attachmentIds?.length && c.get("widget").features.attachments !== true) {
         throw new ApiError(ErrorCode.FilesUnavailable, "attachments are not enabled for this assistant");
       }
