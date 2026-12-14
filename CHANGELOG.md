@@ -2,6 +2,10 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.49 (Unreleased)
+
+- Widget: hints can replace the button text beside the launcher, the label can appear on hover or focus and the close button is optional. Continuing with the assistant before the first question restores the welcome screen.
+
 ## 1.0.48
 
 ### Changed

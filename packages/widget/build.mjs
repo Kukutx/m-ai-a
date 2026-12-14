@@ -13,6 +13,20 @@ const compactCss = (css) =>
     .replace(/\/\*[\s\S]*?\*\//g, "\n")
     .replace(/\s*\n\s*/g, (m, i, s) => (/[{};,]/.test(s[i - 1] ?? "") || /[{}]/.test(s[i + m.length] ?? "") ? "" : " "))
     .trim();
+// Keep the CSS source readable and expand repeated prefixes once when the lazy chunk loads.
+// Only the two large templates with internal constants (no customer values) use this encoding.
+function cssLiteral(template, path) {
+  let text = compactCss(template);
+  let expand = "";
+  if (/[\\/](styles|launcher-look)\.ts$/.test(path) && text.length > 2000) {
+    for (const [marker, prefix] of [["@@", "var(--ga-"], ["!!", ":host "], ["##", "${SIZE}"], ["%%", ".ga-l-hover-label:not(:hover):not(:focus-visible)"]]) {
+      if (text.includes(marker) || text.split(prefix).length < 4) continue;
+      text = text.replaceAll(prefix, marker);
+      expand += '.split("' + marker + '").join(`' + prefix + '`)';
+    }
+  }
+  return "`" + text + "`" + expand;
+}
 const css = {
   name: "compact-css",
   setup(b) {
@@ -20,7 +34,7 @@ const css = {
       const src = await readFile(path, "utf8");
       if (!src.includes("/* css */ `")) return undefined;
       // Plain ${name} values are kept as they are; templates with other ${} or escapes are left whole.
-      return { contents: src.replace(/\/\* css \*\/ `((?:[^`$\\]|\$\{\w+\})*)`/g, (_, t) => "`" + compactCss(t) + "`"), loader: "ts" };
+      return { contents: src.replace(/\/\* css \*\/ `((?:[^`$\\]|\$\{\w+\})*)`/g, (_, t) => cssLiteral(t, path)), loader: "ts" };
     });
   },
 };

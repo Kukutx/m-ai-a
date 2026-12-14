@@ -38,9 +38,11 @@ test("the person button asks first: Escape and No send nothing, Yes asks; the wa
     await expect(panel).toHaveClass(/ga-open/);
     await expect(panel.getByRole("textbox")).toBeFocused();
     await person.click();
+    await expect(card).toHaveCSS("outline-style", "none");
     await panel.getByRole("button", { name: NO }).click();
     await expect(card).toHaveCount(0);
-    await expect(panel.locator(".ga-system", { hasText: SAID_NO })).toHaveCount(2);
+    await expect(panel.locator(".ga-system", { hasText: SAID_NO })).toHaveCount(1);
+    await expect(panel.locator(".ga-welcome h2")).toBeVisible();
     // Answered with the mouse: what the visitor types next goes into the input (after a tap no keyboard would open).
     await page.keyboard.type("Orari dell'anagrafe");
     await expect(panel.getByRole("textbox")).toHaveValue("Orari dell'anagrafe");

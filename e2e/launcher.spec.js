@@ -861,3 +861,38 @@ test("the console: the help under the button text and the hint message follow th
   await form.getByRole("combobox", { name: /^Position\b/ }).selectOption("bottom-left");
   expect(await order()).toBe(true);
 });
+
+test("a side hint replaces the label without leaving a narrow screen", async ({ page, request }) => {
+  await page.setViewportSize({ width: 320, height: 600 });
+  const w = await town.widget(request, {
+    launcherStyle: "avatar-capsule", launcherLabel: "Ask the town",
+    teaser: "Which municipal services are available to residents? ".repeat(2).trim(),
+    teaserPlacement: "beside", teaserClosable: false, teaserDelay: 0,
+  });
+  await page.goto(`/demo?widget=${w.id}`);
+  await expect(hint(page)).toBeVisible();
+  await expect(page.locator(".ga-teaser-close")).toHaveCount(0);
+  await expect(launcher(page)).toHaveClass(/ga-l-side-hint/);
+  await expect(page.locator(".ga-launcher-label")).toBeHidden();
+  const box = await hint(page).boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(600);
+  expect(box.x + box.width).toBeLessThanOrEqual((await launcher(page).boundingBox()).x);
+  await hintText(page).click();
+  await expect(page.locator(".ga-panel")).toBeVisible();
+});
+
+test("the optional launcher label appears on hover and keyboard focus", async ({ page, request }) => {
+  const w = await town.widget(request, { launcherStyle: "avatar-capsule", launcherLabel: "Ask the town", launcherLabelMode: "hover" });
+  await page.goto(`/demo?widget=${w.id}`);
+  const label = page.locator(".ga-launcher-label");
+  await expect(launcher(page)).toHaveClass(/ga-l-hover-label/);
+  await expect(label).toBeHidden();
+  await launcher(page).hover();
+  await expect(label).toBeVisible();
+  await page.mouse.move(2, 2);
+  await expect(label).toBeHidden();
+  await tabToButton(page);
+  await expect(label).toBeVisible();
+});

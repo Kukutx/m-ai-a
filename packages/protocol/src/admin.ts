@@ -921,6 +921,8 @@ const ThemeExtras = {
    * 1.0.48: round, a pill when `launcherLabel` is set.
    */
   launcherStyle: z.enum(LAUNCHER_STYLES).optional(),
+  /** Floating button text visibility (1.0.49): `always` (absent) or `hover` (only on hover/focus, for pill/avatar-capsule). */
+  launcherLabelMode: z.enum(["always", "hover"]).optional(),
   /** Floating button size in px (1.0.47); absent = 56. */
   launcherSize: z.literal(LAUNCHER_SIZES).optional(),
   /**
@@ -931,6 +933,13 @@ const ThemeExtras = {
   teaserMode: z.enum(["once", "rotate"]).optional(),
   /** `teaser` also while the pointer is over the button or the button has the keyboard focus (1.0.48); absent = off. */
   teaserOnHover: z.boolean().optional(),
+  /**
+   * Where the hint appears (1.0.49): `above` (absent, above the button) or `beside` (beside the button, replacing any
+   * side label in the capsule while shown so two boxes never stack).
+   */
+  teaserPlacement: z.enum(["above", "beside"]).optional(),
+  /** Whether the hint includes a visible × close button (1.0.49); absent = true. Esc always dismisses. */
+  teaserClosable: z.boolean().optional(),
   /**
    * A moving version of the button's image (https, 1.0.47): shown for 5 seconds after the page loads, with the hint and
    * on hover, never under reduced motion; `iconUrl` (or the logo) stays the image at rest.

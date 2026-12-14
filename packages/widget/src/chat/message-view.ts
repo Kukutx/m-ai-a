@@ -56,17 +56,23 @@ export class MessageView {
     body.addEventListener("keydown", (e) => ["ArrowUp", "PageUp", "Home"].includes(e.key) && stopFollowing());
   }
 
-  /** Every message, or the start screen when there is none. */
+  /** True when there is no conversation yet (empty or only plain notices, so the start screen still belongs below). */
+  private passiveOnly(): boolean {
+    return this.d.chat.messages.every((m) => m.role === "notice" && !m.proposal && !m.handoff && !m.contacts);
+  }
+
+  /** Every message, or the start screen when there is none (also under passive notices). */
   render() {
     const { body } = this;
     body.replaceChildren();
     this.els.clear();
-    if (this.d.chat.messages.length === 0) {
+    const passive = this.passiveOnly();
+    for (const vm of this.d.chat.messages) body.appendChild(this.messageEl(vm));
+    if (passive) {
       // The start screen reads from the top (notice, greeting, links), not from the end like a conversation.
       body.appendChild(this.d.start());
       body.scrollTop = 0;
     } else {
-      for (const vm of this.d.chat.messages) body.appendChild(this.messageEl(vm));
       this.scrollToEnd();
     }
   }
@@ -75,18 +81,26 @@ export class MessageView {
   add(vm: ViewMessage) {
     const under = this.d.nav.view === "paused" ? this.body.querySelector(":scope > .ga-paused-under") : null;
     if (this.d.nav.view !== "chat" && !under) return;
-    this.body.querySelector(".ga-welcome")?.remove();
-    const el = this.body.insertBefore(this.messageEl(vm), under);
-    // Paused: from the message on, as the paused view shows what replaces the input (the browser stops at the end).
-    if (under) this.body.scrollTop = el.getBoundingClientRect().top - this.body.getBoundingClientRect().top + this.body.scrollTop - 12;
-    else this.scrollToEnd();
+    const passive = !under && this.passiveOnly();
+    const welcome = this.body.querySelector(".ga-welcome");
+    if (!passive) welcome?.remove();
+    const el = this.body.insertBefore(this.messageEl(vm), passive ? welcome : under);
+    if (passive) {
+      if (!welcome) this.body.appendChild(this.d.start());
+      this.body.scrollTop = 0;
+    } else if (under) {
+      // Paused: from the message on, as the paused view shows what replaces the input (the browser stops at the end).
+      this.body.scrollTop = el.getBoundingClientRect().top - this.body.getBoundingClientRect().top + this.body.scrollTop - 12;
+    } else {
+      this.scrollToEnd();
+    }
   }
 
   remove(vm: ViewMessage) {
     this.els.get(vm)?.remove();
     this.els.delete(vm);
-    // Nothing left (e.g. a question taken back after a refused upload): the start screen again.
-    if (!this.d.chat.messages.length && this.d.nav.view === "chat") this.render();
+    // Nothing left (or only passive notices after declining handoff): show the start screen again.
+    if (this.passiveOnly() && this.d.nav.view === "chat") this.render();
   }
 
   /** Draws one message again, batched per animation frame (streaming deltas arrive fast). */
@@ -362,7 +376,7 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
   const no = h("button", { class: "ga-btn", type: "button", text: x.no, "aria-disabled": p.busy && "true", "data-k": "no" });
   const card = h(
     "div",
-    { class: "ga-propose", role: "group", tabindex: "-1", lang: x.lang, "aria-labelledby": q.id, "aria-describedby": back ? `${line.id} ${back.id}` : line.id, "data-k": "card" },
+    { class: `ga-propose${p.quiet ? " ga-quiet" : ""}`, role: "group", tabindex: "-1", lang: x.lang, "aria-labelledby": q.id, "aria-describedby": back ? `${line.id} ${back.id}` : line.id, "data-k": "card" },
     h("span", { class: "ga-propose-icon", "aria-hidden": "true", html: I.person }),
     h("div", { class: "ga-propose-body" }, q, line, back, h("div", { class: "ga-confirm-row" }, yes, no)),
   );

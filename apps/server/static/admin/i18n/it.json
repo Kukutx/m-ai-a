@@ -2314,5 +2314,15 @@
 "Asked the visitor whether they want to talk to a person: nothing reached the team before their Yes.": "Ha chiesto al visitatore se vuole parlare con un operatore: al personale non arriva nulla prima del suo Sì.",
 "The request ended meanwhile without a person. A reply still reaches the visitor while their chat is open.": "Nel frattempo la richiesta si è chiusa senza un operatore. Una risposta arriva comunque al visitatore finché ha la chat aperta.",
 "A request for a person ends because nobody joined in time": "Una richiesta di un operatore si chiude perché nessuno ha risposto in tempo",
-"A visitor cancels their request for a person": "Un visitatore annulla la sua richiesta di un operatore"
+"A visitor cancels their request for a person": "Un visitatore annulla la sua richiesta di un operatore",
+"Show button text": "Mostra il testo del pulsante",
+"Always": "Sempre",
+"On hover and focus": "Al passaggio del mouse e al focus",
+"On hover and focus: keeps only the button visible until the pointer rests on it.": "Al passaggio del mouse e al focus: mostra solo il pulsante finché il puntatore non si ferma sopra.",
+"Hint position": "Posizione dell'invito",
+"Above the button": "Sopra il pulsante",
+"Beside the button": "Accanto al pulsante",
+"Beside the button: shows in the side bubble in place of the button text, so two boxes never stack.": "Accanto al pulsante: compare nel fumetto laterale al posto del testo del pulsante, senza sovrapporre due riquadri.",
+"Show close button on hint": "Mostra il pulsante di chiusura sull'invito",
+"Rotating hints always have a close button. With focus on the widget, Esc dismisses the hint.": "Gli inviti a rotazione hanno sempre un pulsante di chiusura. Con il focus sul widget, Esc chiude l’invito."
 }

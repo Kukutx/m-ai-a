@@ -2314,5 +2314,15 @@
 "Asked the visitor whether they want to talk to a person: nothing reached the team before their Yes.": "已询问访客是否要联系工作人员：访客选“是”之前，团队收不到任何内容。",
 "The request ended meanwhile without a person. A reply still reaches the visitor while their chat is open.": "该请求在此期间已结束，没有工作人员接入。只要访客的聊天窗口还开着，回复仍会送达。",
 "A request for a person ends because nobody joined in time": "联系工作人员的请求因无人及时接入而结束",
-"A visitor cancels their request for a person": "访客取消了联系工作人员的请求"
+"A visitor cancels their request for a person": "访客取消了联系工作人员的请求",
+"Show button text": "按钮文字显示方式",
+"Always": "始终显示",
+"On hover and focus": "仅悬停或聚焦时",
+"On hover and focus: keeps only the button visible until the pointer rests on it.": "仅悬停或聚焦时：平时只显示圆形按钮，指针悬停或聚焦时才展开文字胶囊。",
+"Hint position": "提示语位置",
+"Above the button": "按钮上方",
+"Beside the button": "按钮侧边",
+"Beside the button: shows in the side bubble in place of the button text, so two boxes never stack.": "按钮侧边：直接显示在侧边气泡中并替代按钮文字，避免上下叠出两个气泡。",
+"Show close button on hint": "显示提示语关闭按钮",
+"Rotating hints always have a close button. With focus on the widget, Esc dismisses the hint.": "轮播提示始终显示关闭按钮。焦点在聊天组件内时，按 Esc 可关闭提示。"
 }

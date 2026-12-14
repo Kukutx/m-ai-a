@@ -1365,7 +1365,7 @@ class App {
     // Asked first (1.0.47): the card in the conversation; nothing is sent before Yes.
     if (human.confirming()) {
       if (this.nav.view !== "chat") this.renderChat();
-      return human.offer();
+      return human.offer(this.pointerInput);
     }
     this.handoffBtn.setAttribute("aria-disabled", "true");
     try {

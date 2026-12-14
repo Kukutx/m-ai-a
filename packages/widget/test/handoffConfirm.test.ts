@@ -273,11 +273,14 @@ describe("asking before passing the visitor to a person (1.0.47)", () => {
     await until(() => !w.card());
     // The answer stays as a line; the focus goes back to the input.
     expect(w.notices()).toEqual([IT.offerNo]);
+    expect(w.$(".ga-welcome")).not.toBeNull();
     await until(() => w.root.activeElement === w.$(".ga-input"));
     w.person()!.click();
     await until(() => w.root.activeElement === w.card());
     w.card()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
     await until(() => !w.card());
+    expect(w.notices()).toEqual([IT.offerNo]);
+    expect(w.$(".ga-welcome")).not.toBeNull();
     expect(w.$(".ga-panel")!.hidden).toBe(false);
     await until(() => w.root.activeElement === w.$(".ga-input"));
     await tick(50);
