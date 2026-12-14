@@ -486,6 +486,23 @@ describe("the wait, its limit and cancelling (1.0.47)", () => {
     expect([...w.busy()[0]!.querySelectorAll("a")].map((x) => x.getAttribute("href"))).toEqual(["mailto:urp@comune.example.com"]);
   });
 
+  it("at the limit with the leave-a-contact form on (1.0.49): the form follows the office's contacts; off: none", async () => {
+    for (const on of [true, false]) {
+      const cfg = config();
+      if (on) (cfg.features as Json).contactForm = true;
+      const s = server({ config: cfg, conversation: conv(waiting(179_000, 1000)), messages: [question] });
+      vi.stubGlobal("localStorage", memoryStorage(STORED));
+      const w = tab();
+      await until(() => s.follows.length === 1);
+      s.update({ handoffRequestedAt: iso(-180_000), handoffEnded: "expired", handoffWaitingSince: null, handoffExpiresAt: null });
+      await until(() => w.busy().length === 1);
+      const form = w.$(".ga-contact-form");
+      expect(!!form).toBe(on);
+      if (form) expect(form.previousElementSibling).toBe(w.busy()[0]!);
+      for (const handle of mounted.splice(0)) handle.destroy();
+    }
+  });
+
   it("a reload during the wait: the minutes waited, the cancel button, no card, the person button taken", async () => {
     const offer = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "", citations: [], status: "complete", feedback: null, createdAt: iso(-7 * 60_000 - 1000), handoffProposed: true };
     server({ conversation: conv(waiting(7 * 60_000, 60_000)), messages: [question, offer] });
