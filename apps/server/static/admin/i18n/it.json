@@ -2314,5 +2314,9 @@
 "Asked the visitor whether they want to talk to a person: nothing reached the team before their Yes.": "Ha chiesto al visitatore se vuole parlare con un operatore: al personale non arriva nulla prima del suo Sì.",
 "The request ended meanwhile without a person. A reply still reaches the visitor while their chat is open.": "Nel frattempo la richiesta si è chiusa senza un operatore. Una risposta arriva comunque al visitatore finché ha la chat aperta.",
 "A request for a person ends because nobody joined in time": "Una richiesta di un operatore si chiude perché nessuno ha risposto in tempo",
-"A visitor cancels their request for a person": "Un visitatore annulla la sua richiesta di un operatore"
+"A visitor cancels their request for a person": "Un visitatore annulla la sua richiesta di un operatore",
+"Days kept on the device": "Giorni di conservazione sul dispositivo",
+"1 to 30, counted from when the visitor chooses it. Then the device forgets it.": "Da 1 a 30, contati da quando il visitatore la sceglie. Poi il dispositivo la dimentica.",
+"Visitors can keep a conversation on their device": "I visitatori possono conservare una conversazione sul proprio dispositivo",
+"The chat's menu offers visitors to keep the conversation on their device, so it reopens after the browser is closed. Only the conversations a visitor chooses are kept, and they can stop keeping them at any time. The server keeps conversations for the retention period in Settings, whatever visitors choose.": "Il menu della chat permette ai visitatori di conservare la conversazione sul proprio dispositivo, così si riapre anche dopo la chiusura del browser. Sono conservate solo le conversazioni scelte dal visitatore, che può smettere di conservarle in qualsiasi momento. Sul server le conversazioni restano per il periodo di conservazione indicato in Impostazioni, indipendentemente dalla scelta dei visitatori."
 }

@@ -755,6 +755,11 @@ export const WidgetPreset = z.enum(["default", "institutional", "minimal", "roun
 export const LinkIcon = z.enum(["link", "doc", "calendar", "user", "alert", "phone", "mail", "pin"]);
 /** Where the widget keeps the visitor's conversation and session: `session` forgets them when the tab closes (shared PCs). */
 export const WidgetStorage = z.enum(["local", "session"]);
+/** Days a conversation the visitor chose to keep stays on their device (`features.keepDays`, 1.0.49): the default and the most. */
+export const KEEP_DAYS_DEFAULT = 7;
+export const KEEP_DAYS_MAX = 30;
+/** `features.keepDays`: whole days from when the visitor chose to keep the conversation. */
+export const KeepDays = z.number().int().min(1).max(KEEP_DAYS_MAX);
 /** Who may use the assistant: every visitor, or only users the site signed in (identity token). */
 export const WidgetAccess = z.enum(["everyone", "signed-in"]);
 /**
@@ -1027,6 +1032,13 @@ export const Widget = z.object({
     helpCenter: z.boolean(),
     /** Absent = local. */
     storage: WidgetStorage.optional(),
+    /**
+     * With `storage: "session"` (1.0.49): the chat's menu lets visitors keep the conversation on their device for
+     * `keepDays`, so it reopens after the browser is closed; only the conversations they chose. Absent = false.
+     */
+    keep: z.boolean().optional(),
+    /** Absent = KEEP_DAYS_DEFAULT (7). */
+    keepDays: KeepDays.optional(),
   }),
   /** Daily cap of model tokens for this widget; null = tenant default. */
   dailyTokenBudget: z.number().int().positive().nullable(),
@@ -1114,6 +1126,10 @@ const FeaturesInput = z.object({
   helpCenter: z.boolean().default(false),
   /** Absent = local. */
   storage: WidgetStorage.optional(),
+  /** Visitors may keep a conversation on their device (with `storage: "session"`, 1.0.49). Absent = false. */
+  keep: z.boolean().optional(),
+  /** Absent = KEEP_DAYS_DEFAULT (7). */
+  keepDays: KeepDays.optional(),
 });
 
 const WidgetFields = {

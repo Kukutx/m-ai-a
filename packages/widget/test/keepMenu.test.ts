@@ -1,0 +1,264 @@
+// @vitest-environment happy-dom
+// Keeping the conversation on this device from the chat's menu (1.0.49), with session storage: the item, what it says,
+// the conversation back after the browser is closed, History with only what was kept, and stopping.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../src/app.js";
+import { STRINGS } from "../src/i18n/index.js";
+import { languageFile } from "./language-files.js";
+
+type Json = Record<string, unknown>;
+const OLD = "2025-11-20T10:39:00.000Z";
+const IT = STRINGS.it;
+const KEEP = { feedback: true, sources: true, history: true, storage: "session", keep: true, keepDays: 7 };
+
+const json = (body: unknown, status = 200) =>
+  ({ ok: status < 400, status, statusText: "", headers: new Headers(), json: async () => body, blob: async () => new Blob() }) as unknown as Response;
+
+function sse(text: string): Response {
+  const events: [string, Json][] = [
+    ["message.started", { messageId: "msg_a" }],
+    ["message.completed", { message: { id: "msg_a", conversationId: "conv_1", role: "assistant", content: text, citations: [], status: "complete", feedback: null, createdAt: OLD } }],
+    ["run.completed", { usage: null }],
+  ];
+  const body = events.map(([type, data], i) => `id: ${i + 1}\nevent: ${type}\ndata: ${JSON.stringify({ seq: i + 1, runId: "run_1", ts: OLD, type, data })}\n\n`).join("");
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new TextEncoder().encode(body));
+      c.close();
+    },
+  });
+  return { ok: true, status: 200, headers: new Headers(), body: stream } as unknown as Response;
+}
+
+const ANSWER = "L'anagrafe è aperta dal lunedì al venerdì.";
+
+/**
+ * The server: one visitor's conversations by their anonymous id; conv_0 is an earlier one they did not keep. `gone`:
+ * conv_1 is deleted (by its retention period, say).
+ */
+function server(features: Json, gone = false) {
+  const sent: { method: string; path: string; body: unknown }[] = [];
+  const messages = [
+    { id: "msg_u", conversationId: "conv_1", role: "user", content: "Orari dell'anagrafe", citations: [], status: "complete", feedback: null, createdAt: OLD },
+    { id: "msg_a", conversationId: "conv_1", role: "assistant", content: ANSWER, citations: [], status: "complete", feedback: null, createdAt: OLD },
+  ];
+  const conv = (id: string, title: string) => ({ id, title, createdAt: OLD, updatedAt: OLD });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      const file = languageFile(path);
+      if (file) return file;
+      const method = init?.method ?? "GET";
+      const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
+      sent.push({ method, path, body });
+      if (gone && path.startsWith("/v1/conversations/conv_1")) return json({ error: { code: "not_found", message: "no" } }, 404);
+      if (path.endsWith("/config"))
+        return json({
+          widgetId: "wgt_1",
+          assistant: { name: "Assistente", greeting: "Buongiorno", suggestions: ["Orari dell'anagrafe"], placeholder: null, disclaimer: "Risposte automatiche." },
+          theme: { accentColor: "#0066cc", mode: "light", position: "bottom-right", radius: 16 },
+          defaultLocale: "it",
+          features,
+          protocolVersion: "1",
+        });
+      if (path === "/v1/sessions") {
+        const { anonymousId } = body as { anonymousId: string };
+        return json({ token: `tok_${anonymousId}`, expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: `anon:${anonymousId}`, kind: "anonymous", name: null } });
+      }
+      if (path === "/v1/conversations" && method === "POST") return json(conv("conv_1", "Orari"));
+      if (path === "/v1/conversations" && method === "GET") return json({ items: [conv("conv_1", "Orari"), conv("conv_0", "Tributi")], nextCursor: null });
+      if (path === "/v1/conversations/conv_1" && method === "GET") return json(conv("conv_1", "Orari"));
+      if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: messages, nextCursor: null });
+      if (path === "/v1/conversations/conv_1/runs") {
+        const { content } = body as { content: string };
+        return json({
+          run: { id: "run_1", conversationId: "conv_1", status: "running", createdAt: OLD },
+          userMessage: { ...messages[0], content },
+        });
+      }
+      if (path === "/v1/runs/run_1/events") return sse(ANSWER);
+      return json({ error: { code: "not_found", message: "no" } }, 404);
+    }),
+  );
+  return sent;
+}
+
+async function until(test: () => unknown, ms = 3000) {
+  const end = Date.now() + ms;
+  while (!test()) {
+    if (Date.now() > end) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+const mounted: { destroy(): void }[] = [];
+function mount() {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = host.attachShadow({ mode: "open" });
+  const handle = window.__mAiAMount!({
+    options: { widgetId: "wgt_1", apiBase: "https://api.example", locale: "it", launcher: false, open: false, pageContext: false } as never,
+    root,
+    host,
+    launcher: null,
+    emit: () => {},
+    initial: { context: {}, identify: null },
+    tools: new Map(),
+  });
+  mounted.push(handle);
+  const $ = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s);
+  const $$ = (s: string) => [...root.querySelectorAll<HTMLElement>(s)];
+  return { root, handle, $, $$ };
+}
+type W = ReturnType<typeof mount>;
+
+const menuBtn = (w: W) => w.$<HTMLButtonElement>("[aria-haspopup=menu]")!;
+/** The keep item (whatever it says now). */
+const keepItem = (w: W) => w.$<HTMLButtonElement>("#ga-keep-hint")!.closest<HTMLButtonElement>("[role=menuitem]")!;
+const itemText = (b: HTMLElement) => b.querySelector(".ga-menu-text > span")!.textContent;
+const hintText = (w: W) => w.$("#ga-keep-hint")!.textContent;
+const KEPT_KEY = "m-ai-a:wgt_1:kept";
+
+async function ask(w: W) {
+  w.handle.open();
+  await until(() => w.$(".ga-suggestion"));
+  w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+  await until(() => w.$(".ga-msg-assistant .ga-actions"));
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
+
+afterEach(() => {
+  for (const h of mounted.splice(0)) h.destroy();
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
+describe("keep the conversation on this device (menu)", () => {
+  it("kept from the menu, it comes back after the browser is closed; History lists only it; stopping forgets it", async () => {
+    server(KEEP);
+    const w = mount();
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    // Nothing to keep yet.
+    expect(keepItem(w).hidden).toBe(true);
+    await ask(w);
+
+    menuBtn(w).click();
+    const item = keepItem(w);
+    expect(item.hidden).toBe(false);
+    expect(itemText(item)).toBe("Conserva per 7 giorni");
+    expect(hintText(w)).toBe(IT.keepHint);
+    expect(item.getAttribute("aria-describedby")).toBe("ga-keep-hint");
+    item.click();
+
+    // Kept: what that means, the server's keeping too, read out at once.
+    const banner = w.$(".ga-banner")!;
+    expect(banner.classList.contains("ga-banner-info")).toBe(true);
+    expect(banner.getAttribute("role")).toBe("alert");
+    const until7 = new Date(Date.now() + 7 * 86_400_000).toLocaleDateString("it", { day: "numeric", month: "long", year: "numeric" });
+    expect(banner.textContent).toBe(`${IT.kept.replace("{date}", until7)} ${IT.keepServer}`);
+    expect(w.root.activeElement).toBe(menuBtn(w));
+    expect(JSON.parse(window.localStorage.getItem(KEPT_KEY)!)).toHaveLength(1);
+    // Only that record: the rest stays in the tab.
+    expect(Object.keys(window.localStorage).filter((k) => k.startsWith("m-ai-a:"))).toEqual([KEPT_KEY]);
+
+    menuBtn(w).click();
+    expect(itemText(keepItem(w))).toBe(IT.keepStop);
+    expect(hintText(w)).toBe(IT.keptUntil.replace("{date}", until7));
+    menuBtn(w).click(); // closes
+    w.handle.destroy();
+
+    // The browser is closed and opened again.
+    window.sessionStorage.clear();
+    const sent = server(KEEP);
+    const again = mount();
+    again.handle.open();
+    await until(() => again.$(".ga-msg-assistant"));
+    expect(again.$(".ga-msg-assistant")!.textContent).toContain("lunedì");
+    expect(sent.some((r) => r.path === "/v1/conversations/conv_1/messages")).toBe(true);
+
+    // History: conv_0 has the same anonymous id but was not kept.
+    menuBtn(again).click();
+    again.$$("[role=menuitem]").find((b) => b.textContent === IT.history)!.click();
+    await until(() => again.$(".ga-history-open"));
+    expect(again.$$(".ga-history-open span").map((s) => s.textContent)).toEqual(["Orari"]);
+
+    // Back in the conversation, stop keeping it: the device forgets it; this tab still shows it.
+    again.$$(".ga-history-open")[0]!.click();
+    await until(() => again.$(".ga-msg-assistant"));
+    menuBtn(again).click();
+    keepItem(again).click();
+    expect(again.$(".ga-banner")!.textContent).toBe(`${IT.unkept} ${IT.keepServer}`);
+    expect(window.localStorage.getItem(KEPT_KEY)).toBeNull();
+    expect(again.$(".ga-msg-assistant")).not.toBeNull();
+    menuBtn(again).click();
+    expect(itemText(keepItem(again))).toBe("Conserva per 7 giorni");
+    menuBtn(again).click();
+    again.handle.destroy();
+
+    // Closed again: nothing comes back.
+    window.sessionStorage.clear();
+    const last = server(KEEP);
+    const fresh = mount();
+    fresh.handle.open();
+    await until(() => fresh.$(".ga-suggestion"));
+    expect(last.some((r) => r.path.startsWith("/v1/conversations/conv_1"))).toBe(false);
+  });
+
+  it("keyboard: the item is one of the menu's items, reached with the arrow keys", async () => {
+    server(KEEP);
+    const w = mount();
+    await ask(w);
+    menuBtn(w).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    // The last item: no languages to choose here.
+    expect(w.root.activeElement).toBe(keepItem(w));
+    w.$(".ga-menu")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    expect(w.root.activeElement).not.toBe(keepItem(w));
+    w.$(".ga-menu")!.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    expect(w.root.activeElement).toBe(keepItem(w));
+  });
+
+  it("not offered while the conversation stays anyway (local storage) or the setting is off", async () => {
+    for (const features of [{ ...KEEP, storage: "local" }, { ...KEEP, keep: false }, { ...KEEP, storage: undefined }]) {
+      server(features);
+      const w = mount();
+      await ask(w);
+      menuBtn(w).click();
+      expect(keepItem(w).hidden, JSON.stringify(features)).toBe(true);
+      w.handle.destroy();
+      window.localStorage.clear();
+      window.sessionStorage.clear();
+    }
+  });
+
+  it("a kept conversation the server no longer has: the device forgets it too", async () => {
+    server(KEEP);
+    const w = mount();
+    await ask(w);
+    menuBtn(w).click();
+    keepItem(w).click();
+    expect(window.localStorage.getItem(KEPT_KEY)).not.toBeNull();
+    w.handle.destroy();
+
+    window.sessionStorage.clear();
+    const sent = server(KEEP, true);
+    const again = mount();
+    again.handle.open();
+    await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/messages"));
+    await until(() => window.localStorage.getItem(KEPT_KEY) === null);
+    await until(() => again.$(".ga-suggestion"));
+  });
+
+  it("1 day: the item says so in the singular", async () => {
+    server({ ...KEEP, keepDays: 1 });
+    const w = mount();
+    await ask(w);
+    menuBtn(w).click();
+    expect(itemText(keepItem(w))).toBe(IT.keepForOne);
+  });
+});

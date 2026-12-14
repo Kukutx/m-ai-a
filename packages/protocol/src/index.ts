@@ -247,6 +247,12 @@ export const PublicWidgetConfig = z.object({
     helpCenter: z.boolean().optional(),
     /** Where the conversation and the session are kept: absent or `local` = localStorage, `session` = sessionStorage. Absent before 1.0.41. */
     storage: WidgetStorage.optional(),
+    /**
+     * With `storage: "session"` (1.0.49): the visitor may keep a conversation on their device for `keepDays` days from
+     * when they choose it (localStorage), so it reopens after the browser is closed. Absent before 1.0.49 = false.
+     */
+    keep: z.boolean().optional(),
+    keepDays: z.number().int().positive().optional(),
   }),
   /**
    * `signed-in`: only users the site signs in may use the assistant (anonymous sessions get 403

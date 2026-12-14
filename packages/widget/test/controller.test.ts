@@ -117,6 +117,7 @@ function setup(o: Setup = {}) {
     get: (k: string, w?: string) => at(w).get(k) ?? null,
     set: (k: string, v: string | null, w?: string) => void (v === null ? at(w).delete(k) : at(w).set(k, v)),
     sweep: vi.fn(),
+    unkeep: vi.fn(),
     newIdempotencyKey: () => "key_1",
     now: () => Date.now(),
     canStart: vi.fn(async () => true),
@@ -921,6 +922,8 @@ describe("loading and leaving a conversation", () => {
     expect(s.store.has("conversation")).toBe(false);
     expect(s.view.cleared).toHaveBeenCalledWith(false);
     expect(s.view.refreshHistory).toHaveBeenCalledOnce();
+    // Kept on this device (1.0.49): forgotten there too.
+    expect(s.client.unkeep).toHaveBeenCalledWith("conv_old");
   });
 
   it("restores the handoff state: still waiting for a person, followed", async () => {

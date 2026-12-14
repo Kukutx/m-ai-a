@@ -142,4 +142,12 @@ export default {
   contactMail: "发送电子邮件",
   aiTag: "AI",
   aiAssistant: "人工智能助手",
+  keepFor: "保留 {n} 天",
+  keepForOne: "保留 1 天",
+  keepHint: "仅限此设备",
+  keepStop: "不再保留",
+  keptUntil: "在此设备上保留至 {date}",
+  kept: "此对话将在此设备上保留至 {date}，关闭浏览器后仍然保留。",
+  unkept: "此对话不再保留在此设备上：关闭此标签页后将被清除。",
+  keepServer: "服务器上的对话另行保存，方式由运营本网站的机构决定。",
 } satisfies Strings;

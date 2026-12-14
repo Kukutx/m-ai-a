@@ -200,4 +200,17 @@ export interface Strings {
   aiTag: string;
   /** What the tag means, read out by screen readers and shown as a tooltip. */
   aiAssistant: string;
+  /**
+   * Keeping the conversation on this device (1.0.49, the header menu): the item (`{n}` days, 2 or more; `keepForOne`
+   * for 1) with `keepHint` under it; once kept, `keepStop` with `keptUntil` (`{date}`, a long date) under it.
+   */
+  keepFor: string;
+  keepForOne: string;
+  keepHint: string;
+  keepStop: string;
+  keptUntil: string;
+  /** Shown after keeping it (`{date}` as in keptUntil) or stopping, each followed by `keepServer`. */
+  kept: string;
+  unkept: string;
+  keepServer: string;
 }

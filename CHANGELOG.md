@@ -2,6 +2,16 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.49 (Unreleased)
+
+### New
+
+- **Keep a conversation on this device (widgets that keep it only in the open tab).** With **Only in the open tab**, a conversation was gone once the visitor closed the tab, also for visitors who wanted to come back to it. **Widgets → Edit → Visitors can keep a conversation on their device** (off by default; `features.keep` and `features.keepDays` in the admin API and the public config, 1 to 30 days, 7 when not set) adds **Keep for 7 days** to the chat's menu: that conversation reopens after the browser is closed, until 7 days after the visitor chose it (the date shows under **Stop keeping**), then the device forgets it on the next load. Only the conversations the visitor chose stay; the rest of the widget's items still go with the tab, and History in a reopened tab lists only the kept conversations and those used there. **Stop keeping** forgets it on this device (the open tab still shows it). The notice after either says that the server keeps conversations separately, for the retention period. Not offered to signed-in visitors, on widgets for signed-in users, or with **In the browser**, where everything already stays. The readiness check asks to confirm the history item again when it is turned on.
+
+### Rolling back to 1.0.48
+
+- **Kept conversations:** a 1.0.48 widget ignores `features.keep` and `features.keepDays` (they stay stored until the widget is saved on 1.0.48, which drops them), so nothing more is kept and the menu no longer offers it. What visitors already kept stays in their browser's `localStorage` (`m-ai-a:<widget id>:kept`, the conversation's id and the anonymous id that reads it) until a 1.0.48 widget set to **Only in the open tab** loads there and deletes it with the widget's other `localStorage` items; nothing reopens meanwhile. No migration.
+
 ## 1.0.48
 
 ### Changed

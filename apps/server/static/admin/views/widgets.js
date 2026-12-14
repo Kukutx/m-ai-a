@@ -973,6 +973,8 @@ function widgetForm(w, assistantsList, done, settings = null) {
     sources: h("input", { type: "checkbox", checked: w ? w.features.sources : true }),
     history: h("input", { type: "checkbox", checked: w ? w.features.history : true }),
     storage: choice([["local", tx("In the browser (also after closing)")], ["session", tx("Only in the open tab")]], w?.features.storage ?? "local"),
+    keep: h("input", { type: "checkbox", checked: w?.features.keep === true }),
+    keepDays: h("input", { type: "number", min: 1, max: 30, step: 1, value: w?.features.keepDays ?? 7 }),
     voice: h("input", { type: "checkbox", checked: w ? w.features.voice : false }),
     attachments: h("input", { type: "checkbox", checked: w ? w.features.attachments : false }),
     helpCenter: h("input", { type: "checkbox", checked: w ? w.features.helpCenter : false }),
@@ -1007,6 +1009,27 @@ function widgetForm(w, assistantsList, done, settings = null) {
   const syncAccess = () => (signIn.hidden = f.access.value !== "signed-in");
   f.access.addEventListener("change", syncAccess);
   syncAccess();
+  // Keeping a conversation on the visitor's device (1.0.49): only with "Only in the open tab", the days only when on.
+  const keepDaysField = field(tx("Days kept on the device"), f.keepDays, tx("1 to 30, counted from when the visitor chooses it. Then the device forgets it."));
+  const keepBox = h(
+    "div",
+    {},
+    checkWithHint(
+      f.keep,
+      tx("Visitors can keep a conversation on their device"),
+      tx("The chat's menu offers visitors to keep the conversation on their device, so it reopens after the browser is closed. Only the conversations a visitor chooses are kept, and they can stop keeping them at any time. The server keeps conversations for the retention period in Settings, whatever visitors choose."),
+    ),
+    h("div", { class: "two" }, keepDaysField),
+  );
+  const syncKeep = () => {
+    keepBox.hidden = f.storage.value !== "session";
+    keepDaysField.hidden = !f.keep.checked;
+    // A hidden field never blocks saving.
+    f.keepDays.disabled = keepBox.hidden || keepDaysField.hidden;
+  };
+  f.storage.addEventListener("change", syncKeep);
+  f.keep.addEventListener("change", syncKeep);
+  syncKeep();
   // The privacy notice address is optional until visitors are asked to confirm they have read it.
   const privacyNotice = field(tx("Privacy notice (optional)"), f.privacyUrl, tx("The address of your privacy notice. The chat links it at the bottom as \"Privacy notice\"."));
   const syncPrivacyNotice = () => {
@@ -1018,7 +1041,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
   syncPrivacyNotice();
   // Each control is named after its place in the API, so a refused value is marked where it is.
   const PATHS = { origins: "allowedOrigins", locale: "defaultLocale", budget: "dailyTokenBudget", accent: "theme.accentColor", storage: "features.storage" };
-  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "helpCenter"];
+  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "helpCenter", "keep", "keepDays"];
   const TOP = ["name", "assistantId", "access", "signInUrl", "signInMessage"];
   for (const [k, el] of Object.entries(f)) {
     if (el instanceof HTMLElement) el.name = PATHS[k] ?? (TOP.includes(k) ? k : FEATURES.includes(k) ? `features.${k}` : `theme.${k}`);
@@ -1108,6 +1131,8 @@ function widgetForm(w, assistantsList, done, settings = null) {
             sources: f.sources.checked,
             history: f.history.checked,
             storage: f.storage.value,
+            keep: f.keep.checked,
+            keepDays: Number(f.keepDays.value) || undefined,
             voice: f.voice.checked,
             attachments: f.attachments.checked,
             helpCenter: f.helpCenter.checked,
@@ -1205,6 +1230,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
     ),
     h("div", { class: "row" }, h("label", { class: "check" }, f.feedback, tx("Feedback buttons")), h("label", { class: "check" }, f.sources, tx("Show sources")), h("label", { class: "check" }, f.history, tx("Conversation history"))),
     field(tx("Where the conversation is kept"), f.storage, tx("Only in the open tab: the conversation is forgotten when the visitor closes the tab, so on shared computers, as in libraries and at public counters, the next person does not see it.")),
+    keepBox,
     checkWithHint(f.voice, tx("Voice input"), tx("Voice input uses the browser's speech recognition; Chrome and Edge send the audio to their vendor's speech service, Safari may process it on the device.")),
     checkWithHint(f.attachments, tx("Attachments"), tx("Visitors can attach files (PDF, Word, text) and screenshots. Files work with any language model; images need a model that can see them (see AI models).")),
     checkWithHint(f.helpCenter, tx("Help center tabs"), tx("Home, Messages and Help tabs at the bottom of the panel. Help lists the knowledge as articles visitors can browse, search and read.")),

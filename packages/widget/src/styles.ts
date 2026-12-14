@@ -114,6 +114,9 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 .ga-menu-label{padding:6px 10px 2px;font-size:var(--ga-font-size-xs);line-height:1.4;font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:uppercase;letter-spacing:.04em}
 .ga-menu-item[role=menuitemradio] svg{visibility:hidden}
 .ga-menu-item[aria-checked=true] svg{visibility:visible;color:inherit}
+/* An item with a line under it (keep on this device) */
+.ga-menu-text{display:flex;flex-direction:column;min-width:0}
+.ga-menu-hint{font-size:var(--ga-font-size-xs);line-height:1.4;color:var(--ga-muted)}
 
 /* body */
 .ga-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:smooth;padding:16px 16px 8px}
@@ -245,6 +248,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-font-size);font-weight:600;
 .ga-banner{display:flex;align-items:flex-start;gap:6px;flex:none;margin:6px 12px 0;padding:7px 6px 7px 12px;background:var(--ga-surface);color:var(--ga-fg);
   font-size:var(--ga-font-size-sm);line-height:1.45;border-inline-start:3px solid var(--ga-danger);
   border-start-start-radius:0;border-end-start-radius:0;border-start-end-radius:var(--ga-radius-md);border-end-end-radius:var(--ga-radius-md)}
+.ga-banner-info{border-inline-start-color:var(--ga-accent)}
 .ga-banner-text{flex:1;min-width:0;padding-top:2px;overflow-wrap:anywhere}
 .ga-banner .ga-icon-btn{width:26px;height:26px}
 

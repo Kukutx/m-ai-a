@@ -142,4 +142,12 @@ export default {
   contactMail: "メールを送る",
   aiTag: "AI",
   aiAssistant: "人工知能（AI）を使ったアシスタント",
+  keepFor: "{n}日間保存",
+  keepForOne: "1日間保存",
+  keepHint: "この端末のみ",
+  keepStop: "保存をやめる",
+  keptUntil: "{date}までこの端末に保存",
+  kept: "この会話は{date}までこの端末に保存され、ブラウザーを閉じても残ります。",
+  unkept: "この会話はこの端末に保存されなくなりました。このタブを閉じると消去されます。",
+  keepServer: "サーバー上の会話は、このサイトを運営する組織の定めに従って別に保存されます。",
 } satisfies Strings;

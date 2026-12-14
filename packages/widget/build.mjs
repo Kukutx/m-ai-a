@@ -269,7 +269,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // the name of that file (a second hash, counted as above), and no hint while paused or opened at load. Their code is
 // that file (launcher.<hash>.js, 14,340 / 5,938 B), with its own budget: 15 KB (was 14 KB for 12,710 B before the
 // review's fixes). Only widgets that use the styles fetch it, so it costs a default widget nothing.
-const BUDGET = { loader: 20 * 1024, loaderGzip: 8.3 * 1024, app: 183 * 1024, look: 15 * 1024 };
+// 187 KB (2026-12-14, 1.0.49; measured 191,043 / 58,862 B gzip, 3,672 B more than 187,371): keeping a conversation on
+// this device from the menu (the item and its line, the notice, the kept record with its days, a reopened tab's History).
+const BUDGET = { loader: 20 * 1024, loaderGzip: 8.3 * 1024, app: 187 * 1024, look: 15 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

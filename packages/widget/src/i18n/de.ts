@@ -142,4 +142,12 @@ export default {
   contactMail: "E-Mail schreiben",
   aiTag: "KI",
   aiAssistant: "Assistent mit künstlicher Intelligenz",
+  keepFor: "{n} Tage aufbewahren",
+  keepForOne: "1 Tag aufbewahren",
+  keepHint: "Nur auf diesem Gerät",
+  keepStop: "Nicht mehr aufbewahren",
+  keptUntil: "Auf diesem Gerät aufbewahrt bis zum {date}",
+  kept: "Diese Unterhaltung bleibt bis zum {date} auf diesem Gerät, auch nachdem Sie den Browser schließen.",
+  unkept: "Diese Unterhaltung wird nicht mehr auf diesem Gerät aufbewahrt: Sie wird vergessen, wenn Sie diesen Tab schließen.",
+  keepServer: "Auf dem Server werden Unterhaltungen getrennt davon aufbewahrt, wie es der Betreiber dieser Website festlegt.",
 } satisfies Strings;

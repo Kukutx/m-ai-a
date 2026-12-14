@@ -316,6 +316,8 @@ export class ChatController {
     } catch (err) {
       if (seq !== this.loadSeq) return;
       if (err instanceof ApiError && err.status === 404) {
+        // Gone (deleted, or past the server's retention): this device keeps it no more either.
+        client.unkeep(id);
         this.reset(false);
         view.refreshHistory();
       } else if (needsSignIn(err)) view.signIn();

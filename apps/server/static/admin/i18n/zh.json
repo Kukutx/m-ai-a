@@ -2314,5 +2314,9 @@
 "Asked the visitor whether they want to talk to a person: nothing reached the team before their Yes.": "已询问访客是否要联系工作人员：访客选“是”之前，团队收不到任何内容。",
 "The request ended meanwhile without a person. A reply still reaches the visitor while their chat is open.": "该请求在此期间已结束，没有工作人员接入。只要访客的聊天窗口还开着，回复仍会送达。",
 "A request for a person ends because nobody joined in time": "联系工作人员的请求因无人及时接入而结束",
-"A visitor cancels their request for a person": "访客取消了联系工作人员的请求"
+"A visitor cancels their request for a person": "访客取消了联系工作人员的请求",
+"Days kept on the device": "在设备上保留的天数",
+"1 to 30, counted from when the visitor chooses it. Then the device forgets it.": "1 到 30 天，从访客选择保留时起算。到期后设备会将其清除。",
+"Visitors can keep a conversation on their device": "访客可以在自己的设备上保留对话",
+"The chat's menu offers visitors to keep the conversation on their device, so it reopens after the browser is closed. Only the conversations a visitor chooses are kept, and they can stop keeping them at any time. The server keeps conversations for the retention period in Settings, whatever visitors choose.": "聊天菜单让访客可以在自己的设备上保留对话，关闭浏览器后再次打开仍可继续。只保留访客选择的对话，访客可随时取消保留。服务器上的对话按“设置”中的保留期限保存，与访客的选择无关。"
 }
