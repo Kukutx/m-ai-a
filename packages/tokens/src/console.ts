@@ -1,7 +1,8 @@
 /**
  * The console's theme, in the variable names shadcn/ui components read (`--background`, `--primary`, …).
  * Base: shadcn's "neutral" theme (new-york, Tailwind 4), converted from OKLCH to hex so the contrast test can
- * measure it, with the product's accent on `--primary` and `--ring`. Three values differ from shadcn so that
+ * measure it, with the product's accent on `--primary` and `--ring` (made readable by the rule organisations'
+ * accents follow, accent.ts). Three values differ from shadcn so that
  * WCAG 2.2 AA holds (test/contrast.test.ts): `--muted-foreground` (light), and `--input` (light and dark), the
  * border of a control, which must reach 3:1.
  *
@@ -9,6 +10,7 @@
  * radius, font or shadow: components use the Tailwind names generated from here (generated/console.css).
  * Shadcn's naming trap: `--accent` is a quiet hover surface, `--primary` is the brand colour.
  */
+import { consoleAccent } from "./accent.ts";
 import { DEFAULT_ACCENT, DEFAULT_ACCENT_DARK, SYSTEM_FONT, MONO_FONT } from "./roles.ts";
 
 export type ConsoleColor =
@@ -26,6 +28,9 @@ export type ConsoleColor =
   | "sidebar-accent" | "sidebar-accent-foreground"
   | "sidebar-border" | "sidebar-ring";
 
+const lightAccent = consoleAccent(DEFAULT_ACCENT, ["#ffffff"], "#ffffff");
+const darkAccent = consoleAccent(DEFAULT_ACCENT_DARK, ["#0a0a0a", "#171717"], "#0b1530");
+
 export const consoleLight: Readonly<Record<ConsoleColor, string>> = {
   background: "#ffffff",
   foreground: "#0a0a0a",
@@ -33,8 +38,8 @@ export const consoleLight: Readonly<Record<ConsoleColor, string>> = {
   "card-foreground": "#0a0a0a",
   popover: "#ffffff",
   "popover-foreground": "#0a0a0a",
-  primary: DEFAULT_ACCENT,
-  "primary-foreground": "#ffffff",
+  primary: lightAccent.primary,
+  "primary-foreground": lightAccent.foreground,
   secondary: "#f5f5f5",
   "secondary-foreground": "#171717",
   muted: "#f5f5f5",
@@ -44,15 +49,15 @@ export const consoleLight: Readonly<Record<ConsoleColor, string>> = {
   destructive: "#e7000b",
   border: "#e5e5e5",
   input: "#8a8a8a", // shadcn #e5e5e5: 1.26:1, a control's border needs 3:1
-  ring: DEFAULT_ACCENT,
+  ring: lightAccent.primary,
   sidebar: "#fafafa",
   "sidebar-foreground": "#0a0a0a",
-  "sidebar-primary": DEFAULT_ACCENT,
-  "sidebar-primary-foreground": "#ffffff",
+  "sidebar-primary": lightAccent.primary,
+  "sidebar-primary-foreground": lightAccent.foreground,
   "sidebar-accent": "#f0f0f0",
   "sidebar-accent-foreground": "#171717",
   "sidebar-border": "#e5e5e5",
-  "sidebar-ring": DEFAULT_ACCENT,
+  "sidebar-ring": lightAccent.primary,
 };
 
 export const consoleDark: Readonly<Record<ConsoleColor, string>> = {
@@ -62,8 +67,8 @@ export const consoleDark: Readonly<Record<ConsoleColor, string>> = {
   "card-foreground": "#fafafa",
   popover: "#171717",
   "popover-foreground": "#fafafa",
-  primary: DEFAULT_ACCENT_DARK,
-  "primary-foreground": "#0b1530",
+  primary: darkAccent.primary,
+  "primary-foreground": darkAccent.foreground,
   secondary: "#262626",
   "secondary-foreground": "#fafafa",
   muted: "#262626",
@@ -73,15 +78,15 @@ export const consoleDark: Readonly<Record<ConsoleColor, string>> = {
   destructive: "#ff6467",
   border: "rgba(255,255,255,.1)",
   input: "#6b6b6b", // shadcn white at 15%: below 3:1
-  ring: DEFAULT_ACCENT_DARK,
+  ring: darkAccent.primary,
   sidebar: "#171717",
   "sidebar-foreground": "#fafafa",
-  "sidebar-primary": DEFAULT_ACCENT_DARK,
-  "sidebar-primary-foreground": "#0b1530",
+  "sidebar-primary": darkAccent.primary,
+  "sidebar-primary-foreground": darkAccent.foreground,
   "sidebar-accent": "#262626",
   "sidebar-accent-foreground": "#fafafa",
   "sidebar-border": "rgba(255,255,255,.1)",
-  "sidebar-ring": DEFAULT_ACCENT_DARK,
+  "sidebar-ring": darkAccent.primary,
 };
 
 /** Type, shape and depth. Sizes are in rem so they follow the person's text size (design §4.5 rule 8). */

@@ -50,7 +50,10 @@ Then run `pnpm --filter @m-ai-a/tokens generate` and `pnpm --filter @m-ai-a/toke
   ring 3:1. shadcn's own neutral theme misses this in two places, which is why `muted-foreground` and `input` differ
   from it today. A theme below AA fails the test with the pair and its ratio.
 - **The organisation's colour:** each organisation can set an accent colour (Settings, branding). It replaces
-  `primary` and `ring` at run time, darkened or lightened until it stays readable. Design with any primary colour in mind.
+  `primary` and `ring` at run time, darkened or lightened until it stays readable as text, as a button and as a
+  button under the pointer (shadcn draws it at 90 % then). The product's own `primary` goes through the same rule
+  (`packages/tokens/src/accent.ts`), so a slightly different shade may come out than the one written. Design with any
+  primary colour in mind.
 - **Light, dark and the system's choice,** chosen by each person.
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
   laptop (1366 × 768).

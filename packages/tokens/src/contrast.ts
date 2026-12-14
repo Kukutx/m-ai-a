@@ -4,7 +4,8 @@
  * changes how the product looks, so it goes through a look review (design §4.5 rules 4 and 5), and the test
  * fails if one gets worse or a new one appears.
  */
-import { contrast, toHex } from "./color.ts";
+import { HOVER_ALPHA } from "./accent.ts";
+import { contrast, mix, toHex } from "./color.ts";
 import { consoleDark, consoleLight } from "./console.ts";
 import { widgetDark, widgetLight, widgetProfiles, type ProfileName } from "./widget.ts";
 
@@ -12,16 +13,22 @@ export interface Pair {
   fg: string;
   bg: string;
   min: 4.5 | 3;
+  /** The surface under `bg` when `bg` is drawn translucent on hover (HOVER_ALPHA). */
+  over?: string;
 }
 
 const text = (fg: string, bg: string): Pair => ({ fg, bg, min: 4.5 });
 const ui = (fg: string, bg: string): Pair => ({ fg, bg, min: 3 });
+const hover = (fg: string, bg: string, over: string): Pair => ({ fg, bg, min: 4.5, over });
 
 export const consolePairs: readonly Pair[] = [
   text("foreground", "background"),
   text("card-foreground", "card"),
   text("popover-foreground", "popover"),
   text("primary-foreground", "primary"),
+  // A main button under the pointer (`hover:bg-primary/90`).
+  hover("primary-foreground", "primary", "background"),
+  hover("primary-foreground", "primary", "card"),
   text("secondary-foreground", "secondary"),
   text("muted-foreground", "background"),
   text("muted-foreground", "card"),
@@ -95,9 +102,12 @@ function measure(prefix: string, map: Readonly<Record<string, string>>, pairs: r
   for (const p of pairs) {
     if (prefix.endsWith("/dark") && viaComputed(map, p.fg)) continue;
     const fg = resolveColor(map, p.fg);
-    const bg = resolveColor(map, p.bg);
+    const solid = resolveColor(map, p.bg);
+    const under = p.over ? resolveColor(map, p.over) : undefined;
+    const bg = solid && p.over ? (under ? mix(solid, under, HOVER_ALPHA) : undefined) : solid;
     if (!fg || !bg) continue; // translucent or computed values are not measured here
-    out.push({ ...p, key: `${prefix} ${p.fg}|${p.bg}`, ratio: round2(contrast(fg, bg)) });
+    const key = `${prefix} ${p.fg}|${p.bg}${p.over ? `@hover/${p.over}` : ""}`;
+    out.push({ ...p, key, ratio: round2(contrast(fg, bg)) });
   }
   return out;
 }

@@ -3,7 +3,7 @@
  * (design §4.5 rule 2: defaults, profile, the organisation's brand, the person's light or dark).
  */
 import * as React from "react"
-import { consoleDark, consoleLight, contrastText, readableOn, toHex } from "@m-ai-a/tokens"
+import { consoleAccent, consoleDark, consoleLight, toHex } from "@m-ai-a/tokens"
 
 export type ThemeChoice = "light" | "dark" | "system"
 const KEY = "m-ai-a-console-theme"
@@ -25,7 +25,7 @@ export function isDark(choice: ThemeChoice): boolean {
 
 let brandAccent: string | null = null
 
-/** The organisation's accent, made readable as text and as a button on the surfaces of the current scheme. */
+/** The organisation's accent, made readable as text, button and hovered button on the current scheme's surfaces. */
 function paintBrand(dark: boolean) {
   const style = document.documentElement.style
   const hex = toHex(brandAccent)
@@ -33,8 +33,8 @@ function paintBrand(dark: boolean) {
     for (const v of BRAND_VARS) style.removeProperty(v)
     return
   }
-  const primary = dark ? readableOn(hex, consoleDark.card, 4.5) : readableOn(hex, consoleLight.background, 4.5)
-  const fg = contrastText(primary)
+  const t = dark ? consoleDark : consoleLight
+  const { primary, foreground: fg } = consoleAccent(hex, [t.background, t.card])
   for (const [k, v] of [
     ["--primary", primary],
     ["--primary-foreground", fg],

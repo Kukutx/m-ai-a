@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { consoleLight, contrast, toHex } from "@m-ai-a/tokens";
+import { consoleLight, contrast, HOVER_ALPHA, mix, toHex } from "@m-ai-a/tokens";
 import { I18nProvider, format, langOf, useI18n } from "../src/i18n";
 import { applyTheme, setBrandAccent } from "../src/lib/theme";
 
@@ -71,6 +71,7 @@ describe("theme", () => {
     const fg = toHex(style.getPropertyValue("--primary-foreground"))!;
     expect(contrast(primary, consoleLight.background)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(primary, fg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(mix(primary, consoleLight.background, HOVER_ALPHA), fg), "hovered button").toBeGreaterThanOrEqual(4.5);
     setBrandAccent(null, "light");
     expect(style.getPropertyValue("--primary")).toBe("");
   });

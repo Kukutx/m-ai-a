@@ -69,7 +69,7 @@ export function TotpEnrolment({
             <img src={setup.qrSvg} alt={t("QR code for the authenticator app")} className="size-44 shrink-0 rounded-md border bg-white p-2" />
             <div className="flex w-full min-w-0 flex-col gap-2">
               <p className="text-sm text-muted-foreground">{t("Cannot scan it? Type this key in the app instead:")}</p>
-              <code className="block rounded-md bg-muted px-3 py-2 font-mono text-sm" aria-label={t("Key for the authenticator app")}>
+              <code className="block rounded-md bg-muted px-3 py-2 font-mono text-sm">
                 {setup.secret}
               </code>
               <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => copy(setup.secret.replace(/\s/g, ""))}>

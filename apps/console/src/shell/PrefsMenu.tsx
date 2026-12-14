@@ -43,9 +43,11 @@ export function PrefsMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label={t("Language and theme")}>
+        <Button variant="ghost" size="sm">
           <Languages aria-hidden="true" />
+          {/* The visible text starts the name (WCAG 2.5.3), so speech control can say what it sees. */}
           {LANGUAGES[lang]}
+          <span className="sr-only">, {t("Language and theme")}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
