@@ -111,8 +111,11 @@ export function themeImage(url: string | null | undefined, apiBase: string, cls:
         // A page whose rules refuse data: images shows the file as it is.
         img.onerror = () => {
           img.onerror = failed;
+          img.classList.remove("ga-in-accent");
           img.src = src;
         };
+        // Marked, so a header in the same colour can set it on a disc of the panel's background.
+        img.classList.add("ga-in-accent");
         img.src = coloured;
       }
     });

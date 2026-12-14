@@ -340,6 +340,8 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
       expect(svg).toContain('<circle class="r" cx="5" cy="5" r="5"');
     }
     expect(w.$(".ga-avatar img")!.getAttribute("data-src")).toBe(header);
+    // Marked, so a header in the accent sets it on a disc (styles.ts); a picture in its own colours is not.
+    expect(w.$(".ga-avatar img")!.classList.contains("ga-in-accent")).toBe(true);
     await ask(w);
     await until(() => w.$(".ga-msg-icon")?.getAttribute("src"));
     expect(shown(w.$(".ga-msg-icon")!)).toContain(`--maia-colore:${accent}`);
@@ -356,6 +358,7 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
     await opened(w);
     await until(() => w.$(".ga-avatar img")?.getAttribute("src") && w.$(".ga-welcome-img")?.getAttribute("src"));
     expect(w.$(".ga-avatar img")!.getAttribute("src")).toBe(plain);
+    expect(w.$(".ga-avatar img")!.classList.contains("ga-in-accent")).toBe(false);
     expect(w.$(".ga-welcome-img")!.getAttribute("src")).toBe(html);
   });
 
@@ -382,8 +385,10 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
     await opened(w);
     await until(() => w.$(".ga-avatar img")?.getAttribute("src")?.startsWith("data:"));
     const img = w.$(".ga-avatar img")!;
+    expect(img.classList.contains("ga-in-accent")).toBe(true);
     fail(img);
     expect(img.getAttribute("src")).toBe(header);
+    expect(img.classList.contains("ga-in-accent")).toBe(false);
     expect(w.$(".ga-avatar")!.className).toBe("ga-avatar ga-avatar-img ga-avatar-own");
     fail(img);
     expect(w.$(".ga-avatar")!.className).toBe("ga-avatar");

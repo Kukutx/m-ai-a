@@ -69,13 +69,14 @@ export function resolveWidgetDir(configured: string | undefined): string {
 export const CONSOLE_DIR = join(here, "..", "..", "static");
 
 /**
- * The demo page's rule. It is served on the console's origin, whose tabs hold console sign-ins: scripts and requests
- * only from this server (the page's own script and the widget's), images also from https sites (a widget's own icon),
- * styles inline as well (the page's own, and the widget's in browsers without constructed stylesheets), and no page
- * may frame it.
+ * The demo page's rule. It is served on the console's origin, whose tabs hold console sign-ins: scripts only from this
+ * server (the page's own script and the widget's), images also from https sites (a widget's own icon), requests also to
+ * https sites (1.0.49: the widget reads an SVG picture made to take the site's colour from its host; images from any
+ * https site already allow as much), styles inline as well (the page's own, and the widget's in browsers without
+ * constructed stylesheets), and no page may frame it.
  */
 export const DEMO_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 const tooLarge = (c: Context) => {
   const body: ErrorBody = { error: { code: ErrorCode.BadRequest, message: "request body too large" } };
