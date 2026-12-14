@@ -1,6 +1,6 @@
 // The widget and assistant editors in categories (lib/sections.js): every setting is in a category and still saved,
 // a value refused in a hidden category brings it on screen, the footer says what is not saved, links open a category.
-import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { expect, openCategory, openPage, seed, signIn, test } from "./helpers.js";
 
 const categories = (dialog) => dialog.getByRole("tablist", { name: "Settings categories" });
 const category = (dialog, name) => categories(dialog).getByRole("tab", { name: new RegExp(`^${name}`) });
@@ -103,14 +103,17 @@ test("a value refused in another category brings that category and its folded gr
   await expect(dialog).toBeVisible();
 });
 
-test("a link opens the widget on a category; help under a field shows one line, the rest with «?»", async ({ page }) => {
+test("a link opens the widget on a category; help under a field shows one line, the rest with «?», except in Privacy", async ({ page }) => {
   const { widgetId } = seed();
   await signIn(page);
   await page.goto(`/admin/#/widgets?open=${widgetId}&section=privacy`);
   const dialog = page.getByRole("dialog");
   await expect(category(dialog, "Privacy and features")).toHaveAttribute("aria-selected", "true");
   await expect(page).toHaveURL(/#\/widgets$/);
-  const more = dialog.getByRole("button", { name: "Read more" }).first();
+  // Privacy shows its help whole: the consequences are what to read before choosing.
+  await expect(dialog.getByRole("tabpanel").getByRole("button", { name: "Read more" })).toHaveCount(0);
+  await category(dialog, "General").click();
+  const more = dialog.getByRole("tabpanel").getByRole("button", { name: "Read more" }).first();
   await expect(more).toHaveAttribute("aria-expanded", "false");
   const line = more.locator("xpath=preceding-sibling::*[1]");
   const short = await line.evaluate((el) => el.getBoundingClientRect().height);
