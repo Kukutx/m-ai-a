@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  FONT_STACK,
   ackParts,
   Assistant,
   AssistantInput,
@@ -547,5 +548,47 @@ describe("pictures of the header, beside answers and on the start screen (1.0.49
       expect(plain.theme).not.toHaveProperty(k);
       expect(read).not.toHaveProperty(k);
     }
+  });
+});
+
+describe("fonts and text size (1.0.49)", () => {
+  const theme = (extra: object) => WidgetInput.safeParse({ assistantId: "ast_1", name: "W", theme: extra });
+  const config = { widgetId: "wgt_1", assistant: { name: "A", greeting: "Hi", suggestions: [], placeholder: null, disclaimer: null }, theme: {}, defaultLocale: null, features: { feedback: true, sources: true, history: true }, protocolVersion: "1" };
+
+  it("keeps each choice as sent, in the input, the patch and the public config", () => {
+    for (const font of ["preset", "site", "system"] as const) expect(theme({ font }).data?.theme.font).toBe(font);
+    for (const textSize of ["small", "normal", "large", "xlarge"] as const) expect(theme({ textSize }).data?.theme.textSize).toBe(textSize);
+    const custom = { font: "custom", fontStack: '"Titillium Web", Arial, sans-serif', textSize: "large" };
+    expect(theme(custom).data?.theme).toMatchObject(custom);
+    expect(WidgetPatch.parse({ theme: custom }).theme).toMatchObject(custom);
+    expect(PublicWidgetConfig.parse({ ...config, theme: custom }).theme).toMatchObject(custom);
+    // Names with letters of any script, digits, dots in quotes.
+    expect(theme({ font: "custom", fontStack: "'Noto Sans SC', 微软雅黑, \"Font 2.0\"" }).success).toBe(true);
+  });
+
+  it("refuses an unknown choice, a custom font without families, and a list that could end the CSS declaration", () => {
+    expect(theme({ font: "comic" }).success).toBe(false);
+    expect(theme({ textSize: "huge" }).success).toBe(false);
+    expect(theme({ font: "custom" }).success).toBe(false);
+    expect(JSON.stringify(theme({ font: "custom", fontStack: "  " }).error)).toContain("fontStack");
+    for (const bad of ["Arial;}", "Arial{", "url(x)", "Arial<", '"Titillium Web, Arial', "'Open Sans", "Arial\\3b", "Arial,", ",Arial", "1Font", "x".repeat(201)]) {
+      expect(theme({ font: "custom", fontStack: bad }).success, bad).toBe(false);
+    }
+  });
+
+  it("checks a crafted font list in linear time (no catastrophic backtracking)", () => {
+    // Spaces that could end a name or start the separator made this take exponential time: about 1 s at 76 characters,
+    // twice as long with each 3 more (the limit is 200).
+    const crafted = `-,-${" ,-".repeat(24)}!`;
+    const start = performance.now();
+    expect(theme({ font: "custom", fontStack: crafted }).success).toBe(false);
+    expect(FONT_STACK.test(`-,-${" ,-".repeat(65)}`)).toBe(true);
+    expect(performance.now() - start).toBeLessThan(50);
+  });
+
+  it("stores nothing for a widget that sets none of them, and reads a public config without them (older servers)", () => {
+    const plain = WidgetInput.parse({ assistantId: "ast_1", name: "W" }).theme;
+    for (const k of ["font", "fontStack", "textSize"]) expect(plain).not.toHaveProperty(k);
+    expect(PublicWidgetConfig.parse(config).theme).not.toHaveProperty("font");
   });
 });

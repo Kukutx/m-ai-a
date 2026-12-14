@@ -228,6 +228,35 @@ export const HandoffConfig = z.object({
 });
 export type HandoffConfig = z.infer<typeof HandoffConfig>;
 
+/** The longest message a visitor leaves with the leave-a-contact form (1.0.49). */
+export const CONTACT_MESSAGE_MAX = 500;
+const ContactPhone = z.string().trim().max(30).refine((v) => /^\+?[0-9][0-9 ()./-]*[0-9]$/.test(v) && v.replace(/\D/g, "").length >= 5, because("a phone number such as +39 06 1234 5678", "contact_phone"));
+const ContactEmail = z.string().trim().toLowerCase().max(254).refine((v) => z.email().safeParse(v).success, because("an e-mail address such as name@example.com", "contact_email"));
+const ContactMessage = z.string().trim().max(CONTACT_MESSAGE_MAX).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable"));
+
+/**
+ * POST /v1/conversations/{id}/handoff/contact (1.0.49): how the team can reach the visitor, with the widget's
+ * `contactForm` on. An e-mail address or a phone number (at least one, else 400 `contact_needed`) and an optional short
+ * message; empty strings count as absent.
+ */
+export const HandoffContactRequest = z
+  .object({
+    email: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), ContactEmail.optional()),
+    phone: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), ContactPhone.optional()),
+    message: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), ContactMessage.optional()),
+  })
+  .refine((c) => !!c.email || !!c.phone, { ...because("an e-mail address or a phone number", "contact_needed"), path: ["email"] });
+export type HandoffContactRequest = z.infer<typeof HandoffContactRequest>;
+
+/** A contact the visitor left (1.0.49), as the Inbox and the `handoff.requested` webhook give it: null = not given. */
+export const HandoffContactLeft = z.object({
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  message: z.string().nullable(),
+  at: z.string(),
+});
+export type HandoffContactLeft = z.infer<typeof HandoffContactLeft>;
+
 // Operator hours (1.0.47): when people of the organization answer requests for a person.
 
 const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -363,7 +392,7 @@ export const OperatorHours = z
   .refine(opensSometime, { ...because("open at least one time range, on a week day or an exception", "hours_never_open"), path: ["weekly"] });
 export type OperatorHours = z.infer<typeof OperatorHours>;
 
-/** Whether people answer now, computed by the server: `opensAt` when closed, `closesAt` when open; null = not within 400 days, or never. */
+/** Whether people answer now, computed by the server: `opensAt` when closed, `closesAt` when open; null = not within 400 days (a closing: 8 days), or never. */
 export const OperatorHoursStatus = z.object({
   open: z.boolean(),
   opensAt: Timestamp.nullable(),
@@ -755,6 +784,11 @@ export const WidgetPreset = z.enum(["default", "institutional", "minimal", "roun
 export const LinkIcon = z.enum(["link", "doc", "calendar", "user", "alert", "phone", "mail", "pin"]);
 /** Where the widget keeps the visitor's conversation and session: `session` forgets them when the tab closes (shared PCs). */
 export const WidgetStorage = z.enum(["local", "session"]);
+/** Days a conversation the visitor chose to keep stays on their device (`features.keepDays`, 1.0.49): the default and the most. */
+export const KEEP_DAYS_DEFAULT = 7;
+export const KEEP_DAYS_MAX = 30;
+/** `features.keepDays`: whole days from when the visitor chose to keep the conversation. */
+export const KeepDays = z.number().int().min(1).max(KEEP_DAYS_MAX);
 /** Who may use the assistant: every visitor, or only users the site signed in (identity token). */
 export const WidgetAccess = z.enum(["everyone", "signed-in"]);
 /**
@@ -883,6 +917,25 @@ export type LauncherStyle = (typeof LAUNCHER_STYLES)[number];
 /** Sizes of the floating button in px (1.0.47); 56 is the size without the setting. */
 export const LAUNCHER_SIZES = [56, 64, 72] as const;
 
+/**
+ * The chat's typeface (1.0.49): `preset` (absent) the style's own, `site` the font of the page the chat is on, `system`
+ * each device's interface font, `custom` the families in `fontStack`.
+ */
+export const FONT_CHOICES = ["preset", "site", "system", "custom"] as const;
+/** Size of the chat's text (1.0.49), on top of the visitor's own browser setting; absent = normal. */
+export const TEXT_SIZES = ["small", "normal", "large", "xlarge"] as const;
+/** The factor of each text size. */
+export const TEXT_SIZE_FACTORS: Record<(typeof TEXT_SIZES)[number], number> = { small: 0.9, normal: 1, large: 1.125, xlarge: 1.25 };
+/**
+ * A CSS font list: family names, each plain (letters, digits, spaces, hyphens, underscores) or in matching quotes (also
+ * dots), separated by commas. Nothing else, so the value cannot end the CSS declaration it is written into.
+ *
+ * A plain name ends with a letter, digit, hyphen or underscore: spaces before a comma belong to the separator only, so
+ * the check takes linear time (a name that could also end in spaces made it take exponential time on a crafted value).
+ */
+export const FONT_STACK =
+  /^\s*(?:"[\p{L}\p{N} ._-]+"|'[\p{L}\p{N} ._-]+'|[\p{L}_-](?:[\p{L}\p{N} _-]*[\p{L}\p{N}_-])?)(?:\s*,\s*(?:"[\p{L}\p{N} ._-]+"|'[\p{L}\p{N} ._-]+'|[\p{L}_-](?:[\p{L}\p{N} _-]*[\p{L}\p{N}_-])?))*\s*$/u;
+
 /** An image the widget loads from an https:// address, or null. */
 const HttpsImageUrl = () => z.string().max(2048).regex(/^https:\/\/\S+$/, "an https:// image URL").nullable().optional();
 
@@ -924,6 +977,8 @@ const ThemeExtras = {
    * 1.0.48: round, a pill when `launcherLabel` is set.
    */
   launcherStyle: z.enum(LAUNCHER_STYLES).optional(),
+  /** Floating button text visibility (1.0.49): `always` (absent) or `hover` (only on hover/focus, for pill/avatar-capsule). */
+  launcherLabelMode: z.enum(["always", "hover"]).optional(),
   /** Floating button size in px (1.0.47); absent = 56. */
   launcherSize: z.literal(LAUNCHER_SIZES).optional(),
   /**
@@ -935,8 +990,15 @@ const ThemeExtras = {
   /** `teaser` also while the pointer is over the button or the button has the keyboard focus (1.0.48); absent = off. */
   teaserOnHover: z.boolean().optional(),
   /**
-   * A moving version of the button's image (https, 1.0.47): shown for 5 seconds after the page loads, with the hint and
-   * on hover, never under reduced motion; `iconUrl` (or the logo) stays the image at rest.
+   * Where the hint appears (1.0.49): `above` (absent, above the button) or `beside` (beside the button, replacing any
+   * side label in the capsule while shown so two boxes never stack).
+   */
+  teaserPlacement: z.enum(["above", "beside"]).optional(),
+  /** Whether the hint includes a visible × close button (1.0.49); absent = true. Esc always dismisses. */
+  teaserClosable: z.boolean().optional(),
+  /**
+   * A moving version of the button's image (https, 1.0.47): shown for 5 seconds after the first page of a tab loads
+   * (1.0.49: not again with the hint or on hover), never under reduced motion; `iconUrl` (or the logo) stays the image at rest.
    */
   iconUrlAnimated: z
     .string()
@@ -950,6 +1012,15 @@ const ThemeExtras = {
   messageIconUrl: HttpsImageUrl(),
   /** A picture above the greeting on the start screen (https, 1.0.49), decorative; absent = none. */
   welcomeImageUrl: HttpsImageUrl(),
+  /** The chat's typeface (1.0.49): FONT_CHOICES; absent = `preset`. */
+  font: z.enum(FONT_CHOICES).optional(),
+  /**
+   * The font families for `font: "custom"` (1.0.49), e.g. `"Titillium Web", Arial`: the page must load a web font itself;
+   * the device's interface font follows as the fallback. Ignored with another `font`.
+   */
+  fontStack: z.string().max(200).regex(FONT_STACK, "font family names separated by commas").nullable().optional(),
+  /** Size of the chat's text (1.0.49): TEXT_SIZES, multiplied with the visitor's own browser text size; absent = normal. */
+  textSize: z.enum(TEXT_SIZES).optional(),
 };
 
 /**
@@ -1034,8 +1105,21 @@ export const Widget = z.object({
     attachments: z.boolean(),
     /** Home, Messages and Help tabs at the bottom of the panel, with the knowledge browsable as articles. */
     helpCenter: z.boolean(),
+    /**
+     * The leave-a-contact form (1.0.49): where the visitor would only get the office's contacts (after the wait limit,
+     * or outside operator hours when a request is not passed on), they may leave an e-mail or phone and a short message
+     * for the team. Off by default: turn it on once the privacy notice covers it.
+     */
+    contactForm: z.boolean(),
     /** Absent = local. */
     storage: WidgetStorage.optional(),
+    /**
+     * With `storage: "session"` (1.0.49): the chat's menu lets visitors keep the conversation on their device for
+     * `keepDays`, so it reopens after the browser is closed; only the conversations they chose. Absent = false.
+     */
+    keep: z.boolean().optional(),
+    /** Absent = KEEP_DAYS_DEFAULT (7). */
+    keepDays: KeepDays.optional(),
   }),
   /** Daily cap of model tokens for this widget; null = tenant default. */
   dailyTokenBudget: z.number().int().positive().nullable(),
@@ -1113,7 +1197,11 @@ const ThemeInput = z.object({
     path: ["privacyUrl"],
   })
   // The acknowledgement's Markdown links the notice (a 428's `markdown`): its address must read back whole.
-  .refine((t) => !t.privacyAck?.enabled || !t.privacyUrl || linksWhole(t.privacyUrl), { ...LINKS_WHOLE, path: ["privacyUrl"] });
+  .refine((t) => !t.privacyAck?.enabled || !t.privacyUrl || linksWhole(t.privacyUrl), { ...LINKS_WHOLE, path: ["privacyUrl"] })
+  .refine((t) => t.font !== "custom" || !!t.fontStack?.trim(), {
+    ...because("a custom font needs its font families (fontStack)", "font_stack_needed"),
+    path: ["fontStack"],
+  });
 const FeaturesInput = z.object({
   feedback: z.boolean().default(true),
   sources: z.boolean().default(true),
@@ -1121,8 +1209,14 @@ const FeaturesInput = z.object({
   voice: z.boolean().default(false),
   attachments: z.boolean().default(false),
   helpCenter: z.boolean().default(false),
+  /** The leave-a-contact form (1.0.49); off by default. */
+  contactForm: z.boolean().default(false),
   /** Absent = local. */
   storage: WidgetStorage.optional(),
+  /** Visitors may keep a conversation on their device (with `storage: "session"`, 1.0.49). Absent = false. */
+  keep: z.boolean().optional(),
+  /** Absent = KEEP_DAYS_DEFAULT (7). */
+  keepDays: KeepDays.optional(),
 });
 
 const WidgetFields = {
@@ -1156,7 +1250,7 @@ export const WidgetInput = z.object({
   allowedOrigins: WidgetFields.allowedOrigins.default([]),
   theme: ThemeInput.default({ preset: "default", accentColor: "#2563eb", mode: "auto", position: "bottom-right", radius: 16, icon: "chat", iconUrl: null, launcherLabel: null, teaser: null, teaserDelay: 8, notice: null, noticeUrl: null, links: [] }),
   defaultLocale: WidgetFields.defaultLocale.default(null),
-  features: FeaturesInput.default({ feedback: true, sources: true, history: true, voice: false, attachments: false, helpCenter: false }),
+  features: FeaturesInput.default({ feedback: true, sources: true, history: true, voice: false, attachments: false, helpCenter: false, contactForm: false }),
   dailyTokenBudget: WidgetFields.dailyTokenBudget.default(null),
   access: WidgetFields.access.default("everyone"),
   signInUrl: WidgetFields.signInUrl.default(null),
@@ -2030,6 +2124,8 @@ export const AdminConversation = z.object({
   waitingSince: Timestamp.nullable().optional(),
   /** The open request was recorded outside the operator hours (1.0.47): nobody could answer it then. Absent otherwise. */
   handoffOutsideHours: z.boolean().optional(),
+  /** What the visitor left with the leave-a-contact form (1.0.49) for the latest request; absent: none. */
+  handoffContact: HandoffContactLeft.optional(),
   /** How the latest request ended, as the visitor's Conversation says it (1.0.47: also `expired` and `cancelled`); null while waiting, handled or none. */
   handoffEnded: z.enum(["resolved", "released", "expired", "cancelled"]).nullable().optional(),
   /** When the server ends the wait if nobody joins (1.0.47); null: not waiting, or no limit (outside hours, or asked before the upgrade). */

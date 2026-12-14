@@ -1,0 +1,216 @@
+/**
+ * Console: the operator hours page (1.0.49) is a thin page over /v1/admin/operator-hours. Its state in words (open until
+ * when, or the next opening, in the schedule's time zone), the form's state to and from the API (an end at midnight is
+ * 24:00 on the wire and 00:00 in a time field), the Inbox's line outside hours, and its place in the menu. The console
+ * modules run on a small stand-in for the browser's DOM, in English.
+ */
+import { beforeAll, describe, expect, it } from "vitest";
+
+/** Just enough of a DOM element for the console's h() helper. */
+class El {
+  tagName: string;
+  children: (El | string)[] = [];
+  attrs: Record<string, string> = {};
+  dataset: Record<string, string> = {};
+  style: Record<string, unknown> = { setProperty() {}, removeProperty() {} };
+  classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
+  className = "";
+  hidden = false;
+  value = "";
+  isConnected = true;
+  private own: string | null = null;
+  constructor(tag: string) {
+    this.tagName = tag.toUpperCase();
+  }
+  get textContent(): string {
+    return this.own ?? this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join("");
+  }
+  set textContent(v: string) {
+    this.own = String(v);
+    this.children = [];
+  }
+  append(...c: (El | string)[]) {
+    this.children.push(...c);
+  }
+  prepend(...c: (El | string)[]) {
+    this.children.unshift(...c);
+  }
+  replaceChildren(...c: (El | string)[]) {
+    this.children = c;
+  }
+  remove() {}
+  setAttribute(k: string, v: string) {
+    this.attrs[k] = String(v);
+  }
+  getAttribute(k: string) {
+    return this.attrs[k] ?? null;
+  }
+  hasAttribute(k: string) {
+    return k in this.attrs;
+  }
+  removeAttribute(k: string) {
+    delete this.attrs[k];
+  }
+  addEventListener() {}
+  removeEventListener() {}
+  dispatchEvent() {
+    return true;
+  }
+  showModal() {}
+  close() {}
+  contains() {
+    return false;
+  }
+  querySelector() {
+    return null;
+  }
+  querySelectorAll() {
+    return [];
+  }
+  focus() {}
+}
+
+type View = { hours: Record<string, unknown> | null; status: { open: boolean; opensAt: string | null; closesAt: string | null } | null };
+let statusText: (status: View["status"], timeZone: string, now?: Date) => string;
+let whenText: (iso: string, timeZone: string, now?: Date) => string;
+let stateOf: (hours: Record<string, unknown> | null) => Record<string, unknown> & { weekly: Record<string, { from: string; to: string }[]>; timeZone: string; always: boolean };
+let inputOf: (state: unknown) => { hours: Record<string, unknown> | null };
+let outsideHoursBanner: (view: View | null, now?: Date) => El | null;
+let pages: { GROUPS: () => [string | null, string[]][]; VIEWS: Record<string, { perm: string | null }> };
+
+beforeAll(async () => {
+  const g = globalThis as Record<string, unknown>;
+  const storage = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+  };
+  g.HTMLElement = El;
+  g.Event = class {};
+  g.document = {
+    documentElement: new El("html"),
+    body: new El("body"),
+    head: new El("head"),
+    visibilityState: "visible",
+    createElement: (tag: string) => new El(tag),
+    createElementNS: (_ns: string, tag: string) => new El(tag),
+    createTextNode: (t: string) => t,
+    getElementById: () => new El("div"),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+  g.window = { addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
+  g.localStorage = storage();
+  g.sessionStorage = storage();
+  g.location = { hash: "#/account", pathname: "/admin/", search: "" };
+  g.history = { replaceState() {} };
+  Object.defineProperty(globalThis, "navigator", { value: { languages: ["en"], language: "en" }, configurable: true });
+  (g.sessionStorage as { setItem: (k: string, v: string) => void }).setItem("m-ai-a-admin-key", "ga_cs_test");
+  g.fetch = async (url: string) => {
+    const body = String(url).split("?")[0] === "/v1/admin/me" ? { type: "user", id: "usr_1", name: "Anna", role: "editor", permissions: ["knowledge:write"], tenantId: "ten_1", brand: {} } : { items: [] };
+    return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+  };
+  // @ts-expect-error plain browser module without types
+  const auth = await import("../static/admin/lib/auth.js");
+  await auth.signedIn();
+  // @ts-expect-error plain browser module without types
+  ({ statusText, whenText, stateOf, inputOf, outsideHoursBanner } = await import("../static/admin/views/hours.js"));
+  // @ts-expect-error plain browser module without types
+  pages = await import("../static/admin/lib/pages.js");
+});
+
+const ROME = "Europe/Rome";
+// Monday 14 December 2026, 11:00 in Rome.
+const NOW = new Date("2026-12-14T10:00:00Z");
+const schedule = {
+  timeZone: ROME,
+  weekly: { mon: [{ from: "09:00", to: "13:00" }, { from: "14:00", to: "24:00" }], tue: [{ from: "00:00", to: "12:00" }], wed: [], thu: [], fri: [], sat: [], sun: [] },
+  exceptions: [{ date: "2026-12-25", yearly: true, ranges: [], note: "Natale" }],
+  outsideHours: "message",
+  message: null,
+  messages: { en: "Back soon." },
+};
+
+describe("console: operator hours in words", () => {
+  it("says the saved state in the schedule's time zone, not the browser's", () => {
+    expect(statusText(null, "UTC", NOW)).toBe("No operator hours: requests for a person are accepted at any time.");
+    // Closing later today: the time only (17:30 in Rome is 16:30 UTC).
+    expect(statusText({ open: true, opensAt: null, closesAt: "2026-12-14T16:30:00Z" }, ROME, NOW)).toBe("Now: someone from the team is available until 17:30.");
+    // Closing on another day: the day too.
+    expect(statusText({ open: true, opensAt: null, closesAt: "2026-12-15T11:00:00Z" }, ROME, NOW)).toBe("Now: someone from the team is available. Next closing: tomorrow at 12:00.");
+    expect(statusText({ open: true, opensAt: null, closesAt: null }, ROME, NOW)).toBe("Now: someone from the team is available.");
+    expect(statusText({ open: false, opensAt: "2026-12-14T13:00:00Z", closesAt: null }, ROME, NOW)).toBe("Now: outside hours. Next opening: today at 14:00.");
+    expect(statusText({ open: false, opensAt: null, closesAt: null }, ROME, NOW)).toBe("Now: outside hours, with no opening in the next 400 days.");
+  });
+
+  it("names today and tomorrow by the schedule's calendar, and later days by their date", () => {
+    // 23:30 UTC on Monday is already Tuesday 00:30 in Rome.
+    expect(whenText("2026-12-14T23:30:00Z", ROME, NOW)).toBe("tomorrow at 00:30");
+    expect(whenText("2026-12-14T23:30:00Z", "UTC", NOW)).toBe("today at 23:30");
+    const later = whenText("2026-12-21T08:00:00Z", ROME, NOW);
+    expect(later).toMatch(/Monday/);
+    expect(later).toMatch(/21/);
+    expect(later).toMatch(/at 09:00$/);
+  });
+});
+
+describe("console: the form's state and the API", () => {
+  it("starts a new schedule on weekdays 9:00–17:00, closed at the weekend", () => {
+    const s = stateOf(null);
+    expect(s.always).toBe(true);
+    expect(s.weekly.mon).toEqual([{ from: "09:00", to: "17:00" }]);
+    expect(s.weekly.fri).toEqual([{ from: "09:00", to: "17:00" }]);
+    expect(s.weekly.sat).toEqual([]);
+    expect(s.timeZone).toMatch(/^[A-Z]/);
+    expect(inputOf(s)).toEqual({ hours: null });
+  });
+
+  it("gives back what it read: midnight as 24:00, notes, the mode and the versions in other languages", () => {
+    const s = stateOf(schedule);
+    expect(s.always).toBe(false);
+    // A time field stops at 23:59: midnight shows as 00:00.
+    expect(s.weekly.mon[1]).toEqual({ from: "14:00", to: "00:00" });
+    expect(s.weekly.tue[0]).toEqual({ from: "00:00", to: "12:00" });
+    expect(inputOf(s)).toEqual({ hours: schedule });
+  });
+
+  it("sends an empty note and an empty message as none, and the time zone trimmed", () => {
+    const s = stateOf({ ...schedule, outsideHours: "contact", message: "Uffici chiusi." });
+    (s as Record<string, unknown>).timeZone = " Europe/Rome ";
+    (s as Record<string, unknown>).message = "   ";
+    (s.exceptions as { note: string }[])[0]!.note = " ";
+    const out = inputOf(s).hours!;
+    expect(out.timeZone).toBe(ROME);
+    expect(out.message).toBeNull();
+    expect(out.outsideHours).toBe("contact");
+    expect((out.exceptions as { note: unknown }[])[0]!.note).toBeNull();
+  });
+});
+
+describe("console: the Inbox outside hours", () => {
+  const closed = { open: false, opensAt: "2026-12-15T08:00:00Z", closesAt: null };
+
+  it("shows nothing while open, without hours or without an answer", () => {
+    expect(outsideHoursBanner(null, NOW)).toBeNull();
+    expect(outsideHoursBanner({ hours: null, status: null }, NOW)).toBeNull();
+    expect(outsideHoursBanner({ hours: schedule, status: { open: true, opensAt: null, closesAt: "2026-12-14T16:30:00Z" } }, NOW)).toBeNull();
+  });
+
+  it("says when requests will be answered, or that none comes in, by the mode", () => {
+    expect(outsideHoursBanner({ hours: schedule, status: closed }, NOW)?.textContent).toBe(
+      "Outside operator hours. Requests received now will be answered from tomorrow at 09:00. Operator hours",
+    );
+    expect(outsideHoursBanner({ hours: { ...schedule, outsideHours: "contact" }, status: closed }, NOW)?.textContent).toBe(
+      "Outside operator hours, next opening tomorrow at 09:00. Visitors who ask for a person now see the contacts, and no request comes in here. Operator hours",
+    );
+    expect(outsideHoursBanner({ hours: schedule, status: { open: false, opensAt: null, closesAt: null } }, NOW)?.textContent).toMatch(/^Outside operator hours. Requests received now wait here/);
+  });
+});
+
+describe("console: the page in the menu", () => {
+  it("comes right after the Inbox, for whoever may read the configuration", () => {
+    const activity = pages.GROUPS().find(([, ids]) => ids.includes("inbox"))![1];
+    expect(activity.slice(0, 2)).toEqual(["inbox", "hours"]);
+    expect(pages.VIEWS.hours!.perm).toBe("config:read");
+  });
+});

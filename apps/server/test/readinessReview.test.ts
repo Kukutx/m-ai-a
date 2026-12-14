@@ -190,7 +190,13 @@ describe("confirmations hold for what they covered", () => {
       handoff: [withAssistant({ handoff: { enabled: true, url: null } }), withAssistant({ handoff: { enabled: false, url: "https://www.comune.example/contatti" } }), ready({ operators: 0 })],
       webhooks: [withFlows({ webhooks: [{ url: "https://crm.example/hook", events: ["message.completed"] }] })],
       privacyNotice: [withWidget({ privacyUrl: "https://www.comune.example/privacy-2" }), withWidget({ privacyUrl: null })],
-      history: [withWidget({ features: { ...w.features, history: false } }), withWidget({ features: { ...w.features, storage: "session" } })],
+      history: [
+        withWidget({ features: { ...w.features, history: false } }),
+        withWidget({ features: { ...w.features, storage: "session" } }),
+        // Kept on visitors' devices (1.0.49), and for how long.
+        withWidget({ features: { ...w.features, storage: "session", keep: 7 } }),
+        withWidget({ features: { ...w.features, keep: 30 } }),
+      ],
       weeklyDigest: [withFlows({ weeklyDigest: true })],
       actions: [withFlows({ actions: [{ id: "act_1", url: "https://api.comune.example/pratiche" }] })],
       mcpServers: [withFlows({ mcpServers: [{ id: "mcp_1", url: "https://mcp.example/sse" }] })],

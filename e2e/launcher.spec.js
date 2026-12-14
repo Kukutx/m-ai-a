@@ -87,7 +87,8 @@ test("each style and size draws its button, with the label as its name", async (
   ]) {
     const w = await town.widget(request, { launcherStyle: style, launcherSize: size, launcherLabel: "Ask the town", iconUrl: pictures.still });
     await page.goto(`/demo?widget=${w.id}`);
-    const button = page.getByRole("button", { name: "Ask the town" });
+    // Exact: the picture with text also has "Dismiss: Ask the town", the × of its text.
+    const button = page.getByRole("button", { name: "Ask the town", exact: true });
     await expect(button).toBeVisible();
     const box = await button.boundingBox();
     if (style === "icon" || style === "avatar") {
@@ -218,7 +219,7 @@ test("the rotation shows on the first page of a tab only; a new tab rotates agai
   await openPaused(tab, w.id);
   await tab.clock.runFor(1000);
   await expect(hintText(tab)).toHaveText("Questions?");
-  await tab.getByRole("button", { name: "Dismiss" }).click();
+  await tab.getByRole("button", { name: "Dismiss", exact: true }).click();
   await expect(hint(tab)).toHaveCount(0);
   await tab.clock.runFor(30_000);
   await expect(hint(tab)).toHaveCount(0);
@@ -391,7 +392,7 @@ test("a line stays while the pointer is on the hint, then gets its full time", a
   await expect(hintText(page)).toHaveText(Q2);
 });
 
-test("the moving image plays at most 5 s without a hint, again on hover, and stops once the chat was opened", async ({ page, request }) => {
+test("the moving image plays at most 5 s on the tab's first page, not on hover, and stops once the chat was opened", async ({ page, request }) => {
   const pictures = await buttonPictures(page);
   const w = await town.widget(request, { launcherStyle: "avatar", iconUrl: pictures.still, iconUrlAnimated: pictures.moving });
   await openPaused(page, w.id);
@@ -403,10 +404,22 @@ test("the moving image plays at most 5 s without a hint, again on hover, and sto
   await expect(img).toHaveAttribute("src", pictures.still);
   await page.clock.runFor(60_000);
   await expect(img).toHaveAttribute("src", pictures.still);
+  // The pointer does not play it again: the button grows a little and its shadow deepens, nothing moves up or down.
+  const before = await launcher(page).boundingBox();
   await launcher(page).hover();
-  await expect(img).toHaveAttribute("src", pictures.moving);
-  await page.mouse.move(5, 5);
+  await page.waitForTimeout(300);
   await expect(img).toHaveAttribute("src", pictures.still);
+  const over = await launcher(page).boundingBox();
+  expect(Math.abs(over.y + over.height / 2 - (before.y + before.height / 2))).toBeLessThan(0.5);
+  expect(over.width).toBeGreaterThan(before.width);
+  await page.mouse.move(5, 5);
+  // The tab's next page: the still button, the moving image not fetched again.
+  const fetched = pictures.requested.length;
+  await page.reload();
+  await expect(launcher(page)).toBeVisible();
+  await page.clock.runFor(1000);
+  await expect(launcher(page).locator("img")).toHaveAttribute("src", pictures.still);
+  expect(pictures.requested.slice(fetched).filter((u) => u.endsWith("/moving.svg"))).toEqual([]);
   await page.clock.resume();
   await launcher(page).click();
   await page.getByRole("button", { name: "Close chat" }).first().click();
@@ -441,11 +454,9 @@ test("the white circle and the ring follow the picture on the button, still or m
       await expect(img).toHaveAttribute("src", still);
       await expect.poll(white, { message: `${what}: after the motion` }).toBe(tall === "still");
       await launcher(page).hover();
-      await expect(img).toHaveAttribute("src", moving);
-      await expect.poll(white, { message: `${what}: on hover` }).toBe(tall === "moving");
-      await page.mouse.move(5, 5);
       await expect(img).toHaveAttribute("src", still);
-      await expect.poll(white, { message: `${what}: after the hover` }).toBe(tall === "still");
+      await expect.poll(white, { message: `${what}: on hover` }).toBe(tall === "still");
+      await page.mouse.move(5, 5);
     }
 });
 
@@ -504,7 +515,7 @@ test("beside the picture with text: the hint shows above the button, the bubble 
   expect(above.y + above.height).toBeLessThanOrEqual(button.y);
   // A press on the bubble opens the chat: nothing unseen takes it.
   expect(await label.evaluate((el) => el.getRootNode().elementFromPoint(el.getBoundingClientRect().x + 20, el.getBoundingClientRect().y + el.offsetHeight / 2) === el)).toBe(true);
-  await page.getByRole("button", { name: "Dismiss" }).click();
+  await page.getByRole("button", { name: "Dismiss", exact: true }).click();
   await expect(hint(page)).toHaveCount(0);
   // The pointer rests on the far end of the bubble (the greeting is shorter): it shows and stays, the button keeps its
   // size.
@@ -532,7 +543,7 @@ for (const how of ["the keyboard", "the mouse"])
     await page.goto(`/demo?widget=${w.id}`);
     await expect(hintText(page)).toHaveText("Hi, how can I help you today?");
     await page.waitForTimeout(400);
-    const close = page.getByRole("button", { name: "Dismiss" });
+    const close = page.getByRole("button", { name: "Dismiss", exact: true });
     if (how === "the keyboard") {
       // The pointer rests on the hint's text, the × pressed from the keyboard.
       const text = await page.locator(".ga-teaser-text").boundingBox();
@@ -860,4 +871,96 @@ test("the console: the help under the button text and the hint message follow th
   expect(await order()).toBe(false);
   await form.getByRole("combobox", { name: /^Position\b/ }).selectOption("bottom-left");
   expect(await order()).toBe(true);
+});
+
+test("a side hint replaces the label without leaving a narrow screen", async ({ page, request }) => {
+  await page.setViewportSize({ width: 320, height: 600 });
+  const w = await town.widget(request, {
+    launcherStyle: "avatar-capsule", launcherLabel: "Ask the town",
+    teaser: "Which municipal services are available to residents? ".repeat(2).trim(),
+    teaserPlacement: "beside", teaserClosable: false, teaserDelay: 0,
+  });
+  await page.goto(`/demo?widget=${w.id}`);
+  await expect(hint(page)).toBeVisible();
+  await expect(page.locator(".ga-teaser-close")).toHaveCount(0);
+  await expect(launcher(page)).toHaveClass(/ga-l-side-hint/);
+  await expect(page.locator(".ga-launcher-label")).toBeHidden();
+  const box = await hint(page).boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(600);
+  expect(box.x + box.width).toBeLessThanOrEqual((await launcher(page).boundingBox()).x);
+  await hintText(page).click();
+  await expect(page.locator(".ga-panel")).toBeVisible();
+});
+
+test("the optional launcher label appears on hover and keyboard focus", async ({ page, request }) => {
+  const w = await town.widget(request, { launcherStyle: "avatar-capsule", launcherLabel: "Ask the town", launcherLabelMode: "hover" });
+  await page.goto(`/demo?widget=${w.id}`);
+  const label = page.locator(".ga-launcher-label");
+  await expect(launcher(page)).toHaveClass(/ga-l-hover-label/);
+  await expect(label).toBeHidden();
+  await launcher(page).hover();
+  await expect(label).toBeVisible();
+  await page.mouse.move(2, 2);
+  await expect(label).toBeHidden();
+  await tabToButton(page);
+  await expect(label).toBeVisible();
+});
+
+test("Escape stays in the panel after the focused suggested question disappears", async ({ page, request }) => {
+  const w = await town.widget(request, {});
+  await page.goto(`/demo?widget=${w.id}`);
+  await launcher(page).click();
+  const question = page.locator(".ga-suggestion").first();
+  await question.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".ga-msg-user")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ga-panel")).toBeHidden();
+  await expect(launcher(page)).toBeFocused();
+});
+
+test("the text beside the picture: a × closes it for the tab, the button does not move on hover, a phone shows the picture alone", async ({ page, request }) => {
+  const pictures = await buttonPictures(page);
+  const w = await town.widget(request, { launcherStyle: "avatar-capsule", launcherLabel: "Ask the town", iconUrl: pictures.still });
+  await page.goto(`/demo?widget=${w.id}`);
+  const label = page.locator(".ga-launcher-label");
+  const x = page.locator(".ga-l-label-close");
+  await expect(label).toBeVisible();
+  await expect(x).toBeVisible();
+  await expect(x).toHaveAccessibleName("Dismiss: Ask the town");
+  // The × sits inside the text's bubble, at its end next to the picture, centred on it.
+  const [bubble, cross, picture] = [await label.boundingBox(), await x.boundingBox(), await launcher(page).locator("img").boundingBox()];
+  expect(cross.x).toBeGreaterThan(bubble.x);
+  expect(cross.x + cross.width).toBeLessThanOrEqual(bubble.x + bubble.width);
+  expect(cross.x + cross.width).toBeLessThan(picture.x);
+  expect(Math.abs(cross.y + cross.height / 2 - (picture.y + picture.height / 2))).toBeLessThan(1.5);
+  // Hover: the whole button stays where it is.
+  const before = await launcher(page).boundingBox();
+  await launcher(page).hover();
+  await page.waitForTimeout(300);
+  const over = await launcher(page).boundingBox();
+  expect(over.y).toBeCloseTo(before.y, 0);
+  expect(over.x).toBeCloseTo(before.x, 0);
+  await page.mouse.move(2, 2);
+  // From the keyboard: the focus goes to the button.
+  await x.focus();
+  await page.keyboard.press("Enter");
+  await expect(label).toBeHidden();
+  await expect(x).toHaveCount(0);
+  await expect(launcher(page)).toBeFocused();
+  await expect(launcher(page)).toHaveAccessibleName("Ask the town");
+  await page.reload();
+  await expect(launcher(page)).toBeVisible();
+  await expect(label).toBeHidden();
+  await expect(x).toHaveCount(0);
+  // A phone-wide screen, in a new tab: the picture alone, no ×.
+  const narrow = await page.context().newPage();
+  await narrow.setViewportSize({ width: 390, height: 700 });
+  await narrow.goto(`/demo?widget=${w.id}`);
+  await expect(launcher(narrow)).toBeVisible();
+  await expect(narrow.locator(".ga-launcher-label")).toBeHidden();
+  await expect(narrow.locator(".ga-l-label-close")).toBeHidden();
+  await narrow.close();
 });

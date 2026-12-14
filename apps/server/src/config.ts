@@ -171,6 +171,11 @@ const EnvSchema = z.object({
    * only outside production. Sessions with a user token are always allowed.
    */
   ANONYMOUS_SESSIONS_WITHOUT_ORIGIN: bool.optional(),
+  /**
+   * Contacts left with the leave-a-contact form (1.0.49) per client IP per hour (besides 10 requests for a person per
+   * visitor and 3 contacts per conversation per hour): each one notifies the team and writes a summary with a model.
+   */
+  CONTACTS_PER_HOUR_IP: z.coerce.number().int().min(1).default(20),
   /** Visitor uploads: per client IP per hour, bytes per visitor per day, bytes stored per tenant. */
   UPLOADS_PER_HOUR_IP: z.coerce.number().int().min(1).default(60),
   UPLOAD_BYTES_PER_DAY_SUBJECT: z.coerce.number().int().min(1).default(50 * 1024 * 1024),

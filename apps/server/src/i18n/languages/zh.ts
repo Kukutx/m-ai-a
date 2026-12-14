@@ -37,6 +37,7 @@ export default {
     },
     handoffUnavailable: "目前没有工作人员在线。",
     nextAvailable: "工作人员将于{when}回来。",
+    availableNow: "工作人员现在在线。",
     availableUntil: "工作人员在线至{time}。",
     handoffRecorded: "已将你的请求转给工作人员。目前没有人在线，工作人员将于{when}在这里回复你。",
     when: {

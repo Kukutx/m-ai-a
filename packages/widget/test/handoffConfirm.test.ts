@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/app.js";
 import { languageFile } from "./language-files.js";
 import { STRINGS } from "../src/i18n/index.js";
+import { HANDOFF_NOTE_MAX_MS, Human } from "../src/chat/human.js";
 
 const IT = STRINGS.it;
 const OLD = "2025-11-20T10:39:00.000Z";
@@ -182,7 +183,8 @@ function tab() {
     $,
     $$,
     said,
-    person: () => $<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"], button[aria-label="${IT.handoffRequested}"]`),
+    // With operator hours its name goes on with the team's availability (1.0.49).
+    person: () => $<HTMLButtonElement>(`button[aria-label^="${IT.talkToHuman}"], button[aria-label="${IT.handoffRequested}"]`),
     /** Types a question and sends it. */
     type(text: string) {
       const input = $<HTMLTextAreaElement>(".ga-input")!;
@@ -273,11 +275,14 @@ describe("asking before passing the visitor to a person (1.0.47)", () => {
     await until(() => !w.card());
     // The answer stays as a line; the focus goes back to the input.
     expect(w.notices()).toEqual([IT.offerNo]);
+    expect(w.$(".ga-welcome")).not.toBeNull();
     await until(() => w.root.activeElement === w.$(".ga-input"));
     w.person()!.click();
     await until(() => w.root.activeElement === w.card());
     w.card()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
     await until(() => !w.card());
+    expect(w.notices()).toEqual([IT.offerNo]);
+    expect(w.$(".ga-welcome")).not.toBeNull();
     expect(w.$(".ga-panel")!.hidden).toBe(false);
     await until(() => w.root.activeElement === w.$(".ga-input"));
     await tick(50);
@@ -482,6 +487,23 @@ describe("the wait, its limit and cancelling (1.0.47)", () => {
     s.update({ handoffRequestedAt: iso(-180_000), handoffEnded: "expired", handoffWaitingSince: null, handoffExpiresAt: null });
     await until(() => w.busy().length === 1);
     expect([...w.busy()[0]!.querySelectorAll("a")].map((x) => x.getAttribute("href"))).toEqual(["mailto:urp@comune.example.com"]);
+  });
+
+  it("at the limit with the leave-a-contact form on (1.0.49): the form follows the office's contacts; off: none", async () => {
+    for (const on of [true, false]) {
+      const cfg = config();
+      if (on) (cfg.features as Json).contactForm = true;
+      const s = server({ config: cfg, conversation: conv(waiting(179_000, 1000)), messages: [question] });
+      vi.stubGlobal("localStorage", memoryStorage(STORED));
+      const w = tab();
+      await until(() => s.follows.length === 1);
+      s.update({ handoffRequestedAt: iso(-180_000), handoffEnded: "expired", handoffWaitingSince: null, handoffExpiresAt: null });
+      await until(() => w.busy().length === 1);
+      const form = w.$(".ga-contact-form");
+      expect(!!form).toBe(on);
+      if (form) expect(form.previousElementSibling).toBe(w.busy()[0]!);
+      for (const handle of mounted.splice(0)) handle.destroy();
+    }
   });
 
   it("a reload during the wait: the minutes waited, the cancel button, no card, the person button taken", async () => {
@@ -1326,4 +1348,292 @@ describe("two tabs of one browser, and the pointer that answers (1.0.47)", () =>
       expect(w.root.activeElement).toBe(w.$(where));
     });
   }
+});
+
+describe("operator hours (1.0.49)", () => {
+  const NOTE = "m-ai-a:wgt_1:handoff";
+  const OPEN = "Una persona del team è disponibile fino alle 17:30.";
+  const CLOSED = "Al momento non c'è nessuno del team disponibile. Il team torna domani alle 9:00.";
+  const RECORDED = "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: ti risponderanno qui a partire da domani alle 9:00.";
+  const closed = (opensIn = 3600_000) => config({ availability: { open: false, opensAt: iso(opensIn) } }, { availability: BACK });
+  /** POST …/handoff outside hours: not passed on (contact mode) or passed on for when the team is back (message mode). */
+  const outside =
+    (recorded: boolean, opensAt: string): Route =>
+    (path, method) =>
+      path === "/v1/conversations/conv_1/handoff" && method === "POST"
+        ? json({ message: recorded ? RECORDED : CLOSED, url: PAGE, requestedAt: iso(-1000), expiresAt: null, recorded, available: false, opensAt })
+        : undefined;
+  /** Removes the tabs of a loop's step, so the next step starts with none. */
+  const unmount = () => {
+    for (const handle of mounted.splice(0)) handle.destroy();
+  };
+
+  it("the start screen says whether someone answers now, with a dot only drawn; nothing without operator hours", async () => {
+    const cases: [Json, { open: string; text: string } | null][] = [
+      [closed(), { open: "false", text: BACK }],
+      [config({ availability: { open: true, closesAt: iso(3600_000) } }, { availability: OPEN }), { open: "true", text: OPEN }],
+      [config(), null],
+      // Handoff off: the server sends neither; nothing either way.
+      [config({ enabled: false, availability: { open: false, opensAt: iso(3600_000) } }, { availability: BACK }), null],
+    ];
+    for (const [cfg, want] of cases) {
+      server({ config: cfg });
+      const w = tab();
+      await until(() => w.$(".ga-suggestion"));
+      const line = w.$(".ga-avail");
+      expect(line && { open: line.dataset.open, text: line.textContent, dot: line.querySelector(".ga-dot")!.getAttribute("aria-hidden") }).toEqual(want && { ...want, dot: "true" });
+      unmount();
+    }
+  });
+
+  it("the person button: a dot for open or closed and, in its name, the team's availability; as before without hours", async () => {
+    server({ config: closed() });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    expect([w.person()!.dataset.open, w.person()!.getAttribute("aria-label"), w.person()!.title]).toEqual(["false", `${IT.talkToHuman}. ${BACK}`, `${IT.talkToHuman}. ${BACK}`]);
+    unmount();
+    server();
+    const v = tab();
+    await until(() => v.person()?.hidden === false);
+    expect([v.person()!.dataset.open, v.person()!.getAttribute("aria-label")]).toEqual([undefined, IT.talkToHuman]);
+  });
+
+  it("not passed on outside hours: the message and the office's contacts only; no wait, nothing kept, the button stays free", async () => {
+    const s = server({ config: closed(), route: outside(false, iso(15 * 3600_000)) });
+    const w = tab();
+    listen(w);
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.button(HO.yes));
+    w.button(HO.yes)!.click();
+    await until(() => w.$(".ga-busy"));
+    await tick(80);
+    const box = w.$(".ga-busy")!;
+    expect(box.firstElementChild!.textContent).toBe(CLOSED);
+    expect([...box.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([PAGE, "tel:+390612345678", "mailto:urp@comune.example.com"]);
+    expect(w.waitBar().hidden).toBe(true);
+    expect(w.person()!.getAttribute("aria-disabled")).toBeNull();
+    expect(localStorage.getItem(NOTE)).toBeNull();
+    expect(s.handoffs()).toHaveLength(1);
+    expect(w.said.join(" ")).toContain(CLOSED);
+    expect(w.said.join(" ")).not.toContain(IT.handoffWaiting);
+  });
+
+  describe("the leave-a-contact form (1.0.49)", () => {
+    const PRIVACY = "https://www.comune.example.com/privacy";
+    const withForm = (on: boolean) => {
+      const cfg = closed();
+      (cfg.features as Json).contactForm = on;
+      (cfg.theme as Json).privacyUrl = PRIVACY;
+      return cfg;
+    };
+    const CONTACT = "/v1/conversations/conv_1/handoff/contact";
+    /** `own`: answers a contact first (undefined: the contact is taken). */
+    const contactRoute =
+      (opensAt: string, own?: Route): Route =>
+      (path, method, body) =>
+        own?.(path, method, body) ??
+        (path === CONTACT && method === "POST"
+          ? json({ message: RECORDED, url: PAGE, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false, opensAt, body })
+          : outside(false, opensAt)(path, method, body));
+    const askOutside = async (on: boolean, own?: Route) => {
+      const opensAt = iso(15 * 3600_000);
+      const s = server({ config: withForm(on), route: contactRoute(opensAt, own) });
+      const w = tab();
+      listen(w);
+      await until(() => w.person()?.hidden === false);
+      w.person()!.click();
+      await until(() => w.button(HO.yes));
+      w.button(HO.yes)!.click();
+      await until(() => w.$(".ga-busy"));
+      await tick(80);
+      return { s, w, sent: () => s.sent.filter((r) => r.path === "/v1/conversations/conv_1/handoff/contact") };
+    };
+
+    it("off (the default): only the office's contacts, no form", async () => {
+      const { w } = await askOutside(false);
+      expect(w.$(".ga-contact-form")).toBeNull();
+      unmount();
+      server({ config: closed(), route: outside(false, iso(3600_000)) });
+      const v = tab();
+      await until(() => v.person()?.hidden === false);
+      v.person()!.click();
+      await until(() => v.button(HO.yes));
+      v.button(HO.yes)!.click();
+      await until(() => v.$(".ga-busy"));
+      await tick(80);
+      expect(v.$(".ga-contact-form")).toBeNull();
+    });
+
+    it("on: labelled fields, the privacy line with the notice, checks announced on the field, then sent and thanked", async () => {
+      const { w, sent } = await askOutside(true);
+      const form = w.$<HTMLFormElement>(".ga-contact-form")!;
+      expect(form).not.toBeNull();
+      const email = form.querySelector<HTMLInputElement>("input[type=email]")!;
+      const phone = form.querySelector<HTMLInputElement>("input[type=tel]")!;
+      const message = form.querySelector<HTMLTextAreaElement>("textarea")!;
+      // Every field has its label; the form is named by its title.
+      for (const el of [email, phone, message]) expect(form.querySelector(`label[for="${el.id}"]`)?.textContent).toBeTruthy();
+      expect(form.getAttribute("aria-labelledby")).toBe(form.querySelector("b")!.id);
+      expect(form.querySelector(".ga-contact-privacy")!.textContent).toContain(IT.contactFormPrivacy);
+      expect(form.querySelector<HTMLAnchorElement>(".ga-contact-privacy a")!.getAttribute("href")).toBe(PRIVACY);
+      const submit = () => form.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
+      const error = form.querySelector<HTMLElement>(".ga-contact-error")!;
+      // Nothing: asks for an e-mail or a phone, on the e-mail field; nothing is sent.
+      submit();
+      await tick();
+      expect([error.hidden, error.getAttribute("role"), error.textContent]).toEqual([false, "alert", IT.contactFormNeeded]);
+      expect([email.getAttribute("aria-invalid"), email.getAttribute("aria-describedby")]).toEqual(["true", error.id]);
+      expect(w.root.activeElement).toBe(email);
+      // A wrong phone: on the phone field.
+      phone.value = "chiamatemi";
+      submit();
+      await tick();
+      expect([error.textContent, phone.getAttribute("aria-invalid"), w.root.activeElement]).toEqual([IT.contactFormInvalid, "true", phone]);
+      expect(sent()).toHaveLength(0);
+      phone.value = "";
+      email.value = " mario.rossi@example.com ";
+      message.value = "Vorrei sapere lo stato della mia pratica.";
+      submit();
+      await until(() => w.$(".ga-contact-sent"));
+      expect(sent().map((r) => r.body)).toEqual([{ email: "mario.rossi@example.com", message: "Vorrei sapere lo stato della mia pratica." }]);
+      const done = w.$(".ga-contact-sent")!;
+      expect([done.textContent, w.root.activeElement]).toEqual([IT.contactFormSent, done]);
+      expect(w.$(".ga-contact-form")).toBeNull();
+      await until(() => w.said.join(" ").includes(IT.contactFormSent));
+      // The request it made is waited for (no limit), as one passed on outside hours.
+      await until(() => !w.waitBar().hidden);
+    });
+
+    const fill = (w: ReturnType<typeof tab>) => {
+      const form = w.$<HTMLFormElement>(".ga-contact-form")!;
+      form.querySelector<HTMLInputElement>("input[type=email]")!.value = "mario.rossi@example.com";
+      form.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
+    };
+    const notice = (reaskDays: number | null) => ({ version: "v1", text: "Ho letto l'informativa", markdown: "Ho letto l'[informativa](https://www.comune.example.com/privacy)", links: [], url: PRIVACY, reaskDays });
+
+    it("asked again for the privacy acknowledgement, given here within the days: given again, and the contact goes", async () => {
+      localStorage.setItem("m-ai-a:wgt_1:privacyAck", `v1,${Date.now() - 86_400_000}`);
+      let acked = false;
+      const { w, s, sent } = await askOutside(true, (path, method) => {
+        if (path.endsWith("/privacy-ack")) {
+          acked = true;
+          return json({ required: true, version: "v1", acknowledgedAt: iso(0) });
+        }
+        if (path === CONTACT && method === "POST" && !acked) return json({ error: { code: "privacy_ack_required", message: "ack", details: notice(30) } }, 428);
+        return undefined;
+      });
+      fill(w);
+      await until(() => w.$(".ga-contact-sent"));
+      expect(w.$(".ga-contact-sent")!.textContent).toBe(IT.contactFormSent);
+      expect(sent()).toHaveLength(2);
+      expect(s.sent.map((r) => r.path).filter((p) => /privacy-ack|contact/.test(p))).toEqual([CONTACT, "/v1/conversations/conv_1/privacy-ack", CONTACT]);
+    });
+
+    it("asked for an acknowledgement not given here: its notice shows, the form keeps what was typed, nothing failed", async () => {
+      const { w, sent } = await askOutside(true, (path, method) =>
+        path === CONTACT && method === "POST" ? json({ error: { code: "privacy_ack_required", message: "ack", details: notice(null) } }, 428) : undefined,
+      );
+      expect(w.$(".ga-ack")?.hidden ?? true).toBe(true);
+      fill(w);
+      await until(() => w.$(".ga-ack")?.hidden === false);
+      expect(sent()).toHaveLength(1);
+      const form = w.$<HTMLFormElement>(".ga-contact-form")!;
+      expect(form.querySelector<HTMLInputElement>("input[type=email]")!.value).toBe("mario.rossi@example.com");
+      expect(form.querySelector<HTMLElement>(".ga-contact-error")!.hidden).toBe(true);
+      expect(form.querySelector<HTMLButtonElement>("button[type=submit]")!.disabled).toBe(false);
+    });
+
+    it("a person joined meanwhile (409 handoff_taken): no thanks, the visitor is told to write to them", async () => {
+      const { w } = await askOutside(true, (path, method) =>
+        path === CONTACT && method === "POST" ? json({ error: { code: "conflict", message: "taken", details: { reason: "handoff_taken" } } }, 409) : undefined,
+      );
+      fill(w);
+      await until(() => w.$(".ga-contact-sent"));
+      expect([w.$(".ga-contact-sent")!.textContent, w.$(".ga-contact-form")]).toEqual([IT.contactFormTaken, null]);
+      await until(() => w.said.join(" ").includes(IT.contactFormTaken));
+      expect(w.said.join(" ")).not.toContain(IT.contactFormSent);
+    });
+  });
+
+  it("passed on outside hours: the wait says when the team is back (not the minutes), and the request is kept until a day after", async () => {
+    const opensAt = iso(15 * 3600_000);
+    const s = server({ config: closed(15 * 3600_000), route: outside(true, opensAt) });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.button(HO.yes));
+    w.button(HO.yes)!.click();
+    await until(() => s.handoffs().length === 1 && !w.waitBar().hidden);
+    expect([w.$(".ga-wait-text")!.textContent, w.$(".ga-wait-more")!.textContent]).toEqual([IT.handoffWaiting, BACK]);
+    expect(JSON.parse(localStorage.getItem(NOTE)!)).toMatchObject({ c: "conv_1", o: Date.parse(opensAt) });
+    // Hours later, still before the opening: no minutes counted.
+    await until(() => s.follows.length === 1);
+    s.update({ handoffRequestedAt: iso(-5 * 3600_000), handoffWaitingSince: iso(-5 * 3600_000), handoffExpiresAt: null });
+    await tick(80);
+    expect([w.$(".ga-wait-text")!.textContent, w.$(".ga-wait-more")!.textContent]).toEqual([IT.handoffWaiting, BACK]);
+  });
+
+  it("a request kept for the opening: until a day after the later of its last activity and the opening; else as before", () => {
+    const day = HANDOFF_NOTE_MAX_MS;
+    const now = Date.now();
+    const cases: [{ t: number; o?: number }, boolean][] = [
+      [{ t: now - day - 3600_000, o: now + 3600_000 }, true],
+      [{ t: now - day - 3600_000, o: now - day + 60_000 }, true],
+      [{ t: now - day - 3600_000, o: now - day - 60_000 }, false],
+      [{ t: now - day - 3600_000 }, false],
+      [{ t: now - 3600_000 }, true],
+    ];
+    for (const [n, kept] of cases) {
+      const store = new Map([["handoff", JSON.stringify({ c: "conv_1", ...n })]]);
+      const client = { get: (k: string) => store.get(k) ?? null, set: (k: string, v: string | null) => (v === null ? store.delete(k) : store.set(k, v)) };
+      const human = new Human({} as never, { client } as never);
+      expect([n, human.note() !== null, store.has("handoff")]).toEqual([n, kept, kept]);
+    }
+  });
+
+  it("the assistant's handoff not passed on (run event): its message with the office's contacts, no wait", async () => {
+    const answer = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "", citations: [], status: "complete", feedback: null, createdAt: iso(-1000) };
+    server({
+      config: config({ confirm: false, availability: { open: false, opensAt: iso(3600_000) } }, { availability: BACK }),
+      runs: [
+        [
+          ["run.started", {}],
+          ["message.started", { messageId: "msg_a" }],
+          ["handoff.requested", { message: CLOSED, url: PAGE, recorded: false, available: false, opensAt: iso(3600_000) }],
+          ["message.completed", { message: answer }],
+          ["run.completed", { usage: null }],
+        ],
+      ],
+    });
+    const w = tab();
+    await until(() => w.$(".ga-input"));
+    w.type("Voglio parlare con un operatore");
+    await until(() => w.$(".ga-msg-assistant .ga-busy"));
+    await tick(80);
+    expect(w.$(".ga-msg-assistant .ga-busy")!.textContent).toContain(CLOSED);
+    expect(w.$$(".ga-msg-assistant .ga-busy a")).toHaveLength(3);
+    expect(w.waitBar().hidden).toBe(true);
+    expect(w.person()!.getAttribute("aria-disabled")).toBeNull();
+    expect(localStorage.getItem(NOTE)).toBeNull();
+  });
+
+  it("the settings are read again at an open once the closing (or opening) time they say has passed", async () => {
+    const cases: [Json, number][] = [
+      [config({ availability: { open: true, closesAt: iso(-1000) } }, { availability: OPEN }), 2],
+      [closed(-1000), 2],
+      [closed(3600_000), 1],
+      [config(), 1],
+    ];
+    for (const [cfg, reads] of cases) {
+      const s = server({ config: cfg });
+      const w = tab();
+      await until(() => w.$(".ga-suggestion"));
+      w.handle.close();
+      w.handle.open();
+      await tick(80);
+      expect(s.sent.filter((r) => r.path.endsWith("/config")).length).toBe(reads);
+      unmount();
+    }
+  });
 });

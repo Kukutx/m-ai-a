@@ -175,7 +175,7 @@ color:var(--ga-launcher-fg,var(--ga-accent-text));display:grid;place-items:cente
 box-shadow:var(--ga-launcher-shadow,0 6px 24px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.12));transition:transform .15s ease,box-shadow .15s ease;
 -webkit-tap-highlight-color:transparent;padding:0}
 .ga-launcher.ga-pill{width:auto;height:52px;border-radius:var(--ga-launcher-pill-radius,26px);padding-block:0;padding-inline:16px 20px;
-display:flex;align-items:center;gap:8px;font:600 15px/1 ${FONT};letter-spacing:.01em;white-space:nowrap;max-width:calc(100vw - 40px)}
+display:flex;align-items:center;gap:8px;font:600 15px/1 ${FONT};font-size:calc(15px * var(--ga-text-scale,1));letter-spacing:.01em;white-space:nowrap;max-width:calc(100vw - 40px)}
 .ga-launcher-label{overflow:hidden;text-overflow:ellipsis}
 .ga-look-icon{display:grid;place-items:center}
 .ga-look-img{display:block;object-fit:contain;border-radius:6px}
@@ -183,7 +183,7 @@ display:flex;align-items:center;gap:8px;font:600 15px/1 ${FONT};letter-spacing:.
 max-width:min(300px,calc(100vw - 40px));display:flex;align-items:flex-start;gap:4px;padding-block:10px;padding-inline:14px 6px;
 border-radius:var(--ga-radius-md,min(12px,var(--ga-radius,16px)));border-inline-start:3px solid var(--ga-accent);
 background:var(--ga-bg,#fff);color:var(--ga-fg,#16181d);box-shadow:0 8px 28px rgba(16,24,40,.18),0 1px 4px rgba(16,24,40,.1);
-font:14px/1.45 ${FONT};animation:ga-teaser-in .2s ease-out}
+font:14px/1.45 ${FONT};font-size:calc(14px * var(--ga-text-scale,1));animation:ga-teaser-in .2s ease-out}
 :host([data-ga-scheme=dark]) .ga-teaser{background:var(--ga-surface,#25272c);color:var(--ga-fg,#ececee)}
 .ga-teaser-text{all:unset;cursor:pointer;flex:1;overflow-wrap:anywhere}
 .ga-teaser-close{all:unset;cursor:pointer;width:24px;height:24px;display:grid;place-items:center;border-radius:var(--ga-radius-sm,6px);opacity:.6;flex:none;font-size:18px;line-height:1}
@@ -424,7 +424,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
   function scheduleTeaser(text: string, delaySeconds: number) {
     if (!launcher || !text.trim() || teaserSeen()) return;
     teaserTimer = setTimeout(() => {
-      if (!launcher || launcher.hidden || app?.isOpen()) return;
+      // Ended meanwhile (the button's own close, from its styles): nothing shows.
+      if (!launcher || launcher.hidden || app?.isOpen() || teaserSeen()) return;
       teaser = document.createElement("div");
       teaser.className = "ga-teaser";
       teaser.setAttribute("role", "status");

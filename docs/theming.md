@@ -20,7 +20,7 @@ the assistant can match any site: a public administration portal, a shop, a SaaS
 | `data-mode` | `light`, `dark`, `auto` |
 | `data-z-index` | Stacking order of the button and the hint, `0` to `2147483647` |
 | `data-z-index-open` | Stacking order of the open panel, `0` to `2147483647` (default 2147483646, above accessibility and cookie widgets) |
-| `data-offset-x`, `data-offset-y` | Distance in px (`0` to `400`) from the side and the bottom of the window |
+| `data-offset-x`, `data-offset-y` | Distance in px (`0` to `400`) of the button from the side and the bottom of the window. The open panel keeps at most 20px from the top; where less than 480px are left above a raised button, it comes down over the button (1.0.49) |
 
 The same options exist in `window.MAiAConfig` (`preset`, `accentColor`, `accentProbe`, `mode`, `zIndex`,
 `zIndexOpen`, `offsetX`, `offsetY`) and, except the probe, in the widget's settings (`theme`). An option on the page wins over
@@ -123,7 +123,7 @@ of the screen. Keep it for wide screens with a media query in the site's stylesh
 | Group | Tokens |
 |---|---|
 | Colour | `--ga-accent`, `--ga-accent-text`, `--ga-accent-link`, `--ga-focus`, `--ga-focus-halo`, `--ga-composer-focus` (border of the text box while it has focus; default `--ga-focus`), `--ga-bg`, `--ga-fg`, `--ga-muted`, `--ga-faint`, `--ga-border`, `--ga-surface`, `--ga-surface-2`, `--ga-code-bg`, `--ga-danger`, `--ga-shadow` |
-| Type | `--ga-font`, `--ga-font-mono`, `--ga-font-size` (on touch screens and phones the text fields use at least 16px, so the page does not zoom in), `--ga-line-height`, `--ga-title-size`, `--ga-title-weight`, `--ga-heading-size`, `--ga-heading-weight`, `--ga-heading-color`, `--ga-label-color`, `--ga-label-weight` |
+| Type | `--ga-font`, `--ga-font-mono`, `--ga-font-size` (on touch screens and phones the text fields use at least 16px, so the page does not zoom in), `--ga-line-height`, `--ga-title-size`, `--ga-title-weight`, `--ga-heading-size`, `--ga-heading-weight`, `--ga-heading-color`, `--ga-label-color`, `--ga-label-weight`, `--ga-text-scale` (1.0.49: the factor of every text size, see [Fonts](#fonts)) |
 | Shape | `--ga-radius` (all other radii derive from it: `--ga-radius-sm`, `--ga-radius-md`, `--ga-radius-bubble`, `--ga-radius-input`), `--ga-radius-control`, `--ga-radius-pill`, `--ga-avatar-radius` (header icon on the solid header; round by default) |
 | Layout | `--ga-width`, `--ga-max-height`, `--ga-offset-x`, `--ga-offset-y`, `--ga-z-index` (button and hint), `--ga-z-index-open` (open panel), `--ga-launcher-size`, `--ga-gap` |
 | Header | `--ga-header-bg`, `--ga-header-fg`, `--ga-header-border`, `--ga-header-button`, `--ga-header-button-hover` |
@@ -173,12 +173,15 @@ Saved per widget (console, or `theme` in the admin API). Empty or absent means t
 | `icon`, `iconUrl` | Icon of the button and the header: `chat` (default), `help`, `support`, `sparkle`, or `brand` for the organization's logo from the console look, served by the assistant server ([api.md](api.md#widget-icon)); `iconUrl`, a square image at an `https://` address. An image that cannot be loaded shows the built-in icon. An image on another host is requested from that host on every page view, which sees the visitor's IP address; the built-in icons and the logo make no request to another host. |
 | `headerIconUrl` | The chat header's own image (an `https://` address, 1.0.49), in place of the icon or `iconUrl` there; the button keeps its own. Shown whole at 34 px (40 px with the `institutional` preset's coloured header), without the tile or the ring. One that cannot be loaded leaves the header as without it: `iconUrl`, then the built-in icon. Absent: as before. |
 | `messageIconUrl` | A small round image (an `https://` address, 1.0.49) beside each answer of the assistant and its "writing" dots, 28 px at the top of the answer, which with its sources, cards and buttons starts after it; not beside a person's replies, the visitor's questions or notices. One that cannot be loaded goes from every answer, and later answers come without it. Absent: as before, no image. |
-| `welcomeImageUrl` | A picture above the greeting on the start screen (an `https://` address, 1.0.49), 120 px high (80 px in a window at most 640 px high, none at most 480 px high), at the start of the line. Decorative: no alternative text. One that cannot be loaded leaves nothing in its place. Absent: as before. |
+| `welcomeImageUrl` | A picture above the greeting on the start screen (an `https://` address, 1.0.49), 120 px high where there is room, less in a shorter window (14% of its height, at least 64 px), none at most 480 px high, at the start of the line. Decorative: no alternative text. One that cannot be loaded leaves nothing in its place. Absent: as before. |
+| `font`, `fontStack`, `textSize` | The chat's font and text size (1.0.49), see [Fonts](#fonts). |
 | `links[].icon` | Icon of a link: `link` (default), `doc`, `calendar`, `user`, `alert`, `phone`, `mail`, `pin`. |
 | `privacyUrl` | The privacy notice, linked in the footer. Not the same as `notice` / `noticeUrl`, which is an announcement. |
 | `privacyAck` | `{ enabled, texts, reaskDays, alsoBefore }`: visitors acknowledge the privacy notice before their first question or file, in a short block above the input box (not a consent); `alsoBefore` (`conversation`, `search`; none by default) asks for it before a new conversation or a search too. Needs `privacyUrl`. See [api.md](api.md#privacy-acknowledgement). |
 | `feedbackStyle`, `messageMeta`, `sections` | Layout variants (above). |
 | `zIndex`, `zIndexOpen`, `offsetX`, `offsetY` | Stacking and position (above); an embed option wins. |
+
+**Pictures in the site's colour (1.0.49).** An SVG for `headerIconUrl`, `messageIconUrl` or `welcomeImageUrl` whose styles read the CSS variable `--maia-colore` or `--ga-accent` (the M-AI-A mark's `colori-comune` files do: the ring, the dot and, in the white version, the eye's light) is drawn in the widget's accent colour, the one the button and the header use, so a new accent, a preset or the host page's own `--ga-accent` recolours it with nothing else to change, also when the accent changes on the page (an accent read from the site, the system's dark mode). In a header in the accent (the `institutional` preset's), such a picture sits on a disc in a light shade of the accent, so its ring does not melt into the header and a white mark stays visible. An `<img>` keeps the page's CSS variables out, so the widget reads the file once per page, writes the colour on its root element and shows it from a `data:` address; as an image it still runs no script and loads nothing else. Only files on the assistant's own server or on the page's own site are read for that (a plain logo elsewhere would cost every page view a refused request): put such a file on one of them. A file on the assistant's server needs its host to allow cross-origin reads (`Access-Control-Allow-Origin`), and a page with a Content Security Policy needs `data:` in `img-src` (the assistant's host is already in its `connect-src`); where either is missing, for a file elsewhere, and for any other image (PNG, WebP, an SVG that reads neither variable), the file is shown as it is, in its own colours. Pictures such as PNG photos or the 3D mascot cannot be recoloured: use the white (`bianca`) version, which reads on any colour, or a file made for that colour; the button's picture sits on a disc and ring drawn in the accent by the widget itself.
 
 The three pictures have no page attribute; they need nothing else from the widget (no extra file) and keep their size
 while they load, so nothing moves when one comes late. Use still images: the widget adds no motion to them, so an
@@ -206,10 +209,13 @@ and the hint as without these settings, and a file that comes later is ignored.
 | Field | Meaning |
 |---|---|
 | `launcherStyle` | `icon`: round, the button text only names it. `pill`: the icon and the button text (without one, the built-in name in the visitor's language). `avatar`: the image (`iconUrl`) fills a round button, with a ring in the accent colour; an image that is not square shows whole, its corners too, inside the ring, on white. `avatar-capsule`: the round image with the button text in a bubble beside it (on two lines at most where the screen is narrow). The image stays in the window's corner, also on a right-to-left page, the bubble on its page side. Absent: as before, round, or a pill when there is a button text. With every style the hint shows above the button, as before, and the button text and each line of the hint run in the direction of their own text (an Italian hint on a right-to-left page ends with its question mark on the right). |
+| `launcherLabelMode` | `always` (as without it) or `hover`: with `pill` or `avatar-capsule`, the button text shows only while the pointer is on the button or it has the keyboard focus; the button is round otherwise. |
 | `launcherSize` | `56` (as without it), `64` or `72` px. Sets `--ga-launcher-size`. |
 | `teaserMode` | `once` (as without it): the hint message once per tab. `rotate`: the hint message, then the assistant's suggested questions in the visitor's language (at most 6; while only quotes answer, those the sources answer), 4 seconds each, then 8 seconds without, at most three rounds, on the first page of the tab only (a reload too keeps the button still; a new tab rotates again). The hint keeps the size of its longest line while the lines change. A line stays while the pointer is on the hint or the focus is in it, and while a hint shown on hover or focus is there. A question in the hint is described to screen readers as sent to the virtual assistant when pressed. A click on the hint message opens the chat; a click on a question asks it, as `MAiA.ask()`; either way the hint goes at once, for the rest of the tab. With fewer than two lines nothing rotates: the one line shows once, as with `once` (the hint message, or a question alone without one). A widget for signed-in people only shows the hint message alone. |
 | `teaserOnHover` | `true`: the hint message also shows while the pointer is on the button or the button has keyboard focus, also on later pages of the tab; it stays while the pointer is on the button or the hint or the focus on the button, and goes a second after they leave, or with Esc. Closed with its ×, from the keyboard, the mouse, a touch or a screen reader alike, it shows again only when the pointer comes onto the button again or the button gets the focus again. A touch does not show it. |
-| `iconUrlAnimated` | The same picture as `iconUrl`, moving (an `https://` address, for example an animated WebP that plays once). Shown in place of the still image for the first 5 seconds after the page loads, while the hint rotates and on hover; the still image otherwise. Without `iconUrl` it is not used. |
+| `teaserPlacement` | `above` (as without it): the hint above the button. `beside`: in the bubble beside the button, in place of the button text while it shows, so two bubbles never stack. |
+| `teaserClosable` | `false`: the single hint shows without its ×; Esc with the focus in the widget still closes it. A rotating hint always has its ×. Absent or `true`: as before. |
+| `iconUrlAnimated` | The same picture as `iconUrl`, moving (an `https://` address, for example an animated WebP that plays once). Shown in place of the still image for the first 5 seconds after the page loads, on the first page of the tab only; a hint, the rotating one too, or the pointer does not bring it back (a mascot that jumps again reads as a button that floats). Without `iconUrl` it is not used. |
 
 Motion stops by itself or with one action ([WCAG 2.2.2](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide)):
 what starts by itself happens once in a tab. Once a hint has shown (the rotation's first line, or the single hint), or
@@ -220,6 +226,12 @@ never loaded. A rotating hint is not announced to screen readers line by line; t
 With these settings, a hint closed from the keyboard with the focus in it (its × with Enter, Space or a screen reader,
 or Esc) gives the focus to the button, without the greeting on focus, as closing the chat does; closed with a click, it
 leaves the focus as before.
+The picture with text (`avatar-capsule`, the text always shown) has a × of its own at the end of the text, next to
+the picture, named for screen readers after the text it closes («Dismiss: Ask the town»). Pressed, the text goes for
+the rest of the tab and the button stays round; the hint ends too, shown or still to come. On screens 575 px wide or
+less the picture shows alone, without the text or its ×. A picture button grows by 5 % under the pointer, with a
+deeper shadow; it does not move up or down. A transparent picture stands on a disc in the button colour inside the
+accent ring, so one file serves every portal colour.
 No hint shows, with these settings or without them, while the widget is paused (it would invite a question the chat
 does not answer), on a page that opens the chat at load (`data-open`, `MAiAConfig.open`), or on a page that sets an
 empty hint (`data-teaser=""`, `MAiAConfig.teaser: ""`): that page's way to show no hint at all, the rotation and the
@@ -268,6 +280,22 @@ label) in `i18n/launcher.ts`, which the build also asks for. The server needs it
 The widget never downloads fonts (no third-party requests, no GDPR question). `--ga-font` lists the families
 to use; a family is used when the site has loaded it (for example Titillium Web on Italian PA sites), otherwise
 the next one applies. Every preset ends with the system font (`system-ui`, then each platform's own and CJK fonts).
+
+Saved per widget (1.0.49; console: *Widgets → Edit → Font* and *Text size*):
+
+| Field | Values |
+|---|---|
+| `font` | `preset` (absent): the style's font. `site`: the font of the page the chat is on (the `font-family` of its `<body>`, read when the widget starts). `system`: each device's own interface font. `custom`: the families in `fontStack`. In every case the system font follows as the fallback. |
+| `fontStack` | With `font: "custom"` (required then, ignored otherwise): family names separated by commas, each plain (letters of any script, digits, spaces, hyphens, underscores; not starting with a digit) or in matching quotes (also dots), up to 200 characters, e.g. `"Titillium Web", Arial`. Nothing else is accepted (`400`), so the value cannot break the widget's CSS. The site must load a web font itself; the widget loads none. |
+| `textSize` | `small` (×0.9), `normal` (absent, ×1), `large` (×1.125), `xlarge` (×1.25): every text of the button, the hint and the chat. |
+
+Every text size is also multiplied by the visitor's own browser text size: the browser's default font size
+(`font-size:medium`, 16px unless the visitor changed it) divided by 16, from 0.75 to 2. A page's own root size
+(`html{font-size:62.5%}`) changes nothing. Most visitors (a 16px default, no `textSize`) see exactly the sizes of
+1.0.48. Both come together in `--ga-text-scale`, which a host page can still set itself
+(`[data-m-ai-a]{--ga-text-scale:1.1}`); the sizes themselves stay in `--ga-font-size`, `--ga-title-size` and
+`--ga-heading-size`. A value that changes nothing (`preset`, `normal`, a `fontStack` without `custom`) is left out
+of the public config, so the config of a widget without them is as before.
 
 ## Stylesheets
 
