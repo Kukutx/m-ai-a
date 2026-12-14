@@ -782,9 +782,12 @@ describe("after the review of 1.0.47", () => {
     const app = recordingApp();
     await load({ ...capsule, teaser: "Ciao!", teaserDelay: 1 });
     // No rule of its own for the hint, nothing hides the bubble (on a narrow screen the picture is alone, hint or not).
-    const narrow = /@media \(max-width: ?575px\) ?\{\n?(?: *[^\n]*\}\n?)*\}/;
-    expect(lookSheet()).toMatch(narrow);
-    const wide = lookSheet().replace(narrow, "");
+    const rules = host()
+      .shadowRoot!.adoptedStyleSheets.filter((s) => (s as CSSStyleSheet & { gaName?: string }).gaName === "launcher-look")
+      .flatMap((s) => [...s.cssRules].map((r) => withoutOldTokens(r.cssText)));
+    const isNarrow = (css: string) => css.startsWith("@media (max-width:575px)") || css.startsWith("@media (max-width: 575px)");
+    expect(rules.filter(isNarrow)).toHaveLength(1);
+    const wide = rules.filter((css) => !isNarrow(css)).join("");
     expect(wide).not.toMatch(/\.ga-teaser[\s,{]|~ ?\.ga-teaser|ga-hint-on/);
     expect(wide).not.toMatch(/\.ga-l-capsule[^{}]*ga-launcher-label[^{}]*\{[^}]*(visibility: ?hidden|display: ?none)/);
     await vi.advanceTimersByTimeAsync(999);
