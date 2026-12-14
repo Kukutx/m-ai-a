@@ -1,0 +1,24 @@
+/* The console's stylesheet: Tailwind 4, shadcn's animations, and the theme generated from @m-ai-a/tokens.
+   No colour, radius or font is written here or in a component: change packages/tokens/src/console.ts. */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@m-ai-a/tokens/console.css";
+
+/* The kit's own files are part of the app's build. */
+@source "./";
+
+@custom-variant dark (&:is(.dark *));
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    /* Follows the person's text size: every size is in rem. */
+    font-size: 100%;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+}
