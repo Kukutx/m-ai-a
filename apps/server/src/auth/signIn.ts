@@ -373,7 +373,9 @@ export class SignIns {
     }
     this.recordAttempt(all, attempt, meta, "password", null);
     if (accepted.length > 1) {
-      throw conflictBecause("this e-mail and password work in more than one organization: enter the organization id", "tenant_required");
+      // Only to someone who knows the password of each: the organizations it opens, to choose from (1.0.50).
+      const organizations = accepted.map((a) => ({ id: a.tenant_id, name: a.tenant_name }));
+      throw conflictBecause("this e-mail and password work in more than one organization: choose one", "tenant_required", { organizations });
     }
     const account = accepted[0]!;
     let verified = account.password_hash!;

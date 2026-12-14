@@ -115,6 +115,8 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     assistantId = a.id;
     const w = await admin("POST", "/widgets", { assistantId: a.id, name: "Shop", allowedOrigins: [ORIGIN] });
     widgetId = w.widget.id;
+    // These tests follow the messages people write; the greeting sent on taking over (1.0.50) has its own tests (inbox-sites).
+    await admin("PUT", "/saved-replies/greeting", { enabled: false });
     token = (await json(req("POST", "/v1/sessions", { body: { widgetId, anonymousId: "inbox-test-abcdefghijklmnop" } }), 201)).token;
     conv = (await json(req("POST", "/v1/conversations", { token, body: {} }), 201)).id;
   });

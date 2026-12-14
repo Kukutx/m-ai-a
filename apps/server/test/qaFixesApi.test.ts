@@ -367,6 +367,8 @@ describe.skipIf(!DB)("QA fixes (postgres)", () => {
       expect(line.messages.map((m: { role: string; author: unknown }) => [m.role, m.author])).toEqual([
         ["user", null],
         ["assistant", null],
+        // The greeting sent on taking over (1.0.50), then the reply: both under the person's name.
+        ["assistant", { type: "human", name: "Maria" }],
         ["assistant", { type: "human", name: "Maria" }],
       ]);
     });

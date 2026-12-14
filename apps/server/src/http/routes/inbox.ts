@@ -18,6 +18,7 @@ import { adminGetConversation, getAssistant, handoffEnded, insertMessage, toAdmi
 import { endWait } from "../../runs/handoffWaits.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
 import { operatorName } from "../../runs/handoff.js";
+import { greetingFor } from "../../inbox/greeting.js";
 import { preferredLanguage } from "../../i18n/messages.js";
 import { ApiError, conflictBecause, notFound } from "../../lib/errors.js";
 import { param, route } from "../define.js";
@@ -122,16 +123,24 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/conversations/{id}/assign", tag: A, summary: "Take over a conversation",
-      description: "Switches it to `human` mode: the AI stops answering and the visitor sees that a person joined.",
+      description:
+        "Switches it to `human` mode: the AI stops answering and the visitor sees that a person joined. A person who was not handling it " +
+        "yet also greets the visitor by themselves (1.0.50), with the organization's take-over greeting (`/saved-replies/greeting`), unless it is off.",
       auth: "admin", body: AssignRequest, response: { status: 200, schema: AdminConversation },
     },
     async (c, { body }) => {
       const actor = c.get("actor");
-      const { before, row } = await locked(c, async (tx, conv) => ({
-        before: conv,
-        row: await takeOver(tx, actor, conv, await operatorName(tx, conv, actor, body.displayName ?? ownStoredName(conv, actor)), body.force),
-      }));
+      const { before, row, greeting } = await locked(c, async (tx, conv) => {
+        const name = await operatorName(tx, conv, actor, body.displayName ?? ownStoredName(conv, actor));
+        const fresh = !(conv.mode === "human" && handledBy(conv, actor, name));
+        const row = await takeOver(tx, actor, conv, name, body.force);
+        // A new person on the conversation says hello as themselves; taking it over again changes nothing for the visitor.
+        const text = fresh ? await greetingFor(tx, row, name) : null;
+        const greeting = text ? await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: text, status: "complete", authorName: name }) : null;
+        return { before: conv, row, greeting };
+      });
       await afterTakeOver(before, row);
+      if (greeting) await s.bus.appendConversation(row.id, "message.created", { message: toMessage(greeting) });
       return c.json(toAdminConversation(row));
     });
 

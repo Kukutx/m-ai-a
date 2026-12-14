@@ -1,7 +1,7 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules, no build step; talks only to /v1/admin/*. Pages live in views/, shared code in lib/.
 import { allowed, finishSso, loginView, me, signedIn, signOut } from "./lib/auth.js";
-import { setPasswordView } from "./lib/signin.js";
+import { knownOrganizations, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
@@ -186,6 +186,8 @@ function render(error) {
   const isKey = me.type === "api_key";
   const who = isKey ? (me.name ?? "—") : (me.email ?? me.name ?? "—");
   const role = isKey ? `${tx("Admin key")} · ${roleName(me.role)}` : roleName(me.role);
+  // The organization open now (1.0.50), always in view under the person's name.
+  const org = me.tenantName || "";
   const openNav = () => {
     document.body.classList.add("nav-open");
     document.querySelector(".mobilebar .btn")?.setAttribute("aria-expanded", "true");
@@ -208,12 +210,13 @@ function render(error) {
             "summary",
             { class: "who", title: isKey ? `${who} · ${role}` : who },
             isKey ? h("span", { class: "avatar" }, icon("key")) : h("span", { class: "avatar", text: who.trim().charAt(0) || "?" }),
-            h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", text: role })),
+            h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: org ? `${role} · ${org}` : role })),
             icon("chevron"),
           ),
           h(
             "div",
             { class: "account-menu" },
+            organizations(),
             field(tx("Language"), langSelect()),
             field(tx("Theme"), themeSelect()),
             me.type === "user"
@@ -237,6 +240,33 @@ function render(error) {
   );
   watchWaiting();
   route();
+}
+
+/**
+ * The other organizations the same e-mail and password opened at sign-in (1.0.50): switching signs out and opens the
+ * sign-in page with the e-mail and that organization chosen. Nothing shows with only one.
+ */
+function organizations() {
+  const others = me.type === "user" ? knownOrganizations(me.email ?? "").filter((o) => o.id !== me.tenantId) : [];
+  if (!others.length) return null;
+  return h(
+    "div",
+    { class: "orgs", style: "display:grid;gap:2px" },
+    h("div", { class: "small muted", text: tx("Switch organization") }),
+    ...others.map((o) =>
+      h("button", {
+        class: "btn ghost",
+        type: "button",
+        dir: "auto",
+        text: o.name || o.id,
+        title: tx("Sign out and sign in to {0}", o.name || o.id),
+        onclick: () => {
+          signInTo(me.email ?? "", { id: o.id, name: o.name });
+          signOut();
+        },
+      }),
+    ),
+  );
 }
 
 let version = null;

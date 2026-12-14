@@ -23,6 +23,7 @@ export default {
     guardrailSupport:
       "Parece que estás pasando por un momento difícil. No tienes que afrontarlo sin ayuda: habla con alguien de confianza o, si estás en peligro, llama a una línea de crisis o a los servicios de emergencia.",
     draftPlaceholder: "[comprobar: fecha de entrega]",
+    takeoverGreeting: "Hola, soy {operator} de {site}. ¿En qué puedo ayudarte?",
     draftNeedsModel: "Para redactar un borrador hace falta un modelo de lenguaje: conecta uno en Modelos de IA (o en la configuración del servidor).",
     draftNoVisitor: "El visitante aún no ha escrito nada.",
     draftNothingNew: "El visitante no ha escrito nada desde la última respuesta del equipo.",

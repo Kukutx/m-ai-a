@@ -30,6 +30,8 @@ import {
   FileUploadResult,
   ConversationSort,
   HandoffState,
+  InboxCounts,
+  StaleFilter,
   MessageList,
   ModelAliasInfo,
   PauseWidgetInput,
@@ -60,6 +62,8 @@ import {
   answerLanguagesOf,
   adminGetConversation,
   adminListConversations,
+  inboxCounts,
+  staleHours,
   createAssistant,
   createWidget,
   deleteAssistant,
@@ -424,7 +428,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
 
   // ------------------------------------------------------------------- widgets
   route(app, { method: "get", path: "/v1/admin/widgets", tag: A, summary: "List widgets", auth: "admin", response: { status: 200, schema: z.array(Widget) } },
-    async (c) => c.json((await listWidgets(sql, tid(c))).map((w) => toWidget(w, s.secretsKey))));
+    async (c) => {
+      // People limited to some sites (1.0.50) see only those.
+      const scope = c.get("actor").widgetScope;
+      return c.json((await listWidgets(sql, tid(c))).filter((w) => !scope || scope.includes(w.id)).map((w) => toWidget(w, s.secretsKey)));
+    });
 
   route(app, {
       method: "post", path: "/v1/admin/widgets", tag: A, summary: "Create a widget",
@@ -862,28 +870,64 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     });
 
   // ------------------------------------------------------------- conversations
+  /** The list's and the counts' filters besides the inbox state (1.0.50). */
+  const SiteFilter = {
+    /** One site (widget). */
+    widgetId: z.string().max(64).optional(),
+    assistantId: z.string().max(64).optional(),
+    /** Words in the title, the reason of the request or the visitor's id; or a conversation id. */
+    q: z.string().trim().max(200).optional(),
+  };
   const ConversationQuery = AdminPage.extend({
     handoff: HandoffState.optional(),
     /** `me`, or a console user id. */
     assignee: z.string().max(64).optional(),
     sort: ConversationSort.default("recent"),
+    stale: StaleFilter.optional(),
+    ...SiteFilter,
   }).refine((q) => q.sort !== "waiting_oldest" || q.handoff === "waiting", {
     message: "sort=waiting_oldest needs handoff=waiting",
     path: ["sort"],
     params: { reason: "sort_needs_waiting" },
+  }).refine((q) => !q.stale || q.handoff === "waiting", {
+    message: "stale needs handoff=waiting",
+    path: ["stale"],
+    params: { reason: "stale_needs_waiting" },
   });
   route(app, {
       method: "get", path: "/v1/admin/conversations", tag: A, summary: "Browse conversations",
       description:
         "Most recently active first. `handoff` filters the human inbox: `waiting` (handoff requested, nobody joined), `active` (a person is handling it), `resolved`, `any`. " +
-        "With `handoff=waiting`, `sort=waiting_oldest` lists the longest waiting first (by `waitingSince`), across pages.",
+        "With `handoff=waiting`, `sort=waiting_oldest` lists the longest waiting first (by `waitingSince`), across pages. " +
+        "1.0.50: `widgetId`, `assistantId` and `q` (words in the title, the request's reason or the visitor's id) narrow any list; with `handoff=waiting`, " +
+        "`stale=only` keeps the requests waiting longer than the organization's `inboxStaleHours` and `stale=exclude` leaves them out. " +
+        "A person limited to some sites (`widgetScope`) gets only theirs.",
       auth: "admin", query: ConversationQuery, response: { status: 200, schema: z.object({ items: z.array(AdminConversation), nextCursor: z.string().nullable() }) },
     },
     async (c, { query }) => {
-      const assigneeId = query.assignee === "me" ? c.get("actor").id : query.assignee;
-      const rows = await adminListConversations(sql, tid(c), query.limit + 1, query.cursor ?? null, { handoff: query.handoff, assigneeId, sort: query.sort });
+      const actor = c.get("actor");
+      const assigneeId = query.assignee === "me" ? actor.id : query.assignee;
+      const hours = query.stale ? await staleHours(sql, tid(c)) : undefined;
+      const rows = await adminListConversations(sql, tid(c), query.limit + 1, query.cursor ?? null, {
+        handoff: query.handoff, assigneeId, sort: query.sort, stale: query.stale, staleHours: hours,
+        widgetId: query.widgetId, assistantId: query.assistantId, q: query.q, scope: actor.widgetScope ?? null,
+      });
       const items = rows.slice(0, query.limit);
       return c.json({ items, nextCursor: rows.length > query.limit ? (items.at(-1)?.id ?? null) : null });
+    });
+
+  route(app, {
+      method: "get", path: "/v1/admin/conversations/counts", tag: A, summary: "How many requests each inbox view holds",
+      description:
+        "1.0.50. Waiting (the unanswered ones included), unanswered (waiting longer than `staleHours`, the organization's `inboxStaleHours`), " +
+        "handled by a person, handled by the caller, closed in the last 30 days, and the waiting ones per site; with the list's `widgetId`, `assistantId` and `q`. " +
+        "A person limited to some sites counts only theirs.",
+      auth: "admin", query: z.object(SiteFilter), response: { status: 200, schema: InboxCounts },
+    },
+    async (c, { query }) => {
+      const actor = c.get("actor");
+      const hours = await staleHours(sql, tid(c));
+      return c.json(await inboxCounts(sql, tid(c), actor.id, { ...query, staleHours: hours, scope: actor.widgetScope ?? null }));
     });
 
   route(app, { method: "get", path: "/v1/admin/conversations/{id}/messages", tag: A, summary: "Read a conversation", auth: "admin", query: AdminPage, response: { status: 200, schema: MessageList } },

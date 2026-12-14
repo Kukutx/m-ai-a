@@ -5,6 +5,7 @@ import { tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { browserName, loadWebAuthn, passkeyCancelText, passkeyNameForm, passkeysAvailable, recoveryCodesPanel, signInErrorText, totpSetupPanel } from "../lib/signin.js";
 import { ApiError, announce, api, busySubmit, errorNotice, field, fmtDate, h, headRow, modal, notice, safely } from "../lib/ui.js";
+import { rememberName, visitorName } from "./inbox.js";
 
 /** An error in words: the sign-in reasons first, then the console's usual texts. */
 const errorBox = (err, form) => {
@@ -20,6 +21,7 @@ export async function account(main) {
     return;
   }
   const sec = await api("GET", "/me/security");
+  main.append(visitorNameCard());
   if (sec.password && sec.localPasswords) {
     main.append(passwordCard(), factorCard(sec));
   } else {
@@ -62,6 +64,26 @@ function withStepUp(sec, title, action) {
   dlg.classList.add("narrow");
   current.focus();
   return dlg;
+}
+
+/** The name visitors see when this person answers in the Inbox (1.0.50: here, no longer beside every reply). */
+function visitorNameCard() {
+  const input = h("input", { name: "visitor-name", maxlength: 80, autocomplete: "off", value: visitorName(), placeholder: me?.name ?? "" });
+  const form = h(
+    "form",
+    {
+      class: "row",
+      style: "align-items:flex-end",
+      onsubmit: (e) => {
+        e.preventDefault();
+        rememberName(input.value.trim());
+        announce(tx("Saved."));
+      },
+    },
+    h("div", { style: "flex:1 1 260px;max-width:420px" }, field(tx("Name visitors see"), input, tx("When you answer in the Inbox. Empty: the name of your account. Kept in this browser."))),
+    h("button", { class: "btn", type: "submit", text: tx("Save") }),
+  );
+  return h("div", { class: "card" }, h("h2", { text: tx("Answering visitors") }), form);
 }
 
 function passwordCard() {

@@ -21,6 +21,7 @@ export default {
     guardrailRefusal: "抱歉，这个问题我无法协助。还有其他可以帮你的吗？",
     guardrailSupport: "你似乎正在经历一段艰难的时期。你不必独自面对：请联系你信任的人；如果你身处危险，请拨打当地的危机热线或急救电话。",
     draftPlaceholder: "[待核实：交付日期]",
+    takeoverGreeting: "您好，我是{site}的{operator}，有什么可以帮您？",
     draftNeedsModel: "起草回复需要一个语言模型：请在“AI 模型”中连接一个（或在服务器配置中设置）。",
     draftNoVisitor: "访客还没有写任何内容。",
     draftNothingNew: "访客在团队上次回复后还没有写新内容。",

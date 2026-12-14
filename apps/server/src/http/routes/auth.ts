@@ -44,7 +44,7 @@ import {
   wouldLeaveNoSsoOwner,
 } from "../../auth/localPasswords.js";
 import { authorizationUrl, completeLogin, discover, newAuthRequest, OidcError, type AuthRequest } from "../../auth/oidc.js";
-import { canManageRole, permissionsOf, requireOwner } from "../../auth/permissions.js";
+import { canManageRole, permissionsOf, requireOwner, scopable } from "../../auth/permissions.js";
 import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
 import { deriveKey, oldSaltKey } from "../../lib/crypto.js";
@@ -244,8 +244,11 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, { method: "get", path: "/v1/admin/me", tag: A, summary: "The caller: API key or console user, role, permissions and the console brand", auth: "admin", response: { status: 200, schema: Me } },
     async (c) => {
       const a = c.get("actor");
-      const brand = await readBrand(sql, a.tenantId);
-      return c.json({ type: a.type, id: a.id, name: a.name, email: a.email, role: a.role, permissions: permissionsOf(a.role), tenantId: a.tenantId, brand });
+      const [brand, [t]] = await Promise.all([readBrand(sql, a.tenantId), sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${a.tenantId}`]);
+      return c.json({
+        type: a.type, id: a.id, name: a.name, email: a.email, role: a.role, permissions: permissionsOf(a.role), tenantId: a.tenantId,
+        tenantName: t?.name ?? "", widgetScope: a.widgetScope ?? null, brand,
+      });
     });
 
   route(app, { method: "post", path: "/v1/admin/logout", tag: A, summary: "End the console session", auth: "admin", response: { status: 204 } },
@@ -272,12 +275,28 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       if (!canManageRole(c.get("actor").role, body.role)) throw forbidden("only owners can add owners");
-      const u = await createUser(sql, c.get("tenantId"), body);
+      if (body.widgetScope && !scopable(body.role)) throw scopeRefused(body.role);
+      const widgetScope = await knownSites(c.get("tenantId"), body.widgetScope);
+      const u = await createUser(sql, c.get("tenantId"), { ...body, widgetScope });
       if (!u) throw conflictBecause("a user with this e-mail already exists", "user_exists");
       return c.json(toConsoleUser(u), 201);
     });
 
   const LAST_OWNER = "the organization needs an enabled owner: make someone else an owner first";
+
+  /** A person's sites (1.0.50): this organization's widgets, each once; `400 unknown_widget` for any other id. */
+  const scopeRefused = (role: string) =>
+    badRequest(`the ${role} role manages settings and people of every site, so it cannot be limited to some sites`, { reason: "scope_role" });
+
+  async function knownSites(tenantId: string, ids: string[] | null | undefined): Promise<string[] | null | undefined> {
+    if (!ids) return ids;
+    const unique = [...new Set(ids)];
+    const found = await sql<{ id: string }[]>`SELECT id FROM widgets WHERE tenant_id = ${tenantId} AND id IN ${sql(unique)}`;
+    const known = new Set(found.map((r) => r.id));
+    const unknown = unique.filter((id) => !known.has(id));
+    if (unknown.length) throw badRequest("these sites are not in this organization", { reason: "unknown_widget", widgets: unknown.slice(0, 20) });
+    return unique;
+  }
 
   route(app, {
       method: "patch", path: "/v1/admin/users/{id}", tag: A, summary: "Change a user's name, role or status",
@@ -288,6 +307,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       const u = await manageable(c, sql);
       if (body.role && !canManageRole(c.get("actor").role, body.role)) throw forbidden("only owners can grant the owner role");
       const tenantId = c.get("tenantId");
+      const widgetScope = await knownSites(tenantId, body.widgetScope);
       const updated = await sql.begin(async (tx) => {
         // Two owners demoting each other at once: the second sees the first one's change.
         await lockTenantUsers(tx, tenantId);
@@ -296,9 +316,12 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         // The role read before the lock may have changed meanwhile (promoted to owner).
         if (!canManageRole(c.get("actor").role, now.role)) throw forbidden("only owners can manage owners");
         const next = { role: body.role ?? now.role, disabled: body.disabled ?? now.disabled };
+        // A site limit only for roles that change no settings; a role that does drops the one it had.
+        if (body.widgetScope && !scopable(next.role)) throw scopeRefused(next.role);
+        const scope = !scopable(next.role) && now.widget_scope ? null : widgetScope;
         if (await wouldRemoveLastOwner(tx, now, next)) throw conflictBecause(LAST_OWNER, "last_owner");
         if (await wouldLeaveNoSsoOwner(tx, tenantId, now.id, next)) throw lastSsoOwnerRefusal();
-        return updateUser(tx, tenantId, u.id, { ...body, ...(body.role === now.role ? { role: undefined } : {}) });
+        return updateUser(tx, tenantId, u.id, { ...body, ...(body.role === now.role ? { role: undefined } : {}), widgetScope: scope });
       });
       return c.json(toConsoleUser(updated!));
     });

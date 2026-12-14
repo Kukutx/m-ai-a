@@ -904,11 +904,11 @@ test("offers an AI draft in the inbox, and says when no model can write one", as
   }, seed().widgetId);
   expect(ok).toBe(true);
   await openPage(page, "inbox");
-  await page.locator(".inbox-item").first().click();
+  await page.locator(".ib-item .ib-open").first().click();
   await page.getByRole("button", { name: "Draft with AI" }).click();
   // The test server has no language model: the console says what is needed instead of failing silently.
   allowConsoleError(page, /status of 409 .*\/draft$/);
-  await expect(page.locator(".inbox-pane .notice.error")).toContainText("needs a language model");
+  await expect(page.locator(".ib-pane .notice.error")).toContainText("needs a language model");
   await expect(page.getByRole("textbox", { name: "Reply" })).toHaveValue("");
 });
 
@@ -942,8 +942,8 @@ test("shows a request for a person handed over at once as such in the inbox and 
     );
     expect(ended).toEqual(["completed", "completed"]);
     await openPage(page, "inbox");
-    await page.locator(".inbox-item", { hasText: "Vorrei parlare con una persona dell'ufficio" }).click();
-    const answers = page.locator(".inbox-thread .bubble.ai");
+    await page.locator(".ib-item .ib-open", { hasText: "Vorrei parlare con una persona dell'ufficio" }).click();
+    const answers = page.locator(".ib-thread .ib-msg.ai");
     await expect(answers).toHaveCount(2);
     const handed = answers.last();
     await expect(handed.locator(".body")).toHaveText("Handed off to a person.");

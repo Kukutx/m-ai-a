@@ -532,6 +532,12 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
       const r = await signIn(email, PW);
       expect(r.status).toBe(409);
       expect(r.body.error.details.reason).toBe("tenant_required");
+      // Named only to whoever knows the password of each (1.0.50); not a third organization where it is another.
+      await account("editor", OTHER, await createTenant(t.sql, "Gamma elsewhere"), email);
+      expect(r.body.error.details.organizations.map((o: { name: string }) => o.name).sort()).toEqual(["Acme", "Beta"]);
+      const again = await signIn(email, PW);
+      expect(again.body.error.details.organizations.map((o: { id: string }) => o.id).sort()).toEqual([t.tenantId, beta].sort());
+      expect(JSON.stringify((await signIn(email, "no password of theirs at all 42")).body)).not.toContain("Beta");
       expect((await signIn(email, PW, ip(), beta)).body).toMatchObject({ next: "done", user: { id: b.id } });
     });
 

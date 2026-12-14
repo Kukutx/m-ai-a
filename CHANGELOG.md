@@ -2,6 +2,28 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.50 (Unreleased)
+
+### Before you upgrade
+
+- **Migration 061** adds `console_users.widget_scope`, `tenants.inbox_stale_hours` and `tenants.takeover_greeting` (all nullable, no default: everyone keeps seeing every site, 24 hours applies, the take-over greeting is on with its built-in text) and the table `saved_replies`. It waits at most 5 s for each table. Going back to 1.0.49 leaves them unused: people limited to some sites then see every site again, quick replies are hidden, no greeting is sent, nothing else changes.
+- **A greeting is sent when someone takes a request over (on by default).** See *New*; turn it off in *Quick replies* → **Greeting when taking over** before the upgrade if an organization does not want it.
+
+### New
+
+- **The inbox for many sites, assistants and organizations.** The *Inbox* (Italian *Richieste all'operatore*) is now three panes, as in mature help desks: views on the left (**Waiting** with its count, **Unanswered** for requests nobody took after a set time, **Mine**, **Active**, **Resolved** of the last 30 days, the sites with their waiting requests, and views of your own), the list of the view, and the conversation. Each request shows its site and assistant, with a small colour of its site. Search, filters by site and assistant (saved as a view in the browser), selection of several requests to take over or resolve, and a server-side list that loads 100 at a time. The oldest waiting come first; a request waiting longer than **Unanswered after** (24 hours by default, 1 to 720, in the inbox for those who manage security; `inboxStaleHours` in `/settings`) shows in amber and in **Unanswered**. Nothing is closed by time: the visitor already got the contact message, and the request may hold a contact to call back.
+- **People limited to some sites.** *Team and sign-in* → the sites under each person's role (editors, agents, analysts and viewers; owners and admins manage people and webhooks of every site, so they always see every site, `400 scope_role`): every site (default) or the ones chosen. They then see only those sites' requests, conversations, insights and widgets, in the console and the API, and cannot erase a visitor's data across every site. Still whole-organization for them: the totals of *Overview* and *Usage*, and the list of sites in the readiness check.
+- **Quick replies.** In the reply box, **Quick replies** or `/` at the start of the reply opens a searchable list (arrows, Enter, Esc); `{operator}` and `{site}` are filled in, and a part in square brackets is selected to type over. The team's replies (admins) and each person's own, per language, ordered and edited on the *Quick replies* page (from the inbox), with seven ready-made replies for a public office in Italian, English or Chinese.
+- **A greeting from the person who takes a request over.** When someone presses **Take over** (or takes it from a colleague), the visitor gets, under that person's name and in the visitor's language: «Ciao, sono Marco di Servizi demografici. Come posso aiutarti?» (`{operator}` is the name visitors see, `{site}` the site's name). On by default; the text per language and the switch are at the bottom of *Quick replies* (admins; `GET`/`PUT /v1/admin/saved-replies/greeting`). A text that speaks as the assistant or an AI is refused. Taking over by replying straight away sends only the reply; taking back one's own request sends nothing.
+- **Several organizations with one e-mail.** The organization open now is always under the person's name. Signing in with a password that works in several organizations now offers them by name instead of asking for an id (named only after the password matched); the account menu then lists the others to switch to (sign out, then sign in with that organization chosen).
+- **Each organization sees only its own.** Checked again on every list, count, search, export, insight and direct link of the inbox, conversations and quick replies: another organization's conversation by id is 404 (tests). A view across all organizations for the provider is not part of this release.
+- **Conversations and Insights by site and assistant.** *Conversations* searches on the server (all conversations, not only the loaded ones) and filters by site and assistant, with a column for the site; *Insights* covers one site or assistant (`widgetId`, `assistantId`).
+
+### Changed
+
+- **«Draft with AI» writes as the person who sends it.** The draft is in the first person of a person of the team: it never says or suggests being the assistant, an AI or a bot (also when the assistant's instructions give it a name and a role), never mentions documents or sources, answers the visitor's last message in two to four sentences with the site's facts and links, and when it cannot, says in one line that the person will check, or asks one question. A draft that still speaks as the AI is written again once; the sentences that still do are left out (checked in Italian, English, Chinese, German, French, Spanish, Portuguese and Japanese).
+- **A calmer reply area.** The name visitors see moved to *My account* → **Answering visitors** (still kept in the browser, the same value as before); the thread shows the visitor on the left and the team on the right, with times only and a line for each day.
+
 ## 1.0.49
 
 ### Before you upgrade

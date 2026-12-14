@@ -36,7 +36,7 @@ import {
 } from "@m-ai-a/protocol";
 import { callAction, createAction, deleteAction, getAction, listActions, toAction, updateAction } from "../../actions/actions.js";
 import { generateAdminKey } from "../../auth/adminKey.js";
-import { getAssistant, insertAdminKey, proposalMark, type KeyRow } from "../../db/store.js";
+import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, proposalMark, type KeyRow } from "../../db/store.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { setLocalPasswords } from "../../auth/localPasswords.js";
@@ -73,6 +73,11 @@ import type { AppEnv, Services } from "../env.js";
 
 const tid = (c: Context<AppEnv>) => c.get("tenantId");
 const Days = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) });
+/** Insights of one site or assistant (1.0.50); people limited to some sites always get only theirs. */
+const InsightsQuery = Days.extend({
+  widgetId: z.string().max(64).optional().describe("Only conversations of this site (widget)."),
+  assistantId: z.string().max(64).optional().describe("Only conversations of this assistant."),
+});
 const OverviewQuery = z.object({
   days: z.coerce.number().int().min(1).max(365).default(7),
   tz: z.string().max(64).refine(isTimeZone, { message: TIME_ZONE_HINT, params: { reason: "time_zone" } }).default("UTC"),
@@ -327,8 +332,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
 
   // ------------------------------------------------------------------ settings
   const readSettings = async (tenantId: string): Promise<TenantSettings> => {
-    const [t] = await sql<{ retention_days: number | null; daily_token_budget: number | null; weekly_digest: boolean; console_brand: unknown; local_passwords: boolean }[]>`
-      SELECT retention_days, daily_token_budget, weekly_digest, console_brand, local_passwords FROM tenants WHERE id = ${tenantId}`;
+    const [t] = await sql<{ retention_days: number | null; daily_token_budget: number | null; weekly_digest: boolean; console_brand: unknown; local_passwords: boolean; inbox_stale_hours: number | null }[]>`
+      SELECT retention_days, daily_token_budget, weekly_digest, console_brand, local_passwords, inbox_stale_hours FROM tenants WHERE id = ${tenantId}`;
     return {
       retentionDays: t?.retention_days ?? null,
       dailyTokenBudget: t?.daily_token_budget ?? null,
@@ -337,6 +342,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       serverDefaults: { retentionDays: s.cfg.DEFAULT_RETENTION_DAYS || null, dailyTokenBudget: s.cfg.DEFAULT_DAILY_TOKEN_BUDGET || null },
       brand: toBrand(t?.console_brand),
       localPasswords: t?.local_passwords ?? true,
+      inboxStaleHours: t?.inbox_stale_hours ?? DEFAULT_STALE_HOURS,
     };
   };
   route(app, { method: "get", path: "/v1/admin/settings", tag: A, summary: "Tenant settings", auth: "admin", response: { status: 200, schema: TenantSettings } },
@@ -356,6 +362,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       if (body.retentionDays !== undefined) set.retention_days = body.retentionDays;
       if (body.dailyTokenBudget !== undefined) set.daily_token_budget = body.dailyTokenBudget;
       if (body.weeklyDigest !== undefined) set.weekly_digest = body.weeklyDigest;
+      if (body.inboxStaleHours !== undefined) set.inbox_stale_hours = body.inboxStaleHours;
       const brand = body.brand;
       await sql.begin(async (tx) => {
         if (body.retentionDays !== undefined) {
@@ -467,6 +474,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { query }) => {
       const tenantId = tid(c);
+      // A person limited to some sites (1.0.50) exports only theirs.
+      const scope = c.get("actor").widgetScope ?? null;
       const since = new Date(Date.now() - query.days * 86400_000);
       const encoder = new TextEncoder();
       const stream = new ReadableStream<Uint8Array>({
@@ -476,6 +485,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
               SELECT id, widget_id, assistant_id, subject_id, subject_kind, title, handoff_at, handoff_contact, privacy_ack_at, privacy_ack_version, created_at, updated_at
               FROM conversations WHERE tenant_id = ${tenantId}
                 ${query.subjectId ? sql`AND subject_id = ${query.subjectId}` : sql`AND updated_at >= ${since}`}
+                ${scope ? sql`AND widget_id IN ${scope.length ? sql(scope) : sql`(NULL)`}` : sql``}
               ORDER BY updated_at DESC`.cursor(50);
             for await (const batch of cursor) {
               const ids = batch.map((b) => b.id);
@@ -546,7 +556,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
    */
   const topicReportFor = (c: Context<AppEnv>, r: Parameters<typeof toTopicReport>[0]): TopicReport => {
     const report = toTopicReport(r);
-    if (canReadQuotes(c.get("actor").role)) return report;
+    if (canReadQuotes(c.get("actor").role, c.get("actor").widgetScope)) return report;
     const topics = report.topics.map((t) => ({ ...t, examples: [], ...(t.namedBy === "model" ? {} : { name: "", suggestion: null }) }));
     return { ...report, topics, error: null, quotesWithheld: true };
   };
@@ -625,8 +635,9 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "get", path: "/v1/admin/insights", tag: A, summary: "Answer quality and knowledge gaps",
       description:
         "What visitors ask, what the knowledge base could not answer, handoffs, satisfaction and tool usage. " +
-        "Without `conversations:read`, the lists that quote visitors are empty and `quotesWithheld` is true; counts are complete.",
-      auth: "admin", query: Days, response: { status: 200, schema: Insights },
+        "Without `conversations:read`, the lists that quote visitors are empty and `quotesWithheld` is true; counts are complete. " +
+        "`widgetId` and `assistantId` limit everything to one site or assistant; for people limited to some sites, to theirs.",
+      auth: "admin", query: InsightsQuery, response: { status: 200, schema: Insights },
     },
     async (c, { query }) => {
       const tenantId = tid(c);
@@ -634,42 +645,53 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const from = new Date(to.getTime() - query.days * 86400_000);
       const norm = sql`lower(regexp_replace(btrim(m.content), '\\s+', ' ', 'g'))`;
       const searchNorm = sql`lower(regexp_replace(btrim(x.query), '\s+', ' ', 'g'))`;
-      // Visitors' own words only for roles that may read conversations: the other lists are not even read.
+      // One site or assistant, and never more than the person's sites: every count and list below goes through these.
+      const scope = c.get("actor").widgetScope ?? null;
+      const sites = query.widgetId ? (scope && !scope.includes(query.widgetId) ? [] : [query.widgetId]) : scope;
+      const assistantId = query.assistantId ?? null;
+      const narrowed = sites !== null || assistantId !== null;
+      const siteIn = (col: ReturnType<typeof sql>) => (sites ? sql` AND ${col} IN ${sql(sites.length ? sites : [""])}` : sql``);
+      const assistantIs = (col: ReturnType<typeof sql>) => (assistantId ? sql` AND ${col} = ${assistantId}` : sql``);
+      /** Rows of a conversation of the chosen site and assistant; nothing to add when the whole organization is asked. */
+      const ofConv = (col: ReturnType<typeof sql>) =>
+        narrowed ? sql` AND ${col} IN (SELECT id FROM conversations WHERE tenant_id = ${tenantId}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)})` : sql``;
+      // Visitors' own words only for roles that may read conversations: the other lists are not even read. The lists
+      // are limited to the person's sites like the counts, so people limited to some sites may read them too.
       const quotes = canReadQuotes(c.get("actor").role);
       const none = async (): Promise<never[]> => [];
       // A few at a time: the console shares the connection pool with visitors.
       const [counts, top, gaps, down, tools, guards, resolution, searchCounts, searchGaps] = await fewAtATime(REPORT_QUERY_WIDTH, [
         () => sql<{ conversations: string; questions: string; unanswered: string; handoffs: string; up: string; down: string }[]>`
           SELECT
-            (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND created_at >= ${from}) AS conversations,
-            (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${countedRun(sql)}) AS questions,
-            (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}) AS unanswered,
-            (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND handoff_at >= ${from}) AS handoffs,
-            (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'up') AS up,
-            (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'down') AS down`,
+            (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND created_at >= ${from}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}) AS conversations,
+            (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${countedRun(sql)}${ofConv(sql`r.conversation_id`)}) AS questions,
+            (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}) AS unanswered,
+            (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND handoff_at >= ${from}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}) AS handoffs,
+            (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'up'${ofConv(sql`conversation_id`)}) AS up,
+            (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'down'${ofConv(sql`conversation_id`)}) AS down`,
         !quotes ? none : () => sql<{ question: string; count: string; last: Date }[]>`
           SELECT min(m.content) AS question, count(*) AS count, max(m.created_at) AS last
-          FROM messages m WHERE m.tenant_id = ${tenantId} AND m.role = 'user' AND m.created_at >= ${from}
+          FROM messages m WHERE m.tenant_id = ${tenantId} AND m.role = 'user' AND m.created_at >= ${from}${ofConv(sql`m.conversation_id`)}
           GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT 20`,
         !quotes ? none : () => sql<{ question: string; count: string; last: Date }[]>`
           SELECT min(m.content) AS question, count(*) AS count, max(m.created_at) AS last
           FROM runs r JOIN messages m ON m.id = r.user_message_id
-          WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}
+          WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}
           GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT 20`,
         !quotes ? none : () => sql<{ conversation_id: string; id: string; answer: string; comment: string | null; created_at: Date; question: string | null }[]>`
           SELECT a.conversation_id, a.id, a.content AS answer, a.feedback_comment AS comment, a.created_at,
             (SELECT q.content FROM messages q WHERE q.conversation_id = a.conversation_id AND q.role = 'user'
                AND (q.created_at, q.id) < (a.created_at, a.id) ORDER BY q.created_at DESC, q.id DESC LIMIT 1) AS question
-          FROM messages a WHERE a.tenant_id = ${tenantId} AND a.feedback = 'down' AND a.created_at >= ${from}
+          FROM messages a WHERE a.tenant_id = ${tenantId} AND a.feedback = 'down' AND a.created_at >= ${from}${ofConv(sql`a.conversation_id`)}
           ORDER BY a.created_at DESC LIMIT 20`,
         () => sql<{ name: string; calls: string; errors: string }[]>`
           SELECT t->>'name' AS name, count(*) AS calls, count(*) FILTER (WHERE (t->>'isError')::boolean) AS errors
           FROM messages m, jsonb_array_elements(m.tool_calls) t
-          WHERE m.tenant_id = ${tenantId} AND m.created_at >= ${from} AND jsonb_array_length(m.tool_calls) > 0
+          WHERE m.tenant_id = ${tenantId} AND m.created_at >= ${from} AND jsonb_array_length(m.tool_calls) > 0${ofConv(sql`m.conversation_id`)}
           GROUP BY 1 ORDER BY 2 DESC LIMIT 50`,
         () => sql<{ kind: GuardrailKind; count: string }[]>`
           SELECT guardrail AS kind, count(*) AS count FROM runs
-          WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND guardrail IS NOT NULL
+          WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND guardrail IS NOT NULL${ofConv(sql`conversation_id`)}
           GROUP BY 1 ORDER BY 2 DESC`,
         () => sql<{ engaged: number; resolved: number; handed_off: number; downvoted: number; no_knowledge: number }[]>`
           WITH c AS (
@@ -678,7 +700,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
               coalesce((SELECT ${unansweredRun(sql)} FROM runs r
                         WHERE r.conversation_id = cv.id AND r.status = 'completed' AND ${countedRun(sql)} ORDER BY r.created_at DESC LIMIT 1), false) AS gap
             FROM conversations cv
-            WHERE cv.tenant_id = ${tenantId} AND cv.created_at >= ${from}
+            WHERE cv.tenant_id = ${tenantId} AND cv.created_at >= ${from}${siteIn(sql`cv.widget_id`)}${assistantIs(sql`cv.assistant_id`)}
               AND EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = cv.id AND r.status = 'completed' AND ${countedRun(sql)}))
           SELECT count(*)::int AS engaged,
             count(*) FILTER (WHERE NOT handed AND NOT down AND NOT gap)::int AS resolved,
@@ -688,10 +710,10 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           FROM c`,
         () => sql<{ count: number; empty: number }[]>`
           SELECT count(*)::int AS count, count(*) FILTER (WHERE result_count = 0)::int AS empty
-          FROM searches WHERE tenant_id = ${tenantId} AND created_at >= ${from}`,
+          FROM searches WHERE tenant_id = ${tenantId} AND created_at >= ${from}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}`,
         !quotes ? none : () => sql<{ question: string; count: string; last: Date }[]>`
           SELECT min(x.query) AS question, count(*) AS count, max(x.created_at) AS last
-          FROM searches x WHERE x.tenant_id = ${tenantId} AND x.created_at >= ${from} AND x.result_count = 0
+          FROM searches x WHERE x.tenant_id = ${tenantId} AND x.created_at >= ${from} AND x.result_count = 0${siteIn(sql`x.widget_id`)}${assistantIs(sql`x.assistant_id`)}
           GROUP BY ${searchNorm} ORDER BY count(*) DESC, max(x.created_at) DESC LIMIT 20`,
       ]);
       const k = counts[0]!;

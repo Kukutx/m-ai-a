@@ -23,6 +23,7 @@ export default {
     guardrailSupport:
       "つらい状況にいらっしゃるようです。一人で抱え込む必要はありません。信頼できる人に話してください。危険な状況にある場合は、地域の相談窓口や緊急通報番号に連絡してください。",
     draftPlaceholder: "[要確認：配達日]",
+    takeoverGreeting: "こんにちは、{site}の{operator}です。どのようなご用件でしょうか？",
     draftNeedsModel: "下書きを作成するには言語モデルが必要です。「AI モデル」で接続してください（またはサーバーの設定で）。",
     draftNoVisitor: "訪問者はまだ何も書いていません。",
     draftNothingNew: "チームの最後の返信以降、訪問者は何も書いていません。",

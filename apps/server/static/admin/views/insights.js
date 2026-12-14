@@ -6,10 +6,21 @@ import { api, busySubmit, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, 
 import { verifyAnswerDialog, withoutCitations } from "./answers.js";
 import { addToSuite } from "./evals.js";
 import { topicsCard } from "./knowledge.js";
+import { sourceSelects, sources, urlFilters } from "../lib/sites.js";
 
 export async function insights(main) {
   const days = Number(hashParam("days") ?? 30);
-  const ins = await api("GET", `/insights?days=${days}`);
+  // One site or assistant (1.0.50), kept in the URL with the period.
+  const f = urlFilters();
+  const go = (change) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries({ days, site: f.site, assistant: f.assistant, ...change })) if (v) p.set(k, v);
+    location.hash = `#/insights?${p}`;
+  };
+  const narrow = new URLSearchParams();
+  if (f.site) narrow.set("widgetId", f.site);
+  if (f.assistant) narrow.set("assistantId", f.assistant);
+  const [ins, src] = await Promise.all([api("GET", `/insights?days=${days}${narrow.size ? `&${narrow}` : ""}`), sources()]);
   const stat = (k, v) => h("div", { class: "card stat" }, h("div", { class: "v", text: String(v) }), h("div", { class: "k", text: k }));
   const percent = new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 });
   const rate = (r) => (r === null || r === undefined ? "—" : percent.format(r));
@@ -27,7 +38,12 @@ export async function insights(main) {
       rows.length ? h("table", { class: "stacked" }, h("tbody", {}, rows)) : h("p", { class: "muted", text: empty }),
     );
   main.append(...present(
-    h("div", { class: "row", style: "margin-bottom:12px" }, ...[7, 30, 90].map((d) => h("button", { class: `btn${d === days ? " primary" : ""}`, text: tx("{0} days", d), onclick: () => (location.hash = `#/insights?days=${d}`) }))),
+    h(
+      "div",
+      { class: "row", style: "margin-bottom:12px" },
+      ...[7, 30, 90].map((d) => h("button", { class: `btn${d === days ? " primary" : ""}`, text: tx("{0} days", d), onclick: () => go({ days: d }) })),
+      ...sourceSelects(src, f, go),
+    ),
     h(
       "div",
       { class: "grid", style: "margin-bottom:16px" },
