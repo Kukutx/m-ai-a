@@ -1238,6 +1238,11 @@ const ApiSourceFields = {
   pagination: ApiPagination.default({ type: "none" }),
   /** How a date with the year last is read (`01/02/2026`): `dmy` day first (when left out), `mdy` month first. */
   dateOrder: ApiDateOrder.optional(),
+  /**
+   * The site's page that lists all its events (1.0.49), with `fields.eventDate`: given to visitors when a period has more
+   * events than an answer lists.
+   */
+  eventsUrl: HttpUrl.optional(),
 };
 
 /**
@@ -1261,6 +1266,8 @@ export const ApiSourceSettings = z.object({
   pagination: ApiPagination,
   /** Left out: `dmy`. */
   dateOrder: ApiDateOrder.optional(),
+  /** Left out: none (1.0.49). */
+  eventsUrl: z.string().optional(),
   headerNames: z.array(z.string()),
   /** Saved under another SECRET_KEY, so they cannot be read: enter them again. Left out before 1.0.43. */
   headersUnreadable: z.boolean().optional(),

@@ -818,6 +818,8 @@ export const PERIOD_LIST_MAX = 40;
 export interface PeriodEvents {
   total: number;
   events: SourcePassage[];
+  /** When not all are listed: the pages that list all events, as the sources set them (`config.eventsUrl`). */
+  pages?: string[];
 }
 
 /**
@@ -832,27 +834,41 @@ export async function eventsInRange(
   max = PERIOD_LIST_MAX,
 ): Promise<PeriodEvents> {
   if (p.sourceIds.length === 0 || p.access.length === 0) return { total: 0, events: [] };
+  // The days index (migration 058) finds the documents of the period; the first passage the caller may read of each is
+  // looked up per document (no scan of all passages), and a document without one is not an event the caller may read.
   const rows = await sql<(Omit<Candidate, "verified" | "distance"> & { total: number })[]>`
     WITH matched AS (
-      SELECT d.id, d.source_id, d.external_id, d.title, d.url, d.published_at, d.modified_at, d.event_start, d.event_end,
+      SELECT c.id, d.id AS document_id, d.source_id, d.external_id, d.title, d.url, c.heading, c.content, d.published_at, d.modified_at,
+        d.event_start, d.event_end,
         row_number() OVER (
           PARTITION BY lower(regexp_replace(d.title, '[^[:alnum:]]+', ' ', 'g')), d.event_start
           ORDER BY d.external_id COLLATE "C", d.source_id COLLATE "C", d.id) AS copy
       FROM documents d
+      CROSS JOIN LATERAL (
+        SELECT c.id, c.heading, c.content FROM chunks c
+        WHERE c.document_id = d.id AND c.access && ${p.access} ORDER BY c.ord LIMIT 1) c
       WHERE d.tenant_id = ${p.tenantId} AND d.source_id = ANY(${p.sourceIds}) AND d.event_start IS NOT NULL
-        AND d.event_start <= ${period.to} AND coalesce(d.event_end, d.event_start) >= ${period.from}
-        AND EXISTS (SELECT 1 FROM chunks c WHERE c.document_id = d.id AND c.access && ${p.access}))
-    SELECT c.id, m.id AS document_id, m.source_id, m.title, m.url, c.heading, c.content, m.published_at, m.modified_at,
+        AND d.event_start <= ${period.to} AND coalesce(d.event_end, d.event_start) >= ${period.from})
+    SELECT m.id, m.document_id, m.source_id, m.title, m.url, m.heading, m.content, m.published_at, m.modified_at,
       m.event_start, m.event_end, count(*) OVER ()::int AS total
     FROM matched m
-    CROSS JOIN LATERAL (
-      SELECT c.id, c.heading, c.content FROM chunks c
-      WHERE c.document_id = m.id AND c.access && ${p.access} ORDER BY c.ord LIMIT 1) c
     WHERE m.copy = 1
-    ORDER BY m.event_start, coalesce(m.event_end, m.event_start), m.external_id COLLATE "C", m.source_id COLLATE "C", m.id
+    ORDER BY m.event_start, coalesce(m.event_end, m.event_start), m.external_id COLLATE "C", m.source_id COLLATE "C", m.document_id
     LIMIT ${max}`;
+  const total = rows[0]?.total ?? 0;
+  // Only when some are left out: where the visitor finds them all.
+  const pages =
+    total > rows.length
+      ? (
+          await sql<{ url: string }[]>`
+            SELECT DISTINCT config->>'eventsUrl' AS url FROM knowledge_sources
+            WHERE tenant_id = ${p.tenantId} AND id = ANY(${p.sourceIds}) AND coalesce(config->>'eventsUrl', '') <> ''
+            ORDER BY 1`
+        ).map((r) => r.url)
+      : [];
   return {
-    total: rows[0]?.total ?? 0,
+    total,
+    ...(pages.length ? { pages } : {}),
     events: rows.map((c) => ({
       index: 0,
       chunkId: c.id,

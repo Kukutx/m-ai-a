@@ -97,7 +97,7 @@ import {
 } from "../../db/store.js";
 import { seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { isListSource, refusedState, shorterListId } from "../../knowledge/apiSyncState.js";
-import { embedSourceDescriptions, upsertDocument, type ShorterListAcceptance } from "../../knowledge/ingest.js";
+import { embedSourceDescriptions, organizationTimeZone, upsertDocument, type ShorterListAcceptance } from "../../knowledge/ingest.js";
 import { checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
 import { createSourceChecked, updateSourceChecked, type SourceWriter } from "../../knowledge/sources.js";
 import { documentProblem, DocumentWithoutTextError, extractDocument } from "../../knowledge/extract.js";
@@ -625,8 +625,12 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const headers = await testHeaders(c, body.config.headers, body.sourceId, body.url, "config.headers");
       const limits = testLimits(s.cfg.SOURCE_TEST_TIMEOUT_MS);
       try {
-        const r = await previewApi(body.url, body.config, { allowPrivate: s.ingest.allowPrivate, headers, ...limits });
-        return c.json({ itemCount: r.itemCount, documents: r.documents.map((d) => ({ externalId: d.externalId, title: d.title, url: d.url, published: d.published, modified: d.modified, content: d.content })) });
+        const timeZone = body.config.fields.eventDate ? await organizationTimeZone(sql, tid(c), body.sourceId ?? undefined) : null;
+        const r = await previewApi(body.url, { ...body.config, timeZone }, { allowPrivate: s.ingest.allowPrivate, headers, ...limits });
+        return c.json({
+          itemCount: r.itemCount,
+          documents: r.documents.map((d) => ({ externalId: d.externalId, title: d.title, url: d.url, published: d.published, modified: d.modified, eventStart: d.eventStart, eventEnd: d.eventEnd, content: d.content })),
+        });
       } catch (err) {
         throw testFailed("API", err, limits.signal);
       }
@@ -770,7 +774,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         content: body.content,
         published: body.publishedAt ? normalizeDate(body.publishedAt) : null,
         modified: body.modifiedAt ? normalizeDate(body.modifiedAt) : null,
-        ...documentEvent(body),
+        ...(body.eventStart ? documentEvent(body, await organizationTimeZone(sql, tid(c), src.id)) : {}),
       });
       await setSourceStatus(sql, tid(c), src.id, "succeeded");
       if (result.changed) await sourceChanged(sql, tid(c), src.id);

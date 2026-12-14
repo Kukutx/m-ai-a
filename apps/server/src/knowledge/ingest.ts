@@ -1005,12 +1005,13 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
 
     if (source.type === "api") {
       if (!source.config) throw new Error("the api source has no settings");
-      apiKey = apiStateKey(source);
+      const timeZone = await organizationTimeZone(deps.sql, tenantId, sourceId);
+      apiKey = apiStateKey(source, timeZone);
       // Validators are used only while the stored documents are still the ones that read produced.
       const state = apiState;
       const known = state?.key === apiKey && state.pages && state.documents === (await documentsDigest(deps.sql, sourceId)) ? state.pages : undefined;
       let storeFailures = 0;
-      const result = await syncApi(source.url!, source.config, {
+      const result = await syncApi(source.url!, { ...source.config, timeZone }, {
         allowPrivate: deps.allowPrivate,
         headers: openHeaders(deps.secretsKey, source.secret_headers_enc, { kind: "source", id: sourceId, tenantId }, deps.log),
         maxItems: source.max_pages,
@@ -1471,9 +1472,25 @@ async function saveRefusal(tx: Tx, sourceId: string, refused: ApiSyncState["refu
     WHERE id = ${sourceId}`;
 }
 
-/** Validators stay valid while the url, settings, item limit, headers, readers and chunker are the same. */
-function apiStateKey(source: SourceRow): string {
-  return sha256Hex(JSON.stringify([API_READER_VERSION, PAGE_READER_VERSION, CHUNKER_VERSION, source.url, source.config, source.max_pages, source.secret_headers_enc ?? ""]));
+/** Validators stay valid while the url, settings, item limit, headers, readers, chunker and time zone of event days are the same. */
+function apiStateKey(source: SourceRow, timeZone: string | null): string {
+  const key = [API_READER_VERSION, PAGE_READER_VERSION, CHUNKER_VERSION, source.url, source.config, source.max_pages, source.secret_headers_enc ?? ""];
+  // Added only when set, so the validators of a source without one stay valid across the upgrade.
+  return sha256Hex(JSON.stringify(timeZone ? [...key, timeZone] : key));
+}
+
+/**
+ * The organization's time zone for event days that carry none (Unix times, UTC date-times): the one most of its assistants
+ * set (Style → Time zone), those using the source first; null (UTC) when none sets one.
+ */
+export async function organizationTimeZone(sql: Sql, tenantId: string, sourceId?: string): Promise<string | null> {
+  const [row] = await sql<{ tz: string }[]>`
+    SELECT style->>'timeZone' AS tz FROM assistants
+    WHERE tenant_id = ${tenantId} AND coalesce(style->>'timeZone', '') <> ''
+    GROUP BY 1
+    ORDER BY count(*) FILTER (WHERE ${sourceId ?? null}::text = ANY(source_ids)) DESC, count(*) DESC, 1
+    LIMIT 1`;
+  return row?.tz ?? null;
 }
 
 async function documentsDigest(sql: Tx, sourceId: string): Promise<string> {

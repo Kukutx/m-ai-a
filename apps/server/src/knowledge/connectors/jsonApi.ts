@@ -15,7 +15,10 @@ import { outboundProblem } from "../../lib/outbound.js";
 import type { DocumentPayload } from "../ingest.js";
 
 /** What reading an API needs from its settings. */
-export type ApiReadConfig = Pick<ApiSourceSettings, "itemsPath" | "fields" | "bodyFormat" | "template" | "urlTemplate" | "pagination" | "dateOrder">;
+export type ApiReadConfig = Pick<ApiSourceSettings, "itemsPath" | "fields" | "bodyFormat" | "template" | "urlTemplate" | "pagination" | "dateOrder"> & {
+  /** The organization's time zone, for event days given as Unix times or UTC date-times (see eventDates.ts). */
+  timeZone?: string | null | undefined;
+};
 /** What reading its pages needs: where the items are and how pages follow (also feeds of suggested questions). */
 export type ApiPagesConfig = Pick<ApiReadConfig, "itemsPath" | "pagination">;
 
@@ -74,6 +77,7 @@ export function storedSettings(cfg: ApiSourceConfig, headerNames: string[]): Api
     ...(cfg.urlTemplate?.trim() ? { urlTemplate: cfg.urlTemplate.trim() } : {}),
     pagination: cfg.pagination,
     ...(cfg.dateOrder ? { dateOrder: cfg.dateOrder } : {}),
+    ...(cfg.eventsUrl?.trim() ? { eventsUrl: cfg.eventsUrl.trim() } : {}),
     headerNames,
   };
 }
@@ -299,7 +303,7 @@ export async function renderItem(item: unknown, cfg: ApiReadConfig, apiUrl: stri
   }
   const published = f.published ? itemDate(valueAt(item, f.published), cfg.dateOrder) : null;
   // An event's days; a date without a year is read against the item's publication.
-  const event = f.eventDate ? eventRangeOf(valueAt(item, f.eventDate), f.eventEnd ? valueAt(item, f.eventEnd) : undefined, { order: cfg.dateOrder, reference: published }) : null;
+  const event = f.eventDate ? eventRangeOf(valueAt(item, f.eventDate), f.eventEnd ? valueAt(item, f.eventEnd) : undefined, { order: cfg.dateOrder, reference: published, timeZone: cfg.timeZone }) : null;
   return {
     externalId,
     ownId,

@@ -3,12 +3,13 @@
  * (with Postgres) the stored days and the query that lists and counts the events of a period.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { renderItem, type ApiReadConfig } from "../src/knowledge/connectors/jsonApi.js";
+import { renderItem, storedSettings, type ApiReadConfig } from "../src/knowledge/connectors/jsonApi.js";
+import { ApiSourceConfig } from "@m-ai-a/protocol";
 import { extractPage } from "../src/knowledge/html.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { createSource, createTenant } from "../src/db/store.js";
-import { upsertDocument } from "../src/knowledge/ingest.js";
+import { organizationTimeZone, upsertDocument } from "../src/knowledge/ingest.js";
 import { eventsInRange, type PeriodEvents } from "../src/knowledge/retrieve.js";
 import { createLogger } from "../src/lib/log.js";
 import type { SourcePassage } from "../src/models/types.js";
@@ -37,9 +38,20 @@ describe("event days at indexing", () => {
     expect(split.doc).toMatchObject({ eventStart: "2026-12-27", eventEnd: "2026-12-28" });
     const none = await renderItem({ ...item, field_date_news: "Da definire" }, cfg, "https://example.com/api");
     expect(none.doc).not.toHaveProperty("eventStart");
+    // A UTC moment is a day of the organization's time zone.
+    const utc = { ...item, start: "2026-12-19T23:00:00.000Z" };
+    const zoned = { ...cfg, fields: { ...cfg.fields, eventDate: "start" }, timeZone: "Europe/Rome" };
+    expect((await renderItem(utc, zoned, "https://example.com/api")).doc).toMatchObject({ eventStart: "2026-12-20", eventEnd: null });
     // Without the field mapped, documents are as before.
     const plain = await renderItem(item, { ...cfg, fields: { id: "nid", title: "title", body: "body" } }, "https://example.com/api");
     expect(plain.doc).not.toHaveProperty("eventStart");
+  });
+
+  it("keeps the page of all events in the source's settings", () => {
+    const config = ApiSourceConfig.parse({ fields: { title: "title", body: "body", eventDate: "start" }, eventsUrl: "https://example.com/eventi" });
+    expect(storedSettings(config, [])).toMatchObject({ eventsUrl: "https://example.com/eventi" });
+    expect(storedSettings(ApiSourceConfig.parse({ fields: { title: "title", body: "body" } }), [])).not.toHaveProperty("eventsUrl");
+    expect(ApiSourceConfig.safeParse({ fields: { title: "title", body: "body" }, eventsUrl: "javascript:alert(1)" }).success).toBe(false);
   });
 
   it("reads one event's days from a page's schema.org markup, and none from a page with several", () => {
@@ -125,13 +137,24 @@ describe("the search tool by period", () => {
     expect(r.text).toContain("9 in all, the first 4 by date below");
     expect(r.text).toContain("- [1] Evento 0: 2026-12-20");
     expect(r.text).toContain("- Evento 2 (https://example.com/2): 2026-12-22");
+    expect(r.text).toContain("Say that there are 9 and that these are the first 4");
     expect(r.fresh).toHaveLength(2);
+    // With the page of all events set on the source: the visitor gets it.
+    const linked = knowledgeSearch([], nothing, { period: async () => ({ total: 9, events, pages: ["https://example.com/eventi"] }) });
+    expect((await linked("eventi", { from: "2026-12-01", to: "2026-12-31" })).text).toContain(
+      "Say that there are 9, that these are the first 4, and give the page that lists them all: https://example.com/eventi",
+    );
+    // All listed: no such line.
+    const all = knowledgeSearch([], nothing, { period: async () => ({ total: 4, events, pages: ["https://example.com/eventi"] }) });
+    expect((await all("eventi", { from: "2026-12-01", to: "2026-12-31" })).text).not.toMatch(/Say that there are|example\.com\/eventi/);
   });
 
   it("says when no document is dated in the period, and asks for a keyword search too", async () => {
     const search = knowledgeSearch([], nothing, { period: async () => ({ total: 0, events: [] }) });
     const r = await search("eventi", { from: "2026-12-27", to: "2026-12-27" });
     expect(r.text).toMatch(/^No document states an event date on 2026-12-27\. .*search by keywords/);
+    // A count stays the one of the query, also when keyword results add events.
+    expect(r.text).toContain("give this count as the number of events with a stated date, never one you add up yourself");
     expect(r.fresh).toEqual([]);
   });
 
@@ -209,10 +232,41 @@ describe.skipIf(!DB)("events of a period (postgres)", () => {
     expect(titles(await list("2027-01-01", "2027-01-31"))).toEqual(["Portale Digital City - Restyling Demo", "Capodanno"]);
   });
 
-  it("counts all the events of a year beyond those it lists", async () => {
+  it("counts all the events of a year beyond those it lists, and gives the page of all events when a source sets one", async () => {
     const r = await list("2026-01-01", "2026-12-31", ["public"], [api, pages], 2);
     expect(r.total).toBe(6);
     expect(titles(r)).toEqual(["Portale Digital City - Restyling Demo", "Esposizione di opere di artigianato"]);
+    expect(r.pages).toBeUndefined();
+    await sql`UPDATE knowledge_sources SET config = ${sql.json({ eventsUrl: "https://example.com/eventi" })} WHERE id = ${api}`;
+    try {
+      expect((await list("2026-01-01", "2026-12-31", ["public"], [api, pages], 2)).pages).toEqual(["https://example.com/eventi"]);
+      // All listed: none needed.
+      expect((await list("2026-01-01", "2026-12-31", ["public"], [api, pages])).pages).toBeUndefined();
+      // Only the assistant's own sources count.
+      const others = await list("2026-01-01", "2026-12-31", ["public", "staff"], [pages, staff], 1);
+      expect(others.total).toBe(2);
+      expect(others.pages).toBeUndefined();
+    } finally {
+      await sql`UPDATE knowledge_sources SET config = NULL WHERE id = ${api}`;
+    }
+  });
+
+  it("takes the organization's time zone from its assistants, those using the source first", async () => {
+    expect(await organizationTimeZone(sql, tenant, api)).toBeNull();
+    const add = (id: string, tz: string | null, sources: string[]) =>
+      sql`INSERT INTO assistants (id, tenant_id, name, greeting, source_ids, style) VALUES (${id}, ${tenant}, ${id}, 'Ciao', ${sources}, ${sql.json(tz ? { timeZone: tz } : {})})`;
+    await add("ast_tz1", "Europe/Rome", [api]);
+    await add("ast_tz2", "America/New_York", [pages]);
+    await add("ast_tz3", "America/New_York", [pages]);
+    await add("ast_tz4", null, [api]);
+    try {
+      expect(await organizationTimeZone(sql, tenant, api)).toBe("Europe/Rome");
+      expect(await organizationTimeZone(sql, tenant, pages)).toBe("America/New_York");
+      expect(await organizationTimeZone(sql, tenant)).toBe("America/New_York");
+      expect(await organizationTimeZone(sql, other, api)).toBeNull();
+    } finally {
+      await sql`DELETE FROM assistants WHERE id LIKE 'ast_tz%'`;
+    }
   });
 
   it("keeps to the caller's access, the assistant's sources and the tenant", async () => {

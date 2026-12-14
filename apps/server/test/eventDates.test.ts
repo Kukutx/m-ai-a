@@ -57,6 +57,41 @@ describe("event dates", () => {
     expect(eventRange("Thu, 01/15/2026 - 11:40")).toEqual({ start: "2026-01-15", end: null });
   });
 
+  it("reads no event day from a publication or update line, nor from an hour", () => {
+    expect(eventRange("Pubblicato il 10 dicembre 2026 - Evento il 19 dicembre 2026")).toEqual({ start: "2026-12-19", end: null });
+    expect(eventRange("Aggiornato il 02/12/2026")).toBeNull();
+    expect(eventRange("Ultima modifica: 1 dicembre 2026. Sabato 19 dicembre 2026, ore 21")).toEqual({ start: "2026-12-19", end: null });
+    expect(eventRange("Updated: December 2, 2026 · December 19, 2026, 9pm")).toEqual({ start: "2026-12-19", end: null });
+    expect(eventRange("Veröffentlicht am 2. Dezember 2026 – 19. Dezember 2026")).toEqual({ start: "2026-12-19", end: null });
+    // "ore 10 - 12 dicembre" is 12 December from 10 o'clock, not 10 to 12 December.
+    expect(eventRange("ore 10 - 12 dicembre 2026")).toEqual({ start: "2026-12-12", end: null });
+    expect(eventRange("dalle 10 alle 12 del 19 dicembre 2026")).toEqual({ start: "2026-12-19", end: null });
+  });
+
+  it("reads days of one month written in other ways", () => {
+    expect(eventRange("December 19-20, 2026")).toEqual({ start: "2026-12-19", end: "2026-12-20" });
+    expect(eventRange("Dec 19 to 21")).toBeNull();
+    expect(eventRange("Dec 19 to 21", { reference: "2026-12-01" })).toEqual({ start: "2026-12-19", end: "2026-12-21" });
+    expect(eventRange("il 19 e il 20 dicembre 2026")).toEqual({ start: "2026-12-19", end: "2026-12-20" });
+    expect(eventRange("19, 20 e 27 dicembre 2026")).toEqual({ start: "2026-12-19", end: "2026-12-27" });
+    expect(eventRange("Lunedì 25 dicembre 2026, dalle 18:00 alle 20:00")).toEqual({ start: "2026-12-25", end: null });
+  });
+
+  it("takes the day of a UTC moment in the organization's time zone, and keeps the day of a local one", () => {
+    const rome = { timeZone: "Europe/Rome" };
+    // Midnight in Rome as a UTC date-time, as many APIs serialize an all-day event.
+    expect(eventRange("2026-12-19T23:00:00.000Z", rome)).toEqual({ start: "2026-12-20", end: null });
+    expect(eventRange("2026-12-19T23:00:00.000Z")).toEqual({ start: "2026-12-19", end: null });
+    expect(eventRange(Date.UTC(2026, 11, 19, 23, 30) / 1000, rome)).toEqual({ start: "2026-12-20", end: null });
+    expect(eventRange("2026-12-19T23:30:00+00:00", rome)).toEqual({ start: "2026-12-20", end: null });
+    // A date-time written with its own offset keeps its day.
+    expect(eventRange("2026-12-20T00:30:00+01:00", rome)).toEqual({ start: "2026-12-20", end: null });
+    expect(eventRange("2026-12-19T20:00:00-05:00", rome)).toEqual({ start: "2026-12-19", end: null });
+    expect(eventRangeOf("2026-12-18T23:00:00Z", "2026-12-20T22:59:00Z", rome)).toEqual({ start: "2026-12-19", end: "2026-12-20" });
+    // Not a time zone: UTC.
+    expect(eventRange("2026-12-19T23:00:00Z", { timeZone: "Mars/Olympus" })).toEqual({ start: "2026-12-19", end: null });
+  });
+
   it("reads nothing from values without a date, with more than two, or that end before they start", () => {
     for (const v of ["", "All day", "ore 17:00", null, undefined, {}, "2026-02-30", "1 gennaio 2026, 2 gennaio 2026, 3 gennaio 2026", "20 dicembre 2026 - 1 dicembre 2026"]) {
       expect(eventRange(v)).toBeNull();

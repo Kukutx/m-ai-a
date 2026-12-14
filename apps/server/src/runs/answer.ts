@@ -96,11 +96,12 @@ export function knowledgeSearch(
   const max = opts.max ?? 30;
   const seen = new Set(sources.map((x) => `${x.documentId}:${x.content.slice(0, 200)}`));
   const byPeriod = async (p: SearchPeriod, list: (p: SearchPeriod) => Promise<PeriodEvents>): Promise<{ text: string; fresh: SourcePassage[] }> => {
-    const { total, events } = await list(p);
+    const { total, events, pages } = await list(p);
     const span = p.from === p.to ? `on ${p.from}` : `from ${p.from} to ${p.to}`;
     const caveat =
       "Only documents that state an event date are in this list and count. If other sources may describe more events, " +
-      "also search by keywords, and add only events whose date in the text falls in the period.";
+      "also search by keywords, and add only events whose date in the text falls in the period; " +
+      "give this count as the number of events with a stated date, never one you add up yourself.";
     if (!total) return { text: `No document states an event date ${span}. ${caveat}`, fresh: [] };
     const fresh: SourcePassage[] = [];
     const lines = events.map((e) => {
@@ -115,10 +116,16 @@ export function knowledgeSearch(
       return `- ${ref}${e.title}${index === undefined && e.url ? ` (${e.url})` : ""}: ${eventDays(e, opts.now)}`;
     });
     sources.push(...fresh);
-    const shown = events.length < total ? `, the first ${events.length} by date below (ask about a shorter period for the others)` : "";
+    const capped = events.length < total;
+    const shown = capped ? `, the first ${events.length} by date below` : "";
+    const rest = !capped
+      ? ""
+      : pages?.length
+        ? `\nSay that there are ${total}, that these are the first ${events.length}, and give the page that lists them all: ${pages.join(" ")}`
+        : `\nSay that there are ${total} and that these are the first ${events.length}; for the others, a shorter period can be asked.`;
     const text =
       `Events dated ${span} (an event over several days counts when any of its days is in the period): ${total} in all${shown}. In date order:\n` +
-      `${lines.join("\n")}\n${caveat}` +
+      `${lines.join("\n")}${rest}\n${caveat}` +
       (fresh.length ? `\n${sourcesBlock(fresh, opts.now)}` : "");
     return { text, fresh };
   };

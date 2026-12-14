@@ -795,6 +795,7 @@ function apiSettings(s, currentUrl) {
     modified: h("input", { name: "config.fields.modified", class: "mono", value: fields.modified ?? "", placeholder: "updated_at" }),
     eventDate: h("input", { name: "config.fields.eventDate", class: "mono", value: fields.eventDate ?? "", placeholder: "start_date" }),
     eventEnd: h("input", { name: "config.fields.eventEnd", class: "mono", value: fields.eventEnd ?? "", placeholder: "end_date" }),
+    eventsUrl: h("input", { name: "config.eventsUrl", type: "url", value: c.eventsUrl ?? "", placeholder: "https://www.example.com/events" }),
     bodyFormat: select(BODY_FORMATS, c.bodyFormat ?? "text", "config.bodyFormat"),
     dateOrder: select(DATE_ORDERS, c.dateOrder ?? "dmy", "config.dateOrder"),
     template: h("textarea", { name: "config.template", class: "mono", rows: 3, value: c.template ?? "", placeholder: "# {{title}}\n\n{{body}}" }),
@@ -833,6 +834,7 @@ function apiSettings(s, currentUrl) {
       bodyFormat: f.bodyFormat.value,
       dateOrder: f.dateOrder.value,
       ...opt("template", f.template),
+      ...opt("eventsUrl", f.eventsUrl),
       ...opt("urlTemplate", f.urlTemplate),
       pagination: {
         type: t,
@@ -902,6 +904,7 @@ function apiSettings(s, currentUrl) {
       ),
       field(tx("Event end field (optional)"), f.eventEnd, tx("When the API gives the event's last day in a field of its own.")),
     ),
+    field(tx("Events page (optional)"), f.eventsUrl, tx("The site's page that lists all events: the assistant gives it when a period has more events than it lists.")),
     field(
       tx("Date order"),
       f.dateOrder,

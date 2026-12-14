@@ -40,10 +40,25 @@ const YEAR = `(?:\\s*(?:de\\s+)?,?\\s*(\\d{4})(?!\\d)|\\s*[/'’]\\s*(\\d{2})(?!
 const ORDINAL = `(?:°|º|\\.|er)?`;
 /** `20 dicembre 2026`, `20 Dic/26`, `1° maggio`, `20. Dezember 2026`, `20 de diciembre de 2026`. */
 const DAY_FIRST = new RegExp(`(?<![\\p{L}\\p{N}])(\\d{1,2})${ORDINAL}\\s*(?:de\\s+)?${MONTH}${YEAR}`, "gu");
-/** Two days of one month: `19-21 dicembre 2026`, `dal 19 al 21 dicembre`, `19 e 20 dicembre`. */
-const DAY_SPAN = new RegExp(`(?<![\\p{L}\\p{N}])(\\d{1,2})${ORDINAL}\\s*(?:[-–—]|al|to|au|bis|y|e|and|&)\\s*(\\d{1,2})${ORDINAL}\\s*(?:de\\s+)?${MONTH}${YEAR}`, "gu");
+/** A number right after a word for a time of day (`ore 10 - 12 dicembre`) is an hour, not a day. */
+const NOT_AFTER_TIME = `(?<!\\b(?:ore|h|alle|dalle|at|um|ab|las)\\s+)`;
+/** Days of one month: `19-21 dicembre 2026`, `dal 19 al 21 dicembre`, `il 19 e il 20 dicembre`, `19, 20 e 27 dicembre` (first and last). */
+const DAY_SPAN = new RegExp(
+  `(?<![\\p{L}\\p{N}])${NOT_AFTER_TIME}(\\d{1,2})${ORDINAL}(?:\\s*,\\s*\\d{1,2}${ORDINAL})*\\s*(?:[-–—]|al|to|au|bis|y|e|et|und|and|&)\\s*(?:(?:il|l'|el|le|the|den|dem)\\s*)?(\\d{1,2})${ORDINAL}\\s*(?:de\\s+)?${MONTH}${YEAR}`,
+  "gu",
+);
 /** `Set 18 2026`, `December 20, 2026`, `Sep 4`. */
 const MONTH_FIRST = new RegExp(`(?<![\\p{L}\\p{N}])${MONTH}\\s*(\\d{1,2})(?:st|nd|rd|th)?(?![\\d:.]\\d|\\d)(?:,?\\s+(\\d{4})(?!\\d))?`, "gu");
+/** Two days of one month, the month first: `December 19-20, 2026`, `Dec 19 to 21`. */
+const MONTH_SPAN = new RegExp(
+  `(?<![\\p{L}\\p{N}])${MONTH}\\s*(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:[-–—]|to|through|thru|until|and|&)\\s*(\\d{1,2})(?:st|nd|rd|th)?(?![\\d:.]\\d|\\d)(?:,?\\s+(\\d{4})(?!\\d))?`,
+  "gu",
+);
+/**
+ * Words that say a date is when the text was published or changed, not when the event is (`Pubblicato il 10 dicembre`,
+ * `Updated: 02/12/2026`), in the languages of the month names (accents folded).
+ */
+const NOT_EVENT = /(?:pubblica|aggiorna|modifica|inserit|published|posted|updated|modified|last edited|publie|mis a jour|veroffentlicht|aktualisiert|geandert|publicad|actualizad)/;
 /** `2026-12-20`, also inside a date-time. */
 const ISO = /(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g;
 /** `20/12/2026`, `12.20.2026`, `2026/12/20`. */
@@ -100,12 +115,18 @@ function mentions(value: string, order: DayOrder | undefined): Mention[] | null 
     const m = MONTH_NAMES[x[1]!];
     if (m) found.push({ at: x.index!, len: x[0].length, y: x[3] ? +x[3] : null, m, d: +x[2]! });
   }
+  for (const x of text.matchAll(MONTH_SPAN)) {
+    const m = MONTH_NAMES[x[1]!];
+    if (m && +x[3]! > +x[2]!) found.push({ at: x.index!, len: x[0].length, y: x[4] ? +x[4] : null, m, d: +x[2]!, d2: +x[3]! });
+  }
   const usable = found.filter((f) => (f.y === null ? validDay(f.m, f.d) && (f.d2 === undefined || validDay(f.m, f.d2)) : valid(f.y, f.m, f.d) && (f.d2 === undefined || valid(f.y, f.m, f.d2))));
   usable.sort((a, b) => Number(b.y !== null) - Number(a.y !== null) || b.len - a.len || a.at - b.at);
   const kept: Mention[] = [];
   for (const f of usable) if (!kept.some((k) => f.at < k.at + k.len && k.at < f.at + f.len)) kept.push(f);
   kept.sort((a, b) => a.at - b.at);
-  return kept.flatMap(({ d2, ...k }) => (d2 === undefined ? [k] : [k, { ...k, d: d2 }]));
+  // A date the text says is its publication or last change is not the event's.
+  const own = kept.filter((k, i) => !NOT_EVENT.test(text.slice(i ? kept[i - 1]!.at + kept[i - 1]!.len : 0, k.at)));
+  return own.flatMap(({ d2, ...k }) => (d2 === undefined ? [k] : [k, { ...k, d: d2 }]));
 }
 
 const iso = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`;
@@ -130,7 +151,30 @@ export interface EventDateOptions {
   order?: DayOrder | undefined;
   /** For a date without any year: the year that puts it nearest this day (the document's publication). None: not read. */
   reference?: string | null | undefined;
+  /**
+   * The organization's time zone (IANA), for moments that carry no local day: Unix times and date-times in UTC
+   * (`2026-12-19T23:00:00Z` is 20 December in Europe/Rome). A date-time with another offset keeps the day it was written
+   * with (the event's own). None or not a zone: UTC.
+   */
+  timeZone?: string | null | undefined;
 }
+
+/** The calendar day of a moment in a time zone; UTC without one or when it is not a zone. */
+export function dayIn(at: Date, timeZone: string | null | undefined): string {
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at);
+      const part = (t: string) => parts.find((x) => x.type === t)?.value;
+      return `${part("year")}-${part("month")}-${part("day")}`;
+    } catch {
+      // not a time zone: UTC
+    }
+  }
+  return at.toISOString().slice(0, 10);
+}
+
+/** A date-time in UTC (`Z`, `+00:00`): its day is the one of the time zone. */
+const UTC_DATE_TIME = /(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:[.,]\d+)?)?\s*(?:Z|[+-]00:?00)(?![\d:])/gi;
 
 /**
  * The event's days in a value: an ISO date or date-time, a Unix time, or a text with one date or two (a range such as
@@ -143,7 +187,7 @@ export function eventRange(value: unknown, o: EventDateOptions = {}): EventRange
   if (typeof value === "number") {
     if (!Number.isFinite(value) || value <= 0) return null;
     const t = new Date(value < 1e11 ? value * 1000 : value);
-    return Number.isNaN(t.getTime()) ? null : checked({ start: t.toISOString().slice(0, 10), end: null });
+    return Number.isNaN(t.getTime()) ? null : checked({ start: dayIn(t, o.timeZone), end: null });
   }
   if (Array.isArray(value)) {
     // A list of dates (one per day, or start and end): first and last.
@@ -156,8 +200,14 @@ export function eventRange(value: unknown, o: EventDateOptions = {}): EventRange
   if (typeof value !== "string") return null;
   // Tags of an HTML value are not dates; a `<time datetime>` is.
   const datetimes = [...value.matchAll(/<time\b[^<>]*\sdatetime\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]!);
-  const text = (datetimes.length ? datetimes.join(" - ") : value.replace(/<[^<>]*>/g, " ")).replace(/&nbsp;| /g, " ").trim();
+  let text = (datetimes.length ? datetimes.join(" - ") : value.replace(/<[^<>]*>/g, " ")).replace(/&nbsp;| /g, " ").trim();
   if (!text || text.length > 400) return null;
+  if (o.timeZone) {
+    text = text.replace(UTC_DATE_TIME, (all, day: string, h: string, min: string, sec: string | undefined) => {
+      const at = new Date(`${day}T${h}:${min}:${sec ?? "00"}Z`);
+      return Number.isNaN(at.getTime()) ? all : dayIn(at, o.timeZone);
+    });
+  }
   // A value that is only a numeric date with the year last reads day first unless the source says otherwise.
   const whole = /^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$/.test(text);
   const found = mentions(text, o.order ?? (whole ? "dmy" : undefined));
@@ -222,7 +272,10 @@ export function searchPeriod(from: unknown, to: unknown): { from: string; to: st
 }
 
 /** The event days of a pushed document (DocumentInput `eventStart`, `eventEnd`), as stored; none when the start does not read. */
-export function documentEvent(input: { eventStart?: string | null | undefined; eventEnd?: string | null | undefined }): { eventStart?: string; eventEnd?: string | null } {
-  const r = input.eventStart ? eventRangeOf(input.eventStart, input.eventEnd) : null;
+export function documentEvent(
+  input: { eventStart?: string | null | undefined; eventEnd?: string | null | undefined },
+  timeZone?: string | null,
+): { eventStart?: string; eventEnd?: string | null } {
+  const r = input.eventStart ? eventRangeOf(input.eventStart, input.eventEnd, { timeZone }) : null;
   return r ? { eventStart: r.start, eventEnd: r.end } : {};
 }
