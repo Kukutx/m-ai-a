@@ -577,7 +577,7 @@ export function readOnly(form) {
 }
 
 // ------------------------------------------------------------------ dialogs
-export function modal(title, content, { wide = false } = {}) {
+export function modal(title, content, { wide = false, full = false } = {}) {
   // Where the focus goes back when the dialog closes: the control that opened it, also when it was busy (disabled) meanwhile.
   const opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : lastFocus;
   // Asks first when a form in it has unsaved changes (see guardUnsaved).
@@ -592,6 +592,8 @@ export function modal(title, content, { wide = false } = {}) {
     h("div", { class: "dlg-body" }, content),
   );
   if (wide) dlg.style.width = "min(900px, calc(100vw - 32px))";
+  // A settings editor in categories (lib/sections.js): nearly the whole window, its parts scroll on their own.
+  if (full) dlg.classList.add("sf-dialog");
   dlg.addEventListener("cancel", (e) => {
     if (!hasUnsaved(dlg)) return;
     e.preventDefault();

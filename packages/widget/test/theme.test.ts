@@ -272,6 +272,19 @@ describe("theme resolution", () => {
     expect(contrast(lightLink, "#f5f6f7")).toBeGreaterThanOrEqual(4.5);
   });
 
+  it("outlines and highlights in the accent stay visible on the dark theme; filled parts keep the accent", () => {
+    const css = themeCss(state({ preset: "institutional", accent: "#305631", dark: true }));
+    const darkUi = token(css, "--ga-accent-ui", ":host([data-ga-scheme=dark]){")!;
+    expect(contrast(darkUi, "#17181b")).toBeGreaterThanOrEqual(3);
+    // The same hue, lighter: not white.
+    expect(darkUi).not.toBe("#ffffff");
+    // Light theme: the accent itself where it already stands out.
+    expect(token(css, "--ga-accent-ui")).toBe("#305631");
+    // Filled parts (buttons, the visitor's messages) keep the brand colour in both themes.
+    expect(token(css, "--ga-accent")).toBe("#305631");
+    expect(css.slice(css.indexOf(":host([data-ga-scheme=dark]){"))).not.toMatch(/--ga-accent:/);
+  });
+
   it("writes the theme last and sets the variant attributes on the host", () => {
     const root = shadow();
     setStyle(root, "styles", ":host{--ga-accent:#000}", true);
