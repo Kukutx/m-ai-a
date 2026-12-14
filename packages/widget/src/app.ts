@@ -19,6 +19,7 @@ import { availability, handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
 import { Composer } from "./composer.js";
 import { keptAck, PrivacyAck } from "./privacy-ack.js";
+import { tabProbe, type TabProbe } from "./tab-probe.js";
 import { I, h, label, retint, themeImage } from "./dom.js";
 import { errorText } from "./format.js";
 import en from "./i18n/en.js";
@@ -156,6 +157,10 @@ class App {
   private resumed = false;
   /** The announcement about to be read out (announce). */
   private announcing = 0;
+  /** Other tabs of this browser: whether one has a conversation open on screen (resumeGate, 1.0.50). */
+  private tabs: TabProbe | null = null;
+  /** Each open's question to the other tabs; a close or a later open makes an earlier one's answer moot. */
+  private gateSeq = 0;
   private historyBtn!: HTMLButtonElement;
   /** Keep the conversation on this device, or stop (1.0.49): its text, and under it what that means. */
   private keepBtn!: HTMLButtonElement;
@@ -301,6 +306,7 @@ class App {
       this.stopWatching();
       clearInterval(this.waitTick);
       this.chat.destroy();
+      this.tabs?.close();
       this.composer?.recognition?.abort();
       this.chat.human.look(false);
       this.chat.human.unfollow();
@@ -503,7 +509,9 @@ class App {
       .then(async () => {
         // Opened again with a conversation on this device (1.0.50), first: one the visitor closed is asked about, with
         // nothing of it on screen or read from the server, also for the paused screen (theme.resumeConversation).
-        const asked = this.resumeGate(desktop);
+        const asked = await this.resumeGate(desktop);
+        // Closed or opened again meanwhile: that decides.
+        if (asked === null) return;
         this.body.style.visibility = "";
         // Paused: the stored conversation is read first. A person may handle it (it goes on, shown now), and it is
         // followed meanwhile, so a person taking it over replaces the paused screen with it.
@@ -578,6 +586,7 @@ class App {
     if (!this.opened || this.ctx.options.inline) return;
     this.opened = false;
     this.resumed = false;
+    this.gateSeq++;
     this.markActive(true);
     this.chat.human.look(false);
     this.composer.recognition?.abort();
@@ -753,6 +762,11 @@ class App {
   private build() {
     this.built = true;
     const { ctx, env, nav, chat, client } = this;
+    // Answers the other tabs: this conversation is on screen here while the panel is open and shows it (not out of
+    // sight while this open decides, nor held behind the question).
+    this.tabs = tabProbe(client.key("tabs"), () =>
+      this.opened && this.body.style.visibility !== "hidden" && !chat.isHeld ? chat.conversationId : null,
+    );
     // First, so the theme's sheets override its defaults. Constructed stylesheets also work under a strict CSP.
     setStyle(ctx.root, "base", STYLES, true);
 
@@ -1500,10 +1514,11 @@ class App {
    * At an open, with a conversation on this device (1.0.50). Left alone longer than theme.resumeAfterMinutes (30; 0:
    * never), a new one starts, nothing asked. Otherwise, unless this tab had the chat open on its last page,
    * theme.resumeConversation decides: `ask` (default) shows the question and nothing of the conversation (also when the
-   * page opens the chat, without taking the focus), `new` starts one, `continue` shows it as before. True when the
-   * question is on screen.
+   * page opens the chat, without taking the focus, and unless another tab has it open on screen now), `new` starts one,
+   * `continue` shows it as before. True when the question is on screen; null when the panel was closed or opened again
+   * meanwhile.
    */
-  private resumeGate(desktop: boolean): boolean {
+  private async resumeGate(desktop: boolean): Promise<boolean | null> {
     const { chat } = this;
     const theme = this.env.cfg?.theme;
     const id = chat.conversationId;
@@ -1528,6 +1543,15 @@ class App {
       return false;
     }
     if (leftOpen || mode !== "ask") {
+      this.markActive();
+      return false;
+    }
+    // Open on screen in another tab of this browser now: asking here protects nothing (tab-probe.ts). Out of sight
+    // while the other tabs answer (PROBE_MS at most); no answer: asked.
+    const seq = ++this.gateSeq;
+    const elsewhere = (await this.tabs?.shownElsewhere(id)) ?? false;
+    if (seq !== this.gateSeq || !this.opened) return null;
+    if (elsewhere) {
       this.markActive();
       return false;
     }

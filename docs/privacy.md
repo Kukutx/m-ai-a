@@ -214,8 +214,11 @@ A conversation stays on the device as the widget's storage says (above). What a 
   conversation, which is not read from the server until **Continue** (also not for the paused screen, nor while the
   settings are read again). A reload or another page while the question is on screen asks again. **New chat**, or a
   question asked instead, starts a new conversation, as the menu's **New chat** does. Not asked: on the next pages of a
-  tab that had the chat open (another tab, or a tab closed with the chat open, is asked), and for a conversation the
-  visitor chose to keep on the device (**Keep for 7 days**, whose notice says that anyone using the browser can open it).
+  tab that had the chat open (another tab, or a tab closed with the chat open, is asked); while another tab of this
+  browser has the same widget's chat open on that conversation (it is in view there anyway: before asking, the tabs are
+  asked through a `BroadcastChannel` named after the widget, with only the conversation id; no answer within 150 ms, or
+  no `BroadcastChannel`, asks); and for a conversation the visitor chose to keep on the device (**Keep for 7 days**,
+  whose notice says that anyone using the browser can open it).
 - `continue`: the conversation shows at once, as before 1.0.50. `new`: such an opening starts a new one.
 - `resumeAfterMinutes` (30 when absent, 0 never, at most 1,440): a conversation left alone longer starts new at the next
   opening without asking, whatever the setting, unless a person on the team is handling it or a request for one is open.

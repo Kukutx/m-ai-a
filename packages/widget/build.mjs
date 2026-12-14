@@ -297,10 +297,11 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // only from the assistant's host or the page's own site, follow a new accent, and a refused one is not asked again.
 // App 200 KB (2026-12-14, 1.0.49; measured 203,847 / 62,653 B gzip): the leave-a-contact form's review fixes (the privacy
 // acknowledgement, a person who joined meanwhile).
-// App 208 KB (2026-12-14, 1.0.50; measured 211,963 / 64,665 B gzip, 8,116 B more than 203,847): a calm chat. The line under
+// App 209 KB (2026-12-14, 1.0.50; measured 213,045 / 64,762 B gzip, 9,198 B more than 203,847): a calm chat. The line under
 // messages on hover or tap, one source marker per paragraph, quick replies, an empty chat that starts as a conversation
-// (or the start screen as before), asking before showing a conversation the visitor closed, deleting it from the menu.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.7 * 1024, app: 208 * 1024, look: 19 * 1024 };
+// (or the start screen as before), asking before showing a conversation the visitor closed (not while another tab shows
+// it), deleting it from the menu.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.7 * 1024, app: 209 * 1024, look: 19 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

@@ -377,6 +377,8 @@ test("asked again some minutes after a hand-back, the wait ends while no page is
     // Later, another page of the site.
     const next = await context.newPage();
     const b = await openChat(next, w.widget.id);
+    // A new tab, the one with the chat closed: asked first whether to continue (theme.resumeConversation "ask", 1.0.50).
+    await b.panel.getByRole("button", { name: "Continua", exact: true }).click();
     await expect(b.panel.locator(".ga-busy")).toHaveCount(1);
     await expect(b.panel.locator(".ga-propose")).toHaveCount(0);
     await expect(b.panel.locator(".ga-system", { hasText: SAID_YES })).toHaveCount(2);

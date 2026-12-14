@@ -3576,6 +3576,8 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
   type W = ReturnType<typeof mount>;
   const button = (w: W, text: string) => w.$$(".ga-resume .ga-btn").find((b) => b.textContent === text) as HTMLButtonElement;
   const shows = (w: W) => w.root.textContent!.includes(SECRET) || w.root.textContent!.includes("L'anagrafe è aperta");
+  // The open has decided whether to ask (the panel is out of sight until then, also while other tabs answer).
+  const decided = (w: W) => w.$(".ga-body")?.style.visibility !== "hidden";
   // A conversation kept on this device, in a new tab.
   const device = (more: Record<string, string> = {}) =>
     sessionStorage.clear() ??
@@ -3645,7 +3647,7 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
       device(more);
       const w = mount(undefined, theme, stored);
       w.handle.open();
-      await until(() => w.$(".ga-welcome"));
+      await until(() => decided(w) && w.$(".ga-welcome"));
       await tick();
       const label = JSON.stringify([theme, more]);
       expect(!!w.$(".ga-resume"), label).toBe(!fresh);
@@ -3663,7 +3665,7 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
       device();
       const w = mount(undefined, theme, stored, { open });
       w.handle.open();
-      await until(() => w.$(".ga-welcome") || w.$(".ga-msg"));
+      await until(() => decided(w) && (w.$(".ga-welcome") || w.$(".ga-msg")));
       await tick();
       await tick();
       expect(!!w.$(".ga-resume"), want).toBe(want === "asked");
@@ -3694,6 +3696,40 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
       expect(!!w.$(".ga-resume"), tab).toBe(asked);
       expect(w.root.textContent!.includes(SECRET), tab).toBe(!asked);
       w.handle.destroy();
+    }
+    sessionStorage.clear();
+  });
+
+  it("another tab has it open on screen now: not asked (it is in view there); that tab's panel closed, or another widget's tab: asked", async () => {
+    device({ "m-ai-a:wgt_2:conversation": "conv_1" });
+    for (const [other, asked] of [
+      ["wgt_1 open", false],
+      ["wgt_1 closed", true],
+      ["wgt_2 open", true],
+    ] as const) {
+      sessionStorage.clear();
+      const [widgetId, state] = other.split(" ");
+      const a = mount(undefined, { resumeConversation: "continue" }, stored, { widgetId });
+      a.handle.open();
+      await until(() => a.root.textContent!.includes(SECRET));
+      if (state === "closed") a.handle.close();
+      // The other tab: its own sessionStorage.
+      sessionStorage.clear();
+      const b = mount(undefined, ASK, stored);
+      b.handle.open();
+      await until(() => b.$(".ga-resume") || b.root.textContent!.includes(SECRET));
+      expect(!!b.$(".ga-resume"), other).toBe(asked);
+      expect(b.root.textContent!.includes(SECRET), other).toBe(!asked);
+      // The tab that was asked does not answer for the conversation it holds behind the question.
+      if (asked) {
+        sessionStorage.clear();
+        const c = mount(undefined, ASK, stored);
+        c.handle.open();
+        await until(() => c.$(".ga-resume"));
+        c.handle.destroy();
+      }
+      a.handle.destroy();
+      b.handle.destroy();
     }
     sessionStorage.clear();
   });
