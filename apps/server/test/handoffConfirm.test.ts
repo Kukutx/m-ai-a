@@ -603,13 +603,8 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
 
     it("has no limit for a request recorded outside the operator hours", async () => {
       const token = await session("main");
-      // Set by hand: the hours logic that records requests for later is not there yet.
-      const conv = await conversation(token);
-      await sql`UPDATE conversations SET handoff_outside_at = now() WHERE id = ${conv}`;
-      const r = await handoff(token, conv);
-      expect(r.expiresAt).toBeNull();
-      expect(await sql`SELECT 1 FROM handoff_waits WHERE conversation_id = ${conv}`).toHaveLength(0);
-      // Recorded outside the hours after its wait started: the round does not end it either.
+      // A request recorded outside the hours by the hours logic: operatorHours.test.ts. Marked after its wait started
+      // (set by hand here): the round does not end it either.
       const conv2 = await conversation(token);
       await handoff(token, conv2);
       await sql`UPDATE conversations SET handoff_outside_at = now() WHERE id = ${conv2}`;

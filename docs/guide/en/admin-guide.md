@@ -453,6 +453,15 @@ Click its title. You see who wrote each message (**Visitor**, **Assistant** or t
 
 A request that ends without a person leaves **Waiting** and is listed under **Resolved**, marked **Nobody joined in time** (the **Maximum wait** passed) or **Cancelled by the visitor**, with how long the visitor waited. A reply still reaches the visitor while their chat is open: under such a request the reply box says so.
 
+### Operator hours
+
+**Operator hours** (under **Activity**) says when people of your organization answer requests for a person, for every assistant with human handoff on. With **At any time** (the default) every request is accepted, as before. With **On a weekly schedule**:
+
+- set the **Time zone** (for example Europe/Rome; summer time is followed), up to four ranges a day under **Weekly hours** (24-hour clock; an end at 00:00 is midnight) and, under **Special days**, holidays or days with other hours (a day without ranges is closed; **Every year** repeats it);
+- choose **When a visitor asks for a person outside these hours**: **Show the contacts** (nothing reaches the team; the visitor reads that nobody is available now, when the team is back, and the contacts of the assistant's handoff settings; **Message outside hours** replaces the built-in text) or **Record the request** (it waits in the Inbox without a **Maximum wait**, marked **Left outside hours**, and the visitor reads when the team will reply).
+
+The page says whether the team is available now. The widget's start screen shows it to visitors ("Someone from the team is available until 17:00.", "The team is back tomorrow at 9:00."), with a green or grey dot, also on the person button; widgets show a change within about a minute. Outside hours the Inbox shows a line above the list with the next opening.
+
 ## Quality tests
 
 **What it is for.** Test sets of real questions with what a good answer must contain. Run them after every change of instructions, knowledge or model, to see whether quality went up or down before visitors notice. The list shows **Test set**, **Assistant**, **Questions**, **Last run** and **Score**, with **Open**.

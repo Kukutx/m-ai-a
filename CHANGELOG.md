@@ -2,6 +2,15 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.49 (Unreleased)
+
+### Changed
+
+- **Operator hours: visitors see whether someone from the team is available, and outside the hours the chat says when the team is back.** A new console page, **Operator hours** (under **Activity**; `GET`/`PUT /v1/admin/operator-hours`, read with `config:read`, saved with `config:write`, audited as `operator-hours.upsert`), sets when people of the organization answer requests for a person, for every assistant with human handoff on: **At any time** (the default, and every organization after the upgrade: nothing changes) or **On a weekly schedule**, with a **Time zone** (summer time followed), up to four ranges a day (an end at 00:00 is midnight, so a day can run into the next), and **Special days** (holidays or other hours, once or **Every year**). The page and the Inbox say whether the team is available now. **When a visitor asks for a person outside these hours**: **Show the contacts** (the default; nothing reaches the team, the visitor reads «Al momento non c'è nessuno del team disponibile. Il team torna lunedì alle 9:00.», or the **Message outside hours**, with the contacts of the assistant's handoff settings as buttons, and no wait) or **Record the request** (the request waits in the Inbox without the **Maximum wait**, marked **Left outside hours**, the webhook's `handoff.requested` carries `outsideHours` and `opensAt`, and the visitor reads «Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: ti risponderanno qui a partire da lunedì alle 9:00.»; the wait strip says when the team is back instead of the minutes). The assistant no longer says the team was notified when the request was not passed on, and does not promise a quick reply to one recorded outside hours. With a schedule, the widget's start screen shows a line with a green or grey dot («Una persona del team è disponibile fino alle 17:00.», «Il team torna domani alle 9:00.», «Una persona del team è disponibile ora.»; in all eight languages), the person button carries the same dot and says it to screen readers, and the public config carries `handoff.availability` (`open`, `opensAt`, `closesAt`) and each language's `availability` text; an open chat reads the settings again once the opening or closing time has passed. Outside hours the Inbox shows a line above the list with the next opening. The widget's chat code grows by 1.9 KB (0.5 KB compressed; its budget is now 185 KB); the loader is unchanged.
+
+### Rolling back to 1.0.48
+
+- **Operator hours:** the schedule stays stored in `tenants.operator_hours` (migration 056, already applied in 1.0.47; this version adds no migration), but 1.0.48 ignores it: requests for a person are taken at any time again, the widget shows no availability, and requests recorded outside hours keep their mark (`handoff_outside_at`) but show it nowhere. Back on 1.0.49 the schedule applies again as it was.
 ## 1.0.48
 
 ### Changed
