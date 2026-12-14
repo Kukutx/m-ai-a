@@ -31,7 +31,7 @@ export function MAiA(props: MAiAProps): ReactElement | null {
   // What the loader reads, written before the slot is added (effects run in this order) and again when a prop changes.
   useEffect(() => {
     const [srv, wgt, inl, opts] = JSON.parse(settings) as [string, string, boolean, MAiAOptions];
-    slot.server = srv.replace(/\/+$/, "");
+    slot.server = withoutEndSlashes(srv);
     slot.nonce = opts.nonce;
     slot.container = inl ? box.current : null;
     const config: LoaderConfig = { ...opts, widgetId: wgt };
@@ -53,6 +53,13 @@ export function MAiA(props: MAiAProps): ReactElement | null {
   }, [slot]);
 
   return inline ? createElement("div", { id, ref: box, className, style }) : null;
+}
+
+/** The address without its last slashes (a loop: a regular expression would take quadratic time on many slashes). */
+function withoutEndSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === "/") end--;
+  return s.slice(0, end);
 }
 
 let boxes = 0;

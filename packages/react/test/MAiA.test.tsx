@@ -59,7 +59,7 @@ describe("<MAiA>", () => {
   });
 
   it("as the floating button: nothing rendered in the tree, the options reach the loader", async () => {
-    const { container } = render(<pkg.MAiA server={`${SERVER}/`} widget="wgt_1" locale="it" position="bottom-left" offsetY={96} launcherLabel="Serve aiuto?" />);
+    const { container } = render(<pkg.MAiA server={`${SERVER}//`} widget="wgt_1" locale="it" position="bottom-left" offsetY={96} launcherLabel="Serve aiuto?" />);
     await settle();
     expect(container.innerHTML).toBe("");
     expect(h.hosts()).toHaveLength(1);
