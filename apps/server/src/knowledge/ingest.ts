@@ -40,6 +40,9 @@ export interface DocumentPayload {
   /** Dates the document declares (ISO 8601 date or date-time), shown to the model with its passages. */
   published?: string | null | undefined;
   modified?: string | null | undefined;
+  /** When it is an event: its first and last day (YYYY-MM-DD, see eventDates.ts); end null for one day. */
+  eventStart?: string | null | undefined;
+  eventEnd?: string | null | undefined;
 }
 
 const MAX_HNSW_DIM = 2000;
@@ -156,6 +159,8 @@ export async function upsertDocument(
     within ? fn(within) : (deps.sql.begin(fn) as Promise<T>);
   const published = doc.published ?? null;
   const modified = doc.modified ?? null;
+  const eventStart = doc.eventStart ?? null;
+  const eventEnd = eventStart ? (doc.eventEnd ?? null) : null;
   // Dates are not part of the hash: a date-only change updates the row without re-chunking or re-embedding.
   const hash = documentHash(doc);
   const model = deps.embeddings?.model ?? null;
@@ -169,8 +174,8 @@ export async function upsertDocument(
     const id = existing[0].id;
     // Guarded by the hash read above: if another upsert stored new content meanwhile, its dates stay.
     const touch = async (q: Tx) => {
-      await q`UPDATE documents SET published_at = ${published}, modified_at = ${modified}, updated_at = now()
-        WHERE id = ${id} AND content_hash = ${hash}`;
+      await q`UPDATE documents SET published_at = ${published}, modified_at = ${modified}, event_start = ${eventStart}, event_end = ${eventEnd},
+        updated_at = now() WHERE id = ${id} AND content_hash = ${hash}`;
     };
     if (fence) {
       await inTx(async (tx) => {
@@ -204,15 +209,15 @@ export async function upsertDocument(
     let id = existing[0]?.id;
     if (id) {
       await tx`UPDATE documents SET title = ${doc.title}, url = ${doc.url}, published_at = ${published}, modified_at = ${modified},
-        content_hash = ${hash}, updated_at = now() WHERE id = ${id}`;
+        event_start = ${eventStart}, event_end = ${eventEnd}, content_hash = ${hash}, updated_at = now() WHERE id = ${id}`;
       await tx`DELETE FROM chunks WHERE document_id = ${id}`;
     } else {
       id = newId("doc");
       await tx`
-        INSERT INTO documents (id, tenant_id, source_id, external_id, title, url, published_at, modified_at, content_hash)
-        VALUES (${id}, ${source.tenant_id}, ${source.id}, ${doc.externalId}, ${doc.title}, ${doc.url}, ${published}, ${modified}, ${hash})
+        INSERT INTO documents (id, tenant_id, source_id, external_id, title, url, published_at, modified_at, event_start, event_end, content_hash)
+        VALUES (${id}, ${source.tenant_id}, ${source.id}, ${doc.externalId}, ${doc.title}, ${doc.url}, ${published}, ${modified}, ${eventStart}, ${eventEnd}, ${hash})
         ON CONFLICT (source_id, external_id) DO UPDATE SET title = EXCLUDED.title, url = EXCLUDED.url,
-          published_at = EXCLUDED.published_at, modified_at = EXCLUDED.modified_at,
+          published_at = EXCLUDED.published_at, modified_at = EXCLUDED.modified_at, event_start = EXCLUDED.event_start, event_end = EXCLUDED.event_end,
           content_hash = EXCLUDED.content_hash, updated_at = now()`;
     }
     const docId = id;
@@ -754,12 +759,12 @@ export async function ingestSource(
 }
 
 /**
- * A source's documents, their content and publication dates (the latest ones join a search for news), in one value:
- * it differs after a sync that changed any.
+ * A source's documents, their content, publication dates (the latest ones join a search for news) and event days (a
+ * search by period lists them), in one value: it differs after a sync that changed any.
  */
 async function documentsPrint(sql: Sql, tenantId: string, sourceId: string): Promise<string> {
   const [r] = await sql<{ n: number; h: string | null }[]>`
-    SELECT count(*)::int AS n, md5(string_agg(id || ':' || content_hash || ':' || coalesce(published_at::text, ''), ',' ORDER BY id)) AS h
+    SELECT count(*)::int AS n, md5(string_agg(id || ':' || content_hash || ':' || coalesce(published_at::text, '') || ':' || coalesce(event_start, '') || ':' || coalesce(event_end, ''), ',' ORDER BY id)) AS h
     FROM documents WHERE tenant_id = ${tenantId} AND source_id = ${sourceId}`;
   return `${r?.n ?? 0}:${r?.h ?? ""}`;
 }
@@ -957,7 +962,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
             // Another url of this crawl stored the same document (a shared canonical url): point here too.
             storedHash = hashes.get(externalId) ?? null;
           } else {
-            storedHash = (await upsertDocument(deps, source, { externalId, title: page.title, url: externalId, content: page.text, published: page.published, modified: page.modified }, lease.fence)).hash;
+            storedHash = (await upsertDocument(deps, source, { externalId, title: page.title, url: externalId, content: page.text, published: page.published, modified: page.modified, eventStart: page.eventStart, eventEnd: page.eventEnd }, lease.fence)).hash;
             seen.add(externalId);
             hashes.set(externalId, storedHash);
           }
@@ -1000,12 +1005,13 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
 
     if (source.type === "api") {
       if (!source.config) throw new Error("the api source has no settings");
-      apiKey = apiStateKey(source);
+      const timeZone = await organizationTimeZone(deps.sql, tenantId, sourceId);
+      apiKey = apiStateKey(source, timeZone);
       // Validators are used only while the stored documents are still the ones that read produced.
       const state = apiState;
       const known = state?.key === apiKey && state.pages && state.documents === (await documentsDigest(deps.sql, sourceId)) ? state.pages : undefined;
       let storeFailures = 0;
-      const result = await syncApi(source.url!, source.config, {
+      const result = await syncApi(source.url!, { ...source.config, timeZone }, {
         allowPrivate: deps.allowPrivate,
         headers: openHeaders(deps.secretsKey, source.secret_headers_enc, { kind: "source", id: sourceId, tenantId }, deps.log),
         maxItems: source.max_pages,
@@ -1331,7 +1337,7 @@ function isPrivateRefusal(err: unknown): boolean {
  * Version of the page reader (HTML to text; chunking has CHUNKER_VERSION). Bump it when a change alters what a page
  * yields, so re-syncs read every page again instead of trusting 304 Not Modified.
  */
-export const PAGE_READER_VERSION = 6;
+export const PAGE_READER_VERSION = 7;
 /** Pages with more links than this are always fetched in full, so a 304 never replays a cut list. */
 const MAX_REPLAY_LINKS = 2000;
 
@@ -1466,9 +1472,25 @@ async function saveRefusal(tx: Tx, sourceId: string, refused: ApiSyncState["refu
     WHERE id = ${sourceId}`;
 }
 
-/** Validators stay valid while the url, settings, item limit, headers, readers and chunker are the same. */
-function apiStateKey(source: SourceRow): string {
-  return sha256Hex(JSON.stringify([API_READER_VERSION, PAGE_READER_VERSION, CHUNKER_VERSION, source.url, source.config, source.max_pages, source.secret_headers_enc ?? ""]));
+/** Validators stay valid while the url, settings, item limit, headers, readers, chunker and time zone of event days are the same. */
+function apiStateKey(source: SourceRow, timeZone: string | null): string {
+  const key = [API_READER_VERSION, PAGE_READER_VERSION, CHUNKER_VERSION, source.url, source.config, source.max_pages, source.secret_headers_enc ?? ""];
+  // Added only when set, so the validators of a source without one stay valid across the upgrade.
+  return sha256Hex(JSON.stringify(timeZone ? [...key, timeZone] : key));
+}
+
+/**
+ * The organization's time zone for event days that carry none (Unix times, UTC date-times): the one most of its assistants
+ * set (Style → Time zone), those using the source first; null (UTC) when none sets one.
+ */
+export async function organizationTimeZone(sql: Sql, tenantId: string, sourceId?: string): Promise<string | null> {
+  const [row] = await sql<{ tz: string }[]>`
+    SELECT style->>'timeZone' AS tz FROM assistants
+    WHERE tenant_id = ${tenantId} AND coalesce(style->>'timeZone', '') <> ''
+    GROUP BY 1
+    ORDER BY count(*) FILTER (WHERE ${sourceId ?? null}::text = ANY(source_ids)) DESC, count(*) DESC, 1
+    LIMIT 1`;
+  return row?.tz ?? null;
 }
 
 async function documentsDigest(sql: Tx, sourceId: string): Promise<string> {

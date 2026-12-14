@@ -2320,5 +2320,12 @@
 "Asked the visitor whether they want to talk to a person: nothing reached the team before their Yes.": "已询问访客是否要联系工作人员：访客选“是”之前，团队收不到任何内容。",
 "The request ended meanwhile without a person. A reply still reaches the visitor while their chat is open.": "该请求在此期间已结束，没有工作人员接入。只要访客的聊天窗口还开着，回复仍会送达。",
 "A request for a person ends because nobody joined in time": "联系工作人员的请求因无人及时接入而结束",
-"A visitor cancels their request for a person": "访客取消了联系工作人员的请求"
+"A visitor cancels their request for a person": "访客取消了联系工作人员的请求",
+"Event date field (optional)": "活动日期字段（可选）",
+"Event end field (optional)": "活动结束字段（可选）",
+"For events: the field with the event's date, or its first and last day (2026-12-19, 19 dicembre 2026, Sat, Dec 19 2026 - Sun, Dec 20 2026). The assistant can then list and count the events of a period.": "用于活动：存放活动日期或首末两天的字段（2026-12-19、19 dicembre 2026、Sat, Dec 19 2026 - Sun, Dec 20 2026）。助手据此可列出并统计某段时间内的活动。",
+"When the API gives the event's last day in a field of its own.": "当 API 把活动的最后一天放在单独的字段里时填写。",
+"event {0}": "活动 {0}",
+"Events page (optional)": "活动列表页面（可选）",
+"The site's page that lists all events: the assistant gives it when a period has more events than it lists.": "网站上列出全部活动的页面：当某段时间内的活动多于助手列出的数量时，助手会给出这个链接。"
 }

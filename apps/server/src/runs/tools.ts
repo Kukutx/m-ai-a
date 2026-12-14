@@ -42,15 +42,23 @@ export function maskedArgumentRefusal(tool: Pick<RunTool, "kind">, input: Record
 export const SEARCH_TOOL = "search_knowledge";
 export const HANDOFF_TOOL = "handoff_to_human";
 
+const DAY = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
+
 export const searchToolDef: ToolDef = {
   name: SEARCH_TOOL,
   description:
     "Search the knowledge base (documentation, help articles) and return numbered passages you can cite. " +
     "Use it when the sources already provided do not answer the question: try different keywords, synonyms, " +
-    "the product's own terms, or look up a related topic. Do not repeat a search with the same query.",
+    "the product's own terms, or look up a related topic. Do not repeat a search with the same query. " +
+    "For events on a date or in a period (today, this weekend, the next 30 days, a month, a year), also give `from` and `to`: " +
+    "the result then lists every event dated in that period, in date order, with how many there are in all.",
   parameters: {
     type: "object",
-    properties: { query: { type: "string", minLength: 2, maxLength: 300, description: "Search terms or a question." } },
+    properties: {
+      query: { type: "string", minLength: 2, maxLength: 300, description: "Search terms or a question." },
+      from: { ...DAY, description: "First day of the period, YYYY-MM-DD (from the current date in the user's message)." },
+      to: { ...DAY, description: "Last day of the period, YYYY-MM-DD; the same as `from` for one day." },
+    },
     required: ["query"],
     additionalProperties: false,
   },

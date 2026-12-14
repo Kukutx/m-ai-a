@@ -22,6 +22,9 @@ export interface ExtractedDocument {
   /** Dates the document declares (HTML metadata, Markdown front matter), ISO 8601. */
   published?: string | null;
   modified?: string | null;
+  /** HTML only: the days of the one event the page describes (schema.org markup), YYYY-MM-DD. */
+  eventStart?: string | null;
+  eventEnd?: string | null;
   /** Only the beginning was read: a PDF had more pages than the limit, an HTML page or a Word file more than HTML_LIMITS. */
   truncated?: boolean;
 }
@@ -127,6 +130,8 @@ async function extractAny(
         nofollow: page.nofollow,
         published: page.published,
         modified: page.modified,
+        eventStart: page.eventStart,
+        eventEnd: page.eventEnd,
         ...(cut ? { truncated: true } : {}),
       };
     }

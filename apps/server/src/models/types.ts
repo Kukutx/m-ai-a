@@ -62,6 +62,9 @@ export interface SourcePassage {
   /** Dates the document declares about itself (ISO 8601), when known. */
   published?: string | null | undefined;
   modified?: string | null | undefined;
+  /** When the document is an event: its first and last day (YYYY-MM-DD); end null for one day. */
+  eventStart?: string | null | undefined;
+  eventEnd?: string | null | undefined;
   /** A verified answer the team wrote (from an `answers` source). */
   verified?: boolean | undefined;
   /** Cosine similarity (0-1) to the question, when the vector search found the passage. */

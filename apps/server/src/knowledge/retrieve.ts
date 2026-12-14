@@ -33,6 +33,9 @@ interface Candidate {
   content: string;
   published_at: string | null;
   modified_at: string | null;
+  /** The event's first and last day, when the document is one (eventDates.ts). */
+  event_start: string | null;
+  event_end: string | null;
   /** From an `answers` source: a verified answer written by the team. */
   verified: boolean;
   /** Cosine distance to the question (vector search only). */
@@ -190,7 +193,7 @@ export function recencySources(fused: { c: Pick<Candidate, "document_id" | "sour
  */
 function newestDocuments(sql: Sql, log: Logger, p: RetrieveParams, sourceIds: string[], before: string): Promise<Candidate[]> {
   return sql<Candidate[]>`
-    SELECT c.id, d.id AS document_id, d.source_id, d.title, d.url, c.heading, c.content, d.published_at, d.modified_at, EXISTS (SELECT 1 FROM verified_answers va WHERE va.document_id = d.id) AS verified
+    SELECT c.id, d.id AS document_id, d.source_id, d.title, d.url, c.heading, c.content, d.published_at, d.modified_at, d.event_start, d.event_end, EXISTS (SELECT 1 FROM verified_answers va WHERE va.document_id = d.id) AS verified
     FROM documents d
     CROSS JOIN LATERAL (
       SELECT c.id, c.heading, c.content FROM chunks c
@@ -326,7 +329,7 @@ export async function retrieve(
   const keywordSearch = (tsq: string | null): Promise<Candidate[]> =>
     tsq
       ? sql<Candidate[]>`
-        SELECT c.id, c.document_id, c.source_id, d.title, d.url, c.heading, c.content, d.published_at, d.modified_at, EXISTS (SELECT 1 FROM verified_answers va WHERE va.document_id = d.id) AS verified
+        SELECT c.id, c.document_id, c.source_id, d.title, d.url, c.heading, c.content, d.published_at, d.modified_at, d.event_start, d.event_end, EXISTS (SELECT 1 FROM verified_answers va WHERE va.document_id = d.id) AS verified
         FROM chunks c JOIN documents d ON d.id = c.document_id, to_tsquery('simple', ${tsq}) q
         WHERE c.tenant_id = ${p.tenantId} AND c.source_id = ANY(${p.sourceIds})
           AND c.access && ${p.access} AND c.tsv @@ q AND c.id <> ALL(${excluded(p)}::text[])
@@ -374,7 +377,7 @@ export async function retrieve(
         // break ties as the keyword search does, so a question ranks its passages the same way every time.
         const hits = await tx<Candidate[]>`
           WITH nearest AS MATERIALIZED (
-            SELECT c.id, c.document_id, c.source_id, d.title, d.url, c.heading, c.content, d.published_at, d.modified_at,
+            SELECT c.id, c.document_id, c.source_id, d.title, d.url, c.heading, c.content, d.published_at, d.modified_at, d.event_start, d.event_end,
               EXISTS (SELECT 1 FROM verified_answers va WHERE va.document_id = d.id) AS verified, d.external_id, c.ord,
               c.embedding::vector(${dim}) <=> ${literal}::vector(${dim}) AS distance
             FROM chunks c JOIN documents d ON d.id = c.document_id
@@ -384,7 +387,7 @@ export async function retrieve(
               AND (${minSimilarity}::float8 = 0 OR (c.embedding::vector(${dim}) <=> ${literal}::vector(${dim})) <= 1 - ${minSimilarity}::float8)
             ORDER BY c.embedding::vector(${dim}) <=> ${literal}::vector(${dim})
             LIMIT ${PER_SOURCE_LIMIT})
-          SELECT id, document_id, source_id, title, url, heading, content, published_at, modified_at, verified, distance FROM nearest
+          SELECT id, document_id, source_id, title, url, heading, content, published_at, modified_at, event_start, event_end, verified, distance FROM nearest
           ORDER BY distance, external_id COLLATE "C", ord, source_id COLLATE "C", id`;
         // Asked only when the threshold left nothing and the question has word forms: whether any passage was compared.
         const offTopic =
@@ -542,6 +545,7 @@ export async function retrieve(
     content: c.content,
     published: c.published_at,
     modified: c.modified_at,
+    ...(c.event_start ? { eventStart: c.event_start, eventEnd: c.event_end } : {}),
     ...(c.verified ? { verified: true } : {}),
     ...(similarity.has(c.id) ? { similarity: similarity.get(c.id)! } : {}),
   });
@@ -806,4 +810,78 @@ async function rerankCandidates(reranker: Reranker, log: Logger, query: string, 
     log.warn({ err: (err as Error).message }, "rerank failed; using fused order");
     return ranked;
   }
+}
+
+/** Events a search by period lists at most; the count covers them all. */
+export const PERIOD_LIST_MAX = 40;
+
+/** The events of a period: how many there are in all, and the first ones in date order, one passage each. */
+export interface PeriodEvents {
+  total: number;
+  events: SourcePassage[];
+  /** When not all are listed: the pages that list all events, as the sources set them (`config.eventsUrl`). */
+  pages?: string[];
+}
+
+/**
+ * The documents of these sources the caller may read whose event days overlap the period from `from` to `to` (both
+ * included), in date order, with the first passage of each (index 0: the caller numbers them). Copies of one event in
+ * two sources or pages (the same title and first day) count once. Documents without event days are never listed.
+ */
+export async function eventsInRange(
+  sql: Sql,
+  p: Pick<RetrieveParams, "tenantId" | "sourceIds" | "access">,
+  period: { from: string; to: string },
+  max = PERIOD_LIST_MAX,
+): Promise<PeriodEvents> {
+  if (p.sourceIds.length === 0 || p.access.length === 0) return { total: 0, events: [] };
+  // The days index (migration 058) finds the documents of the period; the first passage the caller may read of each is
+  // looked up per document (no scan of all passages), and a document without one is not an event the caller may read.
+  const rows = await sql<(Omit<Candidate, "verified" | "distance"> & { total: number })[]>`
+    WITH matched AS (
+      SELECT c.id, d.id AS document_id, d.source_id, d.external_id, d.title, d.url, c.heading, c.content, d.published_at, d.modified_at,
+        d.event_start, d.event_end,
+        row_number() OVER (
+          PARTITION BY lower(regexp_replace(d.title, '[^[:alnum:]]+', ' ', 'g')), d.event_start
+          ORDER BY d.external_id COLLATE "C", d.source_id COLLATE "C", d.id) AS copy
+      FROM documents d
+      CROSS JOIN LATERAL (
+        SELECT c.id, c.heading, c.content FROM chunks c
+        WHERE c.document_id = d.id AND c.access && ${p.access} ORDER BY c.ord LIMIT 1) c
+      WHERE d.tenant_id = ${p.tenantId} AND d.source_id = ANY(${p.sourceIds}) AND d.event_start IS NOT NULL
+        AND d.event_start <= ${period.to} AND coalesce(d.event_end, d.event_start) >= ${period.from})
+    SELECT m.id, m.document_id, m.source_id, m.title, m.url, m.heading, m.content, m.published_at, m.modified_at,
+      m.event_start, m.event_end, count(*) OVER ()::int AS total
+    FROM matched m
+    WHERE m.copy = 1
+    ORDER BY m.event_start, coalesce(m.event_end, m.event_start), m.external_id COLLATE "C", m.source_id COLLATE "C", m.document_id
+    LIMIT ${max}`;
+  const total = rows[0]?.total ?? 0;
+  // Only when some are left out: where the visitor finds them all.
+  const pages =
+    total > rows.length
+      ? (
+          await sql<{ url: string }[]>`
+            SELECT DISTINCT config->>'eventsUrl' AS url FROM knowledge_sources
+            WHERE tenant_id = ${p.tenantId} AND id = ANY(${p.sourceIds}) AND coalesce(config->>'eventsUrl', '') <> ''
+            ORDER BY 1`
+        ).map((r) => r.url)
+      : [];
+  return {
+    total,
+    ...(pages.length ? { pages } : {}),
+    events: rows.map((c) => ({
+      index: 0,
+      chunkId: c.id,
+      documentId: c.document_id,
+      title: c.title,
+      url: c.url,
+      heading: c.heading,
+      content: c.content,
+      published: c.published_at,
+      modified: c.modified_at,
+      eventStart: c.event_start,
+      eventEnd: c.event_end,
+    })),
+  };
 }
