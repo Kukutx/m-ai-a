@@ -896,3 +896,16 @@ test("the optional launcher label appears on hover and keyboard focus", async ({
   await tabToButton(page);
   await expect(label).toBeVisible();
 });
+
+test("Escape stays in the panel after the focused suggested question disappears", async ({ page, request }) => {
+  const w = await town.widget(request, {});
+  await page.goto(`/demo?widget=${w.id}`);
+  await launcher(page).click();
+  const question = page.locator(".ga-suggestion").first();
+  await question.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".ga-msg-user")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ga-panel")).toBeHidden();
+  await expect(launcher(page)).toBeFocused();
+});

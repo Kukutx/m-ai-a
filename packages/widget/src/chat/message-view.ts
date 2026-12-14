@@ -83,7 +83,11 @@ export class MessageView {
     if (this.d.nav.view !== "chat" && !under) return;
     const passive = !under && this.passiveOnly();
     const welcome = this.body.querySelector(".ga-welcome");
-    if (!passive) welcome?.remove();
+    if (!passive && welcome) {
+      // Removing the focused question would send Escape and Tab to the host page.
+      if (welcome.querySelector(".ga-suggestion:focus")) this.body.focus({ preventScroll: true });
+      welcome.remove();
+    }
     const el = this.body.insertBefore(this.messageEl(vm), passive ? welcome : under);
     if (passive) {
       if (!welcome) this.body.appendChild(this.d.start());
