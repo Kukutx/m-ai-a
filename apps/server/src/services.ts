@@ -23,6 +23,7 @@ import { noteFailover, noteHelperUsage } from "./runs/timings.js";
 import { usageMeter } from "./insights/usageMeter.js";
 import { maskSecrets } from "./lib/secrets.js";
 import { setFetchUserAgent } from "./knowledge/safeFetch.js";
+import { ChannelService } from "./channels/core.js";
 import { setResponseLimits } from "./models/limits.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -99,7 +100,7 @@ export function createServices(
     deriveKey(cfg.SECRET_KEY, "widget-secret-encryption"),
     cfg.SECRET_KEY_PREVIOUS.map((k) => deriveKey(k, "widget-secret-encryption")),
   );
-  return {
+  const services: Services = {
     cfg,
     version: serverVersion(),
     sql,
@@ -127,4 +128,7 @@ export function createServices(
     mailer: overrides.mailer ?? createMailer(cfg),
     ingest: { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS, secretsKey, apiPageDelayMs: cfg.API_SOURCE_PAGE_DELAY_MS },
   };
+  // Asks questions and posts messages through the same functions as the widget's routes.
+  services.channels = new ChannelService(services);
+  return services;
 }

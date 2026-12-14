@@ -31,6 +31,7 @@ import { searchRoutes } from "./routes/search.js";
 import { playbookRoutes } from "./routes/playbooks.js";
 import { opsRoutes } from "./routes/ops.js";
 import { publicRoutes } from "./routes/public.js";
+import { channelRoutes } from "./routes/channels.js";
 import { serveDir } from "./static.js";
 import { demoSitesPayload, findDemoGallery, galleryKey } from "../templates/gallery.js";
 
@@ -54,6 +55,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   secondFactorRoutes(app, s);
   accountRoutes(app, s);
   inboxRoutes(app, s);
+  channelRoutes(app, s);
   evalRoutes(app, s);
   readinessRoutes(app, s);
   playbookRoutes(app, s);
@@ -178,9 +180,12 @@ export function createApp(s: Services): Hono<AppEnv> {
     maxSize: attachmentMax + 1024,
     onError: (c) => c.json({ error: { code: ErrorCode.FileTooLarge, message: "file too large", details: { limit: attachmentMax } } } satisfies ErrorBody, 413),
   });
+  // A messaging provider may send several messages in one call (channels, 1.0.51).
+  const channelLimit = bodyLimit({ maxSize: 1024 * 1024, onError: tooLarge });
   app.use("/v1/*", async (c, next) => {
     if (c.req.path.startsWith("/v1/admin/") || c.req.path.startsWith("/v1/platform/")) return next();
     if (c.req.method === "POST" && /^\/v1\/conversations\/[^/]+\/attachments$/.test(c.req.path)) return attachmentLimit(c, next);
+    if (c.req.path.startsWith("/v1/channels/")) return channelLimit(c, next);
     return publicBodyLimit(c, next);
   });
   const chatAuth = sessionAuth(s, widgets);

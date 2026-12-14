@@ -204,6 +204,11 @@ describe("confirmations hold for what they covered", () => {
       attachments: [withWidget({ features: { ...w.features, attachments: true } })],
       voice: [withWidget({ features: { ...w.features, voice: true } })],
       access: [withWidget({ access: "signed-in" })],
+      // A messaging provider receives every message (1.0.51): connecting one, or changing it, opens the review again.
+      channel: [
+        withWidget({ kind: "channel", channel: { provider: "telegram", enabled: true, missing: [], unreadable: false, publicHttps: true } }),
+        withWidget({ kind: "channel", channel: { provider: "whatsapp", enabled: false, missing: [], unreadable: false, publicHttps: true } }),
+      ],
     };
 
     it("covers exactly the fields tested here", () => {

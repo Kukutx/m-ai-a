@@ -43,6 +43,7 @@ import {
   VerifiedAnswerInput,
   Widget,
   WidgetInput,
+  WidgetListQuery,
   WidgetPatch,
   WidgetSecret,
 } from "@m-ai-a/protocol";
@@ -118,6 +119,7 @@ import type { AppEnv, Services } from "../env.js";
 import type { WidgetCache } from "../middleware.js";
 import { publicSuffixWildcard } from "../../auth/origin.js";
 import { secretOriginChanged } from "../../lib/storedSecrets.js";
+import { assertChannelReady } from "../../channels/store.js";
 import { hostingCountry } from "../../lib/vendor.js";
 
 /** Control characters no text file has (tabs and line breaks are fine): a binary file read as text. */
@@ -423,20 +425,31 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     });
 
   // ------------------------------------------------------------------- widgets
-  route(app, { method: "get", path: "/v1/admin/widgets", tag: A, summary: "List widgets", auth: "admin", response: { status: 200, schema: z.array(Widget) } },
-    async (c) => c.json((await listWidgets(sql, tid(c))).map((w) => toWidget(w, s.secretsKey))));
+  /** Nobody signs in to the site on a messaging service: a channel widget is for everyone (its people are anonymous). */
+  const channelAccess = () =>
+    badRequest("invalid body", [{ path: "access", message: "a channel widget is used by everyone: nobody signs in on a messaging service", code: "custom", reason: "channel_access" }]);
+  route(app, {
+      method: "get", path: "/v1/admin/widgets", tag: A, summary: "List widgets",
+      description: "`?kind=website` or `?kind=channel` lists one kind (1.0.51); without it, every widget.",
+      auth: "admin", query: WidgetListQuery, response: { status: 200, schema: z.array(Widget) },
+    },
+    async (c, { query }) => c.json((await listWidgets(sql, tid(c), query.kind)).map((w) => toWidget(w, s.secretsKey))));
 
   route(app, {
       method: "post", path: "/v1/admin/widgets", tag: A, summary: "Create a widget",
-      description: "Returns the identity secret ONCE. Keep it on your backend; it signs user tokens.",
+      description:
+        "Returns the identity secret ONCE. Keep it on your backend; it signs user tokens. " +
+        "`kind: \"channel\"` (1.0.51) makes a widget for a messaging service, connected with PUT /v1/admin/widgets/{id}/channel: it starts " +
+        "paused (the channel is off until POST …/resume), is used by everyone (`access: \"signed-in\"` is refused) and runs on no site.",
       auth: "admin", body: WidgetInput, response: { status: 201, schema: CreatedWidget },
     },
     async (c, { body }) => {
       await assertWidgetAssistant(sql, tid(c), body.assistantId);
       refusePublicSuffix(body.allowedOrigins);
       refuseAnswerLanguages(body);
+      if (body.kind === "channel" && body.access === "signed-in") throw channelAccess();
       const secret = newSecret();
-      const w = await createWidget(sql, tid(c), body, encrypt(s.secretsKey, secret));
+      const w = await createWidget(sql, tid(c), body.kind === "channel" ? { ...body, allowedOrigins: [] } : body, encrypt(s.secretsKey, secret), actorName(c));
       return c.json({ widget: toWidget(w, s.secretsKey), identitySecret: secret, embedSnippet: snippet(w.id) }, 201);
     });
 
@@ -458,6 +471,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c, { body }) => {
       if (body.assistantId) await assertWidgetAssistant(sql, tid(c), body.assistantId);
       refusePublicSuffix(body.allowedOrigins);
+      if (body.access === "signed-in" && (await getWidget(sql, tid(c), param(c, "id")))?.kind === "channel") throw channelAccess();
       // Checked on the saved row merged with the patch, only when the patch changes the languages or the widget's language.
       const languages = body.answerLanguages !== undefined || body.defaultLocale !== undefined;
       const w = await updateWidget(sql, tid(c), param(c, "id"), stripUndefined(body), languages
@@ -508,10 +522,14 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       description:
         "Questions, new conversations, searches and help-center reads are taken again at once on every server instance (a pause an instance still " +
         "holds in its copy of the widget is confirmed on the database first); pages loaded from now on show the chat as before (within a minute). " +
-        "Nothing to do when it runs. Recorded in the audit log (`widgets.resume`).",
+        "Nothing to do when it runs. Recorded in the audit log (`widgets.resume`). " +
+        "A channel widget (1.0.51) is switched on: it needs its connection with every required field (409 `not_connected`, `missing_fields` " +
+        "with `fields`, or `secret_unreadable`).",
       auth: "admin", response: { status: 200, schema: Widget },
     },
     async (c) => {
+      const saved = await getWidget(sql, tid(c), param(c, "id"));
+      if (saved?.kind === "channel") await assertChannelReady(sql, s.secretsKey, saved);
       const w = await resumeWidget(sql, tid(c), param(c, "id"));
       if (!w) throw notFound("widget");
       widgets.invalidate(w.id);

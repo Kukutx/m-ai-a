@@ -62,6 +62,55 @@ export interface Messages {
   languageInList: string;
   /** Under an answer citing a passage in another language: `{language}`, its name in this language; `{refs}`, the citation markers ([1], [2]). */
   officialIn: string;
+  /**
+   * Lines a channel (a chat app such as Telegram or WhatsApp; 1.0.51, see channels/) sends besides answers, in the
+   * person's language. The AI notice that opens each conversation is the assistant's disclaimer, else
+   * `newAssistant.disclaimer`; the card offering a person is `handoffCard`, as in the widget.
+   */
+  channel: ChannelMessages;
+}
+
+/** See Messages.channel. Texts the widget also shows are the widget's own (packages/widget/src/i18n), for the same wording. */
+export interface ChannelMessages {
+  /** A line with the privacy notice's address: `{url}`. */
+  privacy: string;
+  /** The one line for a question whose answer failed (a restart in the middle of an answer too). */
+  failed: string;
+  /** The question could not be asked for a minute (the server busy, or too many questions from this person). */
+  busy: string;
+  /** Once per conversation for each kind the first version does not read. */
+  unread: { audio: string; image: string; file: string; other: string };
+  /** An action asked for a confirmation, which a chat cannot show. */
+  declined: string;
+  /** The person asked to receive nothing more. */
+  stopped: string;
+  /** Whole messages that ask to receive nothing more (compared without case and surrounding spaces or punctuation). */
+  stopWords: string[];
+  /** Under options numbered on a channel without buttons. */
+  chooseNumber: string;
+  /** Before the list of cited pages (the widget's «Fonti»). */
+  sources: string;
+  /** Before the privacy notice to acknowledge, and the option that acknowledges it (the widget's texts). */
+  ackRequired: string;
+  ackButton: string;
+  /** A person from the team joined: `{name}`. */
+  joined: string;
+  /** How a request for a person ended (the widget's texts): closed by the team, handed back, cancelled by the person. */
+  closed: string;
+  released: string;
+  cancelled: string;
+  /** The person chose to go on with the assistant (the card's «no»). */
+  offerNo: string;
+  /** The office's contacts, one per line: their labels. */
+  contactPage: string;
+  phone: string;
+  email: string;
+  /**
+   * With the leave-a-contact form on (1.0.49), where only the contacts are offered: the option to leave the request to the
+   * team, who reply in this chat (the chat is the way back), and the line once it is left.
+   */
+  leaveRequest: string;
+  leaveRequestSent: string;
 }
 
 /**
