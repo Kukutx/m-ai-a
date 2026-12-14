@@ -93,6 +93,50 @@ describe("citations of one page", () => {
     expect((answer.match(/[\s\S]{1,4}/gu) ?? []).map((piece) => marks.take(piece)).join("") + marks.take("", true)).toBe(r.text);
   });
 
+  it("never joins two items of one source through another source's page at their address, in any order", () => {
+    const HOME = "https://comune.example/";
+    const passages: SourcePassage[] = [
+      { index: 1, documentId: "faq-imu", sourceId: "api", title: "Quando si paga l'IMU?", url: HOME, heading: null, content: "L'IMU si paga in due rate." },
+      { index: 2, documentId: "evento-festa", sourceId: "api", title: "Festa di primavera", url: HOME, heading: null, content: "Sabato in piazza dalle 16." },
+      { index: 3, documentId: "home", sourceId: "sito", title: "Comune di Esempio", url: HOME, heading: null, content: "Notizie, eventi e servizi." },
+    ];
+    // The other source's page cited first: the two items still keep apart.
+    const r = citedAnswer("Il portale [3]. L'IMU in due rate [1]. La festa sabato [2].", passages);
+    expect(r.text).toBe("Il portale [3]. L'IMU in due rate [3]. La festa sabato [2].");
+    expect(r.citations.map((c) => c.index)).toEqual([2, 3]);
+    // In any order: two rows, and never the question and the event under one number.
+    const said = { 1: "L'IMU in due rate", 2: "La festa sabato", 3: "Il portale" } as Record<number, string>;
+    for (const order of [[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1]]) {
+      const answer = order.map((n) => `${said[n]} [${n}].`).join(" ");
+      const out = citedAnswer(answer, passages);
+      const numberOf = (n: number) => Number(new RegExp(`${said[n]} \\[(\\d+)\\]`, "u").exec(out.text)![1]);
+      expect(out.citations, answer).toHaveLength(2);
+      expect(numberOf(1), answer).not.toBe(numberOf(2));
+    }
+  });
+
+  it("keeps apart events of one title on different days, and items of one title published on different days", () => {
+    const CAL = "https://comune.example/calendario";
+    const market = (index: number, documentId: string, eventStart: string): SourcePassage => ({
+      index,
+      documentId,
+      sourceId: "eventi",
+      title: "Mercato settimanale",
+      url: CAL,
+      heading: null,
+      content: "In piazza dalle 8 alle 13.",
+      eventStart,
+    });
+    const r = citedAnswer("C'è il mercato lunedì 15 [1] e giovedì 18 [2].", [market(1, "mercato-15", "2027-03-15"), market(2, "mercato-18", "2027-03-18")]);
+    expect(r.text).toBe("C'è il mercato lunedì 15 [1] e giovedì 18 [2].");
+    expect(r.citations.map((c) => c.index)).toEqual([1, 2]);
+    // Two news items of one title, published on different days.
+    const news = (index: number, documentId: string, published: string): SourcePassage => ({ ...market(index, documentId, ""), eventStart: null, title: "Avviso", published });
+    expect(citedAnswer("Primo avviso [1], secondo avviso [2].", [news(1, "avviso-1", "2027-01-10"), news(2, "avviso-2", "2027-02-10")]).text).toBe("Primo avviso [1], secondo avviso [2].");
+    // One event sent in parts (one title, one day) is still one page.
+    expect(citedAnswer("Il mercato [1], le bancarelle [2].", [market(1, "mercato-a", "2027-03-15"), market(2, "mercato-b", "2027-03-15")]).text).toBe("Il mercato [1], le bancarelle [1].");
+  });
+
   it("names a page once in a group of markers, and keeps the group's other markers and separators", () => {
     for (const [answer, text] of [
       ["Costa 22,21 euro [1][2].", "Costa 22,21 euro [1]."],

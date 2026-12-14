@@ -618,14 +618,16 @@ function readReferences(text: string, into: { labels: Set<number>; defined: Set<
 /** Numbers a reference-style label shows and a definition gives an address: the link's, never changed. */
 const pinnedOf = (refs: { labels: Set<number>; defined: Set<number> }) => new Set([...refs.labels].filter((n) => refs.defined.has(n)));
 
-type PagePassage = Pick<SourcePassage, "index" | "documentId" | "sourceId" | "url" | "title" | "heading">;
+type PagePassage = Pick<SourcePassage, "index" | "documentId" | "sourceId" | "url" | "title" | "heading" | "published" | "eventStart">;
 
 /**
  * The number each source number stands under, as an answer is read from its start: the same document, or
  * the same page address (pageAddress) in another source; in a PDF, each of its pages is a page (pdfPageOf). A page
  * keeps the number the answer gives it first; a later number of that page becomes that one. A pinned number keeps its
- * own. Documents of one source at one address with different titles stay apart: they are different items that link
- * to one page (a list of questions, a calendar, the home page), and under one number one would cite the other.
+ * own. Documents of one source at one address with different titles, or with one title and different days, stay apart:
+ * they are different items that link to one page (a list of questions, a calendar, the home page), and under one number
+ * one would cite the other. A passage joins a page only when it is one page with each passage already under it, so
+ * another source's page at that address never joins two such items.
  */
 class PageNumbers {
   /** For each document and each address (in a PDF, with its page): the numbers of its rows, in the order they came. */
@@ -643,9 +645,11 @@ class PageNumbers {
     if (!s || this.to.has(n) || this.rows.has(n)) return;
     const page = pdfPageOf(s.heading) ?? "";
     const keys = [`document\n${s.documentId}\n${page}`, ...(s.url ? [`address\n${pageAddress(s.url)}\n${page}`] : [])];
-    // The first row of one of its keys that is of its page (not only the first row of the key: two items of one source can
-    // share an address, and a page sent in parts joins its own part).
-    const same = this.pinned.has(n) ? undefined : keys.flatMap((k) => this.leads.get(k) ?? []).find((x) => this.onePage(this.passage.get(x)!, s));
+    // The first row of one of its keys whose every passage is of its page (not only the row's first: another source's
+    // page at an address two items of one source share is one page with each of them, but they are not one page).
+    const same = this.pinned.has(n)
+      ? undefined
+      : keys.flatMap((k) => this.leads.get(k) ?? []).find((x) => this.rows.get(x)!.every((m) => this.onePage(this.passage.get(m)!, s)));
     if (same !== undefined) {
       this.to.set(n, same);
       this.rows.get(same)!.push(n);
@@ -656,10 +660,13 @@ class PageNumbers {
   }
   /**
    * Whether two passages that share a key are of one page: one document, documents of two sources (or of unknown ones),
-   * or documents of one source with one title (a page sent in parts).
+   * or documents of one source with one title and the same days where both have them (a page sent in parts; a weekly
+   * market on two days is two events, as eventsInRange tells them apart).
    */
   private onePage(a: PagePassage, b: PagePassage): boolean {
-    return a.documentId === b.documentId || !a.sourceId || !b.sourceId || a.sourceId !== b.sourceId || a.title === b.title;
+    if (a.documentId === b.documentId || !a.sourceId || !b.sourceId || a.sourceId !== b.sourceId) return true;
+    const sameDay = (x: string | null | undefined, y: string | null | undefined) => !x || !y || x === y;
+    return a.title === b.title && sameDay(a.eventStart, b.eventStart) && sameDay(a.published, b.published);
   }
 }
 
