@@ -16,6 +16,7 @@ import { messages } from "../../i18n/messages.js";
 import { publicTextsOf } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
+import { withoutFontDefaults } from "../../lib/themeFont.js";
 import { privacyAckOf } from "../../lib/privacyAck.js";
 import { ApiError, notFound, signInRequired } from "../../lib/errors.js";
 import { metrics } from "../../lib/metrics.js";
@@ -51,7 +52,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
 
   /** The saved theme for visitors: `brand` becomes the address of the organization's logo, or the fallback icon without one. */
   async function publicTheme(widget: WidgetRow): Promise<PublicWidgetConfig["theme"]> {
-    const t = widget.theme;
+    const t = withoutFontDefaults(widget.theme);
     if (t.icon !== "brand") return { ...t, icon: t.icon };
     const logo = await cachedLogo(s.sql, widget.tenant_id);
     return { ...t, icon: BRAND_ICON_FALLBACK, iconUrl: logo ? widgetLogoUrl(s.cfg.PUBLIC_BASE_URL, widget.id, logo) : null };

@@ -2341,5 +2341,18 @@
 "Beside the button": "Accanto al pulsante",
 "Beside the button: shows in the side bubble in place of the button text, so two boxes never stack.": "Accanto al pulsante: compare nel fumetto laterale al posto del testo del pulsante, senza sovrapporre due riquadri.",
 "Show close button on hint": "Mostra il pulsante di chiusura sull'invito",
-"Rotating hints always have a close button. With focus on the widget, Esc dismisses the hint.": "Gli inviti a rotazione hanno sempre un pulsante di chiusura. Con il focus sul widget, Esc chiude l’invito."
+"Rotating hints always have a close button. With focus on the widget, Esc dismisses the hint.": "Gli inviti a rotazione hanno sempre un pulsante di chiusura. Con il focus sul widget, Esc chiude l’invito.",
+"As on the site": "Come nel sito",
+"The device's own font": "Il carattere del dispositivo",
+"Other fonts": "Altri caratteri",
+"Small": "Piccolo",
+"Normal": "Normale",
+"Large": "Grande",
+"Extra large": "Molto grande",
+"Font": "Carattere",
+"Text size": "Dimensione del testo",
+"Font names": "Nomi dei caratteri",
+"As on the site: the chat takes the font of the page it is on. Other fonts: font names separated by commas; the site must load them, and the device's own font is used for any it does not have.": "Come nel sito: la chat usa il carattere della pagina in cui si trova. Altri caratteri: nomi dei caratteri separati da virgole; il sito deve caricarli, e dove mancano si usa il carattere del dispositivo.",
+"Applies to all the chat's text, on top of the text size each visitor has set in the browser, which the chat always follows.": "Vale per tutto il testo della chat, in aggiunta alla dimensione del testo che ogni visitatore ha impostato nel browser, che la chat segue sempre.",
+"E.g. \"Titillium Web\", Arial. Letters, digits, spaces, hyphens and quotes only.": "Per esempio \"Titillium Web\", Arial. Solo lettere, cifre, spazi, trattini e virgolette."
 }

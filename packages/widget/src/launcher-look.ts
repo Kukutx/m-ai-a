@@ -59,7 +59,7 @@ function lookCss(side: string, rtl: boolean, size: string): string {
 :host .ga-l-icon.ga-launcher,:host .ga-l-avatar.ga-launcher{width:${SIZE};height:${SIZE};padding:0;display:grid;border-radius:var(--ga-launcher-radius,50%)}
 :host .ga-l-icon .ga-launcher-label,:host .ga-l-avatar .ga-launcher-label{display:none}
 :host .ga-l-pill.ga-launcher:not([aria-expanded=true]){width:auto;border-radius:var(--ga-launcher-pill-radius,26px);padding-block:0;padding-inline:16px 20px;display:flex;align-items:center;gap:8px;
-font:600 15px/1 ${FONT};letter-spacing:.01em;white-space:nowrap;max-width:calc(100vw - 40px);height:calc(${SIZE} - 4px)}
+font:600 15px/1 ${FONT};font-size:calc(15px * var(--ga-text-scale,1));letter-spacing:.01em;white-space:nowrap;max-width:calc(100vw - 40px);height:calc(${SIZE} - 4px)}
 :host .ga-l-pill .ga-look-icon svg,:host .ga-l-pill .ga-look-img{width:22px;height:22px}
 :host .ga-l-pill:not(.ga-pill)[aria-expanded=false]::after,:host .ga-l-capsule:not(.ga-pill)[aria-expanded=false]::after{content:attr(data-ga-name)}
 :host .ga-l-pill::after{overflow:hidden;text-overflow:ellipsis}
@@ -77,7 +77,7 @@ background:none;border:0;box-shadow:none;border-radius:calc(${SIZE}/2);color:var
 :host .ga-l-capsule>.ga-look-img,:host .ga-l-capsule>.ga-look-icon{flex:none;box-sizing:border-box;width:${SIZE};height:${SIZE};border-radius:50%;box-shadow:${SHADOW}}
 :host .ga-l-capsule>.ga-look-icon{border:var(--ga-launcher-border,none);background:${ACCENT_BG};color:${ACCENT_FG};box-shadow:${SHADOW}}
 :host .ga-l-capsule .ga-launcher-label,:host .ga-l-capsule:not(.ga-pill)::after{min-width:0;padding:10px 16px;border-radius:var(--ga-launcher-pill-radius,26px);
-background:var(--ga-bg,#fff);color:var(--ga-fg,#16181d);box-shadow:${CARD_SHADOW};font:600 14.5px/1.25 ${FONT};
+background:var(--ga-bg,#fff);color:var(--ga-fg,#16181d);box-shadow:${CARD_SHADOW};font:600 14.5px/1.25 ${FONT};font-size:calc(14.5px * var(--ga-text-scale,1));
 display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:break-word;text-wrap:balance}
 :host([data-ga-scheme=dark]) .ga-l-capsule .ga-launcher-label,:host([data-ga-scheme=dark]) .ga-l-capsule::after{background:var(--ga-surface,#25272c);color:var(--ga-fg,#ececee)}
 :host .ga-l-capsule:focus-visible{box-shadow:${HALO}}

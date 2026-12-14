@@ -279,7 +279,11 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // gzip) for the label's close button remembered per tab, the moving image once per tab, the always or on-hover label,
 // the hint above or beside the button with its own close, and the ring drawn around transparent pictures.
 // 190 KB (2026-12-14, 1.0.49; measured 193,632 / 59,612 B gzip): all of the above together; that file 18,656 / 6,940 B.
-const BUDGET = { loader: 20 * 1024, loaderGzip: 8.3 * 1024, app: 190 * 1024, look: 19 * 1024 };
+// 2026-12-14, 1.0.49: loader 21 / 8.7 KB (measured 20,755 B / 8,815 B gzip with the hash, 995 / about 380 B more than
+// 19,760 B before) and app 191 KB (measured 194,658 / 59,641 B gzip, 1,026 B more than 193,632): the font settings. The
+// button and the hint use the saved font and text size before the chat is loaded, so the loader reads the page's font and
+// the visitor's browser text size itself; every text size of the chat takes the scale.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.7 * 1024, app: 191 * 1024, look: 19 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

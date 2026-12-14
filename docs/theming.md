@@ -123,7 +123,7 @@ of the screen. Keep it for wide screens with a media query in the site's stylesh
 | Group | Tokens |
 |---|---|
 | Colour | `--ga-accent`, `--ga-accent-text`, `--ga-accent-link`, `--ga-focus`, `--ga-focus-halo`, `--ga-composer-focus` (border of the text box while it has focus; default `--ga-focus`), `--ga-bg`, `--ga-fg`, `--ga-muted`, `--ga-faint`, `--ga-border`, `--ga-surface`, `--ga-surface-2`, `--ga-code-bg`, `--ga-danger`, `--ga-shadow` |
-| Type | `--ga-font`, `--ga-font-mono`, `--ga-font-size` (on touch screens and phones the text fields use at least 16px, so the page does not zoom in), `--ga-line-height`, `--ga-title-size`, `--ga-title-weight`, `--ga-heading-size`, `--ga-heading-weight`, `--ga-heading-color`, `--ga-label-color`, `--ga-label-weight` |
+| Type | `--ga-font`, `--ga-font-mono`, `--ga-font-size` (on touch screens and phones the text fields use at least 16px, so the page does not zoom in), `--ga-line-height`, `--ga-title-size`, `--ga-title-weight`, `--ga-heading-size`, `--ga-heading-weight`, `--ga-heading-color`, `--ga-label-color`, `--ga-label-weight`, `--ga-text-scale` (1.0.49: the factor of every text size, see [Fonts](#fonts)) |
 | Shape | `--ga-radius` (all other radii derive from it: `--ga-radius-sm`, `--ga-radius-md`, `--ga-radius-bubble`, `--ga-radius-input`), `--ga-radius-control`, `--ga-radius-pill`, `--ga-avatar-radius` (header icon on the solid header; round by default) |
 | Layout | `--ga-width`, `--ga-max-height`, `--ga-offset-x`, `--ga-offset-y`, `--ga-z-index` (button and hint), `--ga-z-index-open` (open panel), `--ga-launcher-size`, `--ga-gap` |
 | Header | `--ga-header-bg`, `--ga-header-fg`, `--ga-header-border`, `--ga-header-button`, `--ga-header-button-hover` |
@@ -174,6 +174,7 @@ Saved per widget (console, or `theme` in the admin API). Empty or absent means t
 | `headerIconUrl` | The chat header's own image (an `https://` address, 1.0.49), in place of the icon or `iconUrl` there; the button keeps its own. Shown whole at 34 px (40 px with the `institutional` preset's coloured header), without the tile or the ring. One that cannot be loaded leaves the header as without it: `iconUrl`, then the built-in icon. Absent: as before. |
 | `messageIconUrl` | A small round image (an `https://` address, 1.0.49) beside each answer of the assistant and its "writing" dots, 28 px at the top of the answer, which with its sources, cards and buttons starts after it; not beside a person's replies, the visitor's questions or notices. One that cannot be loaded goes from every answer, and later answers come without it. Absent: as before, no image. |
 | `welcomeImageUrl` | A picture above the greeting on the start screen (an `https://` address, 1.0.49), 120 px high (80 px in a window at most 640 px high, none at most 480 px high), at the start of the line. Decorative: no alternative text. One that cannot be loaded leaves nothing in its place. Absent: as before. |
+| `font`, `fontStack`, `textSize` | The chat's font and text size (1.0.49), see [Fonts](#fonts). |
 | `links[].icon` | Icon of a link: `link` (default), `doc`, `calendar`, `user`, `alert`, `phone`, `mail`, `pin`. |
 | `privacyUrl` | The privacy notice, linked in the footer. Not the same as `notice` / `noticeUrl`, which is an announcement. |
 | `privacyAck` | `{ enabled, texts, reaskDays, alsoBefore }`: visitors acknowledge the privacy notice before their first question or file, in a short block above the input box (not a consent); `alsoBefore` (`conversation`, `search`; none by default) asks for it before a new conversation or a search too. Needs `privacyUrl`. See [api.md](api.md#privacy-acknowledgement). |
@@ -277,6 +278,22 @@ label) in `i18n/launcher.ts`, which the build also asks for. The server needs it
 The widget never downloads fonts (no third-party requests, no GDPR question). `--ga-font` lists the families
 to use; a family is used when the site has loaded it (for example Titillium Web on Italian PA sites), otherwise
 the next one applies. Every preset ends with the system font (`system-ui`, then each platform's own and CJK fonts).
+
+Saved per widget (1.0.49; console: *Widgets → Edit → Font* and *Text size*):
+
+| Field | Values |
+|---|---|
+| `font` | `preset` (absent): the style's font. `site`: the font of the page the chat is on (the `font-family` of its `<body>`, read when the widget starts). `system`: each device's own interface font. `custom`: the families in `fontStack`. In every case the system font follows as the fallback. |
+| `fontStack` | With `font: "custom"` (required then, ignored otherwise): family names separated by commas, each plain (letters of any script, digits, spaces, hyphens, underscores; not starting with a digit) or in matching quotes (also dots), up to 200 characters, e.g. `"Titillium Web", Arial`. Nothing else is accepted (`400`), so the value cannot break the widget's CSS. The site must load a web font itself; the widget loads none. |
+| `textSize` | `small` (×0.9), `normal` (absent, ×1), `large` (×1.125), `xlarge` (×1.25): every text of the button, the hint and the chat. |
+
+Every text size is also multiplied by the visitor's own browser text size: the browser's default font size
+(`font-size:medium`, 16px unless the visitor changed it) divided by 16, from 0.75 to 2. A page's own root size
+(`html{font-size:62.5%}`) changes nothing. Most visitors (a 16px default, no `textSize`) see exactly the sizes of
+1.0.48. Both come together in `--ga-text-scale`, which a host page can still set itself
+(`[data-m-ai-a]{--ga-text-scale:1.1}`); the sizes themselves stay in `--ga-font-size`, `--ga-title-size` and
+`--ga-heading-size`. A value that changes nothing (`preset`, `normal`, a `fontStack` without `custom`) is left out
+of the public config, so the config of a widget without them is as before.
 
 ## Stylesheets
 

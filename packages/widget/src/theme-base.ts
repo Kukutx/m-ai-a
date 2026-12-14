@@ -3,7 +3,7 @@
  * The full theme (all preset tokens, readable link colours, variants) is applied by the app: see theme.ts.
  */
 import { accessibleAccent, contrastText, luminance, toHex } from "./color.js";
-import { DEFAULT_Z_INDEX, PRESET_BASE, presetName, type PresetName } from "./presets.js";
+import { DEFAULT_Z_INDEX, PRESET_BASE, SYSTEM_FONT, presetName, type PresetName } from "./presets.js";
 
 export interface ThemeState {
   preset: PresetName;
@@ -24,6 +24,10 @@ export interface ThemeState {
   offsetY?: number | undefined;
   /** Floating button shape: embed option > saved theme; absent = the preset's. */
   launcherShape?: LauncherShape | undefined;
+  /** The chat's font list from the saved `font` (1.0.49); absent = the preset's (--ga-font). */
+  font?: string | undefined;
+  /** Factor of every text size (--ga-text-scale, 1.0.49): the saved `textSize` times the visitor's browser text size. */
+  textScale: number;
   /** The saved settings this state comes from (variant choices: theme.ts resolveVariants). */
   theme?: SavedTheme | undefined;
 }
@@ -42,6 +46,9 @@ export interface SavedTheme {
   messageMeta?: string;
   sections?: boolean;
   launcherShape?: string;
+  font?: string;
+  fontStack?: string | null;
+  textSize?: string;
 }
 
 export type LauncherShape = "circle" | "square";
@@ -87,8 +94,62 @@ export function resolveTheme(options: ThemeOptions, saved: SavedTheme | undefine
     offsetX: intIn(options.offsetX, 400) ?? intIn(saved?.offsetX, 400),
     offsetY: intIn(options.offsetY, 400) ?? intIn(saved?.offsetY, 400),
     launcherShape: launcherShape(options.launcherShape) ?? launcherShape(saved?.launcherShape),
+    font: fontOf(saved),
+    textScale: round(textSizeFactor(saved?.textSize) * visitorTextScale()),
     theme: saved,
   };
+}
+
+/** Factors of the saved `textSize` (protocol TEXT_SIZE_FACTORS); anything else is 1. */
+const TEXT_SIZE_FACTORS: Record<string, number> = { small: 0.9, large: 1.125, xlarge: 1.25 };
+export const textSizeFactor = (size: string | undefined): number => TEXT_SIZE_FACTORS[size ?? ""] ?? 1;
+const round = (n: number) => Math.round(n * 1000) / 1000;
+
+/**
+ * The visitor's own text size against the usual 16px: the browser's default font size (`font-size:medium`, which the
+ * page's own html font size does not change) ÷ 16, within 0.75–2. 1 when it cannot be read.
+ */
+export function visitorTextScale(): number {
+  try {
+    const probe = document.createElement("span");
+    probe.style.cssText = "font-size:medium!important;position:fixed;visibility:hidden";
+    document.documentElement.appendChild(probe);
+    const px = parseFloat(getComputedStyle(probe).fontSize);
+    probe.remove();
+    return Number.isFinite(px) && px > 0 ? Math.min(2, Math.max(0.75, px / 16)) : 1;
+  } catch {
+    return 1;
+  }
+}
+
+/** A font list that cannot end a CSS declaration: no ; { } ( ) < > \ and quotes in pairs. */
+const safeFonts = (v: string | null | undefined): string | undefined => {
+  const s = v?.trim();
+  return s && !/[;{}()<>\\]/.test(s) && paired(s, '"') && paired(s, "'") ? s : undefined;
+};
+/** Whether the quote mark comes an even number of times. */
+function paired(s: string, quote: string): boolean {
+  return (s.split(quote).length - 1) % 2 == 0;
+}
+
+/**
+ * The font list of the saved `font`: `site` the page's own (the body's font), `system` the device's, `custom` the saved
+ * families; each with the device's font after it. Undefined for `preset`, absent or unreadable: the preset's font.
+ */
+export function fontOf(saved: SavedTheme | undefined): string | undefined {
+  const choice = saved?.font;
+  if (choice === "system") return SYSTEM_FONT;
+  let fonts: string | undefined;
+  if (choice === "custom") fonts = safeFonts(saved?.fontStack);
+  else if (choice === "site") {
+    try {
+      fonts = safeFonts(getComputedStyle(document.body ?? document.documentElement).fontFamily);
+    } catch {
+      fonts = undefined; // no access to styles: the device's font
+    }
+    if (!fonts) return SYSTEM_FONT;
+  }
+  return fonts ? `${fonts},${SYSTEM_FONT}` : undefined;
 }
 
 /** Host page custom properties that may hold the brand colour: ours first, then Bootstrap (Italia) and common names. */
@@ -228,6 +289,8 @@ export function stateTokens(state: ThemeState): Record<string, string> {
   // An explicit shape wins over the preset's launcher radii.
   if (state.launcherShape === "square") Object.assign(t, { "--ga-launcher-radius": "4px", "--ga-launcher-pill-radius": "4px" });
   if (state.launcherShape === "circle") Object.assign(t, { "--ga-launcher-radius": "50%", "--ga-launcher-pill-radius": "26px" });
+  if (state.font) t["--ga-font"] = state.font;
+  if (state.textScale !== 1) t["--ga-text-scale"] = String(state.textScale);
   return t;
 }
 

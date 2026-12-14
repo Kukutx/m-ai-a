@@ -963,6 +963,25 @@ function widgetForm(w, assistantsList, done, settings = null) {
     mode: choice(Object.entries(THEMES()), t.mode ?? "auto"),
     position: choice([["bottom-right", tx("Bottom right")], ["bottom-left", tx("Bottom left")]], t.position ?? "bottom-right"),
     radius: h("input", { type: "number", min: 0, max: 24, value: String(t.radius ?? 16) }),
+    font: choice(
+      [
+        ["", tx("As in the style")],
+        ["site", tx("As on the site")],
+        ["system", tx("The device's own font")],
+        ["custom", tx("Other fonts")],
+      ],
+      t.font && t.font !== "preset" ? t.font : "",
+    ),
+    fontStack: h("input", { value: t.fontStack ?? "", maxlength: 200, placeholder: "\"Titillium Web\", Arial" }),
+    textSize: choice(
+      [
+        ["small", tx("Small")],
+        ["", tx("Normal")],
+        ["large", tx("Large")],
+        ["xlarge", tx("Extra large")],
+      ],
+      t.textSize && t.textSize !== "normal" ? t.textSize : "",
+    ),
     feedbackStyle: choice([AS_STYLE(), ["icons", tx("Icons")], ["text", tx("Text (\"Was this answer helpful? Yes / No\")")]], t.feedbackStyle ?? ""),
     messageMeta: choice([AS_STYLE(), ["none", tx("Time only")], ["name-time", tx("Name and time")]], t.messageMeta ?? ""),
     sections: choice([AS_STYLE(), ["true", tx("Yes")], ["false", tx("No")]], typeof t.sections === "boolean" ? String(t.sections) : ""),
@@ -1055,6 +1074,14 @@ function widgetForm(w, assistantsList, done, settings = null) {
   const syncAccess = () => (signIn.hidden = f.access.value !== "signed-in");
   f.access.addEventListener("change", syncAccess);
   syncAccess();
+  // The font names matter only with "Other fonts" (1.0.49).
+  const fontStackField = field(tx("Font names"), f.fontStack, tx("E.g. \"Titillium Web\", Arial. Letters, digits, spaces, hyphens and quotes only."));
+  const syncFont = () => {
+    fontStackField.hidden = f.font.value !== "custom";
+    f.fontStack.required = f.font.value === "custom";
+  };
+  f.font.addEventListener("change", syncFont);
+  syncFont();
   // Keeping a conversation on the visitor's device (1.0.49): only with "Only in the open tab", the days only when on.
   const keepDaysField = field(tx("Days kept on the device"), f.keepDays, tx("1 to 30 calendar days from when the visitor chooses to keep it. The menu shows the end date."));
   const keepBox = h(
@@ -1138,6 +1165,10 @@ function widgetForm(w, assistantsList, done, settings = null) {
             mode: f.mode.value,
             position: f.position.value,
             radius: Number(f.radius.value),
+            // The fonts of 1.0.49: left out at their defaults, so the public config stays as it was.
+            font: f.font.value || undefined,
+            fontStack: f.font.value === "custom" ? (textOrNull(f.fontStack) ?? undefined) : undefined,
+            textSize: f.textSize.value || undefined,
             feedbackStyle: f.feedbackStyle.value || undefined,
             messageMeta: f.messageMeta.value || undefined,
             sections: f.sections.value ? f.sections.value === "true" : undefined,
@@ -1240,6 +1271,25 @@ function widgetForm(w, assistantsList, done, settings = null) {
       field(tx("Theme"), f.mode),
     ),
     h("div", { class: "two" }, field(tx("Corner radius"), f.radius), field(tx("Answer rating"), f.feedbackStyle, tx("Used when Feedback buttons is checked below."))),
+    h(
+      "div",
+      { class: "two" },
+      h(
+        "div",
+        { class: "wl-col" },
+        field(
+          tx("Font"),
+          f.font,
+          tx("As on the site: the chat takes the font of the page it is on. Other fonts: font names separated by commas; the site must load them, and the device's own font is used for any it does not have."),
+        ),
+        fontStackField,
+      ),
+      field(
+        tx("Text size"),
+        f.textSize,
+        tx("Applies to all the chat's text, on top of the text size each visitor has set in the browser, which the chat always follows."),
+      ),
+    ),
     h(
       "div",
       { class: "two" },
