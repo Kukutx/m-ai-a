@@ -51,8 +51,10 @@ test("the console saves the three pictures and previews where each goes; the wid
   await expect(page.locator(".ga-avatar.ga-avatar-own img")).toHaveAttribute("src", MARK);
   await expect(page.locator(".ga-welcome > img.ga-welcome-img")).toHaveAttribute("src", MASCOT);
   await expect.poll(() => loaded(".ga-welcome-img")).toBe(true);
-  // Wait for the panel's open scale transition (160ms) to finish before measuring rendered height.
-  await expect.poll(() => page.locator(".ga-welcome-img").evaluate((img) => img.getBoundingClientRect().height)).toBe(120);
+  // Wait for the panel's open scale transition (160ms) to finish before measuring rendered height: 120px where there is
+  // room, 14% of a shorter window's height, never under 64px.
+  const wanted = await page.evaluate(() => Math.min(120, Math.max(64, innerHeight * 0.14)));
+  await expect.poll(async () => Math.abs((await page.locator(".ga-welcome-img").evaluate((img) => img.getBoundingClientRect().height)) - wanted)).toBeLessThan(0.5);
   await page.locator(".ga-suggestion").first().click();
   const icon = page.locator(".ga-msg-assistant.ga-with-icon > img.ga-msg-icon").first();
   await expect(icon).toHaveAttribute("src", MARK);
