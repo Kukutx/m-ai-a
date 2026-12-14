@@ -271,7 +271,7 @@ export interface ConversationRow {
   privacy_ack_version?: string | null;
   /** 056: the open request for a person was recorded outside the operator hours (null: within them, or none). */
   handoff_outside_at?: Date | null;
-  /** 058: what the visitor left with the leave-a-contact form for the latest request (null: none). */
+  /** 059: what the visitor left with the leave-a-contact form for the latest request (null: none). */
   handoff_contact?: HandoffContactLeft | null;
   /** 056: when the visitor was told the widget answers only in its languages. */
   language_note_at?: Date | null;

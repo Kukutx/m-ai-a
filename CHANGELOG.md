@@ -35,6 +35,10 @@ All notable changes are documented here. The project follows [Semantic Versionin
 ### Fixes
 
 - Widget: declining the offer of a person before the first question brings back the start screen; the same «No» is not repeated, and the focus stays in the panel when the focused suggested question goes. The loader no longer shows a hint scheduled for a tab that ended it meanwhile.
+- Leave-a-contact form: the data export for an access request (`GET /v1/admin/conversations/export`) now includes the contact the visitor left (`handoffContact`), as the Inbox shows it.
+- Leave-a-contact form: at most 3 contacts per conversation and `CONTACTS_PER_HOUR_IP` (default 20) per client IP per hour, since each one notifies the team and has a summary written; past them 429.
+- Leave-a-contact form: sent like a question, with the privacy acknowledgement when the server asks for it again (its notice shows when it is not given here), instead of failing for good; and when a person from the team joined meanwhile, nothing is stored and the visitor reads that they can write to them in the chat (409 `handoff_taken`), not the thanks.
+- Operator hours: while open, the closing is looked for only 8 days ahead (visitors read it only when it is today or within the hour), so a schedule open every day no longer costs tens of milliseconds on every public config read; a last opening with none after it now says when it closes.
 
 ### Rolling back to 1.0.48
 

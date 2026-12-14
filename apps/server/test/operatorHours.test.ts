@@ -217,6 +217,11 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
     await setHours(openNow);
     // The agent's session was used just now (signed in for these tests).
     expect((await config()).handoff.availability).toMatchObject({ open: true });
+    // Online for 3 minutes after the last use: 2 minutes ago yes, 4 minutes ago no.
+    await sql`UPDATE console_sessions SET last_seen_at = now() - interval '2 minutes'`;
+    expect((await config()).handoff.availability).toMatchObject({ open: true });
+    await sql`UPDATE console_sessions SET last_seen_at = now() - interval '4 minutes'`;
+    expect((await config()).handoff.availability).toMatchObject({ open: false });
     // Used long ago (a tab left open on another page, a closed browser): not online.
     await sql`UPDATE console_sessions SET last_seen_at = now() - interval '10 minutes'`;
     let cfg = await config();

@@ -10,6 +10,7 @@ import { forModel, visitorTurns } from "./visitorText.js";
 import { handoffShown, messages as texts, ownVersion, visitorLanguage, type VisitorLanguage } from "../i18n/messages.js";
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
 import { closedText, hoursStatus, recordedText } from "./hours.js";
+import { conflictBecause } from "../lib/errors.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -40,6 +41,9 @@ export interface HandoffParams {
 }
 
 type HandoffDeps = { sql: Sql; models: ModelRegistry; log: Logger; bus?: ConversationEvents | undefined };
+
+/** A contact left when a person already joined (1.0.49): nothing is stored, the visitor writes to them in the chat. */
+export const handoffTaken = () => conflictBecause("a person from the team already joined: write to them in the chat", "handoff_taken");
 
 /** While a request is open, the team is notified again only this long after the last notification. */
 const RENOTIFY_AFTER = "10 minutes";
@@ -129,6 +133,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
     return { at: (row ?? conv).handoff_at, expires, notify: row ?? null, waiting, taken: false };
   });
   if (state === "none") return null;
+  // A contact is never thanked for when it was not stored (a person joined meanwhile).
+  if (p.contact && typeof state === "object" && state?.taken) throw handoffTaken();
   // The hours' fields, only when set (without them the result is as before 1.0.49).
   const opensAt = status?.opensAt ? status.opensAt.toISOString() : null;
   if (state === "closed") {

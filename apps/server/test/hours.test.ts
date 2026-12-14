@@ -1,6 +1,6 @@
 /** Operator hours (1.0.49): status, next opening and closing, changes of the clocks, exceptions, texts. Pure. */
 import { OperatorHours } from "@m-ai-a/protocol";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { availabilityText, closedText, hoursStatus, localToInstant, recordedText } from "../src/runs/hours.js";
 
 const day = (d: string) => Date.parse(`${d}T00:00:00Z`);
@@ -96,6 +96,18 @@ describe("hoursStatus", () => {
     const always = OperatorHours.parse({ timeZone: "Europe/Rome", weekly: { mon: all, tue: all, wed: all, thu: all, fri: all, sat: all, sun: all } });
     expect(status(always, "2026-12-14T10:00:00Z")).toEqual({ open: true, opensAt: null, closesAt: null });
   });
+  it("a closing is looked for 8 days ahead: one in 7 days is said, one in 10 is not", () => {
+    const all = [{ from: "00:00", to: "24:00" }];
+    // Open every day from Monday 14 December: closed only on the day named.
+    const until = (closed: string) =>
+      OperatorHours.parse({ timeZone: "Europe/Rome", weekly: { mon: all, tue: all, wed: all, thu: all, fri: all, sat: all, sun: all }, exceptions: [{ date: closed, ranges: [] }] });
+    expect(status(until("2026-12-21"), "2026-12-14T10:00:00Z")).toEqual({ open: true, opensAt: null, closesAt: at("2026-12-21", "00:00") });
+    expect(status(until("2026-12-24"), "2026-12-14T10:00:00Z")).toEqual({ open: true, opensAt: null, closesAt: null });
+  });
+  it("the last opening there is: closes at its end", () => {
+    const once = OperatorHours.parse({ timeZone: "Europe/Rome", weekly: {}, exceptions: [{ date: "2026-12-14", ranges: [{ from: "09:00", to: "13:00" }] }] });
+    expect(status(once, at("2026-12-14", "10:00"))).toEqual({ open: true, opensAt: null, closesAt: at("2026-12-14", "13:00") });
+  });
   it("another zone: New York office hours", () => {
     const ny = OperatorHours.parse({ timeZone: "America/New_York", weekly: { mon: [{ from: "09:00", to: "17:00" }] } });
     expect(status(ny, "2026-12-14T14:30:00Z")).toEqual({ open: true, opensAt: null, closesAt: "2026-12-14T22:00:00.000Z" });
@@ -140,11 +152,16 @@ describe("texts", () => {
     );
     expect(recordedText(h, { open: false, opensAt: null, closesAt: null }, "it", n)).toBeNull();
   });
-  it("is fast enough for every public config read (a schedule open without a break)", () => {
+  it("is cheap enough for every public config read (a schedule open without a break): the clock of a few days only", () => {
     const all = [{ from: "00:00", to: "24:00" }];
     const always = OperatorHours.parse({ timeZone: "Europe/Rome", weekly: { mon: all, tue: all, wed: all, thu: all, fri: all, sat: all, sun: all } });
-    const t = Date.now();
-    hoursStatus(always, new Date());
-    expect(Date.now() - t).toBeLessThan(500);
+    // Reading the clock (formatToParts) is what costs; 400 days of it took 15–37 ms on every read.
+    const reads = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    try {
+      expect(hoursStatus(always, new Date()).open).toBe(true);
+      expect(reads.mock.calls.length).toBeLessThan(200);
+    } finally {
+      reads.mockRestore();
+    }
   });
 });

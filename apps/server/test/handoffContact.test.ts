@@ -176,6 +176,55 @@ describe.skipIf(!DB)("leave-a-contact form (postgres)", () => {
     expect((await admin("GET", `/conversations/${v.conv}`, undefined, 200)).handoffExpiresAt).toBeNull();
   });
 
+  it("is in the visitor's data export (data access requests)", async () => {
+    await setForm(true);
+    await setHours(null);
+    const v = await visitor();
+    await contact(v, { email: "mario.rossi@example.com", message: "Richiamatemi." }, 200);
+    const [{ subject_id }] = await sql<{ subject_id: string }[]>`SELECT subject_id FROM conversations WHERE id = ${v.conv}`;
+    const res = await req("GET", `/v1/admin/conversations/export?subjectId=${encodeURIComponent(subject_id!)}`, { token: adminKey, origin: null });
+    expect(res.status).toBe(200);
+    const lines = (await res.text()).trim().split("\n").map((l) => JSON.parse(l) as Record<string, any>);
+    expect(lines.find((l) => l.id === v.conv)?.handoffContact).toMatchObject({ email: "mario.rossi@example.com", phone: null, message: "Richiamatemi." });
+    // A conversation without one says so.
+    const other = await visitor();
+    const [{ subject_id: none }] = await sql<{ subject_id: string }[]>`SELECT subject_id FROM conversations WHERE id = ${other.conv}`;
+    const empty = await req("GET", `/v1/admin/conversations/export?subjectId=${encodeURIComponent(none!)}`, { token: adminKey, origin: null });
+    expect(JSON.parse((await empty.text()).trim()).handoffContact).toBeNull();
+  });
+
+  it("a person already joined: nothing stored, 409 handoff_taken (the visitor writes to them)", async () => {
+    await setForm(true);
+    await setHours(null);
+    const v = await visitor();
+    await handoff(v);
+    await admin("POST", `/conversations/${v.conv}/assign`, { displayName: "Marco" }, 200, agentToken);
+    const before = (await requested(v.conv)).length;
+    const r = await contact(v, { email: "mario.rossi@example.com" }, 409);
+    expect(JSON.stringify(r)).toContain("handoff_taken");
+    expect((await stored(v.conv)).handoff_contact).toBeNull();
+    expect(await requested(v.conv)).toHaveLength(before);
+  });
+
+  it("3 contacts per conversation per hour, and a limit per client IP: past them 429, nothing sent", async () => {
+    await setForm(true);
+    await setHours(null);
+    const v = await visitor();
+    for (let i = 0; i < 3; i++) await contact(v, { email: `mario${i}@example.com` }, 200);
+    await contact(v, { email: "mario3@example.com" }, 429);
+    expect((await stored(v.conv)).handoff_contact).toMatchObject({ email: "mario2@example.com" });
+    expect(await requested(v.conv)).toHaveLength(3);
+    // A new visitor each time, from the same address: only the IP's limit (20 by default) can refuse one.
+    let refused: Response | null = null;
+    for (let i = 0; i < 21 && !refused; i++) {
+      const w = await visitor();
+      const res = await req("POST", `/v1/conversations/${w.conv}/handoff/contact`, { token: w.token, body: { phone: "+39 06 1234 5678" } });
+      if (res.status === 429) refused = res;
+      else expect(res.status, await res.text()).toBe(200);
+    }
+    expect(refused?.status).toBe(429);
+  });
+
   it("off again: refused, and the config no longer offers it", async () => {
     await setForm(false);
     expect((await config()).features).not.toHaveProperty("contactForm");

@@ -8,14 +8,20 @@ import { clockMinutes, textInLanguage, type OperatorHours, type OperatorHoursSta
 import { availableUntilText, whenKind, whenText } from "../i18n/phrases.js";
 import { messages } from "../i18n/messages.js";
 
-/** How far ahead an opening (or a closing, for hours open without a break) is looked for. */
+/** How far ahead an opening is looked for. */
 export const LOOKAHEAD_DAYS = 400;
+/**
+ * How far ahead a closing is looked for while open (1.0.49): visitors read it only when it is today or within the hour,
+ * and the console says it in days. Hours open without a break (every day 00:00–24:00) would otherwise read the clock of
+ * each of 400 days on every public config read (tens of milliseconds of CPU each time).
+ */
+export const CLOSING_LOOKAHEAD_DAYS = 8;
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 const WEEK_DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 
-/** Now, open or closed: `opensAt` while closed, `closesAt` while open; null = not within LOOKAHEAD_DAYS. */
+/** Now, open or closed: `opensAt` while closed (null: not within LOOKAHEAD_DAYS), `closesAt` while open (null: not within CLOSING_LOOKAHEAD_DAYS). */
 export interface HoursState {
   open: boolean;
   opensAt: Date | null;
@@ -108,12 +114,15 @@ export function hoursStatus(h: OperatorHours, now: Date): HoursState {
   for (const s of it) {
     if (s.end <= t) continue;
     if (s.start > t) return { open: false, opensAt: new Date(s.start), closesAt: null };
+    // Spans that touch are one; a closing further than CLOSING_LOOKAHEAD_DAYS is not looked for.
+    const horizon = t + CLOSING_LOOKAHEAD_DAYS * DAY;
     let end = s.end;
     for (const next of it) {
+      if (end > horizon) break;
       if (next.start > end) return { open: true, opensAt: null, closesAt: new Date(end) };
       end = Math.max(end, next.end);
     }
-    return { open: true, opensAt: null, closesAt: null };
+    return { open: true, opensAt: null, closesAt: end > horizon ? null : new Date(end) };
   }
   return { open: false, opensAt: null, closesAt: null };
 }

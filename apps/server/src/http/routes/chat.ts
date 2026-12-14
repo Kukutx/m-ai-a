@@ -54,7 +54,7 @@ import { ackGiven, ackNotice, privacyAckOf, privacyAckRequired, requireAckBefore
 import { budgetUsedUp as usedUp } from "../../lib/rateLimit.js";
 import { lostRunMessage, pausedRunMessage, type RefusedRun } from "../../runs/executor.js";
 import { RunEventInbox } from "../../runs/events.js";
-import { requestHandoff } from "../../runs/handoff.js";
+import { handoffTaken, requestHandoff } from "../../runs/handoff.js";
 import { cancelRequest } from "../../runs/handoffWaits.js";
 import {
   claimAttachments,
@@ -965,7 +965,9 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         "e-mail address or a phone number and an optional short message. It is stored with the request for a person (a new " +
         "one when none is open, also outside operator hours; no limit on the wait), shown in the console Inbox and sent in the " +
         "`handoff.requested` webhook as `contact`; it is deleted with the conversation. Needs the privacy acknowledgement " +
-        "like a question (428 `privacy_ack_required`). Without a person to ask (a person already joined) nothing is stored.",
+        "like a question (428 `privacy_ack_required`). When a person already joined, nothing is stored (409 `handoff_taken`): " +
+        "the visitor writes to them in the chat. Limits (429): 3 contacts per conversation and `CONTACTS_PER_HOUR_IP` per client " +
+        "IP per hour, besides the visitor's requests for a person.",
       auth: "session",
       body: HandoffContactRequest,
       response: { status: 200, schema: HandoffResult },
@@ -978,8 +980,12 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const assistant = await getAssistant(sql, widget.tenant_id, conv.assistant_id);
       if (!assistant?.handoff.enabled) throw badRequest("human handoff is not enabled for this assistant");
       requireAck(c, conv);
-      // Shares the limit of requests for a person: a contact is one.
+      if (conv.mode === "human") throw handoffTaken();
+      // Shares the limit of requests for a person (a contact is one); each one notifies the team, so also per
+      // conversation and per client IP (new anonymous visitors are cheap).
       await s.limiter.hit(`handoff:sub:${sess.widgetId}:${sess.subjectId}`, 10, 3600);
+      await s.limiter.hit(`contact:conv:${conv.id}`, 3, 3600);
+      await s.limiter.hit(`contact:ip:${c.get("clientIp")}`, s.cfg.CONTACTS_PER_HOUR_IP, 3600);
       const result = await requestHandoff(
         { sql, models: s.models, log: s.log, bus: s.bus },
         {
