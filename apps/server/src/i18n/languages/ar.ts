@@ -39,6 +39,7 @@ export default {
     },
     handoffUnavailable: "لا يوجد أحد من الفريق متاح حاليًا.",
     nextAvailable: "يعود الفريق {when}.",
+    availableNow: "أحد أعضاء الفريق متاح الآن.",
     availableUntil: "أحد أعضاء الفريق متاح حتى الساعة {time}.",
     handoffRecorded: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: سيتم الرد عليك هنا {when}.",
     when: {

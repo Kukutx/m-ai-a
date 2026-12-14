@@ -39,6 +39,7 @@ export default {
     },
     handoffUnavailable: "Momentan nu este disponibil nimeni din echipă.",
     nextAvailable: "Echipa revine {when}.",
+    availableNow: "O persoană din echipă este disponibilă acum.",
     availableUntil: "O persoană din echipă este disponibilă până la ora {time}.",
     handoffRecorded: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: vi se va răspunde aici {when}.",
     when: {

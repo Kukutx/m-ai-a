@@ -39,6 +39,7 @@ export default {
     },
     handoffUnavailable: "Trenutno ni na voljo nikogar iz ekipe.",
     nextAvailable: "Ekipa bo spet na voljo: {when}.",
+    availableNow: "Član ekipe je zdaj na voljo.",
     availableUntil: "Član ekipe je na voljo do {time}.",
     handoffRecorded: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Odgovor lahko pričakujete tukaj ({when}).",
     when: {

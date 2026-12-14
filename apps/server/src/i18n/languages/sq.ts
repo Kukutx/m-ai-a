@@ -39,6 +39,7 @@ export default {
     },
     handoffUnavailable: "Për momentin nuk ka askënd nga ekipi të disponueshëm.",
     nextAvailable: "Ekipi do të jetë sërish në dispozicion: {when}.",
+    availableNow: "Një person nga ekipi është i disponueshëm tani.",
     availableUntil: "Një person nga ekipi është i disponueshëm deri në orën {time}.",
     handoffRecorded: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: {when}.",
     when: {
