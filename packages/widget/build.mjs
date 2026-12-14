@@ -293,7 +293,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // 19,760 B before) and app 198 KB (measured 202,262 / 62,065 B gzip with the welcome picture fix, about 1,200 B more than without): the font
 // settings. The button and the hint use the saved font and text size before the chat is loaded, so the loader reads the
 // page's font and the visitor's browser text size itself; every text size of the chat takes the scale.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.7 * 1024, app: 198 * 1024, look: 19 * 1024 };
+// App 199 KB (2026-12-14, 1.0.49; measured 202,876 / 62,483 B gzip, 614 B more): pictures in the site's colour read
+// only from the assistant's host or the page's own site, follow a new accent, and a refused one is not asked again.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.7 * 1024, app: 199 * 1024, look: 19 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

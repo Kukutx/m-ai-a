@@ -77,9 +77,9 @@ style-src   'self'
   (`headerIconUrl`, `messageIconUrl`, `welcomeImageUrl`, 1.0.49), if it has them: the assistant server itself when
   the icon is the organization's logo (`GET /v1/widgets/{id}/logo`). Built-in icons are inline SVG; a blocked image falls back to one,
   or, for those three pictures, to the chat as without them. An SVG among those three made to take the site's colour
-  ([theming](theming.md#start-screen-and-header)) is read with `fetch` too (its host in `connect-src`, and the host
-  must send `Access-Control-Allow-Origin`) and shown from a `data:` address (`data:` in `img-src`); blocked, it shows
-  in its own colours.
+  ([theming](theming.md#start-screen-and-header)) is read with `fetch` too, only from the assistant's own host (already
+  in `connect-src`, and it must send `Access-Control-Allow-Origin`) or the page's own site, and shown from a `data:`
+  address (`data:` in `img-src`); elsewhere or blocked, it shows in its own colours.
 - `style-src`: nothing for the widget, see below. No `font-src` (the widget downloads no fonts), no `frame-src`.
 
 ### Is `'unsafe-inline'` needed for styles?

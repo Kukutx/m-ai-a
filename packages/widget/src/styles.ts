@@ -33,6 +33,8 @@ export const STYLES = /* css */ `
   /* layout */
   --ga-width:400px;--ga-max-height:680px;--ga-offset-x:20px;--ga-offset-y:20px;--ga-launcher-size:56px;--ga-gap:12px;--ga-z-index:2147483000;--ga-z-index-open:${DEFAULT_Z_INDEX_OPEN};
   --ga-panel-bottom:calc(var(--ga-offset-y) + var(--ga-launcher-size) + var(--ga-gap));
+  /* Above the panel: the button's distance from the bottom, at most 20px (a raised button does not lower the panel's top). */
+  --ga-panel-top:min(var(--ga-offset-y),20px);
   /* components */
   --ga-header-bg:transparent;--ga-header-fg:inherit;--ga-header-border:var(--ga-border);--ga-header-button:var(--ga-muted);
   --ga-header-button-hover:var(--ga-surface);--ga-label-color:var(--ga-muted);--ga-label-weight:600;--ga-disclaimer-align:center;--ga-user-bg:var(--ga-surface);--ga-user-fg:inherit;
@@ -42,11 +44,17 @@ export const STYLES = /* css */ `
   --ga-surface-2:#1e2024;--ga-code-bg:#222429;--ga-shadow:0 12px 48px rgba(0,0,0,.5);--ga-danger:#f97066;
   --ga-scroll:rgba(255,255,255,.2);--ga-scroll-hover:rgba(255,255,255,.34)}
 *,*::before,*::after{box-sizing:border-box}
-/* The open panel stacks above the button: over accessibility and cookie widgets, which may cover the button. */
+/* The open panel stacks above the button: over accessibility and cookie widgets, which may cover the button. Where
+   the window leaves less than 480px above it (a raised button, a laptop), the panel comes down over the button, which
+   it can close itself. */
 .ga-panel{color-scheme:light;z-index:var(--ga-z-index-open);
-  position:fixed;bottom:var(--ga-panel-bottom);right:var(--ga-offset-x);width:var(--ga-width);
+  position:fixed;right:var(--ga-offset-x);width:var(--ga-width);
+  bottom:var(--ga-panel-bottom);
+  bottom:max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100vh - var(--ga-panel-top) - 480px)));
+  bottom:max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100dvh - var(--ga-panel-top) - 480px)));
   height:min(var(--ga-max-height),calc(100vh - var(--ga-panel-bottom) - var(--ga-offset-y)));
-  height:min(var(--ga-max-height),calc(100dvh - var(--ga-panel-bottom) - var(--ga-offset-y)));
+  height:min(var(--ga-max-height),calc(100vh - max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100vh - var(--ga-panel-top) - 480px))) - var(--ga-panel-top)));
+  height:min(var(--ga-max-height),calc(100dvh - max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100dvh - var(--ga-panel-top) - 480px))) - var(--ga-panel-top)));
   display:flex;flex-direction:column;background:var(--ga-bg);color:var(--ga-fg);border:1px solid var(--ga-border);
   border-radius:var(--ga-radius);box-shadow:var(--ga-shadow);overflow:hidden;
   font:var(--ga-fs)/var(--ga-line-height) var(--ga-font);
@@ -55,7 +63,9 @@ export const STYLES = /* css */ `
 .ga-panel.ga-left{right:auto;left:var(--ga-offset-x);transform-origin:bottom left}
 .ga-panel.ga-open{opacity:1;transform:none;pointer-events:auto;visibility:visible}
 .ga-panel.ga-expanded{width:min(760px,calc(100vw - 2 * var(--ga-offset-x)));
-  height:calc(100vh - var(--ga-panel-bottom) - var(--ga-offset-y));height:calc(100dvh - var(--ga-panel-bottom) - var(--ga-offset-y))}
+  height:calc(100vh - var(--ga-panel-bottom) - var(--ga-offset-y));
+  height:calc(100vh - max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100vh - var(--ga-panel-top) - 480px))) - var(--ga-panel-top));
+  height:calc(100dvh - max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100dvh - var(--ga-panel-top) - 480px))) - var(--ga-panel-top))}
 .ga-panel.ga-dark{color-scheme:dark}
 /* Scrollbars: thin, theme-coloured, no arrow buttons (the system default is a light bar with arrows, also in dark mode). */
 .ga-panel ::-webkit-scrollbar{width:10px;height:10px}
