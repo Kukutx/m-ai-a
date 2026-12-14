@@ -9,8 +9,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHash } from "node:crypto";
-import { DEFAULT_SUPPORT_MESSAGE, MAX_TEXT_LANGUAGES, PRIVACY_ACK_TEXTS } from "@m-ai-a/protocol";
+import { DEFAULT_SUPPORT_MESSAGE, MAX_TEXT_LANGUAGES } from "@m-ai-a/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { rowAtVersion } from "../src/assistants/versions.js";
 import { generateAdminKey } from "../src/auth/adminKey.js";
@@ -138,18 +137,18 @@ describe("the privacy acknowledgement with a notice per language", () => {
   const widget = (texts: Record<string, object>, locale: string | null = "it") =>
     ({ id: "wgt_1", default_locale: locale, theme: { privacyUrl: NOTICE, privacyAck: { enabled: true, texts: {}, reaskDays: null } }, texts }) as unknown as Parameters<typeof privacyAckOf>[0];
 
-  it("links the version's address for its language, and asks again when one changes", () => {
+  it("links the version's address for its language, and asks again only that language's visitors when it changes", () => {
     const plain = privacyAckOf(widget({}))!;
-    // Without addresses per language the version is computed as without them: nobody is asked again by the upgrade.
-    const before = createHash("sha256")
-      .update(JSON.stringify([NOTICE, [], Object.keys(PRIVACY_ACK_TEXTS).sort().map((k) => [k, PRIVACY_ACK_TEXTS[k]])]))
-      .digest("base64url")
-      .slice(0, 16);
-    expect(plain.version).toBe(before);
-    expect(privacyAckOf(widget({ en: { subtitle: "Help" }, de: { privacyUrl: NOTICE } }))!.version).toBe(before);
+    const version = (ack: NonNullable<ReturnType<typeof privacyAckOf>>, locale: string) => ackNotice(ack, locale, "it").version;
+    // A version without an address, or with the main one: nobody is asked again.
+    const same = privacyAckOf(widget({ en: { subtitle: "Help" }, de: { privacyUrl: NOTICE } }))!;
+    for (const l of ["it", "en-GB", "de"]) expect(version(same, l), l).toBe(version(plain, l));
+    // An English address of its own (1.0.50): English visitors are asked again, nobody else.
     const english = privacyAckOf(widget({ en: { privacyUrl: `${NOTICE}-en` } }))!;
-    expect(english.version).not.toBe(before);
-    expect(privacyAckOf(widget({ en: { privacyUrl: `${NOTICE}-en-2` } }))!.version).not.toBe(english.version);
+    expect(version(english, "en-GB")).not.toBe(version(plain, "en-GB"));
+    for (const l of ["it", "de", "sl"]) expect(version(english, l), l).toBe(version(plain, l));
+    expect([english.version, english.versions.en]).toEqual([plain.version, version(english, "en-GB")]);
+    expect(version(privacyAckOf(widget({ en: { privacyUrl: `${NOTICE}-en-2` } }))!, "en-GB")).not.toBe(version(english, "en-GB"));
     expect(ackNotice(english, "en-GB", "it")).toMatchObject({ url: `${NOTICE}-en`, links: [{ url: `${NOTICE}-en` }] });
     expect(ackNotice(english, "it", "it")).toMatchObject({ url: NOTICE, links: [{ url: NOTICE }] });
   });
