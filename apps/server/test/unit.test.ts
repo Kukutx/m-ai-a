@@ -725,7 +725,7 @@ class FakeModel implements ChatModel {
   calls = 0;
   constructor(
     readonly id: string,
-    private readonly behaviour: "ok" | "fail-before" | "fail-after" | "fatal",
+    private readonly behaviour: "ok" | "fail-before" | "fail-after" | "fatal" | "final",
     private readonly avail = true,
   ) {}
   available() {
@@ -734,7 +734,8 @@ class FakeModel implements ChatModel {
   async *stream(_req: ChatRequest): AsyncIterable<ChatChunk> {
     this.calls++;
     if (this.behaviour === "fail-before") throw new ModelError("overloaded", true, 529);
-    if (this.behaviour === "fatal") throw new ModelError("bad request", false, 400);
+    if (this.behaviour === "fatal") throw new ModelError(`bad request at ${this.id}`, false, 400);
+    if (this.behaviour === "final") throw new ModelError("refused", false, 405);
     yield { type: "text", text: `from ${this.id}` };
     if (this.behaviour === "fail-after") throw new ModelError("dropped", true);
     yield { type: "usage", inputTokens: 1, outputTokens: 2 };
@@ -766,10 +767,86 @@ describe("model registry", () => {
   it("never splices answers after text has streamed", async () => {
     await expect(collect(registry([new FakeModel("a", "fail-after"), new FakeModel("b", "ok")]))).rejects.toThrow("dropped");
   });
-  it("does not fail over on non-retryable errors", async () => {
+  it("does not fail over on other non-retryable errors", async () => {
     const b = new FakeModel("b", "ok");
-    await expect(collect(registry([new FakeModel("a", "fatal"), b]))).rejects.toThrow("bad request");
+    await expect(collect(registry([new FakeModel("a", "final"), b]))).rejects.toThrow("refused");
     expect(b.calls).toBe(0);
+  });
+
+  describe("a request a deployment rejects (400, 413, 422)", () => {
+    // A provider can answer a spend limit or a disabled organization with a plain 400: the next deployments may accept.
+    const paused = (models: FakeModel[], failovers: string[] = []) => {
+      const r = new ModelRegistry(
+        { deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } },
+        { circuit: { failures: 1, cooldownMs: 60_000 }, onFailover: (from) => failovers.push(from) },
+      );
+      for (const m of [...models].reverse()) r.register(m, ["standard"]);
+      return r;
+    };
+    const ask = async (r: ModelRegistry, languageOnly = false) => {
+      const out: string[] = [];
+      for await (const { deploymentId, chunk } of r.stream("standard", req(), { languageOnly })) if (chunk.type === "text") out.push(`${deploymentId}:${chunk.text}`);
+      return out;
+    };
+
+    it("goes on to the next deployment, which counts the one that rejected it as failing", async () => {
+      for (const status of [400, 413, 422]) {
+        class Rejecting extends FakeModel {
+          override async *stream(): AsyncIterable<ChatChunk> {
+            this.calls++;
+            throw new ModelError(`upstream ${status}`, false, status);
+          }
+        }
+        const a = new Rejecting("a", "ok");
+        const b = new FakeModel("b", "ok");
+        const failovers: string[] = [];
+        const r = paused([a, b], failovers);
+        expect(await ask(r), String(status)).toEqual(["b:from b"]);
+        expect(failovers).toEqual(["a"]);
+        // a is paused: the next question goes straight to b.
+        expect(await ask(r)).toEqual(["b:from b"]);
+        expect(a.calls, String(status)).toBe(1);
+      }
+    });
+
+    it("fails with the first rejection when no deployment accepts it, and counts none as failing", async () => {
+      const a = new FakeModel("a", "fatal");
+      const b = new FakeModel("b", "fatal");
+      const r = paused([a, b]);
+      await expect(ask(r, true)).rejects.toThrow("bad request at a");
+      expect(b.calls).toBe(1);
+      // The request was at fault: both are tried again.
+      await expect(ask(r, true)).rejects.toThrow("bad request at a");
+      expect([a.calls, b.calls]).toEqual([2, 2]);
+    });
+
+    it("counts an account problem the provider names once, as before", async () => {
+      // "Your credit balance is too low": a 400 that fails over at once (failsOver) and counts when it happens.
+      class NoCredit extends FakeModel {
+        override async *stream(): AsyncIterable<ChatChunk> {
+          this.calls++;
+          throw new ModelError("anthropic 400", true, 400);
+        }
+      }
+      const a = new NoCredit("a", "ok");
+      const r = new ModelRegistry(
+        { deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } },
+        { circuit: { failures: 2, cooldownMs: 60_000 } },
+      );
+      r.register(new FakeModel("b", "ok"), ["standard"]);
+      r.register(a, ["standard"]);
+      expect(await ask(r)).toEqual(["b:from b"]);
+      await ask(r);
+      expect(a.calls).toBe(2);
+    });
+
+    it("counts none as failing when only the quotes-only mode answers", async () => {
+      const a = new FakeModel("a", "fatal");
+      const r = paused([a]);
+      expect((await ask(r)).length).toBeGreaterThan(0);
+      await ask(r);
+      expect(a.calls).toBe(2);
+    });
   });
 });
 

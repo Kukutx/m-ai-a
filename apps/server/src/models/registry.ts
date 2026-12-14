@@ -1142,6 +1142,11 @@ export class ModelRegistry {
    * Deployments that failed several times in a row, or are at their
    * concurrency cap, are skipped. Before a failover the caller's
    * req.beforeFailover is awaited; what it throws ends the call.
+   *
+   * A request a provider rejects (400, 413, 422 not known as the account's) goes on to the next deployments too: the
+   * request may be at fault, which every deployment repeats, or the account (a spend limit, a disabled organization,
+   * which a provider can answer with a plain 400 whose wording changes). Once another language model accepts it, each
+   * deployment that rejected it counts as failing; when none does, the first rejection is the error and none counts.
    */
   async *stream(alias: string, req: ChatRequest, opts: { languageOnly?: boolean; helper?: boolean } = {}): AsyncGenerator<RoutedChunk> {
     if (alias !== PRIVATE_ALIAS && !this.hasAlias(alias) && !this.hasAlias("standard")) throw new ModelError(`unknown model alias ${alias}`, false);
@@ -1153,6 +1158,8 @@ export class ModelRegistry {
     if (candidates.length === 0) throw new ModelError(`no available deployment for alias ${alias}`, false);
     const root = this.root;
     let lastErr: ModelError | null = null;
+    /** Deployments that rejected this request, until another language model accepts it (see above). */
+    const rejected: { id: string; err: ModelError }[] = [];
     /** A deployment failed and the caller was not asked yet whether to go on (once per failure). */
     let failedOver = false;
     let tried = 0;
@@ -1175,6 +1182,8 @@ export class ModelRegistry {
         if (settled) return;
         settled = true;
         root.settle(d.id, outcome, probe);
+        // A language model took what they rejected: the request was not at fault, they could not serve it.
+        if (outcome === "ok" && d.provider !== "builtin") for (const r of rejected.splice(0)) root.settle(r.id, "failed", 0);
       };
       // GenAI semantic conventions; prompts and completions are never recorded.
       const span = tracer.startSpan(`chat ${d.model}`, {
@@ -1219,14 +1228,16 @@ export class ModelRegistry {
         if (req.signal.aborted) throw err;
         // An error the provider did not classify (a broken stream...) may still fail over before the first token.
         const me = err instanceof ModelError ? err : new ModelError((err as Error)?.message ?? String(err), !emitted);
-        // A request the provider rejected (4xx) says nothing about the deployment's health.
+        const rejection = !me.retryable && REJECTED.has(me.status ?? 0);
+        // A request the provider rejected (4xx) says nothing about the deployment's health yet.
         settle(me.retryable ? "failed" : "unknown");
         // Refused by the guard: why. Otherwise the call got past it, so a refusal noted before is over.
         const refusal = blockedBy(err);
         if (refusal) root.noteBlocked(d.id, refusal.always ? "address" : "outbound");
         else delete root.circuits.get(d.id)?.blocked;
-        if (emitted || !me.retryable) throw me;
-        lastErr = me;
+        if (emitted || !(me.retryable || rejection)) throw me;
+        if (rejection) rejected.push({ id: d.id, err: me });
+        else lastErr = me;
         failedOver = true;
         this.opts.onFailover?.(d.id, me, opts.helper === true);
       } finally {
@@ -1240,9 +1251,12 @@ export class ModelRegistry {
       }
     }
     if (!tried) throw new ModelError(`every deployment of alias ${alias} is paused after repeated failures, or busy`, false);
-    throw lastErr ?? new ModelError("all deployments failed", true);
+    throw rejected[0]?.err ?? lastErr ?? new ModelError("all deployments failed", true);
   }
 }
+
+/** Statuses of a request a provider rejected as such: the request, or an account the provider does not name, is at fault. */
+const REJECTED = new Set([400, 413, 422]);
 
 /** For models that cannot see images: drop them and say so, so the model does not pretend it saw them. */
 export function withoutImages(req: ChatRequest): ChatRequest {
