@@ -13,7 +13,7 @@ Indice: [Risposte](#risposte) · [Modelli e costi](#modelli-e-costi) · [Base di
 
 ### L'assistente dice di non aver trovato nulla, o di non sapere
 
-Che cosa vede il visitatore: una risposta come «Non ho trovato nulla su questo argomento nelle fonti che posso consultare…», oppure l'assistente che dichiara di non avere l'informazione.
+Che cosa vede il visitatore: una risposta come «Su questo argomento non ho trovato una risposta…», oppure l'assistente che dichiara di non avere l'informazione.
 
 | Causa probabile | Che cosa fare |
 | --- | --- |
@@ -44,7 +44,7 @@ Che cosa vede il visitatore: «Preparo la risposta…» a lungo, prima delle pri
 
 ### Le risposte sono solo citazioni
 
-Che cosa vede il visitatore: «Ecco cosa ho trovato nelle fonti disponibili:» seguito da alcuni brani, invece di una risposta scritta.
+Che cosa vede il visitatore: «Ecco cosa ho trovato sul sito:» seguito da alcuni brani, invece di una risposta scritta.
 
 | Causa probabile | Che cosa fare |
 | --- | --- |

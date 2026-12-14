@@ -13,7 +13,7 @@ Contents: [Answers](#answers) · [Models and costs](#models-and-costs) · [Knowl
 
 ### The assistant says it found nothing, or does not know
 
-What visitors see: an answer such as "I couldn't find anything about that in the documentation I have access to…", or the assistant saying it has no information.
+What visitors see: an answer such as "I couldn't find an answer to that…", or the assistant saying it has no information.
 
 | Likely cause | What to do |
 | --- | --- |
