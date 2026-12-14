@@ -4,6 +4,10 @@ All notable changes are documented here. The project follows [Semantic Versionin
 
 ## 1.0.50 (Unreleased)
 
+### Fixes
+
+- Citations: documents at one page address share a number and a «Fonti» row only when they are one item: the same title once case, accents and punctuation are set aside, and the same event start and publication day where both have them. Items of one source that link to one page (an FAQ list, a calendar, the home page), events of one title on different days, and another source's page at that address now keep their own number; before, one of them could stand under another's number, so a sentence about an event could cite a tax question (1.0.47 regression). One page reached through two sources whose titles are worded differently now shows as two rows.
+
 ### For developers
 
 - **The new console's first part** (plan §30, lane C), off by default and not for real use yet: `packages/tokens` (the design tokens as data, with tests that they equal the widget's values and that every pair reaches WCAG 2.2 AA), `packages/ui` (shadcn/ui components themed only from the tokens) and `apps/console` (Vite and React: sign-in with two-step verification, the menu by category, Widgets read-only), served at `/console/` only with `CONSOLE_PREVIEW=true`. Nothing changes for the widget or the classic console.
