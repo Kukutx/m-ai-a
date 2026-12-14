@@ -2331,5 +2331,15 @@
 "Days kept on the device": "Giorni di conservazione sul dispositivo",
 "1 to 30 calendar days from when the visitor chooses to keep it. The menu shows the end date.": "Da 1 a 30 giorni di calendario da quando il visitatore sceglie di conservarla. Il menu mostra la data di scadenza.",
 "Visitors can keep a conversation on their device": "I visitatori possono conservare una conversazione sul proprio dispositivo",
-"The chat's menu lets visitors keep a conversation, so it reopens after the browser is closed. Meanwhile anyone using the same browser can open it: on kiosks and other public computers, leave this off. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way.": "Il menu della chat permette ai visitatori di conservare una conversazione, che così si riapre anche dopo la chiusura del browser. Nel frattempo chiunque usi lo stesso browser può aprirla: sui chioschi e sugli altri computer pubblici lascia l'opzione disattivata. Non è offerta ai visitatori autenticati. Sul server le conversazioni restano comunque per il periodo di conservazione indicato in Impostazioni."
+"The chat's menu lets visitors keep a conversation, so it reopens after the browser is closed. Meanwhile anyone using the same browser can open it: on kiosks and other public computers, leave this off. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way.": "Il menu della chat permette ai visitatori di conservare una conversazione, che così si riapre anche dopo la chiusura del browser. Nel frattempo chiunque usi lo stesso browser può aprirla: sui chioschi e sugli altri computer pubblici lascia l'opzione disattivata. Non è offerta ai visitatori autenticati. Sul server le conversazioni restano comunque per il periodo di conservazione indicato in Impostazioni.",
+"Show button text": "Mostra il testo del pulsante",
+"Always": "Sempre",
+"On hover and focus": "Al passaggio del mouse e al focus",
+"On hover and focus: keeps only the button visible until the pointer rests on it.": "Al passaggio del mouse e al focus: mostra solo il pulsante finché il puntatore non si ferma sopra.",
+"Hint position": "Posizione dell'invito",
+"Above the button": "Sopra il pulsante",
+"Beside the button": "Accanto al pulsante",
+"Beside the button: shows in the side bubble in place of the button text, so two boxes never stack.": "Accanto al pulsante: compare nel fumetto laterale al posto del testo del pulsante, senza sovrapporre due riquadri.",
+"Show close button on hint": "Mostra il pulsante di chiusura sull'invito",
+"Rotating hints always have a close button. With focus on the widget, Esc dismisses the hint.": "Gli inviti a rotazione hanno sempre un pulsante di chiusura. Con il focus sul widget, Esc chiude l’invito."
 }

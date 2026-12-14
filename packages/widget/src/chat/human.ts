@@ -359,14 +359,15 @@ export class Human {
   }
 
   /** The person button's card in the conversation (nothing sent), or the card already open, which takes the focus again. */
-  offer() {
+  offer(quiet = false) {
     const open = this.chat.messages.find((m) => m.proposal?.open);
     if (open) {
       open.proposal!.focus = true;
+      open.proposal!.quiet = quiet;
       this.d.view.changed(open);
       return;
     }
-    this.chat.append(localMessage("notice", "", { proposal: { open: true, focus: true } }));
+    this.chat.append(localMessage("notice", "", { proposal: { open: true, focus: true, quiet } }));
   }
 
   /**
@@ -403,6 +404,8 @@ export class Human {
     if (said && vm.id) this.d.client.set("offers", JSON.stringify([...this.answers().filter((x) => x.slice(1) !== vm.id), said + vm.id].slice(-ANSWERS_KEPT)));
     if (vm.role === "notice") {
       this.chat.remove(vm);
+      const last = this.chat.messages.at(-1);
+      if (said === "n" && last?.role === "notice" && last.content === this.d.env.t.offerNo) return;
       if (said) this.chat.append(localMessage("notice", this.d.env.t[said === "y" ? "offerYes" : "offerNo"]));
       return;
     }

@@ -26,6 +26,8 @@ export interface Proposal {
   open: boolean;
   busy?: boolean;
   focus?: boolean;
+  /** Opened with a pointer: keeps screen-reader/Esc focus without drawing a card outline. */
+  quiet?: boolean;
   said?: "y" | "n" | undefined;
   texts?: ProposalTexts;
 }

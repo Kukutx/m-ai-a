@@ -4,8 +4,8 @@
  * the default button weighs what it weighed before. It restyles the button the loader and the chat UI draw (classes and
  * rules only), and shows the hint itself, except a hint shown once without hover: the loader's, as before.
  *
- * What starts by itself happens once in a browser tab (WCAG 2.2.2): the moving image plays for 5 seconds after the
- * button shows, and longer only beside a rotating hint (it has its close button), or on hover; the hint rotates 3 rounds
+ * What starts by itself happens once in a browser tab (WCAG 2.2.2): the moving image plays on the tab's first page, for
+ * 5 seconds at most after the button shows (a hint or the pointer does not bring it back); the hint rotates 3 rounds
  * at most, and its line stays while the pointer is on it or the focus in it. Once a hint has shown, or its close button,
  * a press on it or opening the chat ended it, later pages of the tab show the still button. Under reduced motion nothing
  * moves. What shows on hover also shows on keyboard focus (not when the chat gives the focus back), stays while the
@@ -34,6 +34,10 @@ const SHADOW = "var(--ga-launcher-shadow,0 6px 24px rgba(0,0,0,.18),0 2px 6px rg
 const CARD_SHADOW = "0 8px 28px rgba(16,24,40,.18),0 1px 4px rgba(16,24,40,.1)";
 const ACCENT_BG = "var(--ga-launcher-bg,var(--ga-accent))";
 const ACCENT_FG = "var(--ga-launcher-fg,var(--ga-accent-text))";
+/** The disc behind a picture on the button (its content box): a transparent mascot stands on the button colour. */
+const DISC = `linear-gradient(${ACCENT_BG},${ACCENT_BG})`;
+/** The shadow of a picture button under the pointer: a little higher, nothing moves up or down. */
+const SHADOW_UP = "var(--ga-launcher-shadow-hover,0 10px 28px rgba(0,0,0,.2),0 3px 8px rgba(0,0,0,.14))";
 const SIZE = "var(--ga-launcher-size,56px)";
 // The ring of a picture button, inside its size (an image draws it as its own border and padding): the button keeps
 // the page's offsets, and the focus ring outside it stays distinct from it. The halo is the loader's focus ring.
@@ -43,7 +47,7 @@ const HALO = "0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,
 /**
  * The rules of the styles (`size`: the rule of a size besides 56 px); the button keeps the loader's rules, these win by
  * specificity (`:host` first). The picture with text keeps its picture in the window's corner in either direction of
- * the page (`rtl`), its bubble on the page's side of it. Every hint shows above the button, as the loader's does. The
+ * the page (`rtl`), its bubble on the page's side of it. A side hint replaces the label while visible. The
  * button text and each line of a hint run in the direction of their own text (a hint in Italian on a right-to-left page
  * ends with its question mark).
  */
@@ -59,32 +63,54 @@ font:600 15px/1 ${FONT};letter-spacing:.01em;white-space:nowrap;max-width:calc(1
 :host .ga-l-pill .ga-look-icon svg,:host .ga-l-pill .ga-look-img{width:22px;height:22px}
 :host .ga-l-pill:not(.ga-pill)[aria-expanded=false]::after,:host .ga-l-capsule:not(.ga-pill)[aria-expanded=false]::after{content:attr(data-ga-name)}
 :host .ga-l-pill::after{overflow:hidden;text-overflow:ellipsis}
-:host .ga-l-avatar.ga-launcher{border-radius:50%;box-shadow:${RING},${SHADOW}}
+:host .ga-l-avatar.ga-launcher{border-radius:50%;background:none;box-shadow:${SHADOW}}
 :host .ga-l-avatar .ga-look-img,:host .ga-l-capsule .ga-look-img{box-sizing:border-box;width:100%;height:auto;aspect-ratio:1;padding:2px;border:2px solid var(--ga-accent);border-radius:50%;
-object-fit:cover;background:var(--ga-bg,#fff)}
+object-fit:cover;background:${DISC} content-box,var(--ga-bg,#fff)}
+:host([data-ga-scheme=dark]) .ga-l-avatar .ga-look-img:not(.ga-fit),:host([data-ga-scheme=dark]) .ga-l-capsule .ga-look-img:not(.ga-fit){background:${DISC} content-box,var(--ga-surface,#25272c)}
 :host .ga-l-avatar .ga-look-img.ga-fit,:host .ga-l-capsule .ga-look-img.ga-fit{position:relative;object-fit:contain;border:0;border-radius:0;background:none;box-shadow:none;pointer-events:none;
 padding:calc((${SIZE} - var(--ga-fit)*(${SIZE} - 8px))/2)}
-:host .ga-l-avatar.ga-l-fit:not([aria-expanded=true]){background:#fff}
+:host .ga-l-avatar.ga-l-fit:not([aria-expanded=true]){background:#fff;box-shadow:${RING},${SHADOW}}
 :host .ga-l-capsule.ga-l-fit:not([aria-expanded=true])::before{content:"";position:absolute;top:0;${side}:0;width:${SIZE};height:${SIZE};border-radius:50%;background:#fff;box-shadow:${RING},${SHADOW}}
-:host([data-ga-scheme=dark]) .ga-l-avatar .ga-look-img:not(.ga-fit),:host([data-ga-scheme=dark]) .ga-l-capsule .ga-look-img:not(.ga-fit){background:var(--ga-surface,#25272c)}
+:host([data-ga-scheme=dark]) .ga-l-avatar.ga-l-fit,:host([data-ga-scheme=dark]) .ga-l-capsule.ga-l-fit::before{background:var(--ga-surface,#25272c)}
 :host .ga-l-capsule.ga-launcher{width:auto;height:${SIZE};max-width:calc(100vw - 40px);padding:0;display:flex;flex-direction:${dir};align-items:center;gap:12px;
 background:none;border:0;box-shadow:none;border-radius:calc(${SIZE}/2);color:var(--ga-fg,#16181d);white-space:normal}
 :host .ga-l-capsule>.ga-look-img,:host .ga-l-capsule>.ga-look-icon{flex:none;box-sizing:border-box;width:${SIZE};height:${SIZE};border-radius:50%;box-shadow:${SHADOW}}
-:host .ga-l-capsule>.ga-look-icon{border:var(--ga-launcher-border,none);background:${ACCENT_BG};color:${ACCENT_FG};box-shadow:${RING},${SHADOW}}
-:host .ga-l-capsule .ga-launcher-label,:host .ga-l-capsule:not(.ga-pill)::after{min-width:0;padding:11px 16px;border-radius:var(--ga-launcher-pill-radius,26px);
-background:var(--ga-bg,#fff);color:var(--ga-fg,#16181d);box-shadow:${CARD_SHADOW};font:600 15px/1.2 ${FONT};
+:host .ga-l-capsule>.ga-look-icon{border:var(--ga-launcher-border,none);background:${ACCENT_BG};color:${ACCENT_FG};box-shadow:${SHADOW}}
+:host .ga-l-capsule .ga-launcher-label,:host .ga-l-capsule:not(.ga-pill)::after{min-width:0;padding:10px 16px;border-radius:var(--ga-launcher-pill-radius,26px);
+background:var(--ga-bg,#fff);color:var(--ga-fg,#16181d);box-shadow:${CARD_SHADOW};font:600 14.5px/1.25 ${FONT};
 display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:break-word;text-wrap:balance}
 :host([data-ga-scheme=dark]) .ga-l-capsule .ga-launcher-label,:host([data-ga-scheme=dark]) .ga-l-capsule::after{background:var(--ga-surface,#25272c);color:var(--ga-fg,#ececee)}
 :host .ga-l-capsule:focus-visible{box-shadow:${HALO}}
 :host .ga-l-avatar:focus-visible{box-shadow:${RING},${HALO}}
+:host :is(.ga-l-avatar,.ga-l-capsule).ga-launcher:hover{filter:none;transform:none}
+:host .ga-l-avatar.ga-launcher,:host .ga-l-capsule>:is(.ga-look-img,.ga-look-icon){transition:transform .16s ease-out,box-shadow .16s ease-out}
+:host .ga-l-avatar.ga-launcher:not([aria-expanded=true]):hover,:host .ga-l-capsule:not([aria-expanded=true]):hover>:is(.ga-look-img,.ga-look-icon){transform:scale(1.05);box-shadow:${SHADOW_UP}}
+:host .ga-l-capsule:not([aria-expanded=true]):hover .ga-launcher-label,:host .ga-l-capsule:not(.ga-pill):not([aria-expanded=true]):hover::after{color:var(--ga-accent-link,var(--ga-accent))}
 :host .ga-l-capsule[aria-expanded=true]{width:${SIZE};display:grid;place-items:center;border-radius:50%;background:${ACCENT_BG};color:${ACCENT_FG};box-shadow:${SHADOW}}
+:host :is(.ga-l-side-hint,.ga-l-label-off,.ga-l-hover-label:not(:hover):not(:focus-visible)){gap:0}
+:host :is(.ga-l-side-hint,.ga-l-label-off,.ga-l-hover-label:not(:hover):not(:focus-visible)) .ga-launcher-label,
+:host :is(.ga-l-side-hint,.ga-l-label-off,.ga-l-hover-label:not(:hover):not(:focus-visible)):not(.ga-pill)::after{display:none}
+:host .ga-l-capsule.ga-l-x .ga-launcher-label,:host .ga-l-capsule.ga-l-x:not(.ga-pill)::after{padding-${side}:40px}
+.ga-l-label-close{position:fixed;bottom:calc(var(--ga-offset-y,20px) + (${SIZE} - 28px)/2);${side}:calc(var(--ga-offset-x,20px) + ${SIZE} + 18px);
+z-index:var(--ga-z-index,2147483000);box-sizing:border-box;width:28px;height:28px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;
+background:transparent;color:var(--ga-muted,#5b6270);font:400 20px/1 ${FONT};cursor:pointer;transition:background-color .15s,color .15s}
+.ga-l-label-close:hover{background:var(--ga-surface-2,rgba(16,24,40,.07));color:var(--ga-fg,#16181d)}
+.ga-l-label-close:focus-visible{outline:2px solid var(--ga-focus,var(--ga-accent));outline-offset:1px}
+.ga-launcher:is([aria-expanded=true],[hidden],.ga-l-side-hint,.ga-l-label-off)~.ga-l-label-close{display:none}
+@media (max-width:575px){:host .ga-l-capsule:not([aria-expanded=true]){gap:0}
+:host .ga-l-capsule .ga-launcher-label,:host .ga-l-capsule:not(.ga-pill)::after,.ga-l-label-close{display:none}}
+:host .ga-l-pill:is(.ga-l-side-hint,.ga-l-hover-label:not(:hover):not(:focus-visible)):not([aria-expanded=true]){width:${SIZE};height:${SIZE};border-radius:var(--ga-launcher-radius,50%);padding:0;justify-content:center}
+.ga-teaser.ga-teaser-side{bottom:var(--ga-offset-y,20px);${side}:calc(var(--ga-offset-x,20px) + ${SIZE} + 12px);
+max-width:min(280px,calc(100vw - var(--ga-offset-x,20px) - ${SIZE} - 36px));min-height:${SIZE};box-sizing:border-box;
+border-inline-start:0;border-radius:var(--ga-launcher-pill-radius,24px);align-items:center}
 :host .ga-launcher-label,:host .ga-l-pill::after,:host .ga-l-capsule::after,.ga-teaser-text,.ga-line{unicode-bidi:plaintext;text-align:start}
 .ga-lines{display:grid;align-items:center}
 .ga-line{grid-area:1/1;visibility:hidden}
 .ga-line.ga-now{visibility:visible;animation:ga-line-in .25s ease-out}
 @keyframes ga-line-in{from{opacity:0}to{opacity:1}}
-@media (prefers-reduced-motion:reduce){.ga-line.ga-now{animation:none}}
-@media (forced-colors:active){:host .ga-l-capsule .ga-launcher-label,:host .ga-l-capsule::after,:host .ga-l-capsule::before{border:1px solid CanvasText}}`;
+@media (prefers-reduced-motion:reduce){.ga-line.ga-now{animation:none}:host .ga-l-avatar.ga-launcher:hover,:host .ga-l-capsule:hover>:is(.ga-look-img,.ga-look-icon){transform:none!important}}
+@media (forced-colors:active){:host .ga-l-capsule .ga-launcher-label,:host .ga-l-capsule::after,:host .ga-l-capsule::before,.ga-teaser-side{border:1px solid CanvasText}
+.ga-l-label-close{color:ButtonText}}`;
 }
 
 type Theme = PublicWidgetConfig["theme"] & { launcherLabel?: string | null; teaser?: string | null };
@@ -107,8 +133,10 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   const side = (options.position ?? t.position) == "bottom-left" ? "left" : "right";
   const size = SIZES.includes(t.launcherSize ?? 0) ? `:host([data-m-ai-a]){--ga-launcher-size:${t.launcherSize}px}` : "";
   launcher.classList.add(`ga-l-${capsule ? "capsule" : style}`);
+  if (t.launcherLabelMode == "hover" && (capsule || style == "pill")) launcher.classList.add("ga-l-hover-label");
   setStyle(root, "launcher-look", lookCss(side, getComputedStyle(launcher).direction == "rtl", size));
   const known = (ships(lang) ? lang : "en") as Locale;
+  labelClose();
 
   const reduce = !!matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   // The hint's mark for this tab, the loader's: "1" once a hint has shown, was closed, or the chat was opened.
@@ -129,6 +157,46 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   };
   // A hint already shown, closed or followed in this tab: nothing moves any more, nothing comes back by itself.
   let still = done();
+
+  // ------------------------------------------------------------ the label's ×
+  /**
+   * The text beside a picture (`avatar-capsule`, always shown) gets a × at its end, next to the picture: a separate
+   * button, as a button cannot hold another. Pressed, the text goes for this tab, the button stays round, and the hint
+   * ends too, shown or still to come, this file's or the loader's (the visitor asked for quiet). From the keyboard the
+   * focus goes to the button.
+   */
+  function labelClose() {
+    if (!capsule || !label || t.launcherLabelMode == "hover") return;
+    const labelKey = `m-ai-a:label:${options.widgetId}`;
+    let off = false;
+    try {
+      off = sessionStorage.getItem(labelKey) == "1";
+    } catch {
+      /* storage blocked */
+    }
+    if (off) return void launcher.classList.add("ga-l-label-off");
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "ga-l-label-close";
+    x.textContent = "×";
+    // Named with the text it closes: the hint's own × is "Dismiss" alone.
+    x.setAttribute("aria-label", `${LAUNCHER_TEXTS[known][1]}: ${label}`);
+    x.addEventListener("click", (e) => {
+      launcher.classList.remove("ga-l-x");
+      launcher.classList.add("ga-l-label-off");
+      try {
+        sessionStorage.setItem(labelKey, "1");
+      } catch {
+        /* storage blocked: for this page only */
+      }
+      x.remove();
+      end();
+      root.querySelector<HTMLButtonElement>(".ga-teaser-close")?.click();
+      if (!e.detail) launcher.focus();
+    });
+    launcher.classList.add("ga-l-x");
+    launcher.after(x);
+  }
 
   // ------------------------------------------------------------ texts
   // No hint at all while paused (the chat says so once opened: it would invite a question nothing answers), when the
@@ -181,6 +249,14 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   // ------------------------------------------------------------ moving image
   const movingUrl = reduce ? null : safeImageUrl(t.iconUrlAnimated, options.apiBase);
   let moving: HTMLImageElement | null = null;
+  /** The tab's mark that the moving image has played: later pages show the still button. */
+  const movedKey = `m-ai-a:moved:${options.widgetId}`;
+  let moved = false;
+  try {
+    moved = sessionStorage.getItem(movedKey) == "1";
+  } catch {
+    /* storage blocked: it plays on each page */
+  }
   /** The image at rest the moving one stands in for (the chat UI may draw the button again meanwhile). */
   let rest: Element | null = null;
   const until = Date.now() + MOTION_MS;
@@ -193,17 +269,22 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   const canShow = () => launcher.isConnected && !launcher.hidden && launcher.getAttribute("aria-expanded") != "true";
 
   /**
-   * The moving image in place of the still one (iconUrl; none with a built-in icon) while it may move: the first 5
-   * seconds, beside a rotating hint, or on hover (a single hint, a question alone too, does not prolong it, as the
-   * loader's does not). Each time it comes in it plays from its start: an animation that plays once (as it should,
-   * WCAG 2.2.2) would otherwise stay on its last frame.
+   * The moving image in place of the still one (iconUrl; none with a built-in icon) for the first 5 seconds only: a
+   * hint, a rotating one too, or the pointer does not bring it back (a mascot jumping again reads as a button that
+   * floats). If the chat UI draws the button again meanwhile, it plays from its start: an animation that plays once
+   * (as it should, WCAG 2.2.2) would otherwise stay on its last frame.
    */
   function paint() {
     if (!moving) return;
-    const on = !still && canShow() && (Date.now() < until || (rotate && shown == "auto") || hovered);
+    const on = !still && canShow() && Date.now() < until;
     if (on && !moving.isConnected) {
       rest = launcher.querySelector(".ga-look-img");
       if (rest) {
+        try {
+          sessionStorage.setItem(movedKey, "1");
+        } catch {
+          /* storage blocked: it plays on each page */
+        }
         moving.width = moving.height = (rest as HTMLImageElement).width || 30;
         rest.replaceWith(moving);
         // From the start again (Chromium restarts it only on a new src; it comes from the cache).
@@ -213,7 +294,7 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     } else if (!on && moving.isConnected) moving.replaceWith(rest!);
     frame();
   }
-  if (movingUrl && !still && launcher.querySelector(".ga-look-img")) {
+  if (movingUrl && !still && !moved && launcher.querySelector(".ga-look-img")) {
     const img = document.createElement("img");
     img.alt = "";
     img.className = "ga-look-img";
@@ -240,8 +321,10 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     }).observe(launcher, { childList: true });
 
   // ------------------------------------------------------------ the hint
-  /** Its own hint: rotating, with hover, or a question alone; else the loader's. */
-  const own = rotate || hover || single != greeting;
+  /** Its own hint: rotating, with hover, a question alone, beside the button, or without ×; else the loader's. */
+  const beside = t.teaserPlacement == "beside";
+  const closable = rotate || t.teaserClosable !== false;
+  const own = rotate || hover || single != greeting || beside || !closable;
   let hint: HTMLDivElement | null = null;
   let body: HTMLButtonElement | null = null;
   let line = 0;
@@ -260,6 +343,7 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     hint = body = null;
     shown = null;
     onHint = focusIn = false;
+    launcher.classList.remove("ga-l-side-hint");
     paint();
     if (!still) resume();
   }
@@ -280,7 +364,8 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     if (hint && shown != kind) hint.remove(), (hint = null);
     if (!hint) {
       hint = document.createElement("div");
-      hint.className = "ga-teaser";
+      hint.className = "ga-teaser" + (beside ? " ga-teaser-side" : "");
+      if (beside) launcher.classList.add("ga-l-side-hint");
       // Today's single hint is a status message; a rotating one is never read out line by line.
       if (status) hint.setAttribute("role", "status");
       body = document.createElement("button");
@@ -308,13 +393,17 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
       ask.id = "ga-ask";
       ask.hidden = true;
       ask.textContent = ASK_TEXTS[known];
-      const close = document.createElement("button");
-      close.type = "button";
-      close.className = "ga-teaser-close";
-      close.textContent = "×";
-      close.setAttribute("aria-label", LAUNCHER_TEXTS[known][1]);
-      close.addEventListener("click", end);
-      hint.append(body, close, ask);
+      hint.append(body);
+      if (closable) {
+        const close = document.createElement("button");
+        close.type = "button";
+        close.className = "ga-teaser-close";
+        close.textContent = "×";
+        close.setAttribute("aria-label", LAUNCHER_TEXTS[known][1]);
+        close.addEventListener("click", end);
+        hint.append(close);
+      }
+      hint.append(ask);
       hint.addEventListener("pointerenter", () => {
         onHint = true;
         clearTimeout(leave);
@@ -406,9 +495,9 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   );
   root.addEventListener("click", () => x && give());
 
-  // The pointer on the button plays the moving image (the visitor's own action) and, with hover, shows the greeting;
-  // so does keyboard focus. A touch is a tap, not a hover: it opens the chat.
-  if (movingUrl || hover) {
+  // With hover, the pointer on the button shows the greeting; so does keyboard focus. A touch is a tap, not a hover:
+  // it opens the chat. The moving image does not play on hover: the button only lifts its shadow (CSS).
+  if (hover) {
     launcher.addEventListener("pointerenter", (e) => {
       if (e.pointerType == "touch") return;
       hovered = true;

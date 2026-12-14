@@ -2331,5 +2331,15 @@
 "Days kept on the device": "在设备上保留的天数",
 "1 to 30 calendar days from when the visitor chooses to keep it. The menu shows the end date.": "从访客选择保留时起算，1 到 30 个日历日。菜单会显示到期日期。",
 "Visitors can keep a conversation on their device": "访客可以在自己的设备上保留对话",
-"The chat's menu lets visitors keep a conversation, so it reopens after the browser is closed. Meanwhile anyone using the same browser can open it: on kiosks and other public computers, leave this off. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way.": "聊天菜单让访客可以保留一段对话，关闭浏览器后仍能再次打开。在此期间，使用同一浏览器的任何人都能打开它：在自助终端和其他公共电脑上请保持关闭。已登录的访客不会看到此选项。无论如何，服务器都会按“设置”中的保留期限保存对话。"
+"The chat's menu lets visitors keep a conversation, so it reopens after the browser is closed. Meanwhile anyone using the same browser can open it: on kiosks and other public computers, leave this off. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way.": "聊天菜单让访客可以保留一段对话，关闭浏览器后仍能再次打开。在此期间，使用同一浏览器的任何人都能打开它：在自助终端和其他公共电脑上请保持关闭。已登录的访客不会看到此选项。无论如何，服务器都会按“设置”中的保留期限保存对话。",
+"Show button text": "按钮文字显示方式",
+"Always": "始终显示",
+"On hover and focus": "仅悬停或聚焦时",
+"On hover and focus: keeps only the button visible until the pointer rests on it.": "仅悬停或聚焦时：平时只显示圆形按钮，指针悬停或聚焦时才展开文字胶囊。",
+"Hint position": "提示语位置",
+"Above the button": "按钮上方",
+"Beside the button": "按钮侧边",
+"Beside the button: shows in the side bubble in place of the button text, so two boxes never stack.": "按钮侧边：直接显示在侧边气泡中并替代按钮文字，避免上下叠出两个气泡。",
+"Show close button on hint": "显示提示语关闭按钮",
+"Rotating hints always have a close button. With focus on the widget, Esc dismisses the hint.": "轮播提示始终显示关闭按钮。焦点在聊天组件内时，按 Esc 可关闭提示。"
 }

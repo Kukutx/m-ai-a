@@ -696,6 +696,7 @@ function widgetLook(f, t, assistantsList) {
     tx("An https:// address of a still picture shown above the greeting on the start screen (for example the mascot, square, shown 120 px high). If it cannot be loaded, the start screen shows without it."),
   );
   const shapeField = field(tx("Button shape"), f.launcherShape);
+  const labelModeField = field(tx("Show button text"), f.launcherLabelMode, tx("On hover and focus: keeps only the button visible until the pointer rests on it."));
   const labelHelp = h("span");
   const stage = h("div", { class: "wl", "aria-hidden": "true" });
   const caption = h("p", { class: "small muted", text: tx("The image at the address is not shown in this preview.") });
@@ -763,18 +764,19 @@ function widgetLook(f, t, assistantsList) {
     // What the button text does, and the shape, for the style chosen (a picture is always round).
     const picturing = style === "avatar" || style === "avatar-capsule";
     shapeField.hidden = picturing;
+    labelModeField.hidden = style !== "pill" && style !== "avatar-capsule";
     labelHelp.textContent =
       style === "avatar-capsule"
         ? tx("Shown in a bubble beside the picture, e.g. \"Ask us\". On a narrow screen it can take two lines.")
         : f.launcherStyle.value === "icon" || style === "avatar"
           ? tx("Not shown on a round button or a picture: it names the button for screen readers, e.g. \"Ask us\".")
           : tx("Shown next to the icon, e.g. \"Ask us\". Makes the button easier to notice.");
-    const words = style === "pill" || style === "avatar-capsule" ? label || tx("Virtual assistant") : "";
+    const words = f.launcherLabelMode.value !== "hover" && (style === "pill" || style === "avatar-capsule") ? label || tx("Virtual assistant") : "";
     const iconSize = style === "avatar" || style === "avatar-capsule" ? (image ? 56 : 30) : words ? 22 : 30;
     const button = h(
       "div",
       // Beside the picture, the text is on the page's side: on its right in the bottom left corner.
-      { class: `wl-launcher ${style}${f.launcherShape.value === "square" && !picturing ? " square" : ""}${image ? " img" : ""}${f.position.value === "bottom-left" ? " left" : ""}` },
+      { class: `wl-launcher ${!words && style === "pill" ? "icon" : style}${f.launcherShape.value === "square" && !picturing ? " square" : ""}${image ? " img" : ""}${f.position.value === "bottom-left" ? " left" : ""}` },
       style === "avatar-capsule" ? h("span", { class: "wl-disc" }, picture(iconSize)) : picture(iconSize),
       words ? h("span", { class: "wl-words", text: words }) : null,
     );
@@ -800,7 +802,7 @@ function widgetLook(f, t, assistantsList) {
         : null,
     );
   }
-  for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.position, f.assistantId]) el.addEventListener("change", update);
+  for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.launcherLabelMode, f.position, f.assistantId]) el.addEventListener("change", update);
   for (const el of [f.accent, f.iconUrl, f.launcherLabel, f.headerIconUrl, f.messageIconUrl, f.welcomeImageUrl]) el.addEventListener("input", update);
   update();
   loadLook().then((m) => {
@@ -831,6 +833,7 @@ function widgetLook(f, t, assistantsList) {
         ),
         field(tx("Button size"), f.launcherSize),
       ),
+      labelModeField,
     ),
     /** An image at an address keeps the saved built-in icon, shown when the image cannot be loaded. A moving image only with a still one. */
     value: () => {
@@ -977,6 +980,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
       ],
       t.launcherStyle ?? "",
     ),
+    launcherLabelMode: choice([["", tx("Always")], ["hover", tx("On hover and focus")]], t.launcherLabelMode === "hover" ? "hover" : ""),
     launcherSize: choice([["", tx("Standard (56 px)")], ["64", tx("Large (64 px)")], ["72", tx("Extra large (72 px)")]], t.launcherSize ? String(t.launcherSize) : ""),
     iconUrlAnimated: h("input", { type: "url", value: t.iconUrlAnimated ?? "", placeholder: "https://…/avatar.webp" }),
     headerIconUrl: h("input", { type: "url", value: t.headerIconUrl ?? "", placeholder: "https://…/mark.svg" }),
@@ -986,6 +990,8 @@ function widgetForm(w, assistantsList, done, settings = null) {
     teaserDelay: h("input", { type: "number", min: 0, max: 120, value: String(t.teaserDelay ?? 8) }),
     teaserMode: choice([["", tx("Once per visit")], ["rotate", tx("With the suggested questions, in turn")]], t.teaserMode === "rotate" ? "rotate" : ""),
     teaserOnHover: h("input", { type: "checkbox", checked: t.teaserOnHover === true }),
+    teaserPlacement: choice([["", tx("Above the button")], ["beside", tx("Beside the button")]], t.teaserPlacement === "beside" ? "beside" : ""),
+    teaserClosable: h("input", { type: "checkbox", checked: t.teaserClosable !== false }),
     zIndex: h("input", { type: "number", min: 0, max: 2147483647, value: t.zIndex ?? "", placeholder: tx("As in the style") }),
     zIndexOpen: h("input", { type: "number", min: 0, max: 2147483647, value: t.zIndexOpen ?? "", placeholder: tx("As in the style") }),
     offsetX: h("input", { type: "number", min: 0, max: 400, value: t.offsetX ?? "", placeholder: tx("As in the style") }),
@@ -1144,11 +1150,14 @@ function widgetForm(w, assistantsList, done, settings = null) {
             launcherLabel: textOrNull(f.launcherLabel),
             // The button settings of 1.0.47: left out at their defaults, so the widget stays as it was.
             launcherStyle: f.launcherStyle.value || undefined,
+            launcherLabelMode: f.launcherLabelMode.value || undefined,
             launcherSize: f.launcherSize.value ? Number(f.launcherSize.value) : undefined,
             teaser: textOrNull(f.teaser),
             teaserDelay: Number(f.teaserDelay.value) || 0,
             teaserMode: f.teaserMode.value || undefined,
             teaserOnHover: f.teaserOnHover.checked || undefined,
+            teaserPlacement: f.teaserPlacement.value || undefined,
+            teaserClosable: f.teaserClosable.checked ? undefined : false,
             zIndex: numberOrNull(f.zIndex),
             zIndexOpen: numberOrNull(f.zIndexOpen),
             offsetX: numberOrNull(f.offsetX),
@@ -1248,6 +1257,12 @@ function widgetForm(w, assistantsList, done, settings = null) {
         tx("With the suggested questions: the hint message, then the assistant's suggested questions in the visitor's language, 4 seconds each, at most three rounds, on the first page of the visit only. A click on a question asks it. Closing the hint or opening the chat stops it; for visitors who reduce motion, only the hint message shows."),
       ),
       checkWithHint(f.teaserOnHover, tx("Show the hint message on hover"), tx("When the pointer is on the button, and when it has the keyboard focus. It goes a second after the pointer leaves, or with Esc.")),
+    ),
+    h(
+      "div",
+      { class: "two" },
+      field(tx("Hint position"), f.teaserPlacement, tx("Beside the button: shows in the side bubble in place of the button text, so two boxes never stack.")),
+      checkWithHint(f.teaserClosable, tx("Show close button on hint"), tx("Rotating hints always have a close button. With focus on the widget, Esc dismisses the hint.")),
     ),
     h(
       "fieldset",

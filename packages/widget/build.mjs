@@ -274,7 +274,12 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // 187 KB (2026-12-14, 1.0.49; measured 191,408 / 58,998 B gzip, 4,037 B more than 187,371): keeping a conversation on
 // this device from the menu (the item and its line, the notice, the kept record with its days, a reopened tab's History).
 // 189 KB (2026-12-14, 1.0.49; measured 193,064 / 59,470 B gzip): both of the above together.
-const BUDGET = { loader: 20 * 1024, loaderGzip: 8.3 * 1024, app: 189 * 1024, look: 15 * 1024 };
+// 2026-12-14, 1.0.49: app 184 KB (measured 187,945 / 57,862 B gzip) for the welcome screen kept after a declined
+// handoff and the focus kept in the chat when a suggested question goes; that file 19 KB (measured 18,563 / 6,921 B
+// gzip) for the label's close button remembered per tab, the moving image once per tab, the always or on-hover label,
+// the hint above or beside the button with its own close, and the ring drawn around transparent pictures.
+// 190 KB (2026-12-14, 1.0.49; measured 193,632 / 59,612 B gzip): all of the above together; that file 18,656 / 6,940 B.
+const BUDGET = { loader: 20 * 1024, loaderGzip: 8.3 * 1024, app: 190 * 1024, look: 19 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

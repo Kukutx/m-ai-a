@@ -43,12 +43,12 @@ test("the picture with text and its rotating hint fit the screen; a tap on a que
   await openPaused(page, w.id);
   const width = page.viewportSize().width;
   const button = page.getByRole("button", { name: "Ask the town" });
-  const bubble = await button.locator(".ga-launcher-label").boundingBox();
-  expect(bubble.x).toBeGreaterThanOrEqual(0);
+  // On a phone the picture shows alone (the text names the button), without the text's ×.
+  await expect(button.locator(".ga-launcher-label")).toBeHidden();
+  await expect(page.locator(".ga-l-label-close")).toBeHidden();
   await page.clock.runFor(2000);
   await expect(hint(page)).toBeVisible();
-  // The hint shows above the button, inside the screen; the bubble stays.
-  await expect(button.locator(".ga-launcher-label")).toBeVisible();
+  // The hint shows above the button, inside the screen.
   const box = await hint(page).boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(width);
@@ -79,21 +79,23 @@ test("a long hint above the picture with text stays on the screen", async ({ pag
   expect(box.y + box.height).toBeLessThanOrEqual(height);
 });
 
-test("beside the picture, a long button text takes two lines on a narrow screen instead of being cut", async ({ page, request }) => {
+test("on a narrow screen the picture with text shows the picture alone, round, its text as its name", async ({ page, request }) => {
   const pictures = await buttonPictures(page);
   const text = "Ask the town's virtual helper";
   const w = await town.widget(request, { launcherStyle: "avatar-capsule", launcherSize: 64, launcherLabel: text, iconUrl: pictures.still });
   // A 390 px phone with text at 130 %: 300 px of page.
   await page.setViewportSize({ width: 300, height: 650 });
   await page.goto(`/demo?widget=${w.id}`);
-  const label = page.getByRole("button", { name: text }).locator(".ga-launcher-label");
-  await expect(label).toHaveText(text);
-  const fits = await label.evaluate((el) => [el.scrollHeight <= el.clientHeight + 1, el.scrollWidth <= el.clientWidth + 1, Math.round(el.getBoundingClientRect().height)]);
-  expect(fits.slice(0, 2)).toEqual([true, true]);
-  // Two lines, within the screen.
-  expect(fits[2]).toBeGreaterThan(50);
-  const box = await label.boundingBox();
-  expect(box.x).toBeGreaterThanOrEqual(0);
+  const button = page.getByRole("button", { name: text, exact: true });
+  await expect(button).toBeVisible();
+  await expect(button.locator(".ga-launcher-label")).toBeHidden();
+  await expect(page.locator(".ga-l-label-close")).toBeHidden();
+  const box = await button.boundingBox();
+  // Only the picture: 64 px, in the corner.
+  expect(Math.round(box.width)).toBe(64);
+  expect(box.x + box.width).toBeLessThanOrEqual(300);
+  await button.tap();
+  await expect(page.getByRole("dialog", { name: "Town assistant" })).toBeVisible();
 });
 
 test("a tap on the hint's × leaves the focus where it was, without the greeting", async ({ page, request }) => {
