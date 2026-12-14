@@ -13,8 +13,26 @@ import { GeminiChat, SKIP_SIGNATURE, THINKING_ROOM, toGeminiContents, vertexBase
 import { googleCredentials, type GoogleCredentials } from "../src/models/googleAuth.js";
 import { ModelRegistry, readModelsFile, withTimeoutDefaults } from "../src/models/registry.js";
 import { defaultRegion, serviceName } from "../src/models/region.js";
-import { ModelError, type ChatChunk, type ChatRequest, type ChatTurn } from "../src/models/types.js";
+import { ModelError, type ChatChunk, type ChatModel, type ChatRequest, type ChatTurn } from "../src/models/types.js";
 import { maskSecrets } from "../src/lib/secrets.js";
+import { metrics } from "../src/lib/metrics.js";
+
+/** A deployment that always answers with the given text. */
+class FakeAnswer implements ChatModel {
+  readonly provider = "fake";
+  readonly model = "fake";
+  constructor(
+    readonly id: string,
+    private readonly reply: string,
+  ) {}
+  available() {
+    return true;
+  }
+  async *stream(): AsyncIterable<ChatChunk> {
+    yield { type: "text", text: this.reply };
+    yield { type: "usage", inputTokens: 1, outputTokens: 1 };
+  }
+}
 
 const sse = (frames: unknown[]) => frames.map((f) => `data: ${JSON.stringify(f)}\r\n\r\n`).join("");
 const answer = (frames: unknown[]) => new Response(sse(frames), { headers: { "content-type": "text/event-stream" } });
@@ -155,32 +173,38 @@ describe("Gemini requests", () => {
 });
 
 describe("Gemini tool calls", () => {
-  const signed = { functionCall: { id: "fc-1", name: "get_order", args: { id: "A-1" } }, thoughtSignature: "c2lnbmF0dXJl" };
-  const toolFrames = [
+  // A call may come without an id (Google documents ids for v1beta1 only; older models give none) or with one
+  // (gemini-3.5-flash on Vertex AI's v1 gave one live on 2026-12-15; the Gemini API test below).
+  const signed = { functionCall: { name: "get_order", args: { id: "A-1" } }, thoughtSignature: "c2lnbmF0dXJl" };
+  const frames = (first: object) => [
     { candidates: [{ content: { role: "model", parts: [{ text: "Check" }] } }] },
     { candidates: [{ content: { role: "model", parts: [{ text: "ing." }] } }] },
-    { candidates: [{ content: { role: "model", parts: [signed, { functionCall: { name: "noop", args: {} } }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 4 } },
+    { candidates: [{ content: { role: "model", parts: [first, { functionCall: { name: "noop", args: {} } }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 4 } },
   ];
+  const toolFrames = frames(signed);
+  type Call = { id: string; name: string; input: Record<string, unknown> };
+  const callsOf = (chunks: ChatChunk[]) => chunks.filter((c) => c.type === "tool_call").map((c) => (c as { call: Call }).call);
 
   it("hands the calls on, and the model's own parts (signatures included) for the next step", async () => {
     const r = recorder(() => answer(toolFrames));
     const { chunks } = await drain(vertex({ fetch: r.f }).stream(req({ tools: [{ name: "get_order", description: "d", parameters: { type: "object" } }] })));
-    const calls = chunks.filter((c) => c.type === "tool_call").map((c) => (c as { call: { id: string; name: string; input: unknown } }).call);
-    expect(calls[0]).toEqual({ id: "fc-1", name: "get_order", input: { id: "A-1" } });
+    const calls = callsOf(chunks);
     // A call without an id of the model's own gets one, unique in the conversation.
+    expect(calls[0]).toMatchObject({ name: "get_order", input: { id: "A-1" } });
     expect(calls[1]).toMatchObject({ name: "noop", input: {} });
-    expect(calls[1]!.id).toMatch(/^call_[0-9a-f]{16}$/);
+    expect(calls.map((c) => c.id)).toEqual([expect.stringMatching(/^call_[0-9a-f]{16}$/), expect.stringMatching(/^call_[0-9a-f]{16}$/)]);
+    expect(calls[0]!.id).not.toBe(calls[1]!.id);
     const raw = chunks.find((c) => c.type === "raw") as { provider: string; content: { deployment: string; parts: unknown[] } };
     expect(raw.provider).toBe("vertex");
     expect(raw.content).toEqual({ deployment: "gemini-eu", parts: [{ text: "Checking." }, signed, { functionCall: { name: "noop", args: {} } }] });
     expect(chunks.at(-1)).toEqual({ type: "usage", inputTokens: 9, outputTokens: 4 });
   });
 
-  it("replays a step to the deployment that made it, with the ids the model gave", async () => {
+  it("replays a step to the deployment that made it", async () => {
     const r = recorder(() => answer(toolFrames));
     const { chunks } = await drain(vertex({ fetch: r.f }).stream(req()));
     const raw = chunks.find((c) => c.type === "raw") as { provider: string; content: unknown };
-    const calls = chunks.filter((c) => c.type === "tool_call").map((c) => (c as { call: { id: string; name: string; input: Record<string, unknown> } }).call);
+    const calls = callsOf(chunks);
     const turns: ChatTurn[] = [
       { role: "user", content: "status of A-1?" },
       { role: "assistant", content: "Checking.", toolCalls: calls, raw },
@@ -188,11 +212,11 @@ describe("Gemini tool calls", () => {
     ];
     const contents = toGeminiContents(turns, { provider: "vertex", deployment: "gemini-eu" });
     expect(contents[1]).toEqual({ role: "model", parts: [{ text: "Checking." }, signed, { functionCall: { name: "noop", args: {} } }] });
+    // No id of the model's own: none is invented for it.
     expect(contents[2]).toEqual({
       role: "user",
       parts: [
-        { functionResponse: { id: "fc-1", name: "get_order", response: { output: '{"status":"shipped"}' } } },
-        // No id of the model's own: none is invented for it.
+        { functionResponse: { name: "get_order", response: { output: '{"status":"shipped"}' } } },
         { functionResponse: { name: "noop", response: { output: "(empty)" } } },
       ],
     });
@@ -209,6 +233,24 @@ describe("Gemini tool calls", () => {
       });
       expect(rebuilt[2]!.parts.every((p) => !("id" in (p.functionResponse as object)))).toBe(true);
     }
+  });
+
+  it("on the Gemini API, sends the ids the model gave back with the results", async () => {
+    const withId = { functionCall: { id: "fc-1", name: "get_order", args: { id: "A-1" } }, thoughtSignature: "c2lnbmF0dXJl" };
+    const m = new GeminiChat({ id: "g", model: "gemini-3.5-flash", backend: { kind: "gemini", apiKey: "AIzaSyTestKey000000000000000000000000000" }, fetch: recorder(() => answer(frames(withId))).f });
+    const { chunks } = await drain(m.stream(req()));
+    const raw = chunks.find((c) => c.type === "raw") as { provider: string; content: unknown };
+    const calls = callsOf(chunks);
+    expect(calls[0]).toEqual({ id: "fc-1", name: "get_order", input: { id: "A-1" } });
+    const turns: ChatTurn[] = [
+      { role: "user", content: "status of A-1?" },
+      { role: "assistant", content: "Checking.", toolCalls: calls, raw },
+      { role: "tool", results: calls.map((c) => ({ callId: c.id, name: c.name, content: "ok" })) },
+    ];
+    expect(toGeminiContents(turns, { provider: "gemini", deployment: "g" })[2]).toEqual({
+      role: "user",
+      parts: [{ functionResponse: { id: "fc-1", name: "get_order", response: { output: "ok" } } }, { functionResponse: { name: "noop", response: { output: "ok" } } }],
+    });
   });
 
   it("rebuilds another provider's tool calls, and reports a failed tool as an error", () => {
@@ -239,6 +281,48 @@ describe("Gemini answers that end otherwise", () => {
     expect((before.err as Error).message).toMatch(/MALFORMED_FUNCTION_CALL/);
     const after = await drain(vertex({ fetch: recorder(() => answer([text("Hel"), { candidates: [{ finishReason: "MALFORMED_RESPONSE" }] }])).f }).stream(req()));
     expect(after.err).toMatchObject({ name: "ModelError", retryable: false });
+  });
+
+  it("fails over when the answer ends with nothing to show: no text, no tool call, no refusal", async () => {
+    // Thinking used up the limit (MAX_TOKENS with empty parts), or an answer of thoughts only.
+    const thought = { candidates: [{ content: { role: "model", parts: [{ text: "Considering", thought: true }] } }] };
+    for (const frames of [[{ candidates: [{ content: { role: "model", parts: [] }, finishReason: "MAX_TOKENS" }] }], [thought, done()]]) {
+      const { chunks, err } = await drain(vertex({ fetch: recorder(() => answer(frames)).f }).stream(req()));
+      expect(err).toMatchObject({ name: "ModelError", retryable: true });
+      expect((err as Error).message).toMatch(/^the answer ended with (MAX_TOKENS|STOP) before any text$/);
+      expect(chunks.filter((c) => c.type === "text")).toEqual([]);
+    }
+    // Through the router, the next deployment answers.
+    const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    models.register(new FakeAnswer("b", "from b"), ["standard"]);
+    models.register(vertex({ fetch: recorder(() => answer([{ candidates: [{ finishReason: "MAX_TOKENS" }] }])).f }), ["standard"]);
+    const out: string[] = [];
+    for await (const { deploymentId, chunk } of models.stream("standard", req())) if (chunk.type === "text") out.push(`${deploymentId}:${chunk.text}`);
+    expect(out).toEqual(["b:from b"]);
+  });
+
+  it("keeps an answer cut short after its text began, and counts it", async () => {
+    const count = (reason: string) =>
+      Number(new RegExp(`^ga_gemini_answers_cut_total\\{deployment="gemini-eu",reason="${reason}"\\} (\\d+)$`, "m").exec(metrics.geminiAnswersCut.render())?.[1] ?? 0);
+    const cut = () => count("MAX_TOKENS");
+    const before = cut();
+    const { chunks, err } = await drain(vertex({ fetch: recorder(() => answer([text("The office is"), { candidates: [{ finishReason: "MAX_TOKENS" }] }])).f }).stream(req()));
+    expect(err).toBeNull();
+    expect(chunks.filter((c) => c.type === "text")).toEqual([{ type: "text", text: "The office is" }]);
+    expect(cut()).toBe(before + 1);
+    // A whole answer is not counted, nor one a filter stopped (a refusal).
+    await drain(vertex({ fetch: recorder(() => answer([text("Done."), done()])).f }).stream(req()));
+    const refused = await drain(vertex({ fetch: recorder(() => answer([text("Par"), { candidates: [{ finishReason: "SAFETY" }] }])).f }).stream(req()));
+    expect(refused.chunks.some((c) => c.type === "refusal")).toBe(true);
+    expect([count("STOP"), count("SAFETY"), cut()]).toEqual([0, 0, before + 1]);
+  });
+
+  it("takes an answer of tool calls alone, as Gemini often sends them", async () => {
+    // As seen live: the call and its signature, then an empty text part, and no text before.
+    const frames = [{ candidates: [{ content: { role: "model", parts: [{ functionCall: { id: "call_1", name: "get_order", args: { id: "A-1" } }, thoughtSignature: "c2ln" }, { text: "" }] }, finishReason: "STOP" }] }];
+    const { chunks, err } = await drain(vertex({ fetch: recorder(() => answer(frames)).f }).stream(req()));
+    expect(err).toBeNull();
+    expect(chunks.filter((c) => c.type === "tool_call")).toHaveLength(1);
   });
 
   it("treats a stream cut off before a finish reason as an error, and counts what was used", async () => {

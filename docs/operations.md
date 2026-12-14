@@ -862,6 +862,7 @@ alerts keep working while you switch them to the `ga_` names. Useful alerts:
 | Webhooks failing | `rate(ga_webhook_deliveries_total{status="error"}[15m])` |
 | Guardrail classifier unavailable | `rate(ga_guardrail_checks_total{result="error"}[15m])` |
 | Spend | `increase(ga_model_tokens_total[1d])` by deployment |
+| Gemini answers cut short after their text began (thinking used most of the room) | `increase(ga_gemini_answers_cut_total[1d])` by `deployment` and `reason` |
 
 Traces go to any OpenTelemetry backend ([configuration.md](configuration.md#tracing-opentelemetry)),
 and every log line is JSON with a request id that also appears in error

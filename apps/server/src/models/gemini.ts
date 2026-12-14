@@ -5,6 +5,7 @@ import { ModelError, failsOver } from "./types.js";
 import { readSseData } from "./sse.js";
 import { errorText } from "./limits.js";
 import { callDeadline, DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, streamError, type CallDeadline } from "./deadline.js";
+import { metrics } from "../lib/metrics.js";
 import { injectTraceHeaders } from "../lib/telemetry.js";
 import { estimateInputTokens, estimateTokens } from "./usageEstimate.js";
 import type { GoogleCredentials } from "./googleAuth.js";
@@ -220,7 +221,8 @@ export class GeminiChat implements ChatModel {
     /** The model's parts in order, for the next step of a tool loop (consecutive plain text joined). */
     const parts: Part[] = [];
     let emitted = false;
-    let finished = false;
+    /** The finish reason, once Google gave one. */
+    let finished: string | null = null;
     let refused = false;
     let usage: Usage | null = null;
     /** Characters the model wrote (text, thoughts, tool arguments), to estimate output an early end leaves unreported. */
@@ -266,7 +268,7 @@ export class GeminiChat implements ChatModel {
           // A question the provider's filters refused has no candidate, only the reason.
           const reason = candidate?.finishReason ?? (parsed.promptFeedback?.blockReason ? "SAFETY" : undefined);
           if (!reason) continue;
-          finished = true;
+          finished = reason;
           if (BROKEN.has(reason)) throw new ModelError(`the answer ended with ${reason}`, !emitted);
           if (REFUSED.has(reason) && !refused) {
             refused = true;
@@ -274,6 +276,10 @@ export class GeminiChat implements ChatModel {
           }
         }
         if (!finished) throw new ModelError("stream ended before the answer was finished", !emitted);
+        // Nothing to show (thinking used up the limit, or an empty answer): another deployment answers instead of a blank.
+        if (!emitted && !calls.length && !refused) throw new ModelError(`the answer ended with ${finished} before any text`, true);
+        // Cut short after it began: what was shown cannot be taken back, so it stays, and is counted.
+        if (finished !== "STOP" && !REFUSED.has(finished)) metrics.geminiAnswersCut.inc({ deployment: this.id, reason: finished });
         // Read in full: no stall while the caller handles the tool calls below.
         deadline.done();
       } catch (err) {
@@ -359,6 +365,9 @@ export function toGeminiContents(turns: ChatTurn[], self: { provider: string; de
         out.push({ role: "model", parts: raw.parts });
         continue;
       }
+      // An earlier answer goes back as plain text, without the signature its last part may have had: Google checks
+      // signatures only on function calls. Checked live on 2026-12-15 (gemini-3.5-flash, location eu, thinkingLevel
+      // minimal): a second turn carrying the first answer this way was accepted.
       const parts: Part[] = t.content ? [{ text: t.content }] : [];
       (t.toolCalls ?? []).forEach((c, i) => parts.push({ functionCall: { name: c.name, args: c.input }, ...(i === 0 ? { thoughtSignature: SKIP_SIGNATURE } : {}) }));
       if (parts.length) out.push({ role: "model", parts });
