@@ -4,9 +4,10 @@
  * On an installed server `node dist/cli/seed.js` (with Docker Compose
  * `docker compose exec server node dist/cli/seed.js`), from a source checkout `pnpm seed`:
  *
- *   node dist/cli/seed.js                 # only when the database has no tenant yet
- *   node dist/cli/seed.js --new-admin-key # issue another admin key for the first tenant
- *   node dist/cli/seed.js --demo-gallery  # also add the multi-industry demo sites (safe to repeat)
+ *   node dist/cli/seed.js                    # only when the database has no tenant yet; adds the demo sites too
+ *   node dist/cli/seed.js --new-admin-key    # issue another admin key for the first tenant
+ *   node dist/cli/seed.js --demo-gallery     # add or refresh the multi-industry demo sites on any run (safe to repeat)
+ *   node dist/cli/seed.js --no-demo-gallery  # first run without the demo sites (or SEED_DEMO_GALLERY=false)
  *
  * The first assistant's language: --lang (en, it, zh, es, fr, de, ja, pt), else DEFAULT_LANGUAGE; its texts
  * come from that language's file, and the demo widget speaks it. Each text can be replaced: --assistant-name,
@@ -40,7 +41,7 @@ const opts = (() => {
     return readSeedOptions(process.argv.slice(2), process.env, cfg.DEFAULT_LANGUAGE);
   } catch (err) {
     if (!(err instanceof SeedUsageError)) throw err;
-    console.error(`${err.message}\nOptions: --new-admin-key, --demo-gallery, --lang, --assistant-name, --greeting, --suggestions "a|b|c", --disclaimer.`);
+    console.error(`${err.message}\nOptions: --new-admin-key, --demo-gallery, --no-demo-gallery, --lang, --assistant-name, --greeting, --suggestions "a|b|c", --disclaimer.`);
     process.exit(2);
   }
 })();
@@ -66,7 +67,9 @@ const textProblem = (t: SeedTexts): string | null => {
 
 const sql = createSql(cfg.DATABASE_URL, 2);
 const log = createLogger("warn");
-const gallery = opts.demoGallery;
+/** Asked for on this run; otherwise the gallery comes with the first setup only, unless turned off. */
+const galleryAsked = opts.demoGallery === "on";
+let firstRun = false;
 const allowedOrigins = demoOrigins(cfg.PUBLIC_BASE_URL);
 
 try {
@@ -84,7 +87,7 @@ try {
       process.exitCode = 1;
     }
   } else if (existing[0]) {
-    if (!gallery) console.log(`Already seeded. Use \`${seed} --new-admin-key\` to issue another admin key, or \`${seed} --demo-gallery\` to add the demo sites.`);
+    if (!galleryAsked) console.log(`Already seeded. Use \`${seed} --new-admin-key\` to issue another admin key, or \`${seed} --demo-gallery\` to add the demo sites.`);
     if (opts.textsGiven) console.log("Already seeded, so the assistant texts given were not applied: change them in the console (Assistants).");
   } else if (textProblem(opts.texts)) {
     // Checked on the first run only, before anything is written: other runs do not use the texts.
@@ -139,23 +142,30 @@ m-ai-a is ready.
   Embed on any page:
     <script src="${cfg.PUBLIC_BASE_URL}/widget/loader.js" data-widget-id="${widget.id}" async></script>
 `);
+    firstRun = true;
   }
 
-  if (gallery && !opts.newAdminKey) {
-    const [tenant] = await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY created_at LIMIT 1`;
-    const models = new ModelRegistry(loadModelsFile(cfg));
-    const deps = { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS };
-    const sites = await installDemoGallery(deps, tenant!.id, {
-      allowedOrigins,
-      secretKey: cfg.SECRET_KEY,
-      dailyTokenBudget: 300_000,
-    });
-    console.log(`
-Demo gallery (${sites.length} example sites, one per assistant template):
+  if (!opts.newAdminKey && (galleryAsked || (firstRun && opts.demoGallery === "first-run"))) {
+    try {
+      const [tenant] = await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY created_at LIMIT 1`;
+      const models = new ModelRegistry(loadModelsFile(cfg));
+      const deps = { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS };
+      const sites = await installDemoGallery(deps, tenant!.id, {
+        allowedOrigins,
+        secretKey: cfg.SECRET_KEY,
+        dailyTokenBudget: 300_000,
+      });
+      console.log(`
+Demo gallery (${sites.length} example sites, one per assistant template and language):
 
-  ${cfg.PUBLIC_BASE_URL}/demo?gallery=${sites.map((s) => `${s.template}:${s.widgetId}`).join(",")}
-${sites.map((s) => `\n  ${s.brand.padEnd(22)} ${s.template.padEnd(17)} widget ${s.widgetId}  eval suite ${s.suiteId}`).join("")}
+  ${cfg.PUBLIC_BASE_URL}/demo
+${sites.map((s) => `\n  ${s.brand.padEnd(22)} /demo?site=${s.template}&lang=${s.lang} widget ${s.widgetId}  eval suite ${s.suiteId}`).join("")}
 `);
+    } catch (err) {
+      // Asked for: a failure is the run's. With the first setup: that setup (and its key, printed above) stands.
+      if (galleryAsked) throw err;
+      console.error(`The demo gallery was not added (${(err as Error).message}). Add it later with \`${seed} --demo-gallery\`.`);
+    }
   }
 } finally {
   await sql.end({ timeout: 5 });

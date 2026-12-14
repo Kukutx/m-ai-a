@@ -32,9 +32,15 @@ export interface SeedTexts {
   disclaimer: string | null;
 }
 
+/**
+ * The demo gallery: `first-run` (the default) adds it with the first setup only; `on` (`--demo-gallery`,
+ * SEED_DEMO_GALLERY=true) adds or refreshes it on any run; `off` (`--no-demo-gallery`, SEED_DEMO_GALLERY=false) never.
+ */
+export type DemoGalleryMode = "first-run" | "on" | "off";
+
 export interface SeedOptions {
   newAdminKey: boolean;
-  demoGallery: boolean;
+  demoGallery: DemoGalleryMode;
   /** The language of the texts and of the demo widget: `--lang`, else DEFAULT_LANGUAGE. */
   language: Language;
   texts: SeedTexts;
@@ -53,6 +59,7 @@ export function readSeedOptions(argv: readonly string[], env: Record<string, str
   try {
     ({ values } = parseArgs({
       args: [...argv],
+      allowNegative: true,
       options: {
         "new-admin-key": { type: "boolean" },
         "demo-gallery": { type: "boolean" },
@@ -74,10 +81,11 @@ export function readSeedOptions(argv: readonly string[], env: Record<string, str
   const name = given("assistant-name")?.trim();
   const suggestions = given("suggestions");
   const disclaimer = given("disclaimer");
+  const galleryFlag = typeof values["demo-gallery"] === "boolean" ? values["demo-gallery"] : envSwitch(env.SEED_DEMO_GALLERY, "SEED_DEMO_GALLERY");
   return {
     newAdminKey: values["new-admin-key"] === true,
     textsGiven: (Object.keys(SEED_TEXT_OPTIONS) as (keyof typeof SEED_TEXT_OPTIONS)[]).some((n) => given(n) !== undefined),
-    demoGallery: values["demo-gallery"] === true,
+    demoGallery: galleryFlag === undefined ? "first-run" : galleryFlag ? "on" : "off",
     language,
     texts: {
       assistantName: name || defaults.assistantName,
@@ -93,6 +101,15 @@ export function readSeedOptions(argv: readonly string[], env: Record<string, str
       disclaimer: disclaimer === undefined ? defaults.disclaimer : disclaimer.trim() || null,
     },
   };
+}
+
+/** An on/off environment variable: true, 1, yes, on or false, 0, no, off; unset or empty: undefined. */
+function envSwitch(value: string | undefined, name: string): boolean | undefined {
+  const v = value?.trim().toLowerCase();
+  if (!v) return undefined;
+  if (["true", "1", "yes", "on"].includes(v)) return true;
+  if (["false", "0", "no", "off"].includes(v)) return false;
+  throw new SeedUsageError(`${name} must be true or false`);
 }
 
 /** True for an address on this computer: localhost, *.localhost, 127.x.x.x or ::1. */

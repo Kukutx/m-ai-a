@@ -34,7 +34,8 @@ env.SMTP_URL = `smtp://127.0.0.1:${sink.port}`;
 env.MAIL_FROM = "Console <console@example.com>";
 for (const k of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OLLAMA_BASE_URL", "EMBEDDINGS_BASE_URL", "RERANK_BASE_URL", "LOCAL_EMBEDDINGS", "MODELS_CONFIG"]) delete env[k];
 
-const seeded = execFileSync(process.execPath, [join(server, "dist", "cli", "seed.js")], { env, encoding: "utf8" });
+// Without the demo gallery a new installation gets: the tests keep one assistant and widget (demo.spec.js gives the page its sites).
+const seeded = execFileSync(process.execPath, [join(server, "dist", "cli", "seed.js"), "--no-demo-gallery"], { env, encoding: "utf8" });
 const adminKey = /\bga_admin_\S+/.exec(seeded)?.[0];
 const widgetId = /\/demo\?widget=(wgt_\w+)/.exec(seeded)?.[1];
 // The output holds the admin key and widget secrets, so it is not repeated in the error.
