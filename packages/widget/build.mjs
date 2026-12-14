@@ -13,20 +13,6 @@ const compactCss = (css) =>
     .replace(/\/\*[\s\S]*?\*\//g, "\n")
     .replace(/\s*\n\s*/g, (m, i, s) => (/[{};,]/.test(s[i - 1] ?? "") || /[{}]/.test(s[i + m.length] ?? "") ? "" : " "))
     .trim();
-// Keep the CSS source readable and expand repeated prefixes once when the lazy chunk loads.
-// Only the two large templates with internal constants (no customer values) use this encoding.
-function cssLiteral(template, path) {
-  let text = compactCss(template);
-  let expand = "";
-  if (/[\\/](styles|launcher-look)\.ts$/.test(path) && text.length > 2000) {
-    for (const [marker, prefix] of [["@@", "var(--ga-"], ["!!", ":host "], ["##", "${SIZE}"], ["%%", ".ga-l-hover-label:not(:hover):not(:focus-visible)"]]) {
-      if (text.includes(marker) || text.split(prefix).length < 4) continue;
-      text = text.replaceAll(prefix, marker);
-      expand += '.split("' + marker + '").join(`' + prefix + '`)';
-    }
-  }
-  return "`" + text + "`" + expand;
-}
 const css = {
   name: "compact-css",
   setup(b) {
@@ -34,7 +20,7 @@ const css = {
       const src = await readFile(path, "utf8");
       if (!src.includes("/* css */ `")) return undefined;
       // Plain ${name} values are kept as they are; templates with other ${} or escapes are left whole.
-      return { contents: src.replace(/\/\* css \*\/ `((?:[^`$\\]|\$\{\w+\})*)`/g, (_, t) => cssLiteral(t, path)), loader: "ts" };
+      return { contents: src.replace(/\/\* css \*\/ `((?:[^`$\\]|\$\{\w+\})*)`/g, (_, t) => "`" + compactCss(t) + "`"), loader: "ts" };
     });
   },
 };
@@ -283,7 +269,11 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // the name of that file (a second hash, counted as above), and no hint while paused or opened at load. Their code is
 // that file (launcher.<hash>.js, 14,340 / 5,938 B), with its own budget: 15 KB (was 14 KB for 12,710 B before the
 // review's fixes). Only widgets that use the styles fetch it, so it costs a default widget nothing.
-const BUDGET = { loader: 20 * 1024, loaderGzip: 8.3 * 1024, app: 183 * 1024, look: 15 * 1024 };
+// 2026-12-14, 1.0.49: app 184 KB (measured 187,945 / 57,862 B gzip) for the welcome screen kept after a declined
+// handoff and the focus kept in the chat when a suggested question goes; that file 19 KB (measured 18,563 / 6,921 B
+// gzip) for the label's close button remembered per tab, the moving image once per tab, the always or on-hover label,
+// the hint above or beside the button with its own close, and the ring drawn around transparent pictures.
+const BUDGET = { loader: 20 * 1024, loaderGzip: 8.3 * 1024, app: 184 * 1024, look: 19 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

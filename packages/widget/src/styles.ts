@@ -25,7 +25,7 @@ export const STYLES = /* css */ `
   /* shape: every radius derives from --ga-radius, so radius 0 squares the whole widget */
   --ga-radius:16px;--ga-radius-sm:min(8px,var(--ga-radius));--ga-radius-md:min(12px,var(--ga-radius));
   --ga-radius-bubble:min(18px,var(--ga-radius));--ga-radius-input:min(22px,calc(var(--ga-radius) * 1.4));
-  --ga-radius-control:50%;--ga-radius-pill:999px;--ga-avatar-radius:50%;--ga-composer-focus:var(--ga-accent-link);
+  --ga-radius-control:50%;--ga-radius-pill:999px;--ga-avatar-radius:50%;--ga-composer-focus:var(--ga-focus);
   /* layout */
   --ga-width:400px;--ga-max-height:680px;--ga-offset-x:20px;--ga-offset-y:20px;--ga-launcher-size:56px;--ga-gap:12px;--ga-z-index:2147483000;--ga-z-index-open:${DEFAULT_Z_INDEX_OPEN};
   --ga-panel-bottom:calc(var(--ga-offset-y) + var(--ga-launcher-size) + var(--ga-gap));

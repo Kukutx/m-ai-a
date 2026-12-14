@@ -4,7 +4,9 @@ All notable changes are documented here. The project follows [Semantic Versionin
 
 ## 1.0.49 (Unreleased)
 
-- Widget: hints can replace the button text beside the launcher, the label can appear on hover or focus and the close button is optional. Continuing with the assistant before the first question restores the welcome screen.
+- **Widget: a calmer chat button.** The picture's moving image plays once per visit, on its first page, for 5 seconds at most; the rotating hint and the pointer no longer start it again, so the mascot does not jump at every pass. Under the pointer a picture button grows a little with a deeper shadow instead of moving up. The text beside the picture (*Picture with text*) has its own ×, which hides it, and the hint, for the rest of the visit; on screens 575 px wide or less the picture shows alone. The picture keeps its ring in the accent colour, and a transparent picture stands on a disc in the button colour, so one file serves every portal colour.
+- **Widget: three button settings (off by default).** **Show button text** *On hover and focus* (pill or picture with text), **Hint position** *Beside the button* (in place of the button text while it shows) and **Show close button on hint** off (a rotating hint always keeps its ×; Esc still closes it). Admin API: `theme.launcherLabelMode` (`always`, `hover`), `theme.teaserPlacement` (`above`, `beside`), `theme.teaserClosable`.
+- Widget: declining the offer of a person before the first question brings back the start screen; the same «No» is not repeated, and the focus stays in the panel when the focused suggested question goes. The loader no longer shows a hint scheduled for a tab that ended it meanwhile.
 
 ## 1.0.48
 

@@ -941,8 +941,8 @@ const ThemeExtras = {
   /** Whether the hint includes a visible × close button (1.0.49); absent = true. Esc always dismisses. */
   teaserClosable: z.boolean().optional(),
   /**
-   * A moving version of the button's image (https, 1.0.47): shown for 5 seconds after the page loads, with the hint and
-   * on hover, never under reduced motion; `iconUrl` (or the logo) stays the image at rest.
+   * A moving version of the button's image (https, 1.0.47): shown for 5 seconds after the first page of a tab loads
+   * (1.0.49: not again with the hint or on hover), never under reduced motion; `iconUrl` (or the logo) stays the image at rest.
    */
   iconUrlAnimated: z
     .string()

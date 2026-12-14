@@ -32,6 +32,9 @@ let images: HTMLImageElement[];
 
 const WIDGET = "wgt_look";
 const KEY = `m-ai-a:teaser:${WIDGET}`;
+/** The tab's marks: the moving image has played; the text beside the picture was closed. */
+const MOVED = `m-ai-a:moved:${WIDGET}`;
+const LABEL_OFF = `m-ai-a:label:${WIDGET}`;
 const STILL = "https://cdn.example.org/still.png";
 const MOVING = "https://cdn.example.org/moving.webp";
 
@@ -499,52 +502,63 @@ describe("the moving image (iconUrlAnimated)", () => {
     img.onload!(new Event("load"));
   };
 
-  it("moves at most 5 s after load without a hint, then the still image; again on hover", async () => {
+  it("moves at most 5 s after load, then the still image for good: not on hover, not on the tab's next page", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     recordingApp();
     await load(avatar);
     expect(buttonImage()).toBe(STILL);
+    expect(sessionStorage.getItem(MOVED)).toBeNull();
     loaded();
     expect(buttonImage()).toBe(MOVING);
+    expect(sessionStorage.getItem(MOVED)).toBe("1");
     expect(MOTION_MS).toBe(5000);
     await vi.advanceTimersByTimeAsync(MOTION_MS - 1);
     expect(buttonImage()).toBe(MOVING);
     await vi.advanceTimersByTimeAsync(51);
     expect(buttonImage()).toBe(STILL);
+    // The pointer does not play it again (a mascot that jumps again reads as a button that floats), nor does a touch.
+    for (const kind of ["mouse", "pen", "touch"]) {
+      pointer(launcher(), "pointerenter", kind);
+      expect(buttonImage(), kind).toBe(STILL);
+      pointer(launcher(), "pointerleave", kind);
+    }
     await vi.advanceTimersByTimeAsync(60_000);
     expect(buttonImage()).toBe(STILL);
-    // Each time it comes in, it plays from its start (a new src: an animation played once would stay on its last frame).
-    const img = images.find((i) => i.src == MOVING)!;
-    const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")!;
-    const sets: string[] = [];
-    Object.defineProperty(img, "src", { get: () => src.get!.call(img), set: (v: string) => (sets.push(v), src.set!.call(img, v)), configurable: true });
-    pointer(launcher(), "pointerenter");
-    expect(buttonImage()).toBe(MOVING);
-    expect(sets).toEqual(["", MOVING]);
-    pointer(launcher(), "pointerleave");
-    expect(buttonImage()).toBe(STILL);
-    // A touch is no hover.
-    pointer(launcher(), "pointerenter", "touch");
+    // The tab's next page: the still button, and the moving image is not even fetched.
+    api().destroy();
+    images = [];
+    await load(avatar);
+    expect(images.some((i) => i.src == MOVING)).toBe(false);
     expect(buttonImage()).toBe(STILL);
   });
 
-  it("moves beside a rotating hint, stops when it ends, and stays still once the chat was opened", async () => {
+  it("beside a rotating hint it moves the same 5 s, not again in a later round", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     recordingApp();
     await load({ ...avatar, teaserMode: "rotate", teaser: "Ciao!", teaserDelay: 0 });
     loaded();
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(hintText()).toBe("Tari?");
     expect(buttonImage()).toBe(MOVING);
+    await vi.advanceTimersByTimeAsync(MOTION_MS + 50);
+    expect(hint()).not.toBeNull();
+    expect(buttonImage()).toBe(STILL);
+    await vi.advanceTimersByTimeAsync(10_000 - MOTION_MS - 50);
+    expect(hintText()).toBe("Tari?");
+    expect(buttonImage()).toBe(STILL);
     await vi.advanceTimersByTimeAsync(2000); // 12 s: the pause
     expect(hint()).toBeNull();
-    expect(buttonImage()).toBe(STILL);
     await vi.advanceTimersByTimeAsync(8000); // round 2
+    expect(hint()).not.toBeNull();
+    expect(buttonImage()).toBe(STILL);
+  });
+
+  it("stops at once when the chat opens", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    recordingApp();
+    await load(avatar);
+    loaded();
     expect(buttonImage()).toBe(MOVING);
     api().open();
     await settle();
-    expect(buttonImage()).toBe(STILL);
-    pointer(launcher(), "pointerenter");
     expect(buttonImage()).toBe(STILL);
   });
 
@@ -569,6 +583,8 @@ describe("the moving image (iconUrlAnimated)", () => {
     images.find((i) => i.src == MOVING)!.onerror!(new Event("error"));
     pointer(launcher(), "pointerenter");
     expect(buttonImage()).toBe(STILL);
+    // It has not played: the tab's next page tries again.
+    expect(sessionStorage.getItem(MOVED)).toBeNull();
   });
 
   it("not over http, not without a still image, nor in a tab where the hint was closed", async () => {
@@ -765,9 +781,12 @@ describe("after the review of 1.0.47", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const app = recordingApp();
     await load({ ...capsule, teaser: "Ciao!", teaserDelay: 1 });
-    // No rule of its own for the hint, nothing hides the bubble.
-    expect(lookSheet()).not.toMatch(/\.ga-teaser[\s,{]|~ ?\.ga-teaser|ga-hint-on/);
-    expect(lookSheet()).not.toMatch(/\.ga-l-capsule[^{}]*ga-launcher-label[^{}]*\{[^}]*(visibility: ?hidden|display: ?none)/);
+    // No rule of its own for the hint, nothing hides the bubble (on a narrow screen the picture is alone, hint or not).
+    const narrow = /@media \(max-width: ?575px\) ?\{\n?(?: *[^\n]*\}\n?)*\}/;
+    expect(lookSheet()).toMatch(narrow);
+    const wide = lookSheet().replace(narrow, "");
+    expect(wide).not.toMatch(/\.ga-teaser[\s,{]|~ ?\.ga-teaser|ga-hint-on/);
+    expect(wide).not.toMatch(/\.ga-l-capsule[^{}]*ga-launcher-label[^{}]*\{[^}]*(visibility: ?hidden|display: ?none)/);
     await vi.advanceTimersByTimeAsync(999);
     expect(hint()).toBeNull();
     await vi.advanceTimersByTimeAsync(1);
@@ -780,6 +799,58 @@ describe("after the review of 1.0.47", () => {
     await settle();
     expect(app.opened()).toBe(1);
     expect(hint()).toBeNull();
+  });
+
+  it("the text beside the picture has a × of its own: pressed, the text and the hint go for the tab", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    recordingApp();
+    const x = () => host().shadowRoot!.querySelector<HTMLButtonElement>(".ga-l-label-close");
+    // The loader's hint, still to come: the × ends it too.
+    await load({ ...capsule, teaser: "Ciao!", teaserDelay: 1 });
+    expect(x()!.previousElementSibling).toBe(launcher());
+    expect(x()!.type).toBe("button");
+    expect(x()!.getAttribute("aria-label")).toBe("Dismiss: Chiedi a noi");
+    expect(launcher().classList.contains("ga-l-x")).toBe(true);
+    expect(lookSheet()).toMatch(/\.ga-l-capsule\.ga-l-x \.ga-launcher-label[^{}]*\{[^}]*padding-right: ?40px/);
+    // From the keyboard (no pointer: detail 0) the focus goes to the button; the text goes, the button stays.
+    x()!.click();
+    expect(x()).toBeNull();
+    expect(launcher().classList.contains("ga-l-label-off")).toBe(true);
+    expect(launcher().classList.contains("ga-l-x")).toBe(false);
+    expect(host().shadowRoot!.activeElement).toBe(launcher());
+    expect(sessionStorage.getItem(LABEL_OFF)).toBe("1");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(hint()).toBeNull();
+    // The tab's next page: no text, no ×.
+    api().destroy();
+    await load(capsule);
+    expect(launcher().classList.contains("ga-l-label-off")).toBe(true);
+    expect(x()).toBeNull();
+  });
+
+  it("the label's × closes a hint on screen too, keeps the focus where a pointer leaves it, and is only for a text always shown", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    recordingApp();
+    const x = () => host().shadowRoot!.querySelector<HTMLButtonElement>(".ga-l-label-close");
+    for (const placement of ["above", "beside"]) {
+      sessionStorage.clear();
+      await load({ ...capsule, teaserMode: "rotate", teaser: "Ciao!", teaserDelay: 0, teaserPlacement: placement });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(hintText(), placement).toBe("Ciao!");
+      x()!.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
+      expect(hint(), placement).toBeNull();
+      expect(host().shadowRoot!.activeElement, placement).not.toBe(launcher());
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(hint(), placement).toBeNull();
+      api().destroy();
+    }
+    // Shown on hover only, or no text: nothing to close.
+    sessionStorage.clear();
+    await load({ ...capsule, launcherLabelMode: "hover" });
+    expect(x()).toBeNull();
+    api().destroy();
+    await load({ ...capsule, launcherStyle: "avatar" });
+    expect(x()).toBeNull();
   });
 
   it("the button text and each line of a hint run in the direction of their own text; the open chat's button is round", async () => {
@@ -939,6 +1010,7 @@ describe("after the review of 1.0.47", () => {
         const what = `${style}, still ${still}, moving ${moving}`;
         lookMode = "hold";
         images = [];
+        sessionStorage.clear();
         await load({ launcherStyle: style, launcherLabel: "Chiedi a noi", iconUrl: STILL, iconUrlAnimated: MOVING });
         sized(launcher().querySelector("img")!, still);
         release();
@@ -954,11 +1026,9 @@ describe("after the review of 1.0.47", () => {
         expect(buttonImage(), what).toBe(STILL);
         expect(framed(), `${what}: after the motion`).toBe(still == TALL);
         pointer(launcher(), "pointerenter");
-        expect(buttonImage(), what).toBe(MOVING);
-        expect(framed(), `${what}: on hover`).toBe(moving == TALL);
-        pointer(launcher(), "pointerleave");
         expect(buttonImage(), what).toBe(STILL);
-        expect(framed(), `${what}: after the hover`).toBe(still == TALL);
+        expect(framed(), `${what}: on hover`).toBe(still == TALL);
+        pointer(launcher(), "pointerleave");
         api().destroy();
       }
   });

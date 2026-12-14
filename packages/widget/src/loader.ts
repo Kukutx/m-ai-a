@@ -424,7 +424,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
   function scheduleTeaser(text: string, delaySeconds: number) {
     if (!launcher || !text.trim() || teaserSeen()) return;
     teaserTimer = setTimeout(() => {
-      if (!launcher || launcher.hidden || app?.isOpen()) return;
+      // Ended meanwhile (the button's own close, from its styles): nothing shows.
+      if (!launcher || launcher.hidden || app?.isOpen() || teaserSeen()) return;
       teaser = document.createElement("div");
       teaser.className = "ga-teaser";
       teaser.setAttribute("role", "status");
