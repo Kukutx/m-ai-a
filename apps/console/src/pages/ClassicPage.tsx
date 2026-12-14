@@ -1,0 +1,54 @@
+/** A page that has not moved yet (design §9.1): it says so; opening the classic console is the person's own step. */
+import { Link } from "@tanstack/react-router";
+import { Button } from "@m-ai-a/ui/components/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
+import { useI18n } from "@m-ai-a/ui/i18n";
+import { ExternalLink, SearchX } from "lucide-react";
+import type { Page } from "../shell/nav";
+import { PageHeading } from "../shell/PageHeading";
+
+export function ClassicPage({ page }: { page: Page }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <PageHeading title={t(page.title)} />
+      <Empty className="border">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <page.icon aria-hidden="true" />
+          </EmptyMedia>
+          <EmptyTitle>{t("This page is still in the classic console")}</EmptyTitle>
+          <EmptyDescription>{t("It moves to the new console in one of the next versions. Until then, open it in the classic console.")}</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" asChild>
+            <a href={`/admin/#/${page.id}`} target="_blank" rel="noopener">
+              {t("Open the classic console")}
+              <ExternalLink aria-hidden="true" />
+            </a>
+          </Button>
+        </EmptyContent>
+      </Empty>
+    </>
+  );
+}
+
+export function NotFoundPage() {
+  const { t } = useI18n();
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <SearchX aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle>{t("Page not found")}</EmptyTitle>
+        <EmptyDescription>{t("The address is wrong, or your role cannot open this page.")}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button asChild>
+          <Link to="/">{t("Go to the start")}</Link>
+        </Button>
+      </EmptyContent>
+    </Empty>
+  );
+}

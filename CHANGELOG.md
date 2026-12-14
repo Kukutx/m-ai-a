@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.50 (Unreleased)
+
+### For developers
+
+- **The new console's first part** (plan §30, lane C), off by default and not for real use yet: `packages/tokens` (the design tokens as data, with tests that they equal the widget's values and that every pair reaches WCAG 2.2 AA), `packages/ui` (shadcn/ui components themed only from the tokens) and `apps/console` (Vite and React: sign-in with two-step verification, the menu by category, Widgets read-only), served at `/console/` only with `CONSOLE_PREVIEW=true`. Nothing changes for the widget or the classic console.
+
 ## 1.0.49
 
 ### Before you upgrade
