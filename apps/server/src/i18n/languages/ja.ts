@@ -39,6 +39,7 @@ export default {
     },
     handoffUnavailable: "現在、対応できる担当者がいません。",
     nextAvailable: "担当者は{when}に対応を再開します。",
+    availableNow: "現在、担当者が対応しています。",
     availableUntil: "担当者は{time}まで対応しています。",
     handoffRecorded: "お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいないため、{when}にこちらで返信いたします。",
     when: {

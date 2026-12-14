@@ -131,6 +131,10 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 .ga-notice>svg:last-child:not(:first-child){flex:none;color:var(--ga-faint);margin-inline-start:auto;margin-top:2px}
 a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-notice-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.ga-dot{flex:none;width:8px;height:8px;margin:6px 2px 0;border-radius:50%;background:var(--ga-faint)}
+.ga-icon-btn[data-open]{position:relative}
+.ga-icon-btn[data-open]::after{content:"";position:absolute;top:6px;inset-inline-end:6px;width:8px;height:8px;border-radius:50%;background:var(--ga-faint);box-shadow:0 0 0 2px var(--ga-bg)}
+[data-open=true]>.ga-dot,.ga-icon-btn[data-open=true]::after{background:#16a34a}
 .ga-links{display:flex;flex-direction:column;gap:8px}
 .ga-link-card{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);color:var(--ga-fg);text-decoration:none;background:var(--ga-bg)}
 .ga-link-card:hover{background:var(--ga-surface-2);border-color:var(--ga-faint)}

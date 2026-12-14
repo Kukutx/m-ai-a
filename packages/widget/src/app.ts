@@ -15,7 +15,7 @@ import type { PublicWidgetConfig } from "@m-ai-a/protocol";
 import { ApiError, Client, notTheirs } from "./client.js";
 import { ChatController, type ChatView } from "./chat/controller.js";
 import { MessageView } from "./chat/message-view.js";
-import { handoffTexts } from "./chat/human.js";
+import { availability, handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
 import { Composer } from "./composer.js";
 import { keptAck, PrivacyAck } from "./privacy-ack.js";
@@ -475,7 +475,9 @@ class App {
     this.pushHistory();
     this.ctx.emit("open");
     // Paused: the settings are read again at an open a minute later (they are cached for a minute), so a resume shows the chat.
-    if (this.raw?.paused && Date.now() - this.settingsAt > 60e3) this.configPromise = null;
+    // With operator hours (1.0.49): also once the team's opening or closing time they say has passed.
+    const team = this.raw?.handoff?.availability;
+    if ((this.raw?.paused && Date.now() - this.settingsAt > 60e3) || Date.parse((team?.open ? team.closesAt : team?.opensAt) ?? "") <= this.client.now()) this.configPromise = null;
     this.ready()
       .then(async () => {
         // Paused: the stored conversation is read first. A person may handle it (it goes on, shown now), and it is
@@ -1071,7 +1073,12 @@ class App {
     const t = this.env.t;
     const { human } = this.chat;
     const requested = human.pending || human.mode === "human";
-    label(this.handoffBtn, requested ? t.handoffRequested : this.env.cfg?.handoff?.label || t.talkToHuman);
+    // With operator hours (1.0.49): a dot on the button says whether someone answers now, its name says when (the text).
+    const team = requested ? null : availability(this.env);
+    const name = this.env.cfg?.handoff?.label || t.talkToHuman;
+    label(this.handoffBtn, requested ? t.handoffRequested : team ? `${name}. ${team.text}` : name);
+    if (team) this.handoffBtn.dataset.open = String(team.open);
+    else delete this.handoffBtn.dataset.open;
     if (requested) {
       this.handoffBtn.setAttribute("aria-disabled", "true");
       this.failed?.remove();
@@ -1098,9 +1105,12 @@ class App {
     }
     const minutes = Math.max(0, Math.floor((this.client.now() - since) / 60_000));
     const t = this.env.t;
-    const text = minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(this.env.lang).format(minutes)) : t.handoffWaiting;
+    // Outside operator hours (1.0.49): that the visitor waits and when the team is back, not the minutes waited.
+    const team = availability(this.env);
+    const closed = team && !team.open ? team.text : null;
+    const text = !closed && minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(this.env.lang).format(minutes)) : t.handoffWaiting;
     if (this.waitText.textContent !== text) this.waitText.textContent = text;
-    this.waitMore.textContent = t.handoffMeanwhile;
+    this.waitMore.textContent = closed ?? t.handoffMeanwhile;
     this.waitMore.hidden = this.nav.view === "paused";
     this.cancelBtn.hidden = !cancel;
     if (cancel && this.cancelBtn.textContent !== cancel) this.cancelBtn.textContent = cancel;

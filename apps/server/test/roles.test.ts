@@ -86,6 +86,8 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/model-connections/output-markings",
   "GET /v1/admin/model-orders",
   "GET /v1/admin/models",
+  // When the team answers requests for a person: a schedule and its state, no visitor text.
+  "GET /v1/admin/operator-hours",
   "GET /v1/admin/overview",
   "GET /v1/admin/playbooks",
   "GET /v1/admin/playbooks/{id}",

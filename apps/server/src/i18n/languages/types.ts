@@ -48,6 +48,8 @@ export interface Messages {
   handoffUnavailable: string;
   /** When the team is back: `{when}` is the opening, from `when.at` (i18n/phrases.ts whenText). */
   nextAvailable: string;
+  /** While open and not closing today (1.0.49): someone answers now. */
+  availableNow: string;
   /** While open and closing soon: `{time}` is the closing time ("18:00"). */
   availableUntil: string;
   /** A request recorded outside hours: `{when}` is when replies start, from `when.from` (never a promise of a reply at that time). */

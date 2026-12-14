@@ -2,13 +2,14 @@ import type { HandoffResult, PageContext } from "@m-ai-a/protocol";
 import type { Logger } from "pino";
 import type { Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
-import { getAssistant, handoffOf, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow } from "../db/store.js";
+import { getAssistant, handoffOf, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow } from "../db/store.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { auxAlias, helperModels, summarizeForHandoff } from "./assist.js";
 import { forModel, visitorTurns } from "./visitorText.js";
 import { handoffShown, messages as texts, ownVersion, visitorLanguage, type VisitorLanguage } from "../i18n/messages.js";
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
+import { closedText, hoursStatus, recordedText } from "./hours.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -52,12 +53,21 @@ const RENOTIFY_AFTER = "10 minutes";
  * A new request and one back in the queue wait `handoff.waitMinutes` (1.0.47; see handoffWaits.ts), unless recorded
  * outside the operator hours; an open one keeps its limit. Either starts a wait that every open tab is told of
  * (`conversation.updated`, through `bus`).
+ *
+ * Operator hours (1.0.49), when the organization set them: outside them, a new request is not recorded in `contact` mode
+ * (nothing is written or sent; the visitor reads when the team is back and how to reach it), and in `message` mode it is
+ * recorded without a limit on the wait and marked (`handoff_outside_at`, the webhook's `outsideHours`). The result then
+ * says `recorded`, `available` and `opensAt`; without hours it is as before.
  */
 export async function requestHandoff(deps: HandoffDeps, p: HandoffParams & { onlyOpen?: false | undefined }): Promise<HandoffResult>;
 export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promise<HandoffResult | null>;
 export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promise<HandoffResult | null> {
   const { sql } = deps;
   const language = p.language ?? (await conversationLanguage(sql, p.tenantId, p.conversationId, [p.context?.locale, ...(p.locales ?? [])]));
+  const hours = await tenantOperatorHours(sql, p.tenantId);
+  const now = new Date();
+  const status = hours ? hoursStatus(hours, now) : null;
+  const outside = !!status && !status.open;
   // Decided on the locked row: two requests at once notify the team once.
   const state = await sql.begin(async (tx) => {
     const [conv] = await tx<(ConversationRow & { taken: boolean; fresh: boolean; released: boolean; due: boolean | null })[]>`
@@ -67,22 +77,24 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
         GREATEST(handoff_notified_at, handoff_at) < now() - ${RENOTIFY_AFTER}::interval AS due
       FROM conversations WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId} FOR UPDATE`;
     if (!conv) return null;
-    if (conv.taken) return { at: conv.handoff_at, expires: null, notify: null, waiting: null };
+    if (conv.taken) return { at: conv.handoff_at, expires: null, notify: null, waiting: null, taken: true };
     if (p.onlyOpen && (conv.fresh || conv.released)) return "none" as const;
+    // Outside hours, contact mode: a new request is not recorded (an open one is only reminded, as below).
+    if (outside && hours!.outsideHours === "contact" && (conv.fresh || conv.released)) return "closed" as const;
     // Read after the lock (not with it: that statement sees the wait as it was before a request it waited for).
     const [wait] = await tx<{ handoff_expires_at: Date | null }[]>`SELECT ${waitExpiry(tx)} FROM conversations WHERE id = ${conv.id}`;
     let row: ConversationRow | undefined;
     if (conv.fresh) {
       [row] = await tx<ConversationRow[]>`
         UPDATE conversations SET handoff_at = now(), handoff_reason = ${p.reason}, handoff_resolved_at = NULL, handoff_released_at = NULL,
-          handoff_notified_at = now(), handoff_wait_ended_at = NULL, handoff_asked_at = now()
+          handoff_notified_at = now(), handoff_wait_ended_at = NULL, handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     } else if (conv.released) {
       // Back in the queue from the hand-back time, as the inbox shows it; the visitor waits from now (handoff_asked_at).
       [row] = await tx<ConversationRow[]>`
         UPDATE conversations SET handoff_at = handoff_released_at, handoff_released_at = NULL, handoff_notified_at = now(), handoff_wait_ended_at = NULL,
-          handoff_asked_at = now()
+          handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     } else if (conv.due) {
@@ -104,9 +116,24 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
       waiting = { ...row, handoff_expires_at: expires };
     }
     // A row was written only when the team is to be notified.
-    return { at: (row ?? conv).handoff_at, expires, notify: row ?? null, waiting };
+    return { at: (row ?? conv).handoff_at, expires, notify: row ?? null, waiting, taken: false };
   });
   if (state === "none") return null;
+  // The hours' fields, only when set (without them the result is as before 1.0.49).
+  const opensAt = status?.opensAt ? status.opensAt.toISOString() : null;
+  if (state === "closed") {
+    return {
+      ...closedText(hours!, status!, language.language, language.found, now),
+      url: p.assistant.handoff.url,
+      requestedAt: now.toISOString(),
+      expiresAt: null,
+      available: false,
+      recorded: false,
+      opensAt,
+    };
+  }
+  const availability = status ? { available: status.open || !!state?.taken, recorded: true, opensAt: state?.taken ? null : opensAt } : {};
+  const recorded = outside && !state?.taken ? recordedText(hours!, status!, language.language, now) : null;
   // Every open tab (and a reload) shows the wait and its limit.
   if (state?.waiting && deps.bus) {
     await deps.bus
@@ -114,10 +141,11 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
       .catch((err: unknown) => deps.log.warn({ err }, "conversation event not stored"));
   }
   const result = (at: Date | null | undefined): HandoffResult => ({
-    ...handoffShown(p.assistant, language),
+    ...(recorded ? { message: recorded, lang: language.language } : handoffShown(p.assistant, language)),
     url: p.assistant.handoff.url,
     requestedAt: (at ?? new Date()).toISOString(),
     expiresAt: state?.expires ? state.expires.toISOString() : null,
+    ...availability,
   });
   const open = state?.notify;
   if (!open) return result(state?.at);
@@ -160,6 +188,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
     pageContext: p.context ?? null,
     transcript,
     requestedAt: open.handoff_at!.toISOString(),
+    // With operator hours (1.0.49): recorded outside them, and when the team is back.
+    ...(status ? { outsideHours: !!open.handoff_outside_at, opensAt: open.handoff_outside_at ? opensAt : null } : {}),
   }).catch((err) => deps.log.warn({ err }, "handoff webhook enqueue failed"));
   return result(open.handoff_at);
 }

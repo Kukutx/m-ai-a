@@ -269,7 +269,12 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // the name of that file (a second hash, counted as above), and no hint while paused or opened at load. Their code is
 // that file (launcher.<hash>.js, 14,340 / 5,938 B), with its own budget: 15 KB (was 14 KB for 12,710 B before the
 // review's fixes). Only widgets that use the styles fetch it, so it costs a default widget nothing.
-const BUDGET = { loader: 20 * 1024, loaderGzip: 8.3 * 1024, app: 183 * 1024, look: 15 * 1024 };
+// 185 KB (2026-12-14, 1.0.49; measured 189,251 / 58,252 B gzip, 1,880 / 534 B more than 187,371 / 57,718, which left
+// 21 B under 183 KB): operator hours. Whether someone from the team answers now, on the start screen and as a dot on the
+// person button; a request not passed on outside hours shown with the office's contacts and no wait; a wait outside
+// hours that says when the team is back; the settings read again once the opening or closing time has passed. The
+// loader is unchanged (19,754 B).
+const BUDGET = { loader: 20 * 1024, loaderGzip: 8.3 * 1024, app: 185 * 1024, look: 15 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

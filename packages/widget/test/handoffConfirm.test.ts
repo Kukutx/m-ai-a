@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/app.js";
 import { languageFile } from "./language-files.js";
 import { STRINGS } from "../src/i18n/index.js";
+import { HANDOFF_NOTE_MAX_MS, Human } from "../src/chat/human.js";
 
 const IT = STRINGS.it;
 const OLD = "2025-11-20T10:39:00.000Z";
@@ -182,7 +183,8 @@ function tab() {
     $,
     $$,
     said,
-    person: () => $<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"], button[aria-label="${IT.handoffRequested}"]`),
+    // With operator hours its name goes on with the team's availability (1.0.49).
+    person: () => $<HTMLButtonElement>(`button[aria-label^="${IT.talkToHuman}"], button[aria-label="${IT.handoffRequested}"]`),
     /** Types a question and sends it. */
     type(text: string) {
       const input = $<HTMLTextAreaElement>(".ga-input")!;
@@ -1326,4 +1328,155 @@ describe("two tabs of one browser, and the pointer that answers (1.0.47)", () =>
       expect(w.root.activeElement).toBe(w.$(where));
     });
   }
+});
+
+describe("operator hours (1.0.49)", () => {
+  const NOTE = "m-ai-a:wgt_1:handoff";
+  const OPEN = "Una persona del team è disponibile fino alle 17:30.";
+  const CLOSED = "Al momento non c'è nessuno del team disponibile. Il team torna domani alle 9:00.";
+  const RECORDED = "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: ti risponderanno qui a partire da domani alle 9:00.";
+  const closed = (opensIn = 3600_000) => config({ availability: { open: false, opensAt: iso(opensIn) } }, { availability: BACK });
+  /** POST …/handoff outside hours: not passed on (contact mode) or passed on for when the team is back (message mode). */
+  const outside =
+    (recorded: boolean, opensAt: string): Route =>
+    (path, method) =>
+      path === "/v1/conversations/conv_1/handoff" && method === "POST"
+        ? json({ message: recorded ? RECORDED : CLOSED, url: PAGE, requestedAt: iso(-1000), expiresAt: null, recorded, available: false, opensAt })
+        : undefined;
+  /** Removes the tabs of a loop's step, so the next step starts with none. */
+  const unmount = () => {
+    for (const handle of mounted.splice(0)) handle.destroy();
+  };
+
+  it("the start screen says whether someone answers now, with a dot only drawn; nothing without operator hours", async () => {
+    const cases: [Json, { open: string; text: string } | null][] = [
+      [closed(), { open: "false", text: BACK }],
+      [config({ availability: { open: true, closesAt: iso(3600_000) } }, { availability: OPEN }), { open: "true", text: OPEN }],
+      [config(), null],
+      // Handoff off: the server sends neither; nothing either way.
+      [config({ enabled: false, availability: { open: false, opensAt: iso(3600_000) } }, { availability: BACK }), null],
+    ];
+    for (const [cfg, want] of cases) {
+      server({ config: cfg });
+      const w = tab();
+      await until(() => w.$(".ga-suggestion"));
+      const line = w.$(".ga-avail");
+      expect(line && { open: line.dataset.open, text: line.textContent, dot: line.querySelector(".ga-dot")!.getAttribute("aria-hidden") }).toEqual(want && { ...want, dot: "true" });
+      unmount();
+    }
+  });
+
+  it("the person button: a dot for open or closed and, in its name, the team's availability; as before without hours", async () => {
+    server({ config: closed() });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    expect([w.person()!.dataset.open, w.person()!.getAttribute("aria-label"), w.person()!.title]).toEqual(["false", `${IT.talkToHuman}. ${BACK}`, `${IT.talkToHuman}. ${BACK}`]);
+    unmount();
+    server();
+    const v = tab();
+    await until(() => v.person()?.hidden === false);
+    expect([v.person()!.dataset.open, v.person()!.getAttribute("aria-label")]).toEqual([undefined, IT.talkToHuman]);
+  });
+
+  it("not passed on outside hours: the message and the office's contacts only; no wait, nothing kept, the button stays free", async () => {
+    const s = server({ config: closed(), route: outside(false, iso(15 * 3600_000)) });
+    const w = tab();
+    listen(w);
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.button(HO.yes));
+    w.button(HO.yes)!.click();
+    await until(() => w.$(".ga-busy"));
+    await tick(80);
+    const box = w.$(".ga-busy")!;
+    expect(box.firstElementChild!.textContent).toBe(CLOSED);
+    expect([...box.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([PAGE, "tel:+390612345678", "mailto:urp@comune.example.com"]);
+    expect(w.waitBar().hidden).toBe(true);
+    expect(w.person()!.getAttribute("aria-disabled")).toBeNull();
+    expect(localStorage.getItem(NOTE)).toBeNull();
+    expect(s.handoffs()).toHaveLength(1);
+    expect(w.said.join(" ")).toContain(CLOSED);
+    expect(w.said.join(" ")).not.toContain(IT.handoffWaiting);
+  });
+
+  it("passed on outside hours: the wait says when the team is back (not the minutes), and the request is kept until a day after", async () => {
+    const opensAt = iso(15 * 3600_000);
+    const s = server({ config: closed(15 * 3600_000), route: outside(true, opensAt) });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.button(HO.yes));
+    w.button(HO.yes)!.click();
+    await until(() => s.handoffs().length === 1 && !w.waitBar().hidden);
+    expect([w.$(".ga-wait-text")!.textContent, w.$(".ga-wait-more")!.textContent]).toEqual([IT.handoffWaiting, BACK]);
+    expect(JSON.parse(localStorage.getItem(NOTE)!)).toMatchObject({ c: "conv_1", o: Date.parse(opensAt) });
+    // Hours later, still before the opening: no minutes counted.
+    await until(() => s.follows.length === 1);
+    s.update({ handoffRequestedAt: iso(-5 * 3600_000), handoffWaitingSince: iso(-5 * 3600_000), handoffExpiresAt: null });
+    await tick(80);
+    expect([w.$(".ga-wait-text")!.textContent, w.$(".ga-wait-more")!.textContent]).toEqual([IT.handoffWaiting, BACK]);
+  });
+
+  it("a request kept for the opening: until a day after the later of its last activity and the opening; else as before", () => {
+    const day = HANDOFF_NOTE_MAX_MS;
+    const now = Date.now();
+    const cases: [{ t: number; o?: number }, boolean][] = [
+      [{ t: now - day - 3600_000, o: now + 3600_000 }, true],
+      [{ t: now - day - 3600_000, o: now - day + 60_000 }, true],
+      [{ t: now - day - 3600_000, o: now - day - 60_000 }, false],
+      [{ t: now - day - 3600_000 }, false],
+      [{ t: now - 3600_000 }, true],
+    ];
+    for (const [n, kept] of cases) {
+      const store = new Map([["handoff", JSON.stringify({ c: "conv_1", ...n })]]);
+      const client = { get: (k: string) => store.get(k) ?? null, set: (k: string, v: string | null) => (v === null ? store.delete(k) : store.set(k, v)) };
+      const human = new Human({} as never, { client } as never);
+      expect([n, human.note() !== null, store.has("handoff")]).toEqual([n, kept, kept]);
+    }
+  });
+
+  it("the assistant's handoff not passed on (run event): its message with the office's contacts, no wait", async () => {
+    const answer = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "", citations: [], status: "complete", feedback: null, createdAt: iso(-1000) };
+    server({
+      config: config({ confirm: false, availability: { open: false, opensAt: iso(3600_000) } }, { availability: BACK }),
+      runs: [
+        [
+          ["run.started", {}],
+          ["message.started", { messageId: "msg_a" }],
+          ["handoff.requested", { message: CLOSED, url: PAGE, recorded: false, available: false, opensAt: iso(3600_000) }],
+          ["message.completed", { message: answer }],
+          ["run.completed", { usage: null }],
+        ],
+      ],
+    });
+    const w = tab();
+    await until(() => w.$(".ga-input"));
+    w.type("Voglio parlare con un operatore");
+    await until(() => w.$(".ga-msg-assistant .ga-busy"));
+    await tick(80);
+    expect(w.$(".ga-msg-assistant .ga-busy")!.textContent).toContain(CLOSED);
+    expect(w.$$(".ga-msg-assistant .ga-busy a")).toHaveLength(3);
+    expect(w.waitBar().hidden).toBe(true);
+    expect(w.person()!.getAttribute("aria-disabled")).toBeNull();
+    expect(localStorage.getItem(NOTE)).toBeNull();
+  });
+
+  it("the settings are read again at an open once the closing (or opening) time they say has passed", async () => {
+    const cases: [Json, number][] = [
+      [config({ availability: { open: true, closesAt: iso(-1000) } }, { availability: OPEN }), 2],
+      [closed(-1000), 2],
+      [closed(3600_000), 1],
+      [config(), 1],
+    ];
+    for (const [cfg, reads] of cases) {
+      const s = server({ config: cfg });
+      const w = tab();
+      await until(() => w.$(".ga-suggestion"));
+      w.handle.close();
+      w.handle.open();
+      await tick(80);
+      expect(s.sent.filter((r) => r.path.endsWith("/config")).length).toBe(reads);
+      unmount();
+    }
+  });
 });

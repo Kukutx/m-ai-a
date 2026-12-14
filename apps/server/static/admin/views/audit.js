@@ -7,7 +7,7 @@ const RESOURCES = {
   actions: tx("Action"), answers: tx("Verified answer"), assistants: tx("Assistant"), conversations: tx("Conversation"),
   documents: tx("Document"), evals: tx("Test set"), "eval-cases": tx("Test question"), "eval-runs": tx("Test run"),
   insights: tx("Insights"), keys: tx("API key"), "mcp-servers": tx("MCP server"), memories: tx("Visitor memory"),
-  "model-connections": tx("AI model"), "model-orders": tx("Model order"), playbooks: tx("Playbook"), settings: tx("Settings"), sources: tx("Knowledge source"),
+  "model-connections": tx("AI model"), "model-orders": tx("Model order"), "operator-hours": tx("Operator hours"), playbooks: tx("Playbook"), settings: tx("Settings"), sources: tx("Knowledge source"),
   sso: tx("Single sign-on"), subjects: tx("Visitor data"), users: tx("Console user"), webhooks: tx("Webhook"), widgets: tx("Widget"),
 };
 const VERBS = {

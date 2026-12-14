@@ -6,6 +6,7 @@ import { refreshLater, route } from "../lib/nav.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
 import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
+import { outsideHoursBanner } from "./hours.js";
 
 const INBOX_TABS = [
   ["waiting", tx("Waiting")],
@@ -85,7 +86,8 @@ export async function inbox(main) {
   // Waiting: whoever has waited longest comes first (the server's order, page after page).
   const query = tab === "mine" ? "handoff=active&assignee=me" : tab === "waiting" ? "handoff=waiting&sort=waiting_oldest" : `handoff=${tab}`;
   const fetchPage = (after) => api("GET", `/conversations?limit=${PAGE}&${query}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`);
-  const first = await fetchPage();
+  // Outside the operator hours, a line above the list (only for roles that may read them; none from an older server).
+  const [first, hoursView] = await Promise.all([fetchPage(), allowed("config:read") ? api("GET", "/operator-hours").catch(() => null) : null]);
   let items = first.items;
   let cursor = first.nextCursor;
   const canReply = allowed("conversations:reply");
@@ -109,7 +111,7 @@ export async function inbox(main) {
     const since = tab === "waiting" && c.waitingSince ? waitedSince(c) : null;
     const when = since ? [tx("waiting for {0}", fmtElapsed(Date.now() - Date.parse(since)))] : [waitedText(c), fmtDate(c.updatedAt)].filter(Boolean);
     const ended = since ? null : endedText(c);
-    const key = JSON.stringify([c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, when, ended]);
+    const key = JSON.stringify([c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, when, ended, !!c.handoffOutsideHours]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
       el.replaceChildren(
@@ -120,6 +122,8 @@ export async function inbox(main) {
           { class: "small muted", title: since ? fmtDate(since) : "" },
           c.mode === "human" ? h("span", { class: "badge ok", text: c.assignee?.name ?? tx("person") }) : null,
           ended ? h("span", { class: endedBadge(c), text: ended }) : null,
+          // Recorded outside the operator hours: the visitor was told when the team is back.
+          c.handoffOutsideHours ? [ended || c.mode === "human" ? " " : null, h("span", { class: "badge", text: tx("Left outside hours") })] : null,
           // Each part kept on one line («waited 2 min», the date): a narrow list breaks only between them.
           ...when.flatMap((t, i) => [i ? " · " : " ", h("span", { style: "white-space:nowrap", text: t })]),
         ),
@@ -158,6 +162,7 @@ export async function inbox(main) {
   drawList();
   const pane = h("div", { class: "inbox-pane card" });
   main.append(
+    ...present(outsideHoursBanner(hoursView)),
     h("div", { class: "row", style: "margin-bottom:12px" }, INBOX_TABS.map(([t, label]) => h("button", { class: `btn${t === tab ? " primary" : ""}`, type: "button", "aria-pressed": String(t === tab), text: label, onclick: () => go(t) }))),
     alertsBox(),
     h("div", { class: "inbox" }, h("div", { class: "card", style: "padding:6px" }, list, more), pane),

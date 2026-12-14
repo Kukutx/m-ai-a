@@ -10,7 +10,8 @@ import {
   Session,
 } from "@m-ai-a/protocol";
 import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
-import { answerLanguagesOf, getAssistant, handoffOf, pauseOf, styleOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
+import { answerLanguagesOf, getAssistant, handoffOf, pauseOf, styleOf, tenantOperatorHours, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
+import { availabilityText, hoursStatus } from "../../runs/hours.js";
 import { messages } from "../../i18n/messages.js";
 import { publicTextsOf } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
@@ -93,8 +94,17 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       const look = launcherLookOf(await publicTheme(widget), lists.texts, asks, pause?.mode ?? null);
       // With handoff on (1.0.47): asking first, the limit on a wait and what follows it, and the card's texts per language.
       const handoff = handoffOf(assistant.handoff);
+      // Operator hours (1.0.49): whether the team answers now, shown before the visitor asks; pressing still asks the server.
+      const hours = handoff.enabled ? await tenantOperatorHours(s.sql, widget.tenant_id) : null;
+      const now = new Date();
+      const status = hours ? hoursStatus(hours, now) : null;
       const languages = handoff.enabled
-        ? Object.fromEntries(Object.entries(local.languages).map(([l, v]) => [l, { ...v, handoff: messages(l).handoffCard }]))
+        ? Object.fromEntries(
+            Object.entries(local.languages).map(([l, v]) => [
+              l,
+              { ...v, handoff: messages(l).handoffCard, ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}) },
+            ]),
+          )
         : local.languages;
       const body: PublicWidgetConfig = {
         widgetId: widget.id,
@@ -133,6 +143,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           ...(handoff.enabled
             ? { confirm: handoff.confirm!, waitMinutes: handoff.waitMinutes!, afterWait: handoff.afterWait!, phone: handoff.phone ?? null, email: handoff.email ?? null }
             : {}),
+          ...(status ? { availability: { open: status.open, opensAt: status.opensAt?.toISOString() ?? null, closesAt: status.closesAt?.toISOString() ?? null } } : {}),
         },
         privacyAck: publicAck(privacyAckOf(widget)),
         // What visitors see while paused; never when or by whom.

@@ -8,7 +8,7 @@ import { errorText, maskedData, uploadCode, uploadErrorText } from "../format.js
 import type { Strings } from "../i18n/types.js";
 import { plainText } from "../markdown.js";
 import { QUESTION_MAX_CHARS, type MountContext, type PageContextInput } from "../shared.js";
-import { cardTexts, Human } from "./human.js";
+import { cardTexts, hoursOf, Human } from "./human.js";
 import { fromMessage, handoffOf, localMessage, quotesOnly, writtenBy, type Handoff, type Part, type PendingFile, type ViewMessage } from "./model.js";
 
 /** What the conversation asks of the UI. */
@@ -992,8 +992,10 @@ export class ChatController {
         if (vm.id) this.keepNote({ a: vm.id, h: vm.handoff, m: 1 });
         // Already asked before the reload: the loaded conversation says so (wait clock, following).
         if (replay) break;
-        emit("handoff", { conversationId: this.conversationId, trigger: "assistant", message: e.data.message, url: e.data.url });
-        human.asked();
+        emit("handoff", { conversationId: this.conversationId, trigger: "assistant", message: e.data.message, url: e.data.url, ...hoursOf(e.data) });
+        // Outside operator hours and not passed on (1.0.49): the message and the office's contacts only, nobody waited for.
+        if (e.data.recorded === false) break;
+        human.asked(e.data.available === false ? { available: false, opensAt: e.data.opensAt ?? null } : undefined);
         view.syncHandoff();
         if (this.conversationId) human.follow(this.conversationId);
         break;

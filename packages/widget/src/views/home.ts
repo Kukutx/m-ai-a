@@ -1,5 +1,6 @@
 /** The start screen: notice, greeting, the way into the chat and the help search (Home tab), suggested questions, links. */
 import type { ChatController } from "../chat/controller.js";
+import { availability } from "../chat/human.js";
 import { I, LINK_ICONS, h, link } from "../dom.js";
 import { webUrl } from "../links.js";
 import { plainText } from "../markdown.js";
@@ -35,6 +36,12 @@ export function welcome(d: HomeDeps, home = false): HTMLElement {
   // An announcement (service status, holiday hours…) comes first, so nobody asks about it in vain.
   const notice = full ? noticeCard(env) : null;
   if (notice) box.appendChild(notice);
+  // Whether someone from the team answers now (operator hours, 1.0.49): the server's text, after a dot that only shows it.
+  const team = full ? availability(env) : null;
+  if (team)
+    box.appendChild(
+      h("div", { class: "ga-notice ga-avail", role: "note", "data-open": String(team.open) }, h("span", { class: "ga-dot", "aria-hidden": "true" }), h("span", { class: "ga-notice-text", text: team.text })),
+    );
   const greeting = cfg?.assistant.greeting ?? "";
   // Long greetings get a smaller size, so the suggestions stay in view.
   box.appendChild(h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }));
