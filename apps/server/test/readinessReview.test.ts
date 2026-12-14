@@ -201,6 +201,8 @@ describe("confirmations hold for what they covered", () => {
       actions: [withFlows({ actions: [{ id: "act_1", url: "https://api.comune.example/pratiche" }] })],
       mcpServers: [withFlows({ mcpServers: [{ id: "mcp_1", url: "https://mcp.example/sse" }] })],
       clientTools: [withAssistant({ clientTools: true })],
+      // The search of official websites turned on (1.0.50): the provider's search engine receives search words.
+      officialSources: [withAssistant({ officialSources: true })],
       attachments: [withWidget({ features: { ...w.features, attachments: true } })],
       voice: [withWidget({ features: { ...w.features, voice: true } })],
       access: [withWidget({ access: "signed-in" })],

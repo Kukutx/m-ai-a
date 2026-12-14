@@ -9,6 +9,7 @@ import {
   listSources,
   listWidgets,
   mainLanguageOf,
+  officialSourcesOf,
   pausedOf,
   suggestionSourcesOf,
   widgetLocaleOf,
@@ -329,6 +330,7 @@ function contextOf(
       redactPii: a.redact_pii,
       memory: a.memory,
       clientTools: a.client_tools,
+      ...(officialOn(a) ? { officialSources: true as const } : {}),
     },
     dataFlows: x.dataFlows,
     template: def ? { id: def.id, ...(def.moderation !== undefined ? { moderation: def.moderation } : {}), ...(def.promptInjection !== undefined ? { promptInjection: def.promptInjection } : {}), ...(def.redactPii !== undefined ? { redactPii: def.redactPii } : {}) } : null,
@@ -403,6 +405,12 @@ const filled = (text: string | null | undefined) => !!text?.trim();
  * A version without typed suggested questions has some when `suggests` its language: the widget shows feed or
  * verified-answer items there.
  */
+/** The assistant searches official websites (1.0.50): on, with websites listed (as the answers offer the tool). */
+export function officialOn(a: AssistantRow): boolean {
+  const o = officialSourcesOf(a);
+  return o.enabled && o.domains.length > 0;
+}
+
 export function assistantVersions(a: AssistantRow, suggests: (language: string) => boolean = () => false): Record<string, ReadinessVersion> {
   const texts = assistantTextsOf(a);
   const messages = Object.fromEntries(Object.entries(a.handoff.messages ?? {}).filter(([, m]) => filled(m)));

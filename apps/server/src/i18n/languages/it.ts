@@ -29,7 +29,7 @@ export default {
     draftFailed: "Il modello non ha restituito una bozza. Riprova o controlla il modello in Modelli di IA.",
     teamName: "Operatore",
     officialStep: "Consultazione dei siti istituzionali",
-    officialNotOnSite: "Questa informazione non è presente nel sito: l'ho presa da {source} ({link}).",
+    officialNotOnSite: "Questa informazione non è presente nel sito: l'ho presa dal sito {source} ({link}).",
     quotesModeNotice: "L'assistente risponde con i passaggi delle fonti, senza scrivere un riassunto.",
     handoffCard: {
       question: "Vuoi parlare con un operatore?",

@@ -29,7 +29,8 @@ export function officialToolDef(domains: readonly string[]): ToolDef {
       "Use it only when the sources (and search_knowledge, when you have it) do not answer a question about rules, fees, documents, deadlines or procedures " +
       "set by a national or regional body (laws, identity documents, residence and registry, taxes, benefits, vehicles, health, school). " +
       "Never use it for this organization's own facts (its offices, opening hours, local services, events, people, local fees). " +
-      "Write the query as a few search words in the language of those websites. Do not repeat a search with the same query.",
+      "Write the query as a few search words in the language of those websites. Do not repeat a search with the same query. " +
+      "The words go to a search engine: keep personal data out of them (no names, tax codes, addresses, case or file numbers), only the subject.",
     parameters: {
       type: "object",
       properties: { query: { type: "string", minLength: 2, maxLength: 200, description: "Search words, e.g. «costo carta d'identità elettronica»." } },

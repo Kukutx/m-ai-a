@@ -37,17 +37,27 @@ export const OFFICIAL_LIMITS = {
 } as const;
 
 /**
+ * Hosts where anyone can have a site that the public suffix list does not name as such (it names github.io,
+ * blogspot.com, netlify.app…): never official as a whole.
+ */
+export const PLATFORM_HOSTS: readonly string[] = ["wordpress.com", "sites.google.com", "blogspot.com", "netlify.app", "vercel.app", "pages.dev", "github.io"];
+
+/** `host` is `domain` or under it. */
+const within = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
+
+/**
  * The domain of `domains` that `host` is, or is under; null when none. Not a site under a platform's ending inside a
- * listed domain (bucket.s3.amazonaws.com under amazonaws.com), where anyone can have one.
+ * listed domain (bucket.s3.amazonaws.com under amazonaws.com, a Google Site under google.com), where anyone can have one.
  */
 export function officialDomainOf(host: string, domains: readonly string[]): string | null {
   const h = host.toLowerCase().replace(/\.$/, "");
   const p = parse(h, { allowPrivateDomains: true });
   const suffix = p.publicSuffix ?? "";
   for (const d of domains) {
-    if (h !== d && !h.endsWith(`.${d}`)) continue;
+    if (!within(h, d)) continue;
     // A platform's ending inside the listed domain, or the listed domain itself a platform's ending.
     if (suffix.endsWith(`.${d}`) || (p.isPrivate && suffix === d)) continue;
+    if (PLATFORM_HOSTS.some((ph) => within(h, ph) && within(ph, d))) continue;
     return d;
   }
   return null;

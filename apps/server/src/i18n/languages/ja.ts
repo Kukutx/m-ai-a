@@ -29,7 +29,7 @@ export default {
     draftFailed: "モデルから下書きが返されませんでした。もう一度お試しいただくか、「AI モデル」でモデルを確認してください。",
     teamName: "サポート担当",
     officialStep: "公式サイトを確認しています",
-    officialNotOnSite: "この情報はサイトに掲載されていません。{source}（{link}）から引用しました。",
+    officialNotOnSite: "この情報はサイトに掲載されていません。{source}のサイト（{link}）から引用しました。",
     quotesModeNotice: "アシスタントは要約を書かずに、情報源の該当箇所をそのまま引用して回答します。",
     handoffCard: {
       question: "担当者と話しますか？",

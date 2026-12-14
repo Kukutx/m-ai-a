@@ -6,6 +6,7 @@
 import { parse } from "tldts";
 import type { Sql } from "../db/pool.js";
 import { getAssistant } from "../db/store.js";
+import { PLATFORM_HOSTS } from "../knowledge/officialSources.js";
 import { badRequest } from "../lib/errors.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { templateById } from "../templates/assistants.js";
@@ -25,23 +26,35 @@ export interface AssistantRefs {
 }
 
 /**
- * Official websites that are a platform's ending where anyone can have a site (github.io, blogspot.com: the private
- * part of the public suffix list): listed, they would make anyone's pages "official". Their indexes in `domains`.
+ * Endings that only a government's bodies can register under (gov.it: the ministries; gouv.fr, gob.es, gv.at…): a
+ * public suffix, yet official as a whole.
  */
-export function platformDomains(domains: readonly string[]): number[] {
-  return domains.flatMap((d, i) => {
+const GOVERNMENT_SUFFIX = /^(gov|gouv|gob|gv|govt|gc|go)\./;
+
+/** A listed website refused (refusedDomains): its index in the list, and why. */
+export type RefusedDomain = { index: number; reason: "official_domain_platform" | "official_domain_public_suffix" };
+
+/**
+ * Official websites that would make anyone's pages "official", by their index in `domains`: a platform's ending
+ * where anyone can have a site (github.io, blogspot.com, sites.google.com: `platform`), or an ending anyone can
+ * register a name under (co.uk, com.br, roma.it: `public_suffix`), but for a government's own (gov.it).
+ */
+export function refusedDomains(domains: readonly string[]): RefusedDomain[] {
+  return domains.flatMap((d, index): RefusedDomain[] => {
     const p = parse(d, { allowPrivateDomains: true });
-    return p.isPrivate && p.publicSuffix === d ? [i] : [];
+    if ((p.isPrivate && p.publicSuffix === d) || PLATFORM_HOSTS.includes(d)) return [{ index, reason: "official_domain_platform" }];
+    if (p.publicSuffix === d && !GOVERNMENT_SUFFIX.test(d)) return [{ index, reason: "official_domain_public_suffix" }];
+    return [];
   });
 }
 
 /** Refuses (400) a template, feed, playbook, MCP server, action, model alias or knowledge source the tenant does not have. */
 export async function validateAssistantRefs(sql: Tx, models: ModelRegistry, tenantId: string, input: AssistantRefs): Promise<void> {
-  const platforms = platformDomains(input.officialSources?.domains ?? []);
-  if (platforms.length)
+  const refused = refusedDomains(input.officialSources?.domains ?? []);
+  if (refused.length)
     throw badRequest(
-      "an official website cannot be a platform's ending where anyone can have a site, such as github.io",
-      platforms.map((i) => ({ path: `officialSources.domains.${i}`, message: "anyone can publish under it", code: "custom", reason: "official_domain_platform" })),
+      "an official website cannot be an ending where anyone can have a site or register a name, such as github.io or co.uk",
+      refused.map(({ index, reason }) => ({ path: `officialSources.domains.${index}`, message: "anyone can publish under it", code: "custom", reason })),
     );
   if (input.templateId && !templateById(input.templateId)) throw badRequest(`unknown template "${input.templateId}"`, { templateId: input.templateId });
   const feedId = input.suggestionSources?.feedSourceId;

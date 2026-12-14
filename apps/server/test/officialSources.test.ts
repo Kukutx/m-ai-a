@@ -16,14 +16,14 @@ import type { Services } from "../src/http/env.js";
 import { embeddingScorer, officialDocumentId, officialDomainOf, officialPassages, officialUrl, readOfficialPage, servedAddress, type OfficialPageReader } from "../src/knowledge/officialSources.js";
 import { FetchBlockedError, type FetchedDocument } from "../src/knowledge/safeFetch.js";
 import { createLogger } from "../src/lib/log.js";
-import { webResultsOf } from "../src/models/anthropic.js";
+import { AnthropicChat, webResultsOf } from "../src/models/anthropic.js";
 import { ModelRegistry } from "../src/models/registry.js";
-import type { ChatChunk, ChatModel, ChatRequest, SourcePassage, WebResult, WebSearchRequest } from "../src/models/types.js";
+import { WebSearchFailed, type ChatChunk, type ChatModel, type ChatRequest, type SourcePassage, type WebResult, type WebSearchRequest } from "../src/models/types.js";
 import { countryOfDomains, OFFICIAL_TOOL, officialNote, officialSearchAlias, officialToolDef, takeOfficialSearch } from "../src/runs/officialSearch.js";
 import { messages } from "../src/i18n/messages.js";
 import { buildSystemPrompt, sourcesBlock, toCitation } from "../src/runs/prompt.js";
 import { createServices } from "../src/services.js";
-import { platformDomains } from "../src/assistants/refs.js";
+import { refusedDomains } from "../src/assistants/refs.js";
 
 const CIE_URL = "https://www.interno.gov.it/it/temi/cittadinanza-e-altri-diritti-civili/carta-identita-elettronica";
 const CIE_PAGE = `<!doctype html><html lang="it"><head><title>Carta d'identità elettronica</title></head><body>
@@ -108,7 +108,27 @@ describe("which addresses may be read", () => {
     expect(officialDomainOf("www.interno.gov.it", ["gov.it"])).toBe("gov.it");
     expect(officialDomainOf("someone.github.io", ["github.io"])).toBeNull();
     expect(officialDomainOf("bucket.s3.amazonaws.com", ["amazonaws.com"])).toBeNull();
-    expect(platformDomains(["inps.it", "github.io", "gov.it", "blogspot.com"])).toEqual([1, 3]);
+    // A Google Site under google.com is anyone's; one listed site under a platform is that site only.
+    expect(officialDomainOf("sites.google.com", ["google.com"])).toBeNull();
+    expect(officialDomainOf("comune.wordpress.com", ["wordpress.com"])).toBeNull();
+    expect(officialDomainOf("comune.wordpress.com", ["comune.wordpress.com"])).toBe("comune.wordpress.com");
+  });
+
+  it("refuses endings where anyone can have a site or register a name, but a government's own", () => {
+    const listed = ["inps.it", "github.io", "gov.it", "blogspot.com", "co.uk", "com.br", "roma.it", "wordpress.com", "sites.google.com", "netlify.app", "vercel.app", "pages.dev", "gouv.fr", "comune.roma.it", "interno.gov.it"];
+    expect(refusedDomains(listed).map(({ index, reason }) => `${listed[index]} ${reason}`)).toEqual([
+      "github.io official_domain_platform",
+      "blogspot.com official_domain_platform",
+      "co.uk official_domain_public_suffix",
+      "com.br official_domain_public_suffix",
+      "roma.it official_domain_public_suffix",
+      "wordpress.com official_domain_platform",
+      "sites.google.com official_domain_platform",
+      "netlify.app official_domain_platform",
+      "vercel.app official_domain_platform",
+      "pages.dev official_domain_platform",
+    ]);
+    expect(refusedDomains([...PUBLIC_ADMINISTRATION_DOMAINS])).toEqual([]);
   });
 
   it("reads https pages without credentials, without their fragment", () => {
@@ -276,6 +296,96 @@ describe("which models search", () => {
   });
 });
 
+describe("a search through the registry", () => {
+  const request = (): WebSearchRequest => ({ query: "costo carta d'identità elettronica", domains: ["interno.gov.it"], maxResults: 6, signal: new AbortController().signal });
+  /** A deployment whose web search runs `search`. */
+  const searching = (id: string, search: NonNullable<ChatModel["webSearch"]>): ChatModel => ({
+    id, provider: "anthropic", model: id, available: () => true,
+    async *stream(): AsyncIterable<ChatChunk> {
+      yield { type: "text", text: "ok" };
+    },
+    webSearch: search,
+  });
+
+  it("counts a search's tokens as a helper call's: the usage meter and the run's totals", async () => {
+    const helper: unknown[] = [];
+    const meter: unknown[] = [];
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } }, { onHelperUsage: (d, i, o) => helper.push([d, i, o]) });
+    models.register(searching("s1", async (_req, onUsage) => (onUsage?.({ inputTokens: 1200, outputTokens: 40 }), [{ url: CIE_URL, title: "CIE" }])), ["standard"]);
+    models.setUsageListener((u) => meter.push(u));
+    expect(await models.webSearch("standard", request())).toEqual([{ url: CIE_URL, title: "CIE" }]);
+    expect(helper).toEqual([["s1", 1200, 40]]);
+    expect(meter).toMatchObject([{ deployment: "s1", inputTokens: 1200, outputTokens: 40, helper: true }]);
+  });
+
+  it("a failed search never pauses the model for answers", async () => {
+    let calls = 0;
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } }, { circuit: { failures: 2, cooldownMs: 60_000 } });
+    models.register(searching("s1", async () => (calls++, Promise.reject(new WebSearchFailed("anthropic web search: unavailable")))), ["standard"]);
+    for (let i = 0; i < 4; i++) await expect(models.webSearch("standard", request())).rejects.toBeInstanceOf(WebSearchFailed);
+    expect(calls).toBe(4);
+    expect(models.canWebSearch("standard")).toBe(true);
+    // Answers still go to it.
+    expect(models.answersNow("standard")).toBe(true);
+  });
+});
+
+describe("Anthropic's web search", () => {
+  const request = (country?: string): WebSearchRequest => ({ query: "costo carta d'identità elettronica", domains: ["interno.gov.it", "normattiva.it"], maxResults: 6, signal: new AbortController().signal, ...(country ? { country } : {}) });
+  /** An Anthropic deployment whose API answers `status` with `body`; the requests it was sent are kept. */
+  const anthropic = (status: number, body: unknown) => {
+    const sent: Record<string, unknown>[] = [];
+    const chat = new AnthropicChat({
+      id: "claude-t", model: "claude-t", apiKey: "sk-test", baseUrl: "http://127.0.0.1:9", serverFallback: false,
+      fetch: (async (_url: string, init?: { body?: unknown }) => {
+        sent.push(JSON.parse(String(init?.body ?? "{}")));
+        return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "request-id": "req_t" } });
+      }) as never,
+    } as never);
+    return { chat, sent };
+  };
+  const message = (content: unknown[], stop = "end_turn") => ({
+    id: "msg_t", type: "message", role: "assistant", model: "claude-t", content, stop_reason: stop, stop_sequence: null,
+    usage: { input_tokens: 900, output_tokens: 30, cache_read_input_tokens: 100 },
+  });
+
+  it("searches once, on the listed websites only, from the websites' country, and gives the pages found", async () => {
+    const { chat, sent } = anthropic(200, message([
+      { type: "server_tool_use", id: "srvtoolu_1", name: "web_search", input: { query: "costo carta d'identità elettronica" } },
+      { type: "web_search_tool_result", tool_use_id: "srvtoolu_1", content: [{ type: "web_search_result", url: CIE_URL, title: "CIE", page_age: null, encrypted_content: "x" }] },
+      { type: "text", text: "done" },
+    ]));
+    const usage: unknown[] = [];
+    expect(await chat.webSearch(request("IT"), (u) => usage.push(u))).toEqual([{ url: CIE_URL, title: "CIE", age: null }]);
+    expect(sent[0]!.tools).toEqual([{ type: "web_search_20250305", name: "web_search", max_uses: 1, allowed_domains: ["interno.gov.it", "normattiva.it"], user_location: { type: "approximate", country: "IT" } }]);
+    expect(usage).toEqual([{ inputTokens: 1000, outputTokens: 30 }]);
+  });
+
+  it("says the search failed when it stopped before searching, not that nothing was found", async () => {
+    const { chat } = anthropic(200, message([{ type: "text", text: "Let me" }], "max_tokens"));
+    await expect(chat.webSearch(request())).rejects.toBeInstanceOf(WebSearchFailed);
+  });
+
+  it("says the search failed when the search engine reports an error", async () => {
+    const { chat } = anthropic(200, message([{ type: "web_search_tool_result", tool_use_id: "srvtoolu_1", content: { type: "web_search_tool_result_error", error_code: "unavailable" } }]));
+    await expect(chat.webSearch(request())).rejects.toBeInstanceOf(WebSearchFailed);
+  });
+
+  it.each([
+    [403, "permission_error", "Web search is not enabled for this organization."],
+    [400, "invalid_request_error", "web search is disabled for this organization"],
+    [429, "rate_limit_error", "Too many requests"],
+    [529, "overloaded_error", "Overloaded"],
+  ])("takes a refusal of the API (%i) as the search's: answers are never paused for it", async (status, type, text) => {
+    const { chat } = anthropic(status, { type: "error", error: { type, message: text } });
+    await expect(chat.webSearch(request())).rejects.toBeInstanceOf(WebSearchFailed);
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } }, { circuit: { failures: 1, cooldownMs: 60_000 } });
+    models.register(chat, ["standard"]);
+    await expect(models.webSearch("standard", request())).rejects.toBeInstanceOf(WebSearchFailed);
+    expect(models.canWebSearch("standard")).toBe(true);
+  });
+});
+
 describe("the provider's search results", () => {
   it("favours the country most of the websites belong to", () => {
     expect(countryOfDomains(["normattiva.it", "interno.gov.it", "inps.it"])).toBe("IT");
@@ -301,8 +411,8 @@ describe("the provider's search results", () => {
 
 describe("how the model sees and cites them", () => {
   it("is told the fixed clause in the answer's language, in every language", () => {
-    expect(officialNote("it")).toContain("«Questa informazione non è presente nel sito: l'ho presa da {source} ({link}).»");
-    expect(officialNote("en")).toContain("«This information is not on the site: I took it from {source} ({link}).»");
+    expect(officialNote("it")).toContain("«Questa informazione non è presente nel sito: l'ho presa dal sito {source} ({link}).»");
+    expect(officialNote("en")).toContain("«This information is not on the site: I took it from the website of {source} ({link}).»");
     for (const l of ["de", "en", "es", "fr", "it", "ja", "pt", "zh"]) {
       const clause = messages(l).officialNotOnSite;
       expect(clause, l).toContain("{source}");
@@ -335,6 +445,8 @@ describe("how the model sees and cites them", () => {
     const def = officialToolDef(["normattiva.it", "interno.gov.it"]);
     expect(def.name).toBe(OFFICIAL_TOOL);
     expect(def.description).toContain("normattiva.it, interno.gov.it");
+    // The search words reach a search engine: no personal data in them.
+    expect(def.description).toMatch(/keep personal data out of them \(no names, tax codes, addresses, case or file numbers\)/);
     expect(officialToolDef(Array.from({ length: 15 }, (_, i) => `s${i}.gov.it`)).description).toContain("and 3 more");
   });
 });
@@ -352,6 +464,8 @@ class OfficialModel implements ChatModel {
   readonly model = "official";
   requests: ChatRequest[] = [];
   searches: WebSearchRequest[] = [];
+  /** When set, the web search fails with it (after it was asked). */
+  fail: Error | null = null;
   results: WebResult[] = [
     { url: "https://evil.example/cie", title: "Not official" },
     { url: CIE_URL, title: "CIE" },
@@ -361,6 +475,7 @@ class OfficialModel implements ChatModel {
   }
   async webSearch(req: WebSearchRequest, onUsage?: (u: { inputTokens: number; outputTokens: number }) => void): Promise<WebResult[]> {
     this.searches.push(req);
+    if (this.fail) throw this.fail;
     onUsage?.({ inputTokens: 10, outputTokens: 2 });
     return this.results;
   }
@@ -387,6 +502,7 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
   let adminKey: string;
   let token: string;
   let assistantId: string;
+  let widgetId: string;
   const model = new OfficialModel();
   const reader = fakeReader({ [CIE_URL]: page(CIE_URL, CIE_PAGE) });
 
@@ -421,7 +537,7 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
+    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", RATE_LIMIT_RUNS_PER_MINUTE: "1000" });
     const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
     models.register(model, ["standard"]);
     s = createServices(cfg, { sql, log: createLogger("silent"), models, officialReader: reader.read });
@@ -434,12 +550,14 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     expect(a.officialSources).toEqual(DEFAULT_OFFICIAL_SOURCES);
     assistantId = a.id;
     const w = await admin("POST", "/widgets", { assistantId, name: "Portale", allowedOrigins: [ORIGIN] }, 201);
+    widgetId = w.widget.id;
     token = (await json(req("POST", "/v1/sessions", { body: { widgetId: w.widget.id, anonymousId: "official-test-abcdefghijklmnop" } }), 201)).token;
   });
 
   beforeEach(async () => {
     model.requests = [];
     model.searches = [];
+    model.fail = null;
     reader.asked.length = 0;
     if (sql) await sql`DELETE FROM official_searches`;
   });
@@ -465,8 +583,11 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     const a = await setOfficial({ enabled: true, domains: ["https://www.Interno.gov.it/it", "normattiva.it"], perConversation: 2, perDay: 3 });
     expect(a.officialSources).toEqual({ enabled: true, domains: ["interno.gov.it", "normattiva.it"], perConversation: 2, perDay: 3 });
     // A platform's ending where anyone can have a site is never an official website.
-    const refused = await admin("PATCH", `/assistants/${assistantId}`, { officialSources: { enabled: true, domains: ["inps.it", "github.io"] } }, 400);
-    expect(refused.error.details).toEqual([expect.objectContaining({ path: "officialSources.domains.1", reason: "official_domain_platform" })]);
+    const refused = await admin("PATCH", `/assistants/${assistantId}`, { officialSources: { enabled: true, domains: ["inps.it", "github.io", "roma.it"] } }, 400);
+    expect(refused.error.details).toEqual([
+      expect.objectContaining({ path: "officialSources.domains.1", reason: "official_domain_platform" }),
+      expect.objectContaining({ path: "officialSources.domains.2", reason: "official_domain_public_suffix" }),
+    ]);
     const b = await admin("PATCH", `/assistants/${assistantId}`, { name: "Comune di Prova" }, 200);
     expect(b.officialSources).toEqual(a.officialSources);
     await setOfficial({ enabled: true, domains: ["interno.gov.it"], perConversation: 2, perDay: 3 });
@@ -487,7 +608,7 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     expect(tool.role === "tool" && tool.results[0]!.content).toContain("official_site=");
     // The boss's wording, in the answer's language: not on the site, whose it is, with its link; a fee with a local
     // part is never one sum the organization did not state.
-    expect(tool.role === "tool" && tool.results[0]!.content).toContain("in these words: «Questa informazione non è presente nel sito: l'ho presa da {source} ({link}).»");
+    expect(tool.role === "tool" && tool.results[0]!.content).toContain("in these words: «Questa informazione non è presente nel sito: l'ho presa dal sito {source} ({link}).»");
     expect(tool.role === "tool" && tool.results[0]!.content).toContain("never add them into one sum");
   });
 
@@ -503,6 +624,33 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     // Another conversation has its own.
     await ask(await conversation(), "Quanto costa la CIE?");
     expect(model.searches).toHaveLength(3);
+  });
+
+  it("counts a search that failed against the conversation's limit too", async () => {
+    await setOfficial({ enabled: true, domains: ["interno.gov.it"], perConversation: 1, perDay: 100 });
+    const conv = await conversation();
+    model.fail = new WebSearchFailed("anthropic web search: unavailable");
+    const first = await ask(conv, "Quanto costa la CIE?");
+    expect(first.content).toContain("failed");
+    model.fail = null;
+    const second = await ask(conv, "Quanto costa la CIE?");
+    expect(model.searches).toHaveLength(1);
+    expect(second.content).toContain("Not searched");
+  });
+
+  it("opens the data-protection review again while it is on, and only then", async () => {
+    await setOfficial({ enabled: false, domains: [] });
+    const review = async () => (await admin("GET", `/widgets/${widgetId}/readiness`)).items.find((i: { id: string }) => i.id === "privacy_review");
+    const shown = await review();
+    await admin("POST", `/widgets/${widgetId}/readiness/confirm`, { check: "privacy_review", note: "DPO", fingerprint: shown.fingerprint, revision: shown.revision }, 200);
+    expect((await review()).state).toBe("confirmed");
+    // Websites listed while it is off change nothing.
+    await setOfficial({ enabled: false, domains: ["interno.gov.it"] });
+    expect((await review()).state).toBe("confirmed");
+    await setOfficial({ enabled: true, domains: ["interno.gov.it"] });
+    expect(await review()).toMatchObject({ state: "todo", confirmation: { outdated: true } });
+    await setOfficial({ enabled: false, domains: ["interno.gov.it"] });
+    expect((await review()).state).toBe("confirmed");
   });
 
   it("stops at the assistant's daily limit, across conversations", async () => {

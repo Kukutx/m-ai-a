@@ -105,7 +105,9 @@ export class AnthropicChat implements ChatModel {
     } catch (err) {
       if (req.signal.aborted) throw err;
       if (err instanceof Anthropic.APIConnectionError) throw Object.assign(new ModelError(`anthropic connection: ${err.message}`, true), { cause: err });
-      if (err instanceof Anthropic.APIError && err.status) throw new ModelError(`anthropic ${err.status}`, failsOver(err.status, err.message), err.status, err.message.slice(0, 300));
+      // Any refusal of the API (web search turned off for the organization: 400 or 403, its rate limit, an outage) is
+      // the search's: it must never count against the deployment's answers or pause chat for visitors.
+      if (err instanceof Anthropic.APIError && err.status) throw Object.assign(new WebSearchFailed(`anthropic web search ${err.status}: ${err.message.slice(0, 300)}`), { cause: err });
       throw Object.assign(new ModelError(`anthropic: ${(err as Error)?.message ?? String(err)}`, true), { cause: err });
     }
     const u = res.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
