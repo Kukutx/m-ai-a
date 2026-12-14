@@ -46,6 +46,33 @@ describe("citations of one page", () => {
     const r = citedAnswer("Il servizio [1] costa 22,21 euro [2]; la TARI [4].", two);
     expect(r.text).toBe("Il servizio [1] costa 22,21 euro [1]; la TARI [4].");
     expect(r.citations).toEqual([{ ...toCitation(two[0]!), title: "CIE (servizio)" }, toCitation(card[3]!)]);
+    // Also when retrieval says which source each passage is in.
+    const sourced = two.map((s, i) => ({ ...s, sourceId: ["api", "web", "web"][i] }));
+    expect(citedAnswer("Il servizio [1] costa 22,21 euro [2]; la TARI [4].", sourced).text).toBe("Il servizio [1] costa 22,21 euro [1]; la TARI [4].");
+  });
+
+  it("keeps apart documents of one source that link to one page: a sentence about an event never cites a tax question", () => {
+    // Items a site's system sends without a page of their own, each linking to one list (its address, or a place in it).
+    const LIST = "https://comune.example/notizie";
+    const items: SourcePassage[] = [
+      { index: 1, documentId: "faq-imu", sourceId: "portale", title: "Quando si paga l'IMU?", url: `${LIST}#imu`, heading: null, content: "L'IMU si paga in due rate, a giugno e a dicembre." },
+      { index: 2, documentId: "evento-festa", sourceId: "portale", title: "Festa di primavera", url: LIST, heading: null, content: "Sabato in piazza dalle 16, ingresso libero." },
+      { index: 3, documentId: "evento-festa", sourceId: "portale", title: "Festa di primavera", url: LIST, heading: "Programma", content: "Alle 18 il concerto della banda." },
+    ];
+    const answer = "L'IMU si paga a giugno e a dicembre [1]. La Festa di primavera è sabato in piazza [2], con il concerto alle 18 [3].";
+    const r = citedAnswer(answer, items);
+    expect(r.text).toBe("L'IMU si paga a giugno e a dicembre [1]. La Festa di primavera è sabato in piazza [2], con il concerto alle 18 [2].");
+    expect(r.citations.map((c) => [c.index, c.title])).toEqual([
+      [1, "Quando si paga l'IMU?"],
+      [2, "Festa di primavera"],
+    ]);
+    // The same while the answer streams, whatever its pieces.
+    const marks = streamedMarks(() => items);
+    const shown = (answer.match(/[\s\S]{1,5}/gu) ?? []).map((piece) => marks.take(piece)).join("") + marks.take("", true);
+    expect(shown).toBe(r.text);
+    // A page sent in parts (one source, one address, one title) is still one page.
+    const parts = [items[1]!, { ...items[2]!, documentId: "evento-festa-programma" }].map((s, i) => ({ ...s, index: i + 1 }));
+    expect(citedAnswer("Sabato in piazza [1], concerto alle 18 [2].", parts).text).toBe("Sabato in piazza [1], concerto alle 18 [1].");
   });
 
   it("names a page once in a group of markers, and keeps the group's other markers and separators", () => {

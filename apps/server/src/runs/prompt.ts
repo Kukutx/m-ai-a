@@ -616,12 +616,14 @@ function readReferences(text: string, into: { labels: Set<number>; defined: Set<
 /** Numbers a reference-style label shows and a definition gives an address: the link's, never changed. */
 const pinnedOf = (refs: { labels: Set<number>; defined: Set<number> }) => new Set([...refs.labels].filter((n) => refs.defined.has(n)));
 
-type PagePassage = Pick<SourcePassage, "index" | "documentId" | "url" | "title" | "heading">;
+type PagePassage = Pick<SourcePassage, "index" | "documentId" | "sourceId" | "url" | "title" | "heading">;
 
 /**
  * The number each source number stands under, as an answer is read from its start: the same document, or
- * the same page address (pageAddress); in a PDF, each of its pages is a page (pdfPageOf). A page keeps the number the
- * answer gives it first; a later number of that page becomes that one. A pinned number keeps its own.
+ * the same page address (pageAddress) in another source; in a PDF, each of its pages is a page (pdfPageOf). A page
+ * keeps the number the answer gives it first; a later number of that page becomes that one. A pinned number keeps its
+ * own. Documents of one source at one address with different titles stay apart: they are different items that link
+ * to one page (a list of questions, a calendar, the home page), and under one number one would cite the other.
  */
 class PageNumbers {
   private readonly lead = new Map<string, number>();
@@ -638,7 +640,7 @@ class PageNumbers {
     if (!s || this.to.has(n) || this.rows.has(n)) return;
     const page = pdfPageOf(s.heading) ?? "";
     const keys = [`document\n${s.documentId}\n${page}`, ...(s.url ? [`address\n${pageAddress(s.url)}\n${page}`] : [])];
-    const same = this.pinned.has(n) ? undefined : keys.map((k) => this.lead.get(k)).find((x) => x !== undefined);
+    const same = this.pinned.has(n) ? undefined : keys.map((k) => this.lead.get(k)).find((x) => x !== undefined && this.onePage(this.passage.get(x)!, s));
     if (same !== undefined) {
       this.to.set(n, same);
       this.rows.get(same)!.push(n);
@@ -646,6 +648,13 @@ class PageNumbers {
     }
     for (const k of keys) if (!this.lead.has(k)) this.lead.set(k, n);
     this.rows.set(n, [n]);
+  }
+  /**
+   * Whether two passages that share a key are of one page: one document, documents of two sources (or of unknown ones),
+   * or documents of one source with one title (a page sent in parts).
+   */
+  private onePage(a: PagePassage, b: PagePassage): boolean {
+    return a.documentId === b.documentId || !a.sourceId || !b.sourceId || a.sourceId !== b.sourceId || a.title === b.title;
   }
 }
 
