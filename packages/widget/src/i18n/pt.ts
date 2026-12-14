@@ -151,6 +151,7 @@ export default {
   contactFormInvalid: "Verifique o e-mail ou o número de telefone.",
   contactFormFailed: "Não foi possível enviar. Tente novamente.",
   contactFormSent: "Obrigado: um operador entrará em contacto consigo o mais breve possível.",
+  contactFormTaken: "Uma pessoa da equipa já se juntou à conversa: escreva-lhe aqui no chat.",
   aiTag: "IA",
   aiAssistant: "Assistente com inteligência artificial",
   keepFor: "Guardar por {n} dias",

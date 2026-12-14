@@ -2,7 +2,8 @@
  * The leave-a-contact form (1.0.49), with the widget's `contactForm` on: where the visitor would only get the office's
  * contacts (after the wait limit, or outside operator hours when a request is not passed on), they leave an e-mail or a
  * phone and an optional short message for the team. Checked as the server checks it; one form per notice, kept with
- * what was typed when the notice is drawn again.
+ * what was typed when the notice is drawn again. Sent like a question: with the privacy acknowledgement when the server
+ * asks for it again (its notice shows when it is not given here), and never thanked for when a person joined meanwhile.
  */
 import { ApiError, type Client } from "../client.js";
 import { h, link } from "../dom.js";
@@ -82,19 +83,27 @@ export function contactForm(d: ContactDeps, vm: ViewMessage): HTMLElement | null
     if (!id) return fail(t.contactFormFailed, email);
     send.disabled = true;
     error.hidden = true;
-    d.client
-      .handoffContact(id, { ...(body.email ? { email: body.email } : {}), ...(body.phone ? { phone: body.phone } : {}), ...(body.message ? { message: body.message } : {}) })
+    // The form gives way to a line; the focus stays in the chat (the button it was on is gone), and the line is read out
+    // once, by the live region.
+    const closed = (text: string) => {
+      const done = h("p", { class: "ga-contact-sent", tabindex: -1, text });
+      form.replaceWith(done);
+      forms.set(vm, done);
+      done.focus();
+      d.announce(text);
+    };
+    const fields = { ...(body.email ? { email: body.email } : {}), ...(body.phone ? { phone: body.phone } : {}), ...(body.message ? { message: body.message } : {}) };
+    d.chat
+      .withAck(id, () => d.client.handoffContact(id, fields))
       .then((r) => {
-        // The focus stays in the chat (the button it was on is gone); the thanks are read out once, by the live region.
-        const done = h("p", { class: "ga-contact-sent", tabindex: -1, text: t.contactFormSent });
-        form.replaceWith(done);
-        forms.set(vm, done);
-        done.focus();
-        d.announce(t.contactFormSent);
+        closed(t.contactFormSent);
         d.chat.human.contactLeft(id, r);
       })
       .catch((err: unknown) => {
         send.disabled = false;
+        // Not acknowledged here (a newer notice, or asked again after some days): its notice shows; the form keeps what was typed.
+        if (d.chat.ackRefused(err)) return;
+        if (err instanceof ApiError && err.status === 409 && (err.details as { reason?: unknown } | null)?.reason === "handoff_taken") return closed(t.contactFormTaken);
         fail(err instanceof ApiError && err.status === 400 ? t.contactFormInvalid : t.contactFormFailed, email);
       });
   });

@@ -151,6 +151,7 @@ export default {
   contactFormInvalid: "メールアドレスまたは電話番号をご確認ください。",
   contactFormFailed: "送信できませんでした。もう一度お試しください。",
   contactFormSent: "ありがとうございます。担当者からできるだけ早くご連絡します。",
+  contactFormTaken: "チームの担当者がすでに会話に参加しています。このチャットでメッセージを送ってください。",
   aiTag: "AI",
   aiAssistant: "人工知能（AI）を使ったアシスタント",
   keepFor: "{n}日間保存",

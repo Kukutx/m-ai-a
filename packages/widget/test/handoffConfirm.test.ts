@@ -1427,15 +1427,18 @@ describe("operator hours (1.0.49)", () => {
       (cfg.theme as Json).privacyUrl = PRIVACY;
       return cfg;
     };
+    const CONTACT = "/v1/conversations/conv_1/handoff/contact";
+    /** `own`: answers a contact first (undefined: the contact is taken). */
     const contactRoute =
-      (opensAt: string): Route =>
+      (opensAt: string, own?: Route): Route =>
       (path, method, body) =>
-        path === "/v1/conversations/conv_1/handoff/contact" && method === "POST"
+        own?.(path, method, body) ??
+        (path === CONTACT && method === "POST"
           ? json({ message: RECORDED, url: PAGE, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false, opensAt, body })
-          : outside(false, opensAt)(path, method, body);
-    const askOutside = async (on: boolean) => {
+          : outside(false, opensAt)(path, method, body));
+    const askOutside = async (on: boolean, own?: Route) => {
       const opensAt = iso(15 * 3600_000);
-      const s = server({ config: withForm(on), route: contactRoute(opensAt) });
+      const s = server({ config: withForm(on), route: contactRoute(opensAt, own) });
       const w = tab();
       listen(w);
       await until(() => w.person()?.hidden === false);
@@ -1500,6 +1503,56 @@ describe("operator hours (1.0.49)", () => {
       await until(() => w.said.join(" ").includes(IT.contactFormSent));
       // The request it made is waited for (no limit), as one passed on outside hours.
       await until(() => !w.waitBar().hidden);
+    });
+
+    const fill = (w: ReturnType<typeof tab>) => {
+      const form = w.$<HTMLFormElement>(".ga-contact-form")!;
+      form.querySelector<HTMLInputElement>("input[type=email]")!.value = "mario.rossi@example.com";
+      form.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
+    };
+    const notice = (reaskDays: number | null) => ({ version: "v1", text: "Ho letto l'informativa", markdown: "Ho letto l'[informativa](https://www.comune.example.com/privacy)", links: [], url: PRIVACY, reaskDays });
+
+    it("asked again for the privacy acknowledgement, given here within the days: given again, and the contact goes", async () => {
+      localStorage.setItem("m-ai-a:wgt_1:privacyAck", `v1,${Date.now() - 86_400_000}`);
+      let acked = false;
+      const { w, s, sent } = await askOutside(true, (path, method) => {
+        if (path.endsWith("/privacy-ack")) {
+          acked = true;
+          return json({ required: true, version: "v1", acknowledgedAt: iso(0) });
+        }
+        if (path === CONTACT && method === "POST" && !acked) return json({ error: { code: "privacy_ack_required", message: "ack", details: notice(30) } }, 428);
+        return undefined;
+      });
+      fill(w);
+      await until(() => w.$(".ga-contact-sent"));
+      expect(w.$(".ga-contact-sent")!.textContent).toBe(IT.contactFormSent);
+      expect(sent()).toHaveLength(2);
+      expect(s.sent.map((r) => r.path).filter((p) => /privacy-ack|contact/.test(p))).toEqual([CONTACT, "/v1/conversations/conv_1/privacy-ack", CONTACT]);
+    });
+
+    it("asked for an acknowledgement not given here: its notice shows, the form keeps what was typed, nothing failed", async () => {
+      const { w, sent } = await askOutside(true, (path, method) =>
+        path === CONTACT && method === "POST" ? json({ error: { code: "privacy_ack_required", message: "ack", details: notice(null) } }, 428) : undefined,
+      );
+      expect(w.$(".ga-ack")?.hidden ?? true).toBe(true);
+      fill(w);
+      await until(() => w.$(".ga-ack")?.hidden === false);
+      expect(sent()).toHaveLength(1);
+      const form = w.$<HTMLFormElement>(".ga-contact-form")!;
+      expect(form.querySelector<HTMLInputElement>("input[type=email]")!.value).toBe("mario.rossi@example.com");
+      expect(form.querySelector<HTMLElement>(".ga-contact-error")!.hidden).toBe(true);
+      expect(form.querySelector<HTMLButtonElement>("button[type=submit]")!.disabled).toBe(false);
+    });
+
+    it("a person joined meanwhile (409 handoff_taken): no thanks, the visitor is told to write to them", async () => {
+      const { w } = await askOutside(true, (path, method) =>
+        path === CONTACT && method === "POST" ? json({ error: { code: "conflict", message: "taken", details: { reason: "handoff_taken" } } }, 409) : undefined,
+      );
+      fill(w);
+      await until(() => w.$(".ga-contact-sent"));
+      expect([w.$(".ga-contact-sent")!.textContent, w.$(".ga-contact-form")]).toEqual([IT.contactFormTaken, null]);
+      await until(() => w.said.join(" ").includes(IT.contactFormTaken));
+      expect(w.said.join(" ")).not.toContain(IT.contactFormSent);
     });
   });
 
