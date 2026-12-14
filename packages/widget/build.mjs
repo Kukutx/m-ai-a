@@ -290,7 +290,7 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // 197 KB (2026-12-14, 1.0.49; measured 201,081 / 61,819 B gzip): all of the above together, with operator hours and the
 // leave-a-contact form. The chat UI is still loaded only on hover or open; the loader every page loads is unchanged.
 // 2026-12-14, 1.0.49: loader 21 / 8.7 KB (measured 20,785 B / 8,820 B gzip with the hash, about 1,000 / 400 B more than
-// 19,760 B before) and app 198 KB (measured 202,300 / 62,064 B gzip, 1,219 B more than the 201,081 above): the font
+// 19,760 B before) and app 198 KB (measured 202,262 / 62,065 B gzip with the welcome picture fix, about 1,200 B more than without): the font
 // settings. The button and the hint use the saved font and text size before the chat is loaded, so the loader reads the
 // page's font and the visitor's browser text size itself; every text size of the chat takes the scale.
 const BUDGET = { loader: 21 * 1024, loaderGzip: 8.7 * 1024, app: 198 * 1024, look: 19 * 1024 };
