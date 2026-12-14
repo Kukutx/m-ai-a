@@ -917,6 +917,21 @@ export type LauncherStyle = (typeof LAUNCHER_STYLES)[number];
 /** Sizes of the floating button in px (1.0.47); 56 is the size without the setting. */
 export const LAUNCHER_SIZES = [56, 64, 72] as const;
 
+/**
+ * The chat's typeface (1.0.49): `preset` (absent) the style's own, `site` the font of the page the chat is on, `system`
+ * each device's interface font, `custom` the families in `fontStack`.
+ */
+export const FONT_CHOICES = ["preset", "site", "system", "custom"] as const;
+/** Size of the chat's text (1.0.49), on top of the visitor's own browser setting; absent = normal. */
+export const TEXT_SIZES = ["small", "normal", "large", "xlarge"] as const;
+/** The factor of each text size. */
+export const TEXT_SIZE_FACTORS: Record<(typeof TEXT_SIZES)[number], number> = { small: 0.9, normal: 1, large: 1.125, xlarge: 1.25 };
+/**
+ * A CSS font list: family names, each plain (letters, digits, spaces, hyphens, underscores) or in matching quotes (also
+ * dots), separated by commas. Nothing else, so the value cannot end the CSS declaration it is written into.
+ */
+export const FONT_STACK = /^\s*(?:"[\p{L}\p{N} ._-]+"|'[\p{L}\p{N} ._-]+'|[\p{L}_-][\p{L}\p{N} _-]*)(?:\s*,\s*(?:"[\p{L}\p{N} ._-]+"|'[\p{L}\p{N} ._-]+'|[\p{L}_-][\p{L}\p{N} _-]*))*\s*$/u;
+
 /** An image the widget loads from an https:// address, or null. */
 const HttpsImageUrl = () => z.string().max(2048).regex(/^https:\/\/\S+$/, "an https:// image URL").nullable().optional();
 
@@ -993,6 +1008,15 @@ const ThemeExtras = {
   messageIconUrl: HttpsImageUrl(),
   /** A picture above the greeting on the start screen (https, 1.0.49), decorative; absent = none. */
   welcomeImageUrl: HttpsImageUrl(),
+  /** The chat's typeface (1.0.49): FONT_CHOICES; absent = `preset`. */
+  font: z.enum(FONT_CHOICES).optional(),
+  /**
+   * The font families for `font: "custom"` (1.0.49), e.g. `"Titillium Web", Arial`: the page must load a web font itself;
+   * the device's interface font follows as the fallback. Ignored with another `font`.
+   */
+  fontStack: z.string().max(200).regex(FONT_STACK, "font family names separated by commas").nullable().optional(),
+  /** Size of the chat's text (1.0.49): TEXT_SIZES, multiplied with the visitor's own browser text size; absent = normal. */
+  textSize: z.enum(TEXT_SIZES).optional(),
 };
 
 /**
@@ -1169,7 +1193,11 @@ const ThemeInput = z.object({
     path: ["privacyUrl"],
   })
   // The acknowledgement's Markdown links the notice (a 428's `markdown`): its address must read back whole.
-  .refine((t) => !t.privacyAck?.enabled || !t.privacyUrl || linksWhole(t.privacyUrl), { ...LINKS_WHOLE, path: ["privacyUrl"] });
+  .refine((t) => !t.privacyAck?.enabled || !t.privacyUrl || linksWhole(t.privacyUrl), { ...LINKS_WHOLE, path: ["privacyUrl"] })
+  .refine((t) => t.font !== "custom" || !!t.fontStack?.trim(), {
+    ...because("a custom font needs its font families (fontStack)", "font_stack_needed"),
+    path: ["fontStack"],
+  });
 const FeaturesInput = z.object({
   feedback: z.boolean().default(true),
   sources: z.boolean().default(true),

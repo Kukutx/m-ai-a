@@ -13,6 +13,18 @@ g.__APP_FILE__ = "assistant.test.js";
 g.__LOOK_FILE__ = "launcher.test.js";
 
 const OLD = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "loader-1.0.46.json"), "utf8")) as Record<string, string>;
+/**
+ * The one change since 1.0.46 (1.0.49): the text sizes of the button (15px) and the hint (14px) are those sizes times
+ * --ga-text-scale, set after the `font` shorthand: the same sizes when the scale is 1 (no saved text size, a 16px
+ * browser default). The test DOM lists a declaration after a shorthand in another place, so both sides are compared
+ * without those two sizes, and the scaled ones are checked on their own.
+ */
+const SCALED = ["font-size: calc(15px * var(--ga-text-scale,var(--ea-text-scale,1)));", "font-size: calc(14px * var(--ga-text-scale,var(--ea-text-scale,1)));"];
+const withoutSizes = (s: string) => SCALED.reduce((t, x) => t.replace(`${x} `, ""), s).replace(/font-size: 1[45]px; /g, "");
+const sameAs146 = (now: string, old: string) => {
+  for (const x of SCALED) expect(now).toContain(x);
+  expect(withoutSizes(now)).toBe(withoutSizes(old));
+};
 const realTimeout = globalThis.setTimeout.bind(globalThis);
 /** Lets the config request, the styles' file and the promises after them run (real time, also with fake timers). */
 const settle = async () => {
@@ -154,7 +166,7 @@ describe("a widget that sets none of the 1.0.47 button settings", () => {
       await import("../src/loader.js");
       await vi.waitFor(() => expect(launcher().hidden).toBe(false));
       if (c.theme.teaser) await vi.waitFor(() => expect(hint()).not.toBeNull());
-      expect(snapshot("wgt_case"), name).toBe(OLD[name]);
+      sameAs146(snapshot("wgt_case"), OLD[name]!);
       window.MAiA!.destroy();
       document.head.innerHTML = "";
       document.body.innerHTML = "";

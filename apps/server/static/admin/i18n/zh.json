@@ -2403,5 +2403,18 @@
 "Contact left": "已留联系方式",
 "Contact left by the visitor:": "访客留下的联系方式：",
 "Leave-a-contact form": "留下联系方式表单",
-"When nobody from the team can answer (after the wait limit, or outside operator hours), visitors may leave an e-mail or a phone number and a short message, shown in the Inbox. Turn it on only once your privacy notice covers it.": "当团队无人可以回复时（超过等待时限或在服务时间之外），访客可以留下电子邮件或电话号码和一条简短留言，显示在收件箱中。请在隐私声明涵盖此项后再开启。"
+"When nobody from the team can answer (after the wait limit, or outside operator hours), visitors may leave an e-mail or a phone number and a short message, shown in the Inbox. Turn it on only once your privacy notice covers it.": "当团队无人可以回复时（超过等待时限或在服务时间之外），访客可以留下电子邮件或电话号码和一条简短留言，显示在收件箱中。请在隐私声明涵盖此项后再开启。",
+"As on the site": "与网站相同",
+"The device's own font": "设备自带字体",
+"Other fonts": "其他字体",
+"Small": "小",
+"Normal": "标准",
+"Large": "大",
+"Extra large": "特大",
+"Font": "字体",
+"Text size": "文字大小",
+"Font names": "字体名称",
+"As on the site: the chat takes the font of the page it is on. Other fonts: font names separated by commas; the site must load them, and the device's own font is used for any it does not have.": "与网站相同：聊天使用所在页面的字体。其他字体：用逗号分隔的字体名称；字体须由网站自行加载，设备上没有的字体用设备自带字体代替。",
+"Applies to all the chat's text, on top of the text size each visitor has set in the browser, which the chat always follows.": "作用于聊天中的全部文字，并叠加在每位访客在浏览器中设置的文字大小之上（聊天始终跟随该设置）。",
+"E.g. \"Titillium Web\", Arial. Letters, digits, spaces, hyphens and quotes only.": "例如 \"Titillium Web\", Arial。只能包含字母、数字、空格、连字符和引号。"
 }

@@ -2403,5 +2403,18 @@
 "Contact left": "Recapito lasciato",
 "Contact left by the visitor:": "Recapito lasciato dal visitatore:",
 "Leave-a-contact form": "Modulo per lasciare un recapito",
-"When nobody from the team can answer (after the wait limit, or outside operator hours), visitors may leave an e-mail or a phone number and a short message, shown in the Inbox. Turn it on only once your privacy notice covers it.": "Quando nessuno del team può rispondere (dopo il tempo di attesa o fuori dagli orari degli operatori), i visitatori possono lasciare un indirizzo e-mail o un numero di telefono e un breve messaggio, visibili in Richieste all'operatore. Attivalo solo quando l'informativa privacy lo prevede."
+"When nobody from the team can answer (after the wait limit, or outside operator hours), visitors may leave an e-mail or a phone number and a short message, shown in the Inbox. Turn it on only once your privacy notice covers it.": "Quando nessuno del team può rispondere (dopo il tempo di attesa o fuori dagli orari degli operatori), i visitatori possono lasciare un indirizzo e-mail o un numero di telefono e un breve messaggio, visibili in Richieste all'operatore. Attivalo solo quando l'informativa privacy lo prevede.",
+"As on the site": "Come nel sito",
+"The device's own font": "Il carattere del dispositivo",
+"Other fonts": "Altri caratteri",
+"Small": "Piccolo",
+"Normal": "Normale",
+"Large": "Grande",
+"Extra large": "Molto grande",
+"Font": "Carattere",
+"Text size": "Dimensione del testo",
+"Font names": "Nomi dei caratteri",
+"As on the site: the chat takes the font of the page it is on. Other fonts: font names separated by commas; the site must load them, and the device's own font is used for any it does not have.": "Come nel sito: la chat usa il carattere della pagina in cui si trova. Altri caratteri: nomi dei caratteri separati da virgole; il sito deve caricarli, e dove mancano si usa il carattere del dispositivo.",
+"Applies to all the chat's text, on top of the text size each visitor has set in the browser, which the chat always follows.": "Vale per tutto il testo della chat, in aggiunta alla dimensione del testo che ogni visitatore ha impostato nel browser, che la chat segue sempre.",
+"E.g. \"Titillium Web\", Arial. Letters, digits, spaces, hyphens and quotes only.": "Per esempio \"Titillium Web\", Arial. Solo lettere, cifre, spazi, trattini e virgolette."
 }
