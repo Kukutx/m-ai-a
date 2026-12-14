@@ -7,6 +7,19 @@ import { ExternalLink, SearchX } from "lucide-react";
 import type { Page } from "../shell/nav";
 import { PageHeading } from "../shell/PageHeading";
 
+/** The same page in the classic console, in a new tab. */
+export function ClassicConsoleLink({ pageId }: { pageId: string }) {
+  const { t } = useI18n();
+  return (
+    <Button variant="outline" asChild>
+      <a href={`/admin/#/${pageId}`} target="_blank" rel="noopener">
+        {t("Open the classic console")}
+        <ExternalLink aria-hidden="true" />
+      </a>
+    </Button>
+  );
+}
+
 export function ClassicPage({ page }: { page: Page }) {
   const { t } = useI18n();
   return (
@@ -21,12 +34,7 @@ export function ClassicPage({ page }: { page: Page }) {
           <EmptyDescription>{t("It moves to the new console in one of the next versions. Until then, open it in the classic console.")}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Button variant="outline" asChild>
-            <a href={`/admin/#/${page.id}`} target="_blank" rel="noopener">
-              {t("Open the classic console")}
-              <ExternalLink aria-hidden="true" />
-            </a>
-          </Button>
+          <ClassicConsoleLink pageId={page.id} />
         </EmptyContent>
       </Empty>
     </>

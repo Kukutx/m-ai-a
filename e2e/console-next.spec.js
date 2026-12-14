@@ -49,14 +49,14 @@ const TEXTS = {
     code: "Codice dell'app di autenticazione", saved: "Ho salvato i codici di recupero", codes: "Codici di recupero",
     next: "Continua", useRecovery: "Usa un codice di recupero", recovery: "Codice di recupero", verify: "Verifica",
     usedOne: "Hai usato un codice di recupero", widgets: "Widget", openMenu: "Apri il menu", signOut: "Esci",
-    classic: "Questa pagina è ancora nella console classica", assistants: "Assistenti", openClassic: "Apri la console classica", pages: "Pagine",
+    classic: "Questa pagina è ancora nella console classica", assistants: "Assistenti", openClassic: "Apri la console classica", pages: "Pagine", showPassword: "Mostra password",
   },
   en: {
     signIn: "Sign in", setUp: "Set up the authenticator app",
     code: "Code from your authenticator app", saved: "I have saved the recovery codes", codes: "Recovery codes",
     next: "Continue", useRecovery: "Use a recovery code", recovery: "Recovery code", verify: "Verify",
     usedOne: "You used a recovery code", widgets: "Widgets", openMenu: "Open the menu", signOut: "Sign out",
-    classic: "This page is still in the classic console", assistants: "Assistants", openClassic: "Open the classic console", pages: "Pages",
+    classic: "This page is still in the classic console", assistants: "Assistants", openClassic: "Open the classic console", pages: "Pages", showPassword: "Show password",
   },
 };
 
@@ -86,7 +86,15 @@ for (const size of SIZES) {
       await expectScreenOk(page);
       await page.getByLabel("E-mail").fill(email);
       await page.getByLabel("Password", { exact: true }).fill(PW);
-      await page.getByRole("button", { name: T.signIn, exact: true }).click();
+      // Keyboard focus on a main button is a solid line in the ring colour, not only shadcn's faint ring.
+      // The password can be shown, as in the classic console.
+      await page.getByLabel(T.showPassword).check();
+      await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("type", "text");
+      await page.getByLabel(T.showPassword).press("Tab");
+      const submit = page.getByRole("button", { name: T.signIn, exact: true });
+      await expect(submit).toBeFocused();
+      expect(await submit.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineWidth])).toEqual(["solid", "2px"]);
+      await submit.click();
 
       // A second factor is due: set up the authenticator app.
       await page.getByRole("button", { name: T.setUp }).click();

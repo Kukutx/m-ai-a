@@ -4,13 +4,14 @@ import type { Assistant, Widget } from "@m-ai-a/protocol";
 import { Alert, AlertDescription, AlertTitle } from "@m-ai-a/ui/components/alert";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m-ai-a/ui/components/empty";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, Globe, Lock, SquareMousePointer } from "lucide-react";
 import { api } from "../session/api";
 import { PageHeading } from "../shell/PageHeading";
+import { ClassicConsoleLink } from "./ClassicPage";
 
 /** "https://www.example.com" → "www.example.com". */
 const host = (origin: string) => origin.replace(/^https?:\/\//, "").replace(/\/$/, "");
@@ -50,6 +51,9 @@ export function WidgetsPage() {
             <EmptyTitle>{t("No widgets yet")}</EmptyTitle>
             <EmptyDescription>{t("Create the first one in the classic console: it gives you the code to paste into your site.")}</EmptyDescription>
           </EmptyHeader>
+          <EmptyContent>
+            <ClassicConsoleLink pageId="widgets" />
+          </EmptyContent>
         </Empty>
       ) : (
         <>
@@ -114,7 +118,10 @@ export function WidgetsPage() {
               </TableBody>
             </Table>
           </div>
-          <p className="mt-4 text-sm text-muted-foreground">{t("To change a widget, open it in the classic console for now.")}</p>
+          <div className="mt-4 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-muted-foreground">{t("To change a widget, open it in the classic console for now.")}</p>
+            <ClassicConsoleLink pageId="widgets" />
+          </div>
         </>
       )}
     </>

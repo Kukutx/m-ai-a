@@ -54,6 +54,9 @@ Then run `pnpm --filter @m-ai-a/tokens generate` and `pnpm --filter @m-ai-a/toke
   button under the pointer (shadcn draws it at 90 % then). The product's own `primary` goes through the same rule
   (`packages/tokens/src/accent.ts`), so a slightly different shade may come out than the one written. Design with any
   primary colour in mind.
+- **Keyboard focus you can see:** a 2 px line in the `ring` colour around the focused control
+  (`packages/ui/src/styles.css`), because shadcn's own ring, the ring colour at 50 %, is about 2.3:1 on white. A
+  design may change how focus looks, as long as it stays at 3:1 against what is around it.
 - **Light, dark and the system's choice,** chosen by each person.
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
   laptop (1366 × 768).

@@ -8,8 +8,10 @@ import { useQuery } from "@tanstack/react-query";
 import type { AuthMethods, SignInStep, TotpSetup } from "@m-ai-a/protocol";
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
+import { Checkbox } from "@m-ai-a/ui/components/checkbox";
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
+import { Label } from "@m-ai-a/ui/components/label";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, KeyRound, ShieldCheck } from "lucide-react";
@@ -178,6 +180,7 @@ function PasswordStep({
   const { t } = useI18n();
   const { busy, error, setError, run } = useSubmit();
   const [askTenant, setAskTenant] = React.useState(methods.sso.tenantRequired);
+  const [showPassword, setShowPassword] = React.useState(false);
   const passwordOn = methods.password.enabled;
 
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -227,7 +230,13 @@ function PasswordStep({
                     </button>
                   ) : null}
                 </div>
-                <Input id="signin-password" name="password" type="password" autoComplete="current-password" required />
+                <Input id="signin-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required />
+                <div className="flex items-center gap-3">
+                  <Checkbox id="signin-show-password" checked={showPassword} onCheckedChange={(v) => setShowPassword(v === true)} />
+                  <Label htmlFor="signin-show-password" className="font-normal">
+                    {t("Show password")}
+                  </Label>
+                </div>
               </Field>
               {askTenant ? (
                 <Field>
