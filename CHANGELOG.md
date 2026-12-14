@@ -4,6 +4,14 @@ All notable changes are documented here. The project follows [Semantic Versionin
 
 ## 1.0.50 (Unreleased)
 
+### New
+
+- **Gemini on Google Vertex AI and on the Gemini API.** Two providers for `models.json`: `vertex` (`project`, `location`: a region such as `europe-west8`, the `eu` or `us` multi-region, or `global`) and `gemini` (an API key from Google AI Studio). Both speak Google's own API, with streamed answers, tool calls, images (PNG, JPEG, WebP; a GIF becomes a note) and token counts with thinking billed as output, and the same time limits, `maxConcurrent`, circuit breaker and failover as the other providers. Vertex AI authenticates with Application Default Credentials or the key file a deployment names (`credentialsFile`): no key in `models.json`; the access token is fetched when needed and renewed before it expires, and one Google refuses is dropped. Tool loops keep Gemini's thought signatures from step to step on the same deployment, which Gemini 3 requires. `thinkingLevel` (Gemini 3 and later) or `thinkingBudget` (Gemini 2.5) sets how much the model thinks; Google counts thinking against a call's token limit, so each call gets room for it on top (the budget, else 8,192 tokens) and short helper answers are not left empty. Google's `400` answers for an account (`API_KEY_INVALID`, `FAILED_PRECONDITION`) fail over like a refused key elsewhere. The region follows the location: `eu` for EU regions and the `eu` multi-region (newly known: `aiplatform.eu.rep.googleapis.com`), `unknown` for the Gemini API. Set in `models.json` only, not in the console ([configuration](docs/configuration.md#gemini-on-vertex-ai-or-the-gemini-api)). New dependency: `google-auth-library` (Google's own, for the credentials). Rolling back loses nothing stored; a `models.json` with these providers must lose them first, since an older version refuses it.
+
+### Changed
+
+- Google access tokens (`ya29.…`) are hidden in what other servers answer, as API keys already were, before it is logged.
+
 ### Fixes
 
 - Citations: documents at one page address share a number and a «Fonti» row only when they are one item: the same title once case, accents and punctuation are set aside, and the same event start and publication day where both have them. Items of one source that link to one page (an FAQ list, a calendar, the home page), events of one title on different days, and another source's page at that address now keep their own number; before, one of them could stand under another's number, so a sentence about an event could cite a tax question (1.0.47 regression). One page reached through two sources whose titles are worded differently now shows as two rows.
