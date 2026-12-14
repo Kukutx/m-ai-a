@@ -187,6 +187,7 @@ Choose the second option for assistants that deal with personal data or reserved
 - **Voice input**: a microphone button. The browser does the recognition: Chrome and Edge send the audio to their maker's online service.
 - **Attachments**: visitors can add files (PDF, Word, text) and screenshots. Images need a model that can see them. With personal data masking on, the text of files is masked; images are not.
 - **Help center tabs**: Home, Messages and Help tabs; Help lets visitors browse your knowledge as articles.
+- **Leave-a-contact form** (off by default): when nobody from the team can answer (after the **Maximum wait (minutes)**, or outside **Operator hours** with **Show the contacts**), visitors may leave an e-mail or a phone number and a short message, with a line on why and the widget's privacy notice link. It reaches the Inbox (**Contact left**) and the `handoff.requested` webhook, and is deleted with the conversation. Turn it on only once your privacy notice covers it.
 
 ### Get the code, try it
 
@@ -460,7 +461,7 @@ A request that ends without a person leaves **Waiting** and is listed under **Re
 - set the **Time zone** (for example Europe/Rome; summer time is followed), up to four ranges a day under **Weekly hours** (24-hour clock; an end at 00:00 is midnight) and, under **Special days**, holidays or days with other hours (a day without ranges is closed; **Every year** repeats it);
 - choose **When a visitor asks for a person outside these hours**: **Show the contacts** (nothing reaches the team; the visitor reads that nobody is available now, when the team is back, and the contacts of the assistant's handoff settings; **Message outside hours** replaces the built-in text) or **Record the request** (it waits in the Inbox without a **Maximum wait**, marked **Left outside hours**, and the visitor reads when the team will reply).
 
-The page says whether the team is available now. The widget's start screen shows it to visitors ("Someone from the team is available until 17:00.", "The team is back tomorrow at 9:00."), with a green or grey dot, also on the person button; widgets show a change within about a minute. Outside hours the Inbox shows a line above the list with the next opening.
+The page says whether the team is available now. The widget's start screen shows it to visitors ("Someone from the team is available until 17:00.", "The team is back tomorrow at 9:00."), with a green or grey dot, also on the person button; widgets show a change within about a minute. Within the hours, the widget says someone is available only while someone who answers in the Inbox (an owner, admin or agent) has the console open (used in the last 3 minutes; signing out counts at once); otherwise it shows "Nobody from the team is available right now.", but a request is still taken and waits up to the **Maximum wait (minutes)**. Visitors are never told who is online. Outside hours the Inbox shows a line above the list with the next opening.
 
 ## Quality tests
 

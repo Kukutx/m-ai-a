@@ -247,6 +247,11 @@ export const PublicWidgetConfig = z.object({
     helpCenter: z.boolean().optional(),
     /** Where the conversation and the session are kept: absent or `local` = localStorage, `session` = sessionStorage. Absent before 1.0.41. */
     storage: WidgetStorage.optional(),
+    /**
+     * The leave-a-contact form (1.0.49), with handoff on: offered with the office's contacts after the wait limit and
+     * outside operator hours; sent with POST /v1/conversations/{id}/handoff/contact. Absent or false: no form.
+     */
+    contactForm: z.boolean().optional(),
   }),
   /**
    * `signed-in`: only users the site signs in may use the assistant (anonymous sessions get 403

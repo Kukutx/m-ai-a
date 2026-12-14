@@ -208,7 +208,7 @@ Data leaves the server only to the services you configure.
 | Embeddings provider (`EMBEDDINGS_*`) | Knowledge passages; visitor questions and searches | Indexing and each search. With `LOCAL_EMBEDDINGS=1` the model runs on the same server and nothing leaves it |
 | Reranker (`RERANK_*`) | The question and candidate passages | Each search, when configured |
 | Your HTTP actions and MCP servers | The arguments the model fills in for a tool call | When the assistant calls that tool |
-| Your webhooks | Event payloads; `message.completed` and `handoff.requested` include the question, answer or transcript | On each event you subscribed to |
+| Your webhooks | Event payloads; `message.completed` and `handoff.requested` include the question, answer or transcript; `handoff.requested` also the e-mail, phone and message a visitor left with the leave-a-contact form (off by default) | On each event you subscribed to |
 | OpenID Connect provider | Standard sign-in requests for console users | Console sign-in |
 | OpenTelemetry collector (`OTEL_EXPORTER_OTLP_ENDPOINT`) | Ids, model names, token counts and timings; no message text | When tracing is on |
 | Off-site backup storage | Full database dumps | Daily, when configured |

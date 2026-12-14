@@ -112,7 +112,7 @@ try {
         allowedOrigins,
         theme: { preset: "default", accentColor: "#2563eb", mode: "auto", position: "bottom-right", radius: 16, icon: "chat", iconUrl: null, launcherLabel: null, teaser: null, teaserDelay: 8, notice: null, noticeUrl: null, links: [] },
         defaultLocale: opts.language,
-        features: { feedback: true, sources: true, history: true, voice: false, attachments: false, helpCenter: false },
+        features: { feedback: true, sources: true, history: true, voice: false, attachments: false, helpCenter: false, contactForm: false },
         dailyTokenBudget: null,
         access: "everyone",
         signInUrl: null,

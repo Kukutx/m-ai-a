@@ -211,4 +211,37 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
     await admin("PATCH", `/assistants/${assistantId}`, { handoff: HANDOFF }, 200);
     await setHours(null);
   });
+
+  // Last: it signs the only console user out.
+  it("within the hours, available only while someone who answers in the Inbox is online; signed out: not available", async () => {
+    await setHours(openNow);
+    // The agent's session was used just now (signed in for these tests).
+    expect((await config()).handoff.availability).toMatchObject({ open: true });
+    // Used long ago (a tab left open on another page, a closed browser): not online.
+    await sql`UPDATE console_sessions SET last_seen_at = now() - interval '10 minutes'`;
+    let cfg = await config();
+    expect(cfg.handoff.availability).toEqual({ open: false, opensAt: null, closesAt: null });
+    expect(cfg.languages.it.availability).toBe("Al momento non c'è nessuno del team disponibile.");
+    // Any console request marks it as used again (the Inbox asks every few seconds).
+    await admin("GET", "/operator-hours", undefined, 200, agentToken);
+    expect((await config()).handoff.availability).toMatchObject({ open: true });
+    // A role that does not answer in the Inbox does not count.
+    await sql`UPDATE console_users SET role = 'viewer' WHERE email = 'agent@comune.example'`;
+    expect((await config()).handoff.availability).toMatchObject({ open: false });
+    await sql`UPDATE console_users SET role = 'agent' WHERE email = 'agent@comune.example'`;
+    expect((await config()).handoff.availability).toMatchObject({ open: true });
+    // The last one signs out: at once nobody is available; the public config says only that, never who.
+    await json(req("POST", "/v1/admin/logout", { token: agentToken, origin: null }), 204);
+    cfg = await config();
+    expect(cfg.handoff.availability).toEqual({ open: false, opensAt: null, closesAt: null });
+    expect(JSON.stringify(cfg)).not.toMatch(/Operatore|agent@/);
+    // A request is still taken and waits with its limit (after it, the office's contacts).
+    const v = await visitor();
+    const r = await handoff(v);
+    expect(r).toMatchObject({ recorded: true });
+    expect(r.expiresAt).not.toBeNull();
+    await setHours(null);
+    // Without hours: as before, whoever is online.
+    expect((await config()).handoff).not.toHaveProperty("availability");
+  });
 });

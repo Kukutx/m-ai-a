@@ -274,7 +274,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // person button; a request not passed on outside hours shown with the office's contacts and no wait; a wait outside
 // hours that says when the team is back; the settings read again once the opening or closing time has passed. The
 // loader is unchanged (19,754 B).
-const BUDGET = { loader: 20 * 1024, loaderGzip: 8.3 * 1024, app: 185 * 1024, look: 15 * 1024 };
+// 190 KB (2026-12-14, 1.0.49; measured 193,682 / 59,340 B gzip, 4,431 / 1,326 B more than 189,251 / 58,014): the
+// leave-a-contact form (its fields, checks, privacy line, English texts and styles), off unless the widget turns it on.
+const BUDGET = { loader: 20 * 1024, loaderGzip: 8.3 * 1024, app: 190 * 1024, look: 15 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

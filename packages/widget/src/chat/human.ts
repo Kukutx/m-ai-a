@@ -128,6 +128,17 @@ export class Human {
     this.sync();
   }
 
+  /**
+   * A contact left with the form (1.0.49): the request it made or kept open waits for the team, with no limit, and is
+   * followed as one asked with the button. Nothing when no request was recorded or a person already answers.
+   */
+  contactLeft(conversationId: string, r: HandoffResult) {
+    if (r.recorded === false || this.mode === "human") return;
+    this.asked(r);
+    this.d.view.syncHandoff();
+    this.follow(conversationId);
+  }
+
   /** Listen for a person joining and their replies (after a handoff, or while the visitor looks at the chat). */
   follow(id: string) {
     // Never after the widget is removed (a load or a request still under way then): nothing could stop it.

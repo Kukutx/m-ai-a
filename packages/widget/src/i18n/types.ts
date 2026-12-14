@@ -196,6 +196,21 @@ export interface Strings {
   contactPage: string;
   contactCall: string;
   contactMail: string;
+  /**
+   * The leave-a-contact form (1.0.49, with the widget's contactForm on): its title, the line under it, the fields' labels, the
+   * privacy line (followed by the widget's privacy notice link), the button, the errors and the thanks once sent.
+   */
+  contactFormTitle: string;
+  contactFormIntro: string;
+  contactFormEmail: string;
+  contactFormPhone: string;
+  contactFormMessage: string;
+  contactFormPrivacy: string;
+  contactFormSend: string;
+  contactFormNeeded: string;
+  contactFormInvalid: string;
+  contactFormFailed: string;
+  contactFormSent: string;
   /** Short fixed tag next to the assistant's name: it is an AI system. */
   aiTag: string;
   /** What the tag means, read out by screen readers and shown as a tooltip. */

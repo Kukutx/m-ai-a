@@ -976,6 +976,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
     voice: h("input", { type: "checkbox", checked: w ? w.features.voice : false }),
     attachments: h("input", { type: "checkbox", checked: w ? w.features.attachments : false }),
     helpCenter: h("input", { type: "checkbox", checked: w ? w.features.helpCenter : false }),
+    contactForm: h("input", { type: "checkbox", checked: w ? w.features.contactForm === true : false }),
   };
   // An assistant the list lacks (chosen since it was read): offered by its id, so a save keeps it, not the first one.
   if (w && !assistantsList.some((a) => a.id === w.assistantId)) f.assistantId.append(h("option", { value: w.assistantId, text: w.assistantId }));
@@ -1018,7 +1019,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
   syncPrivacyNotice();
   // Each control is named after its place in the API, so a refused value is marked where it is.
   const PATHS = { origins: "allowedOrigins", locale: "defaultLocale", budget: "dailyTokenBudget", accent: "theme.accentColor", storage: "features.storage" };
-  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "helpCenter"];
+  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "helpCenter", "contactForm"];
   const TOP = ["name", "assistantId", "access", "signInUrl", "signInMessage"];
   for (const [k, el] of Object.entries(f)) {
     if (el instanceof HTMLElement) el.name = PATHS[k] ?? (TOP.includes(k) ? k : FEATURES.includes(k) ? `features.${k}` : `theme.${k}`);
@@ -1111,6 +1112,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
             voice: f.voice.checked,
             attachments: f.attachments.checked,
             helpCenter: f.helpCenter.checked,
+            contactForm: f.contactForm.checked,
           },
         };
         if (JSON.stringify(body.texts) === openedTexts) delete body.texts;
@@ -1208,6 +1210,11 @@ function widgetForm(w, assistantsList, done, settings = null) {
     checkWithHint(f.voice, tx("Voice input"), tx("Voice input uses the browser's speech recognition; Chrome and Edge send the audio to their vendor's speech service, Safari may process it on the device.")),
     checkWithHint(f.attachments, tx("Attachments"), tx("Visitors can attach files (PDF, Word, text) and screenshots. Files work with any language model; images need a model that can see them (see AI models).")),
     checkWithHint(f.helpCenter, tx("Help center tabs"), tx("Home, Messages and Help tabs at the bottom of the panel. Help lists the knowledge as articles visitors can browse, search and read.")),
+    checkWithHint(
+      f.contactForm,
+      tx("Leave-a-contact form"),
+      tx("When nobody from the team can answer (after the wait limit, or outside operator hours), visitors may leave an e-mail or a phone number and a short message, shown in the Inbox. Turn it on only once your privacy notice covers it."),
+    ),
     notes.el,
     msg,
     canWrite ? h("div", { class: "row" }, notes.for(h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") }))) : null,

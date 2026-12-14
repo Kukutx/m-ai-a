@@ -118,6 +118,12 @@ export function hoursStatus(h: OperatorHours, now: Date): HoursState {
   return { open: false, opensAt: null, closesAt: null };
 }
 
+/**
+ * The state shown to visitors within the hours (1.0.49): open only while someone of the team is online; otherwise
+ * closed with no opening known (they may be back any minute), so the text says only that nobody is there now.
+ */
+export const withPresence = (s: HoursState, online: boolean): HoursState => (online || !s.open ? s : { open: false, opensAt: null, closesAt: null });
+
 /** The status as the API gives it. */
 export const statusView = (s: HoursState): OperatorHoursStatus => ({
   open: s.open,

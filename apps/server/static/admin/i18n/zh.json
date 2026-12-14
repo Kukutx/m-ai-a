@@ -2372,5 +2372,9 @@
 "Outside these hours the visitor is told that nobody is available and when the team is back.": "在这些时间之外，访客会被告知当前无人在线以及工作人员何时回来。",
 "When people of the organization answer requests for a person, for every assistant with human handoff on. The widget shows visitors whether someone is available, and the Inbox says when it is outside hours.": "组织内人员答复联系工作人员请求的时间，适用于所有开启“联系工作人员”的助手。聊天组件会向访客显示是否有人在线，收件箱会提示何时处于非服务时间。",
 "Your role can see the operator hours but not change them.": "你的角色可以查看人工服务时间，但不能修改。",
-"Left outside hours": "非服务时间留下"
+"Left outside hours": "非服务时间留下",
+"Contact left": "已留联系方式",
+"Contact left by the visitor:": "访客留下的联系方式：",
+"Leave-a-contact form": "留下联系方式表单",
+"When nobody from the team can answer (after the wait limit, or outside operator hours), visitors may leave an e-mail or a phone number and a short message, shown in the Inbox. Turn it on only once your privacy notice covers it.": "当团队无人可以回复时（超过等待时限或在服务时间之外），访客可以留下电子邮件或电话号码和一条简短留言，显示在收件箱中。请在隐私声明涵盖此项后再开启。"
 }

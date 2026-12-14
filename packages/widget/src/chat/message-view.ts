@@ -14,6 +14,7 @@ import type { MountContext } from "../shared.js";
 import { tabsOn, type Env, type Nav } from "../state.js";
 import { pausedScreen } from "../views/paused.js";
 import type { ChatController } from "./controller.js";
+import { contactForm } from "./contact-form.js";
 import { cardTexts } from "./human.js";
 import { handoffParts, type Handoff, type ViewMessage } from "./model.js";
 
@@ -197,6 +198,8 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
     else if (vm.handoff) wrap.appendChild(handoffBox(env, vm.handoff));
     else if (vm.contacts) wrap.appendChild(busyBox(env, vm.content));
     else if (vm.content) wrap.appendChild(h("div", { class: "ga-system", text: vm.content }));
+    // Where only the office's contacts are offered, the leave-a-contact form follows (1.0.49, when the widget has it on).
+    if (!vm.proposal && (vm.contacts || vm.handoff?.recorded === false)) appendForm(d, wrap, vm);
     return;
   }
   // Nothing to read (e.g. only a request for a person, or an offer of one): its notice or card alone, else nothing at all.
@@ -205,6 +208,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   if (blank) {
     if (vm.proposal) wrap.appendChild(proposalCard(d, vm, kept));
     else if (vm.handoff) wrap.appendChild(handoffBox(env, vm.handoff));
+    if (!vm.proposal && vm.handoff?.recorded === false) appendForm(d, wrap, vm);
     return;
   }
   wrap.appendChild(speakerLabel(env, vm));
@@ -268,6 +272,7 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const text = bare(vm.content);
   const repeats = !!said && text.includes(said);
   if (vm.handoff && (!repeats || vm.handoff.url || vm.handoff.recorded === false)) wrap.appendChild(handoffBox(env, vm.handoff, repeats));
+  if (vm.handoff?.recorded === false && done) appendForm(d, wrap, vm);
   // An offer of a person alone is not an answer (1.0.47): nothing to copy or rate; the assistant's words with it are.
   if (done && vm.content && !vm.author && !(said && text === said)) wrap.appendChild(actions(d, vm));
   if (done && vm.suggestions.length && !chat.answering && last && d.nav.view !== "paused") {
@@ -393,6 +398,12 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
       card.focus({ preventScroll: true });
     });
   return card;
+}
+
+/** The leave-a-contact form under a notice or an answer that offers only the office's contacts (null: the widget has it off). */
+function appendForm(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
+  const form = contactForm({ env: d.env, client: d.client, chat: d.chat, announce: (text) => d.announce(text) }, vm);
+  if (form) wrap.appendChild(form);
 }
 
 /** The text when nobody joined within the limit, and the office's contacts from the settings (1.0.47), each a button. */

@@ -1,4 +1,4 @@
-import type { HandoffResult, PageContext } from "@m-ai-a/protocol";
+import type { HandoffContactLeft, HandoffResult, PageContext } from "@m-ai-a/protocol";
 import type { Logger } from "pino";
 import type { Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
@@ -31,6 +31,12 @@ export interface HandoffParams {
    * nothing changes, and the result is null: the run offers a person instead.
    */
   onlyOpen?: boolean | undefined;
+  /**
+   * What the visitor left with the leave-a-contact form (1.0.49): stored with the request and sent in the webhook. The
+   * request is recorded also outside operator hours in `contact` mode, without a wait (the team gets back to them), and
+   * the team is always notified.
+   */
+  contact?: HandoffContactLeft | undefined;
 }
 
 type HandoffDeps = { sql: Sql; models: ModelRegistry; log: Logger; bus?: ConversationEvents | undefined };
@@ -80,34 +86,38 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
     if (conv.taken) return { at: conv.handoff_at, expires: null, notify: null, waiting: null, taken: true };
     if (p.onlyOpen && (conv.fresh || conv.released)) return "none" as const;
     // Outside hours, contact mode: a new request is not recorded (an open one is only reminded, as below).
-    if (outside && hours!.outsideHours === "contact" && (conv.fresh || conv.released)) return "closed" as const;
+    if (outside && hours!.outsideHours === "contact" && (conv.fresh || conv.released) && !p.contact) return "closed" as const;
+    const contact = p.contact ? tx.json(p.contact as never) : null;
     // Read after the lock (not with it: that statement sees the wait as it was before a request it waited for).
     const [wait] = await tx<{ handoff_expires_at: Date | null }[]>`SELECT ${waitExpiry(tx)} FROM conversations WHERE id = ${conv.id}`;
     let row: ConversationRow | undefined;
     if (conv.fresh) {
       [row] = await tx<ConversationRow[]>`
         UPDATE conversations SET handoff_at = now(), handoff_reason = ${p.reason}, handoff_resolved_at = NULL, handoff_released_at = NULL,
-          handoff_notified_at = now(), handoff_wait_ended_at = NULL, handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END
+          handoff_notified_at = now(), handoff_wait_ended_at = NULL, handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END,
+          handoff_contact = ${contact}
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     } else if (conv.released) {
       // Back in the queue from the hand-back time, as the inbox shows it; the visitor waits from now (handoff_asked_at).
       [row] = await tx<ConversationRow[]>`
         UPDATE conversations SET handoff_at = handoff_released_at, handoff_released_at = NULL, handoff_notified_at = now(), handoff_wait_ended_at = NULL,
-          handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END
+          handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END, handoff_contact = COALESCE(${contact}, handoff_contact)
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
-    } else if (conv.due) {
+    } else if (conv.due || p.contact) {
+      // A contact left on an open request is always sent to the team.
       [row] = await tx<ConversationRow[]>`
-        UPDATE conversations SET handoff_notified_at = now()
+        UPDATE conversations SET handoff_notified_at = now(), handoff_contact = COALESCE(${contact}, handoff_contact)
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     }
     // A new wait (a new request, or back in the queue): with the limit, unless recorded outside the operator hours.
     let waiting: ConversationRow | null = null;
     let expires = wait?.handoff_expires_at ?? null;
-    if (row && (conv.fresh || conv.released)) {
-      if (row.handoff_outside_at) {
+    if (row && (conv.fresh || conv.released || p.contact)) {
+      // Outside hours, or with a contact left (the team gets back to the visitor): no limit on the wait.
+      if (row.handoff_outside_at || p.contact) {
         expires = null;
         await endWait(tx, row.id);
       } else {
@@ -190,6 +200,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
     requestedAt: open.handoff_at!.toISOString(),
     // With operator hours (1.0.49): recorded outside them, and when the team is back.
     ...(status ? { outsideHours: !!open.handoff_outside_at, opensAt: open.handoff_outside_at ? opensAt : null } : {}),
+    // The leave-a-contact form (1.0.49): how the team can reach the visitor; only when they left one.
+    ...(open.handoff_contact ? { contact: open.handoff_contact } : {}),
   }).catch((err) => deps.log.warn({ err }, "handoff webhook enqueue failed"));
   return result(open.handoff_at);
 }

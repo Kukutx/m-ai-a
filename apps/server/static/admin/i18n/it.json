@@ -2372,5 +2372,9 @@
 "Outside these hours the visitor is told that nobody is available and when the team is back.": "Fuori da questi orari il visitatore viene informato che non c'è nessuno disponibile e di quando il team torna.",
 "When people of the organization answer requests for a person, for every assistant with human handoff on. The widget shows visitors whether someone is available, and the Inbox says when it is outside hours.": "Quando le persone dell'organizzazione rispondono alle richieste di un operatore, per ogni assistente con l'inoltro a un operatore attivo. Il widget mostra ai visitatori se c'è qualcuno disponibile e Richieste all'operatore indica quando si è fuori orario.",
 "Your role can see the operator hours but not change them.": "Il tuo ruolo può vedere gli orari degli operatori ma non modificarli.",
-"Left outside hours": "Lasciata fuori orario"
+"Left outside hours": "Lasciata fuori orario",
+"Contact left": "Recapito lasciato",
+"Contact left by the visitor:": "Recapito lasciato dal visitatore:",
+"Leave-a-contact form": "Modulo per lasciare un recapito",
+"When nobody from the team can answer (after the wait limit, or outside operator hours), visitors may leave an e-mail or a phone number and a short message, shown in the Inbox. Turn it on only once your privacy notice covers it.": "Quando nessuno del team può rispondere (dopo il tempo di attesa o fuori dagli orari degli operatori), i visitatori possono lasciare un indirizzo e-mail o un numero di telefono e un breve messaggio, visibili in Richieste all'operatore. Attivalo solo quando l'informativa privacy lo prevede."
 }

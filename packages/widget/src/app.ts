@@ -475,9 +475,14 @@ class App {
     this.pushHistory();
     this.ctx.emit("open");
     // Paused: the settings are read again at an open a minute later (they are cached for a minute), so a resume shows the chat.
-    // With operator hours (1.0.49): also once the team's opening or closing time they say has passed.
+    // With operator hours (1.0.49): also once the team's opening or closing time they say has passed, and a minute later
+    // (whether someone of the team is online changes at any time; the settings are cached for a minute).
     const team = this.raw?.handoff?.availability;
-    if ((this.raw?.paused && Date.now() - this.settingsAt > 60e3) || Date.parse((team?.open ? team.closesAt : team?.opensAt) ?? "") <= this.client.now()) this.configPromise = null;
+    if (
+      ((this.raw?.paused || team) && Date.now() - this.settingsAt > 60e3) ||
+      Date.parse((team?.open ? team.closesAt : team?.opensAt) ?? "") <= this.client.now()
+    )
+      this.configPromise = null;
     this.ready()
       .then(async () => {
         // Paused: the stored conversation is read first. A person may handle it (it goes on, shown now), and it is
