@@ -3,6 +3,7 @@
  * the rows it wrote before them (the import of a configuration creates the sources an assistant lists, then the
  * assistant, in one transaction).
  */
+import { parse } from "tldts";
 import type { Sql } from "../db/pool.js";
 import { getAssistant } from "../db/store.js";
 import { badRequest } from "../lib/errors.js";
@@ -20,10 +21,28 @@ export interface AssistantRefs {
   playbookIds?: string[];
   templateId?: string | null;
   suggestionSources?: { feedSourceId: string | null };
+  officialSources?: { domains: string[] };
+}
+
+/**
+ * Official websites that are a platform's ending where anyone can have a site (github.io, blogspot.com: the private
+ * part of the public suffix list): listed, they would make anyone's pages "official". Their indexes in `domains`.
+ */
+export function platformDomains(domains: readonly string[]): number[] {
+  return domains.flatMap((d, i) => {
+    const p = parse(d, { allowPrivateDomains: true });
+    return p.isPrivate && p.publicSuffix === d ? [i] : [];
+  });
 }
 
 /** Refuses (400) a template, feed, playbook, MCP server, action, model alias or knowledge source the tenant does not have. */
 export async function validateAssistantRefs(sql: Tx, models: ModelRegistry, tenantId: string, input: AssistantRefs): Promise<void> {
+  const platforms = platformDomains(input.officialSources?.domains ?? []);
+  if (platforms.length)
+    throw badRequest(
+      "an official website cannot be a platform's ending where anyone can have a site, such as github.io",
+      platforms.map((i) => ({ path: `officialSources.domains.${i}`, message: "anyone can publish under it", code: "custom", reason: "official_domain_platform" })),
+    );
   if (input.templateId && !templateById(input.templateId)) throw badRequest(`unknown template "${input.templateId}"`, { templateId: input.templateId });
   const feedId = input.suggestionSources?.feedSourceId;
   if (feedId) {

@@ -210,6 +210,8 @@ Data leaves the server only to the services you configure.
 | Model providers (Anthropic, or any OpenAI-compatible API: OpenAI, Azure OpenAI, OpenRouter, a local model) | Assistant instructions, the conversation, retrieved passages, page context, the current date and time, attached images and the text of attached files, tool results, memory facts | Every answer; questions to the fast model for guardrails and query rewriting when those are on; questions to group them into topics when Insights topics run |
 | Embeddings provider (`EMBEDDINGS_*`) | Knowledge passages; visitor questions and searches | Indexing and each search. With `LOCAL_EMBEDDINGS=1` the model runs on the same server and nothing leaves it |
 | Reranker (`RERANK_*`) | The question and candidate passages | Each search, when configured |
+| The model provider's web search (official websites, 1.0.50) | The search words the model writes for `search_official_sources` (which the provider passes to its search engine), and the websites to search | When an assistant with `officialSources` on searches them (off by default) |
+| Official websites the assistant lists | Requests for the pages a search found, with the server's user agent; nothing of the visitor | Each such search, up to three pages |
 | Your HTTP actions and MCP servers | The arguments the model fills in for a tool call | When the assistant calls that tool |
 | Your webhooks | Event payloads; `message.completed` and `handoff.requested` include the question, answer or transcript; `handoff.requested` also the e-mail, phone and message a visitor left with the leave-a-contact form (off by default) | On each event you subscribed to |
 | OpenID Connect provider | Standard sign-in requests for console users | Console sign-in |

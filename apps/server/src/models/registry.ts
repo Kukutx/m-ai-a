@@ -9,8 +9,8 @@ import { ExtractiveChat } from "./extractive.js";
 import { OpenAICompatibleChat, OpenAICompatibleEmbeddings } from "./openaiCompatible.js";
 import { HttpReranker, type Reranker } from "./rerank.js";
 import type { VectorSearchOptions } from "../knowledge/retrieve.js";
-import type { ChatChunk, ChatModel, ChatRequest, EmbeddingModel } from "./types.js";
-import { ModelError } from "./types.js";
+import type { ChatChunk, ChatModel, ChatRequest, EmbeddingModel, WebResult, WebSearchRequest } from "./types.js";
+import { ModelError, WebSearchFailed } from "./types.js";
 import { DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_STALL_TIMEOUT_MS } from "./deadline.js";
 import { cappedFetch } from "./limits.js";
 import { blockedBy } from "../knowledge/safeFetch.js";
@@ -956,6 +956,64 @@ export class ModelRegistry {
     return (quotes < 0 ? serving : serving.slice(0, quotes)).some(
       (d) => d.provider !== "builtin" && d.available() && !this.cannotCall(d) && !this.down(d.id) && atMost(privacyClass(d), this.callLimit),
     );
+  }
+
+  /** The deployments of the alias that can search the web (1.0.50), in the order they are tried. */
+  private searchers(alias: string): ChatModel[] {
+    // A web search sends its words to the provider's search engine: never for data kept private (the `private` alias).
+    if (this.builtinOnly || this.dataLimit(alias) !== "external") return [];
+    return this.serve(alias, true).filter(
+      (d) => typeof d.webSearch === "function" && d.available() && !this.cannotCall(d) && atMost(privacyClass(d), this.callLimit),
+    );
+  }
+
+  /**
+   * True when a model of the alias can search the web for the official-sites search (1.0.50) now (one not paused).
+   * The assistant's own alias decides too: see officialSearchAlias.
+   */
+  canWebSearch(alias: string): boolean {
+    return this.searchers(alias).some((d) => !this.down(d.id));
+  }
+
+  /**
+   * A web search limited to some sites (1.0.50), through the first model of the alias that has one; another one after
+   * a failure it may fail over from. Its tokens reach the usage meter as a helper call's. Null when none can search.
+   */
+  async webSearch(alias: string, req: WebSearchRequest): Promise<WebResult[] | null> {
+    const candidates = this.searchers(alias);
+    if (!candidates.length) return null;
+    const root = this.root;
+    let lastErr: ModelError | null = null;
+    for (const d of candidates) {
+      const probe = root.admit(d.id);
+      if (probe === null) continue;
+      let outcome: "ok" | "failed" | "unknown" = "unknown";
+      root.inFlight.set(d.id, (root.inFlight.get(d.id) ?? 0) + 1);
+      try {
+        const found = await d.webSearch!(req, (u) => {
+          root.usageListener?.({ deployment: d.id, tenantId: this.tenantId, inputTokens: u.inputTokens, outputTokens: u.outputTokens, helper: true });
+          // As a helper call's: the run's totals and the daily budget count them.
+          this.opts.onHelperUsage?.(d.id, u.inputTokens, u.outputTokens);
+        });
+        outcome = "ok";
+        return found;
+      } catch (err) {
+        if (req.signal.aborted) throw err;
+        const me = err instanceof ModelError ? err : new ModelError((err as Error)?.message ?? String(err), true);
+        // A failure of the search itself (its engine busy or unavailable) says nothing of the model's answers: it
+        // does not count against the deployment (WebSearchFailed); one of the API does, and may fail over.
+        outcome = me instanceof WebSearchFailed ? "unknown" : me.retryable ? "failed" : "unknown";
+        if (!me.retryable || me instanceof WebSearchFailed) throw me;
+        lastErr = me;
+        this.opts.onFailover?.(d.id, me, true);
+      } finally {
+        const n = (root.inFlight.get(d.id) ?? 1) - 1;
+        if (n > 0) root.inFlight.set(d.id, n);
+        else root.inFlight.delete(d.id);
+        root.settle(d.id, outcome, probe);
+      }
+    }
+    throw lastErr ?? new ModelError("no model could search now", true);
   }
 
   /** True when the deployment that would serve the alias first can see images. */

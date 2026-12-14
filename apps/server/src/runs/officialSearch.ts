@@ -1,0 +1,203 @@
+/**
+ * The official-sites search as a tool of an answer (1.0.50): its definition, its limits (per conversation, per day),
+ * and what it gives the model. Shared by widget runs (executor.ts) and single answers (answer.ts: previews, quality
+ * tests), so both answer alike. See knowledge/officialSources.ts for how the pages are read.
+ */
+import type { OfficialSources } from "@m-ai-a/protocol";
+import type { Sql } from "../db/pool.js";
+import { embeddingScorer, OFFICIAL_LIMITS, officialPassages, type OfficialPageReader } from "../knowledge/officialSources.js";
+import type { Logger } from "../lib/log.js";
+import type { ModelRegistry } from "../models/registry.js";
+import type { SourcePassage, ToolDef } from "../models/types.js";
+import { messages } from "../i18n/messages.js";
+import { sourcesBlock, withAnswerLanguage, type PromptClock } from "./prompt.js";
+
+type Tx = Sql | import("postgres").TransactionSql<{}>;
+
+export const OFFICIAL_TOOL = "search_official_sources";
+
+/** Hosts named in the tool's description; the rest are summed up. */
+const NAMED = 12;
+
+/** The tool, with the websites it searches in its description (the model judges from them what it can find). */
+export function officialToolDef(domains: readonly string[]): ToolDef {
+  const shown = domains.slice(0, NAMED).join(", ") + (domains.length > NAMED ? ` and ${domains.length - NAMED} more` : "");
+  return {
+    name: OFFICIAL_TOOL,
+    description:
+      `Search official public websites outside this organization's own site (${shown}) and return numbered passages you can cite. ` +
+      "Use it only when the sources (and search_knowledge, when you have it) do not answer a question about rules, fees, documents, deadlines or procedures " +
+      "set by a national or regional body (laws, identity documents, residence and registry, taxes, benefits, vehicles, health, school). " +
+      "Never use it for this organization's own facts (its offices, opening hours, local services, events, people, local fees). " +
+      "Write the query as a few search words in the language of those websites. Do not repeat a search with the same query.",
+    parameters: {
+      type: "object",
+      properties: { query: { type: "string", minLength: 2, maxLength: 200, description: "Search words, e.g. «costo carta d'identità elettronica»." } },
+      required: ["query"],
+      additionalProperties: false,
+    },
+  };
+}
+
+/** Country-code endings that are used as generic names (`.io`, `.ai`…): they say nothing of a country. */
+const GENERIC_ENDINGS = new Set(["ai", "co", "io", "me", "tv", "fm", "ly", "to", "cc", "ws", "eu"]);
+
+/**
+ * The country the listed websites belong to, when most of them end in its code (`.gov.it`, `inps.it`: IT): the search
+ * then favours that country's pages (its language), as a visitor there would see them. Null when they do not agree.
+ */
+export function countryOfDomains(domains: readonly string[]): string | null {
+  const counts = new Map<string, number>();
+  for (const d of domains) {
+    const end = d.split(".").at(-1) ?? "";
+    if (/^[a-z]{2}$/.test(end) && !GENERIC_ENDINGS.has(end)) counts.set(end, (counts.get(end) ?? 0) + 1);
+  }
+  const [best] = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  return best && best[1] * 2 > domains.length ? best[0].toUpperCase() : null;
+}
+
+/**
+ * The alias that searches: the helper alias when one of its models can (cheaper), else the assistant's own; null when
+ * neither can, and always for an assistant whose data is kept private (its search words would reach a search engine).
+ */
+export function officialSearchAlias(models: ModelRegistry, alias: string, aux: string): string | null {
+  if (models.dataLimit(alias) !== "external") return null;
+  if (aux !== alias && models.canWebSearch(aux)) return aux;
+  return models.canWebSearch(alias) ? alias : null;
+}
+
+/**
+ * Takes one of the conversation's searches; false when it has made `max`. Counted on the conversation's row when taken
+ * (a cancelled or failed answer still counts), atomic across runs.
+ */
+export async function takeConversationSearch(sql: Tx, tenantId: string, conversationId: string, max: number): Promise<boolean> {
+  const rows = await sql`
+    UPDATE conversations SET official_searches = coalesce(official_searches, 0) + 1
+    WHERE tenant_id = ${tenantId} AND id = ${conversationId} AND coalesce(official_searches, 0) < ${max}
+    RETURNING id`;
+  return rows.length > 0;
+}
+
+/** Gives back a conversation's search taken for a search that was not made (the day's limit was reached). */
+async function returnConversationSearch(sql: Tx, tenantId: string, conversationId: string): Promise<void> {
+  await sql`
+    UPDATE conversations SET official_searches = greatest(coalesce(official_searches, 1) - 1, 0)
+    WHERE tenant_id = ${tenantId} AND id = ${conversationId}`;
+}
+
+/** Takes one of the assistant's searches of the day (UTC); false when its daily limit is reached. Atomic across runs. */
+export async function takeOfficialSearch(sql: Tx, tenantId: string, assistantId: string, perDay: number): Promise<boolean> {
+  const rows = await sql<{ searches: number }[]>`
+    INSERT INTO official_searches (tenant_id, assistant_id, day, searches)
+    VALUES (${tenantId}, ${assistantId}, (now() AT TIME ZONE 'UTC')::date, 1)
+    ON CONFLICT (tenant_id, assistant_id, day) DO UPDATE SET searches = official_searches.searches + 1
+      WHERE official_searches.searches < ${perDay}
+    RETURNING searches`;
+  return rows.length > 0;
+}
+
+/**
+ * What the model is told with official passages, in the answer's language where it is said to the visitor: that it is
+ * not on the organisation's site and whose it is, with the page's link (the fixed clause, `officialNotOnSite`); a fee
+ * or deadline with a local part is never one sum the organisation did not state; its own sources come first.
+ */
+export function officialNote(language: string | null | undefined): string {
+  return (
+    "These passages come from official public websites outside this organization's own site (official_site names each one). " +
+    `Before what you take from them, say once, in these words: «${messages(language).officialNotOnSite}», with {source} the body that publishes the page (e.g. Normattiva, Ministero dell'Interno) and {link} the page's address as a Markdown link; then cite the passages as usual. ` +
+    "When a fee, deadline or requirement has a national part and a local part (e.g. the state fee of an identity card plus the municipality's own fees), never add them into one sum unless this organization's own sources state that sum: give the national part as the official website states it, and say that the local part is set by this organization (give it only as its own sources state it). " +
+    "For this organization's own procedures, offices and local rules, its own sources come first: if they differ, follow them and mention the difference."
+  );
+}
+
+export interface OfficialSearchDeps {
+  sql: Tx;
+  /** The registry as the run calls it (the tenant's view, within the assistant's data limit). */
+  models: ModelRegistry;
+  log: Logger;
+  /** Reads a page (tests replace it). */
+  read?: OfficialPageReader;
+}
+
+export interface OfficialSearchRun {
+  tenantId: string;
+  assistantId: string;
+  /** Null for a single answer with no conversation (preview, quality test): only this answer's searches count. */
+  conversationId: string | null;
+  settings: OfficialSources;
+  /** The alias that searches (officialSearchAlias). */
+  alias: string;
+  /** The assistant's own alias: how far its data may go decides the embedding model that compares passages. */
+  modelAlias: string;
+  /** The answer's passages: new ones are added with the next numbers. */
+  sources: SourcePassage[];
+  signal: AbortSignal;
+  answerIn?: string | undefined;
+  /** The answer's language (answerLanguage): the clause the answer says comes in it. */
+  language: string;
+  now?: PromptClock | undefined;
+  /** At most this many passages in all (as knowledgeSearch). */
+  max?: number;
+  /** Told the passages added, after they are added (widget runs send them to the visitor). */
+  onFresh?: (fresh: SourcePassage[]) => Promise<void>;
+}
+
+/**
+ * The tool's implementation for one answer: returns what the model reads. Limits are checked before anything is
+ * searched: the conversation's (its earlier answers and this one), then the assistant's day (taken only when a search
+ * is made). A failed search or no fitting page tells the model so; it never invents.
+ */
+export function officialSearch(deps: OfficialSearchDeps, run: OfficialSearchRun): (query: string) => Promise<string> {
+  let thisAnswer = 0;
+  const max = run.max ?? 30;
+  const say = (text: string) => withAnswerLanguage(text, run.answerIn);
+  return async (raw: string) => {
+    const query = raw.replace(/\s+/g, " ").trim().slice(0, 200);
+    if (query.length < 2) return "Not searched: give a few search words.";
+    const domains = run.settings.domains;
+    if (!run.settings.enabled || !domains.length) return "Not searched: no official websites are set for this assistant.";
+    if (run.sources.length >= max) return say("Not searched: no more sources fit in this answer. Answer from the sources you have.");
+    const conversationFull = run.conversationId
+      ? !(await takeConversationSearch(deps.sql, run.tenantId, run.conversationId, run.settings.perConversation))
+      : thisAnswer >= run.settings.perConversation;
+    if (conversationFull)
+      return say("Not searched: this conversation has used all its searches of official websites. Answer from the sources you have; if they do not answer, say so and point to the competent office or the official website by name.");
+    if (!(await takeOfficialSearch(deps.sql, run.tenantId, run.assistantId, run.settings.perDay))) {
+      if (run.conversationId) await returnConversationSearch(deps.sql, run.tenantId, run.conversationId);
+      return say("Not searched: today's searches of official websites for this assistant are used up. Answer from the sources you have; if they do not answer, say so and point to the competent office or the official website by name.");
+    }
+    thisAnswer++;
+    let results;
+    try {
+      const country = countryOfDomains(domains);
+      results = await deps.models.webSearch(run.alias, { query, domains, maxResults: OFFICIAL_LIMITS.results, signal: run.signal, ...(country ? { country } : {}) });
+    } catch (err) {
+      if (run.signal.aborted) throw err;
+      deps.log.warn({ err: (err as Error)?.message ?? String(err), assistantId: run.assistantId }, "official websites search failed");
+      return say("The search of official websites failed this time. Answer from the sources you have, and say that official websites could not be checked now if that matters.");
+    }
+    if (!results?.length) return say("No page of the official websites matched this search. Do not guess: say what the sources say, or that you could not find it.");
+    // Passages are compared in meaning by the embedding model the assistant's search may use (none: by their words).
+    const meaning = embeddingScorer(deps.models.searchFor(run.modelAlias).embeddings);
+    const found = await officialPassages(results, query, {
+      domains,
+      signal: run.signal,
+      ...(deps.read ? { read: deps.read } : {}),
+      ...(meaning ? { meaning } : {}),
+      onSkip: (url, why) => deps.log.debug?.({ url, why: (why as Error)?.message ?? String(why) }, "official page not read"),
+    });
+    const given = new Set(run.sources.map((s) => `${s.url ?? s.documentId}\n${s.content.slice(0, 200)}`));
+    const fresh: SourcePassage[] = [];
+    for (const f of found) {
+      const k = `${f.url ?? f.documentId}\n${f.content.slice(0, 200)}`;
+      if (given.has(k) || run.sources.length + fresh.length >= max) continue;
+      given.add(k);
+      fresh.push({ ...f, index: run.sources.length + fresh.length + 1 });
+    }
+    if (!fresh.length)
+      return say(found.length ? "No new passages (already given as sources)." : "Pages were found, but none could be read or none is about this question. Do not guess from their titles.");
+    run.sources.push(...fresh);
+    await run.onFresh?.(fresh);
+    return say(`${sourcesBlock(fresh, run.now)}\n${officialNote(run.language)}`);
+  };
+}

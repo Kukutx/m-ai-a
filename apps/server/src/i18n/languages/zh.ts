@@ -26,6 +26,8 @@ export default {
     draftNothingNew: "访客在团队上次回复后还没有写新内容。",
     draftFailed: "模型没有返回草稿。请重试，或在“AI 模型”中检查模型。",
     teamName: "人工客服",
+    officialStep: "正在查阅官方网站",
+    officialNotOnSite: "网站上没有这条信息，以下内容来自{source}（{link}）。",
     quotesModeNotice: "助手直接引用资料来源中的段落作答，不另写摘要。",
     handoffCard: {
       question: "需要联系工作人员吗？",

@@ -28,6 +28,8 @@ export default {
     draftNothingNew: "Le visiteur n'a rien écrit depuis la dernière réponse de l'équipe.",
     draftFailed: "Le modèle n'a pas renvoyé de brouillon. Réessayez ou vérifiez le modèle dans Modèles d'IA.",
     teamName: "Équipe d'assistance",
+    officialStep: "Consultation des sites officiels",
+    officialNotOnSite: "Cette information ne figure pas sur le site : je l'ai prise sur {source} ({link}).",
     quotesModeNotice: "L'assistant répond avec des passages de ses sources, sans rédiger de résumé.",
     handoffCard: {
       question: "Voulez-vous parler à une personne ?",

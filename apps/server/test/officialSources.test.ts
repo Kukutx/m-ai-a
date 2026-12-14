@@ -1,0 +1,557 @@
+/**
+ * Official websites beyond the organisation's own sources (1.0.50): the setting, which addresses may be read, how the
+ * passages of the pages found are chosen and cited, the provider's search results, and (with Postgres) the search as a
+ * tool of widget answers and previews with its limits per conversation and per day. No real website or model is used:
+ * a fake model searches and a fake reader serves the pages.
+ */
+import { DEFAULT_OFFICIAL_SOURCES, OfficialDomain, OfficialSources, PUBLIC_ADMINISTRATION_DOMAINS } from "@m-ai-a/protocol";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { generateAdminKey } from "../src/auth/adminKey.js";
+import { loadConfig } from "../src/config.js";
+import { createSql, type Sql } from "../src/db/pool.js";
+import { migrate } from "../src/db/migrate.js";
+import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createApp } from "../src/http/app.js";
+import type { Services } from "../src/http/env.js";
+import { embeddingScorer, officialDocumentId, officialDomainOf, officialPassages, officialUrl, readOfficialPage, servedAddress, type OfficialPageReader } from "../src/knowledge/officialSources.js";
+import { FetchBlockedError, type FetchedDocument } from "../src/knowledge/safeFetch.js";
+import { createLogger } from "../src/lib/log.js";
+import { webResultsOf } from "../src/models/anthropic.js";
+import { ModelRegistry } from "../src/models/registry.js";
+import type { ChatChunk, ChatModel, ChatRequest, SourcePassage, WebResult, WebSearchRequest } from "../src/models/types.js";
+import { countryOfDomains, OFFICIAL_TOOL, officialNote, officialSearchAlias, officialToolDef, takeOfficialSearch } from "../src/runs/officialSearch.js";
+import { messages } from "../src/i18n/messages.js";
+import { buildSystemPrompt, sourcesBlock, toCitation } from "../src/runs/prompt.js";
+import { createServices } from "../src/services.js";
+import { platformDomains } from "../src/assistants/refs.js";
+
+const CIE_URL = "https://www.interno.gov.it/it/temi/cittadinanza-e-altri-diritti-civili/carta-identita-elettronica";
+const CIE_PAGE = `<!doctype html><html lang="it"><head><title>Carta d'identità elettronica</title></head><body>
+<main><h1>Carta d'identità elettronica</h1>
+<h2>Quanto costa</h2>
+<p>Il costo della carta d'identità elettronica è di euro 16,79, a cui si aggiungono i diritti fissi e di segreteria stabiliti dal Comune.</p>
+<h2>Validità</h2>
+<p>La carta ha una validità diversa a seconda dell'età del titolare: tre anni per i minori di tre anni, cinque anni dai tre ai diciotto anni.</p>
+<h2>Contatti dell'ufficio stampa</h2>
+<p>Ufficio stampa del Ministero, comunicati e notizie per i giornalisti.</p>
+</main></body></html>`;
+
+const page = (url: string, html: string, status = 200): FetchedDocument => ({
+  url,
+  status,
+  contentType: "text/html; charset=utf-8",
+  body: html,
+  bytes: Buffer.from(html, "utf8"),
+  headers: {},
+});
+
+/** Serves the pages it knows (the address it ends at may differ: a redirect), records what it is asked. */
+function fakeReader(pages: Record<string, FetchedDocument | Error>) {
+  const asked: string[] = [];
+  const read: OfficialPageReader = async (url) => {
+    asked.push(url);
+    const p = pages[url];
+    if (!p) throw new Error(`no page ${url}`);
+    if (p instanceof Error) throw p;
+    return p;
+  };
+  return { read, asked };
+}
+
+describe("the official websites setting", () => {
+  it("is off with no websites by default", () => {
+    expect(OfficialSources.parse({})).toEqual(DEFAULT_OFFICIAL_SOURCES);
+    expect(DEFAULT_OFFICIAL_SOURCES).toEqual({ enabled: false, domains: [], perConversation: 3, perDay: 100 });
+  });
+
+  it("keeps a website's host name, as typed or pasted", () => {
+    expect(OfficialDomain.parse("https://WWW.Interno.gov.it/it/temi?x=1#a")).toBe("interno.gov.it");
+    expect(OfficialDomain.parse("www.normattiva.it")).toBe("normattiva.it");
+    expect(OfficialDomain.parse("città.it")).toBe("xn--citt-3na.it");
+    expect(OfficialDomain.parse("пример.рф")).toBe("xn--e1afmkfd.xn--p1ai");
+    expect(OfficialDomain.parse("  normattiva.it.  ")).toBe("normattiva.it");
+    expect(OfficialDomain.parse("*.gov.it")).toBe("gov.it");
+    expect(OfficialDomain.parse("inps.it:443")).toBe("inps.it");
+  });
+
+  it("refuses what is not a public host name", () => {
+    for (const bad of ["localhost", "127.0.0.1", "10.0.0.1", "intranet", "a..b.it", "-x.it", "", "x".repeat(250) + ".it"]) {
+      expect(OfficialDomain.safeParse(bad).success, bad).toBe(false);
+    }
+  });
+
+  it("limits the searches and the websites", () => {
+    expect(OfficialSources.safeParse({ perConversation: 0 }).success).toBe(false);
+    expect(OfficialSources.safeParse({ perConversation: 11 }).success).toBe(false);
+    expect(OfficialSources.safeParse({ perDay: 5001 }).success).toBe(false);
+    expect(OfficialSources.safeParse({ domains: Array.from({ length: 41 }, (_, i) => `s${i}.gov.it`) }).success).toBe(false);
+  });
+
+  it("offers a list of public administration websites, each a valid host name", () => {
+    expect(PUBLIC_ADMINISTRATION_DOMAINS).toContain("normattiva.it");
+    expect(PUBLIC_ADMINISTRATION_DOMAINS).toContain("interno.gov.it");
+    for (const d of PUBLIC_ADMINISTRATION_DOMAINS) expect(OfficialDomain.parse(d)).toBe(d);
+    expect(OfficialSources.parse({ enabled: true, domains: [...PUBLIC_ADMINISTRATION_DOMAINS] }).domains).toHaveLength(PUBLIC_ADMINISTRATION_DOMAINS.length);
+  });
+});
+
+describe("which addresses may be read", () => {
+  const domains = ["interno.gov.it", "normattiva.it"];
+
+  it("accepts a listed website and its subdomains only", () => {
+    expect(officialDomainOf("www.interno.gov.it", domains)).toBe("interno.gov.it");
+    expect(officialDomainOf("WWW.NORMATTIVA.IT.", domains)).toBe("normattiva.it");
+    expect(officialDomainOf("fakeinterno.gov.it", domains)).toBeNull();
+    expect(officialDomainOf("interno.gov.it.evil.example", domains)).toBeNull();
+    expect(officialDomainOf("gov.it", domains)).toBeNull();
+    // A whole government ending can be listed; a platform's ending never covers the sites under it.
+    expect(officialDomainOf("www.interno.gov.it", ["gov.it"])).toBe("gov.it");
+    expect(officialDomainOf("someone.github.io", ["github.io"])).toBeNull();
+    expect(officialDomainOf("bucket.s3.amazonaws.com", ["amazonaws.com"])).toBeNull();
+    expect(platformDomains(["inps.it", "github.io", "gov.it", "blogspot.com"])).toEqual([1, 3]);
+  });
+
+  it("reads https pages without credentials, without their fragment", () => {
+    expect(officialUrl("https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241#art1", domains)?.href).toBe(
+      "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241",
+    );
+    expect(officialUrl("http://www.interno.gov.it/x", domains)).toBeNull();
+    expect(officialUrl("https://user:pw@www.interno.gov.it/x", domains)).toBeNull();
+    expect(officialUrl("https://evil.example/x", domains)).toBeNull();
+    expect(officialUrl("not a url", domains)).toBeNull();
+  });
+
+  it("repairs Normattiva addresses as search indexes rewrite them, and keeps others", () => {
+    expect(servedAddress("https://www.normattiva.it/uri-res/N2Ls?urn%3Anir%3Astato%3Alegge%3A1990-08-07=&241%7Eart2%21vig=")).toBe(
+      "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241~art2",
+    );
+    expect(servedAddress("https://normattiva.it/uri-res/N2Ls?285%7Eart202%21vig=&urn%3Anir%3Astato%3Adecreto.legislativo%3A1992-04-30=")).toBe(
+      "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:1992-04-30;285~art202",
+    );
+    const fine = "https://www.normattiva.it/uri-res/N2Ls?urn:nir:presidente.repubblica:decreto:1989-05-30;223:1~art13";
+    expect(servedAddress(fine)).toBe(fine);
+    expect(servedAddress("https://normattiva.it/eli/id/2011/08/29/011G0189/ORIGINAL")).toBe("https://www.normattiva.it/eli/id/2011/08/29/011G0189/ORIGINAL");
+    // Anything else in the query is left alone.
+    expect(servedAddress("https://www.normattiva.it/uri-res/N2Ls?a=1&b=2")).toBe("https://www.normattiva.it/uri-res/N2Ls?a=1&b=2");
+    expect(servedAddress("https://www.inps.it/x?urn%3Anir%3Ax=1")).toBe("https://www.inps.it/x?urn%3Anir%3Ax=1");
+    expect(servedAddress("not a url")).toBe("not a url");
+  });
+
+  it("refuses to fetch an address off the websites before any request", async () => {
+    await expect(readOfficialPage("https://evil.example/", { domains, signal: AbortSignal.timeout(2000) })).rejects.toBeInstanceOf(FetchBlockedError);
+    await expect(readOfficialPage("http://www.interno.gov.it/", { domains, signal: AbortSignal.timeout(2000) })).rejects.toBeInstanceOf(FetchBlockedError);
+  });
+});
+
+describe("the passages of the pages found", () => {
+  const domains = ["interno.gov.it"];
+  const signal = AbortSignal.timeout(10_000);
+
+  it("gives a short page whole, marked with its website", async () => {
+    const { read, asked } = fakeReader({ [CIE_URL]: page(CIE_URL, CIE_PAGE) });
+    const found = await officialPassages(
+      [
+        { url: "https://evil.example/cie", title: "Altro" },
+        { url: "http://www.interno.gov.it/cie", title: "Senza https" },
+        { url: CIE_URL, title: "CIE" },
+        { url: `${CIE_URL}#costo`, title: "CIE again" },
+      ],
+      "costo carta d'identità elettronica",
+      { domains, signal, read },
+    );
+    expect(asked).toEqual([CIE_URL]);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ index: 0, url: CIE_URL, official: "www.interno.gov.it", documentId: officialDocumentId(CIE_URL), title: "Carta d'identità elettronica" });
+    // In its order, its sections named.
+    expect(`${found[0]!.heading}\n${found[0]!.content}`).toMatch(/Quanto costa[\s\S]*16,79[\s\S]*Validità[\s\S]*giornalisti/);
+  });
+
+  it("reads a Normattiva result at the address Normattiva serves", async () => {
+    const served = "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241~art2";
+    const html = "<html><head><title>LEGGE 7 agosto 1990, n. 241</title></head><body><h2>Art. 2 Conclusione del procedimento</h2><p>I procedimenti devono concludersi entro il termine di trenta giorni.</p></body></html>";
+    const { read, asked } = fakeReader({ [served]: page(served, html) });
+    const found = await officialPassages([{ url: "https://normattiva.it/uri-res/N2Ls?241%7Eart2%21vig=&urn%3Anir%3Astato%3Alegge%3A1990-08-07=", title: "L. 241/1990" }], "termine conclusione procedimento", {
+      domains: ["normattiva.it"], signal, read,
+    });
+    expect(asked).toEqual([served]);
+    expect(found[0]).toMatchObject({ url: served, official: "www.normattiva.it" });
+  });
+
+  it("of a long page, gives the passages that fit best", async () => {
+    const filler = (n: number) => Array.from({ length: n }, (_, i) => `<h2>Notizia ${i}</h2><p>${"Comunicato stampa del Ministero sulle attività istituzionali della settimana. ".repeat(6)}</p>`).join("");
+    const html = `<html><head><title>Servizi del Ministero</title></head><body>${filler(10)}<h2>Carta d'identità elettronica: costo</h2>
+      <p>Il costo della carta d'identità elettronica è di euro 16,79 più i diritti comunali.</p>${filler(10)}</body></html>`;
+    const long = "https://www.interno.gov.it/servizi";
+    const found = await officialPassages([{ url: long, title: "Servizi" }], "costo carta d'identità elettronica", { domains, signal, read: fakeReader({ [long]: page(long, html) }).read });
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.length).toBeLessThanOrEqual(3);
+    expect(found[0]!.content).toContain("16,79");
+  });
+
+  it("leaves out a page that ends off the websites, cannot be read or fits nothing", async () => {
+    const moved = "https://www.interno.gov.it/moved";
+    const broken = "https://www.interno.gov.it/broken";
+    const missing = "https://www.interno.gov.it/missing";
+    const skipped: string[] = [];
+    const { read } = fakeReader({
+      [moved]: page("https://evil.example/landing", CIE_PAGE),
+      [broken]: new Error("timeout"),
+      [missing]: page(missing, CIE_PAGE, 404),
+    });
+    const found = await officialPassages(
+      [{ url: moved, title: "a" }, { url: broken, title: "b" }, { url: missing, title: "c" }],
+      "costo carta identità",
+      { domains, signal, read, onSkip: (u) => skipped.push(u) },
+    );
+    expect(found).toEqual([]);
+    expect(skipped.sort()).toEqual([broken, missing, moved].sort());
+    const other = "https://www.interno.gov.it/other";
+    const none = await officialPassages([{ url: other, title: "x" }], "passaporto smarrito denuncia", {
+      domains, signal, read: fakeReader({ [other]: page(other, "<html><body><p>Notizie del giorno.</p></body></html>") }).read,
+    });
+    expect(none).toEqual([]);
+  });
+
+  it("finds the answer in another language or other words with an embedding model", async () => {
+    const en = "https://www.interno.gov.it/en/cie";
+    const html = `<html><head><title>Release and renew</title></head><body><h2>Who can apply</h2><p>All Italian citizens can apply at any moment.</p>
+      <h2>Fees</h2><p>A fee of € 16.79 plus the fixed and secretarial fees must be paid to the municipality.</p></body></html>`;
+    const { read } = fakeReader({ [en]: page(en, html) });
+    const query = "costo carta d'identità elettronica";
+    // By words alone nothing fits: nothing is given.
+    expect(await officialPassages([{ url: en, title: "CIE" }], query, { domains, signal, read })).toEqual([]);
+    // An embedding model that sees "fee" as close to "costo".
+    const model = { id: "e", model: "e", embed: async (texts: string[]) => texts.map((t) => (/costo|fee/i.test(t) ? [1, 0] : [0, 1])) };
+    const found = await officialPassages([{ url: en, title: "CIE" }], query, { domains, signal, read, meaning: embeddingScorer(model)! });
+    expect(found[0]!.content).toContain("16.79");
+    // A model that fails: words alone, as before.
+    const broken = { id: "b", model: "b", embed: async () => Promise.reject(new Error("down")) };
+    expect(await officialPassages([{ url: en, title: "CIE" }], query, { domains, signal, read, meaning: embeddingScorer(broken)! })).toEqual([]);
+    expect(embeddingScorer(null)).toBeUndefined();
+  });
+
+  it("reads at most three pages and gives at most 8 passages and 9,000 characters", async () => {
+    const section = (i: number) => `<h2>Carta d'identità ${i}</h2><p>${`Costo e validità della carta d'identità elettronica, sezione ${i}. `.repeat(20)}</p>`;
+    const html = `<html><head><title>CIE</title></head><body>${Array.from({ length: 12 }, (_, i) => section(i)).join("")}</body></html>`;
+    const urls = Array.from({ length: 6 }, (_, i) => `https://www.interno.gov.it/p${i}`);
+    const { read, asked } = fakeReader(Object.fromEntries(urls.map((u) => [u, page(u, html)])));
+    const found = await officialPassages(urls.map((url) => ({ url, title: "CIE" })), "carta d'identità elettronica costo validità", { domains, signal, read });
+    expect(asked).toHaveLength(3);
+    expect(found.length).toBeLessThanOrEqual(8);
+    expect(found.reduce((n, f) => n + f.content.length, 0)).toBeLessThanOrEqual(9000);
+    for (const u of urls.slice(0, 3)) expect(found.filter((f) => f.url === u).length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe("which models search", () => {
+  /** A model with a web search, trusted with private data when `trusted`. */
+  const searcher = (id: string, trusted: boolean): ChatModel =>
+    Object.assign(
+      {
+        id, provider: "anthropic", model: id, available: () => true,
+        async *stream(): AsyncIterable<ChatChunk> {
+          yield { type: "text", text: "ok" };
+        },
+        webSearch: async () => [] as WebResult[],
+      },
+      trusted ? { privateOverride: true } : {},
+    );
+
+  it("never searches for an assistant whose data is kept private, even with a trusted model", () => {
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [], private: [], fast: [] } });
+    models.register(searcher("dpa", true), ["private"]);
+    models.register(searcher("cloud", false), ["standard", "fast"]);
+    expect(models.canWebSearch("private")).toBe(false);
+    expect(officialSearchAlias(models, "private", "private")).toBeNull();
+    // Its helper alias would search: the assistant's own alias decides.
+    expect(officialSearchAlias(models, "private", "fast")).toBeNull();
+    expect(officialSearchAlias(models, "standard", "fast")).toBe("fast");
+    expect(officialSearchAlias(models, "standard", "standard")).toBe("standard");
+  });
+
+  it("offers nothing without a model that searches", () => {
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
+    models.register({ id: "plain", provider: "test", model: "plain", available: () => true, async *stream() {} } as ChatModel, ["standard"]);
+    expect(officialSearchAlias(models, "standard", "standard")).toBeNull();
+  });
+});
+
+describe("the provider's search results", () => {
+  it("favours the country most of the websites belong to", () => {
+    expect(countryOfDomains(["normattiva.it", "interno.gov.it", "inps.it"])).toBe("IT");
+    expect(countryOfDomains(["normattiva.it", "europa.eu", "gov.uk"])).toBeNull();
+    expect(countryOfDomains(["example.io", "example.com"])).toBeNull();
+    expect(countryOfDomains([])).toBeNull();
+  });
+
+  it("keeps each result's address and title", () => {
+    expect(
+      webResultsOf([
+        { type: "web_search_result", url: CIE_URL, title: "CIE", page_age: "2 days", encrypted_content: "x" },
+        { type: "web_search_result", url: "", title: "empty" },
+        { type: "other" },
+      ]),
+    ).toEqual([{ url: CIE_URL, title: "CIE", age: "2 days" }]);
+  });
+
+  it("says when the search failed", () => {
+    expect(webResultsOf({ type: "web_search_tool_result_error", error_code: "max_uses_exceeded" })).toEqual({ error: "max_uses_exceeded" });
+  });
+});
+
+describe("how the model sees and cites them", () => {
+  it("is told the fixed clause in the answer's language, in every language", () => {
+    expect(officialNote("it")).toContain("«Questa informazione non è presente nel sito: l'ho presa da {source} ({link}).»");
+    expect(officialNote("en")).toContain("«This information is not on the site: I took it from {source} ({link}).»");
+    for (const l of ["de", "en", "es", "fr", "it", "ja", "pt", "zh"]) {
+      const clause = messages(l).officialNotOnSite;
+      expect(clause, l).toContain("{source}");
+      expect(clause, l).toContain("{link}");
+      expect(officialNote(l)).toContain(clause);
+    }
+  });
+
+  const passage: SourcePassage = {
+    index: 3, documentId: officialDocumentId(CIE_URL), title: "Carta d'identità elettronica", url: CIE_URL, heading: "Quanto costa",
+    content: "Il costo è di euro 16,79.", official: "www.interno.gov.it",
+  };
+
+  it("names the website of each passage", () => {
+    expect(sourcesBlock([passage])).toContain('official_site="www.interno.gov.it"');
+    expect(sourcesBlock([{ ...passage, official: undefined }])).not.toContain("official_site");
+  });
+
+  it("shows the website in the citation", () => {
+    expect(toCitation(passage)).toMatchObject({ index: 3, url: CIE_URL, title: "Carta d'identità elettronica › Quanto costa · www.interno.gov.it", official: "www.interno.gov.it" });
+    expect(toCitation({ ...passage, title: "www.interno.gov.it - CIE", heading: null }).title).toBe("www.interno.gov.it - CIE");
+    expect(toCitation({ ...passage, official: undefined })).not.toHaveProperty("official");
+  });
+
+  it("tells the model when to search them, only when it can", () => {
+    const base = { assistantName: "Comune", instructions: "", groundedOnly: true };
+    const on = buildSystemPrompt({ ...base, tools: { search: false, handoff: false, actions: false, official: true } });
+    expect(on).toContain(OFFICIAL_TOOL);
+    expect(buildSystemPrompt({ ...base, tools: { search: false, handoff: false, actions: false } })).not.toContain(OFFICIAL_TOOL);
+    const def = officialToolDef(["normattiva.it", "interno.gov.it"]);
+    expect(def.name).toBe(OFFICIAL_TOOL);
+    expect(def.description).toContain("normattiva.it, interno.gov.it");
+    expect(officialToolDef(Array.from({ length: 15 }, (_, i) => `s${i}.gov.it`)).description).toContain("and 3 more");
+  });
+});
+
+const DB = process.env.TEST_DATABASE_URL;
+const ORIGIN = "https://comune.example";
+
+/**
+ * Searches official websites for national questions (CIE) when it is given the tool, then answers from the first
+ * passage it was given (citing it); answers plainly otherwise. Its web search returns fixed results.
+ */
+class OfficialModel implements ChatModel {
+  readonly id = "official";
+  readonly provider = "test";
+  readonly model = "official";
+  requests: ChatRequest[] = [];
+  searches: WebSearchRequest[] = [];
+  results: WebResult[] = [
+    { url: "https://evil.example/cie", title: "Not official" },
+    { url: CIE_URL, title: "CIE" },
+  ];
+  available() {
+    return true;
+  }
+  async webSearch(req: WebSearchRequest, onUsage?: (u: { inputTokens: number; outputTokens: number }) => void): Promise<WebResult[]> {
+    this.searches.push(req);
+    onUsage?.({ inputTokens: 10, outputTokens: 2 });
+    return this.results;
+  }
+  async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
+    if (!req.tools && /follow-up|standalone|grade answers|safety classifier/.test(req.system)) return;
+    this.requests.push(req);
+    const last = req.messages.at(-1)!;
+    if (last.role === "tool") {
+      const index = /<source index="(\d+)"/.exec(last.results[0]!.content)?.[1];
+      yield { type: "text", text: index ? `Secondo il sito del Ministero dell'Interno costa 16,79 euro [${index}].` : `Nessuna fonte: ${last.results[0]!.content.slice(0, 80)}` };
+    } else if (/CIE/.test(req.question) && req.tools?.some((t) => t.name === OFFICIAL_TOOL)) {
+      yield { type: "tool_call", call: { id: `tu_${this.requests.length}`, name: OFFICIAL_TOOL, input: { query: "costo carta d'identità elettronica" } } };
+    } else {
+      yield { type: "text", text: "Le fonti non lo dicono." };
+    }
+    yield { type: "usage", inputTokens: 1, outputTokens: 1 };
+  }
+}
+
+describe.skipIf(!DB)("official websites in answers (postgres)", () => {
+  let sql: Sql;
+  let s: Services;
+  let app: ReturnType<typeof createApp>;
+  let adminKey: string;
+  let token: string;
+  let assistantId: string;
+  const model = new OfficialModel();
+  const reader = fakeReader({ [CIE_URL]: page(CIE_URL, CIE_PAGE) });
+
+  const req = (method: string, path: string, opts: { token?: string; body?: unknown } = {}) =>
+    app.request(path, {
+      method,
+      headers: { origin: ORIGIN, ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}), ...(opts.body !== undefined ? { "content-type": "application/json" } : {}) },
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+  const json = async (res: Response | Promise<Response>, status?: number) => {
+    const r = await res;
+    const text = await r.text();
+    if (status !== undefined) expect(r.status, text).toBe(status);
+    return text ? JSON.parse(text) : null;
+  };
+  const admin = (method: string, path: string, body?: unknown, status?: number) => json(req(method, `/v1/admin${path}`, { token: adminKey, body }), status);
+  const conversation = async () => (await json(req("POST", "/v1/conversations", { token, body: {} }), 201)).id as string;
+  const ask = async (conv: string, content: string) => {
+    const r = await json(req("POST", `/v1/conversations/${conv}/runs`, { token, body: { content } }), 202);
+    for (let i = 0; i < 200; i++) {
+      const run = await json(req("GET", `/v1/runs/${r.run.id}`, { token }));
+      if (run.status !== "queued" && run.status !== "running") break;
+      await new Promise((ok) => setTimeout(ok, 25));
+    }
+    const msgs = await json(req("GET", `/v1/conversations/${conv}/messages`, { token }));
+    return msgs.items.at(-1) as { content: string; citations: { index: number; url: string | null; title: string; official?: string }[] };
+  };
+  const setOfficial = (o: Partial<typeof DEFAULT_OFFICIAL_SOURCES>) =>
+    admin("PATCH", `/assistants/${assistantId}`, { officialSources: { ...DEFAULT_OFFICIAL_SOURCES, ...o } }, 200);
+
+  beforeAll(async () => {
+    sql = createSql(DB!, 5);
+    await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+    await migrate(sql);
+    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
+    models.register(model, ["standard"]);
+    s = createServices(cfg, { sql, log: createLogger("silent"), models, officialReader: reader.read });
+    app = createApp(s);
+    const tenantId = await createTenant(sql, "Comune");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, tenantId, "ci", k.hash, k.prefix);
+    adminKey = k.key;
+    const a = await admin("POST", "/assistants", { name: "Comune", followUps: false, queryRewrite: false }, 201);
+    expect(a.officialSources).toEqual(DEFAULT_OFFICIAL_SOURCES);
+    assistantId = a.id;
+    const w = await admin("POST", "/widgets", { assistantId, name: "Portale", allowedOrigins: [ORIGIN] }, 201);
+    token = (await json(req("POST", "/v1/sessions", { body: { widgetId: w.widget.id, anonymousId: "official-test-abcdefghijklmnop" } }), 201)).token;
+  });
+
+  beforeEach(async () => {
+    model.requests = [];
+    model.searches = [];
+    reader.asked.length = 0;
+    if (sql) await sql`DELETE FROM official_searches`;
+  });
+
+  afterAll(async () => {
+    if (!sql) return;
+    try {
+      await s?.executor.shutdown(1000);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+  });
+
+  it("offers no search while off", async () => {
+    const m = await ask(await conversation(), "Quanto costa la CIE?");
+    expect(m.content).toBe("Le fonti non lo dicono.");
+    expect(model.requests.every((r) => !r.tools?.some((t) => t.name === OFFICIAL_TOOL))).toBe(true);
+    expect(model.searches).toEqual([]);
+  });
+
+  it("stores the setting, with host names as typed, and keeps it on other changes", async () => {
+    await admin("PATCH", `/assistants/${assistantId}`, { officialSources: { enabled: true, domains: ["localhost"] } }, 400);
+    const a = await setOfficial({ enabled: true, domains: ["https://www.Interno.gov.it/it", "normattiva.it"], perConversation: 2, perDay: 3 });
+    expect(a.officialSources).toEqual({ enabled: true, domains: ["interno.gov.it", "normattiva.it"], perConversation: 2, perDay: 3 });
+    // A platform's ending where anyone can have a site is never an official website.
+    const refused = await admin("PATCH", `/assistants/${assistantId}`, { officialSources: { enabled: true, domains: ["inps.it", "github.io"] } }, 400);
+    expect(refused.error.details).toEqual([expect.objectContaining({ path: "officialSources.domains.1", reason: "official_domain_platform" })]);
+    const b = await admin("PATCH", `/assistants/${assistantId}`, { name: "Comune di Prova" }, 200);
+    expect(b.officialSources).toEqual(a.officialSources);
+    await setOfficial({ enabled: true, domains: ["interno.gov.it"], perConversation: 2, perDay: 3 });
+  });
+
+  it("answers a national question from an official website, cited with its address", async () => {
+    await setOfficial({ enabled: true, domains: ["interno.gov.it"], perConversation: 2, perDay: 3 });
+    const m = await ask(await conversation(), "Buongiorno, quanto costa fare la CIE per un adulto?");
+    expect(m.content).toContain("16,79");
+    expect(model.searches).toHaveLength(1);
+    expect(model.searches[0]).toMatchObject({ query: "costo carta d'identità elettronica", domains: ["interno.gov.it"], country: "IT" });
+    // The result off the listed websites is never read.
+    expect(reader.asked).toEqual([CIE_URL]);
+    expect(m.citations).toHaveLength(1);
+    expect(m.citations[0]).toMatchObject({ url: CIE_URL, official: "www.interno.gov.it" });
+    expect(m.citations[0]!.title).toContain("www.interno.gov.it");
+    const tool = model.requests.at(-1)!.messages.at(-1)!;
+    expect(tool.role === "tool" && tool.results[0]!.content).toContain("official_site=");
+    // The boss's wording, in the answer's language: not on the site, whose it is, with its link; a fee with a local
+    // part is never one sum the organization did not state.
+    expect(tool.role === "tool" && tool.results[0]!.content).toContain("in these words: «Questa informazione non è presente nel sito: l'ho presa da {source} ({link}).»");
+    expect(tool.role === "tool" && tool.results[0]!.content).toContain("never add them into one sum");
+  });
+
+  it("stops at the conversation's limit, counting its earlier answers", async () => {
+    await setOfficial({ enabled: true, domains: ["interno.gov.it"], perConversation: 2, perDay: 100 });
+    const conv = await conversation();
+    await ask(conv, "Quanto costa la CIE?");
+    await ask(conv, "E la CIE per un minore?");
+    const third = await ask(conv, "CIE: e se la perdo?");
+    expect(model.searches).toHaveLength(2);
+    expect(third.content).toContain("Not searched");
+    expect(third.citations).toEqual([]);
+    // Another conversation has its own.
+    await ask(await conversation(), "Quanto costa la CIE?");
+    expect(model.searches).toHaveLength(3);
+  });
+
+  it("stops at the assistant's daily limit, across conversations", async () => {
+    await setOfficial({ enabled: true, domains: ["interno.gov.it"], perConversation: 10, perDay: 2 });
+    await ask(await conversation(), "Quanto costa la CIE?");
+    await ask(await conversation(), "Quanto costa la CIE?");
+    const third = await ask(await conversation(), "Quanto costa la CIE?");
+    expect(model.searches).toHaveLength(2);
+    expect(third.content).toContain("Not searched");
+  });
+
+  it("does not search when turned off, even with websites listed", async () => {
+    await setOfficial({ enabled: false, domains: ["interno.gov.it"] });
+    const m = await ask(await conversation(), "Quanto costa la CIE?");
+    expect(m.content).toBe("Le fonti non lo dicono.");
+    const preview = await admin("POST", "/assistants/preview", { assistantId, draft: {}, question: "Quanto costa la CIE?" }, 200);
+    expect(preview.answer).toBe("Le fonti non lo dicono.");
+    expect(model.requests.every((r) => !r.tools?.some((t) => t.name === OFFICIAL_TOOL))).toBe(true);
+    expect(model.searches).toEqual([]);
+  });
+
+  it("takes a day's searches atomically", async () => {
+    const tenantId = (await sql<{ id: string }[]>`SELECT id FROM tenants LIMIT 1`)[0]!.id;
+    const taken = await Promise.all(Array.from({ length: 8 }, () => takeOfficialSearch(sql, tenantId, assistantId, 3)));
+    expect(taken.filter(Boolean)).toHaveLength(3);
+    const [row] = await sql<{ searches: number }[]>`SELECT searches FROM official_searches WHERE assistant_id = ${assistantId}`;
+    expect(row!.searches).toBe(3);
+  });
+
+  it("searches in a preview too, also of an assistant not saved yet", async () => {
+    const saved = await admin("POST", "/assistants/preview", { assistantId, draft: { officialSources: { ...DEFAULT_OFFICIAL_SOURCES, enabled: true, domains: ["interno.gov.it"] } }, question: "Quanto costa la CIE?" }, 200);
+    expect(saved.answer).toContain("16,79");
+    // Tests count on their own: the visitors' searches of the day are untouched.
+    const counted = await sql<{ assistant_id: string }[]>`SELECT assistant_id FROM official_searches`;
+    expect(counted.map((r) => r.assistant_id)).toEqual([`${assistantId}:test`]);
+    expect(saved.citations[0]).toMatchObject({ url: CIE_URL, official: "www.interno.gov.it" });
+    const fresh = await admin("POST", "/assistants/preview", { draft: { name: "Nuovo", officialSources: { ...DEFAULT_OFFICIAL_SOURCES, enabled: true, domains: ["interno.gov.it"], perDay: 1 } }, question: "Quanto costa la CIE?" }, 200);
+    expect(fresh.citations[0]).toMatchObject({ official: "www.interno.gov.it" });
+    const again = await admin("POST", "/assistants/preview", { draft: { name: "Nuovo", officialSources: { ...DEFAULT_OFFICIAL_SOURCES, enabled: true, domains: ["interno.gov.it"], perDay: 1 } }, question: "Quanto costa la CIE?" }, 200);
+    expect(again.answer).toContain("Not searched");
+    const off = await admin("POST", "/assistants/preview", { assistantId, draft: { officialSources: DEFAULT_OFFICIAL_SOURCES }, question: "Quanto costa la CIE?" }, 200);
+    expect(off.answer).toBe("Le fonti non lo dicono.");
+  });
+
+  it("keeps the setting in the assistant's versions", async () => {
+    await setOfficial({ enabled: true, domains: ["inps.it"], perConversation: 4, perDay: 50 });
+    const versions = await admin("GET", `/assistants/${assistantId}/versions`, undefined, 200);
+    const latest = versions.items[0];
+    const one = await admin("GET", `/assistants/${assistantId}/versions/${latest.version}`, undefined, 200);
+    expect(one.config.officialSources).toEqual({ enabled: true, domains: ["inps.it"], perConversation: 4, perDay: 50 });
+  });
+});

@@ -2,6 +2,17 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.50 (Unreleased)
+
+### Before you upgrade
+
+- **Migration 060** adds the nullable `assistants.official_sources` (empty, no default: every assistant stays off), the nullable `conversations.official_searches` (how many searches the conversation made) and the small table `official_searches` (one row per assistant and UTC day that searches, for the daily limit; rows older than two days are deleted by the retention pass). It applies in a moment on any size of table and waits at most 5 s for `assistants` and `conversations`. A 1.0.49 server still running during the update keeps working: it does not read either.
+- **For Anthropic models, web search must not be turned off for the organization of the API key** (it is on unless an admin turned it off in the Claude Console, which can also narrow the websites it may search). Where it is off, a search fails (`400`) and the answer says that official websites could not be checked.
+
+### New
+
+- **Answers from official websites beyond the organization's own (off by default).** A question about a rule the organization does not set (the fee of an identity card, a passport, a national deadline, a law) that its sources do not answer can now be answered from the official websites the assistant lists: `officialSources: { enabled, domains, perConversation, perDay }` in the admin API (console fields to follow). The model calls `search_official_sources`; a model of the assistant with a web search (today Anthropic's, limited to the listed websites) finds the pages, the server reads up to three of them itself (`https` only, every redirect kept on the listed websites, nothing stored) and the model answers saying whose rule each fact is, with the page's link and citation (a fee with a national and a local part, such as the identity card's, is never given as one sum unless the organization's own sources state it); the citation shows the website after its title and carries `official` (its host). The organization's own sources come first for its own procedures. Limits per conversation (default 3) and per assistant and day (default 100). `PUBLIC_ADMINISTRATION_DOMAINS` (`@m-ai-a/protocol`) is a starter list for Italian public administration. Previews and evaluations search too, on a daily count of their own. Never for the `private` alias. Cost: one short call of the searching model plus the provider's search fee (Anthropic: 10 USD per 1,000 searches) and up to about 2,500 tokens of passages per search ([tools](docs/tools.md#official-websites), [privacy](docs/privacy.md#where-data-goes)).
+
 ## 1.0.49
 
 ### Before you upgrade

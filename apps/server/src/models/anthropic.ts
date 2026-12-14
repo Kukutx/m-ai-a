@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Region } from "@m-ai-a/protocol";
-import type { ChatChunk, ChatModel, ChatRequest, ChatTurn } from "./types.js";
-import { ModelError, failsOver } from "./types.js";
+import type { ChatChunk, ChatModel, ChatRequest, ChatTurn, WebResult, WebSearchRequest } from "./types.js";
+import { ModelError, WebSearchFailed, failsOver } from "./types.js";
 import { injectTraceHeaders } from "../lib/telemetry.js";
 import { callDeadline, DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, type CallDeadline } from "./deadline.js";
 import { estimateTokens } from "./usageEstimate.js";
@@ -74,6 +74,55 @@ export class AnthropicChat implements ChatModel {
       ...(this.o.fetch ? { fetch: this.o.fetch } : {}),
     });
     return this.client;
+  }
+
+  /**
+   * Claude's web search, limited to `req.domains` (1.0.50): one search, the pages it found (addresses and titles;
+   * their text is encrypted for the model, so this server reads the pages itself). Not streamed: the call is short.
+   */
+  async webSearch(req: WebSearchRequest, onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void): Promise<WebResult[]> {
+    let res;
+    try {
+      res = await this.getClient().messages.create(
+        {
+          model: this.o.model,
+          // Room for the search call and a word after it, with thinking kept short as in answers.
+          max_tokens: 1024,
+          output_config: { effort: this.o.effort ?? "low" },
+          tools: [
+            {
+              type: WEB_SEARCH_TOOL,
+              name: "web_search",
+              max_uses: 1,
+              allowed_domains: req.domains,
+              ...(req.country ? { user_location: { type: "approximate", country: req.country } } : {}),
+            } as never,
+          ],
+          messages: [{ role: "user", content: searchPrompt(req.query) }],
+        },
+        { signal: AbortSignal.any([req.signal, AbortSignal.timeout(this.o.timeoutMs ?? DEFAULT_TIMEOUT_MS)]), headers: injectTraceHeaders({}) },
+      );
+    } catch (err) {
+      if (req.signal.aborted) throw err;
+      if (err instanceof Anthropic.APIConnectionError) throw Object.assign(new ModelError(`anthropic connection: ${err.message}`, true), { cause: err });
+      if (err instanceof Anthropic.APIError && err.status) throw new ModelError(`anthropic ${err.status}`, failsOver(err.status, err.message), err.status, err.message.slice(0, 300));
+      throw Object.assign(new ModelError(`anthropic: ${(err as Error)?.message ?? String(err)}`, true), { cause: err });
+    }
+    const u = res.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
+    onUsage?.({ inputTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), outputTokens: u.output_tokens ?? 0 });
+    const found: WebResult[] = [];
+    let searched = false;
+    for (const block of res.content as { type: string; content?: unknown }[]) {
+      if (block.type !== "web_search_tool_result") continue;
+      const r = webResultsOf(block.content);
+      // The search itself failed (too many requests, unavailable, a query too long): not the deployment's answers.
+      if (!Array.isArray(r)) throw new WebSearchFailed(`anthropic web search: ${r.error}`);
+      searched = true;
+      found.push(...r);
+    }
+    // Stopped before it searched (its output limit): no search was made, so "nothing found" would be wrong.
+    if (!searched) throw new WebSearchFailed(`anthropic web search: not made (${String((res as { stop_reason?: unknown }).stop_reason ?? "unknown")})`);
+    return found.slice(0, req.maxResults);
   }
 
   async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
@@ -174,6 +223,30 @@ export class AnthropicChat implements ChatModel {
       if (billed && !reported) req.onPartialUsage?.({ inputTokens, outputTokens: Math.max(outputTokens, estimateTokens(wrote)) });
     }
   }
+}
+
+/**
+ * The web search tool version: the basic one, which every current model takes and which returns the addresses found
+ * without writing code to filter them (what the official-sites search needs: this server reads the pages itself).
+ */
+export const WEB_SEARCH_TOOL = "web_search_20250305";
+
+/** Its instruction: one search, then nothing to write (what the search found is read from its result block). */
+const searchPrompt = (query: string) =>
+  `Search the web once for: ${query}\nAfter the search, reply with the single word: done.`;
+
+/** Results of a web_search_tool_result block's content: its pages, or the error the search reported. */
+export function webResultsOf(content: unknown): WebResult[] | { error: string } {
+  if (!Array.isArray(content)) {
+    const code = (content as { error_code?: unknown } | null)?.error_code;
+    return { error: typeof code === "string" ? code : "unknown" };
+  }
+  const out: WebResult[] = [];
+  for (const r of content as { type?: unknown; url?: unknown; title?: unknown; page_age?: unknown }[]) {
+    if (r?.type !== "web_search_result" || typeof r.url !== "string" || !r.url) continue;
+    out.push({ url: r.url, title: typeof r.title === "string" ? r.title : "", age: typeof r.page_age === "string" ? r.page_age : null });
+  }
+  return out;
 }
 
 /** Provider-neutral transcript -> Messages API. Tool results travel in user turns. */

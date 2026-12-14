@@ -32,6 +32,13 @@ export interface Messages {
   draftFailed: string;
   /** Name visitors see for a person on the team who has none of their own. */
   teamName: string;
+  /** The step shown while the official-sites search runs (1.0.50; the widget shows the server's title for it). */
+  officialStep: string;
+  /**
+   * The clause an answer says before what it takes from an official website outside the organisation's own site
+   * (1.0.50): the model fills in `{source}` (the body, e.g. Normattiva) and `{link}` (the page as a link).
+   */
+  officialNotOnSite: string;
   /**
    * Shown on the start screen while answers come only as quotes (no language model answers): they are passages of
    * the sources, not a written summary. Sent to clients in the public config (`languages[L].quotesNotice`).
