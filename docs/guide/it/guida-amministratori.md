@@ -189,6 +189,7 @@ Scegli la seconda opzione per gli assistenti che trattano dati personali o servi
 - **Dettatura vocale**: un pulsante con il microfono. Il riconoscimento lo fa il browser: Chrome ed Edge inviano l'audio al servizio online del produttore.
 - **Allegati**: i visitatori possono allegare file (PDF, Word, testo) e screenshot. Per le immagini serve un modello che le supporti. Con l'oscuramento dei dati personali attivo, il testo dei file viene oscurato; le immagini no.
 - **Schede del centro assistenza**: schede Inizio, Conversazioni e Aiuto; in Aiuto i visitatori consultano i contenuti come articoli.
+- **Modulo per lasciare un recapito** (disattivato di base): quando nessuno del team può rispondere (dopo l'**Attesa massima**, o fuori dagli **Orari degli operatori** con **Mostra i contatti**), il visitatore può lasciare un indirizzo e-mail o un numero di telefono e un breve messaggio, con una riga che spiega perché e il link all'informativa privacy del widget. Arriva in **Richieste all'operatore** («Recapito lasciato») e nel webhook `handoff.requested`, e viene cancellato con la conversazione. Attivalo solo quando l'informativa privacy lo prevede.
 
 ### Ottenere il codice e provare
 
@@ -454,6 +455,15 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Visitatore**, **Assis
 4. sia impostato il **Nome del team mostrato ai visitatori**, se la tua organizzazione preferisce un nome di ufficio ai nomi delle persone.
 
 Una richiesta che si conclude senza un operatore esce da **In attesa** e compare in **Risolte**, con l'indicazione **Nessuno ha risposto in tempo** (è trascorsa l'**Attesa massima**) o **Annullata dal visitatore** e con il tempo di attesa. Una risposta arriva comunque al visitatore finché ha la chat aperta: sotto una richiesta così, il campo di risposta lo ricorda.
+
+### Orari degli operatori
+
+**Orari degli operatori** (in **Attività**) indica quando le persone della tua organizzazione rispondono alle richieste di un operatore, per tutti gli assistenti con l'inoltro attivo. Con **In qualsiasi momento** (l'impostazione di base) ogni richiesta viene accettata, come prima. Con **Secondo un orario settimanale**:
+
+- imposta il **Fuso orario** (per esempio Europe/Rome; l'ora legale è seguita), fino a quattro fasce al giorno in **Orario settimanale** (formato 24 ore; una fine alle 00:00 è la mezzanotte) e, in **Giorni particolari**, le festività o i giorni con un orario diverso (un giorno senza fasce è chiuso; **Ogni anno** lo ripete);
+- scegli **Se un visitatore chiede un operatore fuori orario**: **Mostra i contatti** (al team non arriva nulla; il visitatore legge che al momento non c'è nessuno disponibile, quando il team torna e i contatti impostati nell'inoltro dell'assistente; il **Messaggio fuori orario** sostituisce il testo predefinito) oppure **Registra la richiesta** (la richiesta resta in **Richieste all'operatore** senza **Attesa massima**, con l'indicazione **Lasciata fuori orario**, e il visitatore legge da quando il team risponderà).
+
+La pagina indica se il team è disponibile in questo momento. La schermata iniziale del widget lo mostra ai visitatori («Una persona del team è disponibile fino alle 17:00.», «Il team torna domani alle 9:00.») con un pallino verde o grigio, presente anche sul pulsante dell'operatore; i widget mostrano un cambiamento entro circa un minuto. Negli orari, il widget indica che c'è qualcuno disponibile solo se una persona che risponde in **Richieste all'operatore** (proprietario, amministratore o operatore) ha la console aperta (usata negli ultimi 3 minuti; chi esce dalla console non conta più da subito); altrimenti mostra «Al momento non c'è nessuno del team disponibile.», ma la richiesta viene comunque registrata e attende fino all'**Attesa massima**. Ai visitatori non viene mai detto chi è collegato. Fuori orario, sopra l'elenco delle richieste compare una riga con la prossima apertura.
 
 ## Test di qualità
 

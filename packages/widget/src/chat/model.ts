@@ -83,10 +83,18 @@ export interface Handoff {
   url: string | null;
   lang?: string;
   lead?: { text: string; lang: string };
+  /** Not passed on to the team (outside operator hours, 1.0.49): the message is followed by the office's contacts. */
+  recorded?: boolean;
 }
 
 /** The handoff as the server sent it: only the parts it has. */
-export const handoffOf = (r: Handoff): Handoff => ({ message: r.message, url: r.url, ...(r.lang ? { lang: r.lang } : {}), ...(r.lead ? { lead: r.lead } : {}) });
+export const handoffOf = (r: Handoff): Handoff => ({
+  message: r.message,
+  url: r.url,
+  ...(r.lang ? { lang: r.lang } : {}),
+  ...(r.lead ? { lead: r.lead } : {}),
+  ...(r.recorded === false ? { recorded: false } : {}),
+});
 
 /** A text shown or read out, with its language when the server gave one. */
 export interface Part {

@@ -140,6 +140,20 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 .ga-notice>svg:last-child:not(:first-child){flex:none;color:var(--ga-faint);margin-inline-start:auto;margin-top:2px}
 a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-notice-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.ga-dot{flex:none;width:8px;height:8px;margin:6px 2px 0;border-radius:50%;background:var(--ga-faint)}
+.ga-icon-btn[data-open]{position:relative}
+.ga-icon-btn[data-open]::after{content:"";position:absolute;top:6px;inset-inline-end:6px;width:8px;height:8px;border-radius:50%;background:var(--ga-faint);box-shadow:0 0 0 2px var(--ga-bg)}
+[data-open=true]>.ga-dot,.ga-icon-btn[data-open=true]::after{background:#16a34a}
+.ga-contact-form{display:flex;flex-direction:column;gap:8px;margin:6px 0;padding:12px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);background:var(--ga-bg);font-size:var(--ga-font-size-sm)}
+.ga-contact-form p{margin:0}
+.ga-contact-field{display:flex;flex-direction:column;gap:4px;color:var(--ga-muted)}
+.ga-contact-field input,.ga-contact-field textarea{font:inherit;color:var(--ga-fg);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-sm);padding:8px 10px;resize:vertical}
+.ga-contact-field [aria-invalid=true]{border-color:var(--ga-danger)}
+.ga-contact-error{color:var(--ga-danger)}
+.ga-contact-privacy{color:var(--ga-muted);font-size:var(--ga-font-size-xs)}
+.ga-contact-privacy a{color:var(--ga-accent-link)}
+.ga-contact-form .ga-btn{align-self:flex-start}
+.ga-contact-sent{margin:6px 0;font-size:var(--ga-font-size-sm)}
 .ga-links{display:flex;flex-direction:column;gap:8px}
 .ga-link-card{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);color:var(--ga-fg);text-decoration:none;background:var(--ga-bg)}
 .ga-link-card:hover{background:var(--ga-surface-2);border-color:var(--ga-faint)}
