@@ -18,6 +18,7 @@ const files = (dir: string): string[] =>
 const STR = String.raw`"((?:[^"\\]|\\.)*)"`;
 function usedKeys(): Set<string> {
   const keys = new Set<string>();
+  for (const f of files(KIT)) for (const m of readFileSync(f, "utf8").matchAll(new RegExp(String.raw`\bkitText\(\s*` + STR, "g"))) keys.add(m[1]!);
   for (const f of files(SRC)) {
     const s = readFileSync(f, "utf8");
     for (const re of [new RegExp(String.raw`\bt\(\s*` + STR, "g"), new RegExp(String.raw`\bmsg\(\s*` + STR, "g")]) for (const m of s.matchAll(re)) keys.add(m[1]!);
@@ -33,7 +34,7 @@ const placeholders = (s: string) => [...s.matchAll(/\{\d+\}/g)].map((m) => m[0])
 
 describe("catalogue", () => {
   const used = usedKeys();
-  const it_ = Object.entries(FILES).filter(([name]) => name.startsWith("it/"));
+  const it_ = Object.entries(FILES).filter(([name]) => name.endsWith("it.json") || name.startsWith("it/"));
 
   it("finds the texts in the code", () => {
     expect(used.size).toBeGreaterThan(100);

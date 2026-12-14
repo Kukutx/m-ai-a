@@ -55,6 +55,14 @@ export function makeT(lang: Lang, catalogs: Partial<Record<Lang, Catalog>>): I18
 
 const I18nContext = React.createContext<I18n | null>(null)
 
+/** The translator in use, for the few texts inside the kit's components (screen-reader labels). */
+let current: I18n["t"] = (text, ...args) => format(text, args)
+
+/** Translates a text inside a kit component, in the language of the provider. */
+export function kitText(text: string): string {
+  return current(text)
+}
+
 export function I18nProvider({
   initial,
   catalogs,
@@ -80,6 +88,7 @@ export function I18nProvider({
       },
     }
   }, [lang, catalogs])
+  current = value.t
   React.useEffect(() => {
     document.documentElement.lang = lang
   }, [lang])

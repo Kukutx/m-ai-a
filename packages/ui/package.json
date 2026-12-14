@@ -10,7 +10,8 @@
     "./hooks/*": "./src/hooks/*.ts",
     "./lib/*": "./src/lib/*.ts",
     "./i18n": "./src/i18n.tsx",
-    "./styles.css": "./src/styles.css"
+    "./styles.css": "./src/styles.css",
+    "./texts/*": "./src/texts/*"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
