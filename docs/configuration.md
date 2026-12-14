@@ -318,8 +318,10 @@ environment variable (the option wins).
 The demo knowledge stays English: it documents the product.
 
 The first run also adds the demo gallery: one fictional site per assistant
-template in each language (seven in English, seven in Italian) (knowledge, assistant, widget and evaluation questions), which
-`/demo` shows without parameters in the browser language (Italian or English, with English as the default). Use `/demo?site=online-store&lang=it` to open the Italian shop explicitly. On an English-only installation, run `--demo-gallery` to add Italian sites. Each
+template in each language, seven in English and seven in Italian (knowledge, assistant, widget and evaluation questions), which
+`/demo` shows without parameters in the browser's language (Italian or English, else English); `?lang=it` or `?lang=en`
+chooses, and `/demo?site=online-store&lang=it` opens the Italian shop. On a server that has only the English sites,
+`--demo-gallery` adds the Italian ones and leaves the others as they are. Each
 gallery widget has a daily budget of 300,000 tokens. `--no-demo-gallery` or
 `SEED_DEMO_GALLERY=false` leaves it out; `--demo-gallery` (or
 `SEED_DEMO_GALLERY=true`) adds or refreshes it on any run, also on a server

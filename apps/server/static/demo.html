@@ -38,15 +38,15 @@
   .card p{margin:0;color:var(--muted);font-size:14.5px}
   footer{color:var(--muted);font-size:13px;margin-top:40px}
   code{font-size:13.5px;background:var(--card);border:1px solid var(--border);border-radius:6px;padding:1px 6px}
-  .warn{padding:12px 16px;border-radius:10px;background:#fff4e5;color:#7a4100;margin-bottom:24px}
-  @media (max-width:600px){h1{font-size:27px}main.wrap{padding-top:32px}.gallery .wrap{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.gallery strong{display:none}}
+  .warn{padding:12px 16px;border-radius:10px;background:#fff4e5;color:#7a4100;margin-bottom:24px;overflow-wrap:anywhere}
+  @media (max-width:600px){h1{font-size:27px}nav>span{display:none}main.wrap{padding-top:32px}.gallery .wrap{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.gallery strong{display:none}}
 </style>
 </head>
 <body>
 <div class="gallery" id="gallery" hidden><div class="wrap" id="tabs"><strong>One widget, many kinds of site:</strong></div></div>
 <header class="site"><div class="wrap"><nav id="nav"></nav></div></header>
 <main class="wrap">
-  <div id="warn" class="warn" hidden>Add <code>?widget=wgt_...</code> to the URL (<code>pnpm seed</code> prints it), or run <code>pnpm seed --demo-gallery</code> to show one example site per use case here.</div>
+  <div id="warn" class="warn" hidden>The example sites are not installed on this server. To add them, run <code>node dist/cli/seed.js --demo-gallery</code> on it (with Docker Compose in front: <code>docker compose exec server</code>); to try one widget, add <code>?widget=wgt_...</code> to the address.</div>
   <div class="kind" id="kind"></div>
   <h1 id="headline"></h1>
   <p class="lead" id="lead"></p>

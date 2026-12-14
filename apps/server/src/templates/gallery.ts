@@ -11,7 +11,7 @@ import { addCases, createSuite, getSuite } from "../evals/evals.js";
 import { type IngestDeps, upsertDocument } from "../knowledge/ingest.js";
 import { deriveKey, encrypt } from "../lib/crypto.js";
 import { randomToken } from "../lib/ids.js";
-import { TEMPLATES, templateFor } from "./assistants.js";
+import { TEMPLATES, type TemplateDef, templateFor } from "./assistants.js";
 import { DEMO_SITES, type DemoSite } from "./demoSites.js";
 import { DEMO_SITES_IT } from "./demoSitesIt.js";
 
@@ -23,19 +23,20 @@ export interface GalleryOptions {
   dailyTokenBudget?: number | null;
 }
 
-/** The languages of the gallery: each has one site per template. */
-export type GalleryLanguage = "en" | "it";
+/**
+ * The gallery's sites by language, one per template in each. Another language is one more entry here (its sites in a
+ * file of their own, in a language the templates have texts for) and its page labels in static/demo.js.
+ */
+const GALLERY = { en: DEMO_SITES, it: DEMO_SITES_IT } satisfies Partial<Record<keyof TemplateDef["text"], DemoSite[]>>;
+
+export type GalleryLanguage = keyof typeof GALLERY;
 export type GallerySite = DemoSite & { lang: GalleryLanguage };
 
-/** Every site of the gallery, the English ones first. */
-export const GALLERY_SITES: GallerySite[] = [
-  ...DEMO_SITES.map((s) => ({ ...s, lang: "en" as const })),
-  ...DEMO_SITES_IT.map((s) => ({ ...s, lang: "it" as const })),
-];
+/** Every site of the gallery, language after language (English first). */
+export const GALLERY_SITES: GallerySite[] = (Object.keys(GALLERY) as GalleryLanguage[]).flatMap((lang) => GALLERY[lang].map((s) => ({ ...s, lang })));
 
-// Use the questions checked against each Italian site's own documents in both the chat and the host page.
-const suggestionsFor = (site: GallerySite, fallback: string[]) =>
-  site.lang === "it" ? site.evals.map((e) => e.question) : fallback;
+/** The questions offered on the page and in the chat: the site's own, else its template's in the site's language. */
+const suggestionsFor = (site: GallerySite, def: TemplateDef) => site.suggestions ?? def.text[site.lang].suggestions;
 
 export interface GalleryEntry {
   lang: GalleryLanguage;
@@ -86,7 +87,7 @@ async function installSite(sql: Sql, deps: IngestDeps, tenantId: string, site: G
           name: site.brand,
           instructions: tpl.assistant.instructions,
           greeting: tpl.assistant.greeting,
-          suggestions: suggestionsFor(site, tpl.assistant.suggestions),
+          suggestions: suggestionsFor(site, def),
           placeholder: tpl.assistant.placeholder,
           disclaimer: tpl.assistant.disclaimer,
           sourceIds: [source.id],
@@ -191,7 +192,7 @@ export function demoSitesPayload() {
       lead: s.lead,
       accent: s.accent,
       topics: s.docs.map((d) => ({ title: d.title, summary: firstSentence(d.content) })),
-      suggestions: def ? suggestionsFor(s, def.text[s.lang].suggestions) : [],
+      suggestions: def ? suggestionsFor(s, def) : [],
     };
   });
 }

@@ -111,4 +111,52 @@ test("a partial installation keeps the requested industry when falling back to E
   await page.goto("/demo?lang=it&site=education");
   await expect(page.locator("#nav .logo")).toHaveText("Westlake College");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  // Its tabs stay in that language: none leads to the Italian sites.
+  await expect(page.locator("#tabs a")).toHaveCount(7);
+  for (const href of await page.locator("#tabs a").evaluateAll((as) => as.map((a) => a.getAttribute("href")))) expect(href).toContain("lang=en");
+});
+
+test.describe("in an Italian browser", () => {
+  test.use({ locale: "it-IT" });
+
+  test("plain /demo opens the Italian sites, and ?lang=en the English ones, never a mix", async ({ page }) => {
+    await page.route("**/demo/sites.json", async (route) => {
+      const response = await route.fetch();
+      const sites = await response.json();
+      await route.fulfill({ response, json: sites.map((s) => ({ ...s, widgetId: seed().widgetId })) });
+    });
+    await page.goto("/demo");
+    await expect(page.locator("html")).toHaveAttribute("lang", "it");
+    await expect(page.locator("#nav .logo")).toHaveText("Nembo Cloud");
+    await expect(page.locator("#tabs strong")).toHaveText("Lo stesso assistente, siti di ogni tipo:");
+    await expect(page.locator("#tabs a")).toHaveCount(7);
+    await expect(page.locator("#tabs a").nth(5)).toContainText("Comune di Valfiorita");
+    await expect(page.locator("#ask button").first()).toHaveText("Chiedi «Quanto costa il piano Team?»");
+    await expect(page.locator("#footer")).toContainText("sito fittizio");
+    // (The seeded widget here speaks English whatever the page; the gallery's Italian widgets speak Italian: gallery.test.ts.)
+    await expect(page.locator("script[data-widget-id]")).toHaveAttribute("data-widget-id", seed().widgetId);
+    await page.locator("#tabs a").nth(1).click();
+    await expect(page).toHaveURL(/\/demo\?site=online-store$/);
+    await expect(page.locator("#nav .logo")).toHaveText("Ulivo & Lino");
+
+    await page.goto("/demo?lang=en");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.locator("#nav .logo")).toHaveText("Acme Cloud");
+    await expect(page.locator("#tabs strong")).toHaveText("One widget, many kinds of site:");
+    await expect(page.locator("#ask button").first()).toContainText("Ask “");
+    await expect(page.getByRole("button", { name: "Virtual assistant" })).toBeVisible();
+    expect(await page.locator("#tabs a").nth(1).getAttribute("href")).toBe("?lang=en&site=online-store");
+  });
+
+  test("a server with the English sites only shows them, in English, until the Italian ones are added", async ({ page }) => {
+    await page.route("**/demo/sites.json", async (route) => {
+      const response = await route.fetch();
+      const sites = await response.json();
+      await route.fulfill({ response, json: sites.map((s) => ({ ...s, widgetId: s.lang === "en" ? seed().widgetId : null })) });
+    });
+    await page.goto("/demo");
+    await expect(page.locator("#nav .logo")).toHaveText("Acme Cloud");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("button", { name: "Virtual assistant" })).toBeVisible();
+  });
 });

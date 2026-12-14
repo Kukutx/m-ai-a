@@ -14,6 +14,11 @@ export interface DemoSite {
   lead: string;
   accent: string;
   docs: { slug: string; title: string; content: string }[];
+  /**
+   * The questions offered on the page and in the chat, each one of `evals` (so its answer is proven to be in `docs`);
+   * absent: the template's suggestions in the site's language.
+   */
+  suggestions?: string[];
   evals: { question: string; mustInclude: string[] }[];
 }
 

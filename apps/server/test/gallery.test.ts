@@ -68,6 +68,17 @@ describe("assistant templates", () => {
       for (const e of site.evals) for (const m of e.mustInclude) expect(text, `${site.brand}: ${m}`).toContain(m.toLowerCase());
     }
   });
+
+  it("offers on each site only questions its knowledge answers, and every Italian site has its own", () => {
+    for (const site of DEMO_SITES) {
+      // A site's own suggestions are evaluation questions, whose answers the install test finds in its knowledge.
+      for (const q of site.suggestions ?? []) expect(site.evals.map((e) => e.question), `${site.brand}: ${q}`).toContain(q);
+      if (site.lang === "it") expect(site.suggestions?.length, site.brand).toBeGreaterThanOrEqual(3);
+    }
+    // Every brand names its own source, assistant and widget, so no two sites (in any language) share one.
+    const brands = DEMO_SITES.map((s) => s.brand);
+    expect(new Set(brands).size).toBe(brands.length);
+  });
 });
 
 describe.skipIf(!DB)("demo gallery", () => {
@@ -179,8 +190,10 @@ describe.skipIf(!DB)("demo gallery", () => {
     expect(sites.map((x: { template: string }) => x.template)).toEqual(DEMO_SITES.map((x) => x.template));
     expect(sites[0]).toMatchObject({ brand: DEMO_SITES[0]!.brand, accent: DEMO_SITES[0]!.accent });
     expect(sites[0].topics).toHaveLength(DEMO_SITES[0]!.docs.length);
-    for (const site of DEMO_SITES.filter((d) => d.lang === "it")) {
-      expect(sites.find((s: { brand: string }) => s.brand === site.brand)?.suggestions).toEqual(site.evals.map((e) => e.question));
+    // Each site offers its own questions, else its template's in the site's language: never another language's.
+    for (const [i, site] of DEMO_SITES.entries()) {
+      const def = TEMPLATES.find((t) => t.id === site.template)!;
+      expect(sites[i], site.brand).toMatchObject({ lang: site.lang, brand: site.brand, suggestions: site.suggestions ?? def.text[site.lang].suggestions });
     }
     expect(sites[0].suggestions.length).toBeGreaterThan(0);
     expect((await app.request("/demo")).status).toBe(200);
@@ -217,6 +230,42 @@ describe.skipIf(!DB)("demo gallery", () => {
     const again = await installDemoGallery(deps, tenantId, opts);
     expect(await galleryWidgets()).toEqual(again.map((x) => x.widgetId));
     expect(again[1]!.widgetId).not.toBe(installed[1]!.widgetId);
+  });
+
+  it("adds the Italian sites to a server with the English ones only, without touching those (1.0.48 servers)", async () => {
+    const deps = { sql, log: s.log, embeddings: null, allowPrivate: false };
+    const opts = { allowedOrigins: ["http://localhost:8787"], secretKey: "test-secret-key-0123456789abcdefghijkl", dailyTokenBudget: 1000 };
+    const tenant = await createTenant(sql, "English only");
+    const before = await installDemoGallery(deps, tenant, opts);
+    // As a server set up before the Italian sites: only the English parts exist.
+    const it = before.filter((x) => x.lang === "it");
+    await sql`DELETE FROM widgets WHERE id = ANY(${it.map((x) => x.widgetId)}::text[])`;
+    await sql`DELETE FROM eval_suites WHERE id = ANY(${it.map((x) => x.suiteId)}::text[])`;
+    await sql`DELETE FROM assistants WHERE id = ANY(${it.map((x) => x.assistantId)}::text[])`;
+    await sql`DELETE FROM knowledge_sources WHERE id = ANY(${it.map((x) => x.sourceId)}::text[])`;
+    const rows = () => sql`
+      SELECT 'a' AS kind, id, to_jsonb(a) AS row FROM assistants a WHERE tenant_id = ${tenant}
+      UNION ALL SELECT 'w', id, to_jsonb(w) FROM widgets w WHERE tenant_id = ${tenant}
+      UNION ALL SELECT 's', id, to_jsonb(e) FROM eval_suites e WHERE tenant_id = ${tenant}
+      ORDER BY 1, 2`;
+    const english = await rows();
+    expect(english).toHaveLength(3 * (before.length - it.length));
+
+    const after = await installDemoGallery(deps, tenant, opts);
+    // The English assistants, widgets and suites are the same rows, unchanged; the Italian ones are new.
+    expect(after.filter((x) => x.lang === "en")).toEqual(before.filter((x) => x.lang === "en"));
+    const now = await rows();
+    for (const r of english) expect(now.find((n) => n.id === r.id), `${r.kind} ${r.id}`).toEqual(r);
+    expect(now).toHaveLength(3 * before.length);
+    // Each Italian site speaks Italian: its assistant's texts and questions, and its widget whatever the browser.
+    for (const site of after.filter((x) => x.lang === "it")) {
+      const data = DEMO_SITES.find((d) => d.lang === "it" && d.template === site.template)!;
+      const def = TEMPLATES.find((t) => t.id === site.template)!;
+      const [a] = await sql<{ greeting: string; suggestions: string[] }[]>`SELECT greeting, suggestions FROM assistants WHERE id = ${site.assistantId}`;
+      expect(a, data.brand).toEqual({ greeting: def.text.it.greeting, suggestions: data.suggestions });
+      const [w] = await sql<{ default_locale: string | null; theme: { teaser: string } }[]>`SELECT default_locale, theme FROM widgets WHERE id = ${site.widgetId}`;
+      expect({ locale: w!.default_locale, teaser: w!.theme.teaser }, data.brand).toEqual({ locale: "it", teaser: def.text.it.teaser });
+    }
   });
 
   it("serves the demo page with a rule of its own: scripts and requests from this server only, never framed", async () => {
