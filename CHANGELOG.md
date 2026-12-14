@@ -2,6 +2,17 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.49 (Unreleased)
+
+### Before you upgrade
+
+- **Servers already set up do not get the demo gallery by themselves.** `/demo` shows the example sites only where they are installed, and the hint as before elsewhere. To add them (or refresh them), once: `docker compose exec server node dist/cli/seed.js --demo-gallery` (`node dist/cli/seed.js --demo-gallery` in the server's folder without Docker, `pnpm seed --demo-gallery` from source). Servers that already have them need nothing. Upgrades do not add them, as they would put seven sites into a working organization unasked.
+- **A new installation's first setup adds the demo gallery:** seven fictional sites, each with a knowledge source, an assistant, a widget (300,000 tokens a day, only the server's own site allowed) and an evaluation suite, all in the console. Installers that set up servers for real organizations and do not want them pass `--no-demo-gallery`, or set `SEED_DEMO_GALLERY=false` (with Docker Compose in `.env`).
+
+### Changed
+
+- **`/demo` without parameters shows the demo gallery,** with the bar «One widget, many kinds of site», and each site has a short address (`/demo?site=online-store`). `/demo/sites.json` gives each site's `widgetId` (`null` when not installed): the gallery's own widgets in the first organization. `?gallery=` and `?widget=` work as before; without them and without a gallery the page shows how to add one. `seed` prints `/demo` and the sites' short addresses instead of the long `?gallery=` link. If adding the gallery fails on a first run, the setup and its admin key stand and the command says why; with `--demo-gallery` the run still fails.
+
 ## 1.0.48
 
 ### Changed

@@ -300,9 +300,10 @@ Message contents, prompts and tool arguments are never recorded in spans.
 
 ```bash
 node dist/cli/migrate.js            # apply migrations (the server also does this on start)
-node dist/cli/seed.js               # first-run setup with demo data
+node dist/cli/seed.js               # first-run setup with demo data and the demo gallery
 node dist/cli/seed.js --new-admin-key
-node dist/cli/seed.js --demo-gallery   # add (or refresh) one example site per assistant template; safe to repeat
+node dist/cli/seed.js --demo-gallery     # add (or refresh) one example site per assistant template; safe to repeat
+node dist/cli/seed.js --no-demo-gallery  # first-run setup without the demo gallery
 node dist/cli/openapi.js > openapi.json
 node dist/cli/rotateSecrets.js [--dry-run]   # re-encrypt stored secrets with SECRET_KEY
 node dist/cli/consoleAccess.js <command> --tenant <id> [--email <e-mail>]   # let people back into a console (in a terminal; see operations.md)
@@ -315,6 +316,15 @@ assistant and a demo widget. The assistant's texts, the language they are in
 which the operating system sets); each text can be replaced, as an option or an
 environment variable (the option wins).
 The demo knowledge stays English: it documents the product.
+
+The first run also adds the demo gallery: one fictional site per assistant
+template (knowledge, assistant, widget and evaluation questions), which
+`/demo` shows without parameters (`/demo?site=online-store` opens one). Each
+gallery widget has a daily budget of 300,000 tokens. `--no-demo-gallery` or
+`SEED_DEMO_GALLERY=false` leaves it out; `--demo-gallery` (or
+`SEED_DEMO_GALLERY=true`) adds or refreshes it on any run, also on a server
+already seeded. If adding it fails on the first run, the setup is kept and the
+command says so: run `--demo-gallery` later.
 
 | Option | Variable | Default |
 |---|---|---|

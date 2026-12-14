@@ -133,7 +133,28 @@ async function installSite(sql: Sql, deps: IngestDeps, tenantId: string, site: D
   return { template: site.template, brand: site.brand, sourceId: source.id, assistantId, widgetId, suiteId };
 }
 
-/** What the demo page shows for each site (no ids: the page gets those from its URL). */
+/**
+ * The installed gallery's widget for each template, where `seed` installs it (the first organization): a widget of
+ * the gallery's name on an assistant of its name that the gallery created. Sites never installed or removed are
+ * missing, and an operator's own assistant or widget of the same name is never taken.
+ */
+export async function findDemoGallery(sql: Sql): Promise<Map<string, string>> {
+  const rows = await sql<{ assistant: string; widget: string; id: string }[]>`
+    SELECT a.name AS assistant, w.name AS widget, w.id
+    FROM widgets w JOIN assistants a ON a.id = w.assistant_id AND a.tenant_id = w.tenant_id
+    WHERE w.tenant_id = (SELECT id FROM tenants ORDER BY created_at LIMIT 1)
+      AND w.name = ANY(${DEMO_SITES.map(widgetName)}::text[])
+      AND EXISTS (SELECT 1 FROM assistant_versions v WHERE v.assistant_id = a.id AND v.version = 1 AND v.created_by = ${GALLERY_ACTOR})
+    ORDER BY w.created_at, w.id`;
+  const found = new Map<string, string>();
+  for (const site of DEMO_SITES) {
+    const row = rows.find((r) => r.assistant === site.brand && r.widget === widgetName(site));
+    if (row) found.set(site.template, row.id);
+  }
+  return found;
+}
+
+/** What the demo page shows for each site (the installed gallery's widget ids come from `findDemoGallery`). */
 export function demoSitesPayload() {
   return DEMO_SITES.map((s) => {
     const def = TEMPLATES.find((t) => t.id === s.template);

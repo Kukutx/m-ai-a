@@ -110,6 +110,20 @@ describe.skipIf(!DB)("demo gallery", () => {
     expect((await app.request("/v1/admin/assistant-templates")).status).toBe(401);
   });
 
+  /** The widget of each site as /demo/sites.json gives it, from a new app (each caches the lookup for 10 s). */
+  const galleryWidgets = async () => {
+    const res = await createApp(s).request("/demo/sites.json");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-cache");
+    const sites = (await res.json()) as { template: string; widgetId: string | null }[];
+    expect(sites.map((x) => x.template)).toEqual(DEMO_SITES.map((x) => x.template));
+    return sites.map((x) => x.widgetId);
+  };
+
+  it("gives the demo page no widget while the gallery is not installed", async () => {
+    expect(await galleryWidgets()).toEqual(DEMO_SITES.map(() => null));
+  });
+
   it("installs once, and finds each site's answers in its own knowledge", async () => {
     const opts = { allowedOrigins: ["http://localhost:8787"], secretKey: "test-secret-key-0123456789abcdefghijkl", dailyTokenBudget: 1000 };
     const first = await installDemoGallery({ sql, log: s.log, embeddings: null, allowPrivate: false }, tenantId, opts);
@@ -167,6 +181,31 @@ describe.skipIf(!DB)("demo gallery", () => {
     expect(sites[0].topics).toHaveLength(DEMO_SITES[0]!.docs.length);
     expect(sites[0].suggestions.length).toBeGreaterThan(0);
     expect((await app.request("/demo")).status).toBe(200);
+  });
+
+  it("gives the demo page the installed gallery's widgets: of the first organization, made by the gallery, those still there", async () => {
+    const deps = { sql, log: s.log, embeddings: null, allowPrivate: false };
+    const opts = { allowedOrigins: ["http://localhost:8787"], secretKey: "test-secret-key-0123456789abcdefghijkl", dailyTokenBudget: 1000 };
+    const installed = await installDemoGallery(deps, tenantId, opts);
+    expect(await galleryWidgets()).toEqual(installed.map((x) => x.widgetId));
+
+    // Another organization's gallery is not this server's demo.
+    const other = await createTenant(sql, "Other");
+    await installDemoGallery(deps, other, opts);
+    expect(await galleryWidgets()).toEqual(installed.map((x) => x.widgetId));
+
+    // Partly installed: a site whose widget was removed, or whose assistant an operator made, is left out.
+    await sql`DELETE FROM widgets WHERE id = ${installed[1]!.widgetId}`;
+    await sql`UPDATE assistant_versions SET created_by = 'someone' WHERE assistant_id = ${installed[2]!.assistantId}`;
+    try {
+      expect(await galleryWidgets()).toEqual(installed.map((x, i) => (i === 1 || i === 2 ? null : x.widgetId)));
+    } finally {
+      await sql`UPDATE assistant_versions SET created_by = 'demo-gallery' WHERE assistant_id = ${installed[2]!.assistantId}`;
+    }
+    // Running the gallery again brings the site back.
+    const again = await installDemoGallery(deps, tenantId, opts);
+    expect(await galleryWidgets()).toEqual(again.map((x) => x.widgetId));
+    expect(again[1]!.widgetId).not.toBe(installed[1]!.widgetId);
   });
 
   it("serves the demo page with a rule of its own: scripts and requests from this server only, never framed", async () => {

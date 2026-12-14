@@ -31,7 +31,7 @@ import { playbookRoutes } from "./routes/playbooks.js";
 import { opsRoutes } from "./routes/ops.js";
 import { publicRoutes } from "./routes/public.js";
 import { serveDir } from "./static.js";
-import { demoSitesPayload } from "../templates/gallery.js";
+import { demoSitesPayload, findDemoGallery } from "../templates/gallery.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -227,10 +227,20 @@ export function createApp(s: Services): Hono<AppEnv> {
     // The demo page embeds the widget like a third-party site would, on the console's origin: its own rule (DEMO_CSP).
     app.get("/demo", async (c) => (await serveDemo(c, "demo.html")) ?? c.notFound());
     app.get("/demo/demo.js", async (c) => (await serveDemo(c, "demo.js")) ?? c.notFound());
+    // Every site, with the installed gallery's widget (null when not installed): /demo without parameters shows those.
+    // Looked up at most every 10 s, as the page is public; without the database, the sites without widgets.
     const sites = demoSitesPayload();
-    app.get("/demo/sites.json", (c) => {
+    let gallery: { at: number; ids: Promise<Map<string, string>> } | null = null;
+    app.get("/demo/sites.json", async (c) => {
+      if (!gallery || Date.now() - gallery.at > 10_000) gallery = { at: Date.now(), ids: findDemoGallery(s.sql) };
+      const pending = gallery;
+      const ids = await pending.ids.catch((err: unknown) => {
+        if (gallery === pending) gallery = null;
+        s.log.warn({ err, path: c.req.path }, "the demo gallery could not be looked up");
+        return new Map<string, string>();
+      });
       c.header("cache-control", "no-cache");
-      return c.json(sites);
+      return c.json(sites.map((site) => ({ ...site, widgetId: ids.get(site.template) ?? null })));
     });
   }
 

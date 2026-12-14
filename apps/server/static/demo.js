@@ -1,7 +1,8 @@
 // The script of the demo page (demo.html), a page a host would own: it draws ordinary site
-// content, and the assistant arrives from one script tag. ?gallery=template:wgt_...,... switches
-// between example sites; ?widget=wgt_... shows a single generic page. A file of its own, as the
-// page's Content-Security-Policy runs no inline script.
+// content, and the assistant arrives from one script tag. Without parameters it shows the example
+// sites the server has installed (?site=<template> picks one); ?gallery=template:wgt_...,... names
+// the sites and widgets itself; ?widget=wgt_... shows a single generic page. A file of its own, as
+// the page's Content-Security-Policy runs no inline script.
 const params = new URLSearchParams(location.search);
 const PRODUCT = {
   brand: "Your product", kind: "Any website or app", nav: ["Docs", "Pricing", "Support"],
@@ -66,9 +67,11 @@ function embed(widget) {
 
 async function start() {
   const gallery = (params.get("gallery") ?? "").split(",").map((p) => p.split(":")).filter((p) => p.length === 2 && p[1]);
-  if (gallery.length) {
-    const all = await fetch("/demo/sites.json").then((r) => r.json()).catch(() => []);
-    const ids = new Map(gallery);
+  const widget = params.get("widget");
+  if (gallery.length || !widget) {
+    const all = await fetch("/demo/sites.json").then((r) => (r.ok ? r.json() : [])).catch(() => []);
+    // The widgets named in the address, else those of the gallery installed on this server.
+    const ids = new Map(gallery.length ? gallery : all.filter((s) => s.widgetId).map((s) => [s.template, s.widgetId]));
     const sites = all.filter((s) => ids.has(s.template));
     const current = sites.find((s) => s.template === params.get("site")) ?? sites[0];
     if (current) {
@@ -78,7 +81,6 @@ async function start() {
     }
   }
   render(PRODUCT, null, null);
-  const widget = params.get("widget");
   if (widget) embed(widget);
   else document.getElementById("warn").hidden = false;
 }

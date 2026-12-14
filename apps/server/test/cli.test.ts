@@ -9,8 +9,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { commandName } from "../src/cli/command.js";
 import { demoOrigins, isLocalAddress, readSeedOptions, SEED_DEFAULTS } from "../src/cli/seedSetup.js";
+import { migrate } from "../src/db/migrate.js";
 import { createSql } from "../src/db/pool.js";
 import { LANGUAGE_FILES } from "../src/i18n/languages/index.js";
+import { DEMO_SITES } from "../src/templates/demoSites.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const server = fileURLToPath(new URL("..", import.meta.url));
@@ -33,7 +35,7 @@ describe("command names in hints", () => {
   it("seed: the first assistant's texts come from options, then SEED_* variables, then the defaults", () => {
     expect(readSeedOptions([], {})).toEqual({
       newAdminKey: false,
-      demoGallery: false,
+      demoGallery: "first-run",
       language: "en",
       texts: { assistantName: SEED_DEFAULTS.assistantName, greeting: SEED_DEFAULTS.greeting, suggestions: SEED_DEFAULTS.suggestions, disclaimer: SEED_DEFAULTS.disclaimer },
       textsGiven: false,
@@ -45,17 +47,29 @@ describe("command names in hints", () => {
     const env = { SEED_ASSISTANT_NAME: "Sportello", SEED_GREETING: "Buongiorno", SEED_SUGGESTIONS: " Orari | | Certificati ", SEED_DISCLAIMER: "" };
     expect(readSeedOptions(["--new-admin-key"], env)).toEqual({
       newAdminKey: true,
-      demoGallery: false,
+      demoGallery: "first-run",
       language: "en",
       texts: { assistantName: "Sportello", greeting: "Buongiorno", suggestions: ["Orari", "Certificati"], disclaimer: null },
       textsGiven: true,
     });
     // An option wins over its variable; an empty name keeps the default.
     expect(readSeedOptions(["--greeting", "Hello", "--assistant-name", " ", "--suggestions", "", "--demo-gallery"], env)).toMatchObject({
-      demoGallery: true,
+      demoGallery: "on",
       texts: { assistantName: SEED_DEFAULTS.assistantName, greeting: "Hello", suggestions: [], disclaimer: null },
     });
     expect(() => readSeedOptions(["--greting", "x"], {})).toThrow(/greting/);
+  });
+
+  it("seed: the demo gallery comes with the first setup unless turned off, by option or variable (option wins)", () => {
+    expect(readSeedOptions(["--no-demo-gallery"], {}).demoGallery).toBe("off");
+    for (const v of ["false", "0", "No", " off "]) expect(readSeedOptions([], { SEED_DEMO_GALLERY: v }).demoGallery, v).toBe("off");
+    for (const v of ["true", "1", "yes", "ON"]) expect(readSeedOptions([], { SEED_DEMO_GALLERY: v }).demoGallery, v).toBe("on");
+    expect(readSeedOptions([], { SEED_DEMO_GALLERY: "" }).demoGallery).toBe("first-run");
+    expect(readSeedOptions(["--demo-gallery"], { SEED_DEMO_GALLERY: "false" }).demoGallery).toBe("on");
+    expect(readSeedOptions(["--no-demo-gallery"], { SEED_DEMO_GALLERY: "true" }).demoGallery).toBe("off");
+    expect(() => readSeedOptions([], { SEED_DEMO_GALLERY: "maybe" })).toThrow(/SEED_DEMO_GALLERY must be true or false/);
+    // Only on/off options take the "--no-" form.
+    expect(() => readSeedOptions(["--no-greeting"], {})).toThrow();
   });
 
   it("seed: the demo widget allows local development servers only for a server on this computer", () => {
@@ -89,9 +103,16 @@ describe("command names in hints", () => {
       const r = run(["--assistant-name", "Sportello digitale"], { PUBLIC_BASE_URL: "https://assistant.example.org", SEED_GREETING: "Buongiorno, come posso essere utile?", SEED_SUGGESTIONS: "Orari|Certificati" });
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain("m-ai-a is ready.");
-      const [w] = await sql<{ allowed_origins: string[] }[]>`SELECT allowed_origins FROM widgets`;
-      expect(w!.allowed_origins).toEqual(["https://assistant.example.org"]);
-      const [a] = await sql<{ name: string; greeting: string; suggestions: string[]; disclaimer: string | null }[]>`SELECT name, greeting, suggestions, disclaimer FROM assistants`;
+      // The demo gallery comes with it (1.0.49): every widget allows this server's own site only, the gallery's with a daily budget.
+      expect(r.stdout).toContain(`Demo gallery (${DEMO_SITES.length} example sites`);
+      expect(r.stdout).toContain("\n  https://assistant.example.org/demo\n");
+      const widgets = await sql<{ name: string; allowed_origins: string[]; daily_token_budget: number | null }[]>`
+        SELECT name, allowed_origins, daily_token_budget FROM widgets ORDER BY created_at, id`;
+      expect(widgets.map((x) => x.name)).toEqual(["Demo widget", ...DEMO_SITES.map((x) => `${x.brand} demo widget`)]);
+      for (const x of widgets) expect(x.allowed_origins, x.name).toEqual(["https://assistant.example.org"]);
+      expect(widgets.map((x) => x.daily_token_budget)).toEqual([null, ...DEMO_SITES.map(() => 300_000)]);
+      const [a] = await sql<{ name: string; greeting: string; suggestions: string[]; disclaimer: string | null }[]>`
+        SELECT name, greeting, suggestions, disclaimer FROM assistants ORDER BY created_at, id LIMIT 1`;
       expect(a).toEqual({ name: "Sportello digitale", greeting: "Buongiorno, come posso essere utile?", suggestions: ["Orari", "Certificati"], disclaimer: SEED_DEFAULTS.disclaimer });
 
       // Already seeded: a new key works with a long text in the environment, and texts given are reported as not applied.
@@ -105,11 +126,16 @@ describe("command names in hints", () => {
       const plain = run([], { PUBLIC_BASE_URL: "https://assistant.example.org" });
       expect(plain.stdout).toContain("Already seeded.");
       expect(plain.stdout).not.toContain("not applied");
+      // Not the first setup: the gallery is not added or refreshed unless asked for.
+      expect(plain.stdout).not.toContain("Demo gallery");
+      expect((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM widgets`)[0]!.n).toBe(1 + DEMO_SITES.length);
       expect((await sql<{ greeting: string }[]>`SELECT greeting FROM assistants`)[0]!.greeting).toBe("Buongiorno, come posso essere utile?");
 
       await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
-      const local = run([], { PUBLIC_BASE_URL: "http://localhost:8787" });
+      const local = run(["--no-demo-gallery"], { PUBLIC_BASE_URL: "http://localhost:8787" });
       expect(local.status, local.stderr).toBe(0);
+      expect(local.stdout).not.toContain("Demo gallery");
+      expect((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM widgets`)[0]!.n).toBe(1);
       const [lw] = await sql<{ allowed_origins: string[] }[]>`SELECT allowed_origins FROM widgets`;
       expect(lw!.allowed_origins).toEqual(["http://localhost:8787", ...SEED_DEFAULTS.devOrigins]);
       const [la] = await sql<{ name: string; greeting: string }[]>`SELECT name, greeting FROM assistants`;
@@ -123,17 +149,45 @@ describe("command names in hints", () => {
         locale: (await sql<{ default_locale: string | null }[]>`SELECT default_locale FROM widgets`)[0]!.default_locale,
       });
       await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
-      const italian = run([], { PUBLIC_BASE_URL: "https://assistant.example.org", DEFAULT_LANGUAGE: "it" });
+      const italian = run([], { PUBLIC_BASE_URL: "https://assistant.example.org", DEFAULT_LANGUAGE: "it", SEED_DEMO_GALLERY: "false" });
       expect(italian.status, italian.stderr).toBe(0);
       expect(await seeded()).toEqual({ assistant: { ...LANGUAGE_FILES.it.seed, name: LANGUAGE_FILES.it.seed.assistantName, assistantName: undefined }, mainLanguage: "it", locale: "it" });
       // --lang wins over DEFAULT_LANGUAGE, and a text given still wins over the language's.
       await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
-      const german = run(["--lang", "de", "--greeting", "Willkommen!"], { PUBLIC_BASE_URL: "https://assistant.example.org", DEFAULT_LANGUAGE: "it" });
+      const german = run(["--lang", "de", "--greeting", "Willkommen!", "--no-demo-gallery"], { PUBLIC_BASE_URL: "https://assistant.example.org", DEFAULT_LANGUAGE: "it" });
       expect(german.status, german.stderr).toBe(0);
       expect(await seeded()).toMatchObject({ assistant: { name: LANGUAGE_FILES.de.seed.assistantName, greeting: "Willkommen!", suggestions: LANGUAGE_FILES.de.seed.suggestions }, mainLanguage: "de", locale: "de" });
       const wrong = run(["--lang", "xx"], { PUBLIC_BASE_URL: "https://assistant.example.org" });
       expect(wrong.status).toBe(2);
       expect(wrong.stderr).toContain("--lang must be one of en, it, zh, es, fr, de, ja, pt");
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+  }, 60_000);
+
+  it.skipIf(!DB)("seed: a demo gallery that fails leaves the first setup done, unless it was asked for (postgres)", async () => {
+    const sql = createSql(DB!, 1);
+    try {
+      await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+      await migrate(sql);
+      // The gallery's evaluation suites cannot be stored; the first setup has none.
+      await sql.unsafe(`CREATE FUNCTION no_suites() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no suites here'; END $$;
+        CREATE TRIGGER no_suites BEFORE INSERT ON eval_suites FOR EACH ROW EXECUTE FUNCTION no_suites();`);
+      const run = (args: string[]) =>
+        spawnSync(process.execPath, [tsx, "src/cli/seed.ts", ...args], {
+          cwd: server,
+          encoding: "utf8",
+          env: { ...env, DATABASE_URL: DB, SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", NODE_ENV: "test", PUBLIC_BASE_URL: "https://assistant.example.org" },
+        });
+      const first = run([]);
+      expect(first.status, first.stderr).toBe(0);
+      expect(first.stdout).toContain("m-ai-a is ready.");
+      expect(first.stdout).toMatch(/ga_admin_\S+/);
+      expect(first.stderr).toContain("The demo gallery was not added (no suites here). Add it later with `tsx src/cli/seed.ts --demo-gallery`.");
+      expect((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM tenants`)[0]!.n).toBe(1);
+      const asked = run(["--demo-gallery"]);
+      expect(asked.status).not.toBe(0);
+      expect(asked.stderr).toContain("no suites here");
     } finally {
       await sql.end({ timeout: 5 });
     }

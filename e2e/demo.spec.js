@@ -42,3 +42,45 @@ test("no page can frame the demo page", async ({ page, baseURL }) => {
   await page.waitForTimeout(1500);
   expect(loaded.filter((p) => p === "/demo/demo.js" || p.startsWith("/widget/"))).toEqual([]);
 });
+
+test("without parameters the page shows the example sites the server has, each at a short address", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.violations = [];
+    document.addEventListener("securitypolicyviolation", (e) => window.violations.push(`${e.violatedDirective} ${e.blockedURI}`));
+  });
+  // This server has no gallery (e2e/start-server.mjs): the page says how to get one.
+  await page.goto("/demo");
+  await expect(page.locator("#headline")).toHaveText("A demo page with the assistant embedded");
+  await expect(page.locator("#warn")).toBeVisible();
+  await expect(page.locator("#gallery")).toBeHidden();
+
+  // A server with three of the example sites installed (each with the seeded widget here).
+  await page.route("**/demo/sites.json", async (route) => {
+    const response = await route.fetch();
+    const sites = await response.json();
+    expect(sites.every((s) => s.widgetId === null)).toBe(true);
+    await route.fulfill({ response, json: sites.map((s, i) => ({ ...s, widgetId: i < 3 ? seed().widgetId : null })) });
+  });
+  await page.goto("/demo");
+  const tabs = page.locator("#tabs a");
+  await expect(tabs).toHaveCount(3);
+  await expect(page.locator("#warn")).toBeHidden();
+  await expect(tabs.first()).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: "Virtual assistant" })).toBeVisible();
+  await tabs.nth(1).click();
+  await expect(page).toHaveURL(/\/demo\?site=online-store$/);
+  await expect(page.locator("#nav .logo")).toHaveText("Pebble & Pine");
+  await expect(page.locator("#tabs a[aria-current=page]")).toContainText("Pebble & Pine");
+  await expect(page.getByRole("button", { name: "Virtual assistant" })).toBeVisible();
+
+  // An address that names its sites and widgets works as before, and keeps them when switching.
+  await page.goto(`/demo?gallery=education:${seed().widgetId},customer-support:${seed().widgetId}&site=education`);
+  await expect(tabs).toHaveCount(2);
+  await expect(page.locator("#tabs a[aria-current=page]")).toContainText("Westlake College");
+  expect(await tabs.first().getAttribute("href")).toContain("gallery=education");
+  // A single widget shows the generic page, gallery installed or not.
+  await page.goto(`/demo?widget=${seed().widgetId}`);
+  await expect(page.locator("#headline")).toHaveText("A demo page with the assistant embedded");
+  await expect(page.locator("#gallery")).toBeHidden();
+  expect(await page.evaluate(() => window.violations)).toEqual([]);
+});
