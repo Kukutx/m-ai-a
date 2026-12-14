@@ -148,7 +148,7 @@ La chat **non imposta cookie**. Nella memoria locale del browser, con chiavi che
 - finché una richiesta di un operatore è aperta, a quale conversazione si riferisce e quante risposte non sono ancora state lette (dimenticata 24 ore dopo l'ultima attività);
 - se il widget chiede di confermare la lettura dell'informativa privacy, quale versione è stata confermata e quando;
 - la lingua scelta dal visitatore nel menu della chat, se ne ha scelta una;
-- con **Solo nella scheda aperta** e **I visitatori possono conservare una conversazione sul proprio dispositivo** attivi (disattivato di norma): le conversazioni che il visitatore ha scelto di conservare dal menu della chat, per i giorni impostati (7 di norma) da quando le ha scelte; sul server le conversazioni restano per il periodo di conservazione, a parte;
+- con **Solo nella scheda aperta** e **I visitatori possono conservare una conversazione sul proprio dispositivo** attivi (disattivato di norma): le conversazioni che il visitatore ha scelto di conservare dal menu della chat, per i giorni di calendario impostati (7 di norma) da quando le ha scelte, nel suo fuso orario, salvo che smetta prima; cancellate al primo caricamento della chat dopo la scadenza. Nel frattempo chiunque usi lo stesso browser può aprirle, per cui l'opzione non è mai offerta ai visitatori autenticati. Sul server le conversazioni restano per il periodo di conservazione, a parte;
 - quali passaggi di una risposta questo browser ha già gestito, così che ricaricando la pagina non vengano ripetuti (cancellati la prima volta che la chat si carica dopo un'ora, quindi possono restare più a lungo);
 - solo nella scheda aperta, se il messaggio di invito accanto al pulsante è già stato mostrato.
 

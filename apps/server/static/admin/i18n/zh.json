@@ -2316,7 +2316,7 @@
 "A request for a person ends because nobody joined in time": "联系工作人员的请求因无人及时接入而结束",
 "A visitor cancels their request for a person": "访客取消了联系工作人员的请求",
 "Days kept on the device": "在设备上保留的天数",
-"1 to 30, counted from when the visitor chooses it. Then the device forgets it.": "1 到 30 天，从访客选择保留时起算。到期后设备会将其清除。",
+"1 to 30 calendar days from when the visitor chooses to keep it. The menu shows the end date.": "从访客选择保留时起算，1 到 30 个日历日。菜单会显示到期日期。",
 "Visitors can keep a conversation on their device": "访客可以在自己的设备上保留对话",
-"The chat's menu offers visitors to keep the conversation on their device, so it reopens after the browser is closed. Only the conversations a visitor chooses are kept, and they can stop keeping them at any time. The server keeps conversations for the retention period in Settings, whatever visitors choose.": "聊天菜单让访客可以在自己的设备上保留对话，关闭浏览器后再次打开仍可继续。只保留访客选择的对话，访客可随时取消保留。服务器上的对话按“设置”中的保留期限保存，与访客的选择无关。"
+"The chat's menu lets visitors keep a conversation, so it reopens after the browser is closed. Meanwhile anyone using the same browser can open it: on kiosks and other public computers, leave this off. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way.": "聊天菜单让访客可以保留一段对话，关闭浏览器后仍能再次打开。在此期间，使用同一浏览器的任何人都能打开它：在自助终端和其他公共电脑上请保持关闭。已登录的访客不会看到此选项。无论如何，服务器都会按“设置”中的保留期限保存对话。"
 }

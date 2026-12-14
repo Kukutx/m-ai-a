@@ -97,6 +97,20 @@ describe.skipIf(!DB)("keeping a conversation on the device: the widget setting (
     expect(await publicFeatures()).toMatchObject({ keep: true, keepDays: 30 });
   });
 
+  it("on but with local storage (saved, as the console hides it): the public config says nothing of it", async () => {
+    const saved = await admin("PATCH", `/widgets/${widgetId}`, { features: { ...BASE, storage: "local", keep: true, keepDays: 30 } }, 200);
+    expect(saved.features).toMatchObject({ storage: "local", keep: true, keepDays: 30 });
+    for (const storage of ["local", undefined]) {
+      await admin("PATCH", `/widgets/${widgetId}`, { features: { ...BASE, ...(storage ? { storage } : {}), keep: true, keepDays: 30 } }, 200);
+      const f = await publicFeatures();
+      expect(f, String(storage)).not.toHaveProperty("keep");
+      expect(f, String(storage)).not.toHaveProperty("keepDays");
+    }
+    // Back to the open tab only: offered again with the days saved.
+    await admin("PATCH", `/widgets/${widgetId}`, { features: { ...BASE, storage: "session", keep: true, keepDays: 30 } }, 200);
+    expect(await publicFeatures()).toMatchObject({ storage: "session", keep: true, keepDays: 30 });
+  });
+
   it("off again (days left saved): the public config says nothing of it", async () => {
     await admin("PATCH", `/widgets/${widgetId}`, { features: { ...BASE, storage: "session", keep: false, keepDays: 10 } }, 200);
     const f = await publicFeatures();

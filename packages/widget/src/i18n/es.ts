@@ -146,8 +146,8 @@ export default {
   keepForOne: "Conservar 1 día",
   keepHint: "Solo en este dispositivo",
   keepStop: "Dejar de conservar",
-  keptUntil: "Conservada en este dispositivo hasta el {date}",
-  kept: "Esta conversación se queda en este dispositivo hasta el {date}, también después de cerrar el navegador.",
-  unkept: "Esta conversación ya no se conserva en este dispositivo: se olvidará al cerrar esta pestaña.",
-  keepServer: "El servidor conserva las conversaciones por separado, según decida la organización que gestiona este sitio.",
+  keptUntil: "Conservada hasta el {date}",
+  kept: "Esta conversación se conserva en este dispositivo hasta el {date}, incluso después de cerrar el navegador. Cualquier persona que use este navegador podrá abrirla.",
+  unkept: "Esta conversación ya no se conserva en este dispositivo: desaparecerá al cerrar esta pestaña.",
+  keepServer: "El servidor la conserva aparte, según las normas de este sitio.",
 } satisfies Strings;

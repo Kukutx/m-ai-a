@@ -734,8 +734,9 @@ class App {
     this.historyBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.history }, h("span"));
     this.keepBtn = h(
       "button",
-      { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.keep, hidden: true, "aria-describedby": "ga-keep-hint" },
-      h("span", { class: "ga-menu-text" }, h("span"), h("span", { class: "ga-menu-hint", id: "ga-keep-hint" })),
+      // Named by its first line only: the line under it is its description (else read twice).
+      { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.keep, hidden: true, "aria-labelledby": "ga-keep-text", "aria-describedby": "ga-keep-hint" },
+      h("span", { class: "ga-menu-text" }, h("span", { id: "ga-keep-text" }), h("span", { class: "ga-menu-hint", id: "ga-keep-hint" })),
     );
     this.langGroup = h("div", { class: "ga-menu-group", role: "group", hidden: true });
     this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.keepBtn, this.langGroup);
@@ -932,7 +933,7 @@ class App {
     this.keepBtn.hidden = !id || !days || this.nav.view !== "chat";
     const [text, hint] = this.keepBtn.querySelectorAll<HTMLElement>(".ga-menu-text > span");
     text!.textContent = until ? t.keepStop : days === 1 ? t.keepForOne : t.keepFor.replace("{n}", String(days));
-    hint!.textContent = until ? t.keptUntil.replace("{date}", this.longDate(until)) : t.keepHint;
+    hint!.textContent = until ? t.keptUntil.replace("{date}", this.untilText(until)) : t.keepHint;
   }
 
   /** Keeps the conversation on this device, or stops keeping it; a notice says what that means, the server's keeping too. */
@@ -947,14 +948,17 @@ class App {
     } else {
       const until = this.client.keep(id);
       if (until === null) return void this.showBanner(t.errorGeneric); // storage full or blocked meanwhile
-      said = t.kept.replace("{date}", this.longDate(until));
+      said = t.kept.replace("{date}", this.untilText(until));
     }
     this.syncKeep();
     this.showBanner(`${said} ${t.keepServer}`, true);
   }
 
-  private longDate(ms: number): string {
-    return new Date(ms).toLocaleDateString(this.env.lang, { day: "numeric", month: "long", year: "numeric" });
+  /** When keeping ends, in the visitor's language and time zone: the day and the time, the year when it is not this one. */
+  private untilText(ms: number): string {
+    const d = new Date(ms);
+    const year = d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined;
+    return d.toLocaleString(this.env.lang, { weekday: "long", day: "numeric", month: "long", year, hour: "numeric", minute: "2-digit" });
   }
 
   private menuItems(): HTMLButtonElement[] {
@@ -1481,7 +1485,9 @@ class App {
     if (!this.built) return;
     const t = this.env.t;
     const close = h("button", { class: "ga-icon-btn", type: "button", html: I.x, "aria-label": t.dismiss, title: t.dismiss });
-    const banner = h("div", { class: info ? "ga-banner ga-banner-info" : "ga-banner", role: "alert" }, h("span", { class: "ga-banner-text", text }), close);
+    // An error interrupts (alert); a confirmation is read out politely.
+    const banner = h("div", { class: info ? "ga-banner ga-banner-info" : "ga-banner", role: info ? undefined : "alert" }, h("span", { class: "ga-banner-text", text }), close);
+    if (info) this.announce(text);
     close.addEventListener("click", () => {
       banner.remove();
       if (this.nav.view === "chat") this.composer.input.focus();

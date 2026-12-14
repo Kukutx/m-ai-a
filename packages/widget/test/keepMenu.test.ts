@@ -153,15 +153,24 @@ describe("keep the conversation on this device (menu)", () => {
     expect(item.hidden).toBe(false);
     expect(itemText(item)).toBe("Conserva per 7 giorni");
     expect(hintText(w)).toBe(IT.keepHint);
+    // Named by its first line, described by the one under it (not both in its name).
+    expect(w.$(`#${item.getAttribute("aria-labelledby")}`)!.textContent).toBe("Conserva per 7 giorni");
     expect(item.getAttribute("aria-describedby")).toBe("ga-keep-hint");
     item.click();
 
-    // Kept: what that means, the server's keeping too, read out at once.
+    // Kept: what that means, the server's keeping too, read out politely (a confirmation, not an error).
     const banner = w.$(".ga-banner")!;
     expect(banner.classList.contains("ga-banner-info")).toBe(true);
-    expect(banner.getAttribute("role")).toBe("alert");
-    const until7 = new Date(Date.now() + 7 * 86_400_000).toLocaleDateString("it", { day: "numeric", month: "long", year: "numeric" });
+    expect(banner.getAttribute("role")).toBeNull();
+    const [record] = JSON.parse(window.localStorage.getItem(KEPT_KEY)!) as { t: number; u: number }[];
+    const end = new Date(record!.t);
+    end.setDate(end.getDate() + 7);
+    expect(record!.u).toBe(end.getTime());
+    // The weekday, the day, the month and the time, in the widget's language and this device's time zone.
+    const until7 = end.toLocaleString("it", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
     expect(banner.textContent).toBe(`${IT.kept.replace("{date}", until7)} ${IT.keepServer}`);
+    expect(IT.kept).toContain("chi lo usa potrà riaprirla");
+    await until(() => w.$("div.ga-sr[aria-live=polite]")?.textContent === banner.textContent);
     expect(w.root.activeElement).toBe(menuBtn(w));
     expect(JSON.parse(window.localStorage.getItem(KEPT_KEY)!)).toHaveLength(1);
     // Only that record: the rest stays in the tab.

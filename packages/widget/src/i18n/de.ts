@@ -146,8 +146,8 @@ export default {
   keepForOne: "1 Tag aufbewahren",
   keepHint: "Nur auf diesem Gerät",
   keepStop: "Nicht mehr aufbewahren",
-  keptUntil: "Auf diesem Gerät aufbewahrt bis zum {date}",
-  kept: "Diese Unterhaltung bleibt bis zum {date} auf diesem Gerät, auch nachdem Sie den Browser schließen.",
-  unkept: "Diese Unterhaltung wird nicht mehr auf diesem Gerät aufbewahrt: Sie wird vergessen, wenn Sie diesen Tab schließen.",
-  keepServer: "Auf dem Server werden Unterhaltungen getrennt davon aufbewahrt, wie es der Betreiber dieser Website festlegt.",
+  keptUntil: "Aufbewahrt bis {date}",
+  kept: "Diese Unterhaltung bleibt bis {date} auf diesem Gerät, auch wenn Sie den Browser schließen. Wer diesen Browser nutzt, kann sie öffnen.",
+  unkept: "Diese Unterhaltung wird nicht mehr auf diesem Gerät aufbewahrt: Sie verschwindet, wenn Sie diesen Tab schließen.",
+  keepServer: "Der Server bewahrt sie getrennt davon auf, nach den Regeln dieser Website.",
 } satisfies Strings;

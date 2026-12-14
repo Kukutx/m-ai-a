@@ -122,20 +122,30 @@ function randomId(): string {
 const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown"];
 
 const DAY = 86_400_000;
-/** Days a kept conversation stays when the config does not say (the server's KEEP_DAYS_DEFAULT). */
+/** Days a kept conversation stays when the config does not say (the server's KEEP_DAYS_DEFAULT), and at most. */
 const KEEP_DAYS = 7;
+const KEEP_DAYS_MAX = 30;
 /** Kept conversations per widget in one browser at most (the oldest goes). */
 const KEPT_MAX = 20;
 
+/** `ms` plus `days` calendar days on this device's clock: the same time of day, also across a daylight saving change. */
+const addDays = (ms: number, days: number) => {
+  const d = new Date(ms);
+  d.setDate(d.getDate() + days);
+  return d.getTime();
+};
+
 /**
  * A conversation the visitor chose to keep on this device (1.0.49, with session storage), in localStorage: its id, the
- * anonymous id and identity tag (`who`) that read it again, and when it was kept (ms). It stays the widget's days from then.
+ * anonymous id and identity tag (`who`) that read it again, when it was kept and until when (ms). The end is the one
+ * shown when it was kept: fewer days set later bring it forward, more days do not move it.
  */
 interface Kept {
   c: string;
   a: string;
   w: string;
   t: number;
+  u: number;
 }
 
 /** A short, stable tag for an id (the id itself is not kept). */
@@ -275,7 +285,7 @@ export class Client {
   /** Until when (ms) this device keeps conversation `id`; null: it does not. */
   keptUntil(id: string): number | null {
     const k = this.kept().find((k) => k.c === id);
-    return k ? k.t + this.keepFor * DAY : null;
+    return k ? this.until(k) : null;
   }
 
   /** Keeps conversation `id` on this device, for the widget's days from now; until when, or null where it cannot. */
@@ -283,8 +293,14 @@ export class Client {
     const a = this.get("anon");
     const w = this.get("who");
     if (!this.keepDays || !a || !w) return null;
-    this.saveKept([...this.kept().filter((k) => k.c !== id), { c: id, a, w, t: Date.now() }]);
+    const t = Date.now();
+    this.saveKept([...this.kept().filter((k) => k.c !== id), { c: id, a, w, t, u: addDays(t, this.keepFor) }]);
     return this.keptUntil(id);
+  }
+
+  /** The end of a kept conversation: as shown when it was kept, or sooner where the widget's days are fewer now. */
+  private until(k: Kept): number {
+    return Math.min(k.u, addDays(k.t, this.keepFor));
   }
 
   /** This device keeps conversation `id` no more (a tab showing it keeps it until it closes, as any other). */
@@ -319,7 +335,14 @@ export class Client {
       if (!Array.isArray(v)) return [];
       return v.filter(
         (k: Partial<Kept> | null): k is Kept =>
-          !!k && typeof k.c === "string" && typeof k.a === "string" && typeof k.w === "string" && typeof k.t === "number" && k.t <= now + DAY && k.t + this.keepFor * DAY > now,
+          !!k &&
+          typeof k.c === "string" &&
+          typeof k.a === "string" &&
+          typeof k.w === "string" &&
+          typeof k.t === "number" &&
+          typeof k.u === "number" &&
+          k.t <= now + DAY &&
+          this.until(k as Kept) > now,
       );
     } catch {
       return [];
@@ -431,7 +454,7 @@ export class Client {
     if (this.signedInOnly) this.set("session", null);
     // Keeping a conversation on this device: only where the rest is forgotten with the tab.
     const days = cfg.features?.keep === true && this.kind === "session" ? Math.floor(cfg.features.keepDays ?? KEEP_DAYS) : 0;
-    this.keepFor = days > 0 ? days : 0;
+    this.keepFor = days > 0 ? Math.min(days, KEEP_DAYS_MAX) : 0;
     this.restoreKept();
     return cfg;
   }

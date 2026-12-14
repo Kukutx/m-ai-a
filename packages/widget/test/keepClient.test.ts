@@ -71,7 +71,9 @@ async function tab(features: object = KEEP, id: string | null = "conv_1", storag
   return c;
 }
 
-const kept = () => JSON.parse(local.getItem(KEY("kept")) ?? "null") as { c: string; a: string; w: string; t: number }[] | null;
+const kept = () => JSON.parse(local.getItem(KEY("kept")) ?? "null") as { c: string; a: string; w: string; t: number; u: number }[] | null;
+/** A kept record as the widget writes it, kept at `t` for 7 days. */
+const record = (c: string, t = Date.now()) => ({ c, a: ANON, w: WHO, t, u: t + 7 * DAY });
 
 describe("conversations kept on this device", () => {
   it("session + kept: after the browser is closed, the kept conversation comes back, with the identity that reads it", async () => {
@@ -83,7 +85,7 @@ describe("conversations kept on this device", () => {
     expect(until).toBeGreaterThanOrEqual(before + 7 * DAY);
     expect(until).toBeLessThanOrEqual(Date.now() + 7 * DAY);
     expect(c.keptUntil("conv_1")).toBe(until);
-    expect(kept()).toEqual([{ c: "conv_1", a: ANON, w: WHO, t: until - 7 * DAY }]);
+    expect(kept()).toEqual([{ c: "conv_1", a: ANON, w: WHO, t: expect.any(Number), u: until }]);
     // The rest stays in the tab only.
     expect(local.keys()).toEqual([KEY("kept")]);
 
@@ -124,6 +126,47 @@ describe("conversations kept on this device", () => {
     expect(local.getItem(KEY("kept"))).toBeNull();
   });
 
+  it("calendar days in the visitor's time zone: the same time of day across a daylight saving change", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "Europe/Rome";
+    try {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      // Thursday 25 March 2027, 23:30 in Rome (CET); summer time starts on Sunday 28 March.
+      vi.setSystemTime(new Date("2027-03-25T22:30:00Z"));
+      const spring = await tab();
+      const until = spring.keep("conv_1")!;
+      // Thursday 1 April, 23:30 in Rome (CEST): not 7 × 24 hours later (that is Friday 2 April, 00:30).
+      expect(until).toBe(Date.parse("2027-04-01T21:30:00Z"));
+      expect(new Date(until).toLocaleDateString("it", { day: "numeric", month: "long" })).toBe("1 aprile");
+
+      // Tuesday 20 October 2026, 23:30 in Rome (CEST); winter time starts on Sunday 25 October.
+      local.clear();
+      reopen();
+      vi.setSystemTime(new Date("2026-10-20T21:30:00Z"));
+      const autumn = await tab();
+      expect(autumn.keep("conv_1")).toBe(Date.parse("2026-10-27T22:30:00Z"));
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+
+  it("the end shown when kept stays: fewer days set later bring it forward, more days do not move it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
+    const c = await tab();
+    const until = c.keep("conv_1")!;
+    reopen();
+    expect((await tab({ ...KEEP, keepDays: 30 }, null)).keptUntil("conv_1")).toBe(until);
+    reopen();
+    expect((await tab({ ...KEEP, keepDays: 2 }, null)).keptUntil("conv_1")).toBe(Date.parse("2026-12-16T10:00:00Z"));
+    vi.setSystemTime(new Date("2026-12-16T10:00:01Z"));
+    reopen();
+    const late = await tab({ ...KEEP, keepDays: 2 }, null);
+    expect(late.get("conversation")).toBeNull();
+    expect(local.getItem(KEY("kept"))).toBeNull();
+  });
+
   it("the days follow the setting (here 1)", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
@@ -144,7 +187,7 @@ describe("conversations kept on this device", () => {
   });
 
   it("local: keeping is not offered (everything already stays), and a record left from before goes", async () => {
-    local.setItem(KEY("kept"), JSON.stringify([{ c: "conv_0", a: ANON, w: WHO, t: Date.now() }]));
+    local.setItem(KEY("kept"), JSON.stringify([record("conv_0")]));
     const c = await tab({ keep: true, keepDays: 7 });
     expect(c.keepDays).toBe(0);
     expect(c.keep("conv_1")).toBeNull();
@@ -217,7 +260,7 @@ describe("conversations kept on this device", () => {
   });
 
   it("moving to session storage leaves the kept conversations (they are the visitor's choice)", async () => {
-    local.setItem(KEY("kept"), JSON.stringify([{ c: "conv_0", a: ANON, w: WHO, t: Date.now() }]));
+    local.setItem(KEY("kept"), JSON.stringify([record("conv_0")]));
     local.setItem(KEY("conversation"), "conv_previous_visitor");
     const c = new Client("https://a.example", "wgt_1", "it", "session");
     expect(local.getItem(KEY("conversation"))).toBeNull();
@@ -247,7 +290,8 @@ describe("conversations kept on this device", () => {
   });
 
   it("a record that is not ours is ignored (no exception, nothing restored)", async () => {
-    for (const bad of ["{", "{}", JSON.stringify([{ c: 1 }]), JSON.stringify([{ c: "conv_1", a: ANON, w: WHO, t: Date.now() + 10 * DAY }])]) {
+    const { u: _u, ...noEnd } = record("conv_1");
+    for (const bad of ["{", "{}", JSON.stringify([{ c: 1 }]), JSON.stringify([record("conv_1", Date.now() + 10 * DAY)]), JSON.stringify([noEnd])]) {
       local.setItem(KEY("kept"), bad);
       reopen();
       const c = await tab(KEEP, null);

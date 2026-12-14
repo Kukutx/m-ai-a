@@ -123,8 +123,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           attachments: widget.features.attachments === true && models.supportsVision(assistant.model_alias),
           files: widget.features.attachments === true && models.hasLanguageModel(assistant.model_alias),
           helpCenter: widget.features.helpCenter === true,
-          // Visitors may keep a conversation on their device (1.0.49), for this many days; absent while off.
-          ...(keep ? { keep, keepDays: keepDays ?? KEEP_DAYS_DEFAULT } : {}),
+          // Visitors may keep a conversation on their device (1.0.49), for this many days; absent while off, and with
+          // local storage (where it is stored but not offered, as the console shows it).
+          ...(keep && widget.features.storage === "session" ? { keep, keepDays: keepDays ?? KEEP_DAYS_DEFAULT } : {}),
         },
         access: widget.access,
         signInUrl: widget.sign_in_url,

@@ -202,14 +202,14 @@ export interface Strings {
   aiAssistant: string;
   /**
    * Keeping the conversation on this device (1.0.49, the header menu): the item (`{n}` days, 2 or more; `keepForOne`
-   * for 1) with `keepHint` under it; once kept, `keepStop` with `keptUntil` (`{date}`, a long date) under it.
+   * for 1) with `keepHint` under it; once kept, `keepStop` with `keptUntil` (`{date}`: the weekday, day, month and time, as in «lunedì 21 dicembre alle ore 14:05») under it.
    */
   keepFor: string;
   keepForOne: string;
   keepHint: string;
   keepStop: string;
   keptUntil: string;
-  /** Shown after keeping it (`{date}` as in keptUntil) or stopping, each followed by `keepServer`. */
+  /** Shown after keeping it (`{date}` as in keptUntil; it says that anyone using this browser can open it) or stopping, each followed by `keepServer`, which names the conversation by a pronoun. */
   kept: string;
   unkept: string;
   keepServer: string;

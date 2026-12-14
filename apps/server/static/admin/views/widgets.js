@@ -1010,14 +1010,14 @@ function widgetForm(w, assistantsList, done, settings = null) {
   f.access.addEventListener("change", syncAccess);
   syncAccess();
   // Keeping a conversation on the visitor's device (1.0.49): only with "Only in the open tab", the days only when on.
-  const keepDaysField = field(tx("Days kept on the device"), f.keepDays, tx("1 to 30, counted from when the visitor chooses it. Then the device forgets it."));
+  const keepDaysField = field(tx("Days kept on the device"), f.keepDays, tx("1 to 30 calendar days from when the visitor chooses to keep it. The menu shows the end date."));
   const keepBox = h(
     "div",
     {},
     checkWithHint(
       f.keep,
       tx("Visitors can keep a conversation on their device"),
-      tx("The chat's menu offers visitors to keep the conversation on their device, so it reopens after the browser is closed. Only the conversations a visitor chooses are kept, and they can stop keeping them at any time. The server keeps conversations for the retention period in Settings, whatever visitors choose."),
+      tx("The chat's menu lets visitors keep a conversation, so it reopens after the browser is closed. Meanwhile anyone using the same browser can open it: on kiosks and other public computers, leave this off. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way."),
     ),
     h("div", { class: "two" }, keepDaysField),
   );
@@ -1132,7 +1132,8 @@ function widgetForm(w, assistantsList, done, settings = null) {
             history: f.history.checked,
             storage: f.storage.value,
             keep: f.keep.checked,
-            keepDays: Number(f.keepDays.value) || undefined,
+            // Hidden: what was saved stays (a value typed there never blocks saving); empty: the default.
+            keepDays: f.keepDays.disabled ? w?.features.keepDays : f.keepDays.value === "" ? undefined : Number(f.keepDays.value),
             voice: f.voice.checked,
             attachments: f.attachments.checked,
             helpCenter: f.helpCenter.checked,
