@@ -76,6 +76,10 @@ export interface ModelPage {
   url?: ModelText | undefined;
   title?: ModelText | undefined;
   attributes?: Record<string, ModelText> | undefined;
+  /** The number of the source that holds this page's text, when it is given whole (runs/pageTools.ts, visitorPageUse). */
+  source?: number | undefined;
+  /** The section headings of the page, when it is one of the assistant's indexed pages. */
+  outline?: string[] | undefined;
 }
 
 const decodeOnce = (s: string) => {

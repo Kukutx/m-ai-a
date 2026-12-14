@@ -1161,7 +1161,7 @@ describe("answer language", () => {
       return text;
     };
     const passage = { index: 1, documentId: "d1", title: "Resi", url: null, heading: null, content: "I resi sono gratuiti entro 30 giorni." };
-    expect(await run("it", [passage])).toMatch(/^Ecco cosa ho trovato nelle fonti disponibili:/);
+    expect(await run("it", [passage])).toMatch(/^Ecco cosa ho trovato sul sito:/);
     expect(await run("zh", [])).toBe(messages("zh").extractiveNothing);
   });
 });

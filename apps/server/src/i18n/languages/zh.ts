@@ -7,7 +7,7 @@ export default {
   address: { default: "informal" },
   messages: {
     extractiveIntro: "以下是我在文档中找到的内容：",
-    extractiveNothing: "在我能查阅的文档中没有找到相关内容。请换一种方式提问，或联系客服团队。",
+    extractiveNothing: "没有找到相关答案。请换一种方式提问，或联系客服团队。",
     refusal: "抱歉，我无法协助处理这个请求。",
     failed: {
       model_error: "AI 服务暂时不可用，请稍后再试。",

@@ -6,9 +6,9 @@ export default {
   englishName: "Italian",
   address: { default: "informal" },
   messages: {
-    extractiveIntro: "Ecco cosa ho trovato nelle fonti disponibili:",
+    extractiveIntro: "Ecco cosa ho trovato sul sito:",
     extractiveNothing:
-      "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. Prova a riformulare la domanda oppure rivolgiti all'ufficio competente.",
+      "Su questo argomento non ho trovato una risposta. Prova a riformulare la domanda oppure rivolgiti all'ufficio competente.",
     refusal: "Mi dispiace, non posso aiutarti con questa richiesta.",
     failed: {
       model_error: "Il servizio di intelligenza artificiale non è al momento disponibile. Riprova tra poco.",

@@ -15,7 +15,8 @@
     "openapi": "tsx src/cli/openapi.ts",
     "test": "vitest run",
     "rotate-secrets": "tsx --env-file-if-exists=../../.env src/cli/rotateSecrets.ts",
-    "console-access": "tsx --env-file-if-exists=../../.env src/cli/consoleAccess.ts"
+    "console-access": "tsx --env-file-if-exists=../../.env src/cli/consoleAccess.ts",
+    "site-facts": "tsx --env-file-if-exists=../../.env src/cli/siteFacts.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",

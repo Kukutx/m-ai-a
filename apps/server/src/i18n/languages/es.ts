@@ -8,7 +8,7 @@ export default {
   messages: {
     extractiveIntro: "Esto es lo que he encontrado en la documentación:",
     extractiveNothing:
-      "No he encontrado nada sobre eso en la documentación a la que tengo acceso. Prueba a reformular la pregunta o contacta con el equipo de soporte.",
+      "No he encontrado una respuesta a eso. Prueba a reformular la pregunta o contacta con el equipo de soporte.",
     refusal: "Lo siento, no puedo ayudarte con esa solicitud.",
     failed: {
       model_error: "El servicio de IA no está disponible en este momento. Inténtalo de nuevo en unos instantes.",

@@ -8,7 +8,7 @@ export default {
   messages: {
     extractiveIntro: "Das habe ich in der Dokumentation gefunden:",
     extractiveNothing:
-      "In der Dokumentation, auf die ich Zugriff habe, habe ich dazu nichts gefunden. Formulieren Sie die Frage bitte anders oder wenden Sie sich an das Support-Team.",
+      "Dazu habe ich keine Antwort gefunden. Formulieren Sie die Frage bitte anders oder wenden Sie sich an das Support-Team.",
     refusal: "Entschuldigung, bei dieser Anfrage kann ich nicht helfen.",
     failed: {
       model_error: "Der KI-Dienst ist vorübergehend nicht erreichbar. Bitte versuchen Sie es gleich noch einmal.",

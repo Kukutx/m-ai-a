@@ -41,6 +41,19 @@ export function maskedArgumentRefusal(tool: Pick<RunTool, "kind">, input: Record
 
 export const SEARCH_TOOL = "search_knowledge";
 export const HANDOFF_TOOL = "handoff_to_human";
+export const OPEN_PAGE_TOOL = "open_page";
+
+/** Tools that look in the assistant's own sources: calling one counts as searching for the "unanswered" rule. */
+const LOOKING_TOOLS: ReadonlySet<string> = new Set([SEARCH_TOOL, OPEN_PAGE_TOOL]);
+
+/**
+ * What the tools an answer called say about it, for the "unanswered" rule (insights/unanswered.ts): it searched (the
+ * search or a page opened), or it had material beside the sources (any other tool but the handoff). A "not found" after
+ * opening a page is still a question without an answer.
+ */
+export function toolFacts(names: readonly string[]): { searched: boolean; otherMaterial: boolean } {
+  return { searched: names.some((n) => LOOKING_TOOLS.has(n)), otherMaterial: names.some((n) => !LOOKING_TOOLS.has(n) && n !== HANDOFF_TOOL) };
+}
 
 const DAY = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
 
@@ -60,6 +73,22 @@ export const searchToolDef: ToolDef = {
       to: { ...DAY, description: "Last day of the period, YYYY-MM-DD; the same as `from` for one day." },
     },
     required: ["query"],
+    additionalProperties: false,
+  },
+};
+
+export const openPageToolDef: ToolDef = {
+  name: OPEN_PAGE_TOOL,
+  description:
+    "Read a whole page of the site by its address, as a source's url gives it, and return it as a numbered source you can cite. " +
+    "Use it when the passages you have are only a part of a longer page that holds the answer: a list or table (how many there are, all of them), " +
+    "or a page of fees, deadlines, opening hours or requirements. Only pages of this site's sources can be opened, at most 3 per answer.",
+  parameters: {
+    type: "object",
+    properties: {
+      url: { type: "string", minLength: 8, maxLength: 2048, description: "The page's address, as the url of a source." },
+    },
+    required: ["url"],
     additionalProperties: false,
   },
 };

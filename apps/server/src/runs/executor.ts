@@ -5,6 +5,8 @@ import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
 import { finishMessage, guardrailsOf, handoffOf, insertMessage, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
+import { indexedPage, VISITOR_PAGE_MAX } from "../knowledge/pages.js";
+import { pageOpener, visitorPageUse, withVisitorPage } from "./pageTools.js";
 import { readSecret } from "../lib/storedSecrets.js";
 import { newId } from "../lib/ids.js";
 import { validateArguments } from "../lib/jsonSchema.js";
@@ -30,11 +32,14 @@ import {
   handoffResult,
   handoffToolFor,
   HANDOFF_TOOL,
+  OPEN_PAGE_TOOL,
+  openPageToolDef,
   proposalResult,
   maskedArgumentRefusal,
   SEARCH_TOOL,
   searchToolDef,
   stringifyOutput,
+  toolFacts,
   type RunTool,
 } from "./tools.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
@@ -681,15 +686,36 @@ export class RunExecutor {
             )
           : null;
       const sources: SourcePassage[] = turn?.sources ?? [];
+      const pageScope = { tenantId: job.tenantId, sourceIds: a.source_ids, access: job.access };
+      // The page the visitor is on, when it is one of the assistant's own indexed pages: only its address comes from the
+      // browser (the widget's page context, on by default), and it only selects one of them; nothing is fetched for it.
+      const contextUrl = job.context?.url;
+      const visitorPage =
+        turn && contextUrl
+          ? await timeInto(timings, "retrievalMs", () => indexedPage(sql, pageScope, contextUrl, VISITOR_PAGE_MAX, { withoutQuery: true })).catch((err: unknown) => {
+              this.log.warn({ err, runId: job.runId }, "could not read the visitor's page");
+              return null;
+            })
+          : null;
       /** What the search looked for, as shown with the run: both texts when the previous question was searched too. */
       const searched = turn?.also ? `${query} | ${turn.also}` : query;
       passages = sources;
       const blocked: GuardrailVerdict | null = await guard;
+      /** The number of the source with the visitor's page, when it is given whole. */
+      let pageSource: number | undefined;
+      /** The visitor's page was added whole though the search did not find it (not a passage found for the question). */
+      let pageUnsought = false;
+      /** Sources found for the question: the visitor's page given without being found is not one (runs.source_count). */
+      const foundCount = () => Math.max(0, sources.length - (pageUnsought ? 1 : 0));
       if (blocked) {
         sources.length = 0;
         await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = 0, guardrail = ${blocked.kind}, guardrail_detail = ${blocked.detail} WHERE id = ${job.runId}`;
       } else {
-        await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = ${sources.length} WHERE id = ${job.runId}`;
+        if (visitorPage && visitorPageUse(visitorPage, sources, query, !!turn?.also) === "whole") {
+          pageUnsought = !sources.some((s) => s.documentId === visitorPage.documentId);
+          pageSource = withVisitorPage(sources, visitorPage);
+        }
+        await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = ${foundCount()} WHERE id = ${job.runId}`;
         await send("retrieval.completed", { sources: sources.map(toCitation) });
       }
 
@@ -701,7 +727,7 @@ export class RunExecutor {
         const { text: found, fresh } = await search(q, asked);
         if (fresh.length) {
           await send("retrieval.completed", { sources: sources.map(toCitation) });
-          await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+          await sql`UPDATE runs SET source_count = ${foundCount()} WHERE id = ${job.runId}`;
         }
         return withAnswerLanguage(found, answerIn);
       };
@@ -716,6 +742,24 @@ export class RunExecutor {
           run: async (input) => {
             const r = openPlaybook(playbooks, String(input.name ?? ""));
             return { ...r, content: withAnswerLanguage(r.content, answerIn) };
+          },
+        });
+      }
+      // A whole page, when the passages found are a slice of a longer one (a listing, a long table, fees).
+      if (tools.has(SEARCH_TOOL) && !tools.has(OPEN_PAGE_TOOL)) {
+        const open = pageOpener(sources, (url) => timeInto(timings, "retrievalMs", () => indexedPage(sql, pageScope, url)), { now });
+        tools.set(OPEN_PAGE_TOOL, {
+          def: openPageToolDef,
+          title: "Reading a page",
+          kind: "builtin",
+          confirm: false,
+          run: async (input) => {
+            const { text, fresh } = await open(String(input.url ?? ""));
+            if (fresh.length) {
+              await send("retrieval.completed", { sources: sources.map(toCitation) });
+              await sql`UPDATE runs SET source_count = ${foundCount()} WHERE id = ${job.runId}`;
+            }
+            return { content: withAnswerLanguage(text, answerIn), isError: false };
           },
         });
       }
@@ -736,6 +780,8 @@ export class RunExecutor {
       await send("message.started", { messageId: assistantMsg.id });
 
       const page = pageForModel(a, job.context);
+      if (page && visitorPage && !blocked) page.outline = visitorPage.outline;
+      if (page && pageSource) page.source = pageSource;
       // Also with masking off now, text masked earlier (stored messages, memory, files) can hold placeholders:
       // the model is told what they are and tool arguments are checked for them.
       const placeholders = placeholdersGiven(visitor.masked, { history, memory, files, page });
@@ -744,7 +790,12 @@ export class RunExecutor {
         instructions: a.instructions,
         groundedOnly: a.grounded_only,
         tools: tools.size
-          ? { search: tools.has(SEARCH_TOOL), handoff: tools.has(HANDOFF_TOOL), actions: [...tools.values()].some((t) => t.kind !== "builtin") }
+          ? {
+              search: tools.has(SEARCH_TOOL),
+              handoff: tools.has(HANDOFF_TOOL),
+              actions: [...tools.values()].some((t) => t.kind !== "builtin"),
+              page: tools.get(OPEN_PAGE_TOOL)?.def === openPageToolDef,
+            }
           : undefined,
         handoffConfirm: confirm,
         memory: memory !== undefined,
@@ -917,15 +968,17 @@ export class RunExecutor {
       // Whether Insights counts it as a question without an answer (stored with the run's completion below).
       // An offer of a person with no text is no answer: neither a question without one (offer_only, with the answer).
       const proposalOnly = !!offer.proposal && !text.trim();
+      // By the tools this answer had: a tool of an integration that took a built-in's name is not that built-in.
+      const used = toolFacts(toolLog.map((x) => (tools.get(x.name)?.kind === "builtin" ? x.name : `external:${x.name}`)));
       const unanswered = !proposalOnly && unansweredAnswer({
-        passages: sources.length,
+        passages: foundCount(),
         earlier: Math.min(turn?.earlierOnly ?? 0, sources.length),
         cited: citations.length,
         guardrail: !!guardrail,
         refused,
         grounded: a.grounded_only,
-        searched: toolLog.some((x) => x.name === SEARCH_TOOL),
-        otherMaterial: toolLog.some((x) => x.name !== SEARCH_TOOL && x.name !== HANDOFF_TOOL) || !!files?.length || attached.length > 0 || !!memory?.length,
+        searched: used.searched,
+        otherMaterial: used.otherMaterial || !!files?.length || attached.length > 0 || !!memory?.length,
       });
       const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly });
       // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.

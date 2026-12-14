@@ -45,7 +45,7 @@ import { isSupportedSchema } from "../../lib/jsonSchema.js";
 import { iso, isoOrNull } from "../../lib/time.js";
 import { safeFetch } from "../../knowledge/safeFetch.js";
 import { httpProblem, outboundProblem } from "../../lib/outbound.js";
-import { HANDOFF_TOOL, SEARCH_TOOL } from "../../runs/tools.js";
+import { HANDOFF_TOOL, OPEN_PAGE_TOOL, SEARCH_TOOL } from "../../runs/tools.js";
 import { createTopicReport, getTopicReport, listTopicReports, toTopicReport } from "../../insights/topics.js";
 import { databaseTimeZone, overview } from "../../insights/overview.js";
 import { capacity } from "../../insights/capacity.js";
@@ -81,7 +81,7 @@ const ExportQuery = Days.extend({
   /** One visitor or user (right of access): all their conversations, whatever their age. */
   subjectId: z.string().min(1).max(300).optional(),
 });
-const RESERVED_TOOL_NAMES = new Set([SEARCH_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL]);
+const RESERVED_TOOL_NAMES = new Set([SEARCH_TOOL, HANDOFF_TOOL, OPEN_PAGE_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL]);
 
 const toKey = (r: KeyRow): ApiKey => ({
   id: r.id,

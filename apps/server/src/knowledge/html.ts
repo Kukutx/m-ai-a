@@ -206,11 +206,13 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   // Read before the walk below removes parts of the tree.
   const event = pageEvent(root, html, dates.published);
   const ctx = linkContext(root, baseUrl);
+  // Before the pager goes with the page's navigation.
+  const totals = unfilteredListing(root, baseUrl);
   const main = contentRoot(root, html);
   removeAll(selectInside(main, DROP));
   dropPageIndexes(main, baseUrl);
   const out = new Written();
-  walk(main, out, ctx);
+  walk(main, out, { ...ctx, lang: root.querySelector("html")?.getAttribute("lang") ?? undefined, totals });
   // A run of spaces is matched from its start only: tried from each of its spaces, a long run took quadratic time.
   const text = out
     .text()
@@ -504,6 +506,10 @@ interface LinkContext {
   page: URL | null;
   /** Inside a link: a link in it is not a link of its own. */
   inLink: boolean;
+  /** The page's language (`<html lang>`), for the words of a table's total. */
+  lang?: string | undefined;
+  /** A table's total is written: the page is a listing's own unfiltered address (unfilteredListing). */
+  totals?: boolean | undefined;
 }
 
 function linkContext(root: HTMLElement, baseUrl: string): LinkContext {
@@ -639,6 +645,10 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
     return 0;
   }
   if (tag === "li") out.push("\n- ");
+  // A table that lists things (a catalogue of services, offices, documents) states how many rows it has and how they
+  // group: "how many are there?" is answered from this line, not from the few rows a search returns.
+  const total = tag === "table" && ctx.totals ? tableTotal(el, ctx.lang) : null;
+  if (total) out.push(`\n\n${total}\n\n`);
   const block = /^(p|div|section|article|ul|ol|table|tr|blockquote|dl|dt|dd|figure|main)$/.test(tag);
   if (block) out.push("\n\n");
   if (tag === "td" || tag === "th") out.push(" | ");
@@ -655,6 +665,100 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
     if (line && line !== label) out.push(`\n\n${line}\n\n`);
   }
   return headings;
+}
+
+/** Fewer data rows than this: a small table, read row by row. */
+const TABLE_TOTAL_MIN = 5;
+/** A column groups the rows when it has at most this many values (a category, a state), shown with their counts. */
+const GROUP_MAX = 30;
+/** Query parameters that turn the pages of a listing ("?page=2", "?start=20"). */
+const PAGE_PARAM = /^(page|pagina|pag|pg|p|start|offset|from)$/i;
+
+/**
+ * A listing's own unfiltered address: no query (a filter, a search, a sort or a later page) and no pager that turns its
+ * pages. Only there is a table's row count how many there are; a table on a filtered page or on one page of several
+ * is a part of the list.
+ */
+export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
+  let page: URL;
+  try {
+    page = new URL(baseUrl);
+  } catch {
+    return false;
+  }
+  if (page.search || /\/page\/\d+\/?$/i.test(page.pathname)) return false;
+  if (root.querySelectorAll("link[rel], a[rel]").some((e) => /\b(next|prev)\b/i.test(e.getAttribute("rel") ?? ""))) return false;
+  // A pager by its class ("pagination", "pager"; a carousel's "swiper-pagination" is not one) or label, with links in it.
+  for (const e of root.querySelectorAll("nav, ul, ol, div")) {
+    const classes = (e.getAttribute("class") ?? "").toLowerCase().split(/\s+/);
+    const pager = classes.some((c) => c === "pagination" || c === "pager" || c === "pagination-wrapper") || /^(pagination|pager|paginazione|paginierung)$/i.test(e.getAttribute("aria-label") ?? "");
+    if (pager && e.querySelector("a[href]")) return false;
+  }
+  for (const a of root.querySelectorAll("a[href]")) {
+    // A pager's link carries its page in the query.
+    if (!a.getAttribute("href")!.includes("?")) continue;
+    const href = resolve(a.getAttribute("href")!, baseUrl);
+    if (!href) continue;
+    const u = new URL(href);
+    if (u.origin !== page.origin || u.pathname.replace(/\/$/, "") !== page.pathname.replace(/\/$/, "")) continue;
+    if ([...u.searchParams].some(([k, v]) => PAGE_PARAM.test(k) && /^\d+$/.test(v))) return false;
+  }
+  return true;
+}
+
+/** The words of a table's total line, by language (English for any other). */
+export const TOTAL_WORDS: Record<string, { total: string; rows: string; by: string }> = {
+  it: { total: "Totale", rows: "voci", by: "Per" },
+  en: { total: "Total", rows: "items", by: "By" },
+  de: { total: "Gesamt", rows: "Einträge", by: "Nach" },
+  fr: { total: "Total", rows: "éléments", by: "Par" },
+  es: { total: "Total", rows: "elementos", by: "Por" },
+  pt: { total: "Total", rows: "itens", by: "Por" },
+  ja: { total: "合計", rows: "件", by: "" },
+  zh: { total: "合计", rows: "项", by: "按" },
+};
+
+/**
+ * "Totale: 129 voci (Nome, Categoria, Stato). Per categoria: Autorizzazioni 14, Ambiente 9. Per stato: Servizio attivo
+ * 129." for a table with column names and at least TABLE_TOTAL_MIN rows in its body; null otherwise. Rows of a table
+ * inside it are its own; the rows of its head and foot are not counted.
+ */
+export function tableTotal(table: HTMLElement, lang: string | undefined): string | null {
+  const rows = table.querySelectorAll("tr").filter((tr) => tr.closest("table") === table);
+  const cells = (tr: HTMLElement) => tr.childNodes.filter((n): n is HTMLElement => n.nodeType === NodeType.ELEMENT_NODE && /^(td|th)$/i.test((n as HTMLElement).tagName));
+  const part = (tr: HTMLElement) => {
+    const p = tr.parentNode as HTMLElement | null;
+    return p?.tagName?.toLowerCase() ?? "";
+  };
+  // The header: the head's first row, else a row whose cells with text are all headers (an empty corner cell may be a td).
+  const head =
+    rows.find((tr) => part(tr) === "thead") ??
+    rows.find((tr) => {
+      const c = cells(tr).filter((x) => plain(x.text));
+      return c.length > 0 && c.every((x) => x.tagName.toLowerCase() === "th");
+    });
+  // Rows of the body only: not the head's, not a foot's ("Totale" rows), each with a data cell.
+  const data = rows.filter((tr) => tr !== head && part(tr) !== "thead" && part(tr) !== "tfoot" && cells(tr).some((x) => x.tagName.toLowerCase() === "td"));
+  if (data.length < TABLE_TOTAL_MIN || !head) return null;
+  const names = cells(head).map((c) => plain(c.text));
+  const shown = names.filter(Boolean);
+  // A table without column names lays out a page (contacts, a form), it does not list things.
+  if (!shown.length) return null;
+  const w = TOTAL_WORDS[(lang ?? "").toLowerCase().split(/[-_]/)[0]!] ?? TOTAL_WORDS.en!;
+  const parts = [`${w.total}: ${data.length}${w.rows.length > 1 ? " " : ""}${w.rows}${shown.length ? ` (${shown.join(", ")})` : ""}.`];
+  for (let col = 0; col < names.length; col++) {
+    if (!names[col]) continue;
+    const counts = new Map<string, number>();
+    for (const tr of data) {
+      const v = plain(cells(tr)[col]?.text ?? "").slice(0, 80);
+      if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
+    // A grouping column: few values, and values that repeat (names, dates and links are each their own).
+    if (counts.size === 0 || counts.size > GROUP_MAX || counts.size === data.length) continue;
+    const list = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v, n]) => `${v} ${n}`);
+    parts.push(`${w.by ? `${w.by} ${names[col]!.toLowerCase()}` : names[col]}: ${list.join(", ")}.`);
+  }
+  return parts.join(" ");
 }
 
 /** Fewer links to the page's sections than this are a short list, not an index of the page. */

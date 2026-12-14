@@ -463,7 +463,7 @@ describe("personal data", () => {
 
 describe("languages", () => {
   it("has the Italian texts", () => {
-    expect(messages("it").extractiveIntro).toBe("Ecco cosa ho trovato nelle fonti disponibili:");
+    expect(messages("it").extractiveIntro).toBe("Ecco cosa ho trovato sul sito:");
     expect(messages("it").extractiveNothing).toMatch(/rivolgiti all'ufficio competente\.$/);
   });
 

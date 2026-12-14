@@ -93,7 +93,7 @@ Add your site's origin (for example `https://www.example.com`) to the widget's *
 | `data-teaser-delay` | Seconds before the teaser appears (default 8). |
 | `data-launcher="false"` | Hide the floating button and open the chat from your own UI. |
 | `data-open` | Open on page load. |
-| `data-page-context="false"` | Don't send the page URL and title with questions. Only origin and path are sent anyway, never the query string. |
+| `data-page-context="false"` | Don't send the page URL and title with questions (the model then also does not get the outline and text of that page when it is one of the assistant's indexed pages). Only origin and path are sent anyway, never the query string. |
 | `data-message-content="false"` | Leave the answer text out of the `message` event (analytics without content). |
 | `data-target="#help"` | Inline mode: render the chat inside that element (sized by it, always open, no floating button), e.g. on a help-center page or in an app sidebar. |
 | `data-z-index` | Stacking order of the button (`0` to `2147483647`). Default: the widget setting, then the preset (`institutional`: 1035, above Bootstrap's sticky and fixed bars, below its modals), then 2147483000. |

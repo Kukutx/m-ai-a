@@ -103,6 +103,30 @@ Every result carries `previous`: the same case in the previous completed run
 of the suite, so regressions (passed before, fails now) and fixes stand out;
 the console sorts failures first and labels them.
 
+### The site has the answer
+
+Two commands measure how often an assistant says something is missing when its own site states it, and how often it
+talks about its sources instead of answering. Neither stores anything; the second uses model tokens.
+
+```sh
+# Cases from the assistant's indexed pages and its visitors' recent first questions (personal data masked):
+node dist/cli/siteFacts.js --assistant ast_… --per-kind 10 --days 7 --questions 40 --out cases.json
+# Answers them through the preview and scores them; with --before, compares with an earlier result of the same file:
+node dist/cli/siteAnswersEval.js --cases cases.json --base https://your-server --key-file admin-key.txt \
+  --max-usd 2 --out after.json --before before.json
+```
+
+From each page come the facts it states plainly: a list's total (the line written at ingest, or a listing's own
+"12 of 129 results"), a fee when the page names one amount, an event's first day, and the page itself (a question
+about it should cite it). Questions are written in the assistant's language (`--language` to choose; English for a
+language without templates), the site's name is left out of titles, and the same pages give the same cases, so two
+runs of one file compare. A result counts, for the facts: stated, page cited, false "not found" (the answer says it is
+missing) and talk about the sources; for the visitors' questions: "not found" and talk about the sources; and the
+average length. The run stops at `--max-usd`, counted at `--price-in`/`--price-out` USD per million tokens (5 and 25
+unless given). `cases.json` holds suite cases too (`cases[].input`): import them into a suite with
+`POST /v1/admin/evals/{id}/cases` to run them as an evaluation on a schedule. From source: `pnpm site-facts -- …` and
+`pnpm exec tsx src/cli/siteAnswersEval.ts …` in `apps/server`.
+
 ### Trying a change before saving
 
 The assistant editor in the console has a **Try it** chat beside the form. Each question is answered with what the form holds at that moment, saved or not: change the instructions, a guardrail or the sources and ask again. It uses the same guardrails, retrieval, prompt, playbooks and knowledge search as the widget, keeps the turns of the chat as context for follow-up questions, and shows the sources (verified answers marked), whether a guardrail refused the question or the model asked for a person, and the tokens and time used. Nothing is stored and actions, MCP tools and page tools do not run, as in evaluation runs. Over the API it is `POST /v1/admin/assistants/preview` (permission to edit assistants, up to 60 questions a minute per tenant).
@@ -162,7 +186,7 @@ The console opens on **Overview** (`GET /v1/admin/overview?days=7&tz=Europe/Rome
 `GET /v1/admin/insights?days=30` (the console's *Insights* page) summarises a period:
 
 - **Resolved by the assistant**: the share of conversations with at least one answer that the assistant handled on its own. A conversation is *not* resolved when a person was asked for, an answer was rated not helpful, or its last question went without an answer (below). `resolution` has the counts behind the rate. It is a conservative proxy: a visitor who leaves without rating counts as resolved, so read it with satisfaction and handoffs.
-- **Questions without an answer** (`unanswered`, and **Questions without an answer** on the Overview): the knowledge search found nothing for the question (for a short follow-up, also searched with the question before it since 1.0.47: nothing but passages of that earlier topic without the follow-up's own words, and the answer cites none of them), or the assistant, set to answer only from its sources, searched the knowledge again while answering and its answer cites none of it (it says it does not know). Nothing else counts only because the answer cites no source: a greeting or a thank-you counts when the search finds nothing for it, or, without the query rewrite, right after a question finds only that question's topic («perfetto»). An answer from a tool, a playbook, a file or a remembered fact, or from an assistant that may use general knowledge, does not count. Numbers written loosely («[1, 2]», «[ 1 ]») are read as citations when each of them is one of the answer's sources and none is 0 or starts with 0. An answer that cites a source while saying the sources lack what was asked is not recognised yet. A question stopped by a guardrail counts under the guardrails instead. Questions answered before 1.0.46 keep the earlier rule: only those for which nothing was found.
+- **Questions without an answer** (`unanswered`, and **Questions without an answer** on the Overview): the knowledge search found nothing for the question (for a short follow-up, also searched with the question before it since 1.0.47: nothing but passages of that earlier topic without the follow-up's own words, and the answer cites none of them), or the assistant, set to answer only from its sources, searched the knowledge again or opened a page while answering (`open_page`, 1.0.50) and its answer cites none of it (it says it does not know). The visitor's own page, given whole for a question its search did not find it for, is not counted as found. Nothing else counts only because the answer cites no source: a greeting or a thank-you counts when the search finds nothing for it, or, without the query rewrite, right after a question finds only that question's topic («perfetto»). An answer from a tool (other than the search and opening a page), a playbook, a file or a remembered fact, or from an assistant that may use general knowledge, does not count. Numbers written loosely («[1, 2]», «[ 1 ]») are read as citations when each of them is one of the answer's sources and none is 0 or starts with 0. An answer that cites a source while saying the sources lack what was asked is not recognised yet. A question stopped by a guardrail counts under the guardrails instead. Questions answered before 1.0.46 keep the earlier rule: only those for which nothing was found.
 - **Knowledge gaps**: the questions without an answer, most frequent first. *Write the answer* saves one as a verified answer (see below); *Add to a test set* turns it into a test case.
 - **Searches without results**: queries sent to `POST /v1/search` that matched nothing (`searches`).
 - Top questions, answers rated not helpful, tool calls and errors, and guardrail refusals.
