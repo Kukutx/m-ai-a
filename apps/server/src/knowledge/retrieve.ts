@@ -874,6 +874,7 @@ export async function eventsInRange(
       index: 0,
       chunkId: c.id,
       documentId: c.document_id,
+      sourceId: c.source_id,
       title: c.title,
       url: c.url,
       heading: c.heading,

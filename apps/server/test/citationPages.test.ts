@@ -75,6 +75,24 @@ describe("citations of one page", () => {
     expect(citedAnswer("Sabato in piazza [1], concerto alle 18 [2].", parts).text).toBe("Sabato in piazza [1], concerto alle 18 [1].");
   });
 
+  it("joins a page sent in parts to its own first part, also after another item at the same address", () => {
+    const LIST = "https://comune.example/notizie";
+    const passages: SourcePassage[] = [
+      { index: 1, documentId: "faq-imu", sourceId: "portale", title: "Quando si paga l'IMU?", url: LIST, heading: null, content: "L'IMU si paga in due rate." },
+      { index: 2, documentId: "festa-1", sourceId: "portale", title: "Festa di primavera", url: LIST, heading: null, content: "Sabato in piazza dalle 16." },
+      { index: 3, documentId: "festa-2", sourceId: "portale", title: "Festa di primavera", url: LIST, heading: null, content: "Alle 18 il concerto della banda." },
+    ];
+    const answer = "L'IMU si paga in due rate [1]. La festa è sabato in piazza [2], con il concerto alle 18 [3].";
+    const r = citedAnswer(answer, passages);
+    expect(r.text).toBe("L'IMU si paga in due rate [1]. La festa è sabato in piazza [2], con il concerto alle 18 [2].");
+    expect(r.citations.map((c) => [c.index, c.title])).toEqual([
+      [1, "Quando si paga l'IMU?"],
+      [2, "Festa di primavera"],
+    ]);
+    const marks = streamedMarks(() => passages);
+    expect((answer.match(/[\s\S]{1,4}/gu) ?? []).map((piece) => marks.take(piece)).join("") + marks.take("", true)).toBe(r.text);
+  });
+
   it("names a page once in a group of markers, and keeps the group's other markers and separators", () => {
     for (const [answer, text] of [
       ["Costa 22,21 euro [1][2].", "Costa 22,21 euro [1]."],

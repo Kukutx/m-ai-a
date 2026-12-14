@@ -628,7 +628,8 @@ type PagePassage = Pick<SourcePassage, "index" | "documentId" | "sourceId" | "ur
  * to one page (a list of questions, a calendar, the home page), and under one number one would cite the other.
  */
 class PageNumbers {
-  private readonly lead = new Map<string, number>();
+  /** For each document and each address (in a PDF, with its page): the numbers of its rows, in the order they came. */
+  private readonly leads = new Map<string, number[]>();
   /** Numbers that stand under another: their page's number. */
   readonly to = new Map<number, number>();
   /** Each page's number, with the numbers it stands for in the order they came. */
@@ -642,13 +643,15 @@ class PageNumbers {
     if (!s || this.to.has(n) || this.rows.has(n)) return;
     const page = pdfPageOf(s.heading) ?? "";
     const keys = [`document\n${s.documentId}\n${page}`, ...(s.url ? [`address\n${pageAddress(s.url)}\n${page}`] : [])];
-    const same = this.pinned.has(n) ? undefined : keys.map((k) => this.lead.get(k)).find((x) => x !== undefined && this.onePage(this.passage.get(x)!, s));
+    // The first row of one of its keys that is of its page (not only the first row of the key: two items of one source can
+    // share an address, and a page sent in parts joins its own part).
+    const same = this.pinned.has(n) ? undefined : keys.flatMap((k) => this.leads.get(k) ?? []).find((x) => this.onePage(this.passage.get(x)!, s));
     if (same !== undefined) {
       this.to.set(n, same);
       this.rows.get(same)!.push(n);
       return;
     }
-    for (const k of keys) if (!this.lead.has(k)) this.lead.set(k, n);
+    for (const k of keys) this.leads.set(k, [...(this.leads.get(k) ?? []), n]);
     this.rows.set(n, [n]);
   }
   /**
