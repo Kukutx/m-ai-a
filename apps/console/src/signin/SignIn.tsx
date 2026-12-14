@@ -268,7 +268,7 @@ function PasswordStep({
           </>
         ) : null}
         <div className="border-t pt-4 text-center">
-          <Button type="button" variant="link" size="sm" className="h-auto whitespace-normal" onClick={onKey}>
+          <Button type="button" variant="link" size="sm" onClick={onKey}>
             <KeyRound aria-hidden="true" />
             {t("Sign in with the admin key")}
           </Button>

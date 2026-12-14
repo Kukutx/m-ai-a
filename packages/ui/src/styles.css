@@ -24,9 +24,10 @@
 }
 
 /* m-ai-a: keyboard focus that reaches 3:1 on every control (WCAG 1.4.11). shadcn's focus ring is the ring
-   colour at 50 % (about 2.3:1 on white); fields already turn their border the ring colour, and the side menu's
-   entries draw a solid ring. Outside any layer, so it wins over the components' outline-none. */
-:focus-visible:not(input, textarea, select, [data-sidebar="menu-button"]) {
+   colour at 50 % (about 2.3:1 on white); fields already turn their border the ring colour, the side menu's
+   entries draw a solid ring, and titles that take focus for screen readers (tabindex -1) are not controls.
+   Outside any layer, so it wins over the components' outline-none. */
+:focus-visible:not(input, textarea, select, [data-sidebar="menu-button"], [tabindex="-1"]) {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }

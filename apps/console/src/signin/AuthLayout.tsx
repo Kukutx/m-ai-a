@@ -23,6 +23,9 @@ export function BrandMark({ name, logoUrl, className = "size-10" }: { name: stri
   );
 }
 
+/** True until the first sign-in screen of this page load has opened. */
+let firstScreen = true;
+
 export function AuthLayout({
   title,
   description,
@@ -41,9 +44,12 @@ export function AuthLayout({
   const accent = brand?.accentColor ?? null;
   React.useEffect(() => setBrandAccent(accent, theme), [accent, theme]);
   const titleRef = React.useRef<HTMLDivElement>(null);
-  // Each step moves focus to its own title, so a screen reader hears where it is.
+  // A later step moves focus to its own title, so a screen reader hears where it is; the first screen of the page
+  // leaves it in the field that took it (the e-mail), as sign-in pages do.
   React.useEffect(() => {
-    titleRef.current?.focus();
+    const keep = firstScreen && document.activeElement instanceof HTMLInputElement;
+    firstScreen = false;
+    if (!keep) titleRef.current?.focus();
   }, [title]);
   React.useEffect(() => {
     document.title = `${title} · ${name}`;
@@ -72,7 +78,10 @@ export function AuthLayout({
               </CardTitle>
               {description ? <CardDescription>{description}</CardDescription> : null}
             </CardHeader>
-            <CardContent>{children}</CardContent>
+            {/* Long labels on large text (130 %, phones) wrap inside the button instead of running past its edges. */}
+            <CardContent className="[&_[data-slot=button]]:h-auto [&_[data-slot=button]]:min-h-9 [&_[data-slot=button]]:text-center [&_[data-slot=button]]:whitespace-normal">
+              {children}
+            </CardContent>
           </Card>
           <SupportLine contact={brand?.supportContact ?? null} className="text-center" />
         </div>
