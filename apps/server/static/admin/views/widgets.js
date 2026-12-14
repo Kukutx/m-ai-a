@@ -648,6 +648,13 @@ const WIDGET_BG = { light: "#ffffff", dark: "#17181b" };
 const IMAGE_GLYPH =
   '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 3 3 3-3 5 5"/></svg>';
 
+/** The picture frame in a span of class `cls`. */
+const glyph = (cls) => {
+  const span = h("span", { class: cls });
+  span.innerHTML = IMAGE_GLYPH;
+  return span;
+};
+
 // The widget's built-in icons and text colours (built with the widget), loaded once; null when the bundle is missing.
 let lookModule;
 const loadLook = () => (lookModule ??= import("/widget/look.js").catch(() => null));
@@ -671,6 +678,22 @@ function widgetLook(f, t, assistantsList) {
     tx("Moving image (optional)"),
     f.iconUrlAnimated,
     tx("An https:// address of the same picture in motion, played once (for example an animated WebP). The button plays it for 5 seconds when the page opens, with the hint and on hover; once a hint has shown in the visit, or the visitor has opened the chat, later pages show the still image, as for visitors who reduce motion; without a hint it plays on every page until the chat is opened."),
+  );
+  // The header's, the answers' and the start screen's own pictures (1.0.49), whatever the icon.
+  const headerField = field(
+    tx("Header image (optional)"),
+    f.headerIconUrl,
+    tx("An https:// address of the image in the chat header, in place of the icon above (for example the logo without text). If it cannot be loaded, the header shows the icon above."),
+  );
+  const messageField = field(
+    tx("Image beside the answers (optional)"),
+    f.messageIconUrl,
+    tx("An https:// address of a small round image shown beside each answer of the assistant, not beside the replies of a person. If it cannot be loaded, the answers show without it."),
+  );
+  const welcomeField = field(
+    tx("Picture in the welcome message (optional)"),
+    f.welcomeImageUrl,
+    tx("An https:// address of a still picture shown above the greeting on the start screen (for example the mascot, square, shown 120 px high). If it cannot be loaded, the start screen shows without it."),
   );
   const shapeField = field(tx("Button shape"), f.launcherShape);
   const labelHelp = h("span");
@@ -703,7 +726,10 @@ function widgetLook(f, t, assistantsList) {
     f.iconUrl.required = choice === "url";
     // A moving image stands in for a still one only.
     movingField.hidden = choice !== "url" && choice !== "brand";
-    caption.hidden = choice !== "url";
+    const header = !!f.headerIconUrl.value.trim();
+    const answers = !!f.messageIconUrl.value.trim();
+    const greeting = !!f.welcomeImageUrl.value.trim();
+    caption.hidden = choice !== "url" && !header && !answers && !greeting;
     brandNote.hidden = choice !== "brand";
     brandNote.className = logo ? "small muted" : "notice warn small";
     brandNote.textContent = logo
@@ -757,14 +783,25 @@ function widgetLook(f, t, assistantsList) {
       h(
         "div",
         { class: `wl-head${mode === "dark" ? " dark" : ""}${preset === "institutional" ? " solid" : ""}` },
-        h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18)),
+        header
+          ? glyph("wl-avatar img own")
+          : h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18)),
         h("span", { class: "wl-name", text: name }),
       ),
       button,
+      // The start screen's picture and an answer's, when set: frames, as the console shows no image at an address.
+      answers || greeting
+        ? h(
+            "div",
+            { class: `wl-chat${mode === "dark" ? " dark" : ""}` },
+            greeting ? glyph("wl-welcome") : null,
+            h("span", { class: "wl-answer" }, answers ? glyph("wl-answer-icon") : null, h("span", { class: "wl-lines" }, h("i"), h("i"))),
+          )
+        : null,
     );
   }
   for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.position, f.assistantId]) el.addEventListener("change", update);
-  for (const el of [f.accent, f.iconUrl, f.launcherLabel]) el.addEventListener("input", update);
+  for (const el of [f.accent, f.iconUrl, f.launcherLabel, f.headerIconUrl, f.messageIconUrl, f.welcomeImageUrl]) el.addEventListener("input", update);
   update();
   loadLook().then((m) => {
     look = m;
@@ -780,7 +817,7 @@ function widgetLook(f, t, assistantsList) {
       h(
         "div",
         { class: "two" },
-        h("div", { class: "wl-col" }, field(tx("Icon"), f.icon), brandNote, urlField, movingField),
+        h("div", { class: "wl-col" }, field(tx("Icon"), f.icon), brandNote, urlField, movingField, headerField, messageField, welcomeField),
         h("div", { class: "wl-col" }, h("p", { class: "small muted", text: tx("Preview") }), stage, caption),
       ),
       h("div", { class: "two" }, field(tx("Button text"), f.launcherLabel, labelHelp), shapeField),
@@ -942,6 +979,9 @@ function widgetForm(w, assistantsList, done, settings = null) {
     ),
     launcherSize: choice([["", tx("Standard (56 px)")], ["64", tx("Large (64 px)")], ["72", tx("Extra large (72 px)")]], t.launcherSize ? String(t.launcherSize) : ""),
     iconUrlAnimated: h("input", { type: "url", value: t.iconUrlAnimated ?? "", placeholder: "https://…/avatar.webp" }),
+    headerIconUrl: h("input", { type: "url", value: t.headerIconUrl ?? "", placeholder: "https://…/mark.svg" }),
+    messageIconUrl: h("input", { type: "url", value: t.messageIconUrl ?? "", placeholder: "https://…/mark-64.png" }),
+    welcomeImageUrl: h("input", { type: "url", value: t.welcomeImageUrl ?? "", placeholder: "https://…/welcome-320.png" }),
     teaser: h("input", { value: t.teaser ?? "", maxlength: 140, placeholder: tx("none") }),
     teaserDelay: h("input", { type: "number", min: 0, max: 120, value: String(t.teaserDelay ?? 8) }),
     teaserMode: choice([["", tx("Once per visit")], ["rotate", tx("With the suggested questions, in turn")]], t.teaserMode === "rotate" ? "rotate" : ""),
@@ -1074,6 +1114,10 @@ function widgetForm(w, assistantsList, done, settings = null) {
             sections: f.sections.value ? f.sections.value === "true" : undefined,
             ...look.value(),
             launcherShape: f.launcherShape.value || undefined,
+            // The pictures of 1.0.49: left out when empty, so the public config stays as it was.
+            headerIconUrl: textOrNull(f.headerIconUrl) ?? undefined,
+            messageIconUrl: textOrNull(f.messageIconUrl) ?? undefined,
+            welcomeImageUrl: textOrNull(f.welcomeImageUrl) ?? undefined,
             launcherLabel: textOrNull(f.launcherLabel),
             // The button settings of 1.0.47: left out at their defaults, so the widget stays as it was.
             launcherStyle: f.launcherStyle.value || undefined,

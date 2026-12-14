@@ -2,6 +2,16 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.49 (Unreleased)
+
+### Changed
+
+- **The chat header, the assistant's answers and the start screen can each show a picture of their own (widget settings, off by default).** In *Widgets → Edit → Icon of the button and the header*, whatever the icon: **Header image (optional)** shows in the chat header in place of the button's icon or image, whole, at 34 px (40 px in the coloured header of the Institutional style), so the button can show a mascot and the header a logo; **Image beside the answers (optional)** shows a small round image (28 px) beside each answer of the assistant and its "writing" dots, not beside a person's replies, the visitor's questions or notices, with the answer, its sources, cards and buttons after it; **Picture in the welcome message (optional)** shows a still picture above the greeting on the start screen, 120 px high (80 px in a window at most 640 px high, none at most 480 px high), at the start of the line, decorative (no alternative text). Each is an `https://` address; each keeps its size while it loads, so nothing moves when it comes late, and the widget adds no motion to it. One that cannot be loaded is left out: the header shows the button's image, then the built-in icon, the answers and the start screen show without it (from then on in that page, without asking again). The console's preview shows a frame where each goes, with short help in English, Italian and Chinese. Admin API and public config: `theme.headerIconUrl`, `theme.messageIconUrl` and `theme.welcomeImageUrl` (an `https://` address, or `null`; another address is refused with `400`); absent unless saved, so a widget without them serves the config it served before; there are no `data-*` attributes for them ([theming](docs/theming.md#start-screen-and-header)). They are drawn by the chat UI (1,636 B, 487 B compressed; its budget is now 185 KB); the loader every page loads is unchanged. Sites with a Content Security Policy that name image hosts add these images' hosts to `img-src`.
+
+### Rolling back to 1.0.48
+
+- **Theme pictures:** a 1.0.48 widget ignores `headerIconUrl`, `messageIconUrl` and `welcomeImageUrl`: the header shows the button's icon or image again, the answers no image and the start screen no picture. The settings stay stored until the widget is saved on 1.0.48, which drops them. No migration.
+
 ## 1.0.47
 
 ### Before you upgrade

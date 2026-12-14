@@ -5,12 +5,12 @@
  */
 import type { Citation } from "@m-ai-a/protocol";
 import type { Client } from "../client.js";
-import { DOTS, I, LINK_ICONS, fileLabel, h, link, markdownOptions } from "../dom.js";
+import { DOTS, I, LINK_ICONS, fileLabel, h, link, markdownOptions, themeImage } from "../dom.js";
 import { clock, formatDate, maskedData } from "../format.js";
 import type { Strings } from "../i18n/types.js";
 import { webUrl } from "../links.js";
 import { citationNumbers, plainText, renderMarkdown, safeUrl } from "../markdown.js";
-import type { MountContext } from "../shared.js";
+import { safeImageUrl, type MountContext } from "../shared.js";
 import { tabsOn, type Env, type Nav } from "../state.js";
 import { pausedScreen } from "../views/paused.js";
 import type { ChatController } from "./controller.js";
@@ -184,7 +184,10 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   // The focus in an offer's card stays where it was when the message is drawn again (its answer streams on).
   const active = (wrap.getRootNode() as Document | ShadowRoot).activeElement;
   const kept = vm.proposal && active && wrap.contains(active) ? (active as HTMLElement).dataset.k : undefined;
+  // The picture beside an answer is kept while it is drawn again (an answer streams), so it does not load again.
+  const icon = wrap.querySelector<HTMLImageElement>(":scope > .ga-msg-icon");
   wrap.replaceChildren();
+  wrap.classList.remove("ga-with-icon");
   if (vm.role === "user") {
     wrap.appendChild(speakerLabel(env, vm));
     if (vm.images?.length) wrap.appendChild(imageRow(d, vm.images));
@@ -280,6 +283,25 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
     wrap.appendChild(box);
   }
   if (answered) wrap.appendChild(answered);
+  // The assistant's picture beside its answers (1.0.49), not beside a person's replies. Last, so it changes no
+  // :first-child rule; placed by CSS.
+  const pic = vm.author ? null : answerIcon(d, icon);
+  wrap.classList.toggle("ga-with-icon", !!pic);
+  if (pic) wrap.appendChild(pic);
+}
+
+/**
+ * The picture beside the assistant's answers (theme.messageIconUrl), `kept` when it is the one already drawn. One that
+ * cannot be loaded goes from every answer, which then reads as without it.
+ */
+function answerIcon(d: MessageDeps, kept: HTMLImageElement | null): HTMLImageElement | null {
+  const url = d.env.cfg?.theme.messageIconUrl;
+  if (kept && kept.src === safeImageUrl(url, d.client.base)) return kept;
+  return themeImage(url, d.client.base, "ga-msg-icon", 28, (img) => {
+    const root = img.getRootNode() as Document | ShadowRoot;
+    root.querySelectorAll(".ga-with-icon").forEach((m) => m.classList.remove("ga-with-icon"));
+    root.querySelectorAll(".ga-msg-icon").forEach((i) => i.remove());
+  });
 }
 
 /** The answer's sources, numbered as cited in the text. */
