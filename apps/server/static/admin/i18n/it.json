@@ -2327,5 +2327,9 @@
 "When the API gives the event's last day in a field of its own.": "Quando l'API dà l'ultimo giorno dell'evento in un campo a sé.",
 "event {0}": "evento {0}",
 "Events page (optional)": "Pagina degli eventi (facoltativa)",
-"The site's page that lists all events: the assistant gives it when a period has more events than it lists.": "La pagina del sito che elenca tutti gli eventi: l'assistente la indica quando un periodo ha più eventi di quanti ne elenca."
+"The site's page that lists all events: the assistant gives it when a period has more events than it lists.": "La pagina del sito che elenca tutti gli eventi: l'assistente la indica quando un periodo ha più eventi di quanti ne elenca.",
+"Days kept on the device": "Giorni di conservazione sul dispositivo",
+"1 to 30 calendar days from when the visitor chooses to keep it. The menu shows the end date.": "Da 1 a 30 giorni di calendario da quando il visitatore sceglie di conservarla. Il menu mostra la data di scadenza.",
+"Visitors can keep a conversation on their device": "I visitatori possono conservare una conversazione sul proprio dispositivo",
+"The chat's menu lets visitors keep a conversation, so it reopens after the browser is closed. Meanwhile anyone using the same browser can open it: on kiosks and other public computers, leave this off. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way.": "Il menu della chat permette ai visitatori di conservare una conversazione, che così si riapre anche dopo la chiusura del browser. Nel frattempo chiunque usi lo stesso browser può aprirla: sui chioschi e sugli altri computer pubblici lascia l'opzione disattivata. Non è offerta ai visitatori autenticati. Sul server le conversazioni restano comunque per il periodo di conservazione indicato in Impostazioni."
 }

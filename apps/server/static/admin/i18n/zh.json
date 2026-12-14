@@ -2327,5 +2327,9 @@
 "When the API gives the event's last day in a field of its own.": "当 API 把活动的最后一天放在单独的字段里时填写。",
 "event {0}": "活动 {0}",
 "Events page (optional)": "活动列表页面（可选）",
-"The site's page that lists all events: the assistant gives it when a period has more events than it lists.": "网站上列出全部活动的页面：当某段时间内的活动多于助手列出的数量时，助手会给出这个链接。"
+"The site's page that lists all events: the assistant gives it when a period has more events than it lists.": "网站上列出全部活动的页面：当某段时间内的活动多于助手列出的数量时，助手会给出这个链接。",
+"Days kept on the device": "在设备上保留的天数",
+"1 to 30 calendar days from when the visitor chooses to keep it. The menu shows the end date.": "从访客选择保留时起算，1 到 30 个日历日。菜单会显示到期日期。",
+"Visitors can keep a conversation on their device": "访客可以在自己的设备上保留对话",
+"The chat's menu lets visitors keep a conversation, so it reopens after the browser is closed. Meanwhile anyone using the same browser can open it: on kiosks and other public computers, leave this off. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way.": "聊天菜单让访客可以保留一段对话，关闭浏览器后仍能再次打开。在此期间，使用同一浏览器的任何人都能打开它：在自助终端和其他公共电脑上请保持关闭。已登录的访客不会看到此选项。无论如何，服务器都会按“设置”中的保留期限保存对话。"
 }

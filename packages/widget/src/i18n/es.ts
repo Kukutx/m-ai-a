@@ -142,4 +142,12 @@ export default {
   contactMail: "Enviar un correo",
   aiTag: "IA",
   aiAssistant: "Asistente con inteligencia artificial",
+  keepFor: "Conservar {n} días",
+  keepForOne: "Conservar 1 día",
+  keepHint: "Solo en este dispositivo",
+  keepStop: "Dejar de conservar",
+  keptUntil: "Conservada hasta el {date}",
+  kept: "Esta conversación se conserva en este dispositivo hasta el {date}, incluso después de cerrar el navegador. Cualquier persona que use este navegador podrá abrirla.",
+  unkept: "Esta conversación ya no se conserva en este dispositivo: desaparecerá al cerrar esta pestaña.",
+  keepServer: "El servidor la conserva aparte, según las normas de este sitio.",
 } satisfies Strings;

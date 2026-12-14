@@ -28,6 +28,7 @@ export const I = {
   chevron: svg('<path d="M9 6l6 6-6 6"/>', 16, "ga-dir"),
   more: svg('<circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/>', 20),
   history: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>'),
+  keep: svg('<path d="M6 3h12v18l-6-4-6 4z"/>'),
   back: svg('<path d="M15 18l-6-6 6-6"/>'),
   close: svg(P.cross),
   expand: svg('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>'),

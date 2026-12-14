@@ -142,4 +142,12 @@ export default {
   contactMail: "Send an e-mail",
   aiTag: "AI",
   aiAssistant: "Assistant powered by artificial intelligence",
+  keepFor: "Keep for {n} days",
+  keepForOne: "Keep for 1 day",
+  keepHint: "On this device only",
+  keepStop: "Stop keeping",
+  keptUntil: "Kept until {date}",
+  kept: "This conversation stays on this device until {date}, even after you close the browser. Anyone using this browser can open it.",
+  unkept: "This conversation is no longer kept on this device: it goes when you close this tab.",
+  keepServer: "The server keeps it separately, under this site's rules.",
 } satisfies Strings;

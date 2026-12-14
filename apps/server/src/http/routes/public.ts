@@ -5,6 +5,7 @@ import {
   BRAND_ICON_FALLBACK,
   CreateSessionRequest,
   ErrorCode,
+  KEEP_DAYS_DEFAULT,
   PROTOCOL_VERSION,
   PublicWidgetConfig,
   Session,
@@ -96,6 +97,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       const languages = handoff.enabled
         ? Object.fromEntries(Object.entries(local.languages).map(([l, v]) => [l, { ...v, handoff: messages(l).handoffCard }]))
         : local.languages;
+      const { keep, keepDays, ...features } = widget.features;
       const body: PublicWidgetConfig = {
         widgetId: widget.id,
         assistant: {
@@ -116,11 +118,14 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         ...(answerLanguages.mode === "list" ? { answerLanguages: answerLanguages.list } : {}),
         ...(quotes ? { answerMode: "quotes" as const } : {}),
         features: {
-          ...widget.features,
+          ...features,
           voice: widget.features.voice ?? false,
           attachments: widget.features.attachments === true && models.supportsVision(assistant.model_alias),
           files: widget.features.attachments === true && models.hasLanguageModel(assistant.model_alias),
           helpCenter: widget.features.helpCenter === true,
+          // Visitors may keep a conversation on their device (1.0.49), for this many days; absent while off, and with
+          // local storage (where it is stored but not offered, as the console shows it).
+          ...(keep && widget.features.storage === "session" ? { keep, keepDays: keepDays ?? KEEP_DAYS_DEFAULT } : {}),
         },
         access: widget.access,
         signInUrl: widget.sign_in_url,
