@@ -13,7 +13,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { createLogger } from "../src/lib/log.js";
-import { ackGiven, ackText, privacyAckOf } from "../src/lib/privacyAck.js";
+import { ackGiven, ackNotice, ackText, privacyAckOf, requireAckBefore } from "../src/lib/privacyAck.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
 
@@ -57,20 +57,103 @@ describe("privacy acknowledgement texts", () => {
     expect(WidgetInput.safeParse({ ...base, theme: { privacyUrl: NOTICE, privacyAck: { enabled: true, texts: { EN: "x" } } } }).success).toBe(false);
   });
 
-  it("changes the version with the address or any text, and asks again after the days set", () => {
+  it("changes the version with the address or the visitor's text, and asks again after the days set", () => {
     const theme = (over: object) => ({ theme: { privacyUrl: NOTICE, privacyAck: { enabled: true, texts: {}, reaskDays: null, ...over } } }) as never;
     const v = privacyAckOf(theme({}))!.version;
     expect(privacyAckOf(theme({}))!.version).toBe(v);
-    expect(privacyAckOf(theme({ texts: { en: "Read [it]" } }))!.version).not.toBe(v);
+    const english = (over: object) => ackNotice(privacyAckOf(theme(over))!, "en", null).version;
+    expect(english({ texts: { en: "Read [it]" } })).not.toBe(english({}));
     expect(privacyAckOf({ theme: { privacyUrl: `${NOTICE}-2`, privacyAck: { enabled: true, texts: {}, reaskDays: null } } } as never)!.version).not.toBe(v);
     expect(privacyAckOf(theme({ enabled: false }))).toBeNull();
     expect(privacyAckOf({ theme: { privacyUrl: null, privacyAck: { enabled: true } } } as never)).toBeNull();
     const ack = privacyAckOf(theme({ reaskDays: 2 }))!;
     const day = 86_400_000;
-    expect(ackGiven({ privacy_ack_version: ack.version, privacy_ack_at: new Date(Date.now() - day) }, ack)).toBe(true);
-    expect(ackGiven({ privacy_ack_version: ack.version, privacy_ack_at: new Date(Date.now() - 3 * day) }, ack)).toBe(false);
-    expect(ackGiven({ privacy_ack_version: "old", privacy_ack_at: new Date() }, ack)).toBe(false);
-    expect(ackGiven({ privacy_ack_version: ack.version, privacy_ack_at: null }, ack)).toBe(false);
+    const v2 = ackNotice(ack, "it", null).version;
+    expect(ackGiven({ privacy_ack_version: v2, privacy_ack_at: new Date(Date.now() - day) }, ack, "it")).toBe(true);
+    expect(ackGiven({ privacy_ack_version: v2, privacy_ack_at: new Date(Date.now() - 3 * day) }, ack, "it")).toBe(false);
+    expect(ackGiven({ privacy_ack_version: "old", privacy_ack_at: new Date() }, ack, "it")).toBe(false);
+    expect(ackGiven({ privacy_ack_version: v2, privacy_ack_at: null }, ack, "it")).toBe(false);
+  });
+});
+
+/**
+ * The version a visitor acknowledges (1.0.50): only what that visitor is shown, their language's text and their notice
+ * address. 1.0.49 hashed every text of every language into one version, so a text added for one language asked everybody
+ * again; its acknowledgements still count where the visitor's notice is the same.
+ */
+describe("the version a visitor acknowledges", () => {
+  /** 1.0.49's version of a widget with the address NOTICE and no text of its own (computed with 1.0.49's built-in texts). */
+  const V1049 = "UFo5uaLExm_kOwgo";
+  const widget = (texts: Record<string, string> = {}, versions: Record<string, object> = {}, url = NOTICE) =>
+    privacyAckOf({ id: "wgt_1", default_locale: "it", texts: versions, theme: { privacyUrl: url, privacyAck: { enabled: true, texts, reaskDays: null } } } as never)!;
+  const version = (ack: ReturnType<typeof widget>, locale: string) => ackNotice(ack, locale, "it").version;
+  const given = (ack: ReturnType<typeof widget>, v: string, locale: string) => ackGiven({ privacy_ack_version: v, privacy_ack_at: new Date() }, ack, locale);
+
+  it("changes for a visitor only with their own text or notice address", () => {
+    const plain = widget();
+    const visitors = ["it-IT", "en-GB", "sl-SI", "ar", "nl-NL"];
+    const before = Object.fromEntries(visitors.map((l) => [l, version(plain, l)]));
+    // Another language's own text: only its visitors are asked again.
+    const french = widget({ fr: "J'ai lu la [politique de confidentialité] de la commune" });
+    for (const l of visitors) expect(version(french, l), l).toBe(before[l]);
+    expect(version(french, "fr-FR")).not.toBe(version(plain, "fr-FR"));
+    // A built-in text added for another language: nobody else is asked again.
+    const builtIn = PRIVACY_ACK_TEXTS as Record<string, string>;
+    builtIn.nl = "Ik heb de [privacyverklaring] gelezen";
+    try {
+      const dutch = widget();
+      for (const l of ["it-IT", "en-GB", "sl-SI", "ar"]) expect(version(dutch, l), l).toBe(before[l]);
+      expect(version(dutch, "nl-NL")).not.toBe(before["nl-NL"]);
+    } finally {
+      delete builtIn.nl;
+    }
+    // A language's own notice address: only that language's visitors.
+    const english = widget({}, { en: { privacyUrl: `${NOTICE}-en` } });
+    expect(version(english, "en-GB")).not.toBe(before["en-GB"]);
+    for (const l of ["it-IT", "sl-SI", "ar", "nl-NL"]) expect(version(english, l), l).toBe(before[l]);
+    // Their own text, and the main address, ask again.
+    expect(version(widget({ it: "Ho letto l'[informativa] del Comune" }), "it-IT")).not.toBe(before["it-IT"]);
+    for (const l of visitors) expect(version(widget({}, {}, `${NOTICE}/v2`), l), l).not.toBe(before[l]);
+    // Visitors shown the same notice share a version: the main language's is the config's.
+    expect(version(plain, "it-IT")).toBe(plain.version);
+    expect(version(plain, "nl-NL")).toBe(plain.version);
+    expect(version(plain, "sl-SI")).not.toBe(plain.version);
+  });
+
+  it("still counts an acknowledgement given on 1.0.49 where the visitor's notice is the same, not where it changed", () => {
+    const plain = widget();
+    // Italian, English and the other languages 1.0.49 had texts for read the same text at the same address.
+    for (const l of ["it-IT", "en-GB", "fr", "de", "es", "pt-BR", "zh", "ja", "nl-NL"]) expect(given(plain, V1049, l), l).toBe(true);
+    // Slovenian, Romanian, Albanian, Arabic and Ukrainian visitors read the Italian text on 1.0.49: they are asked again.
+    for (const l of ["sl-SI", "ro", "sq", "ar", "uk-UA"]) expect(given(plain, V1049, l), l).toBe(false);
+    expect(given(plain, "UFo5uaLExm_kOwgX", "it-IT")).toBe(false);
+    // A Slovenian visitor whose widget had its own Slovenian text then reads the same one now.
+    const own = widget({ sl: "Prebral sem [obvestilo] občine" });
+    for (const l of ["sl-SI", "it-IT", "en-GB"]) expect(given(own, "nWtbyIT5g25ORznm", l), l).toBe(true);
+    for (const l of ["ro", "sq", "ar", "uk-UA"]) expect(given(own, "nWtbyIT5g25ORznm", l), l).toBe(false);
+    // A Slovenian address of its own, not shown by 1.0.49 (no Slovenian chat then): Slovenian visitors are asked again.
+    const slAddress = widget({}, { sl: { privacyUrl: `${NOTICE}-sl` } });
+    expect(given(slAddress, V1049, "it-IT")).toBe(true);
+    expect(given(slAddress, V1049, "sl-SI")).toBe(false);
+    // Another 1.0.49 version (another address) never counts.
+    expect(given(widget({}, {}, `${NOTICE}/v2`), V1049, "it-IT")).toBe(false);
+  });
+
+  it("takes a 1.0.49 version before a search only where it still counts, and refuses with the visitor's notice", () => {
+    const w = { id: "wgt_1", default_locale: "it", texts: {}, theme: { privacyUrl: NOTICE, privacyAck: { enabled: true, texts: {}, reaskDays: null, alsoBefore: ["search"] } } } as never;
+    expect(() => requireAckBefore(w, "search", V1049, "it-IT")).not.toThrow();
+    expect(() => requireAckBefore(w, "search", V1049, "en")).not.toThrow();
+    let refused: { details?: { version: string; text: string } } | null = null;
+    try {
+      requireAckBefore(w, "search", V1049, "sl-SI");
+    } catch (err) {
+      refused = err as never;
+    }
+    expect(refused?.details?.text).toBe("Prebral/-a sem obvestilo o varstvu osebnih podatkov");
+    expect(refused?.details?.version).toBe(version(widget(), "sl-SI"));
+    expect(() => requireAckBefore(w, "search", refused!.details!.version, "sl-SI")).not.toThrow();
+    // The Italian visitor's current version is not the Slovenian one.
+    expect(() => requireAckBefore(w, "search", version(widget(), "it-IT"), "sl-SI")).toThrow();
   });
 });
 
@@ -103,8 +186,8 @@ describe.skipIf(!DB)("privacy acknowledgement over the public API (postgres)", (
     const w = await json(req("PATCH", `/v1/admin/widgets/${widgetId}`, { admin: true, body: { theme: { ...theme, privacyUrl, privacyAck } } }), 200);
     return w.theme;
   };
-  const session = async (locale = "it-IT") =>
-    (await json(req("POST", "/v1/sessions", { body: { widgetId, anonymousId: "anon-privacy-abcdefghijklmnop", locale } }), 201)).token as string;
+  const session = async (locale = "it-IT", anonymousId = "anon-privacy-abcdefghijklmnop") =>
+    (await json(req("POST", "/v1/sessions", { body: { widgetId, anonymousId, locale } }), 201)).token as string;
   const newConversation = async (token: string) => (await json(req("POST", "/v1/conversations", { token, body: {} }), 201)).id as string;
   const ask = (token: string, conv: string) => req("POST", `/v1/conversations/${conv}/runs`, { token, body: { content: "Come posso pagare la TARI?" } });
   const acknowledge = (token: string, conv: string, version: string) => req("POST", `/v1/conversations/${conv}/privacy-ack`, { token, body: { version } });
@@ -323,5 +406,64 @@ describe.skipIf(!DB)("privacy acknowledgement over the public API (postgres)", (
     } finally {
       await patch({ defaultLocale: "it", texts: {} });
     }
+  });
+
+  it("asks a visitor again only when the notice they are shown changes, and gives a text-only client each one's version", async () => {
+    await setAck({ enabled: true });
+    const token = await session("it-IT", "anon-privacy-v150-italian-visitor");
+    const conv = await newConversation(token);
+    const v = (await json(ask(token, conv), 428)).error.details.version;
+    await json(acknowledge(token, conv, v), 200);
+    await settled(token, (await json(ask(token, conv), 202)).run.id);
+    // A French text of the widget's own: the Italian visitor goes on without being asked again.
+    await setAck({ enabled: true, texts: { fr: "J'ai lu la [politique de confidentialité] de la commune" } });
+    await settled(token, (await json(ask(token, conv), 202)).run.id);
+    // The config: the main notice's version (Italian, and every language without a notice of its own), then the others'.
+    const cfg = (await json(req("GET", `/v1/widgets/${widgetId}/config`), 200)).privacyAck;
+    expect(cfg.version).toBe(v);
+    expect(cfg.versions.it).toBeUndefined();
+    const fr = await session("fr-FR", "anon-privacy-v150-french-visitor");
+    const french = (await json(ask(fr, await newConversation(fr)), 428)).error.details;
+    expect(french.text).toBe("J'ai lu la politique de confidentialité de la commune");
+    expect(cfg.versions.fr).toBe(french.version);
+    // A text-only client: the refusal's version, acknowledged, lets the question through; the Italian one does not.
+    const sl = await session("sl-SI", "anon-privacy-v150-slovenian-visitor");
+    const slConv = await newConversation(sl);
+    const slovenian = (await json(ask(sl, slConv), 428)).error.details;
+    expect(slovenian.text).toBe("Prebral/-a sem obvestilo o varstvu osebnih podatkov");
+    expect([slovenian.version === v, slovenian.version]).toEqual([false, cfg.versions.sl]);
+    expect((await json(acknowledge(sl, slConv, v), 428)).error.details.version).toBe(slovenian.version);
+    expect((await json(acknowledge(sl, slConv, slovenian.version), 200)).version).toBe(slovenian.version);
+    await settled(sl, (await json(ask(sl, slConv), 202)).run.id);
+  });
+
+  it("counts an acknowledgement stored by 1.0.49 for Italian and English visitors, whose notice is the same, not for Slovenian ones", async () => {
+    await setAck({ enabled: true });
+    /** 1.0.49's version of this widget (the address NOTICE, no text of its own), as its conversations and browsers hold it. */
+    const V1049 = "UFo5uaLExm_kOwgo";
+    const cfg = (await json(req("GET", `/v1/widgets/${widgetId}/config`), 200)).privacyAck;
+    const t = { it: await session("it-IT", "anon-privacy-v149-italian-visitor"), en: await session("en-GB", "anon-privacy-v149-english-visitor"), sl: await session("sl-SI", "anon-privacy-v149-slovenian-visitor") };
+    const c = { it: await newConversation(t.it), en: await newConversation(t.en), sl: await newConversation(t.sl) };
+    await sql`UPDATE conversations SET privacy_ack_version = ${V1049}, privacy_ack_at = now() - interval '2 days' WHERE id IN ${sql([c.it, c.en, c.sl])}`;
+    await settled(t.it, (await json(ask(t.it, c.it), 202)).run.id);
+    await settled(t.en, (await json(ask(t.en, c.en), 202)).run.id);
+    // Slovenian visitors read the Italian text on 1.0.49: they read their own now, and are asked for it.
+    const slovenian = (await json(ask(t.sl, c.sl), 428)).error.details;
+    expect(slovenian.text).toBe("Prebral/-a sem obvestilo o varstvu osebnih podatkov");
+    expect((await json(acknowledge(t.sl, c.sl, V1049), 428)).error.details.version).toBe(slovenian.version);
+    const slStarted = await json(req("POST", "/v1/conversations", { token: t.sl, body: { privacyAckVersion: V1049 } }), 201);
+    expect(slStarted.privacyAcknowledgedAt).toBeNull();
+    // Browsers keep 1.0.49's version: the config says for which languages it still counts.
+    expect(cfg.earlier.version).toBe(V1049);
+    expect(cfg.earlier.languages).toEqual(expect.arrayContaining(["it", "en", "fr", "de", "es", "pt", "zh", "ja"]));
+    for (const l of ["sl", "ro", "sq", "ar", "uk"]) expect(cfg.earlier.languages).not.toContain(l);
+    // Sent by such a browser it is taken, and the conversation holds the current version.
+    const fresh = await newConversation(t.it);
+    expect((await json(acknowledge(t.it, fresh, V1049), 200)).version).toBe(cfg.version);
+    const started = await json(req("POST", "/v1/conversations", { token: t.en, body: { privacyAckVersion: V1049 } }), 201);
+    expect(started.privacyAcknowledgedAt).not.toBeNull();
+    const rows = await sql<{ id: string; privacy_ack_version: string }[]>`SELECT id, privacy_ack_version FROM conversations WHERE id IN ${sql([fresh, started.id])}`;
+    // The English visitor's current version is English's own (its built-in text differs from the main one).
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.privacy_ack_version]))).toEqual({ [fresh]: cfg.version, [started.id]: cfg.versions.en });
   });
 });

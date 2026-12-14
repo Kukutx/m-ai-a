@@ -18,7 +18,7 @@ import { MessageView } from "./chat/message-view.js";
 import { availability, handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
 import { Composer } from "./composer.js";
-import { keptAck, PrivacyAck } from "./privacy-ack.js";
+import { configNotice, keptNotice, PrivacyAck } from "./privacy-ack.js";
 import { I, h, label, retint, themeImage } from "./dom.js";
 import { errorText } from "./format.js";
 import en from "./i18n/en.js";
@@ -609,8 +609,8 @@ class App {
    */
   private ackVersion(): string | null {
     if (this.built) return this.searchAck.acknowledged() ?? this.ack.acknowledged();
-    const a = this.env.cfg?.privacyAck;
-    return a && keptAck(this.client.get("privacyAck"), a.version, a.reaskDays) ? a.version : null;
+    const n = configNotice(this.env, this.asked() ?? this.env.lang);
+    return n && keptNotice(this.client.get("privacyAck"), n) ? n.version : null;
   }
 
   private readonly onPopState = () => {

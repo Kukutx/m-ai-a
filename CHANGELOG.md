@@ -6,7 +6,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 
 ### New
 
-- Add Slovenian, Romanian, Albanian, Arabic and Ukrainian to the chat widget and server messages, with automatic language detection and a right-to-left Arabic chat panel. The new built-in privacy texts renew the acknowledgement and reopen the privacy review for widgets that require it.
+- Add Slovenian, Romanian, Albanian, Arabic and Ukrainian to the chat widget and server messages, with automatic language detection and a right-to-left Arabic chat panel. **The privacy acknowledgement is asked again only of visitors whose notice changed:** each visitor acknowledges the version of what they are shown, their language's text and their notice address, so a text added or changed in one language (built-in or the widget's own) no longer asks everybody again. Public config: `privacyAck.version` is the main notice's, the new `privacyAck.versions` holds the other languages', and the `428 privacy_ack_required` carries the visitor's version as before ([api](docs/api.md#privacy-acknowledgement)). After the upgrade, visitors of these five languages read the built-in text in their language instead of the main language's and are asked once again; everybody else is not: an acknowledgement given on 1.0.49 still counts where the visitor reads the same text at the same address (`privacyAck.earlier`; the widget keeps it as the current version on the visitor's next visit). This compatibility path can be removed in 1.1.0; then only visitors who have not opened the chat since 1.0.49 are asked again. The new built-in texts reopen the privacy review of widgets that ask for the acknowledgement.
 
 ## 1.0.49
 
