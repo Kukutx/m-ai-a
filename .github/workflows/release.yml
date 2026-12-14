@@ -51,6 +51,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
+          # A release builds from a clean install: no cache another workflow could have written.
+          package-manager-cache: false
       - name: React package
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -116,6 +118,7 @@ jobs:
         with:
           node-version: 26
           registry-url: https://registry.npmjs.org
+          package-manager-cache: false
       - name: Publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
