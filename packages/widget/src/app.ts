@@ -161,6 +161,11 @@ class App {
   private tabs: TabProbe | null = null;
   /** Each open's question to the other tabs; a close or a later open makes an earlier one's answer moot. */
   private gateSeq = 0;
+  /** This open has not decided yet whether to ask first (resumeGate): see decide(). */
+  private deciding = false;
+  /** Settles once the open under way has decided: a question or a request for a person sent meanwhile waits for it. */
+  private decision: Promise<void> = Promise.resolve();
+  private decisionMade: () => void = () => {};
   private historyBtn!: HTMLButtonElement;
   /** Keep the conversation on this device, or stop (1.0.49): its text, and under it what that means. */
   private keepBtn!: HTMLButtonElement;
@@ -194,7 +199,7 @@ class App {
     // after the view that made it has handled its own error.
     client.onSignInRequired = () => setTimeout(() => this.nav.view !== "signin" && this.showSignIn());
     this.chat = new ChatController(
-      { client, ctx, env: this.env, ready: () => this.ready(), view: this.chatView(), locale: () => this.asked(), chosen: () => this.chosen() },
+      { client, ctx, env: this.env, ready: () => this.ready().then(() => this.decision), deciding: () => (this.deciding ? this.decision : null), view: this.chatView(), locale: () => this.asked(), chosen: () => this.chosen() },
       ctx.initial.context,
     );
     // The browser's state was someone else's (see Client.own): nothing of it is shown, or still loading. A
@@ -503,16 +508,18 @@ class App {
       this.configPromise = null;
     // A conversation on screen from before: out of sight until it is known whether to ask first (the settings may be
     // read again, which takes a moment), so nothing of one the visitor closed shows meanwhile (1.0.50).
-    const veil = !this.resumed && !this.ctx.options.inline && (!!chat.conversationId || chat.messages.length > 0);
-    if (veil) this.body.style.visibility = "hidden";
+    const seq = this.decide(!this.resumed && !this.ctx.options.inline && (!!chat.conversationId || chat.messages.length > 0));
     this.ready()
       .then(async () => {
         // Opened again with a conversation on this device (1.0.50), first: one the visitor closed is asked about, with
         // nothing of it on screen or read from the server, also for the paused screen (theme.resumeConversation).
-        const asked = await this.resumeGate(desktop);
+        const asked = await this.resumeGate(desktop, seq);
         // Closed or opened again meanwhile: that decides.
         if (asked === null) return;
-        this.body.style.visibility = "";
+        this.decided(seq);
+        // The message box was out of reach for the focus a desktop open gives it, unless the visitor went elsewhere.
+        const active = document.activeElement;
+        if (!asked && desktop && (!active || active === document.body || active === this.ctx.host)) this.focusView();
         // Paused: the stored conversation is read first. A person may handle it (it goes on, shown now), and it is
         // followed meanwhile, so a person taking it over replaces the paused screen with it.
         if (this.pausedNow() && chat.conversationId && !chat.messages.length) await chat.load(chat.conversationId, () => !this.pausedNow() && nav.view === "chat");
@@ -550,7 +557,7 @@ class App {
         else if (!chat.messages.length && nav.view === "chat") this.renderChat();
       })
       .catch((err) => {
-        this.body.style.visibility = "";
+        this.decided(seq);
         this.showBanner(errorText(this.env.t, err));
       });
     // Inline and automatic opens never take focus from the page. On touch screens, focusing the
@@ -587,6 +594,7 @@ class App {
     this.opened = false;
     this.resumed = false;
     this.gateSeq++;
+    this.decided();
     this.markActive(true);
     this.chat.human.look(false);
     this.composer.recognition?.abort();
@@ -762,10 +770,10 @@ class App {
   private build() {
     this.built = true;
     const { ctx, env, nav, chat, client } = this;
-    // Answers the other tabs: this conversation is on screen here while the panel is open and shows it (not out of
-    // sight while this open decides, nor held behind the question).
+    // Answers the other tabs: this conversation is on screen here while the panel is open on the chat with its messages:
+    // not while this open decides, nor on Home, History, Help, the paused or sign-in screen, nor held behind the question.
     this.tabs = tabProbe(client.key("tabs"), () =>
-      this.opened && this.body.style.visibility !== "hidden" && !chat.isHeld ? chat.conversationId : null,
+      this.opened && !this.deciding && nav.view === "chat" && chat.messages.length > 0 && !chat.isHeld ? chat.conversationId : null,
     );
     // First, so the theme's sheets override its defaults. Constructed stylesheets also work under a strict CSP.
     setStyle(ctx.root, "base", STYLES, true);
@@ -1511,6 +1519,30 @@ class App {
   }
 
   /**
+   * Until this open has decided whether to ask first (resumeGate, 1.0.50): the conversation out of sight (`veil`), the
+   * message box out of reach, no answer to other tabs, and a question or a request for a person sent meanwhile waits.
+   * The open's number.
+   */
+  private decide(veil: boolean): number {
+    if (!this.deciding) this.decision = new Promise((r) => (this.decisionMade = r));
+    this.deciding = true;
+    if (veil) this.body.style.visibility = "hidden";
+    this.body.setAttribute("aria-busy", "true");
+    this.composer.footer.inert = true;
+    return ++this.gateSeq;
+  }
+
+  /** That open decided, or a close ends it (no number): all back. */
+  private decided(seq?: number) {
+    if (seq !== undefined && seq !== this.gateSeq) return;
+    this.deciding = false;
+    this.body.style.visibility = "";
+    this.body.removeAttribute("aria-busy");
+    this.composer.footer.inert = false;
+    this.decisionMade();
+  }
+
+  /**
    * At an open, with a conversation on this device (1.0.50). Left alone longer than theme.resumeAfterMinutes (30; 0:
    * never), a new one starts, nothing asked. Otherwise, unless this tab had the chat open on its last page,
    * theme.resumeConversation decides: `ask` (default) shows the question and nothing of the conversation (also when the
@@ -1518,7 +1550,9 @@ class App {
    * `continue` shows it as before. True when the question is on screen; null when the panel was closed or opened again
    * meanwhile.
    */
-  private async resumeGate(desktop: boolean): Promise<boolean | null> {
+  private async resumeGate(desktop: boolean, seq: number): Promise<boolean | null> {
+    // Closed (or opened again) while the settings were read: the next open decides; nothing set here.
+    if (seq !== this.gateSeq || !this.opened) return null;
     const { chat } = this;
     const theme = this.env.cfg?.theme;
     const id = chat.conversationId;
@@ -1548,7 +1582,6 @@ class App {
     }
     // Open on screen in another tab of this browser now: asking here protects nothing (tab-probe.ts). Out of sight
     // while the other tabs answer (PROBE_MS at most); no answer: asked.
-    const seq = ++this.gateSeq;
     const elsewhere = (await this.tabs?.shownElsewhere(id)) ?? false;
     if (seq !== this.gateSeq || !this.opened) return null;
     if (elsewhere) {

@@ -89,6 +89,8 @@ export interface ChatDeps {
   env: { t: Strings; answers?: "quotes" | "model"; cfg?: PublicWidgetConfig | null; lang?: string };
   /** Resolves once the widget's settings are loaded. */
   ready(): Promise<void>;
+  /** While an open decides whether to ask first about a stored conversation (1.0.50): settles once it has decided. */
+  deciding?(): Promise<void> | null;
   view: ChatView;
   /** The visitor's language, sent with each question unless the page sets one (default: the browser's). */
   locale?(): string | undefined;
@@ -495,6 +497,18 @@ export class ChatController {
   /** Asks a question (or, while a person handles the conversation, sends them a message). `retried`: the failed answer asked again. */
   async send(text: string, retried: ViewMessage | false = false, files: PendingFile[] = []): Promise<void> {
     if (this.answering || this.sendWaiting || this.d.view.pausedOnScreen()) return;
+    // Asked while the open decides whether to ask first (1.0.50): it waits, so nothing goes to a conversation the
+    // visitor is asked about; asked, the question starts a new one, as a question instead of an answer does.
+    const deciding = this.d.deciding?.();
+    if (deciding) {
+      this.sendWaiting = true;
+      try {
+        await deciding;
+      } finally {
+        this.sendWaiting = false;
+      }
+      if (this.answering || this.d.view.pausedOnScreen()) return;
+    }
     const { client, ctx, env, view } = this.d;
     // A question asked while the conversation is still loading waits for it, so it shows after
     // the history it continues; anything loading after that is then out of date.

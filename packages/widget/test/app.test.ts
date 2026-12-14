@@ -3734,6 +3734,86 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     sessionStorage.clear();
   });
 
+  it("closed before the settings were read: the next open still asks first", async () => {
+    device();
+    const w = mount(undefined, ASK, stored);
+    w.handle.open();
+    w.handle.close();
+    // The settings come, and the other tabs would have answered, after the close.
+    await tick(300);
+    w.handle.open();
+    await until(() => w.$(".ga-resume") || shows(w));
+    await tick();
+    expect(!!w.$(".ga-resume")).toBe(true);
+    expect(shows(w)).toBe(false);
+  });
+
+  it("two tabs opening at the same moment, the conversation known only once the settings are read: both ask", async () => {
+    // Session storage: the conversation is in this tab's sessionStorage, read once the settings say so.
+    sessionStorage.clear();
+    vi.stubGlobal("localStorage", memoryStorage({}));
+    sessionStorage.setItem("m-ai-a:wgt_1:conversation", "conv_1");
+    sessionStorage.setItem("m-ai-a:wgt_1:active", String(Date.now() - 60_000));
+    const session: Route = (path, method) =>
+      path.endsWith("/config") ? json({ ...config(ASK), features: { feedback: true, sources: true, history: true, storage: "session" } }) : stored(path, method);
+    const a = mount(undefined, ASK, session);
+    const b = mount(undefined, ASK, session);
+    a.handle.open();
+    b.handle.open();
+    await until(() => (a.$(".ga-resume") || shows(a)) && (b.$(".ga-resume") || shows(b)));
+    await tick();
+    expect([!!a.$(".ga-resume"), !!b.$(".ga-resume")]).toEqual([true, true]);
+    expect([shows(a), shows(b)]).toEqual([false, false]);
+    sessionStorage.clear();
+  });
+
+  it("the other tab on History, not on the conversation: asked", async () => {
+    device();
+    const routes: Route = (path, method) =>
+      path === "/v1/conversations" && method === "GET"
+        ? json({ items: [{ id: "conv_1", title: "Anagrafe", createdAt: OLD, updatedAt: OLD }], nextCursor: null })
+        : stored(path, method);
+    const a = mount(undefined, { resumeConversation: "continue" }, routes);
+    a.handle.open();
+    await until(() => a.root.textContent!.includes(SECRET));
+    a.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
+    a.$$("[role=menuitem]")[1]!.click(); // History
+    await until(() => a.$(".ga-history-open"));
+    // The other tab: its own sessionStorage.
+    sessionStorage.clear();
+    const b = mount(undefined, ASK, routes);
+    b.handle.open();
+    await until(() => b.$(".ga-resume") || b.root.textContent!.includes(SECRET));
+    expect(!!b.$(".ga-resume")).toBe(true);
+    expect(b.root.textContent!.includes(SECRET)).toBe(false);
+    a.handle.destroy();
+    b.handle.destroy();
+    sessionStorage.clear();
+  });
+
+  it("a question sent while the open decides waits for it: nothing goes to the conversation asked about; it starts a new one", async () => {
+    device();
+    const fresh: Route = (path, method) =>
+      path === "/v1/conversations" && method === "POST" ? json({ id: "conv_new", title: null, createdAt: OLD, updatedAt: OLD }) : stored(path, method);
+    const w = mount(undefined, ASK, fresh);
+    w.handle.open();
+    // Until the open has decided: the message box out of reach, the panel busy for screen readers.
+    expect(w.$(".ga-input")!.closest("[inert]")).not.toBeNull();
+    expect(w.$(".ga-body")!.getAttribute("aria-busy")).toBe("true");
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    input.value = "Il codice fiscale di Mario";
+    input.dispatchEvent(new Event("input"));
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    // Asked about the stored one: the question instead starts a new conversation.
+    await until(() => w.sent.some((r) => r.path === "/v1/conversations" && r.method === "POST"));
+    await tick();
+    expect(w.sent.some((r) => r.path.startsWith("/v1/conversations/conv_1"))).toBe(false);
+    expect(w.root.textContent!.includes(SECRET)).toBe(false);
+    expect(w.$(".ga-msg-user")!.textContent).toContain("Il codice fiscale di Mario");
+    expect(w.$(".ga-input")!.closest("[inert]")).toBeNull();
+    expect(w.$(".ga-body")!.hasAttribute("aria-busy")).toBe(false);
+  });
+
   it("the question not answered: a reload, another page or a close and open asks again, and nothing of it is read", async () => {
     sessionStorage.clear();
     device();
