@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { citationNumbers, plainText, renderMarkdown, safeUrl } from "../src/markdown.js";
+import { citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../src/markdown.js";
 
 const html = (md: string, citation?: (n: number) => Node | null) => {
   const div = document.createElement("div");
@@ -394,5 +394,31 @@ describe("images and addresses with parentheses", () => {
     expect(plainText("![Map](https://e.it/m.png) and [x](data:text/html,(a))")).toBe("Map and x");
     expect(plainText("![Map](https://e.it/m.png)", { urls: true })).toBe("Map (https://e.it/m.png)");
     expect(plainText("[x](data:text/html,(a))", { urls: true })).toBe("x");
+  });
+});
+
+describe("collapseCitations (1.0.50)", () => {
+  it("keeps one marker per source in a paragraph, at its last place, tight to the word", () => {
+    expect(collapseCitations("Gli assegni [1], il servizio SAD [1] e la rateizzazione IMU o TARI [1].")).toBe("Gli assegni, il servizio SAD e la rateizzazione IMU o TARI.[1]");
+    expect(collapseCitations("A [1] e B [2], poi C [1].")).toBe("A e B,[2] poi C.[1]");
+    expect(collapseCitations("Uno [1][2].")).toBe("Uno.[1][2]");
+  });
+
+  it("counts a whole list as one block, and each paragraph on its own", () => {
+    expect(collapseCitations("- Uno [1]\n- Due [1]\n- Tre [1]\n\nAltro [1].")).toBe("- Uno\n- Due\n- Tre[1]\n\nAltro.[1]");
+  });
+
+  it("leaves links, code and text without markers as they are", () => {
+    expect(collapseCitations("[Prenota](https://example.com/a) [1] e [Paga](https://example.com/b) [1].")).toBe("[Prenota](https://example.com/a) e [Paga](https://example.com/b).[1]");
+    const code = "Esempio:\n\n```\nx [1] y [1]\n\nz [1]\n```\n\nFine [1] e [1].";
+    expect(collapseCitations(code)).toBe("Esempio:\n\n```\nx [1] y [1]\n\nz [1]\n```\n\nFine e.[1]");
+    expect(collapseCitations("Nessuna fonte.\n\n\nRiga.")).toBe("Nessuna fonte.\n\n\nRiga.");
+  });
+
+  it("takes linear time on a long answer", () => {
+    const long = "Parola [1] ".repeat(20_000);
+    const t = performance.now();
+    collapseCitations(long);
+    expect(performance.now() - t).toBeLessThan(200);
   });
 });

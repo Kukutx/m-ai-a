@@ -5,6 +5,12 @@
 export interface Strings {
   closeChat: string;
   newChat: string;
+  /** Asked when the chat opens again with a previous conversation (1.0.50); its buttons: this, and newChat. */
+  resumeQuestion: string;
+  resumeContinue: string;
+  /** The menu item that deletes the conversation from this device (1.0.50), and what is read out after. */
+  clearChat: string;
+  chatCleared: string;
   history: string;
   back: string;
   placeholder: string;

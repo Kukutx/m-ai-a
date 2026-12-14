@@ -27,7 +27,7 @@ function config(handoff: Json = {}, it: Json = {}): Json {
   return {
     widgetId: "wgt_1",
     assistant: { name: "Assistente del Comune", greeting: "Buongiorno", suggestions: ["Orari dell'anagrafe"], placeholder: null, disclaimer: null },
-    theme: { accentColor: "#0066cc", mode: "light", position: "bottom-right", radius: 16 },
+    theme: { accentColor: "#0066cc", mode: "light", position: "bottom-right", radius: 16, resumeConversation: "continue" },
     defaultLocale: "it",
     mainLocale: "it",
     languages: { it: { name: "Italiano", handoff: HO, ...it } },
@@ -1368,7 +1368,7 @@ describe("operator hours (1.0.49)", () => {
     for (const handle of mounted.splice(0)) handle.destroy();
   };
 
-  it("the start screen says whether someone answers now, with a dot only drawn; nothing without operator hours", async () => {
+  it("the start screen leaves whether someone answers now to the person button (1.0.50): no line of its own", async () => {
     const cases: [Json, { open: string; text: string } | null][] = [
       [closed(), { open: "false", text: BACK }],
       [config({ availability: { open: true, closesAt: iso(3600_000) } }, { availability: OPEN }), { open: "true", text: OPEN }],
@@ -1380,8 +1380,10 @@ describe("operator hours (1.0.49)", () => {
       server({ config: cfg });
       const w = tab();
       await until(() => w.$(".ga-suggestion"));
-      const line = w.$(".ga-avail");
-      expect(line && { open: line.dataset.open, text: line.textContent, dot: line.querySelector(".ga-dot")!.getAttribute("aria-hidden") }).toEqual(want && { ...want, dot: "true" });
+      expect(w.$(".ga-avail")).toBeNull();
+      const p = w.person()!;
+      expect(p.dataset.open ?? null).toBe(want?.open ?? null);
+      if (want) expect(p.getAttribute("aria-label")).toBe(`${IT.talkToHuman}. ${want.text}`);
       unmount();
     }
   });

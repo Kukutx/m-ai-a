@@ -147,6 +147,13 @@ class App {
   private menuBtn!: HTMLButtonElement;
   private menu!: HTMLDivElement;
   private newBtn!: HTMLButtonElement;
+  /** Deletes the conversation from this device (1.0.50). */
+  private clearBtn!: HTMLButtonElement;
+  /**
+   * Since the panel last opened, the visitor chose to continue the conversation on this device, or there was nothing to
+   * ask about (theme.resumeConversation, 1.0.50): a close sets it back.
+   */
+  private resumed = false;
   private historyBtn!: HTMLButtonElement;
   /** Keep the conversation on this device, or stop (1.0.49): its text, and under it what that means. */
   private keepBtn!: HTMLButtonElement;
@@ -503,6 +510,9 @@ class App {
         }
         // Signed-in users only: the sign-in screen hides the input, so focus moves on.
         if (this.client.signInOnly && !(await this.checkAccess(true))) return this.focusIfIdle(desktop);
+        // Opened again with a conversation on this device (1.0.50): one left long ago starts new; one the visitor closed
+        // is asked about first, with nothing of it on screen (theme.resumeConversation).
+        if (this.resumeGate(auto, desktop)) return;
         if (tabsOn(this.env) && nav.view === "chat" && !chat.messages.length && !chat.running) {
           // Help center tabs: open on Home, with the last conversation ready to continue. If the
           // visitor goes somewhere else meanwhile, they stay there (and see it, if they went to the chat).
@@ -556,6 +566,8 @@ class App {
   private close() {
     if (!this.opened || this.ctx.options.inline) return;
     this.opened = false;
+    this.resumed = false;
+    this.markActive(true);
     this.chat.human.look(false);
     this.composer.recognition?.abort();
     this.closeMenu(false);
@@ -594,7 +606,12 @@ class App {
   }
 
   /** A hidden page does not look at the chat (see Human.look). */
-  private readonly onVisibility = () => this.opened && this.chat.human.look(!document.hidden);
+  private readonly onVisibility = () => {
+    if (!this.opened) return;
+    this.chat.human.look(!document.hidden);
+    // The page hidden or left with the chat open (another page of the site): the visitor was here until now.
+    if (document.hidden) this.markActive(false);
+  };
   /** The privacy notice acknowledged (or the record dropped) in another tab: the block follows; so do offers answered there. */
   private readonly onStorage = (e: StorageEvent) => {
     if (e.key === this.client.key("offers")) this.chat.human.answersKept();
@@ -747,7 +764,8 @@ class App {
       h("span", { class: "ga-menu-text" }, h("span", { id: "ga-keep-text" }), h("span", { class: "ga-menu-hint", id: "ga-keep-hint" })),
     );
     this.langGroup = h("div", { class: "ga-menu-group", role: "group", hidden: true });
-    this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.keepBtn, this.langGroup);
+    this.clearBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.trash, hidden: true }, h("span"));
+    this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.keepBtn, this.clearBtn, this.langGroup);
     this.menuBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.more, "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "ga-menu" });
     this.expandBtn = h("button", { class: "ga-icon-btn ga-expand", type: "button", html: I.expand });
     const closeBtn = (this.closeBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.close }));
@@ -891,6 +909,10 @@ class App {
       this.closeMenu(true);
       this.keepChat();
     });
+    this.clearBtn.addEventListener("click", () => {
+      this.closeMenu(false);
+      this.clearChat();
+    });
     this.menuBtn.addEventListener("click", () => (this.menu.hidden ? this.openMenu() : this.closeMenu(true)));
     this.menuBtn.addEventListener("keydown", (e) => {
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && this.menu.hidden) {
@@ -939,6 +961,7 @@ class App {
     const days = this.client.keepDays;
     const until = id && days ? this.client.keptUntil(id) : null;
     this.keepBtn.hidden = !id || !days || this.nav.view !== "chat";
+    this.clearBtn.hidden = !id || this.nav.view !== "chat";
     const [text, hint] = this.keepBtn.querySelectorAll<HTMLElement>(".ga-menu-text > span");
     text!.textContent = until ? t.keepStop : days === 1 ? t.keepForOne : t.keepFor.replace("{n}", String(days));
     hint!.textContent = until ? t.keptUntil.replace("{date}", this.untilText(until)) : t.keepHint;
@@ -1124,6 +1147,7 @@ class App {
     label(this.backBtn, t.back);
     this.historyBtn.lastElementChild!.textContent = t.history;
     this.newBtn.lastElementChild!.textContent = t.newChat;
+    this.clearBtn.lastElementChild!.textContent = t.clearChat;
     this.syncLanguages();
     label(this.menuBtn, t.moreActions);
     this.syncHandoff();
@@ -1433,6 +1457,85 @@ class App {
     if (this.chat.running) void this.chat.stop();
     this.nav.view = "chat";
     this.chat.reset();
+  }
+
+  /** The conversation goes from this device (1.0.50): no longer kept, a new one in its place; said to screen readers. */
+  private clearChat() {
+    const id = this.chat.conversationId;
+    if (id) this.client.unkeep(id);
+    this.newChat();
+    this.announce(this.env.t.chatCleared);
+  }
+
+  /**
+   * The visitor was here now: the time a conversation left alone is measured from (theme.resumeAfterMinutes, 1.0.50).
+   * `closed`: they closed the chat (a "c" after the time), so the next open asks; a page left with it open does not.
+   */
+  private markActive(closed = false) {
+    this.client.set("active", `${Date.now()}${closed ? "c" : ""}`);
+  }
+
+  /**
+   * At an open, with a conversation on this device (1.0.50). Left alone longer than theme.resumeAfterMinutes (30; 0:
+   * never), a new one starts, nothing asked. Opened by the visitor after they closed the chat (not after leaving a page
+   * with it open, nor opened by the page, `auto`), theme.resumeConversation decides: `ask` (default) shows the question
+   * and nothing of the conversation, `new` starts one, `continue` shows it as before. Unknown (no time kept, as from
+   * an older version) counts as closed. True when the question is on screen.
+   */
+  private resumeGate(auto: boolean, desktop: boolean): boolean {
+    const { chat } = this;
+    const theme = this.env.cfg?.theme;
+    const id = chat.conversationId;
+    const last = this.client.get("active") ?? "";
+    const at = parseInt(last, 10) || 0;
+    const closed = !at || last.endsWith("c");
+    this.markActive();
+    if (!id || chat.running || this.resumed || this.ctx.options.inline) {
+      this.resumed = true;
+      return false;
+    }
+    this.resumed = true;
+    const minutes = theme?.resumeAfterMinutes ?? 30;
+    const mode = theme?.resumeConversation ?? "ask";
+    // Never left for a new one by itself while a person handles it or a request for one waits (it may take hours).
+    const human = chat.human.mode === "human" || chat.human.pending || chat.human.note()?.c === id;
+    const stale = !human && minutes > 0 && at > 0 && Date.now() - at > minutes * 60_000;
+    if (stale || (!auto && closed && mode === "new")) {
+      chat.reset(false);
+      return false;
+    }
+    if (auto || !closed || mode !== "ask") return false;
+    this.askResume(desktop);
+    return true;
+  }
+
+  /** "Continue your previous conversation?" over the start screen; nothing of it shows (or is followed) until Continue. */
+  private askResume(desktop: boolean) {
+    const { chat, nav } = this;
+    const t = this.env.t;
+    const id = chat.putAside();
+    nav.view = "chat";
+    this.chrome();
+    const go = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: t.resumeContinue });
+    const fresh = h("button", { class: "ga-btn", type: "button", text: t.newChat });
+    const card = h(
+      "div",
+      { class: "ga-resume", role: "group", "aria-labelledby": "ga-resume-q" },
+      h("p", { class: "ga-resume-q", id: "ga-resume-q", text: t.resumeQuestion }),
+      h("div", { class: "ga-confirm-row" }, go, fresh),
+    );
+    go.addEventListener("click", () => {
+      card.remove();
+      if (id) void chat.load(id, () => nav.view === "chat").then(() => this.opened && this.composer.focus());
+    });
+    fresh.addEventListener("click", () => {
+      if (id) this.client.unkeep(id);
+      card.remove();
+      this.newChat();
+    });
+    this.body.replaceChildren(card, welcome(this.home));
+    this.body.scrollTop = 0;
+    if (desktop) requestAnimationFrame(() => this.opened && card.isConnected && go.focus({ preventScroll: true }));
   }
 
   private async requestHandoff() {

@@ -4,6 +4,10 @@ import type { Strings } from "./types.js";
 export default {
   closeChat: "Chiudi la chat",
   newChat: "Nuova conversazione",
+  resumeQuestion: "Vuoi continuare la conversazione precedente?",
+  resumeContinue: "Continua",
+  clearChat: "Cancella conversazione",
+  chatCleared: "Conversazione cancellata da questo dispositivo.",
   history: "Conversazioni",
   back: "Indietro",
   placeholder: "Scrivi la tua domanda…",

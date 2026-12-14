@@ -2,6 +2,22 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.50 (Unreleased)
+
+### Changed
+
+- **A calmer chat panel.** Less on screen at once, the way mature chat products show it:
+  - **An empty chat starts as a conversation** (new `theme.welcomeStyle`, `bubble` by default). The greeting is the assistant's first message, drawn as its answers are, with `messageIconUrl` beside it; `theme.intro`, when set, is a second message. The suggested questions are quick replies under them, without a heading on screen (screen readers still hear "Frequently asked questions" or `suggestionsTitle`). The big picture (`welcomeImageUrl`) is not drawn. After the first question the greeting stays at the top of the conversation. `welcomeStyle: hero` keeps the start screen of 1.0.49, with the picture (now at most 96 px high), the greeting as a heading and the lists under their headings. The help center's Home tab is unchanged.
+  - **The line under messages ("M-AI-A · IA · 16:31") shows on hover** (new `theme.messageMetaShow`, `hover` by default): while the pointer is on the message, while it has the focus, or after a tap on it on touch screens; the space is kept, so nothing moves, and screen readers always read it. A reply by a person on the team and "not sent" keep theirs in view. `always`: as before. The copy and rating buttons of earlier answers show the same way; the last answer keeps them.
+  - **One source marker per source in a paragraph** (or a whole list, or a table): "A [1], B [1] e C [1]." reads "A, B e C.[1]", the marker small and muted, right after the word, or after the punctuation that ends its clause. Code is left as it is.
+  - **No line about whether someone from the team answers now** on the start screen: the person button in the header says it (its dot, and its name and tooltip with the text), as it already did.
+  - **Quieter answers:** answers in a box (the `institutional` preset) have no coloured rule; the steps of an answer (search, tools) are quiet once it is written; sources are a compact list; related questions are at most 3 quick replies; headings over sections and sources are in sentence case in the text colour.
+  - **The `institutional` preset rates answers with icons**, as the others do (`feedbackStyle: text` keeps the text buttons), and its headings use the text colour.
+  - **Hover and focus states** on sources, quick replies, the send button and the answer's buttons; outlines and dots use `--ga-accent-ui`, which defaults to the accent.
+- **Opening the chat again** (new `theme.resumeConversation`, `ask` by default, and `theme.resumeAfterMinutes`, 30 by default), for computers several people use. A visitor who closed the chat and opens it again first sees "Continue your previous conversation?" with **Continue** and **New chat**, and nothing of the conversation, which is not read from the server until **Continue**; **New chat**, or a question asked instead, starts a new one and removes the old one from this device. A chat left open while the visitor moves to another page, or opened by the page itself, shows the conversation as before. A conversation left alone longer than `resumeAfterMinutes` (0: never) starts new without asking, unless a person on the team handles it or a request for one is open. `continue` shows it at once, as before; `new` always starts a new one after a close. The menu also has **Delete conversation**, which removes it from this device. The server keeps conversations as before ([privacy](docs/privacy.md#opening-the-chat-again)). New browser item `active` (when the visitor was last in the chat).
+- **The picture beside the answers can be hidden** (new `theme.messageAvatar`: `show` by default, `hide`).
+- The four new theme fields are accepted by the admin API and served in the public config; absent, a widget gets the new defaults above. The console's fields for them come with the console's own change. The chat UI is 211,044 B (64,481 B compressed), 7,197 B more: its budget is now 207 KB; the loader every page loads is unchanged.
+
 ## 1.0.49
 
 ### Before you upgrade

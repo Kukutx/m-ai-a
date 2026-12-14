@@ -119,7 +119,7 @@ function randomId(): string {
  * Kept for one identity (the one `who` names): dropped when another one uses this browser. "lang": the language chosen in
  * the menu; "shown": the conversations History lists in a tab that took up a kept one (see Client.listed).
  */
-const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown"];
+const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown", "active"];
 
 const DAY = 86_400_000;
 /** Days a kept conversation stays when the config does not say (the server's KEEP_DAYS_DEFAULT), and at most. */

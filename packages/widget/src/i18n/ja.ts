@@ -4,6 +4,10 @@ import type { Strings } from "./types.js";
 export default {
   closeChat: "チャットを閉じる",
   newChat: "新しいチャット",
+  resumeQuestion: "前回の会話を続けますか？",
+  resumeContinue: "続ける",
+  clearChat: "会話を削除",
+  chatCleared: "この端末から会話を削除しました。",
   history: "会話履歴",
   back: "戻る",
   placeholder: "質問を入力…",

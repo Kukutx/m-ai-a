@@ -263,7 +263,26 @@ export class ChatController {
 
   /** The widget's storage setting applies once the config is loaded: the stored conversation is read again. */
   reread() {
-    if (!this.running && !this.messages.length) this.conversationId = this.d.client.get("conversation");
+    if (!this.running && !this.messages.length && !this.held) this.conversationId = this.d.client.get("conversation");
+  }
+
+  /** The conversation put out of sight by putAside(), until the visitor chooses. */
+  private held = false;
+
+  /**
+   * The stored conversation out of sight until the visitor chooses (1.0.50, theme.resumeConversation "ask"): nothing of it
+   * is shown or followed; the browser keeps its id, so a question now starts a new one and load() brings it back. Its id.
+   */
+  putAside(): string | null {
+    const id = this.conversationId;
+    this.loadSeq++;
+    this.resets++;
+    this.disconnect();
+    this.human.reset();
+    this.conversationId = null;
+    this.messages = [];
+    this.held = !!id;
+    return id;
   }
 
   /** Another visitor: the stored conversation is not theirs (a load of it under way is dropped). */
@@ -326,6 +345,7 @@ export class ChatController {
   }
 
   setConversation(id: string | null) {
+    this.held = false;
     if (id !== this.conversationId) {
       for (const u of this.imageUrls.values()) void u.then((x) => x && URL.revokeObjectURL(x));
       this.imageUrls.clear();
