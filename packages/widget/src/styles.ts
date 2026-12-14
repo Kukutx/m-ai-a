@@ -446,7 +446,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-font-size);font-weight:600;
 :host([data-ga-header=solid]) .ga-avatar.ga-avatar-own{width:40px;height:40px;border-radius:0;box-shadow:none}
 /* A picture drawn in the accent (an SVG that takes the site's colour) would melt into a header of that colour: it sits on a
    disc of the panel's background, as logos do on coloured bars. */
-:host([data-ga-header=solid]) .ga-avatar-own .ga-look-img.ga-in-accent{box-sizing:border-box;padding:2px;border-radius:50%;background:var(--ga-bg)}
+:host([data-ga-header=solid]) .ga-avatar-own .ga-look-img.ga-in-accent{box-sizing:border-box;padding:2px;border-radius:50%;background:var(--ga-bg);background:color-mix(in srgb,var(--ga-accent) 16%,var(--ga-bg))}
 :host([data-ga-suggestions=list]) :is(.ga-suggestions,.ga-followups,.ga-links){gap:0}
 :host([data-ga-suggestions=list]) :is(.ga-suggestion,.ga-followup){align-self:stretch;border:0;border-bottom:1px solid var(--ga-border);
   border-radius:0;background:transparent;padding:12px 4px;color:var(--ga-accent-link);font-weight:600}

@@ -11,6 +11,8 @@ const ANSWER = "L'anagrafe è aperta dal lunedì al venerdì.";
 /** Each test its own addresses: one that failed counts as unset for the rest of the page (the test file). */
 let n = 0;
 const url = (name: string) => `https://cdn.example.org/${++n}/${name}`;
+/** On the assistant's own server, where the widget may read an SVG to draw it in the site's colour. */
+const onApi = (name: string) => `https://api.example/immagini/${++n}/${name}`;
 
 const json = (body: unknown, status = 200) =>
   ({ ok: status < 400, status, statusText: "", headers: new Headers(), json: async () => body, blob: async () => new Blob() }) as unknown as Response;
@@ -174,7 +176,7 @@ describe("the header's own image (headerIconUrl)", () => {
   });
 
   it("without a button image, one that cannot be loaded leaves the built-in icon; an address it may not show counts as unset", async () => {
-    const mark = url("mark.svg");
+    const mark = onApi("mark.svg");
     // The file is still being read when the image fails.
     let release = () => {};
     const w = mount({ icon: "help", headerIconUrl: mark });
@@ -306,13 +308,15 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" style="display:block"><style>.r{fill:#116777;fill:var(${v},#116777)}</style><circle class="r" cx="5" cy="5" r="5"/></svg>`;
   // happy-dom does not carry custom properties into a shadow tree, as browsers do: the accent an image inherits there.
   const ACCENT = "#0e6674";
+  let accentNow = ACCENT;
   beforeEach(() => {
+    accentNow = ACCENT;
     const real = window.getComputedStyle.bind(window);
     vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element, pseudo?: string | null) => {
       const style = real(el, pseudo);
       if (!(el instanceof HTMLImageElement)) return style;
       return new Proxy(style, {
-        get: (t, k) => (k === "getPropertyValue" ? (n: string) => (n === "--ga-accent" ? ` ${ACCENT}` : t.getPropertyValue(n)) : Reflect.get(t, k)),
+        get: (t, k) => (k === "getPropertyValue" ? (n: string) => (n === "--ga-accent" ? ` ${accentNow}` : t.getPropertyValue(n)) : Reflect.get(t, k)),
       });
     });
   });
@@ -325,9 +329,9 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
   };
 
   it("is shown in the widget's accent, in the header, beside answers and above the greeting, read once", async () => {
-    const header = url("mark.svg");
+    const header = onApi("mark.svg");
     files.set(header, { type: SVG, body: mark() });
-    const welcome = url("welcome.svg");
+    const welcome = onApi("welcome.svg");
     files.set(welcome, { type: `${SVG}; charset=utf-8`, body: mark("--ga-accent") });
     const w = mount({ headerIconUrl: header, messageIconUrl: header, welcomeImageUrl: welcome });
     await opened(w);
@@ -349,10 +353,46 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
     expect(reads).toHaveLength(1);
   });
 
+  it("follows a new accent (read from the site, or the system's dark mode) without reading the file again", async () => {
+    const header = onApi("mark.svg");
+    files.set(header, { type: SVG, body: mark() });
+    const w = mount({ headerIconUrl: header });
+    await opened(w);
+    await until(() => w.$(".ga-avatar img")?.getAttribute("src")?.startsWith("data:"));
+    const img = w.$(".ga-avatar img")!;
+    accentNow = "#8a1c2b";
+    w.handle.close();
+    w.handle.open();
+    await until(() => shown(img).includes("--maia-colore:#8a1c2b"));
+    expect(w.$(".ga-avatar img")).toBe(img);
+    expect(vi.mocked(fetch).mock.calls.filter(([u]) => u === header)).toHaveLength(1);
+  });
+
+  it("an accent that is not a plain colour is never written into the file: the file as it is", async () => {
+    const header = onApi("mark.svg");
+    files.set(header, { type: SVG, body: mark() });
+    accentNow = 'red;}</style><script>alert(1)</script><style>{';
+    const w = mount({ headerIconUrl: header });
+    await opened(w);
+    await until(() => w.$(".ga-avatar img")?.getAttribute("src"));
+    expect(w.$(".ga-avatar img")!.getAttribute("src")).toBe(header);
+    expect(w.$(".ga-avatar img")!.classList.contains("ga-in-accent")).toBe(false);
+  });
+
+  it("one on another host is shown as it is, never read: no refused request on sites that do not allow it", async () => {
+    const elsewhere = url("mark.svg");
+    files.set(elsewhere, { type: SVG, body: mark() });
+    const w = mount({ headerIconUrl: elsewhere });
+    await opened(w);
+    expect(w.$(".ga-avatar img")!.getAttribute("src")).toBe(elsewhere);
+    expect(vi.mocked(fetch).mock.calls.filter(([u]) => u === elsewhere)).toHaveLength(0);
+  });
+
   it("one not made to take a colour, or not an SVG, keeps its own colours and its address", async () => {
-    const plain = url("plain.svg");
-    files.set(plain, { type: SVG, body: '<svg xmlns="http://www.w3.org/2000/svg"><circle fill="#116777" r="5"/></svg>' });
-    const html = url("page.svg");
+    const plain = onApi("plain.svg");
+    // Names a variable it does not read as a colour: not one made to take it.
+    files.set(plain, { type: SVG, body: '<svg xmlns="http://www.w3.org/2000/svg"><style>.r{fill:var(--ga-accent-text,#116777)}</style><circle class="r" r="5"/></svg>' });
+    const html = onApi("page.svg");
     files.set(html, { type: "text/html", body: mark() });
     const w = mount({ headerIconUrl: plain, welcomeImageUrl: html });
     await opened(w);
@@ -363,8 +403,8 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
   });
 
   it("a host that does not allow reading it, or a file that is not a whole SVG: the file as it is", async () => {
-    const closed = url("closed.svg");
-    const broken = url("broken.svg");
+    const closed = onApi("closed.svg");
+    const broken = onApi("broken.svg");
     files.set(broken, { type: SVG, body: `${mark()}<g>` });
     const w = mount({ headerIconUrl: closed, welcomeImageUrl: broken });
     const real = vi.mocked(fetch).getMockImplementation()!;
@@ -378,8 +418,9 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
     expect(w.$(".ga-welcome-img")!.getAttribute("src")).toBe(broken);
   });
 
+  // Last: after a refused data: image the page's pictures are all shown as their files.
   it("a page whose rules refuse data: images shows the file as it is; only the file itself failing counts as broken", async () => {
-    const header = url("mark.svg");
+    const header = onApi("mark.svg");
     files.set(header, { type: SVG, body: mark() });
     const w = mount({ icon: "help", headerIconUrl: header });
     await opened(w);

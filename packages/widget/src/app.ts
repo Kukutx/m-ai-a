@@ -19,7 +19,7 @@ import { availability, handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
 import { Composer } from "./composer.js";
 import { keptAck, PrivacyAck } from "./privacy-ack.js";
-import { I, h, label, themeImage } from "./dom.js";
+import { I, h, label, retint, themeImage } from "./dom.js";
 import { errorText } from "./format.js";
 import en from "./i18n/en.js";
 import { LAUNCHER_TEXTS, ships } from "./i18n/launcher.js";
@@ -1103,6 +1103,8 @@ class App {
     this.panel.classList.toggle("ga-dark", state.dark);
     const before = this.env.vars;
     const v = (this.env.vars = applyTheme(this.ctx.root, state));
+    // Pictures drawn in the site's colour follow a new one.
+    retint(this.ctx.root);
     // Variants that change what is drawn (not only how): draw the view again.
     if (before && (before.feedback !== v.feedback || before.meta !== v.meta || before.sections !== v.sections)) this.redraw();
   }
