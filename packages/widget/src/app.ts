@@ -1021,7 +1021,7 @@ class App {
     // when neither the embed nor the page names one, the page's own direction.
     const asked = (this.asked() ?? env.lang).toLowerCase().split(/[-_]/)[0] ?? "";
     const page = document.documentElement;
-    this.panel.dir = RTL.has(asked) || (!o.locale && !page.lang && page.dir.toLowerCase() === "rtl") ? "rtl" : "ltr";
+    this.panel.dir = RTL.has(env.lang) || RTL.has(asked) || (!o.locale && !page.lang && page.dir.toLowerCase() === "rtl") ? "rtl" : "ltr";
     this.applyTheme();
     this.applyLabels();
     this.chrome();

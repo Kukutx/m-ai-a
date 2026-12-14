@@ -44,8 +44,8 @@ describe("privacy acknowledgement texts", () => {
     // Own keys only.
     expect(ackText(ack, "constructor", "it")).toBe(ack.texts.it);
     // A language without a built-in text: the widget's own text in its default language.
-    expect(ackText(ack, "sl", "it")).toBe(ack.texts.it);
-    expect(ackText({ texts: {} }, "sl", null)).toBe(PRIVACY_ACK_TEXTS.en);
+    expect(ackText(ack, "nl", "it")).toBe(ack.texts.it);
+    expect(ackText({ texts: {} }, "nl", null)).toBe(PRIVACY_ACK_TEXTS.en);
   });
 
   it("refuses an acknowledgement without a notice address, and links that are not web pages", () => {

@@ -2,6 +2,10 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.49 (Unreleased)
+
+- Add Slovenian, Romanian, Albanian, Arabic and Ukrainian to the chat widget and server messages, with automatic language detection and a right-to-left Arabic chat panel. The new built-in privacy texts renew the acknowledgement and reopen the privacy review for widgets that require it.
+
 ## 1.0.48
 
 ### Changed

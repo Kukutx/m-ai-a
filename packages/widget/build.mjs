@@ -269,7 +269,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // the name of that file (a second hash, counted as above), and no hint while paused or opened at load. Their code is
 // that file (launcher.<hash>.js, 14,340 / 5,938 B), with its own budget: 15 KB (was 14 KB for 12,710 B before the
 // review's fixes). Only widgets that use the styles fetch it, so it costs a default widget nothing.
-const BUDGET = { loader: 20 * 1024, loaderGzip: 8.3 * 1024, app: 183 * 1024, look: 15 * 1024 };
+// Five more languages (1.0.49): the launcher labels and hints, plus logical padding in the panel.
+// Measured 8,606 B gzip for the loader, 183.5 KB for the chat and 15.2 KB for the launcher.
+const BUDGET = { loader: 20 * 1024, loaderGzip: 8.5 * 1024, app: 184 * 1024, look: 15.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

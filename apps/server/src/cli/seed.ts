@@ -8,7 +8,7 @@
  *   node dist/cli/seed.js --new-admin-key # issue another admin key for the first tenant
  *   node dist/cli/seed.js --demo-gallery  # also add the multi-industry demo sites (safe to repeat)
  *
- * The first assistant's language: --lang (en, it, zh, es, fr, de, ja, pt), else DEFAULT_LANGUAGE; its texts
+ * The first assistant's language: --lang (see LANGUAGES), else DEFAULT_LANGUAGE; its texts
  * come from that language's file, and the demo widget speaks it. Each text can be replaced: --assistant-name,
  * --greeting, --suggestions ("a|b|c"), --disclaimer ("" for none), or SEED_ASSISTANT_NAME, SEED_GREETING,
  * SEED_SUGGESTIONS, SEED_DISCLAIMER. The demo widget allows PUBLIC_BASE_URL's own site, and local
