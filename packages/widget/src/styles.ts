@@ -90,6 +90,9 @@ export const STYLES = /* css */ `
 .ga-subtitle,.ga-meta b{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ga-avatar{width:30px;height:30px;border-radius:var(--ga-radius-sm);background:var(--ga-accent);color:var(--ga-accent-text);display:grid;place-items:center;flex:none;overflow:hidden}
 .ga-avatar.ga-avatar-img{background:transparent;border-radius:var(--ga-radius-sm)}
+/* The header's own image (headerIconUrl): larger, whole, without the tile or the ring. */
+.ga-avatar.ga-avatar-own{width:34px;height:34px;border-radius:0;box-shadow:none}
+.ga-avatar-own .ga-look-img{width:100%;height:100%}
 .ga-look-icon{display:grid;place-items:center}
 .ga-look-img{display:block;object-fit:contain}
 .ga-icon-btn{width:34px;height:34px;border:0;background:transparent;color:var(--ga-muted);border-radius:var(--ga-radius-sm);display:grid;place-items:center;cursor:pointer;padding:0;flex:none}
@@ -122,6 +125,9 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 .ga-welcome h2{margin:0 0 2px;font-size:var(--ga-heading-size);line-height:1.3;font-weight:var(--ga-heading-weight);letter-spacing:-.015em;color:var(--ga-heading-color);text-wrap:balance}
 .ga-welcome h2.ga-long{font-size:calc(var(--ga-heading-size) * .8)}
 .ga-intro{margin:-8px 0 0;color:var(--ga-muted)}
+/* The picture above the greeting (welcomeImageUrl): its height is kept while it loads. */
+.ga-welcome-img{display:block;align-self:flex-start;width:auto;height:120px;max-width:100%;object-fit:contain}
+@media (max-height:640px){.ga-welcome-img{height:80px}}
 .ga-section{display:flex;flex-direction:column;gap:6px}
 .ga-section-title{margin:4px 0 0;font-size:var(--ga-font-size-xs);line-height:1.4;font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:uppercase;letter-spacing:.04em}
 .ga-section .ga-suggestions{margin-top:0}
@@ -147,6 +153,9 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-msg{margin:0 0 18px;display:flex;flex-direction:column}
 .ga-body:focus,.ga-msg:focus{outline:none}
 .ga-msg-user{align-items:flex-end}
+/* The assistant's picture beside its answers (messageIconUrl): everything in the answer starts after it. */
+.ga-msg.ga-with-icon{position:relative;padding-inline-start:38px}
+.ga-msg-icon{position:absolute;top:0;inset-inline-start:0;width:28px;height:28px;object-fit:contain;border-radius:50%}
 .ga-meta{display:flex;align-items:baseline;gap:6px;margin-top:4px;font-size:var(--ga-font-size-xs);line-height:1.3;color:var(--ga-muted);white-space:nowrap}
 .ga-meta b{font-weight:400}
 .ga-bubble{max-width:85%;background:var(--ga-user-bg);color:var(--ga-user-fg);padding:9px 14px;border-radius:var(--ga-radius-bubble);white-space:pre-wrap;overflow-wrap:anywhere}
@@ -413,6 +422,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-font-size);font-weight:600;
 /* On the brand colour the focus ring takes the header's text colour, which contrasts with it by design. */
 :host([data-ga-header=solid]) :is(.ga-header,.ga-menu-wrap)>button:focus-visible{outline-color:var(--ga-header-fg)}
 :host([data-ga-header=solid]) .ga-avatar{width:36px;height:36px;border-radius:var(--ga-avatar-radius);background:transparent;color:inherit;box-shadow:inset 0 0 0 2px currentColor}
+:host([data-ga-header=solid]) .ga-avatar.ga-avatar-own{width:40px;height:40px;border-radius:0;box-shadow:none}
 :host([data-ga-suggestions=list]) :is(.ga-suggestions,.ga-followups,.ga-links){gap:0}
 :host([data-ga-suggestions=list]) :is(.ga-suggestion,.ga-followup){align-self:stretch;border:0;border-bottom:1px solid var(--ga-border);
   border-radius:0;background:transparent;padding:12px 4px;color:var(--ga-accent-link);font-weight:600}
@@ -427,7 +437,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-font-size);font-weight:600;
 /* Very short viewports (400% zoom, landscape phones): compact header, notes behind a button. */
 @media (max-height:480px){
   .ga-header,:host([data-ga-header=solid]) .ga-header{min-height:44px;padding-block:3px}
-  .ga-avatar{display:none}
+  .ga-avatar,.ga-welcome-img{display:none}
   .ga-body{padding-top:10px}
   .ga-footer{padding-top:6px}
   .ga-notes-btn{display:grid}

@@ -163,7 +163,7 @@ connect-src 'self' https://assistant.example.com
 img-src     'self' blob:
 ```
 
-- If the widget's icon is the **Organization logo**, add the assistant server to `img-src` (`img-src 'self' blob: https://assistant.example.com`): the logo comes from there. If the administrator chose an **Image at an address**, add that image's host instead, and the host of the **Moving image** if one is set. When the policy blocks the image, the chat shows its built-in icon (a blocked moving image leaves the still one).
+- If the widget's icon is the **Organization logo**, add the assistant server to `img-src` (`img-src 'self' blob: https://assistant.example.com`): the logo comes from there. If the administrator chose an **Image at an address**, add that image's host instead, and the host of the **Moving image** if one is set. Add also the host of the **Header image**, the **Image beside the answers** and the **Picture in the welcome message**, if set. When the policy blocks the image, the chat shows its built-in icon (a blocked moving image leaves the still one; a blocked header image leaves the icon, and the other two pictures are left out).
 - Current browsers need nothing in `style-src` for the chat, and no `'unsafe-inline'`.
 - If your policy uses nonces, put the nonce on the script tag (`nonce="…"`); the chat uses it for what it loads. Old browsers without "constructed stylesheets" also need that nonce in `style-src`.
 

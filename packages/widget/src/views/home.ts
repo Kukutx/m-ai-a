@@ -1,6 +1,6 @@
 /** The start screen: notice, greeting, the way into the chat and the help search (Home tab), suggested questions, links. */
 import type { ChatController } from "../chat/controller.js";
-import { I, LINK_ICONS, h, link } from "../dom.js";
+import { I, LINK_ICONS, h, link, themeImage } from "../dom.js";
 import { webUrl } from "../links.js";
 import { plainText } from "../markdown.js";
 import { quotesNow, tabsOn, type Env } from "../state.js";
@@ -9,6 +9,8 @@ import { searchForm } from "./help.js";
 export interface HomeDeps {
   env: Env;
   chat: ChatController;
+  /** The widget's server, whose own images it may show (as the button's). */
+  apiBase: string;
   /** Into the conversation. */
   showChat(): void;
   /** A search from the help box. */
@@ -35,6 +37,9 @@ export function welcome(d: HomeDeps, home = false): HTMLElement {
   // An announcement (service status, holiday hours…) comes first, so nobody asks about it in vain.
   const notice = full ? noticeCard(env) : null;
   if (notice) box.appendChild(notice);
+  // A picture above the greeting (1.0.49), decorative; one that cannot be loaded leaves nothing in its place.
+  const picture = themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 120, (img) => img.remove());
+  if (picture) box.appendChild(picture);
   const greeting = cfg?.assistant.greeting ?? "";
   // Long greetings get a smaller size, so the suggestions stay in view.
   box.appendChild(h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }));
