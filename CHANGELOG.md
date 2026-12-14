@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.50 (Unreleased)
+
+### Fixes
+
+- Citations: documents at one page address share a number and a «Fonti» row only when they are one item: the same title once case, accents and punctuation are set aside, and the same event start and publication day where both have them. Items of one source that link to one page (an FAQ list, a calendar, the home page), events of one title on different days, and another source's page at that address now keep their own number; before, one of them could stand under another's number, so a sentence about an event could cite a tax question (1.0.47 regression). One page reached through two sources whose titles are worded differently now shows as two rows.
+
 ## 1.0.49
 
 ### Before you upgrade
