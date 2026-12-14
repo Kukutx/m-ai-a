@@ -151,6 +151,7 @@ export default {
   contactFormInvalid: "请检查电子邮件地址或电话号码。",
   contactFormFailed: "发送失败，请重试。",
   contactFormSent: "谢谢：工作人员会尽快与您联系。",
+  contactFormTaken: "团队的工作人员已加入对话：请直接在聊天中给对方发消息。",
   aiTag: "AI",
   aiAssistant: "人工智能助手",
   keepFor: "保留 {n} 天",

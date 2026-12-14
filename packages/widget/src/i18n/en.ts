@@ -151,6 +151,7 @@ export default {
   contactFormInvalid: "Check the e-mail address or the phone number.",
   contactFormFailed: "Sending failed. Please try again.",
   contactFormSent: "Thank you: an operator will get back to you as soon as possible.",
+  contactFormTaken: "Someone from the team has already joined: write to them here in the chat.",
   aiTag: "AI",
   aiAssistant: "Assistant powered by artificial intelligence",
   keepFor: "Keep for {n} days",

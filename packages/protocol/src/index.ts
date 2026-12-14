@@ -280,7 +280,7 @@ export const PublicWidgetConfig = z.object({
       label: z.string().nullable(),
       /**
        * Whether someone from the team answers now (1.0.47), only when the organization set operator hours: `opensAt`
-       * when closed, `closesAt` when open (absent or null: not within 400 days). Read when the config is (up to a
+       * when closed, `closesAt` when open (absent or null: not within 400 days; a closing, 8 days). Read when the config is (up to a
        * minute late): pressing the button always asks the server.
        */
       availability: z.object({ open: z.boolean(), opensAt: Timestamp.nullable().optional(), closesAt: Timestamp.nullable().optional() }).optional(),

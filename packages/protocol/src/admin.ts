@@ -392,7 +392,7 @@ export const OperatorHours = z
   .refine(opensSometime, { ...because("open at least one time range, on a week day or an exception", "hours_never_open"), path: ["weekly"] });
 export type OperatorHours = z.infer<typeof OperatorHours>;
 
-/** Whether people answer now, computed by the server: `opensAt` when closed, `closesAt` when open; null = not within 400 days, or never. */
+/** Whether people answer now, computed by the server: `opensAt` when closed, `closesAt` when open; null = not within 400 days (a closing: 8 days), or never. */
 export const OperatorHoursStatus = z.object({
   open: z.boolean(),
   opensAt: Timestamp.nullable(),
