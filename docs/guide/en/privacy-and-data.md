@@ -148,12 +148,13 @@ The chat sets **no cookies**. In the browser's local storage, under keys that st
 - while a request for a person is open, which conversation it is and how many replies are unread (forgotten 24 hours after the last activity);
 - if the widget asks visitors to confirm they have read the privacy notice, which version they confirmed and when;
 - the language the visitor chose in the chat's menu, if they chose one;
+- with **Only in the open tab** and **Visitors can keep a conversation on their device** on (off by default): the conversations the visitor chose to keep from the chat's menu, for the calendar days set (7 by default) from when they chose, in their time zone, unless they stop earlier; deleted the next time the chat loads after that. Anyone using the same browser can open them in that time, so the option is never offered to signed-in visitors. The server keeps conversations for the retention period, separately;
 - which steps of an answer this browser already handled, so that reloading the page does not repeat them (deleted the first time the chat loads after they are an hour old, so they can stay longer);
 - in the open tab only, whether the hint message next to the button was already shown.
 
 None of them holds what the visitor wrote. The names of the items and how long each is kept: [privacy (technical)](../../privacy.md#in-the-visitors-browser).
 
-They are needed for the service the visitor asks for (finding their conversation again, following a request for a person), so most sites list them as strictly necessary in their cookie policy rather than asking for consent. Rules on cookies also cover local storage: decide it according to your own policy. If the widget is set to **Only in the open tab**, these items are deleted when the tab is closed (advisable on shared computers); only the record of the steps already handled stays, until the chat loads again after an hour.
+They are needed for the service the visitor asks for (finding their conversation again, following a request for a person), so most sites list them as strictly necessary in their cookie policy rather than asking for consent. Rules on cookies also cover local storage: decide it according to your own policy. If the widget is set to **Only in the open tab**, these items are deleted when the tab is closed (advisable on shared computers); only the record of the steps already handled stays, until the chat loads again after an hour, and the conversations a visitor chose to keep, for the days set.
 
 ## AI transparency
 

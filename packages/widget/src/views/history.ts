@@ -24,8 +24,10 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
     const page = await client.listConversations();
     if (nav.moves !== moves) return;
     const t = env.t;
-    if (!page.items.length) list.appendChild(h("div", { class: "ga-empty", text: t.noConversations }));
-    for (const conv of page.items) {
+    // A tab that took up a conversation kept on this device lists only the visitor's kept ones and its own (see Client.listed).
+    const items = page.items.filter((c) => client.listed(c.id));
+    if (!items.length) list.appendChild(h("div", { class: "ga-empty", text: t.noConversations }));
+    for (const conv of items) {
       const open = h(
         "button",
         { class: "ga-history-open", type: "button" },
@@ -38,6 +40,7 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
       del.addEventListener("click", async () => {
         try {
           await client.deleteConversation(conv.id);
+          client.unkeep(conv.id);
           row.remove();
           if (chat.conversationId === conv.id) chat.reset(false);
         } catch (err) {

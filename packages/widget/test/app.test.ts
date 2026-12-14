@@ -2216,7 +2216,7 @@ describe("the AI notice", () => {
       ["", "it", text],
     ]);
     expect(STYLES).toContain(".ga-handoff>span{white-space:pre-line}");
-    expect(STYLES).toContain(".ga-handoff>.ga-handoff-lead{color:var(--ga-muted);font-size:var(--ga-font-size-xs)");
+    expect(STYLES).toContain(".ga-handoff>.ga-handoff-lead{color:var(--ga-muted);font-size:var(--ga-fs-xs)");
     expect(box.querySelector("a")!.getAttribute("href")).toBe(url);
     // From an older server (no parts), or parts that do not match the message: the message as one text.
     expect((await boxFor({ message: confirmation, url })).parts).toEqual([["", null, confirmation]]);

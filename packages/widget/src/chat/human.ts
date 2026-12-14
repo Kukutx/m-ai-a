@@ -46,15 +46,27 @@ export function cardTexts(env: { cfg?: PublicWidgetConfig | null; lang?: string 
 export const handoffTexts = (env: { cfg?: PublicWidgetConfig | null; lang?: string }) => language(env)?.handoff;
 
 /**
+ * Whether someone from the team answers now, as the settings last read say (1.0.49), with its text in the language in
+ * use: when they are back, or until when they are there. Null without operator hours, without handoff or without a text.
+ */
+export function availability(env: { cfg?: PublicWidgetConfig | null; lang?: string }): { open: boolean; text: string } | null {
+  const a = env.cfg?.handoff?.enabled ? env.cfg.handoff.availability : undefined;
+  const text = a && language(env)?.availability?.trim();
+  return a && text ? { open: a.open, text } : null;
+}
+
+/**
  * An open request for a person, kept in the browser for the next pages: the loader then starts the chat
  * UI, which follows the conversation for the unread badge. `e`: the last event seen; `u`: unread replies;
- * `t`: the last activity (ms), not updated by this bookkeeping.
+ * `t`: the last activity (ms), not updated by this bookkeeping; `o`: when the team is back (ms), for a request
+ * passed on outside operator hours (1.0.49): kept until a day after that too.
  */
 export interface HandoffNote {
   c: string;
   e?: string;
   u?: number;
   t?: number;
+  o?: number;
 }
 
 export class Human {
@@ -93,8 +105,11 @@ export class Human {
     return this.waiting;
   }
 
-  /** A new request for a person, by the visitor or the assistant; `r`: the server's answer, when this page asked. */
-  asked(r?: Pick<HandoffResult, "expiresAt">) {
+  /**
+   * A new request for a person, by the visitor or the assistant; `r`: the server's answer, when this page asked (or the
+   * run event's availability). Passed on outside operator hours: the request is kept until the team is back.
+   */
+  asked(r?: Pick<HandoffResult, "expiresAt" | "available" | "opensAt">) {
     if (this.mode === "human") return;
     this.waiting = true;
     this.lastEnded = null;
@@ -108,8 +123,20 @@ export class Human {
     this.closeOffers();
     const id = this.chat.conversationId;
     const n = this.note();
-    if (id) this.saveNote({ ...(n?.c === id ? n : {}), c: id });
+    const back = r?.available === false ? Date.parse(r.opensAt ?? "") : NaN;
+    if (id) this.saveNote({ ...(n?.c === id ? n : {}), c: id, ...(back ? { o: back } : {}) });
     this.sync();
+  }
+
+  /**
+   * A contact left with the form (1.0.49): the request it made or kept open waits for the team, with no limit, and is
+   * followed as one asked with the button. Nothing when no request was recorded or a person already answers.
+   */
+  contactLeft(conversationId: string, r: HandoffResult) {
+    if (r.recorded === false || this.mode === "human") return;
+    this.asked(r);
+    this.d.view.syncHandoff();
+    this.follow(conversationId);
   }
 
   /** Listen for a person joining and their replies (after a handoff, or while the visitor looks at the chat). */
@@ -359,14 +386,15 @@ export class Human {
   }
 
   /** The person button's card in the conversation (nothing sent), or the card already open, which takes the focus again. */
-  offer() {
+  offer(quiet = false) {
     const open = this.chat.messages.find((m) => m.proposal?.open);
     if (open) {
       open.proposal!.focus = true;
+      open.proposal!.quiet = quiet;
       this.d.view.changed(open);
       return;
     }
-    this.chat.append(localMessage("notice", "", { proposal: { open: true, focus: true } }));
+    this.chat.append(localMessage("notice", "", { proposal: { open: true, focus: true, quiet } }));
   }
 
   /**
@@ -403,6 +431,8 @@ export class Human {
     if (said && vm.id) this.d.client.set("offers", JSON.stringify([...this.answers().filter((x) => x.slice(1) !== vm.id), said + vm.id].slice(-ANSWERS_KEPT)));
     if (vm.role === "notice") {
       this.chat.remove(vm);
+      const last = this.chat.messages.at(-1);
+      if (said === "n" && last?.role === "notice" && last.content === this.d.env.t.offerNo) return;
       if (said) this.chat.append(localMessage("notice", this.d.env.t[said === "y" ? "offerYes" : "offerNo"]));
       return;
     }
@@ -442,7 +472,7 @@ export class Human {
     } catch {
       /* unreadable: forgotten below */
     }
-    if (n && typeof n.c === "string" && Date.now() - (n.t ?? 0) < HANDOFF_NOTE_MAX_MS) return n;
+    if (n && typeof n.c === "string" && Date.now() - Math.max(n.t ?? 0, typeof n.o === "number" ? n.o : 0) < HANDOFF_NOTE_MAX_MS) return n;
     if (this.d.client.get("handoff") !== null) this.clearNote();
     return null;
   }
@@ -566,7 +596,8 @@ export class Human {
     const r = await chat.withAck(conversationId, async () => (left() ? null : client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined))));
     if (!r) return false;
     // A person was asked for: the page hears it, also when the visitor opened another chat meanwhile (then nothing shows there).
-    ctx.emit("handoff", { conversationId, trigger: "visitor", message: r.message, url: r.url });
+    // With operator hours (1.0.49) also whether it was passed on and when the team is back.
+    ctx.emit("handoff", { conversationId, trigger: "visitor", message: r.message, url: r.url, ...hoursOf(r) });
     if (left()) return true;
     // Asked: the card answered Yes becomes its line, also when something closed it while the request was sent (only now,
     // a request that failed asked nobody); other offers go by. Before the request's notice.
@@ -574,6 +605,11 @@ export class Human {
     this.closeOffers();
     const handoff = handoffOf(r);
     chat.append(localMessage("notice", "", { handoff }));
+    // Outside operator hours and not passed on (1.0.49): the message and the office's contacts only; nobody is waited for.
+    if (r.recorded === false) {
+      view.announce(handoffParts(handoff));
+      return true;
+    }
     // As the box shows it, each part in its language, then that the visitor waits (the strip's first line).
     view.announce(this.mode === "human" ? handoffParts(handoff) : [...handoffParts(handoff), { text: `${this.d.env.t.handoffWaiting}.` }]);
     this.asked(r);
@@ -581,3 +617,9 @@ export class Human {
     return true;
   }
 }
+
+/** The operator-hours fields of a request's answer, for the page's `handoff` event: only those the server sent (1.0.49). */
+export const hoursOf = (r: Pick<HandoffResult, "recorded" | "opensAt">) => ({
+  ...(r.recorded !== undefined ? { recorded: r.recorded } : {}),
+  ...(r.opensAt !== undefined ? { opensAt: r.opensAt } : {}),
+});

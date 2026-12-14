@@ -6,6 +6,7 @@ import { refreshLater, route } from "../lib/nav.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
 import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
+import { outsideHoursBanner } from "./hours.js";
 
 const INBOX_TABS = [
   ["waiting", tx("Waiting")],
@@ -26,6 +27,20 @@ const DRAFT_PROBLEMS = () => ({
 });
 
 /** Who asked: an anonymous visitor gets a readable label with a short id hint. */
+/** What the visitor left with the leave-a-contact form (1.0.49): e-mail and phone as links, then their message. */
+function contactLine(k) {
+  const parts = [
+    k.email ? h("a", { href: `mailto:${k.email}`, dir: "ltr", text: k.email }) : null,
+    k.phone ? h("a", { href: `tel:${k.phone.replace(/[^\d+]/g, "")}`, dir: "ltr", text: k.phone }) : null,
+  ].filter(Boolean);
+  return h(
+    "div",
+    { class: "small", dir: "auto" },
+    `${tx("Contact left by the visitor:")} `,
+    ...parts.flatMap((a, i) => (i ? [" · ", a] : [a])),
+    k.message ? h("div", { class: "muted", dir: "auto", style: "white-space:pre-line", text: k.message }) : null,
+  );
+}
 const subjectText = (c) => (c.subjectKind === "anonymous" ? tx("Anonymous visitor ({0})", c.subjectId.replace(/^anon:/, "").slice(0, 6)) : c.subjectId.slice(0, 40));
 
 // The name visitors see, remembered per account in this browser. Never prefilled with an API key's label.
@@ -85,7 +100,8 @@ export async function inbox(main) {
   // Waiting: whoever has waited longest comes first (the server's order, page after page).
   const query = tab === "mine" ? "handoff=active&assignee=me" : tab === "waiting" ? "handoff=waiting&sort=waiting_oldest" : `handoff=${tab}`;
   const fetchPage = (after) => api("GET", `/conversations?limit=${PAGE}&${query}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`);
-  const first = await fetchPage();
+  // Outside the operator hours, a line above the list (only for roles that may read them; none from an older server).
+  const [first, hoursView] = await Promise.all([fetchPage(), allowed("config:read") ? api("GET", "/operator-hours").catch(() => null) : null]);
   let items = first.items;
   let cursor = first.nextCursor;
   const canReply = allowed("conversations:reply");
@@ -109,7 +125,7 @@ export async function inbox(main) {
     const since = tab === "waiting" && c.waitingSince ? waitedSince(c) : null;
     const when = since ? [tx("waiting for {0}", fmtElapsed(Date.now() - Date.parse(since)))] : [waitedText(c), fmtDate(c.updatedAt)].filter(Boolean);
     const ended = since ? null : endedText(c);
-    const key = JSON.stringify([c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, when, ended]);
+    const key = JSON.stringify([c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, when, ended, !!c.handoffOutsideHours, !!c.handoffContact]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
       el.replaceChildren(
@@ -120,6 +136,10 @@ export async function inbox(main) {
           { class: "small muted", title: since ? fmtDate(since) : "" },
           c.mode === "human" ? h("span", { class: "badge ok", text: c.assignee?.name ?? tx("person") }) : null,
           ended ? h("span", { class: endedBadge(c), text: ended }) : null,
+          // Recorded outside the operator hours: the visitor was told when the team is back.
+          c.handoffOutsideHours ? [ended || c.mode === "human" ? " " : null, h("span", { class: "badge", text: tx("Left outside hours") })] : null,
+          // The visitor left an e-mail or a phone with the leave-a-contact form (1.0.49): the team gets back to them.
+          c.handoffContact ? [" ", h("span", { class: "badge", text: tx("Contact left") })] : null,
           // Each part kept on one line («waited 2 min», the date): a narrow list breaks only between them.
           ...when.flatMap((t, i) => [i ? " · " : " ", h("span", { style: "white-space:nowrap", text: t })]),
         ),
@@ -158,6 +178,7 @@ export async function inbox(main) {
   drawList();
   const pane = h("div", { class: "inbox-pane card" });
   main.append(
+    ...present(outsideHoursBanner(hoursView)),
     h("div", { class: "row", style: "margin-bottom:12px" }, INBOX_TABS.map(([t, label]) => h("button", { class: `btn${t === tab ? " primary" : ""}`, type: "button", "aria-pressed": String(t === tab), text: label, onclick: () => go(t) }))),
     alertsBox(),
     h("div", { class: "inbox" }, h("div", { class: "card", style: "padding:6px" }, list, more), pane),
@@ -295,6 +316,7 @@ async function conversationPane(pane, id, conv, canReply, refresh) {
       h("div", { class: "small muted", dir: "auto", title: state?.subjectId, text: state ? `${subjectText(state)}${state.handoffReason ? ` · ${maskedText(state.handoffReason)}` : ""}` : "" }),
       // The request's wait (1.0.47): so far and until when, or how it ended and how long the visitor waited.
       state && waitState(state) ? h("div", { class: "small muted", text: waitState(state) }) : null,
+      state?.handoffContact ? contactLine(state.handoffContact) : null,
     ),
     canReply
       ? h(

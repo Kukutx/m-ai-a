@@ -175,7 +175,7 @@ The widget sets no cookies and uses no other browser storage than `localStorage`
 named `m-ai-a:<widget id>:<name>`, except the hint's. "The widget's storage" below is `localStorage`, or
 `sessionStorage` (gone when the tab closes) when the widget keeps the conversation only in the open tab
 (*Widgets → Edit*, `features.storage: "session"`, or `data-storage="session"` on the page); switching to it deletes
-what the widget kept in `localStorage`, except the two `mark:` items. Where the browser blocks storage or refuses
+what the widget kept in `localStorage`, except the two `mark:` items and `kept`. Where the browser blocks storage or refuses
 to write (for example when it is full), the widget keeps what it needs in memory for the page only.
 
 | Item | Where | What it holds, and why | How long |
@@ -187,10 +187,13 @@ to write (for example when it is full), the widget keeps what it needs in memory
 | `handoff` | The widget's storage | An open request for a person: the conversation id, the last event seen, the number of unread replies and when it was last active, so the next pages keep following the replies (the unread badge) | Removed when the request is over; forgotten 24 hours after its last activity |
 | `notices` | The widget's storage | The notices the chat showed in the last 5 conversations (at most 20 each) that are not stored with the messages, such as the confirmation of a request for a person: the notice's text and the message it follows | Kept for the last 5 conversations; removed when someone else uses the widget in this browser |
 | `privacyAck` | The widget's storage | Only when the widget asks for the acknowledgement of the privacy notice: the version acknowledged and when (`<version>,<time>`) | Until the visitor clears the site's data; asked for again after the days set and when the notice changes; removed when someone else uses the widget in this browser |
+| `kept` | `localStorage`, only with `features.storage: "session"` and `features.keep` (1.0.49) | The conversations the visitor chose to keep on this device from the chat's menu: for each, its id, the `anon` id and `who` tag that read it again, when it was kept and until when. A new tab takes up the latest one (`anon`, `who` and `conversation` in its `sessionStorage`, and `shown`, the ids its History lists: the kept ones and those used in that tab). Anyone using the same browser profile in that time can open it; it is never offered to signed-in visitors | `features.keepDays` (7 by default, 1 to 30) calendar days in the visitor's time zone from when it was kept, the date the menu shows; fixed then (fewer days set later shorten it, more never extend it). Removed when the visitor stops keeping it or deletes it, when the server no longer has it (404), and when the setting is off or the widget keeps everything in `localStorage`; once ended, deleted the next time the chat loads on the site (nothing runs while the site is closed) |
 | `lang` | The widget's storage | The language the visitor chose in the chat's menu (only when they choose one) | Until the visitor clears the site's data; removed when someone else uses the widget in this browser |
 | `mark:<answer id>` | The widget's storage, and `sessionStorage` for this tab | The last event of an answer this browser, and this tab, has handled (`<number>,<time>`), so a reload neither shows nor runs it twice | Once an hour old, deleted the next time the chat loads on a page of the site |
 | `mark:<answer id>:<call id>` | `localStorage`, whatever the setting | That a tool of your page, called by an answer, was started or answered in this browser (`r` or `a`, and the time), so a reload or another tab never runs it twice | Once an hour old, deleted the next time the chat loads on a page of the site |
 | `m-ai-a:teaser:<widget id>` | `sessionStorage` | `1` once its hint has shown or was closed, or the chat was opened, so a hint that shows by itself does so once per tab: a single hint, or a rotating one (1.0.47) on the first page of the tab only; later pages keep the button and its moving image still. Written when the chat opens even if the widget has no hint message. A hint shown on hover does not write it. A paused widget, or a page that opens the chat at load or sets an empty hint, shows no hint and writes it only when the chat opens | Until the tab closes |
+| `m-ai-a:moved:<widget id>` | `sessionStorage` | `1` once the button's moving image (`iconUrlAnimated`, 1.0.49) has played, so it plays on the first page of the tab only | Until the tab closes |
+| `m-ai-a:label:<widget id>` | `sessionStorage` | `1` once the visitor closed the text beside the picture with its × (1.0.49), so later pages of the tab show the picture alone | Until the tab closes |
 
 Items a version before 1.0.45 kept under the project's former name are moved to these names once, when the page loads (until 1.0.48).
 
@@ -208,7 +211,7 @@ Data leaves the server only to the services you configure.
 | Embeddings provider (`EMBEDDINGS_*`) | Knowledge passages; visitor questions and searches | Indexing and each search. With `LOCAL_EMBEDDINGS=1` the model runs on the same server and nothing leaves it |
 | Reranker (`RERANK_*`) | The question and candidate passages | Each search, when configured |
 | Your HTTP actions and MCP servers | The arguments the model fills in for a tool call | When the assistant calls that tool |
-| Your webhooks | Event payloads; `message.completed` and `handoff.requested` include the question, answer or transcript | On each event you subscribed to |
+| Your webhooks | Event payloads; `message.completed` and `handoff.requested` include the question, answer or transcript; `handoff.requested` also the e-mail, phone and message a visitor left with the leave-a-contact form (off by default) | On each event you subscribed to |
 | OpenID Connect provider | Standard sign-in requests for console users | Console sign-in |
 | OpenTelemetry collector (`OTEL_EXPORTER_OTLP_ENDPOINT`) | Ids, model names, token counts and timings; no message text | When tracing is on |
 | Off-site backup storage | Full database dumps | Daily, when configured |
@@ -252,7 +255,7 @@ from the database stays in backups until those expire.
 
 | Request | How |
 | --- | --- |
-| Access or portability (Art. 15, 20) | `GET /v1/admin/conversations/export?subjectId=user:123` returns every conversation of that subject as NDJSON, with when and which version of the widget's privacy notice they acknowledged in it (`privacyAcknowledgedAt`, `privacyAckVersion`); `GET /v1/admin/subjects/{subjectId}/memories` returns what assistants remember. Signed-in users can see their memory in the widget |
+| Access or portability (Art. 15, 20) | `GET /v1/admin/conversations/export?subjectId=user:123` returns every conversation of that subject as NDJSON, with when and which version of the widget's privacy notice they acknowledged in it (`privacyAcknowledgedAt`, `privacyAckVersion`) and the contact they left with the leave-a-contact form (`handoffContact`, 1.0.49); `GET /v1/admin/subjects/{subjectId}/memories` returns what assistants remember. Signed-in users can see their memory in the widget |
 | Erasure (Art. 17) | `DELETE /v1/admin/subjects/{subjectId}` deletes all their conversations (with messages, attachments and events) and memories. Visitors can delete a conversation themselves in the widget, and users can erase their memory |
 | Rectification (Art. 16) | Users correct a remembered fact by telling the assistant, or delete it; conversation history is a record and is not edited |
 | Objection or restriction | Delete the subject's data, or stop sending their identity token so they chat anonymously |

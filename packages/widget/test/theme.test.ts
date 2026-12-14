@@ -5,11 +5,11 @@ import { PRESETS } from "../src/presets-full.js";
 import { DEFAULT_Z_INDEX, DEFAULT_Z_INDEX_OPEN, PRESET_BASE, SYSTEM_FONT, presetName, type PresetName } from "../src/presets.js";
 import { renderLauncher, resolveLook, safeImageUrl, shortLabel } from "../src/shared.js";
 import { STYLES } from "../src/styles.js";
-import { applyBaseTheme, hostAccent, resolveTheme, setStyle, setStyleNonce, stateTokens, type ThemeState } from "../src/theme-base.js";
+import { applyBaseTheme, fontOf, hostAccent, resolveTheme, setStyle, setStyleNonce, stateTokens, textSizeFactor, visitorTextScale, type ThemeState } from "../src/theme-base.js";
 import { applyTheme, resolveTheme as resolveChatTheme, resolveVariants, themeCss } from "../src/theme.js";
 import { withoutOldTokens } from "./old-tokens.js";
 
-const state = (s: Partial<ThemeState>): ThemeState => ({ preset: "default", accent: "#2563eb", dark: false, zIndex: DEFAULT_Z_INDEX, zIndexOpen: DEFAULT_Z_INDEX_OPEN, ...s });
+const state = (s: Partial<ThemeState>): ThemeState => ({ preset: "default", accent: "#2563eb", dark: false, zIndex: DEFAULT_Z_INDEX, zIndexOpen: DEFAULT_Z_INDEX_OPEN, textScale: 1, ...s });
 const shadow = () => document.createElement("div").attachShadow({ mode: "open" });
 /** The CSS of the root's stylesheets, by name, in cascade order. */
 const sheets = (root: ShadowRoot) =>
@@ -135,7 +135,7 @@ describe("styles", () => {
     expect(rules.filter((r) => r.sel.includes(".ga-ai") && /border|background|padding/.test(r.body)).map((r) => r.sel)).toEqual([]);
     // Size and colour set once for the whole line (.ga-meta likewise), never for the tag or the subtitle.
     const line = rules.find((r) => r.sel === ".ga-title-sub")!.body;
-    expect(line).toContain("font-size:var(--ga-font-size-xs)");
+    expect(line).toContain("font-size:var(--ga-fs-xs)");
     expect(line).toContain("color:var(--ga-muted)");
     // On a header in the brand colour, the header's text colour.
     expect(rules.find((r) => r.sel === ":host([data-ga-header=solid]) .ga-title-sub")?.body).toBe("color:inherit");
@@ -412,5 +412,84 @@ describe("launcher", () => {
     expect(radius(resolveTheme({}, { launcherShape: "square" }, false, "#2563eb"))).toBe("4px");
     // Unset or unknown: the preset decides (no state token).
     expect(radius(resolveTheme({ preset: "institutional", launcherShape: "oval" }, undefined, false, "#2563eb"))).toBeUndefined();
+  });
+});
+
+describe("fonts and text size (1.0.49)", () => {
+  afterEach(() => {
+    document.body.style.fontFamily = "";
+    document.documentElement.style.removeProperty("font-size");
+  });
+  /** getComputedStyle with the font size `medium` resolves to, for the probe of the visitor's browser setting. */
+  const withDefaultSize = <T>(px: string, run: () => T): T => {
+    const real = window.getComputedStyle;
+    window.getComputedStyle = ((el: Element, p?: string | null) => {
+      const cs = real(el, p);
+      return (el as HTMLElement).style?.fontSize === "medium" ? ({ ...cs, fontSize: px } as CSSStyleDeclaration) : cs;
+    }) as typeof window.getComputedStyle;
+    try {
+      return run();
+    } finally {
+      window.getComputedStyle = real;
+    }
+  };
+
+  it("uses the preset's font unless the saved font says otherwise; the device's font always follows", () => {
+    expect(fontOf(undefined)).toBeUndefined();
+    expect(fontOf({ font: "preset" })).toBeUndefined();
+    expect(fontOf({ font: "system" })).toBe(SYSTEM_FONT);
+    expect(fontOf({ font: "custom", fontStack: '"Titillium Web", Arial' })).toBe(`"Titillium Web", Arial,${SYSTEM_FONT}`);
+    // A custom font without families: the preset's.
+    expect(fontOf({ font: "custom", fontStack: null })).toBeUndefined();
+    expect(fontOf({ font: "custom" })).toBeUndefined();
+  });
+
+  it("refuses a font list that could end the CSS declaration (from an older or tampered config)", () => {
+    for (const bad of ['Arial;}:host{--ga-bg:red', 'Arial)', '"Titillium Web, Arial', "'Open Sans", "Arial</style>", "Arial\\3b"]) {
+      expect(fontOf({ font: "custom", fontStack: bad }), bad).toBeUndefined();
+    }
+  });
+
+  it("takes the font of the page for `site`, and the device's when the page has none", () => {
+    document.body.style.fontFamily = '"Titillium Web", Geneva, sans-serif';
+    expect(fontOf({ font: "site" })).toBe(`"Titillium Web", Geneva, sans-serif,${SYSTEM_FONT}`);
+    document.body.style.fontFamily = "";
+    expect(fontOf({ font: "site" })).toMatch(new RegExp(`${SYSTEM_FONT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
+  });
+
+  it("scales text by the saved size and by the visitor's browser text size, not by the page's html font size", () => {
+    expect([undefined, "small", "normal", "large", "xlarge", "huge"].map((s) => textSizeFactor(s))).toEqual([1, 0.9, 1, 1.125, 1.25, 1]);
+    // A page that shrinks its own root text (html{font-size:62.5%}) changes nothing.
+    document.documentElement.style.fontSize = "10px";
+    expect(visitorTextScale()).toBe(1);
+    expect(resolveTheme({}, { textSize: "large" }, false, "#2563eb").textScale).toBe(1.125);
+    // A visitor whose browser default is 20px instead of 16px.
+    expect(withDefaultSize("20px", () => visitorTextScale())).toBe(1.25);
+    expect(withDefaultSize("20px", () => resolveTheme({}, { textSize: "large" }, false, "#2563eb").textScale)).toBe(1.406);
+    // Unreadable or absurd values stay within reason.
+    expect(withDefaultSize("", () => visitorTextScale())).toBe(1);
+    expect(withDefaultSize("80px", () => visitorTextScale())).toBe(2);
+  });
+
+  it("writes the tokens only when they change something, for the button before the chat loads and for the chat", () => {
+    const plain = stateTokens(resolveTheme({}, { accentColor: "#305631" }, false, "#2563eb"));
+    expect(plain).not.toHaveProperty("--ga-font");
+    expect(plain).not.toHaveProperty("--ga-text-scale");
+    const set = resolveTheme({ preset: "institutional" }, { font: "system", textSize: "xlarge" }, false, "#2563eb");
+    expect(stateTokens(set)).toMatchObject({ "--ga-font": SYSTEM_FONT, "--ga-text-scale": "1.25" });
+    // The saved font wins over the preset's (Titillium Web in Institutional) in the chat's full theme too.
+    const css = themeCss(set);
+    expect(css.lastIndexOf(`--ga-font:${SYSTEM_FONT}`)).toBeGreaterThan(css.indexOf('--ga-font:"Titillium Web"'));
+  });
+
+  it("gives every text size of the chat the scale: no fixed font size is left", () => {
+    // Fixed on purpose: the unread count in its 20px dot on the button, and the minimum that stops phones zooming in.
+    const allowed = ["font:700 12px/20px system-ui,sans-serif", "font-size:max(16px,1em)"];
+    let css = STYLES;
+    for (const a of allowed) css = css.replace(a, "");
+    // Declarations only, not the tokens (--ga-font-size:14.5px is the size before the scale).
+    expect(css.match(/(?<![\w-])font-size:\s*\d[\d.]*px|(?<![\w-])font:[^;{}]*?\b\d[\d.]*px/g) ?? []).toEqual([]);
+    expect(css.match(/(?<![\w-])font-size:var\(--ga-(font-size|title-size|heading-size)/g) ?? []).toEqual([]);
+    expect(STYLES).toContain("--ga-fs:calc(var(--ga-font-size) * var(--ga-text-scale))");
   });
 });

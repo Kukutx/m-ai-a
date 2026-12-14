@@ -201,9 +201,10 @@ export const PublicWidgetConfig = z.object({
   }),
   theme: WidgetTheme,
   /**
-   * `true` when `theme` carries a button setting of 1.0.47 that changes something (`launcherStyle`, `launcherSize`,
-   * `teaserMode`, `teaserOnHover`, `iconUrlAnimated`; one at the value that changes nothing is left out of `theme`):
-   * the loader fetches the file that draws them. Absent otherwise and on older servers.
+   * `true` when `theme` carries a button setting that changes something (`launcherStyle`, `launcherLabelMode`,
+   * `launcherSize`, `teaserMode`, `teaserOnHover`, `teaserPlacement`, `teaserClosable`, `iconUrlAnimated`; one at the
+   * value that changes nothing is left out of `theme`): the loader fetches the file that draws them. Absent otherwise
+   * and on older servers.
    */
   launcherLook: z.literal(true).optional(),
   /** The widget's language as saved (its language alone: `pt-BR` saved before 1.0.43 reads `pt`); null = auto. */
@@ -247,6 +248,17 @@ export const PublicWidgetConfig = z.object({
     helpCenter: z.boolean().optional(),
     /** Where the conversation and the session are kept: absent or `local` = localStorage, `session` = sessionStorage. Absent before 1.0.41. */
     storage: WidgetStorage.optional(),
+    /**
+     * With `storage: "session"` (1.0.49): the visitor may keep a conversation on their device for `keepDays` days from
+     * when they choose it (localStorage), so it reopens after the browser is closed. Absent before 1.0.49 = false.
+     */
+    keep: z.boolean().optional(),
+    keepDays: z.number().int().positive().optional(),
+    /**
+     * The leave-a-contact form (1.0.49), with handoff on: offered with the office's contacts after the wait limit and
+     * outside operator hours; sent with POST /v1/conversations/{id}/handoff/contact. Absent or false: no form.
+     */
+    contactForm: z.boolean().optional(),
   }),
   /**
    * `signed-in`: only users the site signs in may use the assistant (anonymous sessions get 403
@@ -268,7 +280,7 @@ export const PublicWidgetConfig = z.object({
       label: z.string().nullable(),
       /**
        * Whether someone from the team answers now (1.0.47), only when the organization set operator hours: `opensAt`
-       * when closed, `closesAt` when open (absent or null: not within 400 days). Read when the config is (up to a
+       * when closed, `closesAt` when open (absent or null: not within 400 days; a closing, 8 days). Read when the config is (up to a
        * minute late): pressing the button always asks the server.
        */
       availability: z.object({ open: z.boolean(), opensAt: Timestamp.nullable().optional(), closesAt: Timestamp.nullable().optional() }).optional(),

@@ -115,8 +115,38 @@ function randomId(): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** Kept for one identity (the one `who` names): dropped when another one uses this browser. "lang": the language chosen in the menu. */
-const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang"];
+/**
+ * Kept for one identity (the one `who` names): dropped when another one uses this browser. "lang": the language chosen in
+ * the menu; "shown": the conversations History lists in a tab that took up a kept one (see Client.listed).
+ */
+const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown"];
+
+const DAY = 86_400_000;
+/** Days a kept conversation stays when the config does not say (the server's KEEP_DAYS_DEFAULT), and at most. */
+const KEEP_DAYS = 7;
+const KEEP_DAYS_MAX = 30;
+/** Kept conversations per widget in one browser at most (the oldest goes). */
+const KEPT_MAX = 20;
+
+/** `ms` plus `days` calendar days on this device's clock: the same time of day, also across a daylight saving change. */
+const addDays = (ms: number, days: number) => {
+  const d = new Date(ms);
+  d.setDate(d.getDate() + days);
+  return d.getTime();
+};
+
+/**
+ * A conversation the visitor chose to keep on this device (1.0.49, with session storage), in localStorage: its id, the
+ * anonymous id and identity tag (`who`) that read it again, when it was kept and until when (ms). The end is the one
+ * shown when it was kept: fewer days set later bring it forward, more days do not move it.
+ */
+interface Kept {
+  c: string;
+  a: string;
+  w: string;
+  t: number;
+  u: number;
+}
 
 /** A short, stable tag for an id (the id itself is not kept). */
 const hash = (s: string) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7).toString(36);
@@ -155,6 +185,8 @@ export class Client {
   onIdentity: ((first: boolean) => void) | null = null;
   /** How far the server's clock is ahead of this device's (ms), from the latest answer that said its time. */
   private skew = 0;
+  /** Days a conversation may be kept on this device (features.keep, with session storage); 0: not offered. */
+  private keepFor = 0;
 
   /**
    * `storage`: where the anonymous id, the session and the conversation are kept, when the page chose it
@@ -202,8 +234,9 @@ export class Client {
         const prefix = this.key("");
         for (let i = local.length - 1; i >= 0; i--) {
           const k = local.key(i);
-          // Marks of page tools started stay (short-lived ids only, see the controller).
-          if (k?.startsWith(prefix) && !k.startsWith(prefix + "mark:")) local.removeItem(k);
+          // Marks of page tools started stay (short-lived ids only, see the controller), and the conversations the
+          // visitor chose to keep (see keep).
+          if (k?.startsWith(prefix) && !k.startsWith(prefix + "mark:") && k !== prefix + "kept") local.removeItem(k);
         }
       } catch {
         /* storage blocked: nothing to delete */
@@ -237,6 +270,103 @@ export class Client {
     } catch {
       /* storage full or blocked: degrade to in-memory */
     }
+    // A tab that took up a kept conversation lists the ones used in it too (see listed).
+    const shown = name === "conversation" && value ? this.shown() : null;
+    if (shown && !shown.includes(value!)) this.set("shown", JSON.stringify([...shown, value]));
+  }
+
+  // ---------------------------------------------------------------- conversations kept on this device (1.0.49)
+
+  /** Days the visitor may keep a conversation here: the setting with session storage, for an anonymous visitor; else 0. */
+  get keepDays(): number {
+    return this.keepFor && !this.tokenProvider && !this.signedInOnly && (this.get("who") ?? "a")[0] === "a" && storage("local") ? this.keepFor : 0;
+  }
+
+  /** Until when (ms) this device keeps conversation `id`; null: it does not. */
+  keptUntil(id: string): number | null {
+    const k = this.kept().find((k) => k.c === id);
+    return k ? this.until(k) : null;
+  }
+
+  /** Keeps conversation `id` on this device, for the widget's days from now; until when, or null where it cannot. */
+  keep(id: string): number | null {
+    const a = this.get("anon");
+    const w = this.get("who");
+    if (!this.keepDays || !a || !w) return null;
+    const t = Date.now();
+    this.saveKept([...this.kept().filter((k) => k.c !== id), { c: id, a, w, t, u: addDays(t, this.keepFor) }]);
+    return this.keptUntil(id);
+  }
+
+  /** The end of a kept conversation: as shown when it was kept, or sooner where the widget's days are fewer now. */
+  private until(k: Kept): number {
+    return Math.min(k.u, addDays(k.t, this.keepFor));
+  }
+
+  /** This device keeps conversation `id` no more (a tab showing it keeps it until it closes, as any other). */
+  unkeep(id: string) {
+    const all = this.kept();
+    if (all.some((k) => k.c === id)) this.saveKept(all.filter((k) => k.c !== id));
+  }
+
+  /**
+   * History lists conversation `id` here. A tab that took up a kept conversation shares its anonymous id with the
+   * tab that kept it: of that visitor's conversations, it lists only the kept ones and those used in it.
+   */
+  listed(id: string): boolean {
+    const shown = this.shown();
+    return !shown || shown.includes(id) || this.keptUntil(id) !== null;
+  }
+
+  private shown(): string[] | null {
+    try {
+      const v: unknown = JSON.parse(this.get("shown") ?? "null");
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The kept conversations still in their days (none while keeping is off), oldest first. */
+  private kept(): Kept[] {
+    const now = Date.now();
+    try {
+      const v: unknown = JSON.parse(this.get("kept", "local") ?? "[]");
+      if (!Array.isArray(v)) return [];
+      return v.filter(
+        (k: Partial<Kept> | null): k is Kept =>
+          !!k &&
+          typeof k.c === "string" &&
+          typeof k.a === "string" &&
+          typeof k.w === "string" &&
+          typeof k.t === "number" &&
+          typeof k.u === "number" &&
+          k.t <= now + DAY &&
+          this.until(k as Kept) > now,
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  private saveKept(list: Kept[]) {
+    this.set("kept", list.length ? JSON.stringify(list.slice(-KEPT_MAX)) : null, "local");
+  }
+
+  /**
+   * After the config: the kept conversations past their days go, all of them while keeping is off (the setting, or
+   * another storage). A tab with nothing of its own yet takes up the latest kept one: its anonymous id and identity, so
+   * the session reads it again, and the conversations History lists here (see listed).
+   */
+  private restoreKept() {
+    const all = this.kept();
+    this.saveKept(all);
+    if (!all.length || this.tokenProvider || this.signedInOnly || this.get("who") || this.get("anon")) return;
+    const last = all.reduce((a, b) => (b.t > a.t ? b : a));
+    this.set("anon", last.a);
+    this.set("who", last.w);
+    this.set("conversation", last.c);
+    this.set("shown", JSON.stringify(all.filter((k) => k.a === last.a).map((k) => k.c)));
   }
 
   /** Drops the records named `prefix…` older than `ms` (their value ends with ",<time in ms>"), in both storages. */
@@ -322,6 +452,10 @@ export class Client {
     this.signedInOnly = cfg.access === "signed-in";
     // A stored anonymous session would be refused.
     if (this.signedInOnly) this.set("session", null);
+    // Keeping a conversation on this device: only where the rest is forgotten with the tab.
+    const days = cfg.features?.keep === true && this.kind === "session" ? Math.floor(cfg.features.keepDays ?? KEEP_DAYS) : 0;
+    this.keepFor = days > 0 ? Math.min(days, KEEP_DAYS_MAX) : 0;
+    this.restoreKept();
     return cfg;
   }
 
@@ -549,6 +683,10 @@ export class Client {
   /** A request for a person; `proposalId`: the assistant's offer the visitor accepts (1.0.47), none for the person button. */
   handoff(conversationId: string, proposalId?: string): Promise<HandoffResult> {
     return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff`, proposalId ? { proposalId } : {});
+  }
+  /** A contact left with the leave-a-contact form (1.0.49): an e-mail or a phone and an optional message. */
+  handoffContact(conversationId: string, body: { email?: string; phone?: string; message?: string }): Promise<HandoffResult> {
+    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff/contact`, body);
   }
   /** The visitor cancels their waiting request (1.0.47): the conversation as it is now (unchanged when nothing waits). */
   cancelHandoff(conversationId: string): Promise<Conversation> {

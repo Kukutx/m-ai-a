@@ -76,7 +76,10 @@ style-src   'self'
   own icon (`iconUrl`), of its moving image (`iconUrlAnimated`) and of its header, answer and start-screen pictures
   (`headerIconUrl`, `messageIconUrl`, `welcomeImageUrl`, 1.0.49), if it has them: the assistant server itself when
   the icon is the organization's logo (`GET /v1/widgets/{id}/logo`). Built-in icons are inline SVG; a blocked image falls back to one,
-  or, for those three pictures, to the chat as without them.
+  or, for those three pictures, to the chat as without them. An SVG among those three made to take the site's colour
+  ([theming](theming.md#start-screen-and-header)) is read with `fetch` too, only from the assistant's own host (already
+  in `connect-src`, and it must send `Access-Control-Allow-Origin`) or the page's own site, and shown from a `data:`
+  address (`data:` in `img-src`); elsewhere or blocked, it shows in its own colours.
 - `style-src`: nothing for the widget, see below. No `font-src` (the widget downloads no fonts), no `frame-src`.
 
 ### Is `'unsafe-inline'` needed for styles?
@@ -102,7 +105,7 @@ The loader assumes the page may be hostile or broken (user content in a CMS, thi
 | Page CSS leaking in, e.g. `[data-m-ai-a]{letter-spacing:2px!important}` | The host element's inline style is `all: initial !important`; everything else is inside the Shadow DOM. CSS custom properties are not reset by `all`, so token overrides keep working. |
 | Page keyboard shortcuts firing while the visitor types | `keydown`, `keyup` and `keypress` stop at the widget's host element (the widget's own keys, such as Esc, are handled inside). |
 | Printing the page | The whole widget is hidden in print. |
-| Shared computers (libraries, public offices) | `features.storage = "session"` (or `data-storage="session"`): the visitor's id, session and conversation live in `sessionStorage` and end with the tab; what the widget had kept in `localStorage` is deleted, except the ids of page tools started (no personal data, gone after an hour), so a duplicated tab does not run one again. Storage that throws (blocked, private mode) is tolerated. |
+| Shared computers (libraries, public offices) | `features.storage = "session"` (or `data-storage="session"`): the visitor's id, session and conversation live in `sessionStorage` and end with the tab; what the widget had kept in `localStorage` is deleted, except the ids of page tools started (no personal data, gone after an hour), so a duplicated tab does not run one again. With `features.keep` (off by default, 1.0.49) a visitor may choose to keep a conversation in `localStorage` for `features.keepDays`, readable by anyone using that browser meanwhile: leave it off on public computers. Storage that throws (blocked, private mode) is tolerated. |
 | Calls made before the loader runs | `window.MAiA = window.MAiA \|\| []`, then `MAiA.push(["open"])`: queued calls are replayed once the API is installed, and `push` keeps working after. Only the API's own methods run. |
 
 Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).

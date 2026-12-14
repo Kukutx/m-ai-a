@@ -15,6 +15,7 @@ import type {
   Citation,
   Conversation,
   HandoffConfig,
+  HandoffContactLeft,
   KnowledgeDocument,
   KnowledgeSource,
   Message,
@@ -39,6 +40,7 @@ import {
   MAX_ANSWER_LANGUAGES,
   MAX_TEXT_LANGUAGES,
   OperatorHours,
+  ROLE_PERMISSIONS,
   SuggestionSources as SuggestionSourcesSchema,
   WidgetTextVersion as WidgetTextVersionSchema,
 } from "@m-ai-a/protocol";
@@ -193,7 +195,7 @@ export interface WidgetRow {
   allowed_origins: string[];
   theme: Widget["theme"];
   default_locale: string | null;
-  features: Omit<Widget["features"], "voice" | "attachments" | "helpCenter"> & { voice?: boolean; attachments?: boolean; helpCenter?: boolean };
+  features: Omit<Widget["features"], "voice" | "attachments" | "helpCenter" | "contactForm"> & { voice?: boolean; attachments?: boolean; helpCenter?: boolean; contactForm?: boolean };
   daily_token_budget: number | null;
   identity_secret: string;
   access: Widget["access"];
@@ -269,6 +271,8 @@ export interface ConversationRow {
   privacy_ack_version?: string | null;
   /** 056: the open request for a person was recorded outside the operator hours (null: within them, or none). */
   handoff_outside_at?: Date | null;
+  /** 059: what the visitor left with the leave-a-contact form for the latest request (null: none). */
+  handoff_contact?: HandoffContactLeft | null;
   /** 056: when the visitor was told the widget answers only in its languages. */
   language_note_at?: Date | null;
   /** 057: the latest request ended at the wait limit / was cancelled by the visitor, while equal to handoff_resolved_at. */
@@ -396,7 +400,7 @@ export const toWidget = (r: WidgetRow, key: Buffer): Widget => ({
   allowedOrigins: r.allowed_origins,
   theme: r.theme,
   defaultLocale: widgetLocaleOf(r),
-  features: { ...r.features, voice: r.features.voice ?? false, attachments: r.features.attachments ?? false, helpCenter: r.features.helpCenter ?? false },
+  features: { ...r.features, voice: r.features.voice ?? false, attachments: r.features.attachments ?? false, helpCenter: r.features.helpCenter ?? false, contactForm: r.features.contactForm === true },
   dailyTokenBudget: r.daily_token_budget,
   access: r.access,
   signInUrl: r.sign_in_url,
@@ -580,6 +584,32 @@ export function operatorHoursOf(r: { id: string; operator_hours?: unknown }): Op
 export async function tenantOperatorHours(sql: Tx, tenantId: string): Promise<OperatorHoursValue | null> {
   const [t] = await sql<{ id: string; operator_hours: unknown }[]>`SELECT id, operator_hours FROM tenants WHERE id = ${tenantId}`;
   return t ? operatorHoursOf(t) : null;
+}
+
+/**
+ * How recently a console session must have been used for its user to count as online (1.0.49). The console refreshes
+ * `last_seen_at` at most once a minute on any request, and the Inbox asks every few seconds while it is open; signing
+ * out deletes the session at once.
+ */
+export const ONLINE_WITHIN = "3 minutes";
+
+/** The roles that answer in the Inbox (`conversations:reply`). */
+const REPLY_ROLES = Object.entries(ROLE_PERMISSIONS)
+  .filter(([, p]) => p.includes("conversations:reply"))
+  .map(([role]) => role);
+
+/**
+ * Whether someone who can answer in the Inbox (REPLY_ROLES) has the console open now: an enabled user with a session
+ * used within ONLINE_WITHIN. Only whether: never who, or how many.
+ */
+export async function operatorOnline(sql: Tx, tenantId: string): Promise<boolean> {
+  const [r] = await sql<{ online: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM console_sessions s JOIN console_users u ON u.id = s.user_id JOIN tenants t ON t.id = u.tenant_id
+      WHERE u.tenant_id = ${tenantId} AND NOT u.disabled AND u.role = ANY(${REPLY_ROLES})
+        AND s.expires_at > now() AND s.last_seen_at > now() - ${ONLINE_WITHIN}::interval AND (s.method = 'sso' OR t.local_passwords)
+    ) AS online`;
+  return r?.online ?? false;
 }
 
 /** Saves a tenant's operator hours, as parsed by OperatorHours (null = always open). False when there is no such tenant. */
@@ -1135,6 +1165,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   handoffReleasedAt: isoOrNull(r.handoff_released_at ?? null),
   waitingSince: isoOrNull(waitingSince(r)),
   ...(r.handoff_outside_at ? { handoffOutsideHours: true } : {}),
+  ...(r.handoff_contact ? { handoffContact: r.handoff_contact } : {}),
   handoffEnded: handoffEnded(r),
   handoffExpiresAt: visitorWaitingSince(r) ? isoOrNull(r.handoff_expires_at ?? null) : null,
   handoffWaitedSeconds: waitedSeconds(r),
