@@ -39,7 +39,7 @@ export function RecoveryCodesView({ codes, onDone }: { codes: string[]; onDone: 
             </li>
           ))}
         </ul>
-        <div className="flex flex-wrap gap-2 print:hidden">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 print:hidden">
           <Button type="button" variant="outline" size="sm" onClick={() => copy(text)}>
             {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
             {copied ? t("Copied") : t("Copy")}

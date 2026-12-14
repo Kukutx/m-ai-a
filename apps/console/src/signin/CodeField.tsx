@@ -15,12 +15,15 @@ export function CodeField({
   error,
   onSubmit,
   submitLabel,
+  autoFocus = true,
 }: {
   kind: "totp" | "recovery";
   busy: boolean;
   error: string | null;
-  onSubmit: (code: string) => void | Promise<void>;
+  onSubmit: (code: string) => unknown;
   submitLabel: string;
+  /** Off where the person first reads instructions above it (setting up the app). */
+  autoFocus?: boolean;
 }) {
   const { t } = useI18n();
   const [value, setValue] = React.useState("");
@@ -61,15 +64,15 @@ export function CodeField({
             autoComplete={totp ? "one-time-code" : "off"}
             autoCapitalize="none"
             spellCheck={false}
-            autoFocus
+            autoFocus={autoFocus}
             placeholder={totp ? "123456" : "xxxx-xxxx-xxxx"}
             maxLength={totp ? 12 : 40}
-            className="h-11 font-mono text-lg tracking-[0.2em] md:text-lg"
+            className={`h-11 font-mono text-lg md:text-lg ${totp ? "tracking-[0.2em]" : ""}`}
             aria-invalid={error ? true : undefined}
             aria-describedby={`${id}-hint`}
           />
           <FieldDescription id={`${id}-hint`}>
-            {totp ? t("6 digits. A new code appears every 30 seconds.") : t("Letters and digits, as you saved them. Each code works once.")}
+            {totp ? t("A new code appears every 30 seconds.") : t("Letters and digits, as you saved them. Each code works once.")}
           </FieldDescription>
           {error ? <FieldError>{error}</FieldError> : null}
         </Field>

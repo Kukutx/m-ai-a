@@ -83,15 +83,26 @@ for (const size of SIZES) {
 
       await page.goto("/console/widgets");
       await expect(page.getByLabel("E-mail")).toBeVisible();
+      // The page opens with the e-mail field ready for typing.
+      await expect(page.getByLabel("E-mail")).toBeFocused();
       await expectScreenOk(page);
+      if (size.name === "laptop") {
+        // The browser's Back from "Forgot password?" returns to the sign-in, not off the console.
+        await page.getByRole("button", { name: "Forgot password?" }).click();
+        await expect(page.getByRole("heading", { name: "Set a new password" })).toBeVisible();
+        await page.goBack();
+        await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
+        await expect(page).toHaveURL(/\/console\/widgets$/);
+      }
       await page.getByLabel("E-mail").fill(email);
       await page.getByLabel("Password", { exact: true }).fill(PW);
       // Keyboard focus on a main button is a solid line in the ring colour, not only shadcn's faint ring.
       // The password can be shown, as in the classic console.
       await page.getByLabel(T.showPassword).check();
       await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("type", "text");
-      await page.getByLabel(T.showPassword).press("Tab");
       const submit = page.getByRole("button", { name: T.signIn, exact: true });
+      await page.getByLabel(T.showPassword).press("Tab");
+      if (!(await submit.evaluate((el) => el === document.activeElement))) await page.keyboard.press("Tab"); // past "Forgot password?"
       await expect(submit).toBeFocused();
       expect(await submit.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineWidth])).toEqual(["solid", "2px"]);
       await submit.click();

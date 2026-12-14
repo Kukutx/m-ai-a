@@ -1,4 +1,5 @@
 /** Widgets, read-only: where each one is published, for whom, and whether it is running. */
+import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Assistant, Widget } from "@m-ai-a/protocol";
 import { Alert, AlertDescription, AlertTitle } from "@m-ai-a/ui/components/alert";
@@ -8,7 +9,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle, Globe, Lock, SquareMousePointer } from "lucide-react";
+import { AlertCircle, Globe, Lock, SquareMousePointer, Users } from "lucide-react";
 import { api } from "../session/api";
 import { PageHeading } from "../shell/PageHeading";
 import { ClassicConsoleLink } from "./ClassicPage";
@@ -20,7 +21,7 @@ export function WidgetsPage() {
   const { t } = useI18n();
   const widgets = useQuery({ queryKey: ["widgets"], queryFn: () => api<Widget[]>("/v1/admin/widgets") });
   const assistants = useQuery({ queryKey: ["assistants"], queryFn: () => api<Assistant[]>("/v1/admin/assistants") });
-  const assistantName = (id: string) => assistants.data?.find((a) => a.id === id)?.name ?? "";
+  const assistantName = (id: string) => assistants.data?.find((a) => a.id === id)?.name ?? "—";
 
   return (
     <>
@@ -34,10 +35,10 @@ export function WidgetsPage() {
       ) : widgets.isError ? (
         <Alert variant="destructive">
           <AlertCircle />
-          <AlertTitle>{t("The widgets could not be loaded")}</AlertTitle>
+          <AlertTitle className="line-clamp-none">{t("The widgets could not be loaded")}</AlertTitle>
           <AlertDescription>
             <p>{t("Check the connection and try again.")}</p>
-            <Button variant="outline" size="sm" className="mt-2" onClick={() => void widgets.refetch()}>
+            <Button variant="outline" size="sm" className="mt-2 text-foreground" onClick={() => void widgets.refetch()}>
               {t("Try again")}
             </Button>
           </AlertDescription>
@@ -57,8 +58,8 @@ export function WidgetsPage() {
         </Empty>
       ) : (
         <>
-          {/* Phones: one card per widget, the facts stacked. */}
-          <ul className="flex flex-col gap-3 md:hidden" aria-label={t("Widgets")}>
+          {/* Phones and narrow windows (the menu takes room up to lg): one card per widget, the facts stacked. */}
+          <ul className="flex flex-col gap-3 lg:hidden" aria-label={t("Widgets")}>
             {widgets.data.map((w) => (
               <li key={w.id} className="rounded-lg border bg-card p-4 text-card-foreground">
                 <div className="flex items-start justify-between gap-3">
@@ -78,7 +79,11 @@ export function WidgetsPage() {
                   </div>
                   <div className="flex gap-2">
                     <dt className="sr-only">{t("Who can use it")}</dt>
-                    <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    {w.access === "signed-in" ? (
+                      <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    ) : (
+                      <Users className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    )}
                     <dd>
                       <Access widget={w} />
                     </dd>
@@ -88,7 +93,7 @@ export function WidgetsPage() {
             ))}
           </ul>
           {/* Computers: a table. */}
-          <div className="hidden rounded-lg border bg-card md:block">
+          <div className="hidden rounded-lg border bg-card lg:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -103,7 +108,7 @@ export function WidgetsPage() {
                 {widgets.data.map((w) => (
                   <TableRow key={w.id}>
                     <TableCell className="pl-4 font-medium whitespace-normal">{w.name}</TableCell>
-                    <TableCell className="whitespace-normal text-muted-foreground">{assistantName(w.assistantId)}</TableCell>
+                    <TableCell className="whitespace-normal">{assistantName(w.assistantId)}</TableCell>
                     <TableCell className="max-w-72 whitespace-normal">
                       <Sites origins={w.allowedOrigins} />
                     </TableCell>
@@ -128,14 +133,31 @@ export function WidgetsPage() {
   );
 }
 
+/** The first site, and the others on request (a tooltip would not open on touch screens or from the keyboard). */
 function Sites({ origins }: { origins: string[] }) {
   const { t, plural } = useI18n();
+  const [open, setOpen] = React.useState(false);
   if (!origins.length) return <span className="text-muted-foreground">{t("No site yet")}</span>;
   const [first, ...rest] = origins;
+  if (open)
+    return (
+      <ul className="flex flex-col gap-0.5">
+        {origins.map((o) => (
+          <li key={o}>{host(o)}</li>
+        ))}
+      </ul>
+    );
   return (
-    <span title={origins.map(host).join(", ")}>
+    <span>
       {host(first!)}
-      {rest.length ? <span className="text-muted-foreground"> {plural(rest.length, "and {0} other", "and {0} others")}</span> : null}
+      {rest.length ? (
+        <>
+          {" "}
+          <button type="button" className="text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={() => setOpen(true)}>
+            {plural(rest.length, "and {0} other", "and {0} others")}
+          </button>
+        </>
+      ) : null}
     </span>
   );
 }

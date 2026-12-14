@@ -23,9 +23,6 @@ export function BrandMark({ name, logoUrl, className = "size-10" }: { name: stri
   );
 }
 
-/** True until the first sign-in screen of this page load has opened. */
-let firstScreen = true;
-
 export function AuthLayout({
   title,
   description,
@@ -44,12 +41,13 @@ export function AuthLayout({
   const accent = brand?.accentColor ?? null;
   React.useEffect(() => setBrandAccent(accent, theme), [accent, theme]);
   const titleRef = React.useRef<HTMLDivElement>(null);
-  // A later step moves focus to its own title, so a screen reader hears where it is; the first screen of the page
-  // leaves it in the field that took it (the e-mail), as sign-in pages do.
+  // Each step moves focus to its title, so a screen reader hears where it is, unless the step put it in its field
+  // (the e-mail, the key), as sign-in pages do.
+  const cardRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
-    const keep = firstScreen && document.activeElement instanceof HTMLInputElement;
-    firstScreen = false;
-    if (!keep) titleRef.current?.focus();
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement && cardRef.current?.contains(active)) return;
+    titleRef.current?.focus();
   }, [title]);
   React.useEffect(() => {
     document.title = `${title} · ${name}`;
@@ -69,7 +67,7 @@ export function AuthLayout({
               <div className="text-sm text-muted-foreground">{brand?.subtitle ?? t("Admin console")}</div>
             </div>
           </div>
-          <Card>
+          <Card ref={cardRef}>
             <CardHeader>
               <CardTitle>
                 <h1 ref={titleRef} tabIndex={-1} className="text-xl outline-none">

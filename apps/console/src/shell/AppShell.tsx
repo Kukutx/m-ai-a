@@ -51,6 +51,9 @@ const ROLE: Record<Me["role"], string> = {
   viewer: msg("Viewer"),
 };
 
+
+/** The current page's entry, scrolled into view when the menu opens (it may sit below the fold). */
+const showActive = (el: HTMLAnchorElement | null) => el?.scrollIntoView({ block: "nearest" });
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   const { state } = useSession();
@@ -64,7 +67,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <SidebarProvider>
       <a
         href="#main"
-        className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm font-medium shadow focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:ring-[3px] focus:ring-ring/50"
+        className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm font-medium shadow focus:not-sr-only focus:fixed focus:top-2 focus:left-1/2 focus:-translate-x-1/2 focus:ring-[3px] focus:ring-ring/50"
       >
         {t("Skip to content")}
       </a>
@@ -147,6 +150,7 @@ function AppSidebar({ me }: { me: Me }) {
                             to="/$pageId"
                             params={{ pageId: p.id }}
                             aria-current={current === p.id ? "page" : undefined}
+                            ref={current === p.id ? showActive : undefined}
                             onClick={() => setOpenMobile(false)}
                           >
                             <p.icon aria-hidden="true" />

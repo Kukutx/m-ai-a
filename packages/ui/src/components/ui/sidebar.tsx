@@ -27,7 +27,9 @@ import {
 } from "./tooltip"
 
 const SIDEBAR_WIDTH = "16rem"
-const SIDEBAR_WIDTH_MOBILE = "18rem"
+// m-ai-a: at most 85 % of the screen, so the drawer can be closed by tapping beside it even at 130 % text on a
+// 320 px phone (18rem is 374 px there).
+const SIDEBAR_WIDTH_MOBILE = "min(18rem, 85vw)"
 const SIDEBAR_WIDTH_ICON = "3rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 

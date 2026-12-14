@@ -84,7 +84,7 @@ export function TotpEnrolment({
         </li>
         <li className="flex flex-col gap-3">
           <StepTitle n={2}>{t("Enter the 6-digit code it shows")}</StepTitle>
-          <CodeField kind="totp" busy={busy} error={error} onSubmit={confirm} submitLabel={t("Confirm and continue")} />
+          <CodeField kind="totp" autoFocus={false} busy={busy} error={error} onSubmit={confirm} submitLabel={t("Confirm and continue")} />
         </li>
       </ol>
       <Button type="button" variant="ghost" className="mt-4 w-full" onClick={onBack}>
@@ -96,7 +96,7 @@ export function TotpEnrolment({
 
 function StepTitle({ n, children }: { n: number; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2 font-medium">
+    <div className="flex items-start gap-2 font-medium">
       <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-full bg-secondary text-xs font-semibold text-secondary-foreground">
         {n}
       </span>

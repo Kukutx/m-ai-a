@@ -85,6 +85,8 @@ separator). A new one is added from shadcn's registry as it comes.
 
 Kept to what the product needs, each marked `m-ai-a:` in the code:
 - `sidebar.tsx` does not write its `sidebar_state` cookie: the console's only cookie is its session.
+- `sidebar.tsx`: the phone drawer is at most 85 % of the screen wide (`min(18rem, 85vw)`), so it can be closed by
+  tapping beside it at 130 % text on a 320 px phone.
 - `sidebar.tsx`, `sheet.tsx`, `dialog.tsx`, `breadcrumb.tsx`, `spinner.tsx`: their few screen-reader texts ("Close",
   "Loading" …) go through `kitText`, so they are read in the console's language; translations in
   `packages/ui/src/texts/it.json`.

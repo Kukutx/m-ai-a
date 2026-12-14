@@ -14,7 +14,7 @@ import { Input } from "@m-ai-a/ui/components/input";
 import { Label } from "@m-ai-a/ui/components/label";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle, KeyRound, ShieldCheck } from "lucide-react";
+import { AlertCircle, KeyRound } from "lucide-react";
 import { ApiError, api } from "../session/api";
 import { useSession } from "../session/session";
 import { AuthLayout } from "./AuthLayout";
@@ -42,6 +42,30 @@ export function SignIn({ ended = false }: { ended?: boolean }) {
   const current: Step = step ?? (methods.data?.keyFirst ? { kind: "key" } : { kind: "password" });
 
   const restart = (notice?: string) => setStep({ kind: "password", notice });
+
+  // The admin key and forgotten-password screens get an entry in the browser's history, so Back (also Android's)
+  // returns to the sign-in instead of leaving the console.
+  const pushed = React.useRef(false);
+  const openSub = (next: Step) => {
+    if (!pushed.current) {
+      history.pushState(history.state, "");
+      pushed.current = true;
+    }
+    setStep(next);
+  };
+  const backFromSub = () => {
+    if (pushed.current) history.back();
+    else restart();
+  };
+  React.useEffect(() => {
+    const onPop = () => {
+      if (!pushed.current) return;
+      pushed.current = false;
+      setStep({ kind: "password" });
+    };
+    addEventListener("popstate", onPop);
+    return () => removeEventListener("popstate", onPop);
+  }, []);
 
   /** Where a sign-in answer leads. */
   const follow = async (answer: SignInStep) => {
@@ -88,18 +112,18 @@ export function SignIn({ ended = false }: { ended?: boolean }) {
           methods={methods.data}
           notice={current.notice ?? (ended ? t("Your session ended. Sign in again to go on.") : undefined)}
           onAnswer={follow}
-          onKey={() => setStep({ kind: "key" })}
-          onForgot={() => setStep({ kind: "forgot" })}
+          onKey={() => openSub({ kind: "key" })}
+          onForgot={() => openSub({ kind: "forgot" })}
         />
       );
     case "key":
-      return <KeyStep methods={methods.data} onBack={methods.data.keyFirst && !methods.data.password.enabled ? undefined : () => restart()} />;
+      return <KeyStep methods={methods.data} onBack={methods.data.keyFirst && !methods.data.password.enabled ? undefined : backFromSub} />;
     case "forgot":
-      return <ForgotStep onSent={() => setStep({ kind: "forgot-sent" })} onBack={() => restart()} />;
+      return <ForgotStep onSent={() => setStep({ kind: "forgot-sent" })} onBack={backFromSub} />;
     case "forgot-sent":
       return (
         <AuthLayout title={t("Check your e-mail")} description={t("If the address belongs to an account that signs in with a password, a link to set a new one is on its way. It works for 30 minutes.")}>
-          <Button className="w-full" variant="outline" onClick={() => restart()}>
+          <Button className="w-full" variant="outline" onClick={backFromSub}>
             {t("Back to sign-in")}
           </Button>
         </AuthLayout>
@@ -139,19 +163,31 @@ function useSubmit() {
   const { t } = useI18n();
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const run = async (fn: () => Promise<void>, onError?: (err: unknown) => boolean) => {
-    if (busy) return;
+  /** Runs a sign-in call; false when it failed (its message is shown). */
+  const run = async (fn: () => Promise<void>, onError?: (err: unknown) => boolean): Promise<boolean> => {
+    if (busy) return false;
     setBusy(true);
     setError(null);
     try {
       await fn();
+      return true;
     } catch (err) {
       if (!onError?.(err)) setError(signInMessage(err, t));
+      return false;
     } finally {
       setBusy(false);
     }
   };
   return { busy, error, setError, run };
+}
+
+/** Puts focus back in a field after a refused try, its text selected for retyping. */
+function refocus(id: string) {
+  const el = document.getElementById(id);
+  if (el instanceof HTMLInputElement) {
+    el.focus();
+    el.select();
+  }
 }
 
 function FormError({ message }: { message: string | null }) {
@@ -197,7 +233,10 @@ function PasswordStep({
         }
         return false;
       },
-    );
+    ).then((ok) => {
+      // Back to the field to correct, its text selected, instead of the top of the page.
+      if (!ok) requestAnimationFrame(() => refocus(tenant || !askTenant ? "signin-password" : "signin-tenant"));
+    });
   };
 
   const sso = () => {
@@ -222,20 +261,21 @@ function PasswordStep({
                 <Input id="signin-email" name="email" type="email" autoComplete="username" required autoFocus inputMode="email" />
               </Field>
               <Field>
-                <div className="flex items-center justify-between gap-2">
-                  <FieldLabel htmlFor="signin-password">{t("Password")}</FieldLabel>
+                <FieldLabel htmlFor="signin-password">{t("Password")}</FieldLabel>
+                <Input id="signin-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required />
+                {/* After the field, so Tab goes e-mail, password, then these. */}
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  <div className="flex items-center gap-3">
+                    <Checkbox id="signin-show-password" checked={showPassword} onCheckedChange={(v) => setShowPassword(v === true)} />
+                    <Label htmlFor="signin-show-password" className="font-normal">
+                      {t("Show password")}
+                    </Label>
+                  </div>
                   {methods.password.forgotPassword ? (
-                    <button type="button" onClick={onForgot} className="text-sm text-primary underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none">
+                    <button type="button" onClick={onForgot} className="text-sm text-primary underline-offset-4 hover:underline focus-visible:underline">
                       {t("Forgot password?")}
                     </button>
                   ) : null}
-                </div>
-                <Input id="signin-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required />
-                <div className="flex items-center gap-3">
-                  <Checkbox id="signin-show-password" checked={showPassword} onCheckedChange={(v) => setShowPassword(v === true)} />
-                  <Label htmlFor="signin-show-password" className="font-normal">
-                    {t("Show password")}
-                  </Label>
                 </div>
               </Field>
               {askTenant ? (
@@ -268,7 +308,7 @@ function PasswordStep({
           </>
         ) : null}
         <div className="border-t pt-4 text-center">
-          <Button type="button" variant="link" size="sm" onClick={onKey}>
+          <Button type="button" variant="link" size="sm" className="text-muted-foreground" onClick={onKey}>
             <KeyRound aria-hidden="true" />
             {t("Sign in with the admin key")}
           </Button>
@@ -294,7 +334,9 @@ function KeyStep({ methods, onBack }: { methods: AuthMethods; onBack?: () => voi
         }
         return false;
       },
-    );
+    ).then((ok) => {
+      if (!ok) requestAnimationFrame(() => refocus("signin-key"));
+    });
   };
   return (
     <AuthLayout
@@ -389,17 +431,17 @@ function SecondFactorStep({
   return (
     <AuthLayout
       title={t("Two-step verification")}
-      description={recovery ? t("One of the codes you saved when you set up two-step verification. Each works once.") : t("Open your authenticator app and enter the 6-digit code it shows.")}
+      description={recovery ? t("Enter one of the recovery codes you saved when you set up two-step verification.") : t("Open your authenticator app and enter the 6-digit code it shows.")}
     >
       <div className="flex flex-col gap-4">
         <CodeField key={step.mode} kind={recovery ? "recovery" : "totp"} busy={busy} error={error} onSubmit={submit} submitLabel={t("Verify")} />
         {recovery && step.methods.includes("totp") ? (
-          <Button type="button" variant="link" size="sm" onClick={() => onMode("totp")}>
+          <Button type="button" variant="ghost" onClick={() => onMode("totp")}>
             {t("Use the authenticator app")}
           </Button>
         ) : null}
         {!recovery && step.methods.includes("recovery") ? (
-          <Button type="button" variant="link" size="sm" onClick={() => onMode("recovery")}>
+          <Button type="button" variant="ghost" onClick={() => onMode("recovery")}>
             {t("Use a recovery code")}
           </Button>
         ) : null}
@@ -441,13 +483,7 @@ function SetupStep({
             <AlertDescription>{t("An owner or an administrator reset your two-step verification: set it up again.")}</AlertDescription>
           </Alert>
         ) : null}
-        <div className="flex gap-3 rounded-md border p-4">
-          <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
-          <div className="flex flex-col gap-1">
-            <div className="font-medium">{t("Authenticator app")}</div>
-            <p className="text-sm text-muted-foreground">{t("An app on your phone that shows a new 6-digit code every 30 seconds.")}</p>
-          </div>
-        </div>
+        <p className="text-sm">{t("You need an app on your phone that shows a new 6-digit code every 30 seconds.")}</p>
         <FormError message={error} />
         <Button
           className="w-full"
@@ -470,6 +506,9 @@ function SetupStep({
             {due ? <FieldDescription className="text-center">{t("You can postpone it until {0}.", due)}</FieldDescription> : null}
           </>
         ) : null}
+        <Button type="button" variant="ghost" className="w-full" disabled={busy} onClick={() => onRestart()}>
+          {t("Back to sign-in")}
+        </Button>
       </div>
     </AuthLayout>
   );
