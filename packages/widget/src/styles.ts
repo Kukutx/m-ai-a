@@ -129,8 +129,9 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 .ga-welcome h2.ga-long{font-size:calc(var(--ga-heading-size) * .8)}
 .ga-intro{margin:-8px 0 0;color:var(--ga-muted)}
 /* The picture above the greeting (welcomeImageUrl): its height is kept while it loads. */
-.ga-welcome-img{display:block;align-self:flex-start;width:auto;height:120px;max-width:100%;object-fit:contain}
-@media (max-height:640px){.ga-welcome-img{height:80px}}
+/* 120px where there is room, smaller with the window's height (a laptop's 700-odd px keeps the first suggested questions
+   in view), never under 64px; none at 480px or less (below). */
+.ga-welcome-img{display:block;align-self:flex-start;width:auto;height:clamp(64px,14vh,120px);max-width:100%;object-fit:contain}
 .ga-section{display:flex;flex-direction:column;gap:6px}
 .ga-section-title{margin:4px 0 0;font-size:var(--ga-font-size-xs);line-height:1.4;font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:uppercase;letter-spacing:.04em}
 .ga-section .ga-suggestions{margin-top:0}
