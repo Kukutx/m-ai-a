@@ -684,6 +684,10 @@ export class Client {
   handoff(conversationId: string, proposalId?: string): Promise<HandoffResult> {
     return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff`, proposalId ? { proposalId } : {});
   }
+  /** A contact left with the leave-a-contact form (1.0.49): an e-mail or a phone and an optional message. */
+  handoffContact(conversationId: string, body: { email?: string; phone?: string; message?: string }): Promise<HandoffResult> {
+    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff/contact`, body);
+  }
   /** The visitor cancels their waiting request (1.0.47): the conversation as it is now (unchanged when nothing waits). */
   cancelHandoff(conversationId: string): Promise<Conversation> {
     return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/handoff/cancel`);

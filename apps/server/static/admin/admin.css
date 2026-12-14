@@ -545,3 +545,14 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .rerun li{border-bottom:1px solid var(--border);padding-bottom:8px}
 .rerun li>.row{justify-content:space-between}
 .rerun li .notice{margin:6px 0 0}
+/* Operator hours (views/hours.js): a day and its ranges on one line; a range's two times side by side. */
+.hours-schedule{display:grid;gap:12px;margin-top:12px}
+.hours-schedule[hidden]{display:none}
+.hours-day{display:grid;grid-template-columns:minmax(7rem,11rem) 1fr;gap:8px 12px;align-items:start;padding:8px 0;border-top:1px solid var(--border)}
+.hours-day:first-of-type{border-top:0}
+.hours-ranges{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;min-height:34px}
+.hours-range{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
+.hours-range input[type=time]{width:auto}
+.hours-date{display:grid;gap:6px;align-content:start}
+.hours-date input[type=date]{width:auto;max-width:100%}
+@container (max-width:520px){.hours-day{grid-template-columns:1fr;gap:6px}}

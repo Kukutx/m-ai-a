@@ -11,7 +11,8 @@ import {
   Session,
 } from "@m-ai-a/protocol";
 import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
-import { answerLanguagesOf, getAssistant, handoffOf, pauseOf, styleOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
+import { answerLanguagesOf, getAssistant, handoffOf, operatorOnline, pauseOf, styleOf, tenantOperatorHours, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
+import { availabilityText, hoursStatus, withPresence } from "../../runs/hours.js";
 import { messages } from "../../i18n/messages.js";
 import { publicTextsOf } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
@@ -36,6 +37,9 @@ export const BUDGET_CHECK_MS = 30_000;
 /** The acknowledgement as the public config sends it: the address per language travels in `texts[L].privacyUrl`. */
 const publicAck = (a: ReturnType<typeof privacyAckOf>): PublicWidgetConfig["privacyAck"] =>
   a && { version: a.version, url: a.url, texts: a.texts, reaskDays: a.reaskDays };
+
+/** The widget's stored features for the public config; the leave-a-contact form's is set apart (only when offered). */
+const featuresShown = ({ contactForm: _form, ...rest }: WidgetRow["features"]) => rest;
 
 export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache): void {
   /** Whether each widget's daily token budget was used up, as last checked (per process). */
@@ -95,8 +99,20 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       const look = launcherLookOf(await publicTheme(widget), lists.texts, asks, pause?.mode ?? null);
       // With handoff on (1.0.47): asking first, the limit on a wait and what follows it, and the card's texts per language.
       const handoff = handoffOf(assistant.handoff);
+      // Operator hours (1.0.49): whether the team answers now, shown before the visitor asks; pressing still asks the server.
+      const hours = handoff.enabled ? await tenantOperatorHours(s.sql, widget.tenant_id) : null;
+      const now = new Date();
+      // Within the hours, someone must also have the Inbox open (signed in to the console and active within minutes):
+      // a team that is out shows as not available, while a request is still taken and waits as usual. Only whether.
+      const scheduled = hours ? hoursStatus(hours, now) : null;
+      const status = scheduled?.open ? withPresence(scheduled, await operatorOnline(s.sql, widget.tenant_id)) : scheduled;
       const languages = handoff.enabled
-        ? Object.fromEntries(Object.entries(local.languages).map(([l, v]) => [l, { ...v, handoff: messages(l).handoffCard }]))
+        ? Object.fromEntries(
+            Object.entries(local.languages).map(([l, v]) => [
+              l,
+              { ...v, handoff: messages(l).handoffCard, ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}) },
+            ]),
+          )
         : local.languages;
       const { keep, keepDays, ...features } = widget.features;
       const body: PublicWidgetConfig = {
@@ -119,7 +135,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         ...(answerLanguages.mode === "list" ? { answerLanguages: answerLanguages.list } : {}),
         ...(quotes ? { answerMode: "quotes" as const } : {}),
         features: {
-          ...features,
+          ...featuresShown(features),
           voice: widget.features.voice ?? false,
           attachments: widget.features.attachments === true && models.supportsVision(assistant.model_alias),
           files: widget.features.attachments === true && models.hasLanguageModel(assistant.model_alias),
@@ -127,6 +143,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           // Visitors may keep a conversation on their device (1.0.49), for this many days; absent while off, and with
           // local storage (where it is stored but not offered, as the console shows it).
           ...(keep && widget.features.storage === "session" ? { keep, keepDays: keepDays ?? KEEP_DAYS_DEFAULT } : {}),
+          // The leave-a-contact form (1.0.49): only when on, with handoff on (else the config is as before, byte for byte).
+          ...(widget.features.contactForm === true && handoff.enabled ? { contactForm: true } : {}),
         },
         access: widget.access,
         signInUrl: widget.sign_in_url,
@@ -139,6 +157,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           ...(handoff.enabled
             ? { confirm: handoff.confirm!, waitMinutes: handoff.waitMinutes!, afterWait: handoff.afterWait!, phone: handoff.phone ?? null, email: handoff.email ?? null }
             : {}),
+          ...(status ? { availability: { open: status.open, opensAt: status.opensAt?.toISOString() ?? null, closesAt: status.closesAt?.toISOString() ?? null } } : {}),
         },
         privacyAck: publicAck(privacyAckOf(widget)),
         // What visitors see while paused; never when or by whom.

@@ -279,11 +279,21 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // gzip) for the label's close button remembered per tab, the moving image once per tab, the always or on-hover label,
 // the hint above or beside the button with its own close, and the ring drawn around transparent pictures.
 // 190 KB (2026-12-14, 1.0.49; measured 193,632 / 59,612 B gzip): all of the above together; that file 18,656 / 6,940 B.
-// 2026-12-14, 1.0.49: loader 21 / 8.7 KB (measured 20,755 B / 8,815 B gzip with the hash, 995 / about 380 B more than
-// 19,760 B before) and app 191 KB (measured 194,658 / 59,641 B gzip, 1,026 B more than 193,632): the font settings. The
-// button and the hint use the saved font and text size before the chat is loaded, so the loader reads the page's font and
-// the visitor's browser text size itself; every text size of the chat takes the scale.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.7 * 1024, app: 191 * 1024, look: 19 * 1024 };
+// 191 KB (2026-12-14, 1.0.49; measured 194,778 / 59,918 B gzip, 1,146 B more): SVG pictures drawn in the site's colour.
+// 185 KB (2026-12-14, 1.0.49; measured 189,251 / 58,252 B gzip, 1,880 / 534 B more than 187,371 / 57,718, which left
+// 21 B under 183 KB): operator hours. Whether someone from the team answers now, on the start screen and as a dot on the
+// person button; a request not passed on outside hours shown with the office's contacts and no wait; a wait outside
+// hours that says when the team is back; the settings read again once the opening or closing time has passed. The
+// loader is unchanged (19,754 B).
+// 190 KB (2026-12-14, 1.0.49; measured 193,682 / 59,340 B gzip, 4,431 / 1,326 B more than 189,251 / 58,014): the
+// leave-a-contact form (its fields, checks, privacy line, English texts and styles), off unless the widget turns it on.
+// 197 KB (2026-12-14, 1.0.49; measured 201,081 / 61,819 B gzip): all of the above together, with operator hours and the
+// leave-a-contact form. The chat UI is still loaded only on hover or open; the loader every page loads is unchanged.
+// 2026-12-14, 1.0.49: loader 21 / 8.7 KB (measured 20,785 B / 8,820 B gzip with the hash, about 1,000 / 400 B more than
+// 19,760 B before) and app 198 KB (measured 202,300 / 62,064 B gzip, 1,219 B more than the 201,081 above): the font
+// settings. The button and the hint use the saved font and text size before the chat is loaded, so the loader reads the
+// page's font and the visitor's browser text size itself; every text size of the chat takes the scale.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.7 * 1024, app: 198 * 1024, look: 19 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

@@ -268,10 +268,12 @@ describe.skipIf(!DB)("demo gallery", () => {
     }
   });
 
-  it("serves the demo page with a rule of its own: scripts and requests from this server only, never framed", async () => {
+  it("serves the demo page with a rule of its own: scripts from this server only, never framed", async () => {
     const directives = new Map(DEMO_CSP.split(";").map((d) => d.trim().split(/\s+/)).map(([name, ...sources]) => [name!, sources]));
     expect(directives.get("script-src")).toEqual(["'self'"]);
-    expect(directives.get("connect-src")).toEqual(["'self'"]);
+    // Requests go to https sites no further than images already do: a picture in the site's colour is read from its host.
+    expect(directives.get("connect-src")).toEqual(["'self'", "https:"]);
+    expect(directives.get("img-src")).toContain("https:");
     expect(directives.get("object-src")).toEqual(["'none'"]);
     expect(directives.get("base-uri")).toEqual(["'none'"]);
     expect(directives.get("frame-ancestors")).toEqual(["'none'"]);

@@ -87,6 +87,7 @@ const broken = new Set<string>();
  * A decorative image of the theme (1.0.49: the header's, beside answers, on the start screen) at an address the widget
  * may show, as the button's icon; null when unset, not such an address, or one that already failed here. It keeps the
  * size it is given while it loads. One that cannot be loaded calls `onFail`, and counts as unset afterwards.
+ * An SVG made to take the site's colour is shown in the widget's accent (see `inAccent`); `data-src` keeps its address.
  */
 export function themeImage(url: string | null | undefined, apiBase: string, cls: string, size: number, onFail: (img: HTMLImageElement) => void): HTMLImageElement | null {
   const src = safeImageUrl(url, apiBase);
@@ -95,12 +96,73 @@ export function themeImage(url: string | null | undefined, apiBase: string, cls:
   img.width = img.height = size;
   img.decoding = "async";
   img.referrerPolicy = "no-referrer";
-  img.onerror = () => {
+  img.dataset.src = src;
+  const failed = () => {
     broken.add(src);
     onFail(img);
   };
-  img.src = src;
+  img.onerror = failed;
+  if (!isSvg(src)) img.src = src;
+  else
+    void inAccent(img, src).then((coloured) => {
+      if (broken.has(src)) return;
+      if (!coloured) img.src = src;
+      else {
+        // A page whose rules refuse data: images shows the file as it is.
+        img.onerror = () => {
+          img.onerror = failed;
+          img.classList.remove("ga-in-accent");
+          img.src = src;
+        };
+        // Marked, so a header in the same colour can set it on a disc of the panel's background.
+        img.classList.add("ga-in-accent");
+        img.src = coloured;
+      }
+    });
   return img;
+}
+
+const isSvg = (src: string) => /\.svg$/i.test(new URL(src).pathname);
+
+/** The text of each SVG read once on this page (null: not readable, not an SVG, or not made to take a colour). */
+const svgs = new Map<string, Promise<string | null>>();
+
+/** What an SVG reads to take the site's colour: the M-AI-A mark's files ("colori-comune") and the widget's own name. */
+const COLOUR_VARS = ["--maia-colore", "--ga-accent"];
+
+function readSvg(src: string): Promise<string | null> {
+  let text = svgs.get(src);
+  if (!text) {
+    text = fetch(src, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer" })
+      .then(async (r) => {
+        if (!r.ok || !/svg/i.test(r.headers.get("content-type") ?? "")) return null;
+        const body = await r.text();
+        return body.length <= 300_000 && COLOUR_VARS.some((v) => body.includes(`var(${v}`)) ? body : null;
+      })
+      .catch(() => null);
+    svgs.set(src, text);
+  }
+  return text;
+}
+
+/**
+ * The SVG at `src` in the widget's accent, as a data: address, when it is made to take a colour (its styles read
+ * `--maia-colore` or `--ga-accent`); null otherwise, and when its host does not allow cross-origin reads. An `<img>`
+ * keeps the page's CSS variables out, so the colour is written on the file's own root element; as an image it still
+ * runs no script and loads nothing else. A file that does not read them keeps its own colours.
+ */
+async function inAccent(img: HTMLImageElement, src: string): Promise<string | null> {
+  const text = await readSvg(src);
+  if (!text || !img.isConnected) return null;
+  const accent = getComputedStyle(img).getPropertyValue("--ga-accent").trim();
+  // A colour and nothing else: it goes into the file's style attribute.
+  if (!/^[#\w\s(),.%/+-]{3,80}$/.test(accent)) return null;
+  const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+  const root = doc.documentElement;
+  if (root.localName !== "svg" || doc.getElementsByTagName("parsererror").length) return null;
+  const own = root.getAttribute("style")?.trim();
+  root.setAttribute("style", `${own ? `${own.replace(/;$/, "")};` : ""}${COLOUR_VARS.map((v) => `${v}:${accent}`).join(";")}`);
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(doc))}`;
 }
 
 /** The three animated dots of a status line. */
