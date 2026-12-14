@@ -117,7 +117,7 @@ Rimborsiamo l'importo sullo stesso metodo di pagamento usato per l'ordine, entro
         content: `# Pagamenti e ordini
 
 ## Metodi di pagamento
-Accettiamo carte di credito, di debito e prepagate, bonifico bancario e pagamento in contrassegno, cioè in contanti alla consegna, con un supplemento di 3 euro.
+Puoi pagare con carta di credito, di debito o prepagata, con bonifico bancario oppure in contrassegno, cioè in contanti alla consegna, con un supplemento di 3 euro.
 
 ## Modificare o annullare un ordine
 Puoi modificare o annullare un ordine entro un'ora dall'acquisto, dal link nell'e-mail di conferma. Trascorsa l'ora, l'ordine è già in preparazione.
@@ -126,13 +126,13 @@ Puoi modificare o annullare un ordine entro un'ora dall'acquisto, dal link nell'
 I buoni regalo sono validi 2 anni e si possono usare per qualsiasi prodotto.`,
       },
     ],
-    suggestions: ["Quali sono i tempi di consegna?", "Come faccio un reso?", "Posso pagare in contrassegno?"],
+    suggestions: ["Quali sono i tempi di consegna?", "Come faccio un reso?", "Quali metodi di pagamento accettate?"],
     evals: [
       { question: "Quali sono i tempi di consegna?", mustInclude: ["2 a 4 giorni"] },
       { question: "La spedizione è gratuita?", mustInclude: ["50"] },
       { question: "Come faccio un reso?", mustInclude: ["etichetta di reso"] },
       { question: "Entro quanti giorni posso restituire un articolo?", mustInclude: ["30"] },
-      { question: "Posso pagare in contrassegno?", mustInclude: ["contrassegno"] },
+      { question: "Quali metodi di pagamento accettate?", mustInclude: ["contrassegno"] },
     ],
   },
   {
