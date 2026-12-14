@@ -300,3 +300,12 @@ export async function openPaused(page, widgetId) {
     })
     .toBe(true);
 }
+
+/** Shows a category of the open settings editor (widget, assistant): its tab in «Settings categories». */
+export async function openCategory(page, name) {
+  await page
+    .locator("dialog[open]")
+    .getByRole("tablist", { name: "Settings categories" })
+    .getByRole("tab", { name: new RegExp(`^${name}`) })
+    .click();
+}

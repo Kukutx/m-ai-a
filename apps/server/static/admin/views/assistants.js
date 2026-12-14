@@ -527,7 +527,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         label: tx("Knowledge"),
         intro: tx("What the assistant answers from."),
         content: [
-          group(tx("Knowledge sources"), null, sourceChecks.length ? sourceChecks : h("span", { class: "muted", text: tx("No sources yet.") }), h("label", { class: "check" }, f.groundedOnly, tx("Answer only from knowledge sources (recommended for support)"))),
+          group(tx("Knowledge sources"), null, sourceChecks.length ? sourceChecks : h("span", { class: "muted", text: tx("No sources yet.") }), h("label", { class: "check sf-sep" }, f.groundedOnly, tx("Answer only from knowledge sources (recommended for support)"))),
           fold(
             tx("Answers without an AI model"),
             a?.style?.quotesMinRelevance != null,

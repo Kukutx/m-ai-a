@@ -1396,7 +1396,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
       {
         key: "appearance",
         label: tx("Appearance"),
-        intro: tx("Style, colors and text of the chat. The preview follows your changes."),
+        intro: tx("Style, colors and text of the chat."),
         content: [
           group(
             null,
@@ -1510,9 +1510,9 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
           group(
             tx("Answers and start screen"),
             null,
-            two(field(tx("Answer rating"), f.feedbackStyle, tx("Used when Feedback buttons is checked below.")), field(tx("Start screen headings"), f.sections, tx("Headings over the suggested questions and over the links."))),
-            two(field(tx("Assistant picture beside answers"), f.messageAvatar, tx("The icon or the image beside the answers (Images). Hidden: answers use the whole width."))),
             h("div", { class: "row" }, h("label", { class: "check" }, f.feedback, tx("Feedback buttons")), h("label", { class: "check" }, f.sources, tx("Show sources")), h("label", { class: "check" }, f.history, tx("Conversation history"))),
+            two(field(tx("Answer rating"), f.feedbackStyle, tx("Used when Feedback buttons is checked.")), field(tx("Assistant picture beside answers"), f.messageAvatar, tx("The icon or the image beside the answers (Images). Hidden: answers use the whole width."))),
+            two(field(tx("Start screen headings"), f.sections, tx("Headings over the suggested questions and over the links."))),
             checkWithHint(f.helpCenter, tx("Help center tabs"), tx("Home, Messages and Help tabs at the bottom of the panel. Help lists the knowledge as articles visitors can browse, search and read.")),
           ),
         ],
@@ -1520,6 +1520,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
       {
         key: "privacy",
         label: tx("Privacy and features"),
+        fullHelp: true,
         intro: tx("Choices about visitors' data: decide them with your data protection officer."),
         content: [
           group(
@@ -1587,10 +1588,9 @@ async function embedCode(w, box) {
         h("pre", { text: html }),
         h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness of {0}", w.name), readinessBox(w.id), { wide: true }) })),
       ),
-      h(
-        "details",
-        { class: "fold box" },
-        h("summary", {}, h("strong", { text: tx("For developers") })),
+      fold(
+        tx("For developers"),
+        false,
         h("p", { class: "small muted", text: tx("Optional attributes: data-locale, data-position, data-preset (default, institutional, minimal, rounded), data-accent-color (a color, or \"auto\" for the site's brand color), data-mode, data-z-index, data-z-index-open, data-offset-x and data-offset-y (distance in px from the side and the bottom), data-storage (local, or session to forget the conversation when the tab is closed), data-nonce (CSP nonce for the widget's styles; default: the script's own), data-icon, data-icon-url, data-launcher-label, data-teaser, data-teaser-delay, data-open, data-launcher=\"false\". An attribute on the page wins over the settings saved here. JavaScript API: window.MAiA (open, close, toggle, ask, setContext, identify, on).") }),
       ),
     );

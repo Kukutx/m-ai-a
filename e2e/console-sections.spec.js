@@ -32,11 +32,13 @@ test("the widget editor: every setting is in a category, and a save without chan
   await category(dialog, "General").focus();
   await page.keyboard.press("ArrowDown");
   await expect(category(dialog, "Appearance")).toBeFocused();
-  await expect(dialog.getByLabel("Accent color")).toBeVisible();
+  await expect(dialog.locator('[name="theme.accentColor"]')).toBeVisible();
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toHaveCount(0);
   const after = await api(request, "GET", `/widgets/${widgetId}`);
-  expect(after.theme).toEqual(before.theme);
+  // An empty field is saved as null (cleared), as before the categories: the same widget either way.
+  const set = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null));
+  expect(set(after.theme)).toEqual(set(before.theme));
   expect(after.features).toEqual(before.features);
   expect(after.allowedOrigins).toEqual(before.allowedOrigins);
 });

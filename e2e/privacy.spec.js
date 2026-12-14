@@ -1,4 +1,4 @@
-import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, test } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, openCategory, openPage, seed, signIn, test } from "./helpers.js";
 
 // Acknowledgement of the privacy notice before the first question (1.0.43), on a widget of its own
 // so the other tests keep the seeded widget as it is.
@@ -102,6 +102,7 @@ test("the console switches it on, with a text per language", async ({ page, requ
     await page.locator("tr", { hasText: "Privacy test" }).getByRole("button", { name: "Edit" }).click();
     // The edit dialog by name: after the save, the readiness check of the widget may open in its place.
     const dialog = page.getByRole("dialog", { name: "Edit Privacy test" });
+    await openCategory(page, "Texts for visitors");
     const toggle = dialog.getByLabel("Ask visitors to confirm they have read the privacy notice");
     await expect(toggle).not.toBeChecked();
     await expect(dialog.getByRole("button", { name: "Add a language", exact: true })).toBeHidden();
@@ -167,6 +168,7 @@ test("the console switches it on, with a text per language", async ({ page, requ
 
     // What else waits for it (1.0.46): off until the data protection officer decides, then saved as ticked.
     await page.locator("tr", { hasText: "Privacy test" }).getByRole("button", { name: "Edit" }).click();
+    await openCategory(page, "Texts for visitors");
     const also = dialog.getByRole("group", { name: "Also ask before" });
     await expect(also.getByLabel("A new conversation")).not.toBeChecked();
     await expect(also.getByLabel("A search")).not.toBeChecked();
@@ -178,6 +180,7 @@ test("the console switches it on, with a text per language", async ({ page, requ
     if (await readiness.count()) await readiness.getByRole("button", { name: "Close" }).first().click();
     expect((await (await request.get(`/v1/admin/widgets/${widget.id}`, { headers })).json()).theme.privacyAck.alsoBefore).toEqual(["search"]);
     await page.locator("tr", { hasText: "Privacy test" }).getByRole("button", { name: "Edit" }).click();
+    await openCategory(page, "Texts for visitors");
     await expect(dialog.getByRole("group", { name: "Also ask before" }).getByLabel("A search")).toBeChecked();
   } finally {
     await remove();

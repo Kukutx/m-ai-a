@@ -29,7 +29,8 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
     const tab = h("button", { type: "button", role: "tab", class: "sf-tab", id: `${id}-tab-${item.key}`, "aria-controls": `${id}-panel-${item.key}`, "data-section": item.key }, h("span", { class: "sf-tab-name", text: item.label }), mark, said);
     const panel = h(
       "section",
-      { role: "tabpanel", class: "sf-panel", id: `${id}-panel-${item.key}`, "aria-labelledby": tab.id, tabindex: "-1", hidden: true, "data-section": item.key },
+      // `fullHelp`: the help texts stay whole (choices whose consequences must be read, as the privacy ones).
+      { role: "tabpanel", class: "sf-panel", id: `${id}-panel-${item.key}`, "aria-labelledby": tab.id, tabindex: "-1", hidden: true, "data-section": item.key, ...(item.fullHelp ? { "data-full-help": "" } : {}) },
       h("header", { class: "sf-head" }, h("h3", { text: item.label }), item.intro ? h("p", { class: "muted", text: item.intro }) : null),
       h("div", { class: "sf-body" }, item.content),
     );
@@ -52,7 +53,7 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
       page.shown = true;
       page.onShow?.();
     }
-    shortHelp(page.panel);
+    if (!page.panel.hasAttribute("data-full-help")) shortHelp(page.panel);
     if (focus) page.tab.focus();
   }
 
@@ -112,7 +113,7 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
     // Medium screens: the preview over the right of the form, opened and closed by the person.
     const asideId = `${id}-aside`;
     const peek = h("button", { type: "button", class: "btn sf-peek", "aria-expanded": "false", "aria-controls": asideId, text: asideLabel });
-    const close = h("button", { type: "button", class: "btn small sf-aside-close", text: tx("Close preview") });
+    const close = h("button", { type: "button", class: "btn sf-aside-close", "aria-label": tx("Close preview"), title: tx("Close preview"), text: "×" });
     drawer = h("aside", { class: "sf-aside", id: asideId, "aria-label": asideLabel }, close, aside);
     const show = (on) => {
       el.classList.toggle("peek", on);
@@ -128,6 +129,8 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
       e.stopPropagation();
       show(false);
     });
+    // The aside's own controls (the assistant's test chat) are not settings: typing there changes nothing to save.
+    for (const type of ["input", "change"]) drawer.addEventListener(type, (e) => e.stopPropagation());
     side = h("div", { class: "sf-side" }, list, peek);
   }
   const el = h("div", { class: `sf${aside ? " with-aside" : ""}` }, side, main, drawer);
