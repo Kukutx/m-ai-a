@@ -755,7 +755,10 @@ function widgetLook(f, t, assistantsList) {
     movingField.hidden = choice !== "url" && choice !== "brand";
     const header = !!f.headerIconUrl.value.trim();
     const answers = !!f.messageIconUrl.value.trim();
-    const greeting = !!f.welcomeImageUrl.value.trim();
+    // The start screen's picture belongs to the welcome page only.
+    const hero = f.welcomeStyle.value === "hero";
+    welcomeField.hidden = !hero;
+    const greeting = hero && !!f.welcomeImageUrl.value.trim();
     caption.hidden = choice !== "url" && !header && !answers && !greeting;
     brandNote.hidden = choice !== "brand";
     brandNote.className = logo ? "small muted" : "notice warn small";
@@ -807,7 +810,7 @@ function widgetLook(f, t, assistantsList) {
       words ? h("span", { class: "wl-words", text: words }) : null,
     );
     stage.style.cssText = `--wl-accent:${used};--wl-text:${text};--wl-size:${f.launcherSize.value || 56}px`;
-    stage.replaceChildren(
+    const parts = [
       h(
         "div",
         { class: `wl-head${mode === "dark" ? " dark" : ""}${preset === "institutional" ? " solid" : ""}` },
@@ -816,20 +819,34 @@ function widgetLook(f, t, assistantsList) {
           : h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18)),
         h("span", { class: "wl-name", text: name }),
       ),
+      // The start of the conversation: the greeting and the introduction as messages, or the welcome page. Pictures at
+      // an address are frames, as the console shows no image at an address.
+      h("div", { class: `wl-chat${mode === "dark" ? " dark" : ""}` }, hero ? heroStart() : bubbleStart()),
       button,
-      // The start screen's picture and an answer's, when set: frames, as the console shows no image at an address.
-      answers || greeting
-        ? h(
-            "div",
-            { class: `wl-chat${mode === "dark" ? " dark" : ""}` },
-            greeting ? glyph("wl-welcome") : null,
-            h("span", { class: "wl-answer" }, answers ? glyph("wl-answer-icon") : null, h("span", { class: "wl-lines" }, h("i"), h("i"))),
-          )
-        : null,
-    );
+    ];
+    stage.replaceChildren(...parts.filter(Boolean));
+
+    function bubbleStart() {
+      const avatar = f.messageAvatar.value === "hide" ? null : answers ? glyph("wl-answer-icon") : h("span", { class: "wl-answer-icon" }, picture(16));
+      return h(
+        "div",
+        { class: "wl-answer" },
+        avatar,
+        h("span", { class: "wl-bubbles" }, h("span", { class: "wl-bubble" }, h("i")), f.intro.value.trim() ? h("span", { class: "wl-bubble" }, h("i"), h("i")) : null),
+      );
+    }
+    function heroStart() {
+      return h(
+        "div",
+        { class: "wl-hero" },
+        greeting ? glyph("wl-welcome") : null,
+        h("span", { class: "wl-lines wl-title" }, h("i")),
+        f.intro.value.trim() ? h("span", { class: "wl-lines" }, h("i"), h("i")) : null,
+      );
+    }
   }
-  for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.launcherLabelMode, f.position, f.assistantId]) el.addEventListener("change", update);
-  for (const el of [f.accent, f.iconUrl, f.launcherLabel, f.headerIconUrl, f.messageIconUrl, f.welcomeImageUrl]) el.addEventListener("input", update);
+  for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.launcherLabelMode, f.position, f.assistantId, f.welcomeStyle, f.messageAvatar]) el.addEventListener("change", update);
+  for (const el of [f.accent, f.iconUrl, f.launcherLabel, f.headerIconUrl, f.messageIconUrl, f.welcomeImageUrl, f.intro]) el.addEventListener("input", update);
   update();
   loadLook().then((m) => {
     look = m;
@@ -901,7 +918,7 @@ function widgetTexts(f, w, assistantsList, main) {
       launcherLabel: text("launcherLabel", tx("Button text"), f.launcherLabel, { max: 40 }),
       teaser: text("teaser", tx("Hint message"), f.teaser, { max: 140 }),
       subtitle: text("subtitle", tx("Subtitle"), f.subtitle, { max: 80 }),
-      intro: text("intro", tx("Introduction"), f.intro, { max: 300, area: true }),
+      intro: text("intro", tx("Second message after the greeting"), f.intro, { max: 300, area: true }),
       suggestionsTitle: text("suggestionsTitle", tx("Heading of the suggested questions"), f.suggestionsTitle, { max: 60, builtIn: BUILT_IN() }),
       linksTitle: text("linksTitle", tx("Heading of the links"), f.linksTitle, { max: 60, builtIn: BUILT_IN() }),
       notice: text("notice", tx("Notice"), f.notice, { max: 200 }),
@@ -1011,14 +1028,17 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     messageMeta: choice([AS_STYLE(), ["none", tx("Time only")], ["name-time", tx("Name and time")]], t.messageMeta ?? ""),
     messageMetaShow: choice([["", tx("On hover or tap (default)")], ["always", tx("Always")]], t.messageMetaShow === "always" ? "always" : ""),
     messageAvatar: choice([["", tx("Show")], ["hide", tx("Hide")]], t.messageAvatar === "hide" ? "hide" : ""),
+    welcomeStyle: choice([["", tx("Welcome message")], ["hero", tx("Welcome page with picture")]], t.welcomeStyle === "hero" ? "hero" : ""),
     resumeConversation: choice(
       [
-        ["", tx("Ask whether to continue the previous conversation (default)")],
-        ["continue", tx("Continue the previous conversation")],
-        ["new", tx("Always start a new conversation")],
+        ["", tx("Ask whether to continue (default)")],
+        ["continue", tx("Continue the conversation")],
+        ["new", tx("Start a new conversation")],
       ],
       t.resumeConversation === "continue" || t.resumeConversation === "new" ? t.resumeConversation : "",
     ),
+    // Empty: the widget's default, 30 minutes.
+    resumeAfterMinutes: h("input", { type: "number", min: 0, max: 1440, step: 1, placeholder: "30", value: t.resumeAfterMinutes == null ? "" : String(t.resumeAfterMinutes) }),
     sections: choice([AS_STYLE(), ["true", tx("Yes")], ["false", tx("No")]], typeof t.sections === "boolean" ? String(t.sections) : ""),
     icon: choice([...BUILT_IN_ICONS(), ["brand", tx("Organization logo (from Console look)")], ["url", tx("Image at an address")]], iconChoice(t)),
     launcherShape: choice([AS_STYLE(), ["circle", tx("Round")], ["square", tx("Square")]], t.launcherShape ?? ""),
@@ -1163,7 +1183,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const texts = widgetTexts(f, w, assistantsList, [
     h("div", { class: "two" }, field(tx("Default UI language"), f.locale, tx("The chat's language when the site does not set one, and the language of the texts below."))),
     field(tx("Subtitle"), f.subtitle, tx("A line under the chat title, e.g. the name of your organization.")),
-    field(tx("Introduction"), f.intro, tx("A paragraph under the greeting, e.g. what the assistant can help with.")),
+    field(tx("Second message after the greeting"), f.intro, tx("Short, e.g. what the assistant can help with. On the welcome page with picture it is the paragraph under the greeting.")),
     h("div", { class: "two" }, field(tx("Heading of the suggested questions"), f.suggestionsTitle), field(tx("Heading of the links"), f.linksTitle)),
     rowHint(tx("Shown only with start screen headings (Institutional style, or Start screen headings: Yes). Empty: the built-in heading, in the visitor's language."), f.suggestionsTitle, f.linksTitle),
     h("div", { class: "two" }, noticeField, field(tx("Notice link (optional)"), f.noticeUrl)),
@@ -1218,7 +1238,9 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             messageMetaShow: f.messageMetaShow.value || undefined,
             // The picture beside answers and what a chat opened again shows (1.0.50): left out at their defaults.
             messageAvatar: f.messageAvatar.value || undefined,
+            welcomeStyle: f.welcomeStyle.value || undefined,
             resumeConversation: f.resumeConversation.value || undefined,
+            resumeAfterMinutes: f.resumeAfterMinutes.value.trim() === "" ? undefined : Math.round(Number(f.resumeAfterMinutes.value)),
             sections: f.sections.value ? f.sections.value === "true" : undefined,
             ...look.value(),
             launcherShape: f.launcherShape.value || undefined,
@@ -1389,7 +1411,14 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
               ),
               field(tx("Theme"), f.mode),
             ),
-            two(field(tx("Corner radius"), f.radius)),
+            two(
+              field(tx("Corner radius"), f.radius),
+              field(
+                tx("Start of the conversation"),
+                f.welcomeStyle,
+                tx("Welcome message: the greeting and the introduction are the chat's first messages, as in most chats. Welcome page: a large picture, the greeting as a heading and the introduction under it."),
+              ),
+            ),
           ),
           group(
             tx("Text"),
@@ -1467,7 +1496,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
         intro: tx("What the conversation shows around the questions and answers."),
         content: [
           group(
-            tx("Line under messages"),
+            tx("Author and time"),
             null,
             two(
               field(tx("Line under messages"), f.messageMeta, tx("The line under the visitor's messages. Answers and replies always show who wrote them.")),
@@ -1491,22 +1520,29 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
       {
         key: "privacy",
         label: tx("Privacy and features"),
-        intro: tx("Choices about visitors' data: decide them with your data protection officer. All are off until you turn them on."),
+        intro: tx("Choices about visitors' data: decide them with your data protection officer."),
         content: [
           group(
             tx("Conversation"),
             null,
             field(tx("Where the conversation is kept"), f.storage, tx("Only in the open tab: the conversation is forgotten when the visitor closes the tab, so on shared computers, as in libraries and at public counters, the next person does not see it.")),
             keepBox,
-            field(
-              tx("When the visitor opens the chat again"),
-              f.resumeConversation,
-              tx("On a shared computer, whoever opens the chat after another visitor does not see their conversation until they choose to continue it."),
+            two(
+              field(
+                tx("When the chat is opened again"),
+                f.resumeConversation,
+                tx("On a shared computer, whoever opens the chat next does not see the previous conversation until they choose to continue it. If the chat stays open while changing page, the conversation continues."),
+              ),
+              field(
+                tx("New conversation after minutes without activity"),
+                f.resumeAfterMinutes,
+                tx("After this time without activity the chat opens again with a new conversation, without asking. 0 = never."),
+              ),
             ),
           ),
           group(
             tx("Features"),
-            null,
+            tx("Off until you turn them on."),
             checkWithHint(f.voice, tx("Voice input"), tx("Voice input uses the browser's speech recognition; Chrome and Edge send the audio to their vendor's speech service, Safari may process it on the device.")),
             checkWithHint(f.attachments, tx("Attachments"), tx("Visitors can attach files (PDF, Word, text) and screenshots. Files work with any language model; images need a model that can see them (see AI models).")),
             checkWithHint(

@@ -571,8 +571,12 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
               field(tx("Button label"), f.handoffLabel),
               field(tx("Team name shown to visitors"), f.handoffAgentName, tx("Used when the person answering has no name of their own, e.g. “Customer service”. Empty: “Support team” in the visitor's language.")),
             ),
-            h("label", { class: "check" }, f.handoffConfirm, tx("Ask for confirmation before passing the visitor to a person")),
-            h("p", { id: "handoff-confirm-hint", class: "muted small check-hint", text: tx("The button, a message that asks for a person and the assistant's offer show a card with Yes and No: nothing reaches the team before Yes.") }),
+            h(
+              "div",
+              {},
+              h("label", { class: "check" }, f.handoffConfirm, tx("Ask for confirmation before passing the visitor to a person")),
+              h("p", { id: "handoff-confirm-hint", class: "muted small check-hint", text: tx("The button, a message that asks for a person and the assistant's offer show a card with Yes and No: nothing reaches the team before Yes.") }),
+            ),
           ),
           group(
             tx("When nobody answers"),
@@ -621,6 +625,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       },
     ],
     aside: pane,
+    asideLabel: tx("Try it"),
   });
   const form = h(
     "form",

@@ -1,0 +1,146 @@
+// The widget and assistant editors in categories (lib/sections.js): every setting is in a category and still saved,
+// a value refused in a hidden category brings it on screen, the footer says what is not saved, links open a category.
+import { expect, openPage, seed, signIn, test } from "./helpers.js";
+
+const categories = (dialog) => dialog.getByRole("tablist", { name: "Settings categories" });
+const category = (dialog, name) => categories(dialog).getByRole("tab", { name: new RegExp(`^${name}`) });
+
+async function api(request, method, path, data) {
+  const res = await request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed().adminKey}` }, data });
+  expect(res.ok(), `${method} ${path}`).toBe(true);
+  return res.status() === 204 ? null : res.json();
+}
+
+test.describe.configure({ mode: "serial" });
+
+test("the widget editor: every setting is in a category, and a save without changes keeps the widget as it was", async ({ page, request }) => {
+  const { widgetId } = seed();
+  const before = await api(request, "GET", `/widgets/${widgetId}`);
+  await signIn(page);
+  await openPage(page, "widgets");
+  await page.locator(`tr[data-widget="${widgetId}"]`).getByRole("button", { name: "Edit" }).click();
+  const dialog = page.getByRole("dialog", { name: `Edit ${before.name}` });
+  await expect(categories(dialog).getByRole("tab")).toHaveText(["General", "Appearance", "Button and hint", "Images", "Texts for visitors", "Messages", "Privacy and features", "Embed code"]);
+  // One category at a time, the first on screen, the focus on its first field.
+  await expect(category(dialog, "General")).toHaveAttribute("aria-selected", "true");
+  await expect(dialog.getByRole("textbox", { name: /^Name\b/ })).toBeFocused();
+  await expect(dialog.getByRole("tabpanel")).toHaveCount(1);
+  // Every control the API reads sits in a category.
+  const loose = await dialog.locator("form [name]").evaluateAll((els) => els.filter((el) => !el.closest(".sf-panel")).map((el) => el.name));
+  expect(loose).toEqual([]);
+  // Arrow keys move between the categories, and show them.
+  await category(dialog, "General").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(category(dialog, "Appearance")).toBeFocused();
+  await expect(dialog.getByLabel("Accent color")).toBeVisible();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  const after = await api(request, "GET", `/widgets/${widgetId}`);
+  expect(after.theme).toEqual(before.theme);
+  expect(after.features).toEqual(before.features);
+  expect(after.allowedOrigins).toEqual(before.allowedOrigins);
+});
+
+test("the widget editor saves a change in each category, and says what is not saved yet", async ({ page, request }) => {
+  const { widgetId } = seed();
+  const before = await api(request, "GET", `/widgets/${widgetId}`);
+  try {
+    await signIn(page);
+    await openPage(page, "widgets");
+    await page.locator(`tr[data-widget="${widgetId}"]`).getByRole("button", { name: "Edit" }).click();
+    const dialog = page.getByRole("dialog", { name: `Edit ${before.name}` });
+    const unsaved = dialog.getByRole("status").filter({ hasText: "Changes not saved yet" });
+    await expect(unsaved).toBeHidden();
+
+    await category(dialog, "Appearance").click();
+    await dialog.getByLabel("Corner radius").fill("6");
+    await expect(unsaved).toBeVisible();
+    // The category says it has a change, also to screen readers.
+    await expect(category(dialog, "Appearance")).toHaveAccessibleName(/changed, not saved yet/);
+    await category(dialog, "Button and hint").click();
+    await dialog.getByLabel("Button size").selectOption("64");
+    await dialog.getByLabel("Distance from the bottom (px)").fill("90");
+    await category(dialog, "Images").click();
+    await dialog.getByLabel("Header image (optional)").fill("https://example.com/mark.svg");
+    await category(dialog, "Messages").click();
+    await dialog.getByLabel("Start screen headings").selectOption("true");
+    await category(dialog, "Privacy and features").click();
+    await dialog.getByLabel("Where the conversation is kept").selectOption("session");
+    await category(dialog, "Texts for visitors").click();
+    await dialog.getByLabel("Subtitle").fill("Comune di prova");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    const after = await api(request, "GET", `/widgets/${widgetId}`);
+    expect(after.theme).toMatchObject({ radius: 6, launcherSize: 64, offsetY: 90, headerIconUrl: "https://example.com/mark.svg", sections: true, subtitle: "Comune di prova" });
+    expect(after.features.storage).toBe("session");
+  } finally {
+    await api(request, "PATCH", `/widgets/${widgetId}`, { theme: before.theme, features: before.features });
+  }
+});
+
+test("a value refused in another category brings that category and its folded group on screen", async ({ page }) => {
+  const { widgetId } = seed();
+  await signIn(page);
+  await openPage(page, "widgets");
+  await page.locator(`tr[data-widget="${widgetId}"]`).getByRole("button", { name: "Edit" }).click();
+  const dialog = page.getByRole("dialog");
+  await category(dialog, "Button and hint").click();
+  // In the folded group: opened for it.
+  await dialog.getByText("Stacking order", { exact: true }).click();
+  const zIndex = dialog.getByLabel("Stacking order (z-index)");
+  await zIndex.fill("-5");
+  await dialog.getByText("Stacking order", { exact: true }).click();
+  await category(dialog, "General").click();
+  await expect(zIndex).toBeHidden();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  // The browser refuses it: its category and group open, and the browser points at it.
+  await expect(category(dialog, "Button and hint")).toHaveAttribute("aria-selected", "true");
+  await expect(zIndex).toBeVisible();
+  await expect(zIndex).toBeFocused();
+  await expect(dialog).toBeVisible();
+});
+
+test("a link opens the widget on a category; help under a field shows one line, the rest with «?»", async ({ page }) => {
+  const { widgetId } = seed();
+  await signIn(page);
+  await page.goto(`/admin/#/widgets?open=${widgetId}&section=privacy`);
+  const dialog = page.getByRole("dialog");
+  await expect(category(dialog, "Privacy and features")).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/#\/widgets$/);
+  const more = dialog.getByRole("button", { name: "Read more" }).first();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  const line = more.locator("xpath=preceding-sibling::*[1]");
+  const short = await line.evaluate((el) => el.getBoundingClientRect().height);
+  await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  expect(await line.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(short + 4);
+});
+
+test("the assistant editor: categories with the test chat beside them, a change in each saved", async ({ page, request }) => {
+  const [first] = await api(request, "GET", "/assistants");
+  const before = await api(request, "GET", `/assistants/${first.id}`);
+  try {
+    await signIn(page);
+    await openPage(page, "assistants");
+    await page.locator("tr", { hasText: first.name }).first().getByRole("button", { name: "Edit" }).click();
+    const dialog = page.getByRole("dialog", { name: `Edit ${first.name}` });
+    await expect(categories(dialog).getByRole("tab")).toHaveText(["General", "Texts for visitors", "Knowledge", "Answers", "Human handoff", "Guardrails", "Advanced settings"]);
+    await expect(dialog.locator(".sf-aside .pv")).toBeVisible();
+    const loose = await dialog.locator("form [name]").evaluateAll((els) => els.filter((el) => !el.closest(".sf-panel") && !el.closest(".sf-foot") && !el.closest(".pv")).map((el) => el.name));
+    expect(loose).toEqual([]);
+    const length = before.style.length === "short" ? "detailed" : "short";
+    await category(dialog, "Answers").click();
+    await dialog.getByLabel("Answer length").selectOption(length);
+    await category(dialog, "Human handoff").click();
+    await dialog.getByLabel("Maximum wait (minutes)").fill("7");
+    await dialog.getByLabel("Change note").fill("categories e2e");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toHaveCount(0);
+    const after = await api(request, "GET", `/assistants/${first.id}`);
+    expect(after.style.length).toBe(length);
+    expect(after.handoff.waitMinutes).toBe(7);
+  } finally {
+    await api(request, "PATCH", `/assistants/${first.id}`, { style: before.style, handoff: { ...before.handoff, messages: undefined } });
+  }
+});

@@ -13,10 +13,11 @@ let sectionIds = 0;
  * line; the rest opens with the «?» after it or when the field has the focus.
  *
  * items: [{ key, label, intro, content, hidden }] (`hidden`: a category not offered, e.g. the code of a widget not
- * created yet); `aside`: shown beside the panels on a wide screen, under them on a narrow one; `start`: the key shown
- * first (a link to a category), else the first.
+ * created yet); `aside`: shown beside the panels on a wide screen; on a medium one it opens over them with a button
+ * named `asideLabel`, so the form keeps its width; on a phone it follows the panels. `start`: the key shown first (a
+ * link to a category), else the first.
  */
-export function sections({ items, aside = null, start = null, label = tx("Settings categories") }) {
+export function sections({ items, aside = null, asideLabel = tx("Preview"), start = null, label = tx("Settings categories") }) {
   const id = `sf-${++sectionIds}`;
   const list = h("div", { class: "sf-nav", role: "tablist", "aria-orientation": "vertical", "aria-label": label });
   const main = h("div", { class: "sf-main" });
@@ -105,7 +106,31 @@ export function sections({ items, aside = null, start = null, label = tx("Settin
   const first = pages.find((p) => p.key === start) ?? pages[0];
   if (first) select(first);
 
-  const el = h("div", { class: `sf${aside ? " with-aside" : ""}` }, list, main, aside ? h("aside", { class: "sf-aside", "aria-label": tx("Preview") }, aside) : null);
+  let side = list;
+  let drawer = null;
+  if (aside) {
+    // Medium screens: the preview over the right of the form, opened and closed by the person.
+    const asideId = `${id}-aside`;
+    const peek = h("button", { type: "button", class: "btn sf-peek", "aria-expanded": "false", "aria-controls": asideId, text: asideLabel });
+    const close = h("button", { type: "button", class: "btn small sf-aside-close", text: tx("Close preview") });
+    drawer = h("aside", { class: "sf-aside", id: asideId, "aria-label": asideLabel }, close, aside);
+    const show = (on) => {
+      el.classList.toggle("peek", on);
+      peek.setAttribute("aria-expanded", String(on));
+      (on ? close : peek).focus();
+    };
+    peek.addEventListener("click", () => show(!el.classList.contains("peek")));
+    close.addEventListener("click", () => show(false));
+    // Escape closes the preview first, not the whole editor.
+    drawer.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !el.classList.contains("peek") || getComputedStyle(close).display === "none") return;
+      e.preventDefault();
+      e.stopPropagation();
+      show(false);
+    });
+    side = h("div", { class: "sf-side" }, list, peek);
+  }
+  const el = h("div", { class: `sf${aside ? " with-aside" : ""}` }, side, main, drawer);
   return {
     el,
     select: (key, focus = false) => {
