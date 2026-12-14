@@ -215,6 +215,7 @@ Data leaves the server only to the services you configure.
 | OpenID Connect provider | Standard sign-in requests for console users | Console sign-in |
 | OpenTelemetry collector (`OTEL_EXPORTER_OTLP_ENDPOINT`) | Ids, model names, token counts and timings; no message text | When tracing is on |
 | Off-site backup storage | Full database dumps | Daily, when configured |
+| Messaging providers of the channels you switch on (Telegram, Meta for WhatsApp) | Every message both ways, the person's number or chat id and display name | While a channel is on ([channels](channels.md#privacy-and-data)) |
 
 Choose providers and regions to match your data residency needs; every model
 setting accepts a base URL, so EU endpoints or self-hosted models work without
@@ -231,7 +232,7 @@ the terms of the providers you use.
 The list of processors for your deployment is these rows, filled in with the
 providers you configured: hosting (for example the cloud running the server
 and the database), each model provider, the embeddings and rerank providers if
-they are separate, and the backup storage.
+they are separate, the backup storage, and the messaging provider of each channel switched on.
 
 ## How long it is kept
 

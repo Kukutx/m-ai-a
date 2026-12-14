@@ -7,6 +7,7 @@ import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib
 import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
 import { outsideHoursBanner } from "./hours.js";
+import { channelName } from "./channels.js";
 
 const INBOX_TABS = [
   ["waiting", tx("Waiting")],
@@ -28,7 +29,9 @@ const DRAFT_PROBLEMS = () => ({
 
 /** Who asked: an anonymous visitor gets a readable label with a short id hint. */
 /** What the visitor left with the leave-a-contact form (1.0.49): e-mail and phone as links, then their message. */
-function contactLine(k) {
+function contactLine(k, channel = null) {
+  // Left on a channel (1.0.51): no e-mail or phone, the chat is the way back.
+  if (channel && !k.email && !k.phone) return h("div", { class: "small", dir: "auto", text: tx("Request left on {0}: reply in this chat.", channelName(channel.provider)) });
   const parts = [
     k.email ? h("a", { href: `mailto:${k.email}`, dir: "ltr", text: k.email }) : null,
     k.phone ? h("a", { href: `tel:${k.phone.replace(/[^\d+]/g, "")}`, dir: "ltr", text: k.phone }) : null,
@@ -41,7 +44,26 @@ function contactLine(k) {
     k.message ? h("div", { class: "muted", dir: "auto", style: "white-space:pre-line", text: k.message }) : null,
   );
 }
-const subjectText = (c) => (c.subjectKind === "anonymous" ? tx("Anonymous visitor ({0})", c.subjectId.replace(/^anon:/, "").slice(0, 6)) : c.subjectId.slice(0, 40));
+/** Who asked: a person on a channel by the channel, an anonymous visitor with a short id hint. */
+const subjectText = (c) =>
+  c.channel ? tx("Person on {0}", channelName(c.channel.provider)) : c.subjectKind === "anonymous" ? tx("Anonymous visitor ({0})", c.subjectId.replace(/^anon:/, "").slice(0, 6)) : c.subjectId.slice(0, 40);
+
+/** A channel conversation: the person's address (for those who may reply) and texts that wait or failed. */
+function channelLine(id) {
+  const line = h("div", { class: "small muted", "aria-live": "polite" });
+  api("GET", `/conversations/${id}/channel?limit=1`)
+    .then((c) =>
+      line.replaceChildren(
+        ...present(
+          h("span", { dir: "auto", text: [channelName(c.thread.provider), c.thread.address, c.thread.displayName].filter(Boolean).join(" · ") }),
+          c.waitingForContact ? h("div", { class: "warn", text: tx("Waiting for the person to write again: the channel takes replies only within its window after their last message.") }) : null,
+          c.failed ? h("div", { class: "bad", text: tx("Texts not delivered: {0}", fmtNumber(c.failed)) }) : null,
+        ),
+      ),
+    )
+    .catch(() => {});
+  return line;
+}
 
 // The name visitors see, remembered per account in this browser. Never prefilled with an API key's label.
 const nameKey = () => `m-ai-a-admin-visitor-name:${me?.id ?? ""}`;
@@ -125,7 +147,7 @@ export async function inbox(main) {
     const since = tab === "waiting" && c.waitingSince ? waitedSince(c) : null;
     const when = since ? [tx("waiting for {0}", fmtElapsed(Date.now() - Date.parse(since)))] : [waitedText(c), fmtDate(c.updatedAt)].filter(Boolean);
     const ended = since ? null : endedText(c);
-    const key = JSON.stringify([c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, when, ended, !!c.handoffOutsideHours, !!c.handoffContact]);
+    const key = JSON.stringify([c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, when, ended, !!c.handoffOutsideHours, !!c.handoffContact, c.channel?.provider ?? null]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
       el.replaceChildren(
@@ -139,7 +161,9 @@ export async function inbox(main) {
           // Recorded outside the operator hours: the visitor was told when the team is back.
           c.handoffOutsideHours ? [ended || c.mode === "human" ? " " : null, h("span", { class: "badge", text: tx("Left outside hours") })] : null,
           // The visitor left an e-mail or a phone with the leave-a-contact form (1.0.49): the team gets back to them.
-          c.handoffContact ? [" ", h("span", { class: "badge", text: tx("Contact left") })] : null,
+          c.handoffContact ? [" ", h("span", { class: "badge", text: c.channel && !c.handoffContact.email && !c.handoffContact.phone ? tx("Request left") : tx("Contact left") })] : null,
+          // A person on a channel (1.0.51), when the line above shows their request instead: replies go to them there.
+          c.channel && c.handoffReason ? [" ", h("span", { class: "badge", text: channelName(c.channel.provider) })] : null,
           // Each part kept on one line («waited 2 min», the date): a narrow list breaks only between them.
           ...when.flatMap((t, i) => [i ? " · " : " ", h("span", { style: "white-space:nowrap", text: t })]),
         ),
@@ -316,7 +340,8 @@ async function conversationPane(pane, id, conv, canReply, refresh) {
       h("div", { class: "small muted", dir: "auto", title: state?.subjectId, text: state ? `${subjectText(state)}${state.handoffReason ? ` · ${maskedText(state.handoffReason)}` : ""}` : "" }),
       // The request's wait (1.0.47): so far and until when, or how it ended and how long the visitor waited.
       state && waitState(state) ? h("div", { class: "small muted", text: waitState(state) }) : null,
-      state?.handoffContact ? contactLine(state.handoffContact) : null,
+      state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null,
+      state?.channel ? channelLine(id) : null,
     ),
     canReply
       ? h(

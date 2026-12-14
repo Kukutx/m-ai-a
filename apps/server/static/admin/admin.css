@@ -556,3 +556,11 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .hours-date{display:grid;gap:6px;align-content:start}
 .hours-date input[type=date]{width:auto;max-width:100%}
 @container (max-width:520px){.hours-day{grid-template-columns:1fr;gap:6px}}
+/* Channels (1.0.51): the simulator's conversation, as the person reads it. */
+.sim-log{display:flex;flex-direction:column;gap:8px;max-height:46vh;min-height:120px;overflow:auto;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg)}
+.sim-msg{max-width:min(85%,560px);padding:8px 12px;border-radius:12px;overflow-wrap:anywhere}
+.sim-in{align-self:flex-end;background:color-mix(in srgb,var(--accent) 12%,var(--panel))}
+.sim-out{align-self:flex-start;background:var(--panel);border:1px solid var(--border)}
+.sim-choices{margin-top:8px;flex-wrap:wrap}
+/* An option longer than the bubble wraps inside it, as a messaging app's buttons do. */
+.sim-choices .btn{white-space:normal;text-align:start;max-width:100%}
