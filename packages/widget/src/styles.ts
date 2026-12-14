@@ -98,7 +98,9 @@ export const STYLES = /* css */ `
 /* Under the name, in one quiet style: the subtitle (cut if long). */
 .ga-title-sub{display:flex;gap:6px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted)}
 /* "Name · IA · 11:39" under answers: plain text, no box. */
-.ga-meta b+.ga-ai>[title]::before{content:"·";margin-inline-end:6px}
+/* The dot is an item of its own, so it stays between the name and the tag in a right-to-left panel too. */
+.ga-meta b+.ga-ai{display:flex;gap:6px}
+.ga-meta b+.ga-ai::before{content:"·"}
 .ga-ai>[title]{cursor:help}
 /* A long subtitle or name in a meta line is cut, never wrapped. */
 .ga-subtitle,.ga-meta b{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -304,6 +306,8 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-composer:focus-within{border-color:var(--ga-composer-focus);box-shadow:0 0 0 1px var(--ga-composer-focus)}
 .ga-input{flex:1;min-width:0;border:0;outline:0;resize:none;background:transparent;color:var(--ga-fg);font:inherit;line-height:1.5;max-height:150px;padding:5px 0;margin:0}
 .ga-input:focus-visible{outline:none}
+/* dir=auto follows what is typed; empty, it would read left to right, so the placeholder follows the panel. */
+.ga-panel[dir=rtl] .ga-input:placeholder-shown{direction:rtl}
 .ga-input::placeholder{color:var(--ga-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ga-send{width:34px;height:34px;flex:none;border:0;border-radius:var(--ga-radius-control);cursor:pointer;display:grid;place-items:center;background:var(--ga-accent);color:var(--ga-accent-text);padding:0}
 .ga-send:disabled,.ga-send[aria-disabled=true]{background:var(--ga-surface);color:var(--ga-faint);cursor:default}
