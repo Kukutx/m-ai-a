@@ -139,6 +139,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           voice: widget.features.voice ?? false,
           attachments: widget.features.attachments === true && models.supportsVision(assistant.model_alias),
           files: widget.features.attachments === true && models.hasLanguageModel(assistant.model_alias),
+          // To a person of the team (1.0.50): absent while attachments are off, so those configs are as before.
+          ...(widget.features.attachments === true ? { attachmentsToPerson: true } : {}),
           helpCenter: widget.features.helpCenter === true,
           // Visitors may keep a conversation on their device (1.0.49), for this many days; absent while off, and with
           // local storage (where it is stored but not offered, as the console shows it).

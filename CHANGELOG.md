@@ -2,6 +2,26 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.50
+
+### Before you upgrade
+
+- **Attachment storage now has a cap by default: 5 GiB per organization** (`UPLOAD_STORAGE_PER_TENANT`, `0` before, which meant no cap). It is a safety net so one site's visitors cannot fill the server's disk; the capacity report warns at `CAPACITY_ALERT_STORAGE_PERCENT` (80%) of it, and past it uploads are refused with 507 `storage_full`. An organization already above 5 GiB gets no new uploads until conversations expire or the cap is raised: check **Overview → Attachments stored** before upgrading, and set `UPLOAD_STORAGE_PER_TENANT` (bytes, or `0` for no cap) where a site keeps many files.
+- **Quick setup no longer turns attachments on.** The ready-made assistants and the widget made by **Quick setup** start with attachments off, like voice input: whether visitors may send files is for the site owner (with the data protection officer) to decide. Existing widgets keep their settings.
+
+### New
+
+- **Files to a person of the team.** While someone from the team handles the conversation, visitors can send images and files to them, when the widget allows attachments: the same types, limits, storage, retention and deletion as files for the assistant, whatever the assistant's model can read, and documents without text to read (a scanned or password-protected PDF), which the person opens themselves. The Inbox shows them with the message, as before. When the person hands the conversation back, nothing meant for them goes to the assistant by itself: the message and its files come back to the box, and files the assistant cannot read leave the tray, each named. API: `POST /v1/conversations/{id}/messages` takes `attachmentIds`; an upload is accepted while the conversation is `human`, and the public config says so with `features.attachmentsToPerson` (absent while attachments are off) ([api](docs/api.md#images-and-files)).
+- **Files without a question.** A visitor can send only files: the message is stored without text (no words are made up for the visitor), and the assistant is asked to say briefly what they are and how it can help. The conversation's title is the first file's name. `content` may be empty when `attachmentIds` are sent.
+- **Pictures open in the chat.** A picture sent in the chat opens larger inside the chat, not in a new tab; Esc, the × or a click outside closes it, and the focus goes back to the picture.
+
+### Changed
+
+- **Pictures are stored without their hidden details.** On upload, the server removes what a picture says besides the picture: the location (GPS), time, camera and software, author and comments (EXIF, XMP, IPTC, PNG text chunks, GIF comments, content credentials), and anything after the end of the picture (a second picture with its own EXIF, a phone's video), by following the file's structure, without decoding it or any new library. Pixels, colour profile and orientation stay. A file whose structure cannot be followed is kept as it was.
+- **Voice input listens until the visitor stops it.** It no longer stops at the first pause: a bar shows that the chat is listening, for how long, and two buttons, **Cancel** (also Esc; the dictated words go) and **Done** (they stay). It stops by itself after 8 seconds of silence or 2 minutes. What the visitor types meanwhile is kept. Sending a question stops it at once, so words said after sending no longer appear in the box. Short messages say why it stopped: nothing heard, no microphone, the microphone blocked (with where to allow it), no speech service in this browser, or the service not reachable; the button goes only where the browser has no speech service.
+- **Files upload as soon as they are picked**, each with its progress. A refused file is named with the reason, several at once stay listed, and **Retry** appears where trying again may help (a network error, a busy server; not a full storage); **Send** waits until every file is on the server, and says what to do when one failed. Removing a file stops its upload or deletes the stored copy. The × of each file has a 44 px touch area.
+- The chat UI's budget is 211 KB (11,724 B, 3,218 B compressed more, for the two features above); the loader every page loads is unchanged. Both stay off unless the widget turns them on.
+
 ## 1.0.49
 
 ### Before you upgrade

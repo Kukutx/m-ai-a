@@ -292,7 +292,7 @@ class App {
       this.stopWatching();
       clearInterval(this.waitTick);
       this.chat.destroy();
-      this.composer?.recognition?.abort();
+      this.composer?.stopVoice();
       this.chat.human.look(false);
       this.chat.human.unfollow();
       window.removeEventListener("popstate", this.onPopState);
@@ -557,7 +557,7 @@ class App {
     if (!this.opened || this.ctx.options.inline) return;
     this.opened = false;
     this.chat.human.look(false);
-    this.composer.recognition?.abort();
+    this.composer.stopVoice();
     this.closeMenu(false);
     this.panel.classList.remove("ga-open");
     this.panel.setAttribute("aria-hidden", "true");

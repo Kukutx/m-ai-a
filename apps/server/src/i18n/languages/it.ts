@@ -17,6 +17,7 @@ export default {
       executor_lost: "La risposta si è interrotta. Riprova.",
     },
     paused: "L'assistente è sospeso per il momento. Riprova più tardi.",
+    filesOnly: "Ho inviato questi file senza una domanda. Di' in breve di cosa si tratta e chiedi come puoi aiutarmi.",
     handoff: "Ho inoltrato la tua richiesta a un operatore. Ti risponderemo il prima possibile.",
     handoffOriginal: "La tua richiesta è stata inoltrata al personale. Ecco il suo messaggio, nella lingua originale:",
     guardrailRefusal: "Mi dispiace, non posso aiutarti con questa richiesta. Posso esserti utile in altro modo?",

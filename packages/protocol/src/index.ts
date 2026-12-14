@@ -244,6 +244,11 @@ export const PublicWidgetConfig = z.object({
     attachments: z.boolean().optional(),
     /** Visitors can attach files (PDF, Word, text), read as text by the model. Absent before 1.0.29. */
     files: z.boolean().optional(),
+    /**
+     * Attachments are on for the widget (1.0.50): while a person of the team handles the conversation, visitors can send
+     * them images and files, whatever the assistant's model can read. Absent: only what `attachments` and `files` say.
+     */
+    attachmentsToPerson: z.boolean().optional(),
     /** Home, Messages and Help tabs; the Help tab browses the knowledge as articles. Absent before 1.0.29. */
     helpCenter: z.boolean().optional(),
     /** Where the conversation and the session are kept: absent or `local` = localStorage, `session` = sessionStorage. Absent before 1.0.41. */
@@ -555,7 +560,8 @@ export const ClientToolDef = z.object({
 export type ClientToolDef = z.infer<typeof ClientToolDef>;
 
 export const CreateRunRequest = z.object({
-  content: Text().trim().min(1).max(4000),
+  /** Empty only with `attachmentIds` (1.0.50): files sent alone, shown without words. */
+  content: Text().trim().max(4000),
   context: PageContext.optional(),
   /** Tools the host page offers for this question (ignored unless the assistant allows page tools). */
   clientTools: z.array(ClientToolDef).max(20).optional(),
@@ -667,7 +673,10 @@ export type HandoffRequest = z.infer<typeof HandoffRequest>;
 
 /** A visitor message while a person handles the conversation (no AI answer is generated). */
 export const PostMessageRequest = z.object({
-  content: Text().trim().min(1).max(4000),
+  /** Empty only with `attachmentIds`. */
+  content: Text().trim().max(4000),
+  /** Images and files uploaded with POST /v1/conversations/{id}/attachments, sent to the person with this message (1.0.50). */
+  attachmentIds: z.array(Id).max(ATTACHMENTS_PER_MESSAGE).optional(),
 });
 export type PostMessageRequest = z.infer<typeof PostMessageRequest>;
 

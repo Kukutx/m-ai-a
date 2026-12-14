@@ -43,7 +43,8 @@ export function sniffImage(b: Uint8Array): MediaType | null {
  */
 export async function readFileText(
   data: Uint8Array,
-  o: { name: string | null; contentType: string; signal?: AbortSignal },
+  /** `textOptional`: a document of a known type without text (scanned, password-protected) is taken, with no text. */
+  o: { name: string | null; contentType: string; signal?: AbortSignal; textOptional?: boolean },
 ): Promise<{ mediaType: MediaType; text: string; truncated: boolean }> {
   const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
   const name = o.name ?? "";
@@ -73,10 +74,15 @@ export async function readFileText(
     // A busy server is not the file's fault: say so in a way clients retry.
     if (err instanceof DocumentReadError && err.retryable) throw new ApiError(ErrorCode.RateLimited, err.message, undefined, 30);
     const problem = documentProblem(err);
-    if (problem) throw new ApiError(problem === "file_type" ? ErrorCode.FileType : ErrorCode.FileUnreadable, (err as Error).message);
+    if (problem === "file_type") throw new ApiError(ErrorCode.FileType, (err as Error).message);
+    if (o.textOptional) return { mediaType, text: "", truncated: false };
+    if (problem) throw new ApiError(ErrorCode.FileUnreadable, (err as Error).message);
     throw new ApiError(ErrorCode.FileUnreadable, "the file could not be read (it may be damaged or password-protected)");
   }
-  if (!text) throw new ApiError(ErrorCode.FileUnreadable, "the file has no text to read");
+  if (!text) {
+    if (o.textOptional) return { mediaType, text: "", truncated: false };
+    throw new ApiError(ErrorCode.FileUnreadable, "the file has no text to read");
+  }
   const truncated = partial || text.length > FILE_TEXT_MAX_CHARS;
   return { mediaType, text: text.slice(0, FILE_TEXT_MAX_CHARS), truncated };
 }

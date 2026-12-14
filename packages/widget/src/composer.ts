@@ -29,6 +29,27 @@ interface Recognition {
   stop(): void;
   abort(): void;
 }
+/** Dictation ends by itself after this long without a new word, and after this long in all (ms). */
+export const SILENCE_MS = 8000;
+export const MAX_MS = 120_000;
+
+/** One dictation: where its words are in the box (`start`, `text`), and the results they are made of (from `from`). */
+interface Dictation {
+  rec: Recognition;
+  start: number;
+  text: string;
+  from: number;
+  /** Results the browser gave so far. */
+  results: number;
+  /** The box as dictation left it last, to tell what the visitor typed since. */
+  value: string;
+  began: number;
+  heard: number;
+  /** Stopped with its words kept: the last ones may still come. */
+  ending: boolean;
+  timer: number;
+}
+
 const speechRecognition = (): (new () => Recognition) | null => {
   const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
@@ -108,6 +129,13 @@ export class Composer {
   readonly input: HTMLTextAreaElement;
   /** Dictation under way. */
   recognition: Recognition | null = null;
+  private dictation: Dictation | null = null;
+  /** While listening: the state, the time, discard and keep. */
+  private readonly dictBar: HTMLDivElement;
+  private readonly dictStatus: HTMLSpanElement;
+  private readonly dictTime: HTMLSpanElement;
+  private readonly dictDiscard: HTMLButtonElement;
+  private readonly dictKeep: HTMLButtonElement;
   private pending: PendingFile[] = [];
   private readonly sendBtn: HTMLButtonElement;
   private readonly micBtn: HTMLButtonElement;
@@ -136,12 +164,18 @@ export class Composer {
     this.attachHint = h("p", { class: "ga-attach-hint", id: "ga-attach-hint", hidden: true });
     this.fileInput = h("input", { type: "file", accept: ATTACHMENT_IMAGE_TYPES.join(","), multiple: true, hidden: true, tabindex: "-1" });
     this.tray = h("div", { class: "ga-tray", hidden: true });
+    this.dictStatus = h("span", { class: "ga-dict-status", role: "status" });
+    this.dictTime = h("span", { class: "ga-dict-time", "aria-hidden": "true" });
+    this.dictDiscard = h("button", { class: "ga-icon-btn ga-dict-x", type: "button", html: I.x });
+    this.dictKeep = h("button", { class: "ga-icon-btn ga-dict-ok", type: "button", html: I.check });
+    this.dictBar = h("div", { class: "ga-dictation", hidden: true }, h("span", { class: "ga-dict-dot", "aria-hidden": "true" }), this.dictStatus, this.dictTime, this.dictDiscard, this.dictKeep);
     this.footer = h(
       "div",
       { class: "ga-footer" },
       this.tray,
       this.attachHint,
       d.ack.el,
+      this.dictBar,
       h("div", { class: "ga-composer" }, this.attachBtn, this.fileInput, input, this.micBtn, this.notesBtn, this.sendBtn),
       this.count,
       this.disclaimer,
@@ -166,6 +200,8 @@ export class Composer {
       this.syncSendButton();
     });
     this.micBtn.addEventListener("click", () => this.toggleVoice());
+    this.dictDiscard.addEventListener("click", () => this.endVoice(false));
+    this.dictKeep.addEventListener("click", () => this.endVoice(true));
     this.attachBtn.addEventListener("click", () => this.fileInput.click());
     this.fileInput.addEventListener("change", () => {
       void this.addFiles([...(this.fileInput.files ?? [])]);
@@ -182,7 +218,17 @@ export class Composer {
       const room = QUESTION_MAX_CHARS - input.value.length + (input.selectionEnd - input.selectionStart);
       if ((e.clipboardData?.getData("text") ?? "").length > room) this.cutNotice();
     });
-    input.addEventListener("input", () => this.onInput());
+    input.addEventListener("input", () => {
+      this.typedWhileDictating();
+      this.onInput();
+    });
+    // Esc while listening (in the box, on the microphone or the bar's buttons) discards the dictated words; the panel stays open.
+    this.footer.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !this.dictation) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.endVoice(false);
+    });
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
@@ -222,6 +268,8 @@ export class Composer {
   labels() {
     const t = this.d.env.t;
     label(this.micBtn, this.recognition ? t.voiceStop : t.voiceStart);
+    label(this.dictDiscard, t.voiceDiscard);
+    label(this.dictKeep, t.voiceKeep);
     label(this.notesBtn, t.notes);
     this.syncPlaceholder();
     this.syncSendButton();
@@ -294,7 +342,8 @@ export class Composer {
     const btn = this.sendBtn;
     const busy = this.d.chat.answering;
     btn.innerHTML = busy ? I.stop : I.send;
-    const off = !busy && !this.input.value.trim() && !this.pending.length;
+    // Nothing to send, or a file still on its way (sent once it is on the server).
+    const off = !busy && ((!this.input.value.trim() && !this.pending.length) || this.pending.some((p) => p.state === "uploading"));
     // Turned off while it has the focus (Stop pressed, the answer ended, a question sent from it): a disabled button
     // would drop the focus to the page, so it stays focusable, marked unavailable, until the focus moves on.
     const keep = off && this.sendFocused;
@@ -326,60 +375,201 @@ export class Composer {
   }
 
   /**
-   * Dictation with the browser's speech recognition: the words appear in the
-   * input as they are recognized and are sent only when the user sends them.
+   * Dictation with the browser's speech recognition: the words appear in the input where the caret was as they are
+   * recognized, and are sent only when the visitor sends them. It listens across pauses until the visitor stops it
+   * (the mic again, or Done), sends the question, discards it, stays silent for SILENCE_MS, or reaches MAX_MS. What the
+   * visitor types meanwhile stays: an edit inside the dictated words takes them as they are, and dictation goes on after.
    */
   private toggleVoice() {
-    if (this.recognition) {
-      this.recognition.stop();
-      return;
-    }
+    if (this.dictation) return this.endVoice(true);
     const Ctor = speechRecognition();
     if (!Ctor) return;
+    this.d.clearBanner();
     const rec = new Ctor();
     rec.lang = this.d.locale() ?? navigator.language;
     rec.interimResults = true;
-    rec.continuous = false;
-    const before = this.input.value.trim();
+    rec.continuous = true;
+    const { input } = this;
+    // Where the caret was (kept when the box lost the focus to the mic), else at the end.
+    const at = Math.min(input.selectionEnd ?? input.value.length, input.value.length);
+    const dict: Dictation = { rec, start: at, text: "", from: 0, results: 0, value: input.value, began: Date.now(), heard: Date.now(), ending: false, timer: 0 };
     rec.onresult = (e) => {
+      if (this.dictation !== dict) return; // sent, discarded or ended: late words go nowhere
+      dict.heard = Date.now();
+      dict.results = e.results.length;
       let heard = "";
-      for (let i = 0; i < e.results.length; i++) heard += e.results[i]![0]!.transcript;
-      this.input.value = before ? `${before} ${heard.trim()}` : heard.trim();
+      for (let i = dict.from; i < e.results.length; i++) {
+        // Chrome on Android may repeat the phrases before in each new result: then the newest has them all.
+        const said = e.results[i]![0]!.transcript;
+        const so = heard.trim().toLowerCase();
+        heard = so && said.trim().toLowerCase().startsWith(so) ? said : heard + said;
+      }
+      heard = heard.replace(/\s+/g, " ").trim();
+      const v = input.value;
+      const before = v.slice(0, dict.start);
+      const after = v.slice(dict.start + dict.text.length);
+      const text = heard ? (before && !/\s$/.test(before) ? " " : "") + heard + (after && !/^\s/.test(after) ? " " : "") : "";
+      input.value = before + text + after;
+      dict.text = text;
+      dict.value = input.value;
+      const caret = dict.start + text.length;
+      if (this.d.isOpen() && (input.getRootNode() as ShadowRoot).activeElement === input) input.setSelectionRange(caret, caret);
       this.onInput();
     };
-    const done = () => {
-      if (this.recognition !== rec) return;
-      this.recognition = null;
-      this.micBtn.classList.remove("ga-mic-on");
-      this.micBtn.setAttribute("aria-pressed", "false");
-      this.d.labels();
-      if (this.d.isOpen()) this.input.focus();
-    };
-    rec.onend = done;
+    rec.onend = () => this.voiceEnded(dict);
     rec.onerror = (e) => {
-      // Microphone permission refused or no speech service: hide the button for this page.
-      if (e.error === "not-allowed" || e.error === "service-not-allowed") this.micBtn.hidden = true;
-      done();
+      if (this.dictation !== dict) return;
+      const t = this.d.env.t;
+      const why: Record<string, string> = {
+        "no-speech": t.voiceNoSpeech,
+        "audio-capture": t.voiceNoMic,
+        "not-allowed": t.voiceDenied,
+        "service-not-allowed": t.voiceUnavailable,
+        network: t.voiceNetwork,
+        "language-not-supported": t.voiceUnavailable,
+        "bad-grammar": t.voiceUnavailable,
+      };
+      // No service in this browser for this page (or this language): the button goes, the visitor is told why.
+      if (e.error === "service-not-allowed" || e.error === "language-not-supported") this.micBtn.hidden = true;
+      // Words heard before the error stay; a pause with nothing heard is no failure worth more than a line.
+      if (why[e.error] && !(e.error === "no-speech" && dict.text)) this.d.banner(why[e.error]!);
+      this.voiceEnded(dict);
     };
+    this.dictation = dict;
     this.recognition = rec;
     this.micBtn.classList.add("ga-mic-on");
     this.micBtn.setAttribute("aria-pressed", "true");
+    this.dictBar.hidden = false;
+    this.dictStatus.textContent = this.d.env.t.listening;
+    this.tick();
+    dict.timer = window.setInterval(() => this.tick(), 500);
     this.d.labels();
     try {
       rec.start();
     } catch {
-      done();
+      this.d.banner(this.d.env.t.voiceUnavailable);
+      this.voiceEnded(dict);
+    }
+  }
+
+  /** The time shown while listening; ended at SILENCE_MS without a word, or at MAX_MS. */
+  private tick() {
+    const dict = this.dictation;
+    if (!dict) return;
+    const now = Date.now();
+    const s = Math.floor((now - dict.began) / 1000);
+    this.dictTime.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    if (!dict.ending && (now - dict.heard >= SILENCE_MS || now - dict.began >= MAX_MS)) this.endVoice(true);
+  }
+
+  /**
+   * Ends dictation. `keep`: the words stay (the last ones the browser still sends are taken); otherwise the dictated
+   * words go and the box shows what it had before, with what the visitor typed meanwhile.
+   */
+  endVoice(keep: boolean) {
+    const dict = this.dictation;
+    if (!dict) return;
+    if (keep) {
+      if (dict.ending) return;
+      dict.ending = true;
+      this.dictStatus.textContent = this.d.env.t.voiceFinishing;
+      try {
+        dict.rec.stop();
+      } catch {
+        this.voiceEnded(dict);
+      }
+      return;
+    }
+    const v = this.input.value;
+    if (dict.text && v.slice(dict.start, dict.start + dict.text.length) === dict.text) this.input.value = v.slice(0, dict.start) + v.slice(dict.start + dict.text.length);
+    dict.text = "";
+    this.voiceEnded(dict);
+    try {
+      dict.rec.abort();
+    } catch {
+      /* ended already */
+    }
+    this.onInput();
+  }
+
+  private voiceEnded(dict: Dictation) {
+    if (this.dictation !== dict) return;
+    this.dictation = null;
+    this.recognition = null;
+    clearInterval(dict.timer);
+    this.dictBar.hidden = true;
+    this.micBtn.classList.remove("ga-mic-on");
+    this.micBtn.setAttribute("aria-pressed", "false");
+    this.d.labels();
+    if (!this.d.isOpen()) return;
+    // The caret after the dictated words (a browser that gives the focus back puts it where it was before dictating).
+    const at = Math.min(dict.start + dict.text.length, this.input.value.length);
+    this.input.focus();
+    this.input.setSelectionRange(at, at);
+  }
+
+  /**
+   * The visitor typed while dictating. An edit before the dictated words moves them; after them, it stays where it is;
+   * inside them, the words are taken as edited and dictation goes on after the caret with what is heard from now on.
+   */
+  private typedWhileDictating() {
+    const dict = this.dictation;
+    if (!dict) return;
+    const old = dict.value;
+    const v = this.input.value;
+    let p = 0;
+    while (p < old.length && p < v.length && old[p] === v[p]) p++;
+    let q = 0;
+    while (q < old.length - p && q < v.length - p && old[old.length - 1 - q] === v[v.length - 1 - q]) q++;
+    // Before the dictated words (or, none heard yet, before where they will go): they move with the edit.
+    if (old.length - q <= dict.start && (dict.text || p < dict.start)) dict.start += v.length - old.length;
+    else if (p >= dict.start || dict.text) {
+      // In or after the dictated words: they stay as they are now; what is heard from now on goes where the caret is.
+      dict.start = Math.min(this.input.selectionEnd ?? v.length, v.length);
+      dict.text = "";
+      dict.from = dict.results;
+    }
+    dict.value = v;
+  }
+
+  /** Dictation ends now, its words kept (the panel closes, the widget goes). */
+  stopVoice() {
+    const dict = this.dictation;
+    if (!dict) return;
+    this.voiceEnded(dict);
+    try {
+      dict.rec.abort();
+    } catch {
+      /* ended already */
     }
   }
 
   private submit() {
     const { chat, env } = this.d;
-    this.recognition?.stop();
-    const images = chat.human.mode === "assistant" ? this.pending : [];
-    const text = this.input.value.trim() || (images.some((p) => !p.image) ? env.t.fileQuestion : images.length ? env.t.imageQuestion : "");
-    if (!text || chat.answering || chat.sendWaiting) return;
+    if (chat.answering || chat.sendWaiting) return;
+    const images = this.pending;
+    if (!this.input.value.trim() && !images.length) return;
+    // Sent once every file is on the server (Send is off meanwhile): the tray shows their progress.
+    if (images.some((p) => p.state === "uploading")) return;
+    if (images.some((p) => p.state === "failed")) {
+      // Not sent while a file was refused: the tray says which, with its retry.
+      this.d.banner(env.t.filesNotReady);
+      return;
+    }
+    // What is in the box is sent as it is: words the browser hands over after this go nowhere.
+    const dict = this.dictation;
+    if (dict) {
+      this.voiceEnded(dict);
+      try {
+        dict.rec.abort();
+      } catch {
+        /* ended already */
+      }
+    }
+    const text = this.input.value.trim();
     this.input.value = "";
     this.pending = [];
+    this.rejected = [];
     this.renderTray();
     this.onInput();
     this.d.clearBanner();
@@ -389,16 +579,26 @@ export class Composer {
   // ---------------------------------------------------------------- images and files
   private canAttach(): boolean {
     const f = this.d.env.cfg?.features;
-    return !!(f?.attachments || f?.files) && !this.filesOff && this.d.chat.human.mode === "assistant" && this.d.nav.view === "chat";
+    // To the assistant and, from 1.0.50, to the person handling the chat.
+    const k = this.kinds();
+    return (k.images || k.files) && !this.filesOff && this.d.nav.view === "chat";
+  }
+
+  /** What this chat takes now: images when the model can see them, files when it reads text; anything to a person (1.0.50). */
+  private kinds(): { images: boolean; files: boolean } {
+    const f = this.d.env.cfg?.features;
+    // To a person only where the server says so (a server before 1.0.50 would drop the files of a message).
+    if (this.d.chat.human.mode !== "assistant") return { images: !!f?.attachmentsToPerson, files: !!f?.attachmentsToPerson };
+    return { images: !!f?.attachments, files: !!f?.files };
   }
 
   /**
-   * Files the server did not take: back in the tray, each with its reason, and the question back in the box
-   * (unless it was the default one sent with files alone). `off`: this chat takes no files at all.
+   * Files the server did not take: back in the tray, each with its reason, and the question back in the box.
+   * `off`: this chat takes no files at all.
    */
   filesBack(files: PendingFile[], text: string, off: boolean) {
     const t = this.d.env.t;
-    if (text !== t.fileQuestion && text !== t.imageQuestion) this.restore(text);
+    if (text) this.restore(text);
     if (off) {
       this.filesOff = true;
       for (const p of files) this.revoke(p);
@@ -414,57 +614,89 @@ export class Composer {
   }
 
   syncAttach() {
-    const f = this.d.env.cfg?.features;
+    const f = this.kinds();
     const t = this.d.env.t;
     this.attachBtn.hidden = !this.canAttach();
-    this.fileInput.accept = [...(f?.attachments ? ATTACHMENT_IMAGE_TYPES : []), ...(f?.files ? [...ATTACHMENT_FILE_TYPES, ...ATTACHMENT_FILE_EXTENSIONS] : [])].join(",");
+    this.fileInput.accept = [...(f.images ? ATTACHMENT_IMAGE_TYPES : []), ...(f.files ? [...ATTACHMENT_FILE_TYPES, ...ATTACHMENT_FILE_EXTENSIONS] : [])].join(",");
     // Named by what this widget accepts: images only when the model can see them.
-    label(this.attachBtn, f?.attachments && f.files ? t.attachAny : f?.files ? t.attachDocument : t.attachImage);
+    label(this.attachBtn, f.images && f.files ? t.attachAny : f.files ? t.attachDocument : t.attachImage);
     this.attachHint.textContent = this.attachHintText();
-    this.attachHint.hidden = !this.pending.length;
-    if (this.attachBtn.hidden && this.pending.length && this.d.chat.human.mode !== "assistant") this.clearPending();
+    // Files this chat no longer takes (the person handed back to an assistant that cannot read them, or the reverse):
+    // out of the tray, each named, their uploads deleted.
+    const gone = this.pending.filter((p) => this.filesOff || !(p.image ? f.images : f.files));
+    if (gone.length) {
+      for (const p of gone) {
+        this.d.chat.unupload(p);
+        this.revoke(p);
+        this.rejected.push(`${p.name}: ${t.filesUnavailable}`);
+      }
+      this.pending = this.pending.filter((p) => !gone.includes(p));
+      this.renderTray();
+      this.syncSendButton();
+    }
+    this.syncHint();
+  }
+
+  /** The accepted formats show only when a file was refused (nothing to read before that). */
+  private syncHint() {
+    this.attachHint.hidden = !this.attachHint.textContent || !(this.rejected.length || this.pending.some((p) => p.error && !p.retryable));
   }
 
   /** "Accepted formats: PDF, DOCX…. Maximum size per file: 10 MB." for this widget's settings. */
   private attachHintText(): string {
-    const { cfg, lang, t } = this.d.env;
-    const f = cfg?.features;
+    const { lang, t } = this.d.env;
+    const f = this.kinds();
     const types = [
-      ...(f?.attachments ? ["PNG", "JPEG", "GIF", "WebP"] : []),
-      ...(f?.files ? ATTACHMENT_FILE_EXTENSIONS.filter((x) => x !== ".markdown").map((x) => x.slice(1).toUpperCase()) : []),
+      ...(f.images ? ["PNG", "JPEG", "GIF", "WebP"] : []),
+      ...(f.files ? ATTACHMENT_FILE_EXTENSIONS.filter((x) => x !== ".markdown").map((x) => x.slice(1).toUpperCase()) : []),
     ];
     if (!types.length) return "";
     // Images are resized here before sending, so only files have a size limit.
     const mb = `${new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(ATTACHMENT_FILE_MAX_BYTES / 1024 / 1024)} MB`;
-    const size = f?.files ? ` ${t.attachLimit.replace("{size}", mb)}` : "";
+    const size = f.files ? ` ${t.attachLimit.replace("{size}", mb)}` : "";
     return `${t.attachTypes.replace("{types}", types.join(", "))}${size}`;
   }
 
+  /** Files of the last pick that could not be added, each with its name and why: shown under the tray until the next pick. */
+  private rejected: string[] = [];
+
   private async addFiles(files: Blob[]) {
     const t = this.d.env.t;
-    const f = this.d.env.cfg?.features;
+    const f = this.kinds();
+    this.rejected = [];
+    this.d.clearBanner();
+    const added: PendingFile[] = [];
     for (const file of files) {
       if (this.pending.length >= ATTACHMENTS_PER_MESSAGE) {
-        this.d.banner((f?.files ? t.tooManyFiles : t.tooManyImages).replace("{n}", String(ATTACHMENTS_PER_MESSAGE)));
+        this.d.banner((f.files ? t.tooManyFiles : t.tooManyImages).replace("{n}", String(ATTACHMENTS_PER_MESSAGE)));
         break;
       }
       const name = (file as File).name || "";
-      if (f?.attachments && file.type.startsWith("image/")) {
+      let why = f.files ? t.fileUnsupported : t.imageUnsupported;
+      if (f.images && file.type.startsWith("image/")) {
         const blob = await prepareImage(file).catch(() => null);
         if (blob) {
-          this.pending.push({ blob, name: name || "image", url: URL.createObjectURL(blob), image: true });
+          const p: PendingFile = { blob, name: name || "image", url: URL.createObjectURL(blob), image: true };
+          this.pending.push(p);
+          added.push(p);
           continue;
         }
-      } else if (f?.files && isReadableFile(file)) {
-        if (file.size > ATTACHMENT_FILE_MAX_BYTES) this.d.banner(t.fileTooLarge);
-        else this.pending.push({ blob: file, name: name || "file", url: null, image: false });
-        continue;
+        why = t.imageUnreadable;
+      } else if (f.files && isReadableFile(file)) {
+        if (file.size > ATTACHMENT_FILE_MAX_BYTES) why = t.fileTooLarge;
+        else {
+          const p: PendingFile = { blob: file, name: name || "file", url: null, image: false };
+          this.pending.push(p);
+          added.push(p);
+          continue;
+        }
       }
-      this.d.banner(f?.files ? `${t.fileUnsupported} ${this.attachHintText()}` : t.imageUnsupported);
+      this.rejected.push(`${name || t.attachedImage}: ${why}`);
     }
     this.renderTray();
     this.syncSendButton();
     this.input.focus();
+    for (const p of added) this.d.chat.preupload(p, () => this.trayChanged(p));
   }
 
   /** A picture's address freed, unless a question on screen (one not sent) still shows it. */
@@ -478,34 +710,83 @@ export class Composer {
   }
 
   clearPending() {
-    for (const p of this.pending) this.revoke(p);
+    for (const p of this.pending) {
+      this.d.chat.unupload(p);
+      this.revoke(p);
+    }
     this.pending = [];
+    this.rejected = [];
+    this.renderTray();
+    this.syncSendButton();
+  }
+
+  /** Each item of the tray as drawn, with its state then: progress alone is updated in place. */
+  private drawn = new Map<PendingFile, { state: PendingFile["state"]; bar: HTMLElement | null }>();
+
+  /** An upload moved on: its bar, or the tray when its state changed. */
+  private trayChanged(p: PendingFile) {
+    if (!this.pending.includes(p)) return;
+    const d = this.drawn.get(p);
+    if (d && d.state === p.state && d.bar) {
+      const pct = Math.round((p.progress ?? 0) * 100);
+      (d.bar.firstElementChild as HTMLElement).style.width = `${pct}%`;
+      d.bar.setAttribute("aria-valuenow", String(pct));
+      return;
+    }
     this.renderTray();
     this.syncSendButton();
   }
 
   private renderTray() {
     const t = this.d.env.t;
+    this.drawn.clear();
     this.tray.replaceChildren(
       ...this.pending.map((p) => {
         const what = p.image ? t.removeImage : t.removeFile;
         const remove = h("button", { class: "ga-tray-x", type: "button", html: I.x, "aria-label": `${what}: ${p.name}`, title: what });
         remove.addEventListener("click", () => {
+          this.d.chat.unupload(p);
           this.revoke(p);
           this.pending = this.pending.filter((x) => x !== p);
           this.renderTray();
           this.syncSendButton();
           this.input.focus();
         });
-        const bad = p.error ? " ga-tray-bad" : "";
-        if (p.image) return h("div", { class: `ga-tray-item${bad}`, title: p.error }, h("img", { src: p.url!, alt: p.name }), remove);
-        return h("div", { class: `ga-tray-item ga-tray-file${bad}`, title: p.error }, fileLabel(p.name, p.blob.size), remove);
+        let bar: HTMLElement | null = null;
+        if (p.state === "uploading") {
+          const pct = Math.round((p.progress ?? 0) * 100);
+          bar = h(
+            "span",
+            { class: "ga-tray-bar", role: "progressbar", "aria-label": t.uploading.replace("{name}", p.name), "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct) },
+            h("span", { style: `width:${pct}%` }),
+          );
+        }
+        this.drawn.set(p, { state: p.state, bar });
+        const cls = `ga-tray-item${p.image ? "" : " ga-tray-file"}${p.error ? " ga-tray-bad" : ""}${p.state === "uploading" ? " ga-tray-busy" : ""}`;
+        const body = p.image ? h("img", { src: p.url!, alt: p.name }) : fileLabel(p.name, p.blob.size);
+        return h("div", { class: cls, title: p.error }, body, bar, remove);
       }),
     );
-    // Why the server did not take a file, under the tray.
-    const errors = this.pending.filter((p) => p.error);
-    if (errors.length) this.tray.appendChild(h("div", { class: "ga-tray-error", role: "alert" }, ...errors.map((p) => h("p", { text: `${p.name}: ${p.error}` }))));
-    this.tray.hidden = !this.pending.length;
-    this.attachHint.hidden = !this.pending.length || !this.attachHint.textContent;
+    // Why a file was not taken (by the server, or here), under the tray, each with its name; a retry where it may help.
+    const lines = [
+      ...this.pending
+        .filter((p) => p.error)
+        .map((p) => {
+          const line = h("p", {}, `${p.name}: ${p.error}`);
+          if (p.retryable) {
+            const retry = h("button", { class: "ga-tray-retry", type: "button", text: t.retry, "aria-label": `${t.retry}: ${p.name}` });
+            retry.addEventListener("click", () => {
+              this.d.chat.preupload(p, () => this.trayChanged(p));
+              this.input.focus();
+            });
+            line.append(" ", retry);
+          }
+          return line;
+        }),
+      ...this.rejected.map((r) => h("p", { text: r })),
+    ];
+    if (lines.length) this.tray.appendChild(h("div", { class: "ga-tray-error", role: "alert" }, ...lines));
+    this.tray.hidden = !this.pending.length && !this.rejected.length;
+    this.syncHint();
   }
 }
