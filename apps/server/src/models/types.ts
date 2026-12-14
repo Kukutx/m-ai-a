@@ -50,6 +50,11 @@ export interface SourcePassage {
   /** The chunk it comes from, when it comes from the index (a follow-up search leaves it out). */
   chunkId?: string | undefined;
   documentId: string;
+  /**
+   * The knowledge source its document is in, when known (retrieval sets it): documents of one source with different
+   * titles that share an address are different items linking to one page, not one page (PageNumbers in runs/prompt.ts).
+   */
+  sourceId?: string | undefined;
   title: string;
   url: string | null;
   heading: string | null;

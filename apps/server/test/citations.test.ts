@@ -464,7 +464,7 @@ describe.skipIf(!DB)("citations across turns (postgres)", () => {
     const sections = ["## Come si richiede", "La carta d'identità elettronica si richiede all'anagrafe su appuntamento.", "## Costi", "La carta d'identità elettronica costa 22,21 euro."];
     const cardDoc = await admin("PUT", `/sources/${pages.id}/documents`, { title: "Carta d'identità elettronica", url: page, content: sections.join("\n\n") }, 200);
     await admin("PUT", `/sources/${pages.id}/documents`, { title: "SPID", url: "https://comune.example/servizi/spid", content: "Con SPID o con la carta d'identità elettronica si accede ai servizi online." }, 200);
-    const apiDoc = await admin("PUT", `/sources/${api.id}/documents`, { title: "Carta d'identità elettronica (scheda)", url: "https://Comune.example/servizi/carta-identita/", content: "Scheda del servizio carta d'identità elettronica." }, 200);
+    const apiDoc = await admin("PUT", `/sources/${api.id}/documents`, { title: "Carta d’Identità Elettronica", url: "https://Comune.example/servizi/carta-identita/", content: "Scheda del servizio carta d'identità elettronica." }, 200);
     const own = { modelAlias: "cites-all", sourceIds: [pages.id, api.id], followUps: false, queryRewrite: false, agenticSearch: false };
     const assistant = (await admin("POST", "/assistants", { name: "Pagine", ...own }, 201)).id as string;
     const widget = (await admin("POST", "/widgets", { assistantId: assistant, name: "Pagine", allowedOrigins: [ORIGIN] }, 201)).widget.id as string;
@@ -514,5 +514,33 @@ describe.skipIf(!DB)("citations across turns (postgres)", () => {
     ]);
     // It shows the citations as the visitor sees them: one per page.
     expect(result.results[0].citations.map((c: { index: number }) => c.index)).toEqual(expected(citesAll.seen.at(-1)!).indexes);
+  }, 90_000);
+
+  it("cites each item of one source under its own number, also when the items link to one page", async () => {
+    // A site's system sends its items without a page of their own: each links to the same list.
+    const portal = await admin("POST", "/sources", { name: "Portale", type: "manual" }, 201);
+    const list = "https://comune.example/notizie";
+    await admin("PUT", `/sources/${portal.id}/documents`, { externalId: "faq-imu", title: "Quando si paga l'IMU?", url: list, content: "L'IMU si paga in due rate, a giugno e a dicembre." }, 200);
+    await admin("PUT", `/sources/${portal.id}/documents`, { externalId: "evento-festa", title: "Festa di primavera", url: `${list}#festa`, content: "La Festa di primavera è sabato in piazza, ingresso libero." }, 200);
+    const own = { modelAlias: "cites-all", sourceIds: [portal.id], followUps: false, queryRewrite: false, agenticSearch: false };
+    const assistant = (await admin("POST", "/assistants", { name: "Portale", ...own }, 201)).id as string;
+    const widget = (await admin("POST", "/widgets", { assistantId: assistant, name: "Portale", allowedOrigins: [ORIGIN] }, 201)).widget.id as string;
+
+    const v = await visitor(widget);
+    const from = citesAll.seen.length;
+    const run = await ask(v, "Quando si paga l'IMU e quando è la Festa di primavera?");
+    await ended(run);
+    const seen = citesAll.seen[from]!;
+    // The case is real only when both items came.
+    expect(seen.map((s) => s.title).sort()).toEqual(["Festa di primavera", "Quando si paga l'IMU?"]);
+    const text = seen.map((s) => `Fatto ${s.index} [${s.index}].`).join(" ");
+    const [done] = await sql<{ data: { message: { content: string; citations: { index: number; title: string }[] } } }[]>`
+      SELECT data FROM run_events WHERE run_id = ${run} AND type = 'message.completed'`;
+    expect(done!.data.message.content).toBe(text);
+    expect(done!.data.message.citations.map((c) => [c.index, c.title])).toEqual(seen.map((s) => [s.index, s.title]).sort((a, b) => Number(a[0]) - Number(b[0])));
+    const deltas = await sql<{ data: { text: string } }[]>`SELECT data FROM run_events WHERE run_id = ${run} AND type = 'message.delta' ORDER BY seq`;
+    expect(deltas.map((d) => d.data.text).join("")).toBe(text);
+    // Retrieval says which source each passage is in.
+    expect(new Set(seen.map((s) => s.sourceId))).toEqual(new Set([portal.id]));
   }, 90_000);
 });
