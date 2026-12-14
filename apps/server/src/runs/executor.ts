@@ -4,7 +4,7 @@ import type { ClientToolDef, PageContext } from "@m-ai-a/protocol";
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
 import { finishMessage, guardrailsOf, handoffOf, insertMessage, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
-import { retrieve, type SearchModels } from "../knowledge/retrieve.js";
+import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
 import { readSecret } from "../lib/storedSecrets.js";
 import { newId } from "../lib/ids.js";
 import { validateArguments } from "../lib/jsonSchema.js";
@@ -15,7 +15,7 @@ import { ModelError, type ChatTurn, type SourcePassage, type ToolCall, type Tool
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { auxAlias, contextualQuery, helperModels, quotesQueryOf, suggestFollowUps, turnPassages } from "./assist.js";
 import { filesForModel, forModel, pageForModel, placeholdersGiven, visitorText, type ModelText } from "./visitorText.js";
-import { knowledgeSearch } from "./answer.js";
+import { INVALID_PERIOD, knowledgeSearch, periodOf, type SearchPeriod } from "./answer.js";
 import { AnswerWatch, checkQuestion, TermMatcher, type GuardrailVerdict } from "./guardrails.js";
 import { listMemories, memorySession, touchMemories } from "../memory/memories.js";
 import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.js";
@@ -362,7 +362,7 @@ export class RunExecutor {
   private async buildTools(
     job: RunJob,
     models: ModelRegistry,
-    onSearch: (q: string) => Promise<string>,
+    onSearch: (q: string, period: SearchPeriod | null) => Promise<string>,
     onHandoff: (reason: string) => Promise<string>,
     /** The tool offers a person (the card) instead of handing over (1.0.47). */
     confirm: boolean,
@@ -376,7 +376,10 @@ export class RunExecutor {
         title: "Searching the knowledge base",
         kind: "builtin",
         confirm: false,
-        run: async (input) => ({ content: await onSearch(String(input.query ?? "")), isError: false }),
+        run: async (input) => {
+          const period = periodOf(input);
+          return period === "invalid" ? { content: INVALID_PERIOD, isError: true } : { content: await onSearch(String(input.query ?? ""), period), isError: false };
+        },
       });
     }
     if (a.handoff.enabled) {
@@ -691,9 +694,11 @@ export class RunExecutor {
       }
 
       const now = { date: new Date(), timeZone: answerTimeZone(styleOf(a).timeZone, job.context?.timeZone) };
-      const search = knowledgeSearch(sources, retrieveFor, { now });
-      const onSearch = async (q: string): Promise<string> => {
-        const { text: found, fresh } = await search(q);
+      const period = (r: SearchPeriod) =>
+        timeInto(timings, "retrievalMs", () => eventsInRange(sql, { tenantId: job.tenantId, sourceIds: a.source_ids, access: job.access }, r));
+      const search = knowledgeSearch(sources, retrieveFor, { now, period });
+      const onSearch = async (q: string, asked: SearchPeriod | null): Promise<string> => {
+        const { text: found, fresh } = await search(q, asked);
         if (fresh.length) {
           await send("retrieval.completed", { sources: sources.map(toCitation) });
           await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;

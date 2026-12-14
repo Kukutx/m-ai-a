@@ -2,6 +2,25 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.49 (Unreleased)
+
+### Before you upgrade
+
+- **Migration 058** adds `documents.event_start` and `documents.event_end` (empty, no default) and a partial index on them. It changes no other table, rewrites nothing and waits at most 5 s for `documents` (then the server stops and can be started again). A 1.0.48 server still running during the update keeps working: it does not read the new columns.
+- **Every page is read once more after the upgrade.** The page reader now reads an event's days from schema.org markup, so the next sync of each website, sitemap, llms.txt and API source reads every page in full once, without trusting `304 Not Modified`. Text does not change, so nothing is chunked or embedded again: only the event days of the pages that declare them are stored.
+- **To list events by period from an API,** map its date field: **Knowledge → API settings → Event date field (optional)** (`config.fields.eventDate`, and **Event end field (optional)**, `config.fields.eventEnd`, when the last day is a field of its own). Until a source has it, or its pages have schema.org event markup, its events are found by keywords as before.
+
+### Changed
+
+- **Questions about the events of a period get every event dated in it, and how many there are.** «Quali eventi ci sono nei prossimi 30 giorni?», «Eventi a dicembre», «questo weekend», «il 27 dicembre», «Quanti eventi ci sono nel 2026?»: the model's search tool takes an optional period (`from`, `to`, days worked out from the current date) and then returns every event of the assistant's sources the visitor may read whose days overlap it, in date order, with the count of all of them (up to 40 listed with a passage each while there is room; the count covers them all). The same event in two sources or pages (same title and first day) counts once. The model is told to list only events in the period and to take the number from that count, never one of its own; and that only documents with event days are counted, so it also searches by keywords when other pages may describe more. Events with several days count in every period they overlap. Answers without a period search as before.
+- **Documents can carry the days of their event.** API sources read them from **Event date field** and **Event end field** (ISO dates and date-times, Unix times, numeric dates as **Date order** says, and dates with month names in Italian, English, French, German or Spanish, one date or a range: `20 dicembre 2026`, `20 Dic/26`, `Ven, Set 18 2026 - Mar, Set 18 2029, All day`, `dal 19 al 21 dicembre 2026`); a first date without a year takes the last one's, a date without any year the year nearest the item's publication date, and nothing unsure is read (a numeric date that reads two ways, more than two dates, an end before the start). Pages give them through schema.org markup of one event (JSON-LD `Event` and its subtypes, microdata `startDate`/`endDate`, microformats `h-event`); a page with several events, such as a calendar, gives none, and a date only in a page's text is never read as its event's. The push API takes `eventStart` and `eventEnd` (`POST /v1/admin/sources/{id}/documents`). **Test** of an API source shows each document's event days.
+- **Passages show their event days to the model** (`event_start`, `event_end`, with how far each is from today), so «upcoming» is told by the event's own date rather than its publication.
+
+### Rolling back to 1.0.48
+
+- **Migration 058 stays unused** (1.0.48 ignores the columns): search by period is gone, and questions about the events of a period are answered by keyword search as before. An API source's `eventDate` and `eventEnd` settings stay stored until it is saved on 1.0.48, which drops them; back on 1.0.49 map them again.
+- **Pages are read once more with the 1.0.48 reader:** the next sync of each website, sitemap, llms.txt and API source reads every page in full again (its text is the same, so nothing is chunked or embedded again).
+
 ## 1.0.47
 
 ### Before you upgrade

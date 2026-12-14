@@ -102,6 +102,7 @@ import { checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, lis
 import { createSourceChecked, updateSourceChecked, type SourceWriter } from "../../knowledge/sources.js";
 import { documentProblem, DocumentWithoutTextError, extractDocument } from "../../knowledge/extract.js";
 import { HTML_LIMITS, HTML_LIMITS_TEXT, normalizeDate } from "../../knowledge/html.js";
+import { documentEvent } from "../../knowledge/eventDates.js";
 import { encrypt } from "../../lib/crypto.js";
 import { ApiPageError, ApiThrottled, openHeaders, previewApi, TEST_MAX_REQUESTS, testLimits } from "../../knowledge/connectors/jsonApi.js";
 import { ApiError, badRequest, conflictBecause, notFound } from "../../lib/errors.js";
@@ -769,6 +770,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         content: body.content,
         published: body.publishedAt ? normalizeDate(body.publishedAt) : null,
         modified: body.modifiedAt ? normalizeDate(body.modifiedAt) : null,
+        ...documentEvent(body),
       });
       await setSourceStatus(sql, tid(c), src.id, "succeeded");
       if (result.changed) await sourceChanged(sql, tid(c), src.id);

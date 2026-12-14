@@ -793,6 +793,8 @@ function apiSettings(s, currentUrl) {
     url: h("input", { name: "config.fields.url", class: "mono", value: fields.url ?? "", placeholder: "link" }),
     published: h("input", { name: "config.fields.published", class: "mono", value: fields.published ?? "", placeholder: "date" }),
     modified: h("input", { name: "config.fields.modified", class: "mono", value: fields.modified ?? "", placeholder: "updated_at" }),
+    eventDate: h("input", { name: "config.fields.eventDate", class: "mono", value: fields.eventDate ?? "", placeholder: "start_date" }),
+    eventEnd: h("input", { name: "config.fields.eventEnd", class: "mono", value: fields.eventEnd ?? "", placeholder: "end_date" }),
     bodyFormat: select(BODY_FORMATS, c.bodyFormat ?? "text", "config.bodyFormat"),
     dateOrder: select(DATE_ORDERS, c.dateOrder ?? "dmy", "config.dateOrder"),
     template: h("textarea", { name: "config.template", class: "mono", rows: 3, value: c.template ?? "", placeholder: "# {{title}}\n\n{{body}}" }),
@@ -827,7 +829,7 @@ function apiSettings(s, currentUrl) {
     const t = f.pagination.value;
     const config = {
       itemsPath: f.itemsPath.value.trim(),
-      fields: { title: f.title.value.trim(), body: body.length === 1 ? body[0] : body, ...opt("id", f.id), ...opt("url", f.url), ...opt("published", f.published), ...opt("modified", f.modified) },
+      fields: { title: f.title.value.trim(), body: body.length === 1 ? body[0] : body, ...opt("id", f.id), ...opt("url", f.url), ...opt("published", f.published), ...opt("modified", f.modified), ...opt("eventDate", f.eventDate), ...opt("eventEnd", f.eventEnd) },
       bodyFormat: f.bodyFormat.value,
       dateOrder: f.dateOrder.value,
       ...opt("template", f.template),
@@ -861,7 +863,7 @@ function apiSettings(s, currentUrl) {
                     "div",
                     { class: "card", style: "margin-top:8px", dir: "auto" },
                     h("strong", { text: d.title }),
-                    h("div", { class: "small muted", text: [d.url, d.published && tx("published {0}", d.published), `id: ${d.externalId}`].filter(Boolean).join(" · ") }),
+                    h("div", { class: "small muted", text: [d.url, d.published && tx("published {0}", d.published), d.eventStart && tx("event {0}", d.eventEnd ? `${d.eventStart} – ${d.eventEnd}` : d.eventStart), `id: ${d.externalId}`].filter(Boolean).join(" · ") }),
                     h("pre", { style: "white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto", text: d.content }),
                   ),
                 )
@@ -890,6 +892,16 @@ function apiSettings(s, currentUrl) {
     h("div", { class: "two" }, field(tx("Title field (required)"), f.title), field(tx("Content fields (required)"), f.body, tx("One or more, comma-separated, joined in this order."))),
     h("div", { class: "two" }, field(tx("ID field (optional)"), f.id, tx("A stable key of each item. Without it, title and date identify the item.")), field(tx("URL field (optional)"), f.url)),
     h("div", { class: "two" }, field(tx("Publication date field (optional)"), f.published), field(tx("Last update field (optional)"), f.modified)),
+    h(
+      "div",
+      { class: "two" },
+      field(
+        tx("Event date field (optional)"),
+        f.eventDate,
+        tx("For events: the field with the event's date, or its first and last day (2026-12-19, 19 dicembre 2026, Sat, Dec 19 2026 - Sun, Dec 20 2026). The assistant can then list and count the events of a period."),
+      ),
+      field(tx("Event end field (optional)"), f.eventEnd, tx("When the API gives the event's last day in a field of its own.")),
+    ),
     field(
       tx("Date order"),
       f.dateOrder,

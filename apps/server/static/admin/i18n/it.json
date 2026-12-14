@@ -2314,5 +2314,10 @@
 "Asked the visitor whether they want to talk to a person: nothing reached the team before their Yes.": "Ha chiesto al visitatore se vuole parlare con un operatore: al personale non arriva nulla prima del suo Sì.",
 "The request ended meanwhile without a person. A reply still reaches the visitor while their chat is open.": "Nel frattempo la richiesta si è chiusa senza un operatore. Una risposta arriva comunque al visitatore finché ha la chat aperta.",
 "A request for a person ends because nobody joined in time": "Una richiesta di un operatore si chiude perché nessuno ha risposto in tempo",
-"A visitor cancels their request for a person": "Un visitatore annulla la sua richiesta di un operatore"
+"A visitor cancels their request for a person": "Un visitatore annulla la sua richiesta di un operatore",
+"Event date field (optional)": "Campo della data dell'evento (facoltativo)",
+"Event end field (optional)": "Campo della fine dell'evento (facoltativo)",
+"For events: the field with the event's date, or its first and last day (2026-12-19, 19 dicembre 2026, Sat, Dec 19 2026 - Sun, Dec 20 2026). The assistant can then list and count the events of a period.": "Per gli eventi: il campo con la data dell'evento, o con il primo e l'ultimo giorno (2026-12-19, 19 dicembre 2026, Sab, Dic 19 2026 - Dom, Dic 20 2026). L'assistente può così elencare e contare gli eventi di un periodo.",
+"When the API gives the event's last day in a field of its own.": "Quando l'API dà l'ultimo giorno dell'evento in un campo a sé.",
+"event {0}": "evento {0}"
 }

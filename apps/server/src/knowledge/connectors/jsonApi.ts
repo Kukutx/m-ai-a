@@ -7,6 +7,7 @@ import type { ApiDateOrder, ApiSourceConfig, ApiSourceSettings } from "@m-ai-a/p
 import { parse } from "node-html-parser";
 import { encrypt, sha256Hex } from "../../lib/crypto.js";
 import { openSecret, type SecretOwner } from "../../lib/storedSecrets.js";
+import { eventRangeOf } from "../eventDates.js";
 import { DocumentReadError, extractDocument } from "../extract.js";
 import { HTML_LIMITS_TEXT, normalizeDate } from "../html.js";
 import { conditionalHeaders, safeFetch } from "../safeFetch.js";
@@ -296,6 +297,9 @@ export async function renderItem(item: unknown, cfg: ApiReadConfig, apiUrl: stri
   if (!url && cfg.urlTemplate?.trim()) {
     url = httpUrl(await fillTemplate(cfg.urlTemplate.trim(), item, (v, asLink) => (asLink ? linkText(v, apiUrl) : encodeURIComponent(oneLine(asText(v))))), apiUrl);
   }
+  const published = f.published ? itemDate(valueAt(item, f.published), cfg.dateOrder) : null;
+  // An event's days; a date without a year is read against the item's publication.
+  const event = f.eventDate ? eventRangeOf(valueAt(item, f.eventDate), f.eventEnd ? valueAt(item, f.eventEnd) : undefined, { order: cfg.dateOrder, reference: published }) : null;
   return {
     externalId,
     ownId,
@@ -305,8 +309,9 @@ export async function renderItem(item: unknown, cfg: ApiReadConfig, apiUrl: stri
       title,
       url,
       content,
-      published: f.published ? itemDate(valueAt(item, f.published), cfg.dateOrder) : null,
+      published,
       modified: f.modified ? itemDate(valueAt(item, f.modified), cfg.dateOrder) : null,
+      ...(event ? { eventStart: event.start, eventEnd: event.end } : {}),
     },
   };
 }
@@ -801,7 +806,7 @@ export async function previewApi(
       if (none) noBody++;
       if (!doc || documents.length >= max) continue;
       const content = doc.content.length > PREVIEW_CHARS ? `${doc.content.slice(0, PREVIEW_CHARS)}…` : doc.content;
-      documents.push({ ...doc, content, published: doc.published ?? null, modified: doc.modified ?? null });
+      documents.push({ ...doc, content, published: doc.published ?? null, modified: doc.modified ?? null, eventStart: doc.eventStart ?? null, eventEnd: doc.eventEnd ?? null });
     }
     if (mostWithoutText(noBody, sample.length)) throw new ApiNoText(noTextMessage(noBody, sample.length, cfg));
     return { itemCount: page.total, documents };
