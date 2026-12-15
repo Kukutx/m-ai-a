@@ -6,7 +6,7 @@ export function Section({ title, description, children }: { title: string; descr
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h2 id={id} className="text-lg font-semibold tracking-tight">
+        <h2 id={id} className="font-heading text-lg font-semibold text-heading">
           {title}
         </h2>
         {description ? <div className="max-w-prose text-sm text-muted-foreground">{description}</div> : null}

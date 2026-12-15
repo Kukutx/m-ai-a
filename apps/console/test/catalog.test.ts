@@ -1,18 +1,20 @@
 // The catalogue check (design §5): every text the code shows has its Italian, no entry is stale, a key lives in one
 // file, placeholders match. And the design rule that keeps the look in one place (design §4.5 rule 6): no colour,
-// radius or font value written in a component of the console or the kit.
+// radius, size or font value written in a component, a stylesheet or the page of the console or the kit; a theme
+// (packages/tokens/src/themes.ts) is data the console reads, never a value written into it.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { THEME_NAMES, THEMES } from "@m-ai-a/tokens";
 import { FILES } from "../src/i18n";
 
 const SRC = join(import.meta.dirname, "..", "src");
 const KIT = join(import.meta.dirname, "..", "..", "..", "packages", "ui", "src");
 
-const files = (dir: string): string[] =>
+const files = (dir: string, ext = /\.(ts|tsx)$/): string[] =>
   readdirSync(dir).flatMap((f) => {
     const p = join(dir, f);
-    return statSync(p).isDirectory() ? files(p) : /\.(ts|tsx)$/.test(f) ? [p] : [];
+    return statSync(p).isDirectory() ? files(p, ext) : ext.test(f) ? [p] : [];
   });
 
 const STR = String.raw`"((?:[^"\\]|\\.)*)"`;
@@ -29,6 +31,28 @@ function usedKeys(): Set<string> {
   }
   return keys;
 }
+
+/** CSS's 148 colour names (transparent and currentcolor are not colours of their own). */
+const CSS_COLOUR_NAMES = [
+  "lightgoldenrodyellow", "mediumspringgreen", "mediumaquamarine", "mediumslateblue", "mediumturquoise",
+  "mediumvioletred", "blanchedalmond", "cornflowerblue", "darkolivegreen", "lightslategray", "lightslategrey",
+  "lightsteelblue", "mediumseagreen", "darkgoldenrod", "darkslateblue", "darkslategray", "darkslategrey",
+  "darkturquoise", "lavenderblush", "lightseagreen", "palegoldenrod", "paleturquoise", "palevioletred",
+  "rebeccapurple", "antiquewhite", "darkseagreen", "lemonchiffon", "lightskyblue", "mediumorchid", "mediumpurple",
+  "midnightblue", "darkmagenta", "deepskyblue", "floralwhite", "forestgreen", "greenyellow", "lightsalmon",
+  "lightyellow", "navajowhite", "saddlebrown", "springgreen", "yellowgreen", "aquamarine", "blueviolet",
+  "chartreuse", "darkorange", "darkorchid", "darksalmon", "darkviolet", "dodgerblue", "ghostwhite", "lightcoral",
+  "lightgreen", "mediumblue", "papayawhip", "powderblue", "sandybrown", "whitesmoke", "aliceblue", "burlywood",
+  "cadetblue", "chocolate", "darkgreen", "darkkhaki", "firebrick", "gainsboro", "goldenrod", "indianred",
+  "lawngreen", "lightblue", "lightcyan", "lightgray", "lightgrey", "lightpink", "limegreen", "mintcream",
+  "mistyrose", "olivedrab", "orangered", "palegreen", "peachpuff", "rosybrown", "royalblue", "slateblue",
+  "slategray", "slategrey", "steelblue", "turquoise", "cornsilk", "darkblue", "darkcyan", "darkgray", "darkgrey",
+  "deeppink", "honeydew", "lavender", "moccasin", "seagreen", "seashell", "crimson", "darkred", "dimgray", "dimgrey",
+  "fuchsia", "hotpink", "magenta", "oldlace", "skyblue", "thistle", "bisque", "indigo", "maroon", "orange", "orchid",
+  "purple", "salmon", "sienna", "silver", "tomato", "violet", "yellow", "azure", "beige", "black", "brown", "coral",
+  "green", "ivory", "khaki", "linen", "olive", "wheat", "white", "aqua", "blue", "cyan", "gold", "gray", "grey",
+  "lime", "navy", "peru", "pink", "plum", "snow", "teal", "red", "tan",
+];
 
 const placeholders = (s: string) => [...s.matchAll(/\{\d+\}/g)].map((m) => m[0]).sort();
 
@@ -64,18 +88,43 @@ describe("catalogue", () => {
   });
 });
 
+/**
+ * The only looks written outside packages/tokens, each with its reason: the word is taken out of its line before the
+ * checks read it, so anything else on that line is still checked. A new entry needs a reason a reviewer accepts.
+ */
+const ALLOWED: readonly { file: RegExp; word: RegExp; reason: string }[] = [
+  { file: /TotpEnrolment\.tsx$/, word: /\bbg-white\b/, reason: "A QR code is read by a camera on white, whatever the theme." },
+  {
+    file: /Gallery\.tsx$/,
+    word: /\["decor-fill", "bg-primary bg-\(image:--decor-fill\)"\],/,
+    reason: "The gallery's swatch of the decoration, drawn in an aria-hidden strip with no text (Tokens, Fills).",
+  },
+];
+
 describe("the look lives in the tokens", () => {
-  // Every component of the kit, every page and the gallery: a new page cannot slip.
-  const sources = () => [...files(SRC), ...files(KIT), join(KIT, "styles.css")];
+  // Every component of the kit, every page, the gallery, the stylesheets and the page itself: a new one cannot slip.
+  const LOOK = /\.(ts|tsx|css)$/;
+  const sources = () => [...files(SRC, LOOK), ...files(KIT, LOOK), join(SRC, "..", "index.html")];
   const where = (f: string, i: number, line: string) => `${f.slice(f.lastIndexOf("src"))}:${i + 1}: ${line.trim().slice(0, 110)}`;
+  const allowed = (line: string, f: string) => ALLOWED.reduce((l, a) => (a.file.test(f) ? l.replace(a.word, " ") : l), line);
+  const blank = (c: string) => c.replace(/[^\n]/g, " ");
+  /**
+   * A file's lines with its comments blanked, line numbers kept. A stylesheet's and the page's comments wherever they
+   * are ("* {" and "/* … *\/ body {" are code); in a script the lines that open with //, /* or * (stripping the whole
+   * text would take "image/*" or "https://" for comments).
+   */
+  const codeLines = (f: string): string[] => {
+    const text = readFileSync(f, "utf8");
+    if (f.endsWith(".css")) return text.replace(/\/\*[\s\S]*?\*\//g, blank).split("\n");
+    if (f.endsWith(".html")) return text.replace(/<!--[\s\S]*?-->/g, blank).split("\n");
+    return text.split("\n").map((line) => (/^\s*(\/\/|\/?\*)/.test(line) ? "" : line));
+  };
   const scan = (test: (line: string, file: string) => boolean) => {
     const offenders: string[] = [];
     for (const f of sources())
-      readFileSync(f, "utf8")
-        .split("\n")
-        .forEach((line, i) => {
-          if (!/^\s*(\/\/|\/?\*)/.test(line) && test(line, f)) offenders.push(where(f, i, line));
-        });
+      codeLines(f).forEach((line, i) => {
+        if (line.trim() && test(allowed(line, f), f)) offenders.push(where(f, i, line));
+      });
     return offenders;
   };
   /** The expression of each `attr={…}` in a file, braces balanced (strings and templates included). */
@@ -103,16 +152,79 @@ describe("the look lives in the tokens", () => {
       })
       .filter(Boolean);
 
-  it("writes no colour in a component or a page", () => {
+  it("writes no colour in a component, a stylesheet or the page: hex, rgb(), hsl(), oklch() or a named colour", () => {
     const colour =
-      /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(|\b(?:bg|text|border|ring|fill|stroke|outline|from|to|via|shadow|decoration|caret|divide|placeholder)-(?:white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b|-\[#/;
-    // A QR code is read by a camera on white, whatever the theme.
-    const qr = (line: string, f: string) => /TotpEnrolment\.tsx$/.test(f) && /\bbg-white\b/.test(line) && !colour.test(line.replace(/\bbg-white\b/, ""));
-    expect(scan((line, f) => colour.test(line) && !qr(line, f))).toEqual([]);
+      /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\b(?:ok)?l(?:ab|ch)\(|\bhwb\(|\b(?:bg|text|border|ring|fill|stroke|outline|from|to|via|shadow|decoration|caret|divide|placeholder|accent)-(?:white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b|-\[#/;
+    // CSS's own colour names: in a declaration (color: orange), an attribute (fill="tomato") or a bracket (bg-[tomato]).
+    const name = `(?<![\\w-])(?:${CSS_COLOUR_NAMES.join("|")})(?![\\w-])`;
+    const named = new RegExp(
+      String.raw`\b(?:color|background(?:-color)?|fill|stroke|border(?:-[a-z]+)*|outline(?:-color)?|(?:box|text)-shadow|caret-color|accent-color|text-decoration(?:-color)?|column-rule(?:-color)?|stop-color|flood-color|lighting-color)\s*:[^;{}]*${name}` +
+        String.raw`|\b(?:fill|stroke|color|stopColor|stop-color|floodColor)=["'{]\s*["']?${name}` +
+        String.raw`|-\[(?:color:)?${name}\]`,
+      "i",
+    );
+    expect(named.test("color: orange") && named.test("bg-[tomato]") && named.test('fill="RebeccaPurple"')).toBe(true);
+    expect(named.test("background: var(--tint-fill)") || named.test("bg-(image:--button-fill)") || named.test("border: 1px solid transparent")).toBe(false);
+    expect(scan((line) => colour.test(line) || named.test(line))).toEqual([]);
   });
 
-  it("writes no pixel size: sizes come from the tokens, in rem", () => {
+  it("writes no px of text, space or corners: they come from the tokens, in rem (Tailwind's hairlines, h-px or border-2, are lines)", () => {
     expect(scan((line) => /\b\d+(?:\.\d+)?px\b/.test(line))).toEqual([]);
+  });
+
+  it("names no font family: the stacks are each theme's, and a font file loads only when its theme names it", () => {
+    // The family names any theme's stacks hold ("Poppins", "Outfit", "Segoe UI" …): written in a component or a
+    // stylesheet they would stay when an installation picks another theme.
+    const families = new Set(
+      THEME_NAMES.flatMap((n) => Object.values(THEMES[n].fonts)).flatMap((stack) => [...stack.matchAll(/"([^"]+)"|'([^']+)'/g)].map((m) => m[1] ?? m[2]!)),
+    );
+    expect(families.size).toBeGreaterThan(2);
+    // Also in a query string: <link href="…?family=Poppins:wght@400">.
+    const named = new RegExp(String.raw`["'\s=+](?:${[...families].map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "[ +]")).join("|")})["',;\s:&]`);
+    expect(scan((line) => /\bfont-family\s*:|\bfontFamily\b/.test(line) || named.test(line))).toEqual([]);
+  });
+
+  it("loads no font from Google's servers: the fonts are served from the console", () => {
+    // A plain search for the hosts anywhere in a line (a pattern would read as a URL check to code scanning).
+    const hosts = ["fonts.googleapis.com", "fonts.gstatic.com"];
+    expect(scan((line) => hosts.some((h) => line.includes(h)))).toEqual([]);
+  });
+
+  it("draws the decoration only where nothing is read: an aria-hidden element without children, in the flow", () => {
+    // decor-* is the designer's gradient as she drew it, not held to text contrast (tokens' themes.test.ts). The
+    // buttons, the chosen menu entry and the avatars use button-fill and tint-fill, which are. The tag that names it
+    // must itself be aria-hidden and close at once, and may not be laid under other content (absolute, fixed, inset).
+    /** The JSX tag around `at`: from its "<" to the ">" that closes it, braces and quotes balanced (`=>` is not an end). */
+    const tagAround = (src: string, at: number): string | null => {
+      const open = src.lastIndexOf("<", at);
+      if (open < 0 || !/^<[A-Za-z]/.test(src.slice(open, open + 2))) return null;
+      let depth = 0;
+      let quote = "";
+      for (let j = open + 1; j < src.length; j++) {
+        const ch = src[j]!;
+        if (quote) quote = ch === quote ? "" : quote;
+        else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+        else if (ch === "{") depth++;
+        else if (ch === "}") depth--;
+        else if (ch === ">" && depth === 0) return at < j ? src.slice(open, j + 1) : null;
+      }
+      return null;
+    };
+    const wrong = (tag: string | null) =>
+      !tag || !/\saria-hidden(?:="true"|=\{true\}|[\s/])/.test(tag) || !tag.endsWith("/>") || /(?:^|[\s"'`:])-?(?:absolute|fixed|inset-[\w-]+|-?z-\d+)\b/.test(tag);
+    const offenders: string[] = [];
+    for (const f of sources()) {
+      const src = codeLines(f).map((line) => allowed(line, f)).join("\n");
+      for (const m of src.matchAll(/\bdecor-/g)) if (wrong(tagAround(src, m.index))) offenders.push(`${f.slice(f.lastIndexOf("src"))}:${lineOf(src, m.index)}`);
+    }
+    const probe = (jsx: string) => wrong(tagAround(jsx, jsx.indexOf("decor-")));
+    expect([
+      probe('<span aria-hidden="true" className="h-2 bg-(image:--decor-fill)" />'),
+      probe('<span className="bg-(image:--decor-fill)" /><i aria-hidden="true" />'),
+      probe('<div aria-hidden="true" className="absolute inset-0 bg-(image:--decor-fill)" />'),
+      probe('<div aria-hidden="true" className="bg-(image:--decor-fill)">Text</div>'),
+    ]).toEqual([false, true, true, true]);
+    expect(offenders).toEqual([]);
   });
 
   it("writes no radius, font, text size, line height, letter spacing or shadow of its own", () => {
