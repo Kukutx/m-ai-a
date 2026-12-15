@@ -3,11 +3,10 @@
  * (design §4.5 rule 2: defaults, profile, the organisation's brand, the person's light or dark).
  */
 import * as React from "react"
-import { consoleAccent, consoleDark, consoleLight, toHex } from "@m-ai-a/tokens"
+import { BRAND_VARS, brandVars } from "@m-ai-a/tokens"
 
 export type ThemeChoice = "light" | "dark" | "system"
 const KEY = "m-ai-a-console-theme"
-const BRAND_VARS = ["--primary", "--primary-foreground", "--ring", "--sidebar-primary", "--sidebar-primary-foreground", "--sidebar-ring"]
 
 export function savedTheme(): ThemeChoice {
   try {
@@ -28,22 +27,8 @@ let brandAccent: string | null = null
 /** The organisation's accent, made readable as text, button and hovered button on the current scheme's surfaces. */
 function paintBrand(dark: boolean) {
   const style = document.documentElement.style
-  const hex = toHex(brandAccent)
-  if (!hex) {
-    for (const v of BRAND_VARS) style.removeProperty(v)
-    return
-  }
-  const t = dark ? consoleDark : consoleLight
-  const { primary, foreground: fg } = consoleAccent(hex, [t.background, t.card])
-  for (const [k, v] of [
-    ["--primary", primary],
-    ["--primary-foreground", fg],
-    ["--ring", primary],
-    ["--sidebar-primary", primary],
-    ["--sidebar-primary-foreground", fg],
-    ["--sidebar-ring", primary],
-  ] as const)
-    style.setProperty(k, v)
+  for (const v of BRAND_VARS) style.removeProperty(v)
+  for (const [k, v] of Object.entries(brandVars(brandAccent, dark ? "dark" : "light"))) style.setProperty(k, v)
 }
 
 export function applyTheme(choice: ThemeChoice): void {

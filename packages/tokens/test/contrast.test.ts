@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CONSOLE_CSS_PATH, consoleCss } from "../src/generate.ts";
-import { consoleDark, consoleLight, knownBelow, measureAll } from "../src/index.ts";
+import { consoleDark, consoleLight, consoleShape, knownBelow, measureAll } from "../src/index.ts";
 
 describe("contrast (WCAG 2.2 AA)", () => {
   const all = measureAll();
@@ -38,5 +38,19 @@ describe("contrast (WCAG 2.2 AA)", () => {
 describe("generated/console.css", () => {
   it("is what the data gives", () => {
     expect(readFileSync(CONSOLE_CSS_PATH, "utf8").replace(/\r\n/g, "\n")).toBe(consoleCss());
+  });
+});
+
+describe("the console's shape", () => {
+  it("sizes text, space and corners in rem, so they follow the person's text size", () => {
+    const sizes = [consoleShape.radius, consoleShape.spacing, ...Object.values(consoleShape.text).flatMap((t) => [t.size, t.leading])];
+    expect(sizes.filter((v) => !/^\d*\.?\d+rem$/.test(v))).toEqual([]);
+  });
+
+  it("puts every shape token in the generated theme", () => {
+    const css = consoleCss();
+    for (const k of Object.keys(consoleShape.text)) expect(css).toContain(`--text-${k}:`);
+    for (const k of Object.keys(consoleShape.shadow)) expect(css).toContain(`--shadow-${k}:`);
+    for (const k of ["--spacing:", "--focus-width:", "--focus-offset:", "--focus-halo:", "--tracking-code:", "--radius-xs:"]) expect(css).toContain(k);
   });
 });

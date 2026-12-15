@@ -67,7 +67,7 @@ export function CodeField({
             autoFocus={autoFocus}
             placeholder={totp ? "123456" : "xxxx-xxxx-xxxx"}
             maxLength={totp ? 12 : 40}
-            className={`h-11 font-mono text-lg md:text-lg ${totp ? "tracking-[0.2em]" : ""}`}
+            variant={totp ? "otp" : "code"}
             aria-invalid={error ? true : undefined}
             aria-describedby={`${id}-hint`}
           />
@@ -76,7 +76,7 @@ export function CodeField({
           </FieldDescription>
           {error ? <FieldError>{error}</FieldError> : null}
         </Field>
-        <Button type="submit" className="w-full" disabled={busy || !ready}>
+        <Button wrap type="submit" className="w-full" disabled={busy || !ready}>
           {busy ? <Spinner /> : null}
           {submitLabel}
         </Button>

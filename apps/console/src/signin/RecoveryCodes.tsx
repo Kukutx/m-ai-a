@@ -40,15 +40,15 @@ export function RecoveryCodesView({ codes, onDone }: { codes: string[]; onDone: 
           ))}
         </ul>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 print:hidden">
-          <Button type="button" variant="outline" size="sm" onClick={() => copy(text)}>
+          <Button wrap type="button" variant="outline" size="sm" onClick={() => copy(text)}>
             {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
             {copied ? t("Copied") : t("Copy")}
           </Button>
-          <Button type="button" variant="outline" size="sm" onClick={download}>
+          <Button wrap type="button" variant="outline" size="sm" onClick={download}>
             <Download aria-hidden="true" />
             {t("Download")}
           </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>
+          <Button wrap type="button" variant="outline" size="sm" onClick={() => window.print()}>
             <Printer aria-hidden="true" />
             {t("Print")}
           </Button>
@@ -58,11 +58,11 @@ export function RecoveryCodesView({ codes, onDone }: { codes: string[]; onDone: 
         </div>
         <div className="flex items-start gap-3 print:hidden">
           <Checkbox id="codes-saved" checked={saved} onCheckedChange={(v) => setSaved(v === true)} className="mt-0.5" />
-          <Label htmlFor="codes-saved" className="leading-snug font-normal">
+          <Label htmlFor="codes-saved" variant="option">
             {t("I have saved the recovery codes")}
           </Label>
         </div>
-        <Button
+        <Button wrap
           className="w-full print:hidden"
           disabled={!saved || busy}
           onClick={() => {

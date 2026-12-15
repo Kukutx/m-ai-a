@@ -72,7 +72,7 @@ export function TotpEnrolment({
               <code className="block rounded-md bg-muted px-3 py-2 font-mono text-sm">
                 {setup.secret}
               </code>
-              <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => copy(setup.secret.replace(/\s/g, ""))}>
+              <Button wrap type="button" variant="outline" size="sm" className="self-start" onClick={() => copy(setup.secret.replace(/\s/g, ""))}>
                 {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
                 {copied ? t("Copied") : t("Copy the key")}
               </Button>
@@ -87,7 +87,7 @@ export function TotpEnrolment({
           <CodeField kind="totp" autoFocus={false} busy={busy} error={error} onSubmit={confirm} submitLabel={t("Confirm and continue")} />
         </li>
       </ol>
-      <Button type="button" variant="ghost" className="mt-4 w-full" onClick={onBack}>
+      <Button wrap type="button" variant="ghost" className="mt-4 w-full" onClick={onBack}>
         {t("Back to sign-in")}
       </Button>
     </AuthLayout>

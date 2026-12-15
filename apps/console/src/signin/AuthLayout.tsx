@@ -77,7 +77,7 @@ export function AuthLayout({
               {description ? <CardDescription>{description}</CardDescription> : null}
             </CardHeader>
             {/* Long labels on large text (130 %, phones) wrap inside the button instead of running past its edges. */}
-            <CardContent className="[&_[data-slot=button]]:h-auto [&_[data-slot=button]]:min-h-9 [&_[data-slot=button]]:text-center [&_[data-slot=button]]:whitespace-normal">
+            <CardContent>
               {children}
             </CardContent>
           </Card>

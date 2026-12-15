@@ -65,18 +65,49 @@ describe("catalogue", () => {
 });
 
 describe("the look lives in the tokens", () => {
-  it("writes no colour, radius or font value in a component", () => {
-    const colour = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(|\b(?:bg|text|border|ring|fill|stroke|from|to|via)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b|\b(?:bg|text|border)-\[#/;
-    // shadcn's own components keep their few fixed radii as they come (checkbox, tooltip arrow).
-    const shape = /rounded-\[|font-\['/;
+  // Every component of the kit, every page and the gallery: a new page cannot slip.
+  const sources = () => [...files(SRC), ...files(KIT), join(KIT, "styles.css")];
+  const where = (f: string, i: number, line: string) => `${f.slice(f.lastIndexOf("src"))}:${i + 1}: ${line.trim().slice(0, 110)}`;
+  const scan = (test: (line: string, file: string) => boolean) => {
     const offenders: string[] = [];
-    for (const f of [...files(SRC), ...files(KIT)]) {
-      const upstream = /[\\/]components[\\/]ui[\\/]/.test(f);
+    for (const f of sources())
       readFileSync(f, "utf8")
         .split("\n")
         .forEach((line, i) => {
-          if (colour.test(line) || (!upstream && shape.test(line))) offenders.push(`${f.slice(f.indexOf("src"))}:${i + 1}: ${line.trim().slice(0, 100)}`);
+          if (!/^\s*(\/\/|\/?\*)/.test(line) && test(line, f)) offenders.push(where(f, i, line));
         });
+    return offenders;
+  };
+
+  it("writes no colour in a component or a page", () => {
+    const colour =
+      /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(|\b(?:bg|text|border|ring|fill|stroke|outline|from|to|via|shadow|decoration|caret|divide|placeholder)-(?:white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b|-\[#/;
+    // A QR code is read by a camera on white, whatever the theme.
+    const qr = (line: string, f: string) => /TotpEnrolment\.tsx$/.test(f) && /\bbg-white\b/.test(line) && !colour.test(line.replace(/\bbg-white\b/, ""));
+    expect(scan((line, f) => colour.test(line) && !qr(line, f))).toEqual([]);
+  });
+
+  it("writes no pixel size: sizes come from the tokens, in rem", () => {
+    expect(scan((line) => /\b\d+(?:\.\d+)?px\b/.test(line))).toEqual([]);
+  });
+
+  it("writes no radius, font, text size, line height, letter spacing or shadow of its own", () => {
+    expect(scan((line) => /\b(?:rounded|font|shadow|leading|tracking)-\[|\btext-\[(?:length:)?[\d.]/.test(line))).toEqual([]);
+  });
+
+  it("gives a kit component in a page only layout: its look comes from its variants", () => {
+    // Placement, size and alignment; the rest (colour, padding, type, borders, corners, shadows) is the component's.
+    const layout =
+      /^(?:-?m[trblxyse]?-|(?:min-|max-)?[wh]-|size-|(?:shrink|grow|basis|order|col|row|self|justify|items|place|content|top|right|bottom|left|inset|z)-|flex-|(?:flex|grid|inline|inline-flex|block|hidden|contents|shrink-0|grow|absolute|relative|sticky|fixed|static|sr-only|truncate)$|text-(?:left|center|right|start|end)$)/;
+    const offenders: string[] = [];
+    for (const f of files(SRC)) {
+      const src = readFileSync(f, "utf8");
+      const kit = new Set([...src.matchAll(/import\s*\{([^}]*)\}\s*from\s*"@m-ai-a\/ui\/components\/[^"]+"/g)].flatMap((m) => m[1]!.split(",").map((n) => n.trim()).filter(Boolean)));
+      for (const m of src.matchAll(/<([A-Z]\w*)\s(?:[^<>]|=>)*?className="([^"]*)"/g)) {
+        if (!kit.has(m[1]!)) continue;
+        const bad = m[2]!.split(/\s+/).filter((c) => c && (c.includes("[&") || !layout.test(c.slice(c.lastIndexOf(":") + 1))));
+        if (bad.length) offenders.push(`${f.slice(f.lastIndexOf("src"))}: <${m[1]}> ${bad.join(" ")}`);
+      }
     }
     expect(offenders).toEqual([]);
   });

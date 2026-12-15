@@ -67,7 +67,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <SidebarProvider>
       <a
         href="#main"
-        className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm font-medium shadow focus:not-sr-only focus:fixed focus:top-2 focus:left-1/2 focus:-translate-x-1/2 focus:ring-[3px] focus:ring-ring/50"
+        className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm font-medium shadow-md focus:not-sr-only focus:fixed focus:top-2 focus:left-1/2 focus:-translate-x-1/2"
       >
         {t("Skip to content")}
       </a>
@@ -184,9 +184,9 @@ function AccountMenu({ me }: { me: Me }) {
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground">
-              <Avatar className="size-8 rounded-full" aria-hidden="true">
-                <AvatarFallback className="bg-sidebar-accent text-sidebar-accent-foreground">
+            <SidebarMenuButton size="lg">
+              <Avatar aria-hidden="true">
+                <AvatarFallback>
                   {key ? <KeyRound className="size-4" aria-hidden="true" /> : (label.trim().charAt(0).toUpperCase() || <UserRound className="size-4" />)}
                 </AvatarFallback>
               </Avatar>
@@ -200,10 +200,10 @@ function AccountMenu({ me }: { me: Me }) {
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={8} className="w-64">
-            <DropdownMenuLabel className="font-normal">
+            <DropdownMenuLabel>
               <div className="grid leading-tight">
-                <span className="truncate font-medium">{label}</span>
-                {me.email && me.email !== label ? <span className="truncate text-xs text-muted-foreground">{me.email}</span> : null}
+                <span className="truncate">{label}</span>
+                {me.email && me.email !== label ? <span className="truncate text-xs font-normal text-muted-foreground">{me.email}</span> : null}
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />

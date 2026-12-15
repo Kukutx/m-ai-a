@@ -13,13 +13,17 @@ export interface Pair {
   fg: string;
   bg: string;
   min: 4.5 | 3;
-  /** The surface under `bg` when `bg` is drawn translucent on hover (HOVER_ALPHA). */
+  /** The surface under `bg` when `bg` is drawn translucent: on hover (HOVER_ALPHA) or at `alpha`. */
   over?: string;
+  alpha?: number;
+  /** Measured in this scheme only. */
+  scheme?: "light" | "dark";
 }
 
 const text = (fg: string, bg: string): Pair => ({ fg, bg, min: 4.5 });
 const ui = (fg: string, bg: string): Pair => ({ fg, bg, min: 3 });
 const hover = (fg: string, bg: string, over: string): Pair => ({ fg, bg, min: 4.5, over });
+const onAlpha = (fg: string, bg: string, over: string, alpha: number, scheme: "light" | "dark"): Pair => ({ fg, bg, min: 4.5, over, alpha, scheme });
 
 export const consolePairs: readonly Pair[] = [
   text("foreground", "background"),
@@ -39,6 +43,14 @@ export const consolePairs: readonly Pair[] = [
   text("primary", "card"),
   text("destructive", "background"),
   text("destructive", "card"),
+  // The destructive button: solid in light (90 % under the pointer), 60 % in dark (50 % under the pointer).
+  { ...text("destructive-foreground", "destructive"), scheme: "light" },
+  { ...hover("destructive-foreground", "destructive", "background"), scheme: "light" },
+  { ...hover("destructive-foreground", "destructive", "card"), scheme: "light" },
+  onAlpha("destructive-foreground", "destructive", "background", 0.6, "dark"),
+  onAlpha("destructive-foreground", "destructive", "card", 0.6, "dark"),
+  onAlpha("destructive-foreground", "destructive", "background", 0.5, "dark"),
+  onAlpha("destructive-foreground", "destructive", "card", 0.5, "dark"),
   text("sidebar-foreground", "sidebar"),
   text("sidebar-accent-foreground", "sidebar-accent"),
   text("sidebar-primary-foreground", "sidebar-primary"),
@@ -101,12 +113,14 @@ function measure(prefix: string, map: Readonly<Record<string, string>>, pairs: r
   const out: Measured[] = [];
   for (const p of pairs) {
     if (prefix.endsWith("/dark") && viaComputed(map, p.fg)) continue;
+    if (p.scheme && !prefix.endsWith(`/${p.scheme}`)) continue;
     const fg = resolveColor(map, p.fg);
     const solid = resolveColor(map, p.bg);
     const under = p.over ? resolveColor(map, p.over) : undefined;
-    const bg = solid && p.over ? (under ? mix(solid, under, HOVER_ALPHA) : undefined) : solid;
+    const alpha = p.alpha ?? HOVER_ALPHA;
+    const bg = solid && p.over ? (under ? mix(solid, under, alpha) : undefined) : solid;
     if (!fg || !bg) continue; // translucent or computed values are not measured here
-    const key = `${prefix} ${p.fg}|${p.bg}${p.over ? `@hover/${p.over}` : ""}`;
+    const key = `${prefix} ${p.fg}|${p.bg}${p.over ? `@${p.alpha ?? "hover"}/${p.over}` : ""}`;
     out.push({ ...p, key, ratio: round2(contrast(fg, bg)) });
   }
   return out;

@@ -35,16 +35,16 @@ export function WidgetsPage() {
       ) : widgets.isError ? (
         <Alert variant="destructive">
           <AlertCircle />
-          <AlertTitle className="line-clamp-none">{t("The widgets could not be loaded")}</AlertTitle>
+          <AlertTitle>{t("The widgets could not be loaded")}</AlertTitle>
           <AlertDescription>
             <p>{t("Check the connection and try again.")}</p>
-            <Button variant="outline" size="sm" className="mt-2 text-foreground" onClick={() => void widgets.refetch()}>
+            <Button variant="outline" size="sm" className="mt-2" onClick={() => void widgets.refetch()}>
               {t("Try again")}
             </Button>
           </AlertDescription>
         </Alert>
       ) : widgets.data.length === 0 ? (
-        <Empty className="border">
+        <Empty variant="outline">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <SquareMousePointer aria-hidden="true" />
@@ -97,25 +97,27 @@ export function WidgetsPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="pl-4">{t("Name")}</TableHead>
+                  <TableHead>{t("Name")}</TableHead>
                   <TableHead>{t("Assistant")}</TableHead>
                   <TableHead>{t("Sites")}</TableHead>
                   <TableHead>{t("Who can use it")}</TableHead>
-                  <TableHead className="pr-4">{t("Status")}</TableHead>
+                  <TableHead>{t("Status")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {widgets.data.map((w) => (
                   <TableRow key={w.id}>
-                    <TableCell className="pl-4 font-medium whitespace-normal">{w.name}</TableCell>
-                    <TableCell className="whitespace-normal">{assistantName(w.assistantId)}</TableCell>
-                    <TableCell className="max-w-72 whitespace-normal">
+                    <TableCell>
+                      <span className="font-medium">{w.name}</span>
+                    </TableCell>
+                    <TableCell>{assistantName(w.assistantId)}</TableCell>
+                    <TableCell className="max-w-72">
                       <Sites origins={w.allowedOrigins} />
                     </TableCell>
-                    <TableCell className="whitespace-normal">
+                    <TableCell>
                       <Access widget={w} />
                     </TableCell>
-                    <TableCell className="pr-4">
+                    <TableCell>
                       <StatusBadge widget={w} />
                     </TableCell>
                   </TableRow>
@@ -153,9 +155,9 @@ function Sites({ origins }: { origins: string[] }) {
       {rest.length ? (
         <>
           {" "}
-          <button type="button" className="text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={() => setOpen(true)}>
+          <Button wrap type="button" variant="quiet" size="inline" onClick={() => setOpen(true)}>
             {plural(rest.length, "and {0} other", "and {0} others")}
-          </button>
+          </Button>
         </>
       ) : null}
     </span>
@@ -174,7 +176,7 @@ function StatusBadge({ widget }: { widget: Widget }) {
       {t("Paused")}
     </Badge>
   ) : (
-    <Badge variant="outline" className="shrink-0 gap-1.5">
+    <Badge variant="outline" className="shrink-0">
       <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
       {t("Running")}
     </Badge>

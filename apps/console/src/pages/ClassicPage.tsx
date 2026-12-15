@@ -25,7 +25,7 @@ export function ClassicPage({ page }: { page: Page }) {
   return (
     <>
       <PageHeading title={t(page.title)} />
-      <Empty className="border">
+      <Empty variant="outline">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <page.icon aria-hidden="true" />

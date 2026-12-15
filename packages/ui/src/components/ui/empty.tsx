@@ -1,14 +1,32 @@
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "../../lib/utils"
 
-function Empty({ className, ...props }: React.ComponentProps<"div">) {
+// m-ai-a: the dashed frame as a variant (shadcn adds it with className="border" in each page).
+const emptyVariants = cva(
+  "flex min-w-0 flex-1 flex-col items-center justify-center gap-6 rounded-lg border-dashed p-6 text-center text-balance md:p-12",
+  {
+    variants: {
+      variant: {
+        default: "",
+        outline: "border",
+      },
+    },
+    defaultVariants: {
+      variant: "default",
+    },
+  }
+)
+
+function Empty({
+  className,
+  variant = "default",
+  ...props
+}: React.ComponentProps<"div"> & VariantProps<typeof emptyVariants>) {
   return (
     <div
       data-slot="empty"
-      className={cn(
-        "flex min-w-0 flex-1 flex-col items-center justify-center gap-6 rounded-lg border-dashed p-6 text-center text-balance md:p-12",
-        className
-      )}
+      data-variant={variant}
+      className={cn(emptyVariants({ variant, className }))}
       {...props}
     />
   )

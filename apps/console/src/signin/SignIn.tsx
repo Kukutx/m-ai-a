@@ -98,7 +98,7 @@ export function SignIn({ ended = false }: { ended?: boolean }) {
           <AlertCircle />
           <AlertDescription>{t("The ways to sign in could not be loaded. Check the connection and try again.")}</AlertDescription>
         </Alert>
-        <Button className="mt-4 w-full" variant="outline" onClick={() => void methods.refetch()}>
+        <Button wrap className="mt-4 w-full" variant="outline" onClick={() => void methods.refetch()}>
           {t("Try again")}
         </Button>
       </AuthLayout>
@@ -123,7 +123,7 @@ export function SignIn({ ended = false }: { ended?: boolean }) {
     case "forgot-sent":
       return (
         <AuthLayout title={t("Check your e-mail")} description={t("If the address belongs to an account that signs in with a password, a link to set a new one is on its way. It works for 30 minutes.")}>
-          <Button className="w-full" variant="outline" onClick={backFromSub}>
+          <Button wrap className="w-full" variant="outline" onClick={backFromSub}>
             {t("Back to sign-in")}
           </Button>
         </AuthLayout>
@@ -149,7 +149,7 @@ export function SignIn({ ended = false }: { ended?: boolean }) {
           <div className="flex flex-col gap-4">
             <p className="text-sm">{t("You signed in with a recovery code, which no longer works now. Recovery codes left: {0}.", current.left)}</p>
             <p className="text-sm text-muted-foreground">{t("Make new recovery codes in My account before they run out.")}</p>
-            <Button className="w-full" onClick={() => void session.signedIn(current.token)}>
+            <Button wrap className="w-full" onClick={() => void session.signedIn(current.token)}>
               {t("Continue")}
             </Button>
           </div>
@@ -267,14 +267,14 @@ function PasswordStep({
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                   <div className="flex items-center gap-3">
                     <Checkbox id="signin-show-password" checked={showPassword} onCheckedChange={(v) => setShowPassword(v === true)} />
-                    <Label htmlFor="signin-show-password" className="font-normal">
+                    <Label htmlFor="signin-show-password" variant="option">
                       {t("Show password")}
                     </Label>
                   </div>
                   {methods.password.forgotPassword ? (
-                    <button type="button" onClick={onForgot} className="text-sm text-primary underline-offset-4 hover:underline focus-visible:underline">
+                    <Button wrap type="button" variant="link" size="inline" onClick={onForgot}>
                       {t("Forgot password?")}
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
               </Field>
@@ -286,7 +286,7 @@ function PasswordStep({
                 </Field>
               ) : null}
               <FormError message={error} />
-              <Button type="submit" className="w-full" disabled={busy}>
+              <Button wrap type="submit" className="w-full" disabled={busy}>
                 {busy ? <Spinner /> : null}
                 {t("Sign in")}
               </Button>
@@ -302,13 +302,13 @@ function PasswordStep({
                 <Input id="signin-tenant" name="tenant" autoComplete="organization" />
               </Field>
             ) : null}
-            <Button type="button" variant="outline" className="w-full" onClick={sso}>
+            <Button wrap type="button" variant="outline" className="w-full" onClick={sso}>
               {t("Sign in with single sign-on")}
             </Button>
           </>
         ) : null}
         <div className="border-t pt-4 text-center">
-          <Button type="button" variant="link" size="sm" className="text-muted-foreground" onClick={onKey}>
+          <Button wrap type="button" variant="quiet" size="sm" onClick={onKey}>
             <KeyRound aria-hidden="true" />
             {t("Sign in with the admin key")}
           </Button>
@@ -351,12 +351,12 @@ function KeyStep({ methods, onBack }: { methods: AuthMethods; onBack?: () => voi
             <FieldDescription>{t("The key is sent to the server once and is not kept in this browser.")}</FieldDescription>
           </Field>
           <FormError message={error} />
-          <Button type="submit" className="w-full" disabled={busy}>
+          <Button wrap type="submit" className="w-full" disabled={busy}>
             {busy ? <Spinner /> : null}
             {t("Sign in")}
           </Button>
           {onBack ? (
-            <Button type="button" variant="ghost" className="w-full" onClick={onBack}>
+            <Button wrap type="button" variant="ghost" className="w-full" onClick={onBack}>
               {t("Back to sign-in")}
             </Button>
           ) : null}
@@ -386,11 +386,11 @@ function ForgotStep({ onSent, onBack }: { onSent: () => void; onBack: () => void
             <Input id="forgot-email" name="email" type="email" autoComplete="username" required autoFocus />
           </Field>
           <FormError message={error} />
-          <Button type="submit" className="w-full" disabled={busy}>
+          <Button wrap type="submit" className="w-full" disabled={busy}>
             {busy ? <Spinner /> : null}
             {t("Send the link")}
           </Button>
-          <Button type="button" variant="ghost" className="w-full" onClick={onBack}>
+          <Button wrap type="button" variant="ghost" className="w-full" onClick={onBack}>
             {t("Back to sign-in")}
           </Button>
         </FieldGroup>
@@ -436,16 +436,16 @@ function SecondFactorStep({
       <div className="flex flex-col gap-4">
         <CodeField key={step.mode} kind={recovery ? "recovery" : "totp"} busy={busy} error={error} onSubmit={submit} submitLabel={t("Verify")} />
         {recovery && step.methods.includes("totp") ? (
-          <Button type="button" variant="ghost" onClick={() => onMode("totp")}>
+          <Button wrap type="button" variant="ghost" onClick={() => onMode("totp")}>
             {t("Use the authenticator app")}
           </Button>
         ) : null}
         {!recovery && step.methods.includes("recovery") ? (
-          <Button type="button" variant="ghost" onClick={() => onMode("recovery")}>
+          <Button wrap type="button" variant="ghost" onClick={() => onMode("recovery")}>
             {t("Use a recovery code")}
           </Button>
         ) : null}
-        <Button type="button" variant="ghost" onClick={() => onRestart()}>
+        <Button wrap type="button" variant="ghost" onClick={() => onRestart()}>
           {t("Back to sign-in")}
         </Button>
       </div>
@@ -485,7 +485,7 @@ function SetupStep({
         ) : null}
         <p className="text-sm">{t("You need an app on your phone that shows a new 6-digit code every 30 seconds.")}</p>
         <FormError message={error} />
-        <Button
+        <Button wrap
           className="w-full"
           disabled={busy}
           onClick={() => void run(async () => onTotp(await api<TotpSetup>("/auth/setup/totp", { method: "POST", body: { pending: step.pending } })), restartOn)}
@@ -495,7 +495,7 @@ function SetupStep({
         </Button>
         {step.postponable ? (
           <>
-            <Button
+            <Button wrap
               variant="outline"
               className="w-full"
               disabled={busy}
@@ -506,7 +506,7 @@ function SetupStep({
             {due ? <FieldDescription className="text-center">{t("You can postpone it until {0}.", due)}</FieldDescription> : null}
           </>
         ) : null}
-        <Button type="button" variant="ghost" className="w-full" disabled={busy} onClick={() => onRestart()}>
+        <Button wrap type="button" variant="ghost" className="w-full" disabled={busy} onClick={() => onRestart()}>
           {t("Back to sign-in")}
         </Button>
       </div>
