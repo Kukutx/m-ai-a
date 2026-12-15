@@ -248,7 +248,19 @@ export function bodyFieldsLabel(cfg: Pick<ApiReadConfig, "fields">): string {
 }
 
 /** Most items have no text: the sync stops before writing anything. */
-export class ApiNoText extends Error {}
+export class ApiNoText extends Error {
+  constructor(
+    message: string,
+    /** Items without text, of the items read (1.0.51). */
+    readonly noBody?: number,
+    readonly total?: number,
+  ) {
+    super(message);
+  }
+}
+
+/** Headers are set and the API's address is plain http (not this machine): they are never sent in clear text (1.0.51). */
+export class ApiHeadersNeedHttps extends ApiPageError {}
 
 /** Whether `noBody` of `total` items is most of them. */
 const mostWithoutText = (noBody: number, total: number) => noBody > 0 && noBody * 2 > total;
@@ -345,11 +357,12 @@ export class ApiThrottled extends Error {
 /** A failed page as ApiPageError (ApiThrottled stays itself), with the reason kept and `why` as its text. */
 function pageError(err: unknown, why: (message: string) => string, allowPrivate: boolean): Error {
   if (err instanceof ApiThrottled) return new ApiThrottled(why(err.message), err.status);
-  if (err instanceof ApiPageError) return new ApiPageError(why(err.message), err.reason, err.status);
-  // The request itself failed: say why in plain words (the network error's text says little).
+  if (err instanceof ApiPageError) return Object.assign(new ApiPageError(why(err.message), err.reason, err.status), { cause: err.cause });
+  // The request itself failed: say why in plain words (the network error's text says little). The error stays its
+  // cause, so a sync can say why the API gave no answer (SourceSyncError).
   const p = outboundProblem(err, allowPrivate, "INGEST_ALLOW_PRIVATE_NETWORKS");
   const reason = p.code === "timeout" || p.code === "blocked_address" ? p.code : p.code === "bad_response" ? undefined : "unreachable";
-  return new ApiPageError(why(reason ? p.message : (err as Error).message), reason);
+  return Object.assign(new ApiPageError(why(reason ? p.message : (err as Error).message), reason), { cause: err });
 }
 
 /** Whether JSON text nests objects and arrays deeper than `max` (strings are skipped). */
@@ -463,7 +476,7 @@ const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/i;
 function checkTransport(apiUrl: string, headers: Record<string, string>): void {
   const u = new URL(apiUrl);
   if (Object.keys(headers).length && u.protocol === "http:" && !LOOPBACK.test(u.hostname)) {
-    throw new ApiPageError("the API headers are only sent over https: use an https:// address, or remove the headers");
+    throw new ApiHeadersNeedHttps("the API headers are only sent over https: use an https:// address, or remove the headers");
   }
 }
 
@@ -788,7 +801,7 @@ export async function syncApi(
   }
   out.distinct = new Set([...used, ...out.failed]).size;
   // Most items without text look like a renamed body field, not items that lost theirs.
-  if (mostWithoutText(out.noBody.length, used.size)) throw new ApiNoText(noTextMessage(out.noBody.length, used.size, cfg));
+  if (mostWithoutText(out.noBody.length, used.size)) throw new ApiNoText(noTextMessage(out.noBody.length, used.size, cfg), out.noBody.length, used.size);
   for (const doc of ready) await o.store(doc);
   return out;
 }
@@ -812,7 +825,7 @@ export async function previewApi(
       const content = doc.content.length > PREVIEW_CHARS ? `${doc.content.slice(0, PREVIEW_CHARS)}…` : doc.content;
       documents.push({ ...doc, content, published: doc.published ?? null, modified: doc.modified ?? null, eventStart: doc.eventStart ?? null, eventEnd: doc.eventEnd ?? null });
     }
-    if (mostWithoutText(noBody, sample.length)) throw new ApiNoText(noTextMessage(noBody, sample.length, cfg));
+    if (mostWithoutText(noBody, sample.length)) throw new ApiNoText(noTextMessage(noBody, sample.length, cfg), noBody, sample.length);
     return { itemCount: page.total, documents };
   }
   return { itemCount: 0, documents: [] };
