@@ -23,6 +23,7 @@ import { AlertCircle, Download } from "lucide-react";
 import { csvSemicolon, dayInZone, formats, type Formats } from "../format";
 import { DEFAULT_PERIOD, PERIODS, type Period } from "../period";
 import { api, download } from "../session/api";
+import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
 import { PageHeading } from "../shell/PageHeading";
 import { Section } from "../shell/Section";
@@ -46,10 +47,11 @@ export function UsagePage() {
   const f = React.useMemo(() => formats(lang), [lang]);
   const days: Period = useSearch({ strict: false }).days ?? DEFAULT_PERIOD;
   const navigate = useNavigate();
-  const usage = useQuery({ queryKey: ["usage", days], queryFn: () => api<UsageSummary>(`/v1/admin/usage?days=${days}`) });
+  const key = useQueryKey();
+  const usage = useQuery({ queryKey: key("usage", days), queryFn: ({ signal }) => api<UsageSummary>(`/v1/admin/usage?days=${days}`, { signal }) });
   const capacity = useQuery({
-    queryKey: ["capacity", days],
-    queryFn: () => withZone((tz) => api<CapacityReport>(`/v1/admin/capacity?days=${days}&tz=${encodeURIComponent(tz)}`)),
+    queryKey: key("capacity", days),
+    queryFn: ({ signal }) => withZone((tz) => api<CapacityReport>(`/v1/admin/capacity?days=${days}&tz=${encodeURIComponent(tz)}`, { signal })),
   });
 
   return (
