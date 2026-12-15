@@ -1,0 +1,109 @@
+// @vitest-environment happy-dom
+// The charts: a round count axis, a smooth line that never dips below its points, decoration hidden from screen
+// readers, and a trend whose days are reached and read with the keyboard.
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { countAxis, monotonePath, ProgressRing, Sparkline, TrendChart } from "../src/components/ui/chart";
+
+afterEach(cleanup);
+
+describe("count axis", () => {
+  it("rounds up to whole steps of 1, 2 or 5 × 10ⁿ, at most five", () => {
+    expect(countAxis(0)).toEqual({ top: 1, step: 1 });
+    expect(countAxis(3)).toEqual({ top: 3, step: 1 });
+    expect(countAxis(7)).toEqual({ top: 8, step: 2 });
+    expect(countAxis(88)).toEqual({ top: 100, step: 20 });
+    expect(countAxis(1234)).toEqual({ top: 1500, step: 500 });
+  });
+});
+
+describe("monotone line", () => {
+  /** The curve's y at many points between each pair of points. */
+  const sampled = (d: string) => {
+    const nums = [...d.matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
+    const [x0, y0, ...rest] = nums;
+    const ys: number[] = [];
+    let p = [x0!, y0!];
+    for (let i = 0; i < rest.length; i += 6) {
+      const [c1x, c1y, c2x, c2y, qx, qy] = rest.slice(i, i + 6) as [number, number, number, number, number, number];
+      void c1x, c2x;
+      for (let k = 0; k <= 20; k++) {
+        const t = k / 20;
+        const u = 1 - t;
+        ys.push(u * u * u * p[1]! + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * qy);
+      }
+      p = [qx, qy];
+    }
+    return ys;
+  };
+
+  it("passes through every point and never goes beyond the values around it", () => {
+    // y grows downwards on screen: 100 is the zero line. A day with nothing between two busy days stays at zero.
+    const points = [
+      { x: 0, y: 40 },
+      { x: 10, y: 100 },
+      { x: 20, y: 100 },
+      { x: 30, y: 20 },
+    ];
+    const d = monotonePath(points);
+    expect(d.startsWith("M0,40")).toBe(true);
+    expect(d.endsWith("30,20")).toBe(true);
+    const ys = sampled(d);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(100 + 1e-9);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(20 - 1e-9);
+  });
+
+  it("draws nothing for no points, and a dot for one", () => {
+    expect(monotonePath([])).toBe("");
+    expect(monotonePath([{ x: 5, y: 6 }])).toBe("M5,6");
+  });
+});
+
+describe("decoration", () => {
+  it("hides the mini line and the ring from screen readers", () => {
+    const { container } = render(
+      <>
+        <Sparkline values={[1, 4, 2]} />
+        <ProgressRing value={0.75} />
+      </>,
+    );
+    const svgs = container.querySelectorAll("svg");
+    expect(svgs).toHaveLength(2);
+    for (const svg of svgs) expect(svg.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
+describe("trend", () => {
+  it("is one tab stop whose arrow keys, Home and End read the days", async () => {
+    const days = ["1 Dec", "2 Dec", "3 Dec"];
+    const values = [5, 0, 12];
+    render(
+      <TrendChart
+        label="Conversations per day. Use the arrow keys to read each day."
+        series={[{ label: "Conversations", values, tone: "main" }]}
+        days={days}
+        describe={(i) => `${days[i]}: ${values[i]} conversations`}
+        tip={(i) => ({ title: days[i]!, lines: [`${values[i]} conversations`] })}
+        formatCount={(n) => `#${n}`}
+      />,
+    );
+    const chart = screen.getByRole("group", { name: "Conversations per day. Use the arrow keys to read each day." });
+    expect(chart.getAttribute("tabindex")).toBe("0");
+    const said = () => document.getElementById(chart.getAttribute("aria-describedby")!)!.textContent;
+    expect(said()).toBe("");
+    await act(async () => chart.focus());
+    expect(said()).toBe("3 Dec: 12 conversations");
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    expect(said()).toBe("2 Dec: 0 conversations");
+    fireEvent.keyDown(chart, { key: "Home" });
+    expect(said()).toBe("1 Dec: 5 conversations");
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    expect(said()).toBe("1 Dec: 5 conversations");
+    fireEvent.keyDown(chart, { key: "End" });
+    expect(said()).toBe("3 Dec: 12 conversations");
+    // The axis counts come in the page's format.
+    expect(chart.querySelector("svg")!.textContent).toContain("#15");
+    await act(async () => chart.blur());
+    expect(said()).toBe("");
+  });
+});
