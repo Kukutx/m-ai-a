@@ -297,9 +297,11 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   )
 }
 
-function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
+// m-ai-a: a box, not the <main> landmark (shadcn's is a <main>): the page puts its own <main> around its content,
+// so a bar above it (the phone's menu bar) stays outside, and a page has one main landmark.
+function SidebarInset({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <main
+    <div
       data-slot="sidebar-inset"
       className={cn(
         "relative flex w-full flex-1 flex-col bg-background",
