@@ -328,7 +328,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 224.75 KB (2026-12-15, 1.0.50; measured 229,928 / 69,743 B gzip, rounded up to the next 256 B): with the above, the
 // draft of the conversation held behind the question kept out of sight until Continue brings it back, and Send waiting
 // while Continue loads.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 224.75 * 1024, look: 21.25 * 1024 };
+// App 225 KB (2026-12-15, 1.0.50; measured 230,199 / 69,788 B gzip, rounded up to the next 256 B): with the above, the
+// message box, the tray and who answers out of sight while an open decides whether to ask first.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 225 * 1024, look: 21.25 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

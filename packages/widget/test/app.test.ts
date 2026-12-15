@@ -4460,7 +4460,7 @@ describe("files picked (1.0.50)", () => {
     expect(w.$$("img").filter((i) => i.getAttribute("src")?.startsWith("blob:")), label).toEqual([]);
   };
 
-  it("opened again after a close: nothing of the draft shows or is read out while the chat decides whether to ask, also while the settings are read again", async () => {
+  it("opened again after a close: nothing of the draft or of who answers shows or is read out while the chat decides whether to ask, also while the settings are read again", async () => {
     for (const slow of [false, true]) {
       // What of the draft a visitor sees or hears at each moment from the open to the question.
       const seen: string[][] = [];
@@ -4477,6 +4477,8 @@ describe("files picked (1.0.50)", () => {
           ...(shown(input) && input.value ? [`words: ${input.value}`] : []),
           ...w.$$(".ga-tray-item").filter(shown).map(() => "picture"),
           ...(/foto|Ecco/.test(w.$(".ga-sr[aria-live]")?.textContent ?? "") ? ["read out"] : []),
+          // Who answers in it: the conversation's, as nothing of it shows until Continue.
+          ...(shown(w.$(".ga-subtitle")) && w.$(".ga-subtitle")!.textContent!.includes("Maria Rossi") ? ["subtitle"] : []),
         ];
       };
       const { w } = await heldWithPicture({

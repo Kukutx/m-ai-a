@@ -142,6 +142,8 @@ class App {
   private titleSub!: HTMLDivElement;
   private aiDesc!: HTMLSpanElement;
   private subtitle!: HTMLParagraphElement;
+  /** This open hides the conversation until it has decided whether to ask first (decide). */
+  private veiled = false;
   private avatar!: HTMLDivElement;
   private backBtn!: HTMLButtonElement;
   private handoffBtn!: HTMLButtonElement;
@@ -1316,9 +1318,11 @@ class App {
     const t = env.t;
     const v = this.nav.view;
     const main = v === "chat" || v === "home" || v === "signin" || v === "paused";
-    // Waiting: said once, by the strip where it shows.
-    const status =
-      human.mode === "human" && human.agentName
+    // Waiting: said once, by the strip where it shows. Nothing of a conversation the open may ask about (decide), as
+    // nothing of one held behind the question.
+    const status = this.veiled
+      ? null
+      : human.mode === "human" && human.agentName
         ? t.handoffWith.replace("{name}", human.agentName)
         : (human.pending || human.mode === "human") && this.waitShown() === null
           ? t.handoffWaiting
@@ -1567,7 +1571,9 @@ class App {
    */
   private decide(veil: boolean): number {
     if (!this.deciding) this.decision = new Promise((r) => (this.decisionMade = r));
+    this.veiled = veil || (this.deciding && this.veiled);
     this.deciding = true;
+    if (this.built) this.syncSubtitle();
     if (veil) {
       this.body.style.visibility = "hidden";
       this.composer.footer.style.visibility = "hidden";
@@ -1583,6 +1589,8 @@ class App {
   private decided(seq?: number) {
     if (seq !== undefined && seq !== this.gateSeq) return;
     this.deciding = false;
+    this.veiled = false;
+    if (this.built) this.syncSubtitle();
     this.body.style.visibility = "";
     this.composer.footer.style.visibility = "";
     this.body.removeAttribute("aria-busy");
