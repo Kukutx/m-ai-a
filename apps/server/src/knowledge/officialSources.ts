@@ -42,8 +42,8 @@ export const OFFICIAL_LIMITS = {
  * (blogspot.it, blogspot.de…) counts too (platformOf).
  */
 export const PLATFORM_HOSTS: readonly string[] = [
-  "wordpress.com", "sites.google.com", "docs.google.com", "blogspot.com", "blogspot.it", "weebly.com", "medium.com",
-  "netlify.app", "vercel.app", "pages.dev", "github.io",
+  "wordpress.com", "sites.google.com", "docs.google.com", "drive.google.com", "blogspot.com", "blogspot.it", "weebly.com",
+  "weeblysite.com", "medium.com", "netlify.app", "vercel.app", "pages.dev", "github.io",
 ];
 
 /** Labels of a host name, lower case, without a trailing dot. */

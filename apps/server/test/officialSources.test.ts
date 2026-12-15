@@ -5,6 +5,7 @@
  * a fake model searches and a fake reader serves the pages.
  */
 import { DEFAULT_OFFICIAL_SOURCES, OfficialDomain, OfficialSources, PUBLIC_ADMINISTRATION_DOMAINS } from "@m-ai-a/protocol";
+import { SignJWT } from "jose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
@@ -19,7 +20,7 @@ import { createLogger } from "../src/lib/log.js";
 import { AnthropicChat, webResultsOf } from "../src/models/anthropic.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { WebSearchFailed, type ChatChunk, type ChatModel, type ChatRequest, type SourcePassage, type WebResult, type WebSearchRequest } from "../src/models/types.js";
-import { countryOfDomains, OFFICIAL_TOOL, officialNote, officialSearchAlias, officialToolDef, searchWords, takeOfficialSearch } from "../src/runs/officialSearch.js";
+import { countryOfDomains, OFFICIAL_TOOL, officialNote, officialSearch, officialSearchAlias, officialToolDef, searchWords, takeOfficialSearch } from "../src/runs/officialSearch.js";
 import { metrics } from "../src/lib/metrics.js";
 import { messages } from "../src/i18n/messages.js";
 import { buildSystemPrompt, sourcesBlock, toCitation } from "../src/runs/prompt.js";
@@ -136,7 +137,7 @@ describe("which addresses may be read", () => {
   });
 
   it("never takes a platform where anyone can have a site for an official website", () => {
-    for (const host of ["weebly.com", "comune.weebly.com", "medium.com", "blogspot.it", "x.blogspot.it", "x.blogspot.de", "docs.google.com", "sites.google.com"])
+    for (const host of ["weebly.com", "comune.weebly.com", "medium.com", "blogspot.it", "x.blogspot.it", "x.blogspot.de", "docs.google.com", "drive.google.com", "sites.google.com", "comune.weeblysite.com"])
       expect(platformOf(host), host).not.toBeNull();
     for (const host of ["inps.it", "www.google.com", "interno.gov.it"]) expect(platformOf(host), host).toBeNull();
     expect(officialDomainOf("x.blogspot.de", ["blogspot.de"])).toBeNull();
@@ -341,6 +342,16 @@ describe("the search words that leave the server", () => {
     expect(searchWords("rinnovo CIE mario.rossi@example.it RSSMRA80A01H501U tel. 333 123 4567  costo")).toBe("rinnovo CIE tel. costo");
     expect(searchWords("  costo   carta d'identità elettronica ")).toBe("costo carta d'identità elettronica");
     expect(searchWords("mario.rossi@example.it")).toBe("");
+  });
+
+  it("never carry the signed-in visitor's own name or e-mail address, as whole words in any case", () => {
+    const visitor = ["Mario De Rossi", "m.derossi@example.it"];
+    expect(searchWords("certificato di residenza Mario De Rossi via Roma", visitor)).toBe("certificato di residenza via Roma");
+    expect(searchWords("ROSSI mario residenza De", visitor)).toBe("residenza De");
+    // A word that only contains a part of the name stays.
+    expect(searchWords("Rossini residenza Mariottide", visitor)).toBe("Rossini residenza Mariottide");
+    expect(searchWords("Li Wei carta d'identità", ["Li Wei"])).toBe("carta d'identità");
+    expect(searchWords("costo (CIE)", ["A.B. (C+D)", null, undefined, ""])).toBe("costo (CIE)");
   });
 
   it("keep the numbers of laws, articles, years and fees", () => {
@@ -618,6 +629,7 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
   let token: string;
   let assistantId: string;
   let widgetId: string;
+  let identitySecret: string;
   const model = new OfficialModel();
   const reader = fakeReader({ [CIE_URL]: page(CIE_URL, CIE_PAGE) });
 
@@ -666,6 +678,7 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     assistantId = a.id;
     const w = await admin("POST", "/widgets", { assistantId, name: "Portale", allowedOrigins: [ORIGIN] }, 201);
     widgetId = w.widget.id;
+    identitySecret = w.identitySecret;
     token = (await json(req("POST", "/v1/sessions", { body: { widgetId: w.widget.id, anonymousId: "official-test-abcdefghijklmnop" } }), 201)).token;
   });
 
@@ -748,6 +761,40 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     const m = await ask(await conversation(), "Quanto costa la CIE? Sono mario.rossi@example.it, RSSMRA80A01H501U, 333 123 4567");
     expect(model.searches.map((x) => x.query)).toEqual(["costo CIE"]);
     expect(m.content).toContain("16,79");
+  });
+
+  it("never sends the signed-in visitor's own name to the search engine", async () => {
+    await setOfficial({ enabled: true, domains: ["interno.gov.it"], perConversation: 2, perDay: 100 });
+    const userToken = await new SignJWT({ sub: "u-7", exp: Math.floor(Date.now() / 1000) + 600, name: "Mario De Rossi" })
+      .setProtectedHeader({ alg: "HS256" })
+      .sign(new TextEncoder().encode(identitySecret));
+    const signedIn = (await json(req("POST", "/v1/sessions", { body: { widgetId, userToken } }), 201)).token as string;
+    const conv = (await json(req("POST", "/v1/conversations", { token: signedIn, body: {} }), 201)).id as string;
+    model.query = "CIE costo Mario De Rossi";
+    const r = await json(req("POST", `/v1/conversations/${conv}/runs`, { token: signedIn, body: { content: "Sono Mario De Rossi: quanto costa la CIE?" } }), 202);
+    for (let i = 0; i < 200; i++) {
+      const run = await json(req("GET", `/v1/runs/${r.run.id}`, { token: signedIn }));
+      if (run.status !== "queued" && run.status !== "running") break;
+      await new Promise((ok) => setTimeout(ok, 25));
+    }
+    expect(model.searches.map((x) => x.query)).toEqual(["CIE costo"]);
+  });
+
+  it("says the search failed, and counts it, when no model of the assistant can search now", async () => {
+    const failed = searchesCounted("failed");
+    const tenantId = (await sql<{ id: string }[]>`SELECT id FROM tenants LIMIT 1`)[0]!.id;
+    const none = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
+    const search = officialSearch(
+      { sql, models: none, log: createLogger("silent"), read: reader.read },
+      {
+        tenantId, assistantId, conversationId: null, settings: { ...DEFAULT_OFFICIAL_SOURCES, enabled: true, domains: ["interno.gov.it"] },
+        alias: "standard", modelAlias: "standard", sources: [], signal: new AbortController().signal, language: "it",
+      },
+    );
+    const said = await search("costo carta d'identità elettronica");
+    expect(said).toContain("The search of official websites failed");
+    expect(said).not.toContain("No page");
+    expect(searchesCounted("failed")).toBe(failed + 1);
   });
 
   it("counts a search that failed against the conversation's limit too", async () => {

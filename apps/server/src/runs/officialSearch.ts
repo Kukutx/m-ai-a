@@ -45,11 +45,20 @@ export function officialToolDef(domains: readonly string[]): ToolDef {
 /**
  * The search words as they may leave the server for the provider's search engine, a third party: e-mail addresses,
  * phone numbers, tax codes and the other personal numbers the server masks everywhere (redactPii) taken out, whatever
- * the assistant's own masking setting. Names have no reliable mask: the tool's description keeps them out.
+ * the assistant's own masking setting, and so are the signed-in visitor's own name and e-mail address (`known`): the
+ * whole name and each part of it of three letters or more, as whole words in any case. Other names have no reliable
+ * mask: the tool's description keeps them out.
  */
-export function searchWords(raw: string): string {
+export function searchWords(raw: string, known: readonly (string | null | undefined)[] = []): string {
   let words = redactPii(raw.replace(/\s+/g, " "));
   for (const placeholder of Object.values(PII_PLACEHOLDERS)) words = words.split(placeholder).join(" ");
+  const parts = known.flatMap((k) => {
+    const whole = (k ?? "").replace(/\s+/g, " ").trim();
+    return whole ? [whole, ...whole.split(" ").filter((p) => [...p].length >= 3)] : [];
+  });
+  // Longest first: the whole name goes before its parts.
+  for (const p of [...new Set(parts)].sort((a, b) => b.length - a.length))
+    words = words.replace(new RegExp(`(?<![\\p{L}\\p{N}])${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "giu"), " ");
   return words.replace(/\s+/g, " ").trim().slice(0, 200);
 }
 
@@ -152,6 +161,8 @@ export interface OfficialSearchRun {
   answerIn?: string | undefined;
   /** The answer's language (answerLanguage): the clause the answer says comes in it. */
   language: string;
+  /** The signed-in visitor's own name and e-mail address, never sent in the search words (searchWords). */
+  visitor?: { name: string | null; email?: string | null | undefined } | undefined;
   now?: PromptClock | undefined;
   /** At most this many passages in all (as knowledgeSearch). */
   max?: number;
@@ -169,7 +180,7 @@ export function officialSearch(deps: OfficialSearchDeps, run: OfficialSearchRun)
   const max = run.max ?? 30;
   const say = (text: string) => withAnswerLanguage(text, run.answerIn);
   return async (raw: string) => {
-    const query = searchWords(raw);
+    const query = searchWords(raw, [run.visitor?.name, run.visitor?.email]);
     if (query.length < 2) return "Not searched: give a few search words.";
     const domains = run.settings.domains;
     if (!run.settings.enabled || !domains.length) return "Not searched: no official websites are set for this assistant.";

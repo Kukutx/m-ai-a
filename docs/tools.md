@@ -99,8 +99,9 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
 - **Domains.** Host names only, at most 40: a pasted address keeps its host without `www.` (`https://www.Inps.it/x`
   is kept as `inps.it`, which covers `servizi2.inps.it` too), a name in another script its ASCII form. A platform
   where anyone can have a site or publish pages (`github.io`, `blogspot.com` and Blogger's other endings such as
-  `blogspot.it`, `wordpress.com`, `sites.google.com`, `docs.google.com`, `weebly.com`, `medium.com`, `netlify.app`,
-  `vercel.app`, `pages.dev`, or a site on one) is refused (`400`, `reason: official_domain_platform`); so is a name
+  `blogspot.it`, `wordpress.com`, `sites.google.com`, `docs.google.com`, `drive.google.com`, `weebly.com`,
+  `weeblysite.com`, `medium.com`, `netlify.app`, `vercel.app`, `pages.dev`, or a site on one) is refused (`400`,
+  `reason: official_domain_platform`); so is a name
   that is not on a public ending (`intranet.local`, `metadata.google.internal`, an IP address:
   `reason: official_domain_not_public`) and an ending anyone can register a name under (`co.uk`, `com.br`, `roma.it`:
   `reason: official_domain_public_suffix`); a government's own ending stays allowed (`gov.it` covers the ministries;
@@ -114,8 +115,9 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   site. Normattiva addresses that search indexes rewrite (the URN cut at its `;`) are read as Normattiva serves them.
 - **Privacy.** The search words the model writes go to the model provider (as any tool call), which passes them to
   its search engine. Before they leave the server, e-mail addresses, phone numbers, tax codes, IBANs, VAT and card
-  numbers are taken out of them (1.0.51), whatever the assistant's masking setting; names cannot be recognised
-  reliably, so the model is told to keep them, addresses and case numbers out. The official websites receive only the server's requests for their pages, with the server's user agent and nothing of the visitor.
+  numbers are taken out of them (1.0.51), whatever the assistant's masking setting, and so are a signed-in visitor's
+  own name and e-mail address; other names cannot be recognised reliably, so the model is told to keep them,
+  addresses and case numbers out. The official websites receive only the server's requests for their pages, with the server's user agent and nothing of the visitor.
   See [privacy](privacy.md#where-data-goes).
 
 ## HTTP actions
