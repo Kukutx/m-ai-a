@@ -70,6 +70,7 @@ export default {
   uploading: "Envoi de {name}",
   filesNotReady: "Réessayez ou retirez les fichiers non envoyés.",
   imageUnreadable: "l'image ne peut pas être lue.",
+  imageDamaged: "L'image est endommagée : reprenez-la ou enregistrez-la à nouveau.",
   imageViewer: "Image",
   closeImage: "Fermer l'image",
   attachImage: "Joindre une image",

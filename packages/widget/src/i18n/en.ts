@@ -70,6 +70,7 @@ export default {
   uploading: "Uploading {name}",
   filesNotReady: "Retry or remove the files that didn't upload.",
   imageUnreadable: "the image cannot be read.",
+  imageDamaged: "The image is damaged: try taking or saving it again.",
   imageViewer: "Image",
   closeImage: "Close image",
   attachImage: "Attach an image",

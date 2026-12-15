@@ -59,6 +59,7 @@ import { cancelRequest } from "../../runs/handoffWaits.js";
 import {
   claimAttachments,
   cleanName,
+  storedName,
   readFileText,
   createAttachment,
   StorageFullError,
@@ -67,7 +68,7 @@ import {
   attachmentResponse,
   sniffImage,
 } from "../../attachments/attachments.js";
-import { withoutMetadata } from "../../attachments/metadata.js";
+import { ImageRefused, MAX_IMAGE_PIXELS, withoutMetadata } from "../../attachments/metadata.js";
 import { messages } from "../../i18n/messages.js";
 import { emitWebhook } from "../../webhooks/webhooks.js";
 import { iso } from "../../lib/time.js";
@@ -400,7 +401,10 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const widget = c.get("widget");
       const conv = await ownedConversationOr404(c, param(c, "id"));
       const assistant = await getAssistant(sql, conv.tenant_id, conv.assistant_id);
-      if (!assistant || widget.features.attachments !== true) throw new ApiError(ErrorCode.FilesUnavailable, "attachments are not enabled for this assistant");
+      // While a person handles the conversation, with files to a person on (1.0.50), the person sees what is sent: no
+      // model has to read it.
+      const toPerson = conv.mode === "human" && widget.features.attachmentsToPerson === true;
+      if (!assistant || (widget.features.attachments !== true && !toPerson)) throw new ApiError(ErrorCode.FilesUnavailable, "attachments are not enabled for this assistant");
       // Before the file is read or stored, or counted against the visitor's allowance.
       requireAck(c, conv);
       await s.limiter.hit(`att:sub:${sess.widgetId}:${sess.subjectId}`, 30, 3600);
@@ -409,16 +413,22 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       if (!data.byteLength) throw new ApiError(ErrorCode.FileEmpty, "the file is empty");
       const name = cleanName(query.name);
       const image = sniffImage(data);
-      // While a person handles the conversation (1.0.50), the person sees what is sent: no model has to read it.
-      const toPerson = conv.mode === "human";
       if (image) {
         if (!toPerson && !imagesOn(widget, assistant.model_alias)) throw new ApiError(ErrorCode.FilesUnavailable, "this assistant cannot read images");
         if (data.byteLength > ATTACHMENT_MAX_BYTES) throw tooLarge("image larger than 3.75 MiB", ATTACHMENT_MAX_BYTES);
-        await storageQuota(conv.tenant_id, data.byteLength);
+        // Stored without what the picture says about where and when it was taken, or the camera (EXIF, XMP, text
+        // chunks); a damaged picture, or one too large to draw, is refused before it counts.
+        let clean: Uint8Array;
+        try {
+          clean = withoutMetadata(data, image);
+        } catch (err) {
+          if (!(err instanceof ImageRefused)) throw err;
+          if (err.reason === "too_large") throw new ApiError(ErrorCode.FileTooLarge, err.message, { pixels: MAX_IMAGE_PIXELS });
+          throw new ApiError(ErrorCode.FileUnreadable, "the image is damaged: take or save it again");
+        }
+        await storageQuota(conv.tenant_id, clean.byteLength);
         await dailyUploadBytes(c, data.byteLength);
-        // Stored without what the picture says about where and when it was taken, or the camera (EXIF, XMP, text chunks).
-        const clean = withoutMetadata(data, image);
-        const att = await storeAttachment({ tenantId: conv.tenant_id, conversationId: conv.id, mediaType: image, name, data: clean });
+        const att = await storeAttachment({ tenantId: conv.tenant_id, conversationId: conv.id, mediaType: image, name: storedName(name, image), data: clean });
         return c.json(att, 201);
       }
       if (!toPerson && !filesOn(widget, assistant.model_alias)) throw new ApiError(ErrorCode.FilesUnavailable, "this assistant cannot read files: attach an image (PNG, JPEG, GIF or WebP)");
@@ -431,7 +441,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       await dailyUploadBytes(c, data.byteLength);
       // With PII masking on, the model and the stored copy only ever see the masked text.
       const text = assistant.redact_pii ? redactPii(file.text) : file.text;
-      const att = await storeAttachment({ tenantId: conv.tenant_id, conversationId: conv.id, mediaType: file.mediaType, name: name ?? "file", data, text, truncated: file.truncated });
+      const att = await storeAttachment({ tenantId: conv.tenant_id, conversationId: conv.id, mediaType: file.mediaType, name: storedName(name ?? "file", file.mediaType), data, text, truncated: file.truncated });
       return c.json(att, 201);
     },
   );
@@ -1038,8 +1048,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const conv = await ownedConversationOr404(c, param(c, "id"));
       requireAck(c, conv);
       if (conv.mode !== "human") throw conflictBecause("nobody from the team has joined; ask with POST /v1/conversations/{id}/runs", "assistant_mode", { mode: "assistant" });
-      if (body.attachmentIds?.length && c.get("widget").features.attachments !== true) {
-        throw new ApiError(ErrorCode.FilesUnavailable, "attachments are not enabled for this assistant");
+      if (body.attachmentIds?.length && c.get("widget").features.attachmentsToPerson !== true) {
+        throw new ApiError(ErrorCode.FilesUnavailable, "files to a person are not enabled for this widget");
       }
       await s.limiter.hit(`msg:sub:${sess.widgetId}:${sess.subjectId}`, 30, 60);
       const assistant = await getAssistant(sql, conv.tenant_id, conv.assistant_id);

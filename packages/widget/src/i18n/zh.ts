@@ -70,6 +70,7 @@ export default {
   uploading: "正在上传 {name}",
   filesNotReady: "请重试或移除没有上传成功的文件。",
   imageUnreadable: "无法读取这张图片。",
+  imageDamaged: "图片已损坏：请重新拍摄或重新保存。",
   imageViewer: "图片",
   closeImage: "关闭图片",
   attachImage: "添加图片",

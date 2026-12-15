@@ -70,6 +70,7 @@ export default {
   uploading: "{name} をアップロード中",
   filesNotReady: "アップロードできなかったファイルを再試行するか削除してください。",
   imageUnreadable: "画像を読み取れません。",
+  imageDamaged: "画像が破損しています。撮り直すか、保存し直してください。",
   imageViewer: "画像",
   closeImage: "画像を閉じる",
   attachImage: "画像を添付",

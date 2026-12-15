@@ -346,7 +346,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 button.ga-image{padding:0;cursor:zoom-in;font:inherit}
 button.ga-image:disabled{cursor:default}
 button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-accent));outline-offset:2px}
-.ga-viewer{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:56px 16px 16px;background:rgba(10,12,16,.88);border-radius:inherit}
+.ga-viewer{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:56px 16px 16px;background:rgba(10,12,16,.97);border-radius:inherit}
 .ga-viewer img{max-width:100%;max-height:100%;object-fit:contain;border-radius:var(--ga-radius-md);background:#fff}
 .ga-viewer-x{position:absolute;top:8px;inset-inline-end:8px;width:44px;height:44px;border:0;border-radius:50%;display:grid;place-items:center;cursor:pointer;background:rgba(255,255,255,.14);color:#fff}
 .ga-viewer-x:hover{background:rgba(255,255,255,.24)}

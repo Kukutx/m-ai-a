@@ -38,8 +38,11 @@ export const BUDGET_CHECK_MS = 30_000;
 const publicAck = (a: ReturnType<typeof privacyAckOf>): PublicWidgetConfig["privacyAck"] =>
   a && { version: a.version, url: a.url, texts: a.texts, reaskDays: a.reaskDays };
 
-/** The widget's stored features for the public config; the leave-a-contact form's is set apart (only when offered). */
-const featuresShown = ({ contactForm: _form, ...rest }: WidgetRow["features"]) => rest;
+/**
+ * The widget's stored features for the public config; the leave-a-contact form and files to a person (1.0.50) are set
+ * apart (only when on, so other configs stay as they were).
+ */
+const featuresShown = ({ contactForm: _form, attachmentsToPerson: _person, ...rest }: WidgetRow["features"]) => rest;
 
 export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache): void {
   /** Whether each widget's daily token budget was used up, as last checked (per process). */
@@ -139,8 +142,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           voice: widget.features.voice ?? false,
           attachments: widget.features.attachments === true && models.supportsVision(assistant.model_alias),
           files: widget.features.attachments === true && models.hasLanguageModel(assistant.model_alias),
-          // To a person of the team (1.0.50): absent while attachments are off, so those configs are as before.
-          ...(widget.features.attachments === true ? { attachmentsToPerson: true } : {}),
+          // To a person of the team (1.0.50): absent while off (the default), so those configs are as before.
+          ...(widget.features.attachmentsToPerson === true ? { attachmentsToPerson: true } : {}),
           helpCenter: widget.features.helpCenter === true,
           // Visitors may keep a conversation on their device (1.0.49), for this many days; absent while off, and with
           // local storage (where it is stored but not offered, as the console shows it).

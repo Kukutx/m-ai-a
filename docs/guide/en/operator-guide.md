@@ -123,7 +123,7 @@ If the visitor closed the page, they may see your reply the next time they open 
 
 **Draft with AI gives an error.** No language model is available, or it did not answer. Write the reply yourself and tell your administrator.
 
-**The visitor sent a file.** You see it in the conversation: click to open an image, or to download a file. While you handle the conversation, visitors can send files to you too, when the widget allows attachments. Treat them as confidential.
+**The visitor sent a file.** You see it in the conversation: click to open an image, or to download a file. While you handle the conversation, visitors can send files to you too, when the widget allows files to the team. Treat them as confidential.
 
 **Can I see older conversations of the same visitor?** In **Conversations**, if your role allows it, with the visitor id shown in the Inbox.
 

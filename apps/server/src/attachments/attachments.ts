@@ -6,6 +6,10 @@ import type { ParseLimits } from "../knowledge/parse.js";
 import { ApiError, badRequest } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import type { ImageInput } from "../models/types.js";
+import { bomEncoding, declaredCharset } from "../knowledge/decode.js";
+import { storedName } from "./names.js";
+
+export { cleanName, storedName } from "./names.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 type MediaType = Attachment["mediaType"];
@@ -63,6 +67,9 @@ export async function readFileText(
               : "text/plain"
             : null;
   if (!mediaType) throw new ApiError(ErrorCode.FileType, "unsupported file: use PDF, Word (.docx), text, Markdown or CSV, or an image");
+  // The content must be what the type says, also for a person (who opens the file) and for a file without text.
+  const wrong = contentProblem(kind!, bytes, o.contentType);
+  if (wrong) throw new ApiError(ErrorCode.FileType, wrong);
   let text: string;
   let partial = false;
   try {
@@ -87,15 +94,62 @@ export async function readFileText(
   return { mediaType, text: text.slice(0, FILE_TEXT_MAX_CHARS), truncated };
 }
 
-/** A display name without paths or control characters. */
-export function cleanName(name: string | null | undefined): string | null {
-  const n = (name ?? "")
-    .replace(/[\\/]+/g, "_")
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\u007f]/g, "")
-    .trim()
-    .slice(0, 200);
-  return n || null;
+/**
+ * Why the bytes are not a file of `kind`, or null. A PDF starts with its header; a Word file is a ZIP holding the
+ * document and no macros; text holds no control characters (an executable or an archive renamed .txt or .csv).
+ */
+export function contentProblem(kind: "pdf" | "docx" | "markdown" | "text" | "html", bytes: Buffer, contentType: string): string | null {
+  if (kind === "pdf") return bytes.subarray(0, 5).toString("latin1") === "%PDF-" ? null : "the file is not a PDF";
+  if (kind === "docx") {
+    const names = zipNames(bytes);
+    if (!names?.includes("word/document.xml")) return "the file is not a Word document (.docx)";
+    if (names.some((n) => /(^|\/)vbaProject\.bin$/i.test(n))) return "Word files with macros are not accepted";
+    return null;
+  }
+  return looksBinary(bytes, contentType) ? "the file is not text" : null;
+}
+
+/** Bytes that are not text: control characters other than tab, line and page breaks (a DOS end-of-file mark may end it). */
+function looksBinary(bytes: Buffer, contentType: string): boolean {
+  const bom = bomEncoding(bytes);
+  const declared = declaredCharset(contentType);
+  const wide = bom?.startsWith("utf-16") ? bom : declared?.startsWith("utf-16") ? declared : null;
+  let sample: string;
+  try {
+    sample = wide ? new TextDecoder(wide).decode(bytes) : bytes.toString("latin1");
+  } catch {
+    return true;
+  }
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x08\x0e-\x19\x1b-\x1f]|\x1a(?!$)/.test(sample)) return true;
+  if (wide || declared) return false;
+  // No charset said: UTF-8, else the Western single-byte text the reader falls back to (bytes it leaves undefined are not).
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return false;
+  } catch {
+    return /[\x81\x8d\x8f\x90\x9d]/.test(sample);
+  }
+}
+
+/** The entry names of a ZIP archive, from its central directory; null when there is none to follow. */
+export function zipNames(b: Buffer): string[] | null {
+  if (b.length < 22 || b.readUInt32LE(0) !== 0x04034b50) return null;
+  // The end record: the last 22 bytes, or before a comment of up to 64 KiB.
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 0xffff); i--) {
+    if (b.readUInt32LE(i) !== 0x06054b50) continue;
+    const count = b.readUInt16LE(i + 10);
+    let at = b.readUInt32LE(i + 16);
+    const names: string[] = [];
+    for (let k = 0; k < count; k++) {
+      if (at + 46 > b.length || b.readUInt32LE(at) !== 0x02014b50) return null;
+      const n = b.readUInt16LE(at + 28);
+      names.push(b.subarray(at + 46, at + 46 + n).toString("utf8"));
+      at += 46 + n + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32);
+    }
+    return names;
+  }
+  return null;
 }
 
 interface AttachmentRow {
@@ -222,7 +276,8 @@ export async function deleteUnsentAttachment(sql: Sql, tenantId: string, convers
 
 /** Serve an attachment so a browser can only ever display an image, and downloads a file (never runs anything). */
 export function attachmentResponse(a: { mediaType: MediaType; name?: string | null; data: Buffer }, cache: string): Response {
-  const name = (a.name ?? "file").replace(/["\\\r\n]/g, "_");
+  // Also for files stored before 1.0.50: the name has the extension of the type served.
+  const name = (storedName(a.name ?? "file", a.mediaType) ?? "file").replace(/["\\\r\n]/g, "_");
   return new Response(new Uint8Array(a.data), {
     headers: {
       "content-type": a.mediaType,

@@ -81,6 +81,8 @@ export interface Strings {
   uploading: string;
   filesNotReady: string;
   imageUnreadable: string;
+  /** The server refused a picture whose file is damaged (1.0.50): nothing drawable is left once it is cut where it breaks. */
+  imageDamaged: string;
   /** The picture viewer of the chat: its name, and closing it. */
   imageViewer: string;
   closeImage: string;

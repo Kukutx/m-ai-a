@@ -1111,6 +1111,12 @@ export const Widget = z.object({
      * for the team. Off by default: turn it on once the privacy notice covers it.
      */
     contactForm: z.boolean(),
+    /**
+     * Files to a person of the team (1.0.50): while someone from the team handles the conversation, visitors can send
+     * them images and documents, whatever the assistant's model can read. They are kept with the conversation. Off by
+     * default: turn it on once the privacy notice covers it.
+     */
+    attachmentsToPerson: z.boolean(),
     /** Absent = local. */
     storage: WidgetStorage.optional(),
     /**
@@ -1211,6 +1217,8 @@ const FeaturesInput = z.object({
   helpCenter: z.boolean().default(false),
   /** The leave-a-contact form (1.0.49); off by default. */
   contactForm: z.boolean().default(false),
+  /** Files to a person of the team (1.0.50); off by default. */
+  attachmentsToPerson: z.boolean().default(false),
   /** Absent = local. */
   storage: WidgetStorage.optional(),
   /** Visitors may keep a conversation on their device (with `storage: "session"`, 1.0.49). Absent = false. */
@@ -1250,7 +1258,7 @@ export const WidgetInput = z.object({
   allowedOrigins: WidgetFields.allowedOrigins.default([]),
   theme: ThemeInput.default({ preset: "default", accentColor: "#2563eb", mode: "auto", position: "bottom-right", radius: 16, icon: "chat", iconUrl: null, launcherLabel: null, teaser: null, teaserDelay: 8, notice: null, noticeUrl: null, links: [] }),
   defaultLocale: WidgetFields.defaultLocale.default(null),
-  features: FeaturesInput.default({ feedback: true, sources: true, history: true, voice: false, attachments: false, helpCenter: false, contactForm: false }),
+  features: FeaturesInput.default({ feedback: true, sources: true, history: true, voice: false, attachments: false, attachmentsToPerson: false, helpCenter: false, contactForm: false }),
   dailyTokenBudget: WidgetFields.dailyTokenBudget.default(null),
   access: WidgetFields.access.default("everyone"),
   signInUrl: WidgetFields.signInUrl.default(null),

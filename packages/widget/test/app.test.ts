@@ -3677,6 +3677,20 @@ describe("files picked (1.0.50)", () => {
     expect(w.$(".ga-tray-bad")).toBeNull();
   });
 
+  it("says a picture the server cannot read is damaged, and that an SVG is a type not accepted (1.0.50)", async () => {
+    const w = mount(undefined, {}, filesOn((path, method) =>
+      path === "/v1/conversations/conv_1/attachments" && method === "POST" ? json({ error: { code: "file_unreadable", message: "the image is damaged" } }, 400) : undefined,
+    ));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("foto.png"), new File(["<svg xmlns='http://www.w3.org/2000/svg'/>"], "logo.svg", { type: "image/svg+xml" }));
+    await until(() => w.$(".ga-tray-bad"));
+    const errors = w.$(".ga-tray-error")!.textContent!;
+    expect(errors).toContain(`foto.png: ${IT.imageDamaged}`);
+    expect(errors).toContain(`logo.svg: ${IT.fileUnsupported}`);
+    expect(w.$(".ga-tray-retry")).toBeNull();
+  });
+
   it("a file taken off the tray stops its upload, or is removed from the server", async () => {
     const up = gate();
     let signal: AbortSignal | undefined;
@@ -3815,5 +3829,35 @@ describe("files picked (1.0.50)", () => {
     expect(w.$(".ga-viewer")).toBeNull();
     expect(w.root.activeElement).toBe(thumb);
     expect(w.$(".ga-panel")!.classList.contains("ga-open")).toBe(true);
+  });
+
+  it("on a phone's full-screen chat, keeps Tab and Esc inside the picture, and closes the picture with the chat", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width: 640px"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+    const w = mount(undefined, {}, filesOn((path, method) => (path === "/v1/conversations/conv_1/attachments" && method === "POST" ? stored("att_5", "foto.png") : undefined)));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("foto.png"));
+    await until(() => w.$(".ga-tray-item") && !w.$(".ga-tray-bar"));
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => w.$<HTMLButtonElement>(".ga-msg-user button.ga-image:not([disabled])"));
+    w.$<HTMLButtonElement>(".ga-msg-user button.ga-image")!.click();
+    // What the panel sees of the keys pressed in the picture (its focus trap moves the focus on Tab, Esc closes it).
+    const seen: string[] = [];
+    w.$(".ga-panel")!.addEventListener("keydown", (e) => seen.push((e as KeyboardEvent).key));
+    const key = (k: string, shiftKey = false) => w.$(".ga-viewer-x")!.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true, cancelable: true, composed: true }));
+    key("Tab");
+    key("Tab", true);
+    expect(w.root.activeElement).toBe(w.$(".ga-viewer-x"));
+    key("Escape");
+    expect(seen).toEqual([]);
+    expect(w.$(".ga-viewer")).toBeNull();
+    expect(w.$(".ga-panel")!.classList.contains("ga-open")).toBe(true);
+    // Closed with the picture open: reopened, the chat shows the conversation, not the picture.
+    w.$<HTMLButtonElement>(".ga-msg-user button.ga-image")!.click();
+    expect(w.$(".ga-viewer")).not.toBeNull();
+    w.handle.close();
+    expect(w.$(".ga-viewer")).toBeNull();
+    w.handle.open();
+    expect(w.$(".ga-viewer")).toBeNull();
   });
 });

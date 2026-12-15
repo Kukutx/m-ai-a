@@ -2416,5 +2416,7 @@
 "Font names": "Nomi dei caratteri",
 "As on the site: the chat takes the font of the page it is on. Other fonts: font names separated by commas; the site must load them, and the device's own font is used for any it does not have.": "Come nel sito: la chat usa il carattere della pagina in cui si trova. Altri caratteri: nomi dei caratteri separati da virgole; il sito deve caricarli, e dove mancano si usa il carattere del dispositivo.",
 "Applies to all the chat's text, on top of the text size each visitor has set in the browser, which the chat always follows.": "Vale per tutto il testo della chat, in aggiunta alla dimensione del testo che ogni visitatore ha impostato nel browser, che la chat segue sempre.",
-"E.g. \"Titillium Web\", Arial. Letters, digits, spaces, hyphens and quotes only.": "Per esempio \"Titillium Web\", Arial. Solo lettere, cifre, spazi, trattini e virgolette."
+"E.g. \"Titillium Web\", Arial. Letters, digits, spaces, hyphens and quotes only.": "Per esempio \"Titillium Web\", Arial. Solo lettere, cifre, spazi, trattini e virgolette.",
+"Files to the team": "File agli operatori",
+"While someone from the team handles a conversation, visitors can send them images and documents (PDF, Word, text), also ones the assistant cannot read. The files reach the team and are kept with the conversation. Turn it on only once your privacy notice covers it.": "Mentre un operatore del team segue una conversazione, i visitatori possono inviargli immagini e documenti (PDF, Word, testo), anche quelli che l'assistente non sa leggere. I file arrivano al team e restano con la conversazione. Attivalo solo quando l'informativa privacy lo prevede."
 }

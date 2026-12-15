@@ -578,7 +578,6 @@ export class Composer {
 
   // ---------------------------------------------------------------- images and files
   private canAttach(): boolean {
-    const f = this.d.env.cfg?.features;
     // To the assistant and, from 1.0.50, to the person handling the chat.
     const k = this.kinds();
     return (k.images || k.files) && !this.filesOff && this.d.nav.view === "chat";
@@ -681,7 +680,8 @@ export class Composer {
           added.push(p);
           continue;
         }
-        why = t.imageUnreadable;
+        // A type no image is accepted as (SVG, HEIC...) is named so, not as unreadable.
+        why = ATTACHMENT_IMAGE_TYPES.includes(file.type) ? t.imageUnreadable : f.files ? t.fileUnsupported : t.imageUnsupported;
       } else if (f.files && isReadableFile(file)) {
         if (file.size > ATTACHMENT_FILE_MAX_BYTES) why = t.fileTooLarge;
         else {

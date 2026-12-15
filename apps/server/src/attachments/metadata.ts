@@ -4,28 +4,41 @@
  * stored copy (what the team and the model see) keeps only what draws the picture: its pixels, colour profile and
  * orientation. Done by walking the file's own structure, without decoding it, so the picture is unchanged.
  *
- * A file whose structure cannot be followed is kept as it was (it passed the type check by its first bytes, and a
- * damaged file may still show): stripping is best effort, never a reason to refuse a picture.
+ * Only what was walked and judged safe is kept. Where the structure cannot be followed (a cut file, a wrong length),
+ * everything from there on is left out, as a damaged file's rest could hold anything; what remains is kept when it is
+ * still a picture (a cut photo shows its upper part), else the file is refused (ImageRefused "damaged"). So is a picture
+ * of more than MAX_IMAGE_PIXELS, which would take more memory to draw than a phone or the model has ("too_large").
  */
 import type { Attachment } from "@m-ai-a/protocol";
 
-/** Other types are returned as they are. */
+/** About 50 megapixels: more than any phone camera saves by default (a bomb of a few KB can claim billions). */
+export const MAX_IMAGE_PIXELS = 50_000_000;
+
+/** A picture that is not stored: damaged (nothing drawable left), or too large to draw. */
+export class ImageRefused extends Error {
+  constructor(readonly reason: "damaged" | "too_large") {
+    super(reason === "damaged" ? "the image is damaged" : `the image has more than ${MAX_IMAGE_PIXELS / 1_000_000} megapixels`);
+  }
+}
+
+const damaged = () => new ImageRefused("damaged");
+const checkSize = (w: number, h: number) => {
+  if (w * h > MAX_IMAGE_PIXELS) throw new ImageRefused("too_large");
+};
+
+/** The picture without its metadata (the same array when it had none). Other types are returned as they are. */
 export function withoutMetadata(data: Uint8Array, type: Attachment["mediaType"]): Uint8Array {
-  try {
-    switch (type) {
-      case "image/jpeg":
-        return jpeg(data) ?? data;
-      case "image/png":
-        return png(data) ?? data;
-      case "image/webp":
-        return webp(data) ?? data;
-      case "image/gif":
-        return gif(data) ?? data;
-      default:
-        return data;
-    }
-  } catch {
-    return data;
+  switch (type) {
+    case "image/jpeg":
+      return jpeg(data);
+    case "image/png":
+      return png(data);
+    case "image/webp":
+      return webp(data);
+    case "image/gif":
+      return gif(data);
+    default:
+      return data;
   }
 }
 
@@ -43,18 +56,27 @@ const ascii = (b: Uint8Array, at: number, n: number) => String.fromCharCode(...b
 
 // ------------------------------------------------------------------ JPEG
 /**
- * Kept: JFIF (APP0), the ICC colour profile (APP2 "ICC_PROFILE"), Adobe's colour transform (APP14, needed to draw CMYK
- * files) and every segment that is not metadata, also between the scans of a progressive file. Dropped: EXIF and XMP
- * (APP1), Photoshop/IPTC (APP13), other application segments and comments, bytes outside any segment, and everything
- * after the end of the picture (a second picture with its own EXIF, a phone's video or trailer). The orientation goes
- * back in as a minimal EXIF of one tag, so a photo taken upright still shows upright.
+ * Kept: JFIF (APP0 starting "JFIF", not its thumbnail extension JFXX), the ICC colour profile (APP2 "ICC_PROFILE"),
+ * Adobe's colour transform (APP14 "Adobe", needed to draw CMYK files) and the segments that code the picture (frame,
+ * tables, scans, restart interval), also between the scans of a progressive file. Dropped: EXIF and XMP (APP1),
+ * Photoshop/IPTC (APP13), other application segments, comments and unknown markers, bytes outside any segment, and
+ * everything after the end of the picture (a second picture with its own EXIF, a phone's video or trailer). The
+ * orientation goes back in as a minimal EXIF of one tag, so a photo taken upright still shows upright.
  */
-function jpeg(b: Uint8Array): Uint8Array | null {
-  if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+/** Start of frame (SOF0-3, 5-7, 9-11, 13-15): the picture's size and coding. */
+const isFrame = (m: number) => m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc;
+/** Tables and parameters: DHT, DAC, DQT, DNL, DRI, DHP, EXP. */
+const JPEG_TABLES = new Set([0xc4, 0xcc, 0xdb, 0xdc, 0xdd, 0xde, 0xdf]);
+
+function jpeg(b: Uint8Array): Uint8Array {
+  if (b[0] !== 0xff || b[1] !== 0xd8) throw damaged();
   const parts: Uint8Array[] = [b.subarray(0, 2)];
   let orientation = 0;
   let i = 2;
   let changed = false;
+  let frame = false;
+  let scans = 0;
+  let ended = false;
   while (i < b.length) {
     if (b[i] !== 0xff) {
       // Bytes outside any segment (decoders skip them): dropped, up to the next marker.
@@ -85,16 +107,25 @@ function jpeg(b: Uint8Array): Uint8Array | null {
     }
     if (marker === 0xd9) {
       parts.push(b.subarray(start, i));
+      ended = true;
       if (i < b.length) changed = true;
       break;
     }
-    if (i + 2 > b.length) return null;
-    const len = (b[i]! << 8) | b[i + 1]!;
-    if (len < 2 || i + len > b.length) return null;
+    // A segment whose length cannot be read, or runs past the end: the file is cut here.
+    const len = i + 2 <= b.length ? (b[i]! << 8) | b[i + 1]! : 0;
+    if (len < 2 || i + len > b.length) {
+      changed = true;
+      break;
+    }
     const end = i + len;
+    const body = b.subarray(i + 2, end);
     // Start of scan: its header, then the coded data up to the next marker (0xFF followed by neither a stuffed 0x00 nor
     // a restart marker); a progressive file has more segments and scans after it.
     if (marker === 0xda) {
+      if (!frame) {
+        changed = true;
+        break;
+      }
       let k = end;
       for (;;) {
         k = b.indexOf(0xff, k);
@@ -106,19 +137,39 @@ function jpeg(b: Uint8Array): Uint8Array | null {
         if (n === 0x00 || (n !== undefined && n >= 0xd0 && n <= 0xd7)) k += 2;
         else break;
       }
-      parts.push(b.subarray(start, k));
+      parts.push(b.subarray(start, Math.min(k, b.length)));
+      scans++;
       i = k;
       continue;
     }
-    const body = b.subarray(i + 2, end);
-    const app = marker >= 0xe0 && marker <= 0xef;
-    const keep = !(marker === 0xfe || (app && marker !== 0xe0 && marker !== 0xee && !(marker === 0xe2 && ascii(body, 0, 12) === "ICC_PROFILE\0")));
+    if (isFrame(marker)) {
+      // Precision, height, width.
+      if (body.length < 6) {
+        changed = true;
+        break;
+      }
+      checkSize((body[3]! << 8) | body[4]!, (body[1]! << 8) | body[2]!);
+      frame = true;
+    }
+    const keep =
+      isFrame(marker) ||
+      JPEG_TABLES.has(marker) ||
+      (marker === 0xe0 && ascii(body, 0, 5) === "JFIF\0") ||
+      (marker === 0xe2 && ascii(body, 0, 12) === "ICC_PROFILE\0") ||
+      (marker === 0xee && ascii(body, 0, 5) === "Adobe");
     if (keep) parts.push(b.subarray(start, end));
     else {
       changed = true;
       if (marker === 0xe1 && ascii(body, 0, 6) === "Exif\0\0") orientation ||= exifOrientation(body.subarray(6));
     }
     i = end;
+  }
+  // Nothing that draws a picture before the cut.
+  if (!frame || !scans) throw damaged();
+  if (!ended) {
+    // A cut file still shows what was received: its end goes back on.
+    parts.push(Uint8Array.of(0xff, 0xd9));
+    changed = true;
   }
   if (!changed) return b;
   // Right after SOI (and JFIF, which must come first when present).
@@ -156,30 +207,52 @@ function orientationExif(o: number): Uint8Array {
 
 // ------------------------------------------------------------------ PNG
 /**
- * Kept: the chunks that draw the picture (critical ones, transparency, colour, gamma, pixel size, animation). Dropped:
- * everything else, among them eXIf, the text chunks (tEXt, zTXt, iTXt, where XMP and comments live), tIME, content
- * credentials (caBX) and private chunks, and anything after IEND.
+ * Kept: the chunks that draw the picture (IHDR, PLTE, IDAT, IEND, transparency, colour, gamma, pixel size, animation).
+ * Dropped: everything else, among them eXIf, the text chunks (tEXt, zTXt, iTXt, where XMP and comments live), tIME,
+ * content credentials (caBX), private and unknown chunks, and anything after IEND.
  */
-const PNG_KEEP = new Set(["tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "sBIT", "bKGD", "pHYs", "hIST", "sPLT", "acTL", "fcTL", "fdAT", "cICP", "mDCV", "cLLI", "mDCv", "cLLi"]);
+const PNG_KEEP = new Set(["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "sBIT", "bKGD", "pHYs", "hIST", "sPLT", "acTL", "fcTL", "fdAT", "cICP", "mDCV", "cLLI", "mDCv", "cLLi"]);
+const PNG_IEND = Uint8Array.of(0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82);
 
-function png(b: Uint8Array): Uint8Array | null {
+function png(b: Uint8Array): Uint8Array {
   const parts: Uint8Array[] = [b.subarray(0, 8)];
   let i = 8;
   let changed = false;
+  let header = false;
+  let data = false;
+  let ended = false;
   while (i < b.length) {
-    if (i + 12 > b.length) return null;
+    // A chunk cut short: the file is cut here.
+    if (i + 12 > b.length) {
+      changed = true;
+      break;
+    }
     const len = ((b[i]! << 24) >>> 0) + ((b[i + 1]! << 16) | (b[i + 2]! << 8) | b[i + 3]!);
     const end = i + 12 + len;
-    if (end > b.length) return null;
+    if (end > b.length) {
+      changed = true;
+      break;
+    }
     const type = ascii(b, i + 4, 4);
-    // Critical chunks (an upper-case first letter) always stay: a decoder that does not know one cannot draw the file.
-    if (type.charCodeAt(0) < 0x61 || PNG_KEEP.has(type)) parts.push(b.subarray(i, end));
+    if (type === "IHDR") {
+      if (header || len < 8) throw damaged();
+      checkSize(((b[i + 8]! << 24) >>> 0) + ((b[i + 9]! << 16) | (b[i + 10]! << 8) | b[i + 11]!), ((b[i + 12]! << 24) >>> 0) + ((b[i + 13]! << 16) | (b[i + 14]! << 8) | b[i + 15]!));
+      header = true;
+    } else if (!header) throw damaged();
+    if (type === "IDAT") data = true;
+    if (PNG_KEEP.has(type)) parts.push(b.subarray(i, end));
     else changed = true;
     i = end;
     if (type === "IEND") {
+      ended = true;
       if (i < b.length) changed = true;
       break;
     }
+  }
+  if (!header || !data) throw damaged();
+  if (!ended) {
+    parts.push(PNG_IEND);
+    changed = true;
   }
   return changed ? concat(parts) : b;
 }
@@ -191,22 +264,45 @@ function png(b: Uint8Array): Uint8Array | null {
  */
 const WEBP_KEEP = new Set(["VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "ICCP"]);
 
-function webp(b: Uint8Array): Uint8Array | null {
-  if (b.length < 12) return null;
+const u24 = (b: Uint8Array, at: number) => b[at]! | (b[at + 1]! << 8) | (b[at + 2]! << 16);
+
+/** The size a WebP chunk's payload says, where it says one: [width, height], or null. */
+function webpSize(type: string, p: Uint8Array): [number, number] | null {
+  if (type === "VP8X" && p.length >= 10) return [u24(p, 4) + 1, u24(p, 7) + 1];
+  if (type === "VP8L" && p.length >= 5 && p[0] === 0x2f) {
+    const bits = p[1]! | (p[2]! << 8) | (p[3]! << 16) | (p[4]! << 24);
+    return [(bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1];
+  }
+  if (type === "VP8 " && p.length >= 10 && p[3] === 0x9d && p[4] === 0x01 && p[5] === 0x2a) return [(p[6]! | (p[7]! << 8)) & 0x3fff, (p[8]! | (p[9]! << 8)) & 0x3fff];
+  return null;
+}
+
+function webp(b: Uint8Array): Uint8Array {
+  if (b.length < 12) throw damaged();
   const parts: Uint8Array[] = [];
   let i = 12;
   let changed = false;
-  const riffEnd = 8 + ((b[4]! | (b[5]! << 8) | (b[6]! << 16)) + b[7]! * 0x1000000);
+  let picture = false;
+  const riffEnd = 8 + (u24(b, 4) + b[7]! * 0x1000000);
   const limit = Math.min(b.length, riffEnd);
-  if (b.length > riffEnd) changed = true;
-  while (i + 8 <= limit) {
-    const type = ascii(b, i, 4);
-    const size = (b[i + 4]! | (b[i + 5]! << 8) | (b[i + 6]! << 16)) + b[i + 7]! * 0x1000000;
+  // Bytes after the RIFF, or a RIFF longer than the file (cut): its size is written again.
+  if (b.length !== riffEnd) changed = true;
+  while (i < limit) {
+    const type = i + 8 <= limit ? ascii(b, i, 4) : "";
+    const size = i + 8 <= limit ? u24(b, i + 4) + b[i + 7]! * 0x1000000 : 0;
+    // A chunk cut short: the file is cut here.
+    if (!type || i + 8 + size > limit) {
+      changed = true;
+      break;
+    }
     const end = i + 8 + size + (size & 1);
-    if (i + 8 + size > limit) return null;
+    const payload = b.subarray(i + 8, i + 8 + size);
+    const dims = webpSize(type, payload);
+    if (dims) checkSize(dims[0], dims[1]);
+    if (type === "VP8 " || type === "VP8L" || type === "ANMF") picture = true;
     if (!WEBP_KEEP.has(type)) changed = true;
     else if (type === "VP8X" && size >= 1) {
-      const chunk = b.slice(i, Math.min(end, b.length));
+      const chunk = b.slice(i, Math.min(end, limit));
       // Bit 3: EXIF present, bit 2: XMP present.
       chunk[8] = chunk[8]! & ~0x0c;
       if (chunk[8] !== b[i + 8]) changed = true;
@@ -214,26 +310,33 @@ function webp(b: Uint8Array): Uint8Array | null {
     } else parts.push(b.subarray(i, Math.min(end, limit)));
     i = end;
   }
+  if (!picture) throw damaged();
   if (!changed) return b;
   const body = concat(parts);
-  const size = body.length + 4;
+  // A chunk of odd size cut before its padding byte gets it back.
+  const pad = body.length & 1 ? [Uint8Array.of(0)] : [];
+  const size = body.length + pad.length + 4;
   const head = new Uint8Array([0x52, 0x49, 0x46, 0x46, size & 0xff, (size >> 8) & 0xff, (size >> 16) & 0xff, (size >>> 24) & 0xff, 0x57, 0x45, 0x42, 0x50]);
-  return concat([head, body]);
+  return concat([head, body, ...pad]);
 }
 
 // ------------------------------------------------------------------ GIF
 /**
  * Dropped: comment extensions, application extensions other than the loop count (NETSCAPE2.0, ANIMEXTS1.0, so XMP
- * too), and anything after the trailer.
+ * too), unknown blocks, and anything after the trailer.
  */
-function gif(b: Uint8Array): Uint8Array | null {
-  if (b.length < 13) return null;
+function gif(b: Uint8Array): Uint8Array {
+  if (b.length < 13) throw damaged();
+  checkSize(b[6]! | (b[7]! << 8), b[8]! | (b[9]! << 8));
   let i = 13;
   const flags = b[10]!;
   if (flags & 0x80) i += 3 * (1 << ((flags & 7) + 1));
+  if (i > b.length) throw damaged();
   const parts: Uint8Array[] = [b.subarray(0, i)];
   let changed = false;
-  /** The end of a run of sub-blocks starting at `at`. */
+  let frames = 0;
+  let ended = false;
+  /** The end of a run of sub-blocks starting at `at`, or -1 when it is cut. */
   const blocks = (at: number): number => {
     while (at < b.length) {
       const n = b[at]!;
@@ -246,29 +349,32 @@ function gif(b: Uint8Array): Uint8Array | null {
     const intro = b[i]!;
     if (intro === 0x3b) {
       parts.push(b.subarray(i, i + 1));
+      ended = true;
       if (i + 1 < b.length) changed = true;
       break;
     }
-    if (intro === 0x2c) {
-      // Image descriptor, its local colour table, the LZW code size, then the data.
-      if (i + 10 > b.length) return null;
+    // Image descriptor, its local colour table, the LZW code size, then the data; an extension; else the file is cut here.
+    let end = -1;
+    if (intro === 0x2c && i + 10 <= b.length) {
+      checkSize(b[i + 5]! | (b[i + 6]! << 8), b[i + 7]! | (b[i + 8]! << 8));
       const f = b[i + 9]!;
-      let at = i + 10 + (f & 0x80 ? 3 * (1 << ((f & 7) + 1)) : 0) + 1;
-      at = blocks(at);
-      if (at < 0) return null;
-      parts.push(b.subarray(i, at));
-      i = at;
-      continue;
+      end = blocks(i + 10 + (f & 0x80 ? 3 * (1 << ((f & 7) + 1)) : 0) + 1);
+    } else if (intro === 0x21 && i + 2 <= b.length) end = blocks(i + 2);
+    if (end < 0) {
+      changed = true;
+      break;
     }
-    if (intro !== 0x21 || i + 2 > b.length) return null;
-    const label = b[i + 1]!;
-    const end = blocks(i + 2);
-    if (end < 0) return null;
-    const appId = label === 0xff && b[i + 2] === 11 ? ascii(b, i + 3, 11) : "";
-    const drop = label === 0xfe || (label === 0xff && appId !== "NETSCAPE2.0" && appId !== "ANIMEXTS1.0");
+    const appId = intro === 0x21 && b[i + 1] === 0xff && b[i + 2] === 11 ? ascii(b, i + 3, 11) : "";
+    const drop = intro === 0x21 && (b[i + 1] === 0xfe || (b[i + 1] === 0xff && appId !== "NETSCAPE2.0" && appId !== "ANIMEXTS1.0"));
     if (drop) changed = true;
     else parts.push(b.subarray(i, end));
+    if (intro === 0x2c) frames++;
     i = end;
+  }
+  if (!frames) throw damaged();
+  if (!ended) {
+    parts.push(Uint8Array.of(0x3b));
+    changed = true;
   }
   return changed ? concat(parts) : b;
 }

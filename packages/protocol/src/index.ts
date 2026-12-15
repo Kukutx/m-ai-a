@@ -245,8 +245,9 @@ export const PublicWidgetConfig = z.object({
     /** Visitors can attach files (PDF, Word, text), read as text by the model. Absent before 1.0.29. */
     files: z.boolean().optional(),
     /**
-     * Attachments are on for the widget (1.0.50): while a person of the team handles the conversation, visitors can send
-     * them images and files, whatever the assistant's model can read. Absent: only what `attachments` and `files` say.
+     * Files to a person (1.0.50, the widget's own setting): while a person of the team handles the conversation,
+     * visitors can send them images and files, whatever the assistant's model can read. Absent while off: only what
+     * `attachments` and `files` say, and no files while a person handles it.
      */
     attachmentsToPerson: z.boolean().optional(),
     /** Home, Messages and Help tabs; the Help tab browses the knowledge as articles. Absent before 1.0.29. */

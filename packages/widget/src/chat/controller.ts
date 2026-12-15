@@ -519,7 +519,7 @@ export class ChatController {
       } catch (err) {
         // Something to do first (sign in, the notice, a pause): the file waits and goes with the question, which shows it.
         if (abort.signal.aborted || needsSignIn(err) || privacyAckVersion(err) !== null || (err instanceof ApiError && err.code === "widget_paused")) return {};
-        return { state: "failed", error: uploadErrorText(env.t, err), retryable: retryableUpload(err) };
+        return { state: "failed", error: uploadErrorText(env.t, err, p.image), retryable: retryableUpload(err) };
       }
     };
     p.uploading = upload().then((r) => {
@@ -555,7 +555,7 @@ export class ChatController {
           // The conversation is gone, the visitor must sign in, or acknowledge the privacy notice first (the file
           // waits in the tray meanwhile): handled like any other request.
           if (needsSignIn(err) || (err instanceof ApiError && err.status === 404) || privacyAckVersion(err) !== null) throw err;
-          p.error = uploadErrorText(env.t, err);
+          p.error = uploadErrorText(env.t, err, p.image);
           p.state = "failed";
           p.retryable = retryableUpload(err);
           throw new UploadFailed(err);

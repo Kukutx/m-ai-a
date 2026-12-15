@@ -28,8 +28,9 @@ export function openImage(from: HTMLElement, url: string, name: string, t: Strin
       e.stopPropagation();
       done();
     } else if (e.key === "Tab") {
-      // The close button is the dialog's only control: the focus stays on it.
+      // The close button is the dialog's only control: the focus stays on it (not moved by the panel's focus trap).
       e.preventDefault();
+      e.stopPropagation();
       close.focus();
     }
   });

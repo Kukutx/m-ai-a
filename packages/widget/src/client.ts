@@ -163,7 +163,6 @@ const subOf = (t: string): string => {
 /** How long a page that kept a signed-in user's state waits for identify() before it goes on without it. */
 export const IDENTIFY_GRACE_MS = 3000;
 
-/** Typed client for the public /v1 API, with session management and resumable SSE. */
 /** How an upload reports its progress (0 to 1) and is stopped. */
 export interface Transfer {
   onProgress?: (share: number) => void;
@@ -200,6 +199,7 @@ function withProgress(url: string, method: string, headers: Record<string, strin
   });
 }
 
+/** Typed client for the public /v1 API, with session management and resumable SSE. */
 export class Client {
   private session: Session | null = null;
   private sessionPromise: Promise<Session> | null = null;
