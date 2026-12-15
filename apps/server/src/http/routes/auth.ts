@@ -47,6 +47,8 @@ import { authorizationUrl, completeLogin, discover, newAuthRequest, OidcError, t
 import { canManageRole, permissionsOf, requireOwner } from "../../auth/permissions.js";
 import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
+import { readSignInPage } from "../../lib/signInPage.js";
+import { readConsoleTheme } from "../../lib/consoleTheme.js";
 import { deriveKey, oldSaltKey } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
@@ -133,14 +135,16 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Name, subtitle, logo address (`logoUrl`), accent colour and support contact for the console's sign-in page: the organization's own when " +
         "the installation has exactly one active organization, otherwise the product default (all null); and the installation's language " +
-        "(`language`, DEFAULT_LANGUAGE), which the console uses when neither a saved choice nor the browser gives one it has. Nothing else is returned. Supports If-None-Match.",
+        "(`language`, DEFAULT_LANGUAGE), which the console uses when neither a saved choice nor the browser gives one it has; and the installation's " +
+        "sign-in page (`page`, 1.0.51: texts, image addresses on this server, who provides the service; null fields are not shown) and the consoles' " +
+        "theme (`theme`, 1.0.51). Nothing else is returned. Supports If-None-Match.",
       auth: "none", response: { status: 200, schema: SignInBrand },
     },
     async (c) => {
       const brand = (await signInTenant(sql))?.brand ?? { ...DEFAULT_BRAND };
       const logo = logoImage(brand.logo);
       // `logo` (inline) stays for consoles that do not read logoUrl yet.
-      const body: SignInBrand = { ...brand, logoUrl: logo ? signInLogoUrl(logo) : null, language: defaultLanguage() };
+      const body: SignInBrand = { ...brand, logoUrl: logo ? signInLogoUrl(logo) : null, language: defaultLanguage(), page: (await readSignInPage(sql)).page, theme: (await readConsoleTheme(sql)).name };
       const etag = brandEtag(body);
       c.header("Cache-Control", "public, max-age=60");
       c.header("ETag", etag);
@@ -244,7 +248,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, { method: "get", path: "/v1/admin/me", tag: A, summary: "The caller: API key or console user, role, permissions and the console brand", auth: "admin", response: { status: 200, schema: Me } },
     async (c) => {
       const a = c.get("actor");
-      const brand = await readBrand(sql, a.tenantId);
+      const brand = { ...(await readBrand(sql, a.tenantId)), theme: (await readConsoleTheme(sql)).name };
       return c.json({ type: a.type, id: a.id, name: a.name, email: a.email, role: a.role, permissions: permissionsOf(a.role), tenantId: a.tenantId, brand });
     });
 

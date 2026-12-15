@@ -23,6 +23,10 @@ import {
   TenantSettingsPatch,
   UsageExport,
   UsageExportQuery,
+  ConsoleThemePatch,
+  ConsoleThemeView,
+  SignInPagePatch,
+  SignInPageView,
   VendorSettingsPatch,
   VendorSettingsView,
   TopicReport,
@@ -52,6 +56,8 @@ import { capacity } from "../../insights/capacity.js";
 import { usageCsv, usageExport } from "../../insights/usageExport.js";
 import { countedRun, unansweredRun } from "../../insights/unanswered.js";
 import { readVendor, tenantMayChangeVendor, vendorView, writeVendor } from "../../lib/vendor.js";
+import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signInPage.js";
+import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleTheme } from "../../lib/consoleTheme.js";
 import {
   createWebhook,
   deleteWebhook,
@@ -411,6 +417,57 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const saved = await writeVendor(sql, body, { name: actorName(c), tenantId: tid(c) });
       if (!saved) throw forbidden("the vendor settings are shared by every organisation on this installation: its operator sets them", { reason: "shared_installation" });
       return c.json(vendorView(saved, true, tid(c)));
+    });
+
+  // The console's sign-in page: one for the installation, with the same rules as the vendor details above.
+  route(app, {
+      method: "get", path: "/v1/admin/settings/sign-in-page", tag: A, summary: "The console's sign-in page",
+      description:
+        "The texts beside the sign-in form, its images (addresses on this server) and the lines about who provides the service, for the whole " +
+        "installation (1.0.51). null = not shown, or the product's own text. `editable` is false when the platform API is on or the installation " +
+        "has more than one tenant: then the operator sets it (PATCH /v1/platform/sign-in-page). `updatedBy` is null when a person of another tenant saved it.",
+      auth: "admin", response: { status: 200, schema: SignInPageView },
+    },
+    async (c) => c.json(signInPageView(await readSignInPage(sql), await tenantMayChangeVendor(sql, platformApi), tid(c))));
+
+  route(app, {
+      method: "patch", path: "/v1/admin/settings/sign-in-page", tag: A, summary: "Update the console's sign-in page",
+      description:
+        "Fields left out stay as they are; `null` clears one. Images are addresses on this server that start with `/` (the console shows no " +
+        "image from another site). 403 with `reason: \"platform_operator\"` when the platform API is on, and with `reason: \"shared_installation\"` " +
+        "when the installation has more than one tenant: its operator sets the page then.",
+      auth: "admin", body: SignInPagePatch, response: { status: 200, schema: SignInPageView },
+    },
+    async (c, { body }) => {
+      if (platformApi) throw forbidden("the platform operator manages the sign-in page of this installation", { reason: "platform_operator" });
+      const saved = await writeSignInPage(sql, body, { name: actorName(c), tenantId: tid(c) });
+      if (!saved) throw forbidden("the sign-in page is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
+      return c.json(signInPageView(saved, true, tid(c)));
+    });
+
+  // The look of both consoles: one of the product's themes, for the whole installation (same rules again).
+  route(app, {
+      method: "get", path: "/v1/admin/settings/console-theme", tag: A, summary: "The consoles' theme",
+      description:
+        "The theme both consoles use on this installation (1.0.51), and the themes to choose from (`themes`, the default first). An organization's " +
+        "accent colour applies on top of any theme. `editable` as for the sign-in page.",
+      auth: "admin", response: { status: 200, schema: ConsoleThemeView },
+    },
+    async (c) => c.json(consoleThemeView(await readConsoleTheme(sql), await tenantMayChangeVendor(sql, platformApi), tid(c))));
+
+  route(app, {
+      method: "patch", path: "/v1/admin/settings/console-theme", tag: A, summary: "Change the consoles' theme",
+      description:
+        "`name`: one of `themes` (400 with `reason: \"theme_unknown\"` otherwise); `null` goes back to the default. Pages opened afterwards use it. " +
+        "403 with `reason: \"platform_operator\"` or `\"shared_installation\"` as for the sign-in page.",
+      auth: "admin", body: ConsoleThemePatch, response: { status: 200, schema: ConsoleThemeView },
+    },
+    async (c, { body }) => {
+      if (platformApi) throw forbidden("the platform operator manages the theme of this installation", { reason: "platform_operator" });
+      const saved = await writeConsoleTheme(sql, body, { name: actorName(c), tenantId: tid(c) });
+      if (!saved) throw forbidden("the theme is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
+      forgetConsoleTheme();
+      return c.json(consoleThemeView(saved, true, tid(c)));
     });
 
   // ----------------------------------------------------------------- audit log

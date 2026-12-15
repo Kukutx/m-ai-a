@@ -102,6 +102,9 @@ importers:
       '@m-ai-a/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@m-ai-a/tokens':
+        specifier: workspace:*
+        version: link:../../packages/tokens
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0

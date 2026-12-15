@@ -32,6 +32,8 @@ import { playbookRoutes } from "./routes/playbooks.js";
 import { opsRoutes } from "./routes/ops.js";
 import { publicRoutes } from "./routes/public.js";
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
+import { themedPage } from "./consolePage.js";
+import { pageTheme } from "../lib/consoleTheme.js";
 import { serveDir } from "./static.js";
 import { demoSitesPayload, findDemoGallery, galleryKey } from "../templates/gallery.js";
 
@@ -68,6 +70,18 @@ export function resolveWidgetDir(configured: string | undefined): string {
   return configured ?? join(repoRoot, "packages", "widget", "dist");
 }
 export const CONSOLE_DIR = join(here, "..", "..", "static");
+
+/** The classic console's page rule. */
+export const CONSOLE_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'";
+
+/** The brand fonts of @m-ai-a/tokens (fonts.css and its WOFF2 files, one copy in the repository), or null without the package. */
+export function resolveFontsDir(): string | null {
+  try {
+    return dirname(fileURLToPath(import.meta.resolve("@m-ai-a/tokens/fonts.css")));
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The demo page's rule. It is served on the console's origin, whose tabs hold console sign-ins: scripts only from this
@@ -210,14 +224,13 @@ export function createApp(s: Services): Hono<AppEnv> {
   }
 
   if (s.cfg.SERVE_CONSOLE) {
-    const serveConsole = serveDir({
-      root: CONSOLE_DIR,
-      cacheControl: () => "no-cache",
-      headers: {
-        "content-security-policy":
-          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'",
-      },
-    });
+    const serveConsole = serveDir({ root: CONSOLE_DIR, cacheControl: () => "no-cache", headers: { "content-security-policy": CONSOLE_CSP } });
+    // The console's page carries the installation's theme (consolePage.ts).
+    const consolePage = themedPage(join(CONSOLE_DIR, "admin", "index.html"), () => pageTheme(s.sql), { "content-security-policy": CONSOLE_CSP });
+    // The fonts a theme names, from the tokens package: a browser downloads one only when the theme's stack uses it.
+    const fontsDir = resolveFontsDir();
+    if (!fontsDir) s.log.warn("the fonts of @m-ai-a/tokens were not found (/admin/fonts/ answers 404)");
+    const serveFonts = fontsDir ? serveDir({ root: fontsDir, cacheControl: () => "public, max-age=86400" }) : null;
     const serveDemo = serveDir({ root: CONSOLE_DIR, cacheControl: () => "no-cache", headers: { "content-security-policy": DEMO_CSP } });
     // The browser side of passkeys, from its package (the console has no build step), loaded only when used.
     const webauthn = webAuthnBundle();
@@ -225,10 +238,20 @@ export function createApp(s: Services): Hono<AppEnv> {
       if (!webauthn) return c.notFound();
       return c.body(webauthn, 200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" });
     });
-    newConsoleRoutes(app, s, resolveNewConsoleDir(s.cfg.CONSOLE_NEXT_DIST_DIR));
+    newConsoleRoutes(app, s, resolveNewConsoleDir(s.cfg.CONSOLE_NEXT_DIST_DIR), () => pageTheme(s.sql));
     app.get("/", (c) => c.redirect("/admin/"));
     app.get("/admin", (c) => c.redirect("/admin/"));
-    app.get("/admin/*", async (c) => (await serveConsole(c, `admin/${c.req.path.slice("/admin/".length) || "index.html"}`)) ?? c.notFound());
+    app.get("/admin/fonts/*", async (c) => {
+      const rel = c.req.path.slice("/admin/fonts/".length);
+      // Only the stylesheet and the font files (not the licence's neighbours or anything else in the folder).
+      if (!serveFonts || !/^[\w.-]+\.(?:woff2|css)$/.test(rel)) return c.notFound();
+      return (await serveFonts(c, rel)) ?? c.notFound();
+    });
+    app.get("/admin/*", async (c) => {
+      const rel = c.req.path.slice("/admin/".length) || "index.html";
+      if (rel === "index.html") return (await consolePage(c)) ?? c.notFound();
+      return (await serveConsole(c, `admin/${rel}`)) ?? c.notFound();
+    });
     // The demo page embeds the widget like a third-party site would, on the console's origin: its own rule (DEMO_CSP).
     app.get("/demo", async (c) => (await serveDemo(c, "demo.html")) ?? c.notFound());
     app.get("/demo/demo.js", async (c) => (await serveDemo(c, "demo.js")) ?? c.notFound());

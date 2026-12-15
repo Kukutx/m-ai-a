@@ -15,11 +15,13 @@
     "openapi": "tsx src/cli/openapi.ts",
     "test": "vitest run",
     "rotate-secrets": "tsx --env-file-if-exists=../../.env src/cli/rotateSecrets.ts",
-    "console-access": "tsx --env-file-if-exists=../../.env src/cli/consoleAccess.ts"
+    "console-access": "tsx --env-file-if-exists=../../.env src/cli/consoleAccess.ts",
+    "theme": "node --disable-warning=ExperimentalWarning scripts/classicTheme.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
     "@m-ai-a/protocol": "workspace:*",
+    "@m-ai-a/tokens": "workspace:*",
     "@hono/node-server": "^2.1.11",
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/context-async-hooks": "3.1.1",
