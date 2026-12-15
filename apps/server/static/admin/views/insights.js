@@ -1,5 +1,5 @@
 // ------------------------------------------------------------------ insights
-import { allowed } from "../lib/auth.js";
+import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
 import { api, busySubmit, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely } from "../lib/ui.js";
@@ -55,7 +55,8 @@ export async function insights(main) {
       stat(tx("Satisfaction"), rate(ins.satisfaction)),
       stat(tx("Ratings"), `${fmtNumber(ins.feedbackUp)} 👍 · ${fmtNumber(ins.feedbackDown)} 👎`),
     ),
-    await topicsCard(days),
+    // Topic analyses cover every site's questions: not for people limited to some sites.
+    me?.widgetScope ? null : await topicsCard(days),
     ins.resolution?.engaged
       ? h("p", {
           class: "muted small",

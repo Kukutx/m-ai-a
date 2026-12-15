@@ -357,7 +357,8 @@ const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 
 /**
  * For a person limited to some sites (`sites`, 1.0.51): their sites' answers, budgets and conversation files; the
- * knowledge base, models and settings are shared, so they stay whole.
+ * knowledge base, models and settings are shared, so they stay whole. The organization's file cap and its count of
+ * searches by words only are left out: they are about every site.
  */
 export async function capacity(d: CapacityDeps, tenantId: string, days: number, timeZone: string, now = new Date(), sites: Sites = null): Promise<CapacityReport> {
   const { sql } = d;
@@ -620,7 +621,8 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
 
   const storage: CapacityReport["storage"] = {
     attachmentBytes: store?.bytes ?? 0,
-    attachmentCap: d.cfg.UPLOAD_STORAGE_PER_TENANT || null,
+    // The organization's cap: compared with every site's files, never with some sites'.
+    attachmentCap: sites ? null : d.cfg.UPLOAD_STORAGE_PER_TENANT || null,
     sources: store?.sources ?? 0,
     documents: store?.documents ?? 0,
     chunks: store?.chunks ?? 0,
@@ -657,7 +659,8 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
         const list = refusedList(r);
         return list ? [{ id: r.id, name: r.name, list }] : [];
       }),
-      keywordOnly: { failures: keyword.failures, lastAt: keyword.lastAt, target: keyword.deploymentId ? { id: keyword.deploymentId, name: nameOf(keyword.deploymentId) } : null },
+      // Searches of every site: not a figure of some sites.
+      ...(sites ? {} : { keywordOnly: { failures: keyword.failures, lastAt: keyword.lastAt, target: keyword.deploymentId ? { id: keyword.deploymentId, name: nameOf(keyword.deploymentId) } : null } }),
       // The assistants' aliases; for a model that cannot be called, every alias that lists it.
       aliasProblems: models
         .aliasProblems([...aliasRows.map((x) => x.model_alias), ...models.aliasNames()])

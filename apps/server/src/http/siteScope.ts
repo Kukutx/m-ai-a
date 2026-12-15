@@ -1,7 +1,8 @@
 /**
  * People limited to some sites (1.0.51, `console_users.widget_scope`): every admin route that reads or changes one
  * conversation, or one site, answers 404 for a conversation or a site outside the scope, as if it did not exist; erasing a visitor and their
- * memories (`/subjects`, across every site) is refused. Lists, counts and exports filter by the scope themselves, and
+ * memories (`/subjects`, across every site) and the topic analyses (`/insights/topics`, of every site's questions, or of
+ * an assistant's on all its sites) are refused. Lists, counts and exports filter by the scope themselves, and
  * the lists quoting visitors (insights) withhold the quotes (`canReadQuotes`).
  */
 import type { MiddlewareHandler } from "hono";
@@ -20,6 +21,7 @@ export function siteScope(s: Services): MiddlewareHandler<AppEnv> {
     if (!scope) return next();
     const path = c.req.path;
     if (/^\/v1\/admin\/subjects(?:\/|$)/.test(path)) throw forbidden("people limited to some sites cannot erase a visitor's data across every site", { reason: "site_scope" });
+    if (/^\/v1\/admin\/insights\/topics(?:\/|$)/.test(path)) throw forbidden("topic analyses cover the questions of every site: people limited to some sites neither read nor start them", { reason: "site_scope" });
     const w = WIDGET.exec(path);
     if (w && !scope.includes(decodeURIComponent(w[1]!))) throw notFound("widget");
     const m = ONE.exec(path);
