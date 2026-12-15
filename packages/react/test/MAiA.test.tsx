@@ -33,6 +33,15 @@ afterEach(async () => {
   warn.mockRestore();
 });
 
+/** The widget's own script tag, as a page that uses it has it (not added by the package). */
+const pageTag = () => {
+  const tag = document.createElement("script");
+  tag.src = `${SERVER}/widget/loader.js`;
+  tag.setAttribute("data-widget-id", "wgt_page");
+  document.head.appendChild(tag);
+  return tag;
+};
+
 /** The widget's host, its box and the box's id. */
 const placed = () => h.hosts().map((x) => x.parentElement?.id ?? x.parentElement?.tagName);
 
@@ -215,7 +224,7 @@ describe("<MAiA>", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("a server before 1.0.52 (no way to start again): a remount loads the script again, and only one tag stays", async () => {
+  it("an older server (its loader has no way to start again): a remount loads the script again, and only one tag stays", async () => {
     const view = render(<pkg.MAiA server={SERVER} widget="wgt_1" inline />);
     await settle();
     delete (window as unknown as { __mAiABoot?: unknown }).__mAiABoot;
@@ -230,13 +239,6 @@ describe("<MAiA>", () => {
   });
 
   describe("a page that has the widget's own script tag", () => {
-    const pageTag = () => {
-      const tag = document.createElement("script");
-      tag.src = `${SERVER}/widget/loader.js`;
-      tag.setAttribute("data-widget-id", "wgt_page");
-      document.head.appendChild(tag);
-      return tag;
-    };
 
     it("already run: <MAiA> leaves its widget as it is (a warning), the hook reaches it once per call, and an unmount keeps it", async () => {
       pageTag();
@@ -257,15 +259,19 @@ describe("<MAiA>", () => {
       expect(h.hosts()).toHaveLength(1);
     });
 
-    it("still on its way when <MAiA> adds its own: the page's widget is not taken as the package's, nor removed at unmount", async () => {
+    it("still on its way when <MAiA> mounts: <MAiA> waits for it, the page's widget keeps its own id, and an unmount keeps it", async () => {
       h.hold = true;
       pageTag();
       const view = render(<pkg.MAiA server={SERVER} widget="wgt_1" />);
       await settle();
-      // The page's tag runs first, then the package's, which finds a widget there.
+      // Nothing written for the page's tag to read, no second script.
+      expect(window.MAiAConfig).toBeUndefined();
+      expect(h.scripts()).toHaveLength(1);
       h.release();
       await settle();
-      expect(h.runs).toBe(2);
+      expect(h.runs).toBe(1);
+      expect(h.configs).toEqual([undefined]);
+      expect(h.hosts()[0]!.getAttribute("data-m-ai-a")).toBe("wgt_page");
       const page = window.MAiA;
       expect(h.hosts()).toHaveLength(1);
       expect(warn).toHaveBeenCalledWith("[m-ai-a] the page already has the widget (its own script tag): <MAiA> leaves it as it is");
@@ -275,6 +281,37 @@ describe("<MAiA>", () => {
       expect(h.hosts()).toHaveLength(1);
       expect(h.app.destroyed).toBe(0);
     });
+  });
+
+  it("a page's own tag that ran before and left no widget: <MAiA> waits a moment for it, then starts its own", async () => {
+    pageTag();
+    await settle();
+    window.MAiA!.destroy();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      render(<pkg.MAiA server={SERVER} widget="wgt_1" inline />);
+      await vi.advanceTimersByTimeAsync(WAIT_MS - 100);
+      expect(h.scripts()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(h.scripts()).toHaveLength(2);
+      expect(h.hosts().map((x) => x.getAttribute("data-m-ai-a"))).toEqual(["wgt_1"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("server: only an http(s) address; anything else starts nothing, with a warning", async () => {
+    for (const server of ["javascript:alert(1)", "assistant.example.com", "ftp://assistant.example.com"]) {
+      const view = render(<pkg.MAiA server={server} widget="wgt_1" inline />);
+      await settle();
+      expect(h.scripts(), server).toHaveLength(0);
+      expect(warn).toHaveBeenCalledWith(`[m-ai-a] <MAiA server> is not an http(s) address: ${JSON.stringify(server)}`);
+      view.unmount();
+    }
+    render(<pkg.MAiA server={`${SERVER}/`} widget="wgt_1" inline />);
+    await settle();
+    expect(h.scripts().map((x) => x.getAttribute("src"))).toEqual([`${SERVER}/widget/loader.js`]);
+    expect(h.hosts()).toHaveLength(1);
   });
 
   it("the loader cannot be loaded: an error event, a search refused, no widget", async () => {
@@ -297,6 +334,11 @@ describe("<MAiA>", () => {
     expect(await search).toBe(`[m-ai-a] failed to load ${SERVER}/widget/loader.js`);
     expect(h.scripts()).toHaveLength(0);
     expect(h.hosts()).toHaveLength(0);
+    // Nothing left for a script tag added later: the page's own starts its own widget.
+    expect(window.MAiAConfig).toBeUndefined();
+    pageTag();
+    await settle();
+    expect(h.hosts().map((x) => x.getAttribute("data-m-ai-a"))).toEqual(["wgt_page"]);
   });
 });
 

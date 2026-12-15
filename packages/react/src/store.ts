@@ -21,6 +21,15 @@ export const WAIT_MS = 3000;
 const isApi = (x: unknown): x is WidgetApi =>
   !!x && typeof x === "object" && typeof (x as WidgetApi).open === "function" && typeof (x as WidgetApi).version === "string";
 
+/** The widget's loader at any server: `<server>/widget/loader.js`. */
+const isLoader = (src: string): boolean => {
+  try {
+    return new URL(src).pathname.endsWith("/widget/loader.js");
+  } catch {
+    return false;
+  }
+};
+
 interface Live {
   api: WidgetApi;
   /** Started by this package (destroyed when no <MAiA> wants it), or loaded by the page's own script tag (kept). */
@@ -33,7 +42,7 @@ interface Live {
 
 /**
  * One widget per page, as the loader allows: the first mounted <MAiA> shows it, the others wait their turn. The loader
- * script is added once; after destroy() the widget starts again with window.__mAiABoot (loaders of 1.0.52 and later).
+ * script is added once; after destroy() the widget starts again with window.__mAiABoot (loaders that have it).
  * Tools, listeners, context and identity live here and are given again to each widget started, so a remount or an
  * option change keeps them.
  */
@@ -49,6 +58,9 @@ export class Store {
   private live: Live | null = null;
   private scheduled = false;
   private warned = new WeakSet<object>();
+  /** A loader tag of the page's own, still on its way when a <MAiA> came: waited for (WAIT_MS at most), its widget taken. */
+  private pageTag: HTMLScriptElement | null = null;
+  private pageTagsDone = new WeakSet<HTMLScriptElement>();
   /** The config last written for the loader: an unmount while it loads keeps its server and widget, quietly. */
   private lastConfig: LoaderConfig | null = null;
 
@@ -205,6 +217,8 @@ export class Store {
       }
       return this.flush();
     }
+    // The page's own loader tag still on its way would read the config written for ours: its widget comes first.
+    if (want && !this.live && !this.script && this.pageLoading()) return this.flush();
     const key = want ? keyOf(want) : "";
     if (want && this.script && want.server !== this.serverOfScript() && !this.warned.has(this.script)) {
       this.warned.add(this.script);
@@ -223,6 +237,29 @@ export class Store {
     if (this.live) this.teardown();
     if (want) this.start(want, key);
     this.flush();
+  }
+
+  /** Whether a loader tag of the page's own is still on its way (it is then waited for: its load, its error or WAIT_MS). */
+  private pageLoading(): boolean {
+    if (this.pageTag) return true;
+    const tag = [...document.querySelectorAll<HTMLScriptElement>("script[src]")].find(
+      (s) => !this.pageTagsDone.has(s) && !s.hasAttribute("data-m-ai-a-react") && isLoader(s.src),
+    );
+    if (!tag) return false;
+    this.pageTag = tag;
+    const done = () => {
+      clearTimeout(timer);
+      tag.removeEventListener("load", done);
+      tag.removeEventListener("error", done);
+      this.pageTagsDone.add(tag);
+      this.pageTag = null;
+      this.schedule();
+    };
+    // A tag that ran before (its widget destroyed since, or none started) has no load event to come.
+    const timer = setTimeout(done, WAIT_MS);
+    tag.addEventListener("load", done);
+    tag.addEventListener("error", done);
+    return true;
   }
 
   private writeConfig(cfg: LoaderConfig) {
@@ -252,7 +289,7 @@ export class Store {
       else this.failed("the loader did not start");
       return;
     }
-    // The first time, or a loader of a server before 1.0.52 (no __mAiABoot), which starts again only as a new script.
+    // The first time, or a loader of an older server (no __mAiABoot), which starts again only as a new script.
     this.script?.remove();
     const s = document.createElement("script");
     s.src = `${slot.server}/widget/loader.js`;
@@ -303,6 +340,8 @@ export class Store {
 
   private failed(message: string) {
     window.removeEventListener("m-ai-a:loaded", this.onRun);
+    // Not left for a script tag added later (the page's own) to read.
+    this.clearConfig();
     this.script?.remove();
     this.script = null;
     this.ran = false;

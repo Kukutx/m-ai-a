@@ -1,6 +1,6 @@
 # Example: a back office with the assistant in a side panel
 
-A small admin panel (Vite + React) with the m-ai-a assistant through [`@m-ai-a/react`](../../docs/react.md): a sidebar, a table of tickets, a ticket page, and the chat inline in a 360px column. It shows the parts a real panel needs:
+A small admin panel (Vite + React) with the m-ai-a assistant through [`@m-ai-a/react`](../../docs/react.md): a sidebar, a table of tickets, a ticket page, and the chat inline in a 360px column (on a phone or a narrow window: a sheet over the page, closed with the same button). It shows the parts a real panel needs:
 
 - `<MAiA inline>` in the side panel; the **Assistant** button in the top bar unmounts and mounts it again;
 - `identify()` with a token for the signed-in user (a fake one, Ada Example, from `dev-token.mjs`);

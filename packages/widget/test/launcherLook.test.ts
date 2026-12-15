@@ -198,6 +198,21 @@ describe("a widget that sets none of the 1.0.47 button settings", () => {
 });
 
 describe("button styles (launcherStyle, launcherSize)", () => {
+  it("the key listener goes with the widget (destroy, as the React package does before it starts the widget again)", async () => {
+    const add = vi.spyOn(document, "addEventListener");
+    const remove = vi.spyOn(document, "removeEventListener");
+    try {
+      await load({ launcherStyle: "pill", launcherLabel: "Chiedi a noi" });
+      const keys = add.mock.calls.filter(([type, , opts]) => type == "keydown" && opts === true).map(([, fn]) => fn);
+      expect(keys).toHaveLength(1);
+      api().destroy();
+      expect(remove.mock.calls.some(([type, fn, opts]) => type == "keydown" && fn === keys[0] && opts === true)).toBe(true);
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  });
+
   it("each style marks the button and brings its rules; the size sets the token; the button waits for the file", async () => {
     for (const [style, cls] of [
       ["icon", "ga-l-icon"],

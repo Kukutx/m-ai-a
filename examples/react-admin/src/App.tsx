@@ -1,11 +1,22 @@
 import { MAiA, useMAiA } from "@m-ai-a/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TICKETS, findTicket, type Status, type Ticket } from "./data";
 import { navigate, useRoute } from "./router";
 
 // The assistant server and the widget, from .env.local (see README.md).
 const SERVER: string | undefined = import.meta.env.VITE_MAIA_SERVER;
 const WIDGET: string | undefined = import.meta.env.VITE_MAIA_WIDGET;
+
+/** A phone or a narrow window (the width follows the text size, as in styles.css): the assistant is a sheet over the page. */
+const narrowQuery = matchMedia("(max-width: 48em)");
+const useNarrow = () =>
+  useSyncExternalStore(
+    (changed) => {
+      narrowQuery.addEventListener("change", changed);
+      return () => narrowQuery.removeEventListener("change", changed);
+    },
+    () => narrowQuery.matches,
+  );
 
 /** The signed-in user's token for the assistant, from the panel's own backend (here dev-token.mjs); null: not signed in. */
 async function assistantToken(): Promise<string | null> {
@@ -16,7 +27,16 @@ async function assistantToken(): Promise<string | null> {
 export function App() {
   const route = useRoute();
   const maia = useMAiA();
-  const [panel, setPanel] = useState(() => localStorage.getItem("example:assistant") !== "closed");
+  const narrow = useNarrow();
+  // The column's last state on a wide screen; on a narrow one the sheet starts closed (it would cover the page).
+  const [panel, setPanel] = useState(() => !narrowQuery.matches && localStorage.getItem("example:assistant") !== "closed");
+  const sheet = narrow && panel;
+  const toggleButton = useRef<HTMLButtonElement>(null);
+  // The sheet covers what had the focus ("Ask the assistant about it"): the focus goes to the button that closes it.
+  useEffect(() => {
+    const had = document.activeElement;
+    if (sheet && (!had || had === document.body || had.closest("[inert]"))) toggleButton.current?.focus();
+  }, [sheet]);
   const ticketId = /^\/tickets\/([\w-]+)$/.exec(route)?.[1];
   const page = ticketId ? "ticket" : route.startsWith("/tickets") ? "tickets" : "overview";
 
@@ -51,7 +71,7 @@ export function App() {
   );
 
   const togglePanel = () => {
-    localStorage.setItem("example:assistant", panel ? "closed" : "open");
+    if (!narrow) localStorage.setItem("example:assistant", panel ? "closed" : "open");
     setPanel(!panel);
   };
   const askAbout = (ticket: Ticket) => {
@@ -68,20 +88,34 @@ export function App() {
         </a>
         <span className="env">Example</span>
         <div className="topbar-end">
-          <button type="button" className="toggle" aria-expanded={panel} aria-controls={panel ? "assistant-panel" : undefined} onClick={togglePanel}>
+          {/* On a narrow screen, with the sheet open, the same button closes it (where it was opened). */}
+          <button
+            ref={toggleButton}
+            type="button"
+            className="toggle"
+            aria-expanded={panel}
+            aria-controls={panel ? "assistant-panel" : undefined}
+            aria-label={sheet ? "Close the assistant" : undefined}
+            onClick={togglePanel}
+          >
             <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-              <path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5zM12 4.5v11" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              {sheet ? (
+                <path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+              ) : (
+                <path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5zM12 4.5v11" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              )}
             </svg>
-            Assistant
+            {sheet ? "Close" : "Assistant"}
           </button>
           <span className="user">
             <span className="avatar" aria-hidden="true">AE</span>
-            Ada Example
+            <span className="user-name">Ada Example</span>
           </span>
         </div>
       </header>
 
-      <nav className="sidebar" aria-label="Main">
+      {/* Under the sheet: out of reach of the keyboard and screen readers while it covers them. */}
+      <nav className="sidebar" aria-label="Main" inert={sheet}>
         <a href="#/" aria-current={page === "overview" ? "page" : undefined}>
           Overview
         </a>
@@ -90,7 +124,7 @@ export function App() {
         </a>
       </nav>
 
-      <main className="content">
+      <main className="content" inert={sheet}>
         {page === "overview" && <Overview />}
         {page === "tickets" && <Tickets />}
         {page === "ticket" && <TicketPage id={ticketId!} onAsk={askAbout} />}

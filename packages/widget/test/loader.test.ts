@@ -666,6 +666,50 @@ describe("loader, removed and started again (the React package)", () => {
     await expect(gone.search("orari")).rejects.toThrow("destroyed");
   });
 
+  it("destroy() while the settings are on their way, and they fail: the page's listeners hear nothing", async () => {
+    for (const status of [500, 403]) {
+      let answer!: (r: Response) => void;
+      fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => (answer = r)));
+      const events: unknown[] = [];
+      (g.MAiA as unknown) = [["on", "error", (e: unknown) => events.push(e)]];
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await load({ "data-widget-id": "wgt_1" });
+        api().destroy();
+        answer({ ok: false, status, json: async () => ({}) } as unknown as Response);
+        await new Promise((r) => setTimeout(r, 20));
+        expect(events, String(status)).toEqual([]);
+        expect(document.querySelector("[data-m-ai-a]"), String(status)).toBeNull();
+      } finally {
+        warn.mockRestore();
+        for (const k of ["MAiA", "__mAiABoot"]) delete g[k];
+        document.head.innerHTML = "";
+      }
+    }
+  });
+
+  it("destroy() before the page is ready: when it is, no host is added and nothing is asked of the server", async () => {
+    const body = document.body;
+    body.remove();
+    const s = document.createElement("script");
+    s.type = "text/plain";
+    s.src = "https://assistant.example.com/widget/loader.js";
+    s.setAttribute("data-widget-id", "wgt_1");
+    document.head.appendChild(s);
+    vi.resetModules();
+    try {
+      await import("../src/loader.js");
+      expect(document.body).toBeNull();
+      api().destroy();
+    } finally {
+      document.documentElement.appendChild(body);
+    }
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-m-ai-a]")).toBeNull();
+  });
+
   it("destroy() while the chat UI is on its way: it is not started when it arrives", async () => {
     delete g.__mAiAMount;
     let tag: HTMLScriptElement | undefined;

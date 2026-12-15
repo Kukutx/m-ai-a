@@ -302,7 +302,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
   function loadApp(): Promise<void> {
     const l = lang;
     loading ??= Promise.all([
-      window.__mAiAMount || addScript(__APP_FILE__),
+      // A function, not an element of the page with that id (DOM clobbering).
+      typeof window.__mAiAMount == "function" || addScript(__APP_FILE__),
       // The texts of the language in use, beside the chat UI (which holds English), so it opens in that language.
       // A request still running after 3 seconds is stopped by a timer (browsers without AbortSignal.timeout too), so
       // it does not hold the chat up: English then, and the chat UI asks again.
@@ -311,7 +312,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       .then(([, t]) => {
         // Refused while the chat UI was on its way: it is not started (no open, no history entry).
         if (refused) return drop(refused);
-        if (app || !window.__mAiAMount) return;
+        if (app || typeof window.__mAiAMount != "function") return;
         app = window.__mAiAMount({ options, root, host, launcher, emit, initial, tools, strings: [l, t] });
         const queued = pending;
         pending = [];
@@ -391,6 +392,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       app?.destroy();
       app = null;
       host.remove();
+      // Nothing more reaches the page's listeners (a config that fails after this, for one).
+      listeners.clear();
       delete window.MAiA;
       delete window.EmbedAssistant; // alias until 1.0.48
     },
@@ -453,6 +456,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
 
   // ---------------------------------------------------------------- boot
   const boot = () => {
+    // Destroyed before the page was ready: no host, no request.
+    if (refused) return;
     (container ?? document.body).appendChild(host);
     // Prefetch public config (HTTP-cached) to theme the launcher and confirm the site is allowed.
     fetch(`${options.apiBase}/v1/widgets/${encodeURIComponent(options.widgetId)}/config`, { credentials: "omit" })
@@ -493,7 +498,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
           refused || cfg.paused || options.open || options.inline || scheduleTeaser(options.teaser ?? theme.teaser ?? "", options.teaserDelay ?? theme.teaserDelay ?? 8);
         if (look)
           // A widget started again (the React package) uses the file already loaded.
-          (window.__mAiALook ? Promise.resolve() : addScript(__LOOK_FILE__, 3e3))
+          (typeof window.__mAiALook == "function" ? Promise.resolve() : addScript(__LOOK_FILE__, 3e3))
             .then(() => refused || window.__mAiALook!(launcher!, options, cfg, api, teaser))
             // Not loaded within 3 seconds: the button as without the styles (a file that comes later is ignored).
             .catch(teaser)

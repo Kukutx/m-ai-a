@@ -535,8 +535,6 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   // Esc: a hover hint goes wherever the focus is; in the widget, Esc closes whatever hint shows (as its ×), the loader's
   // single hint too, and the focus in the hint goes to the button.
   const onKey = (e: KeyboardEvent) => {
-    // The widget was removed (destroy, or started again by the React package): no longer listened to.
-    if (!root.host.isConnected) return document.removeEventListener("keydown", onKey, true);
     if (e.key != "Escape") return;
     const inside = e.composedPath().includes(root.host);
     if (!own) {
@@ -552,6 +550,12 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     } else if (shown == "hover") hide();
   };
   document.addEventListener("keydown", onKey, true);
+  // Removed with the widget (the React package destroys it and starts it again on the same page).
+  const destroy = api.destroy;
+  api.destroy = () => {
+    document.removeEventListener("keydown", onKey, true);
+    destroy();
+  };
   api.on("open", () => {
     clearTimeout(timer);
     still = true;

@@ -17,10 +17,10 @@ npm install https://assistant.example.com/widget/m-ai-a-react.tgz
 That address always serves the server's current version, so after the server is upgraded the file changes and a lockfile that recorded the old one stops installing. For a project with a lockfile, install a fixed version instead, from the GitHub release of that version:
 
 ```sh
-npm install https://github.com/Kukutx/m-ai-a/releases/download/v1.0.52/m-ai-a-react-1.0.52.tgz
+npm install https://github.com/Kukutx/m-ai-a/releases/download/v<version>/m-ai-a-react-<version>.tgz
 ```
 
-or keep the file in the repository (`npm install ./vendor/m-ai-a-react-1.0.52.tgz`). pnpm and yarn take the same addresses. The package is not on the npm registry yet; once it is, `npm install @m-ai-a/react`.
+or keep the file in the repository (`npm install ./vendor/m-ai-a-react-<version>.tgz`). pnpm and yarn take the same addresses. The package is not on the npm registry yet; once it is, `npm install @m-ai-a/react`.
 
 React (`react` 18 or 19) is a peer dependency: the app's own React is used. The package has no other dependencies and ships ES modules with TypeScript types.
 
@@ -40,7 +40,7 @@ export function AssistantPanel() {
 }
 ```
 
-Inline, the chat has a frame of its own (a border and rounded corners). Docked to the edges of a side panel that has its own border (as in the example), leave it out with two of the widget's [design tokens](theming.md#design-tokens), set on the widget's element in your stylesheet: `.assistant-panel [data-m-ai-a] { --ga-inline-radius: 0; --ga-inline-border: none }` (servers 1.0.52 and later).
+Inline, the chat has a frame of its own (a border and rounded corners). Docked to the edges of a side panel that has its own border (as in the example), leave it out with two of the widget's [design tokens](theming.md#design-tokens), set on the widget's element in your stylesheet: `.assistant-panel [data-m-ai-a] { --ga-inline-radius: 0; --ga-inline-border: none }` (servers 1.0.50 and later).
 
 As the floating button, anywhere in the app (it renders nothing of its own):
 
@@ -54,7 +54,7 @@ The widget must allow the app's address: **Allowed websites** of the widget in t
 
 | Prop | Meaning |
 | --- | --- |
-| `server` | The assistant server, e.g. `https://assistant.example.com` (required). |
+| `server` | The assistant server, e.g. `https://assistant.example.com` (required). An address that is not `http:` or `https:` starts nothing, with a warning in the console. |
 | `widget` | The widget's id, `wgt_…`, from **Widgets** in the console (required). |
 | `inline` | Draw the chat inside the component's box, always open, without the floating button. Give the box a height, or let a flex column size it (`flex: 1; min-height: 0`). |
 | `id`, `className`, `style` | For the inline box. |
@@ -160,7 +160,9 @@ With nonces, pass the page's nonce as `nonce`: it is put on the loader's script 
 
 - One widget per page. The first `<MAiA>` mounted shows it; another one warns in the console and takes over when the first is unmounted.
 - The loader script is added once. React's StrictMode (effects run twice in development) and several components do not load it twice.
-- Unmounting the last `<MAiA>` removes the widget from the page, with its listeners and its `window.MAiA`. Mounting one again starts the widget again from the script already loaded, with the conversation kept in the browser. Servers before 1.0.52 have no way to start it again, so there the script is loaded once more, and a widget removed while it still loads may finish loading out of sight: use a server of 1.0.52 or later.
+- Unmounting the last `<MAiA>` removes the widget from the page, with its listeners and its `window.MAiA`. Mounting one again starts the widget again from the script already loaded, with the conversation kept in the browser. Servers before 1.0.50 have no way to start it again, so there the script is loaded once more, and a widget removed while it still loads may finish loading out of sight: use a server of 1.0.50 or later.
+- A `<MAiA>` unmounted while the loader is still on its way leaves nothing on the page, but the loader, once there, still asks the server for the widget's settings once (one request, nothing shown).
 - Changing `server` needs a page reload (a warning says so); changing `widget` or an option does not. While `widget` is empty (an id still being fetched), nothing starts.
-- Use either the script tag or `<MAiA>` on a page. A page that has the widget's own script tag keeps that widget: `<MAiA>` leaves it as it is (a warning says so), and the hook works with it.
+- Use either the script tag or `<MAiA>` on a page. A page that has the widget's own script tag keeps that widget: `<MAiA>` leaves it as it is (a warning says so), and the hook works with it. If that tag is still loading when `<MAiA>` mounts, `<MAiA>` waits for it (3 seconds at most) before it adds its own.
+- The inline box must be in the page's document: a box inside a shadow root (a web component's) is not supported, as the loader looks for it in the document.
 - One copy of the package per page: a second copy (a micro-frontend that bundles its own) loads the script again and does not know what the first one does. Let the shell share one copy.
