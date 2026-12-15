@@ -501,6 +501,20 @@ export function themeShape(name: ThemeName): Record<string, string> {
   return out;
 }
 
+/**
+ * The values of themeShape that read colour variables: the fills and the main button's shadow. A custom property
+ * that reads other variables is worked out on the element that declares it and inherited as it came out there, so
+ * these are declared beside the colours, in each scheme's block (generate.ts): a .dark inside a light page, a
+ * gallery panel or an element given an organisation's colour then gets its own fills, not the page's.
+ */
+export const FILL_VARS = ["button-fill", "button-fill-hover", "decor-fill", "tint-fill", "button-shadow"] as const;
+
+/** A theme's fills (FILL_VARS), as CSS custom properties without their "--". */
+export function themeFills(name: ThemeName): Record<string, string> {
+  const shape = themeShape(name);
+  return Object.fromEntries(FILL_VARS.map((k) => [k, shape[k]!]));
+}
+
 /** The colours an organisation's accent changes (brand.ts sets them on top of the theme). */
 export const ACCENT_COLORS: readonly AccentColor[] = [
   "primary", "primary-foreground", "primary-hover", "ring", "accent",

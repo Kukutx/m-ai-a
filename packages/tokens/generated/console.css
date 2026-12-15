@@ -16,11 +16,6 @@
   --label-tracking: 0.13em;
   --gradient-angle: 120deg;
   --gradient-via-at: 55%;
-  --button-fill: linear-gradient(var(--gradient-angle), var(--button-from), var(--button-via) var(--gradient-via-at), var(--button-to));
-  --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
-  --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
-  --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
-  --button-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent);
   --elevation-2xs: 0 1px rgb(18 48 47 / 0.04);
   --elevation-xs: 0 1px 2px 0 rgb(18 48 47 / 0.05);
   --elevation-sm: 0 1px 2px 0 rgb(18 48 47 / 0.04);
@@ -90,6 +85,11 @@
   --tint-from: #ddedee;
   --tint-to: #e7f7f1;
   --destructive-hover: #a33d34;
+  --button-fill: linear-gradient(var(--gradient-angle), var(--button-from), var(--button-via) var(--gradient-via-at), var(--button-to));
+  --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
+  --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
+  --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --button-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent);
 }
 
 .dark {
@@ -152,6 +152,11 @@
   --tint-from: #103537;
   --tint-to: #15352e;
   --destructive-hover: #f3877d;
+  --button-fill: linear-gradient(var(--gradient-angle), var(--button-from), var(--button-via) var(--gradient-via-at), var(--button-to));
+  --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
+  --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
+  --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --button-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent);
 }
 
 /* The "institutional" theme. */
@@ -166,11 +171,6 @@
   --label-tracking: 0.06em;
   --gradient-angle: 180deg;
   --gradient-via-at: 50%;
-  --button-fill: linear-gradient(var(--gradient-angle), var(--button-from), var(--button-via) var(--gradient-via-at), var(--button-to));
-  --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
-  --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
-  --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
-  --button-shadow: none;
   --elevation-2xs: 0 1px rgb(0 0 0 / 0.05);
   --elevation-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   --elevation-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
@@ -255,6 +255,11 @@
   --tint-from: #eef0f2;
   --tint-to: #eef0f2;
   --destructive-hover: #b22c44;
+  --button-fill: linear-gradient(var(--gradient-angle), var(--button-from), var(--button-via) var(--gradient-via-at), var(--button-to));
+  --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
+  --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
+  --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --button-shadow: none;
 }
 
 [data-console-theme="institutional"].dark,
@@ -318,6 +323,11 @@
   --tint-from: #262626;
   --tint-to: #262626;
   --destructive-hover: #ff7476;
+  --button-fill: linear-gradient(var(--gradient-angle), var(--button-from), var(--button-via) var(--gradient-via-at), var(--button-to));
+  --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
+  --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
+  --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --button-shadow: none;
 }
 
 @theme {

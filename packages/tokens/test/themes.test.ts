@@ -4,6 +4,7 @@ import {
   BRAND_FONT_FILES,
   consolePairs,
   DEFAULT_THEME,
+  FILL_VARS,
   gradientPairs,
   measureAll,
   THEME_ATTRIBUTE,
@@ -57,6 +58,19 @@ describe("the themes", () => {
   });
 });
 
+describe("the fills", () => {
+  // A variable that reads others is worked out where it is declared: declared on :root only, a .dark panel inside a
+  // light page (the gallery) or an element given an organisation's colour would draw the page's fills.
+  it("are declared with the colours of each scheme, in every theme, and nowhere else", () => {
+    const blocks = [...consoleCss().matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }));
+    const schemes = blocks.filter((b) => /--background:/.test(b.body));
+    expect(schemes.length).toBe(THEME_NAMES.length * 2);
+    for (const b of schemes) for (const k of FILL_VARS) expect(b.body, `${b.sel} ${k}`).toContain(`--${k}:`);
+    const others = blocks.filter((b) => !/--background:/.test(b.body));
+    for (const b of others) for (const k of FILL_VARS) expect(b.body, `${b.sel} ${k}`).not.toMatch(new RegExp(`^\\s*--${k}:`, "m"));
+  });
+});
+
 describe("the gradient", () => {
   it("is the designer's on the default theme: 120°, #0B6F7A → #0E8F86 at 55 % → #22B27F", () => {
     const c = themeColors("m-ai-a", "light");
@@ -85,7 +99,7 @@ describe("the gradient", () => {
       expect(new Set([c["decor-from"], c["decor-via"], c["decor-to"]]).size).toBe(1);
       expect(c["tint-from"]).toBe(c["tint-to"]);
     }
-    expect(consoleCss()).toMatch(/\[data-console-theme="institutional"\] \{[^}]*--button-shadow: none;/);
+    expect(consoleCss()).toMatch(/\[data-console-theme="institutional"\] \.light \{[^}]*--button-shadow: none;/);
   });
 });
 

@@ -64,7 +64,7 @@ export function AuthLayout({
         <div className={`flex w-full flex-col gap-6 ${wide ? "max-w-lg" : "max-w-sm"}`}>
           <div className="flex items-center gap-3 self-center">
             <BrandMark logoUrl={brand?.logoUrl} />
-            <div className="leading-tight">
+            <div className={brand?.logoUrl ? "leading-tight" : "text-center leading-tight"}>
               <div className="font-heading text-lg font-bold text-heading">{name}</div>
               <div className="text-sm text-muted-foreground">{brand?.subtitle ?? t("Admin console")}</div>
             </div>

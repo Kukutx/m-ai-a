@@ -121,7 +121,7 @@ function ConsoleLook({ brand }: { brand: TenantSettings["brand"] }) {
             value: brand.logo ? (
               <img src={brand.logo} alt={t("Current logo")} className="size-10 rounded-md border bg-background object-contain p-0.5" />
             ) : (
-              t("Built-in icon")
+              t("None: the name is shown alone")
             ),
           },
           {
