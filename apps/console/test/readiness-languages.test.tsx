@@ -139,6 +139,21 @@ describe("readiness list", () => {
     await waitFor(() => expect(api.mock.calls.at(-1)![1].body).toMatchObject({ fingerprint: "fp-2", revision: 5 }));
   });
 
+  it("says when the item is not open any more, and when a withdrawal met a change", async () => {
+    show(<ReadinessList readiness={readiness([{}, { id: "retention", state: "confirmed", confirmation: { by: "Ada", at: "2026-12-01T10:00:00Z", note: null, scope: "widget", outdated: false } as ReadinessItem["confirmation"] }])} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm…" }));
+    api.mockRejectedValueOnce(new ApiError(409, "conflict", "not_open", undefined, "not open"));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("This item is not open any more: it changed meanwhile. Close this window to see the list as it is now.")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    api.mockRejectedValueOnce(new ApiError(409, "conflict", "changed", undefined, "changed"));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    expect(await screen.findByText("This item changed meanwhile: it is shown as it is now.")).toBeTruthy();
+    expect(screen.queryByText(/could not do this/)).toBeNull();
+  });
+
   it("asks before dropping a typed note", async () => {
     show(<ReadinessList readiness={readiness([{}])} />);
     fireEvent.click(await screen.findByRole("button", { name: "Confirm…" }));
@@ -176,7 +191,7 @@ describe("versions as data", () => {
   });
 });
 
-function Texts({ onRemove = () => {}, initial = ["en"] }: { onRemove?: (code: string) => void; initial?: string[] }) {
+function Texts({ onRemove = () => {}, initial = ["en"], mainRequired = false }: { onRemove?: (code: string) => void; initial?: string[]; mainRequired?: boolean }) {
   const [codes, setCodes] = React.useState(initial);
   const tabs = useLanguageTabs();
   return (
@@ -186,7 +201,7 @@ function Texts({ onRemove = () => {}, initial = ["en"] }: { onRemove?: (code: st
         installation={installation}
         mainLanguage="it"
         codes={codes}
-        main={<input aria-label="Greeting (Italiano)" defaultValue="Ciao" />}
+        main={<input aria-label="Greeting (Italiano)" defaultValue="Ciao" required={mainRequired} />}
         version={(code) => <input aria-label={`Greeting (${code})`} required />}
         missing={(code) => (code === "en" ? 1 : 0)}
         onAdd={(code) => setCodes((c) => [...c, code])}
@@ -226,6 +241,8 @@ describe("language tabs", () => {
     expect(choices.map((c) => c.textContent)).toEqual(["Deutsch"]);
     fireEvent.click(choices[0]!);
     await waitFor(() => expect(screen.getByRole("tab", { name: "Deutsch" }).getAttribute("aria-selected")).toBe("true"));
+    // The new language's first field takes the focus, not the button that opened the list.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Greeting (de)")));
 
     fireEvent.click(screen.getByRole("button", { name: "Remove this language" }));
     expect(await screen.findByText("Remove the texts in Deutsch? They are deleted when you save.")).toBeTruthy();
@@ -233,6 +250,8 @@ describe("language tabs", () => {
     expect(removed).toHaveBeenCalledWith("de");
     expect(screen.queryByRole("tab", { name: "Deutsch" })).toBeNull();
     expect(screen.getAllByRole("tab")[0]!.getAttribute("aria-selected")).toBe("true");
+    // The question's button went with the language: the focus goes to the main texts' tab.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole("tab")[0]));
   });
 
   it("shows the tab of a field the browser refuses", async () => {
@@ -243,5 +262,18 @@ describe("language tabs", () => {
     });
     expect(screen.getByRole("tab", { name: /English/ }).getAttribute("aria-selected")).toBe("true");
     expect((hidden.closest("[role=tabpanel]") as HTMLElement).hidden).toBe(false);
+  });
+
+  it("shows only the first refused field's tab when one check refuses fields on two tabs", async () => {
+    wrap(<Texts mainRequired />);
+    fireEvent.click(screen.getByRole("tab", { name: /English/ }));
+    const main = screen.getByLabelText("Greeting (Italiano)") as HTMLInputElement;
+    main.value = "";
+    await act(async () => {
+      // The browser's order: every refused field, first to last, in one go.
+      main.dispatchEvent(new Event("invalid", { cancelable: true }));
+      screen.getByLabelText("Greeting (en)").dispatchEvent(new Event("invalid", { cancelable: true }));
+    });
+    expect((main.closest("[role=tabpanel]") as HTMLElement).hidden).toBe(false);
   });
 });

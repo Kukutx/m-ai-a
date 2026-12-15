@@ -22,7 +22,11 @@ function usedKeys(): Set<string> {
   // A text as the code means it: escapes such as \" read as the character.
   const keys = new (class extends Set<string> {
     override add(raw: string) {
-      return super.add(JSON.parse(`"${raw}"`) as string);
+      try {
+        return super.add(JSON.parse(`"${raw}"`) as string);
+      } catch {
+        throw new Error(`A text the catalogue check cannot read (write it without this escape): "${raw}"`);
+      }
     }
   })();
   for (const f of files(KIT)) for (const m of readFileSync(f, "utf8").matchAll(new RegExp(String.raw`\bkitText\(\s*` + STR, "g"))) keys.add(m[1]!);

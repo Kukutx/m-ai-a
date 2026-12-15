@@ -14,6 +14,9 @@ describe("count axis", () => {
     expect(countAxis(7)).toEqual({ top: 8, step: 2 });
     expect(countAxis(88)).toEqual({ top: 100, step: 20 });
     expect(countAxis(1234)).toEqual({ top: 1500, step: 500 });
+    // A value that is not a number (a field an older server leaves out) counts as none, and never hangs the page.
+    expect(countAxis(Number.NaN)).toEqual({ top: 1, step: 1 });
+    expect(countAxis(Number.POSITIVE_INFINITY)).toEqual({ top: 1, step: 1 });
   });
 });
 
@@ -74,6 +77,20 @@ describe("decoration", () => {
 });
 
 describe("trend", () => {
+  it("draws a period with no days or with values missing, and reads no day that is not there", async () => {
+    const asked: number[] = [];
+    const { unmount } = render(
+      <TrendChart label="Empty" series={[{ label: "Conversations", values: [], tone: "main" }]} days={[]} describe={(i) => (asked.push(i), "")} tip={(i) => (asked.push(i), { title: "", lines: [] })} />,
+    );
+    const chart = screen.getByRole("group", { name: "Empty" });
+    await act(async () => chart.focus());
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    expect(asked).toEqual([]);
+    unmount();
+    render(<TrendChart label="Gaps" series={[{ label: "Conversations", values: [3, Number.NaN, undefined as unknown as number], tone: "main" }]} days={["1", "2", "3"]} describe={() => ""} tip={() => ({ title: "", lines: [] })} />);
+    expect(screen.getByRole("group", { name: "Gaps" }).querySelector("path")!.getAttribute("d")).not.toContain("NaN");
+  });
+
   it("is one tab stop whose arrow keys, Home and End read the days", async () => {
     const days = ["1 Dec", "2 Dec", "3 Dec"];
     const values = [5, 0, 12];

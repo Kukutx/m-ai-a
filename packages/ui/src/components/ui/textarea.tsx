@@ -2,7 +2,7 @@ import * as React from "react"
 import { cn } from "../../lib/utils"
 
 // m-ai-a: shadcn's textarea with the designer's field (as input.tsx): the field surface, the theme's control border
-// (at 3:1), a larger radius, the placeholder colour; it grows with its text up to the rows a page gives it.
+// (at 3:1), a larger radius, the placeholder colour; it grows with its text (a page caps it with a max-h class).
 function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
   return (
     <textarea

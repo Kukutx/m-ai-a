@@ -29,22 +29,27 @@ export function classicHref({ pageId, open, query }: PageRef): string {
 /** Whether a page has moved to the new console. */
 export const movedPage = (pageId: string): boolean => Boolean(findPage(pageId)?.page.built);
 
-/** Inline link text to a page (in a sentence, a list, a card). */
-export const PageLink = React.forwardRef<HTMLAnchorElement, PageRef & { className?: string; children: React.ReactNode }>(function PageLink(
-  { pageId, open, query, className, children },
-  ref,
-) {
+/**
+ * Whether the new console opens this link: the page moved, and the link asks for nothing it cannot do yet (an item
+ * to open, a list to show). A moved page that cannot open the item sends it to the classic page that can.
+ */
+export const opensHere = ({ pageId, open, query }: PageRef): boolean => movedPage(pageId) && !open && Object.keys(query ?? {}).every((k) => k === "days");
+
+type PageLinkProps = PageRef & Omit<React.ComponentPropsWithoutRef<"a">, "href" | "target"> & { children: React.ReactNode };
+
+/** Inline link text to a page (in a sentence, a list, a card); a component's props (asChild) pass through. */
+export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(function PageLink({ pageId, open, query, children, ...rest }, ref) {
   const { t } = useI18n();
-  if (movedPage(pageId)) {
+  if (opensHere({ pageId, open, query })) {
     const days = Number(query?.days);
     return (
-      <Link ref={ref} to="/$pageId" params={{ pageId }} search={PERIODS.includes(days as Period) ? { days: days as Period } : {}} className={className}>
+      <Link ref={ref} {...rest} to="/$pageId" params={{ pageId }} search={PERIODS.includes(days as Period) ? { days: days as Period } : {}}>
         {children}
       </Link>
     );
   }
   return (
-    <a ref={ref} href={classicHref({ pageId, open, query })} target="_blank" rel="noopener" className={className}>
+    <a ref={ref} {...rest} href={classicHref({ pageId, open, query })} target="_blank" rel="noopener">
       {children}
       <ExternalLink aria-hidden="true" className="ms-1 inline-block size-3.5 align-baseline" />
       <span className="sr-only"> {t("(classic console, new tab)")}</span>
