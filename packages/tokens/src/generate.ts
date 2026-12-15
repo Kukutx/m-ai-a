@@ -35,6 +35,7 @@ export function consoleCss(): string {
     `  --focus-offset: ${focus.offset};`,
     `  --focus-halo: ${focus.halo};`,
     `  --target-min: ${consoleShape.targetMin};`,
+    `  --target-touch: ${consoleShape.targetTouch};`,
     `  --sidebar-width: ${consoleShape.sidebar.width};`,
     `  --sidebar-width-icon: ${consoleShape.sidebar.widthIcon};`,
     `  --sidebar-width-mobile: ${consoleShape.sidebar.widthMobile};`,

@@ -3,7 +3,7 @@
 // readers, and a trend whose days are reached and read with the keyboard.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { countAxis, monotonePath, ProgressRing, Sparkline, TrendChart } from "../src/components/ui/chart";
+import { boxStart, countAxis, dayLabels, monotonePath, ProgressRing, Sparkline, TrendChart } from "../src/components/ui/chart";
 
 afterEach(cleanup);
 
@@ -17,6 +17,38 @@ describe("count axis", () => {
     // A value that is not a number (a field an older server leaves out) counts as none, and never hangs the page.
     expect(countAxis(Number.NaN)).toEqual({ top: 1, step: 1 });
     expect(countAxis(Number.POSITIVE_INFINITY)).toEqual({ top: 1, step: 1 });
+  });
+});
+
+describe("day labels", () => {
+  it("keeps the first and the last, and never puts two closer than a slot", () => {
+    // 14 days on a laptop: the 13th day sits 43 px from the last, whose label ends at its day; it is left out.
+    expect(dayLabels(14, 560, 64)).toEqual([0, 2, 4, 6, 8, 10, 13]);
+    expect(dayLabels(0, 560, 64)).toEqual([]);
+    expect(dayLabels(1, 560, 64)).toEqual([0]);
+    expect(dayLabels(2, 60, 64)).toEqual([0, 1]);
+    for (const n of [3, 7, 14, 30, 31, 90, 91])
+      for (const w of [180, 260, 330, 560, 900, 1200])
+        for (const slot of [64, 80]) {
+          const shown = dayLabels(n, w, slot);
+          expect(shown[0]).toBe(0);
+          expect(shown.at(-1)).toBe(n - 1);
+          for (let k = 1; k < shown.length - 1; k++) {
+            expect(((shown[k]! - shown[k - 1]!) * w) / (n - 1)).toBeGreaterThanOrEqual(slot);
+            expect(((shown.at(-1)! - shown[k]!) * w) / (n - 1)).toBeGreaterThanOrEqual(slot);
+          }
+        }
+  });
+});
+
+describe("day box", () => {
+  it("stays inside the chart, centred over its day where there is room", () => {
+    expect(boxStart(150, 100, 300)).toBe(100);
+    // The last day of a phone's chart, with the text at 125 %: the box ends at the chart's edge.
+    expect(boxStart(240, 190, 245)).toBe(55);
+    expect(boxStart(10, 100, 300)).toBe(0);
+    // Wider than the chart: it starts at the chart's start (it wraps its words there).
+    expect(boxStart(100, 400, 300)).toBe(0);
   });
 });
 

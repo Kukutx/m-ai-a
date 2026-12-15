@@ -148,6 +148,24 @@ export interface TrendSeries {
 }
 
 /**
+ * The days that get a label under a trend `plotW` wide: as many as fit one each `slot`, always the first and the last.
+ * The first starts at its day and the last ends at its day, the others are centred, so one between is kept only a
+ * whole slot away from both.
+ */
+function dayLabels(n: number, plotW: number, slot: number): number[] {
+  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(plotW / slot))))
+  const gap = n > 1 ? plotW / (n - 1) : 0
+  return Array.from({ length: n }, (_, i) => i).filter(
+    (i) => i === 0 || i === n - 1 || (i % every === 0 && i * gap >= slot && (n - 1 - i) * gap >= slot),
+  )
+}
+
+/** Where a box `boxW` wide starts: centred over `at`, kept inside a chart `W` wide (at its start when wider). */
+function boxStart(at: number, boxW: number, W: number): number {
+  return Math.max(0, Math.min(at - boxW / 2, W - boxW))
+}
+
+/**
  * The trend of a period (her "Andamento"): the main series as a smooth area, a second one as a line, a dashed grid
  * on round values, the first and last day and a few between under it. The day under the pointer, a tap, or the
  * arrow keys (Home, End) is marked, with its values in a box above it and read out (`describe`).
@@ -175,7 +193,9 @@ function TrendChart({
   className?: string
 }) {
   const wrap = React.useRef<HTMLDivElement>(null)
+  const boxRef = React.useRef<HTMLDivElement>(null)
   const [width, setWidth] = React.useState(0)
+  const [boxW, setBoxW] = React.useState(0)
   const [active, setActive] = React.useState<number | null>(null)
   const id = React.useId()
   React.useLayoutEffect(() => {
@@ -203,9 +223,7 @@ function TrendChart({
   const plotH = H - top - bottom
   const x = (i: number) => left + (n > 1 ? (i / (n - 1)) * plotW : plotW / 2)
   const y = (v: number) => top + plotH - (v / peak) * plotH
-  // As many day labels as fit, always the first and the last.
-  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(plotW / (64 * zoom)))))
-  const shown = days.map((_, i) => i).filter((i) => i === 0 || i === n - 1 || (i % every === 0 && n - 1 - i >= every / 2))
+  const shown = dayLabels(n, plotW, 64 * zoom)
 
   const pick = (clientX: number) => {
     const el = wrap.current
@@ -222,7 +240,9 @@ function TrendChart({
     setActive(Math.min(n - 1, Math.max(0, to)))
   }
   const box = active !== null ? tip(active) : null
-  const boxLeft = active !== null ? Math.min(Math.max(x(active), 80), W - 80) : 0
+  // The box's own width (its words, at the person's text size) keeps it inside the chart.
+  React.useLayoutEffect(() => setBoxW(boxRef.current?.offsetWidth ?? 0), [active, W, zoom])
+  const boxLeft = active !== null ? boxStart(x(active), boxW, W) : 0
 
   return (
     <div data-slot="trend-chart" className={cn("relative w-full", className)}>
@@ -287,13 +307,14 @@ function TrendChart({
         </svg>
         {box ? (
           <div
+            ref={boxRef}
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 left-(--at) z-10 -translate-x-1/2 rounded-xl bg-heading px-3 py-2 text-xs text-card shadow-md"
+            className="pointer-events-none absolute top-0 left-(--at) z-10 w-max max-w-full rounded-xl bg-heading px-3 py-2 text-xs text-card shadow-md"
             style={{ "--at": `${boxLeft}px` } as React.CSSProperties}
           >
-            <div className="font-semibold whitespace-nowrap">{box.title}</div>
+            <div className="font-semibold">{box.title}</div>
             {box.lines.map((l, i) => (
-              <div key={i} className="flex items-center gap-1.5 whitespace-nowrap">
+              <div key={i} className="flex items-center gap-1.5">
                 <span className={cn("size-2 shrink-0 rounded-full", series[i]?.tone === "second" ? "bg-chart-2" : "bg-chart-1")} />
                 {l}
               </div>
@@ -322,4 +343,4 @@ function TrendLegend({ series, className }: { series: readonly Pick<TrendSeries,
   )
 }
 
-export { Sparkline, ProgressRing, TrendChart, TrendLegend }
+export { Sparkline, ProgressRing, TrendChart, TrendLegend, dayLabels, boxStart }
