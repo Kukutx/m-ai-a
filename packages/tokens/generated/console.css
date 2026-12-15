@@ -21,6 +21,7 @@
   --elevation-sm: 0 1px 2px 0 rgb(18 48 47 / 0.04);
   --elevation-md: 0 1px 3px 0 rgb(18 48 47 / 0.14);
   --elevation-lg: 0 8px 20px 0 rgb(4 60 66 / 0.14);
+  --elevation-xl: 0 30px 60px 0 rgb(4 60 66 / 0.12), 0 4px 14px 0 rgb(4 60 66 / 0.06);
 }
 
 /* The default theme, "m-ai-a". */
@@ -59,6 +60,7 @@
   --success-soft: #e1f5ec;
   --warning: #7a4a00;
   --warning-soft: #fff4e0;
+  --warning-line: #e7b24a;
   --attention: #b4441c;
   --attention-soft: #fdebe4;
   --count: #c8352a;
@@ -91,6 +93,7 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent);
 }
 
@@ -128,6 +131,7 @@
   --success-soft: #11342a;
   --warning: #f0b45c;
   --warning-soft: #352812;
+  --warning-line: #a8741c;
   --attention: #f79a7a;
   --attention-soft: #3b2119;
   --count: #c8473b;
@@ -160,6 +164,7 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent);
 }
 
@@ -180,6 +185,7 @@
   --elevation-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
   --elevation-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
   --elevation-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --elevation-xl: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: calc(1 / 0.6875);
   --text-xs: 0.75rem;
@@ -196,6 +202,8 @@
   --text-2xl--line-height: calc(2 / 1.5);
   --text-3xl: 1.875rem;
   --text-3xl--line-height: calc(2.25 / 1.875);
+  --text-4xl: 2.25rem;
+  --text-4xl--line-height: calc(2.5 / 2.25);
 }
 
 [data-console-theme="institutional"],
@@ -233,6 +241,7 @@
   --success-soft: #e3f4ec;
   --warning: #8a5300;
   --warning-soft: #fff3dc;
+  --warning-line: #e9a93a;
   --attention: #b3261e;
   --attention-soft: #fdecea;
   --count: #c42a3d;
@@ -265,6 +274,7 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 0 #0000;
 }
 
@@ -303,6 +313,7 @@
   --success-soft: #10301f;
   --warning: #f2b45a;
   --warning-soft: #33260f;
+  --warning-line: #a06a14;
   --attention: #ff8a80;
   --attention-soft: #3a1a18;
   --count: #c42a3d;
@@ -335,6 +346,7 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 0 #0000;
 }
 
@@ -357,6 +369,8 @@
   --text-2xl--line-height: calc(2.25 / 1.75);
   --text-3xl: 2rem;
   --text-3xl--line-height: calc(2.5 / 2);
+  --text-4xl: 2.5rem;
+  --text-4xl--line-height: calc(2.75 / 2.5);
   --shadow-*: initial;
   --radius-*: initial;
   --font-*: initial;
@@ -373,6 +387,7 @@
   --shadow-sm: var(--elevation-sm);
   --shadow-md: var(--elevation-md);
   --shadow-lg: var(--elevation-lg);
+  --shadow-xl: var(--elevation-xl);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -406,6 +421,7 @@
   --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
+  --color-warning-line: var(--warning-line);
   --color-attention: var(--attention);
   --color-attention-soft: var(--attention-soft);
   --color-count: var(--count);
@@ -439,5 +455,6 @@
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 2.4);
   --radius-pill: var(--pill-radius);
 }
