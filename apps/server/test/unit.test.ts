@@ -13,7 +13,7 @@ import { decrypt, deriveKey, encrypt } from "../src/lib/crypto.js";
 import { answerLanguage, detectLanguage, languageOf, messages, statedLanguage } from "../src/i18n/messages.js";
 import { ExtractiveChat } from "../src/models/extractive.js";
 import { ModelRegistry } from "../src/models/registry.js";
-import { ModelError, type ChatChunk, type ChatModel, type ChatRequest } from "../src/models/types.js";
+import { ModelError, PromptFiltered, type ChatChunk, type ChatModel, type ChatRequest } from "../src/models/types.js";
 import { asksFor, coversPassage, coversQuestion, keptApart, leadingSources, liftTopic, namesPage, nearDuplicate, parallelSections, SECTION_COPIES, topicSources } from "../src/knowledge/retrieve.js";
 import { knowledgeSearch } from "../src/runs/answer.js";
 import { buildSystemPrompt, buildUserTurn, citedAnswer, extractCitations, filesCharBudget, normalizeCitationMarks, toCitation, trimHistory, withAnswerLanguage, withKnownCitationMarks, withoutCitationMarks, withoutSourceList } from "../src/runs/prompt.js";
@@ -775,49 +775,156 @@ describe("model registry", () => {
 
   describe("a request a deployment rejects (400, 413, 422)", () => {
     // A provider can answer a spend limit or a disabled organization with a plain 400: the next deployments may accept.
-    const paused = (models: FakeModel[], failovers: string[] = []) => {
+    /** A deployment whose answer can change: it rejects (400 or `status`), fails (529), or answers. */
+    class Switch extends FakeModel {
+      constructor(
+        id: string,
+        public mode: "reject" | "fail" | "ok",
+        private readonly status = 400,
+      ) {
+        super(id, "ok");
+      }
+      override async *stream(r: ChatRequest): AsyncIterable<ChatChunk> {
+        if (this.mode === "reject") {
+          this.calls++;
+          throw new ModelError(`bad request at ${this.id}`, false, this.status);
+        }
+        if (this.mode === "fail") {
+          this.calls++;
+          throw new ModelError("overloaded", true, 529);
+        }
+        yield* super.stream(r);
+      }
+    }
+    /** Sees images, and rejects them (too large for it, say); answers a question without any. */
+    class NoBigImages extends FakeModel {
+      readonly vision = true;
+      override async *stream(r: ChatRequest): AsyncIterable<ChatChunk> {
+        if (r.messages.some((m) => m.role === "user" && m.images?.length)) {
+          this.calls++;
+          throw new ModelError("image too large", false, 400);
+        }
+        yield* super.stream(r);
+      }
+    }
+    const setup = (models: FakeModel[], circuit = { failures: 2, cooldownMs: 60_000 }) => {
+      const told = { failovers: [] as string[], rejected: [] as string[], opened: [] as string[] };
       const r = new ModelRegistry(
         { deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } },
-        { circuit: { failures: 1, cooldownMs: 60_000 }, onFailover: (from) => failovers.push(from) },
+        {
+          circuit,
+          onFailover: (from) => told.failovers.push(from),
+          onRejected: (from) => told.rejected.push(from),
+          onCircuitOpen: (id, failures) => told.opened.push(`${id}:${failures}`),
+        },
       );
       for (const m of [...models].reverse()) r.register(m, ["standard"]);
-      return r;
+      return { r, told };
     };
-    const ask = async (r: ModelRegistry, languageOnly = false) => {
+    /** Failures in a row the registry counts for a deployment (its circuit): exact, where pausing shows only a threshold. */
+    const failures = (r: ModelRegistry, id: string) => (r as unknown as { circuits: Map<string, { failures: number }> }).circuits.get(id)?.failures ?? 0;
+    const withImage = (): ChatRequest => ({ ...req(), messages: [{ role: "user", content: "what is this?", images: [{ mediaType: "image/png", data: "iVBORw0KGgo=" }] }] });
+    const ask = async (r: ModelRegistry, o: { request?: ChatRequest; languageOnly?: boolean } = {}) => {
       const out: string[] = [];
-      for await (const { deploymentId, chunk } of r.stream("standard", req(), { languageOnly })) if (chunk.type === "text") out.push(`${deploymentId}:${chunk.text}`);
+      for await (const { deploymentId, chunk } of r.stream("standard", o.request ?? req(), { languageOnly: o.languageOnly ?? false })) if (chunk.type === "text") out.push(`${deploymentId}:${chunk.text}`);
       return out;
     };
 
-    it("goes on to the next deployment, which counts the one that rejected it as failing", async () => {
+    it("goes on to the next deployment; once that accepts it, the one that rejected it counts one failure", async () => {
       for (const status of [400, 413, 422]) {
-        class Rejecting extends FakeModel {
-          override async *stream(): AsyncIterable<ChatChunk> {
-            this.calls++;
-            throw new ModelError(`upstream ${status}`, false, status);
-          }
-        }
-        const a = new Rejecting("a", "ok");
-        const b = new FakeModel("b", "ok");
-        const failovers: string[] = [];
-        const r = paused([a, b], failovers);
+        const a = new Switch("a", "reject", status);
+        const { r, told } = setup([a, new FakeModel("b", "ok")]);
         expect(await ask(r), String(status)).toEqual(["b:from b"]);
-        expect(failovers).toEqual(["a"]);
-        // a is paused: the next question goes straight to b.
+        expect([failures(r, "a"), failures(r, "b")], String(status)).toEqual([1, 0]);
+        expect(told).toEqual({ failovers: ["a"], rejected: [], opened: [] });
         expect(await ask(r)).toEqual(["b:from b"]);
-        expect(a.calls, String(status)).toBe(1);
+        expect(told.opened).toEqual(["a:2"]);
+        // a is paused: the next question goes straight to b.
+        await ask(r);
+        expect(a.calls, String(status)).toBe(2);
       }
     });
 
-    it("fails with the first rejection when no deployment accepts it, and counts none as failing", async () => {
-      const a = new FakeModel("a", "fatal");
-      const b = new FakeModel("b", "fatal");
-      const r = paused([a, b]);
-      await expect(ask(r, true)).rejects.toThrow("bad request at a");
-      expect(b.calls).toBe(1);
+    it("counts each deployment that rejected it, once", async () => {
+      const { r, told } = setup([new Switch("a", "reject"), new Switch("b", "reject", 422), new FakeModel("c", "ok")], { failures: 3, cooldownMs: 60_000 });
+      expect(await ask(r)).toEqual(["c:from c"]);
+      expect([failures(r, "a"), failures(r, "b"), failures(r, "c")]).toEqual([1, 1, 0]);
+      expect(told.failovers).toEqual(["a", "b"]);
+    });
+
+    it("fails with the first rejection when no language model accepts it, and counts none: rejections, not failovers", async () => {
+      const a = new Switch("a", "reject");
+      const b = new Switch("b", "reject");
+      const { r, told } = setup([a, b], { failures: 1, cooldownMs: 60_000 });
+      await expect(ask(r, { languageOnly: true })).rejects.toThrow("bad request at a");
+      expect([failures(r, "a"), failures(r, "b")]).toEqual([0, 0]);
       // The request was at fault: both are tried again.
-      await expect(ask(r, true)).rejects.toThrow("bad request at a");
+      await expect(ask(r, { languageOnly: true })).rejects.toThrow("bad request at a");
       expect([a.calls, b.calls]).toEqual([2, 2]);
+      expect(told).toEqual({ failovers: [], rejected: ["a", "b", "a", "b"], opened: [] });
+    });
+
+    it("counts none when the next one fails and only the quotes-only mode answers", async () => {
+      const { r, told } = setup([new Switch("a", "reject"), new Switch("b", "fail")]);
+      expect((await ask(r))[0]).toMatch(/^extractive:/);
+      // b's own failure counts, as any server error does; a's rejection does not.
+      expect([failures(r, "a"), failures(r, "b")]).toEqual([0, 1]);
+      expect(told).toEqual({ failovers: ["b"], rejected: ["a"], opened: [] });
+    });
+
+    it("counts none when the one that accepts it got it without its images", async () => {
+      const a = new NoBigImages("a", "ok");
+      const b = new FakeModel("b", "ok");
+      const { r, told } = setup([a, b], { failures: 1, cooldownMs: 60_000 });
+      for (let i = 0; i < 3; i++) expect(await ask(r, { request: withImage() })).toEqual(["b:from b"]);
+      expect([a.calls, failures(r, "a")]).toEqual([3, 0]);
+      expect(told).toEqual({ failovers: [], rejected: ["a", "a", "a"], opened: [] });
+    });
+
+    it("counts one that got the same request without images, as the one that accepted it", async () => {
+      // Neither sees images: both get the question with a note instead, the same request.
+      const { r, told } = setup([new Switch("a", "reject"), new FakeModel("b", "ok")]);
+      expect(await ask(r, { request: withImage() })).toEqual(["b:from b"]);
+      expect(failures(r, "a")).toBe(1);
+      expect(told.failovers).toEqual(["a"]);
+    });
+
+    it("ends the call on a content filter's refusal of the prompt: no failover, nothing counted", async () => {
+      class Filtered extends FakeModel {
+        override async *stream(): AsyncIterable<ChatChunk> {
+          this.calls++;
+          throw new PromptFiltered(400, '{"error":{"code":"content_filter"}}');
+        }
+      }
+      const b = new FakeModel("b", "ok");
+      const { r, told } = setup([new Filtered("a", "ok"), b], { failures: 1, cooldownMs: 60_000 });
+      await expect(ask(r)).rejects.toBeInstanceOf(PromptFiltered);
+      expect([b.calls, failures(r, "a")]).toEqual([0, 0]);
+      expect(told).toEqual({ failovers: [], rejected: [], opened: [] });
+    });
+
+    it("a probe that rejected a request another accepted pauses the deployment again, and says so", async () => {
+      // No cool-down: each call after the circuit opened probes a.
+      const a = new Switch("a", "fail");
+      const { r, told } = setup([a, new FakeModel("b", "ok")], { failures: 2, cooldownMs: 0 });
+      await ask(r);
+      await ask(r);
+      expect(told.opened).toEqual(["a:2"]);
+      a.mode = "reject";
+      expect(await ask(r)).toEqual(["b:from b"]);
+      expect([a.calls, failures(r, "a")]).toEqual([3, 3]);
+      expect(told.opened).toEqual(["a:2", "a:3"]);
+    });
+
+    it("a probe that rejected a request none accepted is over: the next call probes again", async () => {
+      const a = new Switch("a", "fail");
+      const { r, told } = setup([a], { failures: 1, cooldownMs: 0 });
+      await ask(r);
+      a.mode = "reject";
+      expect((await ask(r))[0]).toMatch(/^extractive:/);
+      expect((await ask(r))[0]).toMatch(/^extractive:/);
+      expect([a.calls, failures(r, "a")]).toEqual([3, 1]);
+      expect(told).toEqual({ failovers: ["a"], rejected: ["a", "a"], opened: ["a:1"] });
     });
 
     it("counts an account problem the provider names once, as before", async () => {
@@ -828,24 +935,12 @@ describe("model registry", () => {
           throw new ModelError("anthropic 400", true, 400);
         }
       }
-      const a = new NoCredit("a", "ok");
-      const r = new ModelRegistry(
-        { deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } },
-        { circuit: { failures: 2, cooldownMs: 60_000 } },
-      );
-      r.register(new FakeModel("b", "ok"), ["standard"]);
-      r.register(a, ["standard"]);
-      expect(await ask(r)).toEqual(["b:from b"]);
-      await ask(r);
-      expect(a.calls).toBe(2);
-    });
-
-    it("counts none as failing when only the quotes-only mode answers", async () => {
-      const a = new FakeModel("a", "fatal");
-      const r = paused([a]);
-      expect((await ask(r)).length).toBeGreaterThan(0);
-      await ask(r);
-      expect(a.calls).toBe(2);
+      for (const next of [[new FakeModel("b", "ok")], []]) {
+        const { r, told } = setup([new NoCredit("a", "ok"), ...next]);
+        expect((await ask(r))[0]).toMatch(next.length ? /^b:/ : /^extractive:/);
+        expect(failures(r, "a")).toBe(1);
+        expect(told).toEqual({ failovers: ["a"], rejected: [], opened: [] });
+      }
     });
   });
 });
