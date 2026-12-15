@@ -197,6 +197,35 @@ export function messageBody(m, trace) {
   return h("div", { class: "body", dir: "auto", text: maskedText(m.content) });
 }
 
+/** The extensions each stored type may keep (attachments/names.ts); the first is the one a name gets otherwise. */
+const FILE_EXTENSIONS = {
+  "image/png": ["png"],
+  "image/jpeg": ["jpg", "jpeg", "jpe", "jfif"],
+  "image/gif": ["gif"],
+  "image/webp": ["webp"],
+  "application/pdf": ["pdf"],
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ["docx"],
+  "text/markdown": ["md", "markdown"],
+  "text/csv": ["csv"],
+  "text/plain": ["txt", "text", "log", "tsv", "json", "yaml", "yml", "rst", "adoc"],
+};
+
+/**
+ * A visitor's file name as shown and saved here, as the server serves it (1.0.50): no control characters or marks that
+ * reverse the text ("Fattura_<U+202E>fdp.exe" would show as "Fattura_exe.pdf"), and the extension of the stored type,
+ * so the copy saved opens as what the server checked.
+ */
+export function attachmentName(a) {
+  // eslint-disable-next-line no-control-regex
+  const n = String(a.name ?? "").replace(/[\\/]+/g, "_").replace(/[\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim().replace(/[.\s]+$/, "");
+  const allowed = FILE_EXTENSIONS[a.mediaType];
+  if (!n || !allowed) return n;
+  const ext = /\.([^.]*)$/.exec(n);
+  if (ext && allowed.includes(ext[1].toLowerCase())) return n;
+  const base = ext && /^[a-z0-9]{1,10}$/i.test(ext[1]) && /[a-z]/i.test(ext[1]) ? n.slice(0, ext.index) : n;
+  return `${base || "file"}.${allowed[0]}`;
+}
+
 /** Images and files a visitor attached, fetched with the admin key (an <img src> or a plain link cannot send it). */
 export function attachmentThumbs(conversationId, m) {
   if (!m.attachments?.length) return null;
@@ -204,7 +233,8 @@ export function attachmentThumbs(conversationId, m) {
   const fetchBlob = (a) =>
     fetch(`/v1/admin/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(a.id)}`, { headers: { authorization: `Bearer ${getKey()}` } })
       .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))));
-  for (const a of m.attachments) {
+  for (const raw of m.attachments) {
+    const a = { ...raw, name: attachmentName(raw) };
     if (!a.mediaType.startsWith("image/")) {
       // A file: its name and size; clicking downloads it.
       const btn = h("button", { class: "thumb-file", type: "button", title: tx("Download {0}", a.name || "file") }, h("b", { text: a.name || tx("File") }), h("span", { class: "small muted", text: ` ${Math.max(1, Math.round(a.size / 1024))} KB` }));
@@ -212,7 +242,7 @@ export function attachmentThumbs(conversationId, m) {
         fetchBlob(a)
           .then((b) => {
             const url = URL.createObjectURL(b);
-            const link = h("a", { href: url, download: a.name || "file" });
+            const link = h("a", { href: url, download: a.name || attachmentName({ name: "file", mediaType: a.mediaType }) });
             link.click();
             setTimeout(() => URL.revokeObjectURL(url), 10_000);
           })

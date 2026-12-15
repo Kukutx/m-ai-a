@@ -561,6 +561,8 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     const conv = t!.conversation_id!;
     await admin("POST", `/conversations/${conv}/reply`, { content: "I will look into it.", displayName: "Marco" }, 201);
     await waitFor(() => sentTo("+390080").length === 3);
+    // 72 hours pass with no pass running: a pass still in flight would read the moved take-over time as a new take-over.
+    await s.channels!.idle();
     await sql`UPDATE messages SET created_at = created_at - interval '73 hours' WHERE conversation_id = ${conv}`;
     await sql`UPDATE conversations SET handoff_at = handoff_at - interval '73 hours', assigned_at = assigned_at - interval '73 hours' WHERE id = ${conv}`;
     s.channels!.wake(t!.id);

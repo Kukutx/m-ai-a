@@ -18,6 +18,7 @@ export default {
       executor_lost: "The answer was interrupted. Please try again.",
     },
     paused: "The assistant is paused for now. Please try again later.",
+    filesOnly: "I sent these file(s) without a question. Briefly say what they are about and ask how you can help.",
     handoff: DEFAULT_HANDOFF_MESSAGE,
     handoffOriginal: "Your request has been passed to the team. Their message, in its original language:",
     guardrailRefusal: DEFAULT_REFUSAL_MESSAGE,

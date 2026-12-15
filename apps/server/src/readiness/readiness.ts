@@ -343,6 +343,7 @@ function contextOf(
         storage: w.features.storage ?? "local",
         voice: w.features.voice ?? false,
         attachments: w.features.attachments ?? false,
+        ...(w.features.attachmentsToPerson === true ? { attachmentsToPerson: true } : {}),
         feedback: w.features.feedback,
         // Kept on visitors' devices only with session storage (the widget ignores it otherwise).
         ...(w.features.keep && w.features.storage === "session" ? { keep: w.features.keepDays ?? KEEP_DAYS_DEFAULT } : {}),

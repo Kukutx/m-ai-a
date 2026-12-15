@@ -2580,5 +2580,7 @@
 "Not delivered if you reply now: {0} takes replies only within {1} hours of the person's last message ({2}). Your reply is kept and sent if they write again.": "现在回复将无法送达：{0} 只接受对方最后一条消息后 {1} 小时内的回复（最后一条消息：{2}）。你的回复会被保留，对方再次发消息时发送。",
 "Not delivered if you reply now: {0} takes replies only within {1} hours of the person's last message. Your reply is kept and sent if they write.": "现在回复将无法送达：{0} 只接受对方最后一条消息后 {1} 小时内的回复。你的回复会被保留，对方发消息时发送。",
 "Replies reach the person on {0} until {1}, {2} hours after their last message.": "在 {1} 之前（对方最后一条消息后 {2} 小时内），回复可通过 {0} 送达对方。",
-"Reply to the person on {0}…": "回复 {0} 上的用户…"
+"Reply to the person on {0}…": "回复 {0} 上的用户…",
+"Files to the team": "发给团队的文件",
+"While someone from the team handles a conversation, visitors can send them images and documents (PDF, Word, text), also ones the assistant cannot read. The files reach the team and are kept with the conversation. Turn it on only once your privacy notice covers it.": "团队成员接手对话期间，访客可以向其发送图片和文档（PDF、Word、文本），包括助手读不了的文件。文件会送达团队，并随对话一起保存。请在隐私声明涵盖此项后再开启。"
 }

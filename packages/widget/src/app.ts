@@ -292,7 +292,7 @@ class App {
       this.stopWatching();
       clearInterval(this.waitTick);
       this.chat.destroy();
-      this.composer?.recognition?.abort();
+      this.composer?.stopVoice();
       this.chat.human.look(false);
       this.chat.human.unfollow();
       window.removeEventListener("popstate", this.onPopState);
@@ -560,8 +560,10 @@ class App {
     if (!this.opened || this.ctx.options.inline) return;
     this.opened = false;
     this.chat.human.look(false);
-    this.composer.recognition?.abort();
+    this.composer.stopVoice();
     this.closeMenu(false);
+    // A picture open in the chat closes with it: reopened, the chat shows the conversation.
+    this.panel.querySelector(".ga-viewer")?.remove();
     this.panel.classList.remove("ga-open");
     this.panel.setAttribute("aria-hidden", "true");
     this.syncLauncher();

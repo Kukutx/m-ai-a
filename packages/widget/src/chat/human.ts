@@ -4,10 +4,10 @@
  */
 import type { Conversation, ConversationEvent, HandoffResult, PublicLanguage, PublicWidgetConfig } from "@m-ai-a/protocol";
 import { ApiError, needsSignIn, notTheirs } from "../client.js";
-import { errorText } from "../format.js";
+import { errorText, uploadCode } from "../format.js";
 import { plainText } from "../markdown.js";
-import type { ChatController, ChatDeps } from "./controller.js";
-import { fromMessage, handoffOf, handoffParts, localMessage, type ProposalTexts, type ViewMessage } from "./model.js";
+import { UploadFailed, type ChatController, type ChatDeps } from "./controller.js";
+import { fromMessage, handoffOf, handoffParts, localMessage, type PendingFile, type ProposalTexts, type ViewMessage } from "./model.js";
 
 /** A notice's text, or its text and what is read out after it. */
 type Notice = string | [text: string, more: string];
@@ -537,18 +537,20 @@ export class Human {
     if (id === this.chat.conversationId && !this.chat.destroyed) this.updated(conv);
   }
 
-  /** In human mode messages go to the person; no AI answer is generated. */
-  async sendToPerson(content: string): Promise<void> {
+  /** In human mode messages go to the person, with the files picked (1.0.50); no AI answer is generated. */
+  async sendToPerson(content: string, files: PendingFile[] = []): Promise<void> {
     const { chat } = this;
     const { client, view } = this.d;
-    const user = localMessage("user", content);
+    const user = localMessage("user", content, files.length ? { images: chat.shownFiles(files) } : undefined);
     const conv = chat.conversationId!;
     // A new chat or another conversation opened meanwhile (also while the acknowledgement is sent): the message, sent
     // to the person in this one, still goes there, but nothing of its outcome shows in the chat open now.
     const left = () => chat.conversationId !== conv;
     chat.append(user);
     try {
-      const m = await chat.withAck(conv, () => client.sendMessage(conv, content));
+      const m = await chat.withAck(conv, async () => (files.length ? client.sendMessage(conv, content, await chat.uploadFiles(conv, files)) : client.sendMessage(conv, content)));
+      // Sent with the message: sending it again uploads them again.
+      for (const p of files) p.uploaded = undefined;
       // The echo on the event stream may have arrived first and appended a copy.
       const echo = chat.messages.find((x) => x !== user && x.id === m.id);
       if (echo) chat.remove(echo);
@@ -560,6 +562,11 @@ export class Human {
     } catch (err) {
       chat.remove(user);
       if (left()) return;
+      if (err instanceof UploadFailed) {
+        // Nothing was sent: the files back in the tray with the reason, the message back in the box.
+        view.filesBack(files, content, uploadCode(err.reason) === "files_unavailable");
+        return;
+      }
       if (err instanceof ApiError && err.status === 409) {
         // The person handed the conversation back in the meantime: to the assistant, unless another message went there
         // already, or the widget is paused (the paused view shows): then it stays, marked as not sent, its text in the box.
@@ -567,12 +574,14 @@ export class Human {
         if (view.pausedOnScreen()) {
           user.unsent = true;
           chat.append(user);
-        } else if (!chat.answering && !chat.sendWaiting) return chat.send(content);
+          // Files meant for the person never go to the assistant by themselves: the visitor sends them again, or not.
+        } else if (!chat.answering && !chat.sendWaiting && !files.length) return chat.send(content, false, files);
       } else if (needsSignIn(err)) view.signIn();
       // Not acknowledged (a newer notice, or asked again after some days): the notice shows.
       else if (!chat.ackRefused(err)) view.banner(errorText(this.d.env.t, err));
-      // Not sent: back in the box, to send again (or next, after the other message).
-      view.putBack(content);
+      // Not sent: back in the box, to send again (or next, after the other message), the files back in the tray.
+      if (files.length) view.filesBack(files, content, false);
+      else view.putBack(content);
     }
   }
 

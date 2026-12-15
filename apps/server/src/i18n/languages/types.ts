@@ -15,6 +15,11 @@ export interface Messages {
   failed: Record<FailureCode, string>;
   /** run.cancelled of a question cut off by a pause of the widget (reason `widget_paused`): not a failure. */
   paused: string;
+  /**
+   * The question the model gets for files sent without words (1.0.50): the visitor's message stays empty, showing the
+   * files alone, and the answer comes in the visitor's language.
+   */
+  filesOnly: string;
   /** Defaults of assistant settings, used when the assistant keeps the English default. */
   handoff: string;
   /**

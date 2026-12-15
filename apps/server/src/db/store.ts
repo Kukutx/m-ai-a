@@ -48,6 +48,7 @@ import {
   WidgetTextVersion as WidgetTextVersionSchema,
 } from "@m-ai-a/protocol";
 import { storedText } from "../i18n/messages.js";
+import { storedName } from "../attachments/names.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import { newId } from "../lib/ids.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
@@ -209,7 +210,13 @@ export interface WidgetRow {
   allowed_origins: string[];
   theme: Widget["theme"];
   default_locale: string | null;
-  features: Omit<Widget["features"], "voice" | "attachments" | "helpCenter" | "contactForm"> & { voice?: boolean; attachments?: boolean; helpCenter?: boolean; contactForm?: boolean };
+  features: Omit<Widget["features"], "voice" | "attachments" | "attachmentsToPerson" | "helpCenter" | "contactForm"> & {
+    voice?: boolean;
+    attachments?: boolean;
+    attachmentsToPerson?: boolean;
+    helpCenter?: boolean;
+    contactForm?: boolean;
+  };
   daily_token_budget: number | null;
   identity_secret: string;
   access: Widget["access"];
@@ -416,7 +423,14 @@ export const toWidget = (r: WidgetRow, key: Buffer): Widget => ({
   allowedOrigins: r.allowed_origins,
   theme: r.theme,
   defaultLocale: widgetLocaleOf(r),
-  features: { ...r.features, voice: r.features.voice ?? false, attachments: r.features.attachments ?? false, helpCenter: r.features.helpCenter ?? false, contactForm: r.features.contactForm === true },
+  features: {
+    ...r.features,
+    voice: r.features.voice ?? false,
+    attachments: r.features.attachments ?? false,
+    attachmentsToPerson: r.features.attachmentsToPerson === true,
+    helpCenter: r.features.helpCenter ?? false,
+    contactForm: r.features.contactForm === true,
+  },
   dailyTokenBudget: r.daily_token_budget,
   access: r.access,
   signInUrl: r.sign_in_url,
@@ -552,7 +566,8 @@ export const toMessage = (r: MessageRow): Message => ({
   status: r.status,
   feedback: r.feedback,
   ...(r.role === "assistant" ? { suggestions: r.suggestions ?? [], author: r.author_name ? { type: "human" as const, name: r.author_name } : null } : {}),
-  ...(r.role === "user" && r.attachments?.length ? { attachments: r.attachments } : {}),
+  // Names as served (1.0.50), also for files stored before: no direction marks, the extension of the stored type.
+  ...(r.role === "user" && r.attachments?.length ? { attachments: r.attachments.map((a) => ({ ...a, name: storedName(a.name, a.mediaType) })) } : {}),
   ...(r.role === "assistant" && r.answer_mode ? { mode: r.answer_mode } : {}),
   ...(r.role === "assistant" && r.handoff_proposed ? { handoffProposed: true as const } : {}),
   ...(r.role === "assistant" && r.run_id ? { runId: r.run_id } : {}),

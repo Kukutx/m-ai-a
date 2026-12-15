@@ -176,7 +176,17 @@ export interface ReadinessContext {
     /** The acknowledgement of the privacy notice before the first question (theme.privacyAck; off when absent). */
     privacyAck: { enabled: boolean; texts: Record<string, string>; reaskDays: number | null; alsoBefore?: readonly string[] };
     /** What the chat keeps and sends from the visitor's browser: conversation history and where, voice, attachments. */
-    features: { history: boolean; storage: string; voice: boolean; attachments: boolean; feedback: boolean; /** Days a visitor may keep a conversation on their device (1.0.49); absent: off. */ keep?: number };
+    features: {
+      history: boolean;
+      storage: string;
+      voice: boolean;
+      attachments: boolean;
+      /** Files to a person of the team (1.0.50); absent: off. */
+      attachmentsToPerson?: boolean;
+      feedback: boolean;
+      /** Days a visitor may keep a conversation on their device (1.0.49); absent: off. */
+      keep?: number;
+    };
     /** `everyone`, or `signed-in` (the site sends who the visitor is). */
     access: string;
     /** Paused since `at` (ISO) by `by`, with what visitors see; null while it runs (1.0.45). */
@@ -413,8 +423,11 @@ export const PRIVACY_REVIEW_COVERS: Readonly<Record<string, (ctx: ReadinessConte
    * (undefined is left out of the fingerprint), so confirmations given before 1.0.50 hold.
    */
   officialSources: (ctx) => ctx.assistant.officialSources,
-  /** What visitors can send besides text: files and images, voice (the browser's speech service). */
-  attachments: (ctx) => ctx.widget.features.attachments,
+  /**
+   * What visitors can send besides text: files and images, voice (the browser's speech service). Files to a person of
+   * the team (1.0.50) count only when on, so a widget without them keeps its confirmation.
+   */
+  attachments: (ctx) => (ctx.widget.features.attachmentsToPerson ? { attachments: ctx.widget.features.attachments, toPerson: true } : ctx.widget.features.attachments),
   voice: (ctx) => ctx.widget.features.voice,
   /** Signed-in visitors only: the site sends who the visitor is. */
   access: (ctx) => ctx.widget.access,

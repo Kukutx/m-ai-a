@@ -2580,5 +2580,7 @@
 "Not delivered if you reply now: {0} takes replies only within {1} hours of the person's last message ({2}). Your reply is kept and sent if they write again.": "Se rispondi ora, la risposta non viene consegnata: {0} accetta risposte solo entro {1} ore dall'ultimo messaggio della persona ({2}). La risposta resta in attesa e viene inviata se la persona scrive di nuovo.",
 "Not delivered if you reply now: {0} takes replies only within {1} hours of the person's last message. Your reply is kept and sent if they write.": "Se rispondi ora, la risposta non viene consegnata: {0} accetta risposte solo entro {1} ore dall'ultimo messaggio della persona. La risposta resta in attesa e viene inviata se la persona scrive.",
 "Replies reach the person on {0} until {1}, {2} hours after their last message.": "Le risposte arrivano alla persona su {0} fino al {1}, {2} ore dopo il suo ultimo messaggio.",
-"Reply to the person on {0}…": "Rispondi alla persona su {0}…"
+"Reply to the person on {0}…": "Rispondi alla persona su {0}…",
+"Files to the team": "File agli operatori",
+"While someone from the team handles a conversation, visitors can send them images and documents (PDF, Word, text), also ones the assistant cannot read. The files reach the team and are kept with the conversation. Turn it on only once your privacy notice covers it.": "Mentre un operatore del team segue una conversazione, i visitatori possono inviargli immagini e documenti (PDF, Word, testo), anche quelli che l'assistente non sa leggere. I file arrivano al team e restano con la conversazione. Attivalo solo quando l'informativa privacy lo prevede."
 }

@@ -13,6 +13,7 @@ import { metrics } from "../lib/metrics.js";
 import { redactPii } from "../lib/pii.js";
 import { ackGiven, ackVersion, type PrivacyAck } from "../lib/privacyAck.js";
 import { budgetUsedUp as usedUp } from "../lib/rateLimit.js";
+import { messages } from "../i18n/messages.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import type { RefusedRun, RunSubject } from "./executor.js";
 
@@ -27,6 +28,11 @@ export function refusedRun(reason: RefusedRun): ApiError {
   if (reason === "draining") return new ApiError(ErrorCode.ModelUnavailable, "the server is restarting; try again in a moment", undefined, 2);
   if (reason === "ip") return new ApiError(ErrorCode.Busy, "too many answers in progress from this network; try again shortly", undefined, 10);
   return new ApiError(ErrorCode.Busy, "the assistant is busy; try again shortly", undefined, 10);
+}
+
+/** A conversation's title from files sent without words: their names. */
+export function filesTitle(atts: { name: string | null }[] | null | undefined): string {
+  return (atts ?? []).map((a) => a.name ?? "file").join(", ");
 }
 
 /** A conversation's title from its first question. */
@@ -149,7 +155,7 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
                 ${assistant.model_alias}, ${assistant.version}, ${p.idempotencyKey ?? null},
                 ${context ? tx.json(context as never) : null})
         RETURNING *`;
-      await touchConversation(tx, conv.tenant_id, conv.id, titleFrom(userMessage.content));
+      await touchConversation(tx, conv.tenant_id, conv.id, titleFrom(userMessage.content || filesTitle(userMessage.attachments)));
       const stored = { run: runRows[0]!, userMessage };
       await p.inTx?.(tx, stored);
       // Last, in this transaction: only a question that gets its answer started counts towards the network's
@@ -173,7 +179,8 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
       tenantId: conv.tenant_id,
       widgetId: widget.id,
       conversationId: conv.id,
-      userMessage: created.userMessage,
+      // Files sent without words: the message stays empty (the visitor wrote nothing), the model is asked about them.
+      userMessage: created.userMessage.content ? created.userMessage : { ...created.userMessage, content: messages(p.locale ?? widget.default_locale).filesOnly },
       assistant,
       access: p.access,
       subject: p.subject,
@@ -195,7 +202,14 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
  */
 export async function postVisitorMessage(
   s: Services,
-  p: { conv: ConversationRow; content: string; subject: Pick<RunSubject, "id" | "kind" | "name">; inTx?: ((tx: Tx, message: MessageRow) => Promise<void>) | undefined },
+  p: {
+    conv: ConversationRow;
+    content: string;
+    /** Files for the person (1.0.50): uploads of this conversation not sent yet, as with a question. */
+    attachmentIds?: string[] | undefined;
+    subject: Pick<RunSubject, "id" | "kind" | "name">;
+    inTx?: ((tx: Tx, message: MessageRow) => Promise<void>) | undefined;
+  },
 ): Promise<MessageRow> {
   const { sql } = s;
   const { conv } = p;
@@ -208,7 +222,8 @@ export async function postVisitorMessage(
       content: assistant?.redact_pii ? redactPii(p.content) : p.content,
       status: "complete",
     });
-    await touchConversation(tx, conv.tenant_id, conv.id, titleFrom(m.content));
+    if (p.attachmentIds?.length) m.attachments = await claimAttachments(tx, { tenantId: conv.tenant_id, conversationId: conv.id, messageId: m.id, ids: p.attachmentIds });
+    await touchConversation(tx, conv.tenant_id, conv.id, titleFrom(m.content || filesTitle(m.attachments)));
     await p.inTx?.(tx, m);
     return m;
   });
