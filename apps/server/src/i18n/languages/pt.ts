@@ -31,7 +31,7 @@ export default {
     draftFailed: "O modelo não retornou um rascunho. Tente novamente ou verifique o modelo em Modelos de IA.",
     teamName: "Equipe de atendimento",
     officialStep: "Consultando sites oficiais",
-    officialNotOnSite: "Esta informação não está no site: eu a peguei no site de {source} ({link}).",
+    officialNotOnSite: "Esta informação não está no site: eu a peguei no site {source} ({link}).",
     quotesModeNotice: "O assistente responde com trechos das suas fontes, sem escrever um resumo.",
     handoffCard: {
       question: "Quer falar com uma pessoa?",

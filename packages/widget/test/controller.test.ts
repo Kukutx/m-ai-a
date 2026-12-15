@@ -164,6 +164,7 @@ function setup(o: Setup = {}) {
     banner: vi.fn(),
     syncHandoff: vi.fn(),
     modeChanged: vi.fn(),
+    unheld: vi.fn(),
     cleared: vi.fn(),
     signIn: vi.fn(),
     paused: vi.fn(),
@@ -188,6 +189,40 @@ function setup(o: Setup = {}) {
 }
 
 const events = (s: ReturnType<typeof setup>, name: string) => s.emitted.filter(([e]) => e === name).map(([, d]) => d);
+
+describe("held behind the question whether to continue (1.0.50)", () => {
+  type Pending = Parameters<ReturnType<typeof setup>["chat"]["preupload"]>[0];
+
+  it("a retry there checks the session first: another visitor found there, nothing goes to the held conversation", async () => {
+    const s = setup({ stored: "conv_9" });
+    s.chat.putAside();
+    // The session finds another visitor (the page identified someone else meanwhile): what this browser kept is forgotten.
+    s.client.canStart.mockImplementationOnce(async () => (s.chat.forget(), true));
+    const p = { blob: new Blob(["png"], { type: "image/png" }), name: "foto.png", image: true } as Pending;
+    s.chat.preupload(p, () => {});
+    await vi.waitFor(() => expect(p.state).not.toBe("uploading"));
+    expect(s.client.uploadAttachment.mock.calls.map((c) => c[0])).not.toContain("conv_9");
+  });
+
+  it("a question with files sent while Continue loads, and the load fails: nothing started, the files and the words back", async () => {
+    const s = setup({ stored: "conv_9" });
+    s.chat.putAside();
+    let fail!: (e: unknown) => void;
+    s.client.listMessages.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    const loading = s.chat.load("conv_9");
+    const files = [{ blob: new Blob(["png"]), name: "foto.png", image: true, state: "ready", uploaded: { conversationId: "conv_9", id: "att_1" } }] as Pending[];
+    const sending = s.chat.send("Ecco la foto", false, files);
+    await vi.waitFor(() => expect(s.client.listMessages).toHaveBeenCalled());
+    fail(new ApiError(503, "internal_error", "x"));
+    await loading;
+    await sending;
+    expect(s.client.createConversation).not.toHaveBeenCalled();
+    expect(s.client.createRun).not.toHaveBeenCalled();
+    expect(s.view.filesBack).toHaveBeenCalledWith(files, "Ecco la foto", false);
+    expect(s.chat.isHeld).toBe(true);
+    expect(s.store.get("conversation")).toBe("conv_9");
+  });
+});
 
 describe("asking", () => {
   it("streams an answer into a new conversation", async () => {

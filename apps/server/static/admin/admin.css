@@ -331,6 +331,15 @@ input[type=color]{width:44px;height:34px;padding:2px;cursor:pointer}
 .wl-lines{flex:1;display:grid;gap:6px;padding-top:4px}
 .wl-lines i{display:block;height:8px;border-radius:4px;background:currentColor;opacity:.25}
 .wl-lines i+i{width:70%}
+/* The start of the conversation in the preview: the greeting and the introduction as messages, or the welcome page. */
+.wl-bubbles{flex:1;display:grid;gap:6px;justify-items:start}
+.wl-bubble{display:grid;gap:6px;width:85%;padding:9px 11px;border-radius:4px 12px 12px 12px;background:rgba(127,127,127,.12)}
+.wl-bubble:first-child{width:55%}
+.wl-bubble i{display:block;height:7px;border-radius:4px;background:currentColor;opacity:.3}
+.wl-bubble i+i{width:70%}
+.wl-hero{display:grid;justify-items:center;gap:10px;padding:6px 0}
+.wl-hero>.wl-lines{width:85%;justify-items:center;padding:0}
+.wl-hero>.wl-title i{height:12px;width:60%;opacity:.5}
 .wl-launcher{width:var(--wl-size,56px);height:var(--wl-size,56px);border-radius:50%;background:var(--wl-accent);color:var(--wl-text);display:grid;place-items:center;flex:none;box-shadow:0 6px 24px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.12)}
 .wl-launcher.pill{width:auto;max-width:100%;height:calc(var(--wl-size,56px) - 4px);border-radius:26px;padding:0 20px 0 16px;display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px}
 .wl-launcher.square{border-radius:4px}
@@ -397,6 +406,8 @@ dialog.xwide{width:min(1240px,calc(100vw - 32px))}
 .thumbs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .thumb{padding:0;border:1px solid var(--border);border-radius:8px;background:var(--bg);cursor:zoom-in;overflow:hidden;width:96px;height:72px;display:flex;align-items:center;justify-content:center}
 .thumb img{max-width:100%;max-height:100%;object-fit:cover}
+/* A picture opened from the thread: whole in the dialog, whatever its shape (a portrait photo was cut off at the bottom). */
+.picture-view{display:block;margin:0 auto;max-width:100%;max-height:calc(100vh - 160px);width:auto;height:auto;object-fit:contain}
 .thumb-file{display:inline-flex;align-items:center;gap:4px;max-width:260px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:inherit;font:inherit;font-size:13px;cursor:pointer}
 .thumb-file b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .steps{margin:0;padding-left:20px;display:grid;gap:8px}.steps li.done{color:var(--muted)}
@@ -563,3 +574,134 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .hours-date{display:grid;gap:6px;align-content:start}
 .hours-date input[type=date]{width:auto;max-width:100%}
 @container (max-width:520px){.hours-day{grid-template-columns:1fr;gap:6px}}
+
+/* ---------------------------------------------------------------- settings in categories (lib/sections.js) */
+/* Nearly the whole window: the categories on the left, one category in the middle, the preview on the right, Save at the bottom. */
+dialog.sf-dialog{width:min(1320px,calc(100vw - 32px));height:calc(100vh - 32px);max-height:calc(100vh - 32px)}
+dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction:column}
+.sf-form{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:0}
+.sf{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:216px minmax(0,1fr);position:relative}
+.sf.with-aside{grid-template-columns:216px minmax(0,1fr) 320px}
+.sf-nav{display:flex;flex-direction:column;gap:2px;padding:18px 10px;border-right:1px solid var(--border);background:var(--side);overflow:auto}
+.sf-side{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--border);background:var(--side)}
+.sf-side>.sf-nav{border-right:0;flex:1 1 auto}
+.sf-peek,.sf-aside-close{display:none}
+.sf-tab{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;padding:8px 12px;border-radius:8px;color:var(--muted);cursor:pointer;font-weight:500;line-height:1.35}
+.sf-tab:hover{background:var(--hover);color:var(--fg)}
+.sf-tab[aria-selected=true]{background:var(--active);color:var(--active-fg);font-weight:600}
+.sf-tab:focus-visible{outline:2px solid var(--accent-ink);outline-offset:-2px}
+.sf-tab-name{flex:1;min-width:0}
+.sf-mark{flex:none;min-width:1ch;font-weight:700;text-align:center}
+.sf-mark.changed{color:var(--accent-ink);font-size:20px;line-height:1}
+.sf-mark.bad{color:var(--danger)}
+.sf-main{min-width:0;overflow:auto;padding:28px 36px 40px;scroll-padding:24px}
+.sf-panel{max-width:760px;display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
+.sf-panel:focus{outline:none}
+.sf-head h3{margin:0;font-size:18px;line-height:1.3;font-weight:650;letter-spacing:-.005em}
+.sf-head p{margin:4px 0 0;font-size:13.5px}
+.sf-body{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+.sf-group{border:1px solid var(--border);border-radius:12px;padding:18px 20px 20px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;background:var(--panel)}
+.sf-group>h4{margin:0;font-size:14px;font-weight:650}
+.sf-group>h4+.sf-group-intro{margin-top:-12px}
+.sf-group-intro{margin:0}
+.sf-group:empty{display:none}
+/* The language tabs are the Texts category's own content: the category's title names them. */
+.sf-panel fieldset.lang-group{border:1px solid var(--border);border-radius:12px;padding:18px 20px 20px;gap:14px}
+.sf-panel fieldset.lang-group>legend{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.sf-panel .pause-box:empty{display:none}
+.sf-panel .pause-box>.row{margin:0!important;padding:12px 16px;border:1px solid var(--border);border-radius:12px}
+.sf-panel .pause-box>.notice{margin:0}
+.sf-panel .pause-box>.row>:first-child{flex:1 1 12em;min-width:0}
+.sf-aside{min-width:0;border-left:1px solid var(--border);background:var(--bg);padding:24px 20px;overflow:auto;display:grid;gap:12px;align-content:start}
+.sf-aside-title{margin:0;font-size:12px;font-weight:600;color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
+.sf-aside>.btn{justify-self:start}
+/* The assistant's test chat beside its settings: wider, and without a second frame inside the column. */
+.sf.with-aside:has(>.sf-aside>.pv){grid-template-columns:216px minmax(0,1fr) 380px}
+.sf-aside>.pv{position:static;padding:0;border:0;background:none}
+/* The test chat fills the column: its messages scroll, the question box stays at the bottom. */
+.sf-aside:has(>.pv){display:flex;flex-direction:column;overflow:hidden}
+.sf-aside>.pv{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px}
+.sf-aside .pv-log{flex:1 1 auto;min-height:120px;max-height:none}
+.sf-aside>.pv>textarea{flex:none}
+.sf-sep{border-top:1px solid var(--border);padding-top:14px;margin-top:2px}
+.sf-extra{flex:1 1 280px;min-width:0;max-width:520px}
+.sf-extra>label{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px}
+.sf-aside .wl{flex-direction:column;align-items:stretch;background:var(--panel)}
+.sf-aside .wl-head,.sf-aside .wl-chat{max-width:none;flex:none}
+.sf-aside .wl-launcher{align-self:flex-end}
+.sf-aside .wl-launcher.avatar-capsule.left,.sf-aside .wl-launcher.left{align-self:flex-start}
+.sf-foot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:12px 24px;border-top:1px solid var(--border);background:var(--panel)}
+.sf-foot>.notice,.sf-foot>div:not(.sf-actions):not(:empty){margin:0;flex:1 1 100%}
+.sf-foot>div:empty{display:none}
+.sf-actions{margin-left:auto;display:flex;align-items:center;gap:14px}
+.sf-unsaved{color:var(--muted);font-size:13px}
+.sf-unsaved::before{content:"•";color:var(--accent-ink);font-weight:700;margin-right:6px}
+.sf-embed{display:grid;gap:18px}
+.sf-embed pre{margin:0}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* Help under a field in one line; «?» or the focus in the field shows the rest. */
+.hint-line{display:flex;align-items:flex-start;gap:6px;min-width:0}
+.hint-line>:first-child{flex:1;min-width:0}
+.check-hint+.hint-more,.hint-line>.check-hint{margin-left:0}
+.hint-line:has(>.check-hint){margin-left:24px}
+.one-line:not(.open){display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+:is(label,div):focus-within>.hint-line>.one-line,label:focus-within>.hint-line>.one-line{display:block}
+.hint-more{flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;border:1px solid var(--border-strong);background:var(--panel);color:var(--muted);font:600 11px/16px system-ui,sans-serif;padding:0;cursor:pointer;text-align:center}
+.hint-more:hover{color:var(--fg);border-color:var(--muted)}
+.hint-more[aria-expanded=true]{background:var(--active);color:var(--active-fg);border-color:transparent}
+/* Contrast notes beside the accent colour: short lines, the warning with its one-click fix. */
+.accent-note{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:12.5px;color:var(--muted)}
+.accent-note.warn{color:var(--warn)}
+.accent-note .btn{padding:3px 10px;font-size:12.5px}
+.btn.small{padding:4px 10px;font-size:13px}
+@media (max-width:1180px){
+  /* The form keeps the width; the preview opens over its right side. */
+  .sf.with-aside,.sf.with-aside:has(>.sf-aside>.pv){grid-template-columns:200px minmax(0,1fr)}
+  .sf-peek{display:block;margin:0 10px 14px}
+  .sf-aside{display:none;position:absolute;inset:0 0 0 auto;z-index:2;width:min(400px,calc(100% - 200px));box-shadow:-10px 0 28px rgba(15,23,42,.14)}
+  .sf.peek>.sf-aside{display:grid}
+  .sf.peek>.sf-aside:has(>.pv){display:flex}
+  .sf-aside>.sf-aside-close{display:block;position:absolute;top:14px;right:14px;z-index:1;width:32px;height:32px;padding:0;font-size:18px;line-height:1}
+  .sf-peek[aria-expanded=true]{background:var(--active);color:var(--active-fg);border-color:transparent}
+  .sf-main{padding:22px 24px 32px}
+}
+@media (max-width:760px){
+  dialog.sf-dialog{width:100vw;height:100vh;max-height:100vh;max-width:100vw;border-radius:0}
+  dialog.sf-dialog>.dlg-body{overflow:auto}
+  /* The body scrolls the whole form: the form and its categories take their full height (at least the screen's), so
+     the categories' row stays at the top and Save at the bottom all the way down. */
+  .sf-form,.sf{flex:1 0 auto}
+  .sf,.sf.with-aside{display:block}
+  .sf-nav,.sf-side{position:sticky;top:0;z-index:1;flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--border);padding:8px}
+  .sf-side>.sf-nav{position:static;padding:0;border:0}
+  .sf-peek,.sf-aside>.sf-aside-close{display:none}
+  .sf-group,.sf-panel fieldset.lang-group{padding:14px}
+  .sf-tab{width:auto;white-space:nowrap}
+  /* More categories past an edge of the row: that edge fades out (lib/sections.js sets the classes). */
+  .sf-nav.more-end{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}
+  .sf-nav.more-start{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent)}
+  .sf-nav.more-start.more-end{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
+  .sf-main{overflow:visible;padding:18px 16px 24px}
+  .sf-aside,.sf.peek>.sf-aside{position:static;width:auto;box-shadow:none;max-height:none;border-top:1px solid var(--border);display:grid;grid-template-columns:1fr}
+  .sf-foot{position:sticky;bottom:0;padding:10px 16px}
+}
+/* Hover and focus, as mature consoles show them: what can be pointed at answers the pointer. */
+input:hover:not(:focus):not(:disabled):not([readonly]),textarea:hover:not(:focus):not(:disabled):not([readonly]),select:hover:not(:focus):not(:disabled){border-color:var(--muted)}
+label.check{cursor:pointer;border-radius:6px}
+label.check:hover{color:var(--fg)}
+label.check:hover>input{outline:1px solid var(--border-strong);outline-offset:1px}
+.sf-group{transition:border-color .15s}
+.sf-group:focus-within{border-color:var(--border-strong)}
+.sf-tab{transition:background-color .12s,color .12s}
+.lang-tabs .btn[aria-selected=false]:hover{border-color:var(--muted)}
+tbody tr{transition:background-color .1s}
+tbody tr td{transition:background-color .1s}
+/* A folded group (advanced settings): its title is the switch. */
+.sf-fold{padding:0;gap:0}
+.sf-fold>summary{display:flex;align-items:center;gap:8px;padding:14px 20px;cursor:pointer;font-weight:600;font-size:14px;list-style:none;border-radius:12px}
+.sf-fold>summary::-webkit-details-marker{display:none}
+.sf-fold>summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s;margin-right:2px}
+.sf-fold[open]>summary::before{transform:rotate(45deg)}
+.sf-fold>summary:hover{background:var(--hover)}
+.sf-fold>summary:focus-visible{outline:2px solid var(--accent-ink);outline-offset:-2px}
+.sf-fold-body{display:grid;gap:16px;padding:4px 20px 20px}
