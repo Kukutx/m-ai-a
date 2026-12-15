@@ -6,7 +6,7 @@
  */
 import { HOVER_ALPHA } from "./accent.ts";
 import { contrast, mix, toHex } from "./color.ts";
-import { THEME_NAMES, THEMES, themeColors, worstOnGradient } from "./themes.ts";
+import { THEME_NAMES, THEMES, themeColors, worstOnGradient, type ThemeName } from "./themes.ts";
 import { widgetDark, widgetLight, widgetProfiles, type ProfileName } from "./widget.ts";
 
 export interface Pair {
@@ -22,8 +22,6 @@ export interface Pair {
 
 const text = (fg: string, bg: string): Pair => ({ fg, bg, min: 4.5 });
 const ui = (fg: string, bg: string): Pair => ({ fg, bg, min: 3 });
-const hover = (fg: string, bg: string, over: string): Pair => ({ fg, bg, min: 4.5, over });
-const onAlpha = (fg: string, bg: string, over: string, alpha: number, scheme: "light" | "dark"): Pair => ({ fg, bg, min: 4.5, over, alpha, scheme });
 
 export const consolePairs: readonly Pair[] = [
   text("foreground", "background"),
@@ -57,14 +55,16 @@ export const consolePairs: readonly Pair[] = [
   text("primary", "accent"),
   text("destructive", "background"),
   text("destructive", "card"),
-  // The destructive button: solid in light (90 % under the pointer), 60 % in dark (50 % under the pointer).
-  { ...text("destructive-foreground", "destructive"), scheme: "light" },
-  { ...hover("destructive-foreground", "destructive", "background"), scheme: "light" },
-  { ...hover("destructive-foreground", "destructive", "card"), scheme: "light" },
-  onAlpha("destructive-foreground", "destructive", "background", 0.6, "dark"),
-  onAlpha("destructive-foreground", "destructive", "card", 0.6, "dark"),
-  onAlpha("destructive-foreground", "destructive", "background", 0.5, "dark"),
-  onAlpha("destructive-foreground", "destructive", "card", 0.5, "dark"),
+  // A destructive button or badge: solid, and under the pointer.
+  text("destructive-foreground", "destructive"),
+  text("destructive-foreground", "destructive-hover"),
+  // State colours as text on the page and on cards (a delta, a note), besides their own soft surfaces below.
+  text("success", "card"),
+  text("success", "background"),
+  text("warning", "card"),
+  text("warning", "background"),
+  text("attention", "card"),
+  text("attention", "background"),
   text("sidebar-foreground", "sidebar"),
   text("sidebar-accent-foreground", "sidebar-accent"),
   text("sidebar-primary-foreground", "sidebar-primary"),
@@ -78,8 +78,9 @@ export const consolePairs: readonly Pair[] = [
   text("warning", "warning-soft"),
   text("attention", "attention-soft"),
   text("count-foreground", "count"),
-  // A chosen segment is a card on the track; the others are text on the track.
+  // A chosen segment is a card with a primary border on the track; the others are text on the track.
   text("foreground", "track"),
+  ui("primary", "track"),
   ui("input", "background"),
   ui("input", "card"),
   ui("input", "field"),
@@ -176,15 +177,17 @@ export function measureGradients(prefix: string, map: Readonly<Record<string, st
   });
 }
 
+/** Every console pair of one theme and scheme, with an organisation's colour in the accent's place when given. */
+export function measureTheme(name: ThemeName, scheme: "light" | "dark", accent?: string): Measured[] {
+  const prefix = `console/${name}/${scheme}${accent ? `/${accent}` : ""}`;
+  const map = themeColors(name, scheme, accent);
+  return [...measure(prefix, map, consolePairs), ...measureGradients(prefix, map, THEMES[name].gradient?.via ?? 50)];
+}
+
 /** Every pair of every surface, theme, profile and scheme, measured. */
 export function measureAll(): Measured[] {
   const out: Measured[] = [];
-  for (const name of THEME_NAMES)
-    for (const scheme of ["light", "dark"] as const) {
-      const map = themeColors(name, scheme);
-      out.push(...measure(`console/${name}/${scheme}`, map, consolePairs));
-      out.push(...measureGradients(`console/${name}/${scheme}`, map, THEMES[name].gradient?.via ?? 50));
-    }
+  for (const name of THEME_NAMES) for (const scheme of ["light", "dark"] as const) out.push(...measureTheme(name, scheme));
   for (const name of Object.keys(widgetProfiles) as ProfileName[]) {
     const p = widgetProfiles[name];
     const light = { ...widgetLight, ...p.light };

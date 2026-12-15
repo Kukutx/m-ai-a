@@ -9,52 +9,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { consoleShape } from "./console.ts";
-import { DEFAULT_THEME, THEME_ATTRIBUTE, THEME_NAMES, THEMES, themeColors, type ConsoleColor, type ThemeName } from "./themes.ts";
+import { DEFAULT_THEME, THEME_ATTRIBUTE, THEME_NAMES, themeColors, themeShape, type ConsoleColor, type ThemeName } from "./themes.ts";
 
 const vars = (map: Readonly<Record<string, string>>, indent = "  ") =>
   Object.entries(map)
     .map(([k, v]) => `${indent}--${k}: ${v};`)
     .join("\n");
-
-const rem = (v: string) => {
-  const m = /^(\d*\.?\d+)rem$/.exec(v);
-  if (!m) throw new Error(`not a rem size: ${v}`);
-  return Number(m[1]);
-};
-
-/** Tailwind's form: the line height as a ratio of the size, so it scales with the text. */
-const leading = (size: string, line: string) => `calc(${rem(line)} / ${rem(size)})`;
-
-/** A theme's values that do not depend on light or dark: shape, type, text sizes, gradient. */
-function themeShape(name: ThemeName): Record<string, string> {
-  const t = THEMES[name];
-  const g = t.gradient;
-  const out: Record<string, string> = {
-    radius: t.radius,
-    "pill-radius": t.radiusPill,
-    spacing: t.spacing,
-    "typeface-text": t.fonts.text,
-    "typeface-heading": t.fonts.heading,
-    "typeface-mono": t.fonts.mono,
-    "label-tracking": t.trackingLabel,
-    // The gradients read their stops from the colour variables, so an organisation's colour (brand.ts) changes them.
-    "gradient-angle": `${g?.angle ?? 180}deg`,
-    "gradient-via-at": `${g?.via ?? 50}%`,
-    "button-fill": "linear-gradient(var(--gradient-angle), var(--button-from), var(--button-via) var(--gradient-via-at), var(--button-to))",
-    "button-fill-hover":
-      "linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to))",
-    "decor-fill": "linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to))",
-    "tint-fill": "linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to))",
-    // The designer's coloured shadow under main buttons (0 6px 14px, the primary at 22 %); none on a flat theme.
-    "button-shadow": g ? "0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent)" : "none",
-  };
-  for (const [k, v] of Object.entries(t.shadow)) out[`elevation-${k}`] = v;
-  for (const [k, v] of Object.entries(t.text)) {
-    out[`text-${k}`] = v.size;
-    out[`text-${k}--line-height`] = leading(v.size, v.leading);
-  }
-  return out;
-}
 
 export function consoleCss(): string {
   const names = Object.keys(themeColors(DEFAULT_THEME, "light")) as ConsoleColor[];

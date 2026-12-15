@@ -75,7 +75,12 @@ export type AccentColor =
   /** The chosen menu entry's surface (opaque, so its text can be measured). */
   | "tint-from" | "tint-to";
 
-export type ConsoleColor = ThemeColor | AccentColor;
+/** Colours worked out from the theme's own (not from the accent). */
+export type DerivedColor =
+  /** A destructive control under the pointer: away from its text, so it stays readable. */
+  | "destructive-hover";
+
+export type ConsoleColor = ThemeColor | AccentColor | DerivedColor;
 
 export type TextStep = "2xs" | "xs" | "sm" | "base" | "lg" | "xl" | "2xl" | "3xl";
 export type ShadowStep = "2xs" | "xs" | "sm" | "md" | "lg";
@@ -111,6 +116,8 @@ export interface ConsoleTheme {
   radius: string;
   radiusPill: string;
   spacing: string;
+  /** The border width of fields and outlined buttons (CSS pixels, like the focus line). */
+  controlBorder: string;
   fonts: { text: string; heading: string; mono: string };
   /** Text sizes and line heights, in rem (nothing under 0.6875rem, 11 px at the default size). */
   text: Readonly<Record<TextStep, { size: string; leading: string }>>;
@@ -191,7 +198,7 @@ export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
       accent: "#173331",
       "accent-foreground": "#f0f7f7",
       destructive: "#f27a6e",
-      "destructive-foreground": "#ffffff",
+      "destructive-foreground": "#2a0905", // a light red carries dark text, as the dark primary does
       border: "#263a3b",
       input: "#6a8587",
       overlay: "rgba(0,0,0,.6)",
@@ -220,6 +227,7 @@ export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
     radius: "0.625rem",
     radiusPill: "9999rem",
     spacing: "0.25rem",
+    controlBorder: "1.5px",
     fonts: { text: TEXT_FONT, heading: HEADING_FONT, mono: MONO_FONT },
     text: {
       "2xs": { size: "0.6875rem", leading: "1rem" },
@@ -303,7 +311,7 @@ export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
       accent: "#262626",
       "accent-foreground": "#fafafa",
       destructive: "#ff6467",
-      "destructive-foreground": "#ffffff",
+      "destructive-foreground": "#2a0508",
       border: "#2e2e2e",
       input: "#6b6b6b",
       overlay: "rgba(0,0,0,.6)",
@@ -332,6 +340,7 @@ export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
     radius: "0.25rem",
     radiusPill: "9999rem",
     spacing: "0.25rem",
+    controlBorder: "1px",
     fonts: { text: SYSTEM_FONT, heading: SYSTEM_FONT, mono: MONO_FONT },
     text: {
       "2xs": { size: "0.6875rem", leading: "1rem" },
@@ -441,7 +450,55 @@ export function themeColors(name: ThemeName, scheme: Scheme, accent?: string | n
     "decor-to": decor[2]!,
     "tint-from": tintFrom,
     "tint-to": tintTo,
+    "destructive-hover": mix(fixed.destructive, away(fixed["destructive-foreground"]), HOVER_SHIFT),
   };
+}
+
+const rem = (v: string) => {
+  const m = /^(\d*\.?\d+)rem$/.exec(v);
+  if (!m) throw new Error(`not a rem size: ${v}`);
+  return Number(m[1]);
+};
+
+/** Tailwind's form: the line height as a ratio of the size, so it scales with the text. */
+const leading = (size: string, line: string) => `calc(${rem(line)} / ${rem(size)})`;
+
+/**
+ * A theme's values that do not depend on light or dark, as CSS custom properties without their "--": radius, pill
+ * radius, density (spacing), control border, the font stacks (typeface-*), label tracking, the gradients (built from
+ * the colour variables, so an organisation's colour changes them), the main button's shadow ("none" on a flat
+ * theme), the shadows (elevation-*) and the text sizes with their line heights (text-*). generate.ts writes them;
+ * the classic console's generator reads them too.
+ */
+export function themeShape(name: ThemeName): Record<string, string> {
+  const t = THEMES[name];
+  const g = t.gradient;
+  const out: Record<string, string> = {
+    radius: t.radius,
+    "pill-radius": t.radiusPill,
+    "control-border": t.controlBorder,
+    spacing: t.spacing,
+    "typeface-text": t.fonts.text,
+    "typeface-heading": t.fonts.heading,
+    "typeface-mono": t.fonts.mono,
+    "label-tracking": t.trackingLabel,
+    // The gradients read their stops from the colour variables, so an organisation's colour (brand.ts) changes them.
+    "gradient-angle": `${g?.angle ?? 180}deg`,
+    "gradient-via-at": `${g?.via ?? 50}%`,
+    "button-fill": "linear-gradient(var(--gradient-angle), var(--button-from), var(--button-via) var(--gradient-via-at), var(--button-to))",
+    "button-fill-hover":
+      "linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to))",
+    "decor-fill": "linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to))",
+    "tint-fill": "linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to))",
+    // The designer's coloured shadow under main buttons (0 6px 14px, the primary at 22 %); none on a flat theme.
+    "button-shadow": g ? "0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent)" : "none",
+  };
+  for (const [k, v] of Object.entries(t.shadow)) out[`elevation-${k}`] = v;
+  for (const [k, v] of Object.entries(t.text)) {
+    out[`text-${k}`] = v.size;
+    out[`text-${k}--line-height`] = leading(v.size, v.leading);
+  }
+  return out;
 }
 
 /** The colours an organisation's accent changes (brand.ts sets them on top of the theme). */

@@ -9,6 +9,7 @@
   --sidebar-width-mobile: 18rem;
   --radius: 0.625rem;
   --pill-radius: 9999rem;
+  --control-border: 1.5px;
   --typeface-text: "Poppins",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue","Noto Sans","PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif;
   --typeface-heading: "Outfit","Poppins",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue","Noto Sans","PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif;
   --typeface-mono: ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
@@ -88,6 +89,7 @@
   --decor-to: #22b27f;
   --tint-from: #ddedee;
   --tint-to: #e7f7f1;
+  --destructive-hover: #a33d34;
 }
 
 .dark {
@@ -104,7 +106,7 @@
   --accent: #143736;
   --accent-foreground: #f0f7f7;
   --destructive: #f27a6e;
-  --destructive-foreground: #ffffff;
+  --destructive-foreground: #2a0905;
   --border: #263a3b;
   --input: #6a8587;
   --overlay: rgba(0,0,0,.6);
@@ -149,12 +151,14 @@
   --decor-to: #22b27f;
   --tint-from: #103537;
   --tint-to: #15352e;
+  --destructive-hover: #f3877d;
 }
 
 /* The "institutional" theme. */
 [data-console-theme="institutional"] {
   --radius: 0.25rem;
   --pill-radius: 9999rem;
+  --control-border: 1px;
   --spacing: 0.25rem;
   --typeface-text: system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue","Noto Sans","PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif;
   --typeface-heading: system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue","Noto Sans","PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif;
@@ -250,6 +254,7 @@
   --decor-to: #0066cc;
   --tint-from: #eef0f2;
   --tint-to: #eef0f2;
+  --destructive-hover: #b22c44;
 }
 
 [data-console-theme="institutional"].dark,
@@ -267,7 +272,7 @@
   --accent: #262626;
   --accent-foreground: #fafafa;
   --destructive: #ff6467;
-  --destructive-foreground: #ffffff;
+  --destructive-foreground: #2a0508;
   --border: #2e2e2e;
   --input: #6b6b6b;
   --overlay: rgba(0,0,0,.6);
@@ -312,6 +317,7 @@
   --decor-to: #4791da;
   --tint-from: #262626;
   --tint-to: #262626;
+  --destructive-hover: #ff7476;
 }
 
 @theme {
@@ -407,6 +413,7 @@
   --color-decor-to: var(--decor-to);
   --color-tint-from: var(--tint-from);
   --color-tint-to: var(--tint-to);
+  --color-destructive-hover: var(--destructive-hover);
   --radius-xs: calc(var(--radius) * 0.4);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
