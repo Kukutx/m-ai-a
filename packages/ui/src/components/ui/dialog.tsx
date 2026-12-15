@@ -62,8 +62,9 @@ function DialogContent({
       <DialogOverlay />
       {/* m-ai-a: never taller than the screen; a dialog that is (phone held sideways, large text, zoom) scrolls inside.
           On a tall screen its footer stays in view (DialogFooter): the scroll padding keeps a focused item above it (the
-          footer's height, pt-4 + a button + pb-6 = 19 steps, 30 with the buttons stacked, and 2 for the focus ring), and
-          the dialog is a scroll-state container, so the footer can show that more content is below it. */}
+          footer's height, a button + pb-6 + its top padding and hairline, about 19 steps, 30 with the buttons stacked,
+          and 2 steps of air), and the dialog is a scroll-state container, so the footer can show that more content is
+          below it. */}
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
@@ -109,14 +110,16 @@ function DialogFooter({
     // m-ai-a: in a dialog that scrolls inside, on a screen tall enough (the kit's "tall" variant), the actions stay
     // in view at its foot, on the dialog's background; on a shorter one (400 % zoom) the whole dialog scrolls, so
     // the footer does not take most of it. The negative margins take the footer to the dialog's edges (its padding,
-    // 6) and over the gap above it (4); a sticky box keeps off its scroller's padding, so -bottom-6 lets it reach
-    // the edge. While more content is below it, a hairline on top shows that the content goes on under it (where
-    // the browser has scroll-state queries). It stays above a focused item scrolled under it (toggle-group items
-    // rise to z-10 on focus).
+    // 6) and over the gap above it (4) less the focus ring (its width and offset), so a focused control just above
+    // keeps its whole ring; the top padding is the same, so the buttons stay 4 steps below the content. A sticky box
+    // keeps off its scroller's padding, so -bottom-6 lets it reach the edge. Its top hairline is always there and
+    // transparent; while more content is below the footer it takes the border colour (where the browser has
+    // scroll-state queries), so nothing moves. It stays above a focused item scrolled under it (toggle-group items
+    // rise to z-10 on focus). It must be a direct child of DialogContent (DESIGN.md).
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-bottom-6 z-10 -mx-6 -mt-4 -mb-6 flex flex-col-reverse gap-2 bg-background px-6 pt-4 pb-6 tall:sticky tall:[@container_scroll-state(scrollable:bottom)]:border-t sm:flex-row sm:justify-end",
+        "-bottom-6 z-10 -mx-6 -mt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] -mb-6 flex flex-col-reverse gap-2 border-t border-transparent bg-background px-6 pt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] pb-6 tall:sticky tall:[@container_scroll-state(scrollable:bottom)]:border-border sm:flex-row sm:justify-end",
         className
       )}
       {...props}
