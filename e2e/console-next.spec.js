@@ -47,14 +47,14 @@ async function expectScreenOk(page) {
 const TEXTS = {
   it: {
     signIn: "Accedi", setUp: "Configura l'app di autenticazione",
-    code: "Codice dell'app di autenticazione", saved: "Ho salvato i codici di recupero", codes: "Codici di recupero",
+    code: "Codice di verifica", confirm: "Conferma e continua", saved: "Ho salvato i codici di recupero", codes: "Codici di recupero",
     next: "Continua", useRecovery: "Usa un codice di recupero", recovery: "Codice di recupero", verify: "Verifica",
     usedOne: "Hai usato un codice di recupero", widgets: "Widget", openMenu: "Apri il menu", signOut: "Esci",
     classic: "Questa pagina è ancora nella console classica", assistants: "Assistenti", openClassic: "Apri la console classica", pages: "Pagine", showPassword: "Mostra password",
   },
   en: {
     signIn: "Sign in", setUp: "Set up the authenticator app",
-    code: "Code from your authenticator app", saved: "I have saved the recovery codes", codes: "Recovery codes",
+    code: "Verification code", confirm: "Confirm and continue", saved: "I have saved the recovery codes", codes: "Recovery codes",
     next: "Continue", useRecovery: "Use a recovery code", recovery: "Recovery code", verify: "Verify",
     usedOne: "You used a recovery code", widgets: "Widgets", openMenu: "Open the menu", signOut: "Sign out",
     classic: "This page is still in the classic console", assistants: "Assistants", openClassic: "Open the classic console", pages: "Pages", showPassword: "Show password",
@@ -116,6 +116,8 @@ for (const size of SIZES) {
       const key = (await page.locator("code").first().textContent()) ?? "";
       expect(key.replace(/\s/g, "")).toMatch(/^[A-Z2-7]{16,}$/);
       await page.getByLabel(T.code).fill(codeOf(key));
+      // Sent with the button, as in the classic console: nothing goes by itself at the sixth digit.
+      await page.getByRole("button", { name: T.confirm }).click();
 
       // The recovery codes are shown once: going on waits for "saved".
       const list = page.getByRole("list", { name: T.codes });

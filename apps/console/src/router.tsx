@@ -6,7 +6,8 @@
  *   menu and brand;
  * - the platform area, Proxima's view of every organisation, gets its own layout route here at /console/platform/…,
  *   beside the organisation's, with its own frame and menu (not built yet);
- * - the component gallery at /console/gallery, for owners and admins, outside both.
+ * - the component gallery at /console/gallery, and every sign-in step at /console/gallery/sign-in, for owners and
+ *   admins, outside both.
  */
 import type { ComponentType } from "react";
 import { Navigate, Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
@@ -68,8 +69,15 @@ const galleryRoute = createRoute({
   component: lazyRouteComponent(() => import("./gallery/Gallery"), "Gallery"),
 });
 
+/** Every sign-in step in each of its states (?screen=…), with the installation's page tried from the address. */
+const signInGalleryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "gallery/sign-in",
+  component: lazyRouteComponent(() => import("./gallery/SignInGallery"), "SignInGallery"),
+});
+
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([tenantRoute.addChildren([indexRoute, pageRoute]), galleryRoute]),
+  routeTree: rootRoute.addChildren([tenantRoute.addChildren([indexRoute, pageRoute]), galleryRoute, signInGalleryRoute]),
   basepath: "/console",
   defaultPreload: false,
   scrollRestoration: true,
