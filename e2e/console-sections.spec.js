@@ -1,6 +1,6 @@
 // The widget and assistant editors in categories (lib/sections.js): every setting is in a category and still saved,
 // a value refused in a hidden category brings it on screen, the footer says what is not saved, links open a category.
-import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const categories = (dialog) => dialog.getByRole("tablist", { name: "Settings categories" });
 const category = (dialog, name) => categories(dialog).getByRole("tab", { name: new RegExp(`^${name}`) });
@@ -149,4 +149,91 @@ test("the assistant editor: categories with the test chat beside them, a change 
   } finally {
     await api(request, "PATCH", `/assistants/${first.id}`, { style: before.style, handoff: { ...before.handoff, messages: undefined } });
   }
+});
+
+test("a role that may only read opens and closes the preview on a medium screen", async ({ page }) => {
+  const { widgetId } = seed();
+  await page.setViewportSize({ width: 1100, height: 768 });
+  await signInAs(page, "viewer");
+  await page.goto(`/admin/#/widgets?open=${widgetId}`);
+  const dialog = page.getByRole("dialog");
+  await expect(category(dialog, "General")).toHaveAttribute("aria-selected", "true");
+  await expect(dialog.getByRole("button", { name: "Save" })).toHaveCount(0);
+  await expect(dialog.getByRole("textbox", { name: /^Name\b/ })).not.toBeEditable();
+  const peek = dialog.getByRole("button", { name: "Preview", exact: true });
+  await expect(peek).toBeEnabled();
+  await peek.click();
+  await expect(dialog.locator(".sf-aside .wl")).toBeVisible();
+  const close = dialog.getByRole("button", { name: "Close preview" });
+  await expect(close).toBeFocused();
+  await close.click();
+  await expect(dialog.locator(".sf-aside")).toBeHidden();
+  await expect(peek).toBeFocused();
+});
+
+test("on a phone the categories' row fades where more of them are, and Save stays at the bottom of the screen", async ({ page }) => {
+  const { widgetId } = seed();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.goto(`/admin/#/widgets?open=${widgetId}`);
+  const dialog = page.getByRole("dialog");
+  const row = dialog.locator(".sf-nav");
+  await expect(category(dialog, "General")).toHaveAttribute("aria-selected", "true");
+  await expect(row).toHaveClass(/\bmore-end\b/);
+  await expect(row).not.toHaveClass(/\bmore-start\b/);
+  // The last category: scrolled into the row, clear of the fade, which is now on the other side.
+  await category(dialog, "Embed code").click();
+  await expect(row).toHaveClass(/\bmore-start\b/);
+  await expect(row).not.toHaveClass(/\bmore-end\b/);
+  const [box, tab] = [await row.boundingBox(), await category(dialog, "Embed code").boundingBox()];
+  expect(tab.x).toBeGreaterThanOrEqual(box.x);
+  expect(tab.x + tab.width).toBeLessThanOrEqual(box.x + box.width + 1);
+
+  // Save at the bottom of the screen and the categories at the top, at the start of the form and at its end (the
+  // preview, last, above Save).
+  await category(dialog, "General").click();
+  const body = dialog.locator(".dlg-body");
+  const foot = dialog.locator(".sf-foot");
+  const edges = async () => {
+    const [b, f, s] = [await body.boundingBox(), await foot.boundingBox(), await dialog.locator(".sf-side").boundingBox()];
+    return { footAtBottom: Math.abs(f.y + f.height - (b.y + b.height)) <= 1, sideAtTop: Math.abs(s.y - b.y) <= 1 };
+  };
+  const both = { footAtBottom: true, sideAtTop: true };
+  await expect.poll(edges).toEqual(both);
+  await body.evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
+  await expect.poll(edges).toEqual(both);
+  await body.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect.poll(edges).toEqual(both);
+  const [aside, end] = [await dialog.locator(".sf-aside").boundingBox(), await foot.boundingBox()];
+  expect(aside.y + aside.height).toBeLessThanOrEqual(end.y + 1);
+});
+
+test("the widget preview shows the button text of the language whose tab is open, else the main one", async ({ page }) => {
+  const { widgetId } = seed();
+  await signIn(page);
+  await page.goto(`/admin/#/widgets?open=${widgetId}`);
+  const dialog = page.getByRole("dialog");
+  const words = dialog.locator(".sf-aside .wl .wl-words");
+  const shownIn = dialog.locator(".sf-aside .wl-preview > p").first();
+  await category(dialog, "Button and hint").click();
+  await dialog.locator('[name="theme.launcherStyle"]').selectOption("pill");
+  await dialog.getByRole("textbox", { name: "Button text" }).fill("Chiedi a noi");
+  await expect(words).toHaveText("Chiedi a noi");
+  await expect(shownIn).toBeHidden();
+  await category(dialog, "Texts for visitors").click();
+  await dialog.getByRole("button", { name: "+ Add a language" }).click();
+  const language = dialog.locator(".lang-add button").first();
+  const code = await language.getAttribute("lang");
+  await language.click();
+  const own = dialog.locator(`[name="texts.${code}.launcherLabel"]`);
+  await own.fill("Ask us");
+  await expect(words).toHaveText("Ask us");
+  await expect(shownIn).toHaveText(/^Texts: /);
+  // Without its own, that language's visitors read the main one.
+  await own.fill("");
+  await expect(words).toHaveText("Chiedi a noi");
+  await own.fill("Ask us");
+  await dialog.getByRole("tablist", { name: "Languages of these texts" }).getByRole("tab").first().click();
+  await expect(words).toHaveText("Chiedi a noi");
+  await expect(shownIn).toBeHidden();
 });

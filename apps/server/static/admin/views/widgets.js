@@ -726,6 +726,9 @@ function widgetLook(f, t, assistantsList) {
   const labelHelp = h("span");
   const stage = h("div", { class: "wl", "aria-hidden": "true" });
   const caption = h("p", { class: "small muted", text: tx("The image at the address is not shown in this preview.") });
+  // The language the preview shows (previewIn): the main texts until a language's tab is open in Texts for visitors.
+  const shownIn = h("p", { class: "small muted", hidden: true });
+  let previewLanguage = { code: () => null, text: () => undefined };
   let look = null;
 
   function update() {
@@ -786,7 +789,14 @@ function widgetLook(f, t, assistantsList) {
       span.innerHTML = choice === "url" ? IMAGE_GLYPH : (look?.iconSvg(choice, size) ?? "");
       return span;
     };
-    const label = look ? look.shortLabel(f.launcherLabel.value) : f.launcherLabel.value.trim();
+    // The texts that language's visitors read: its own, else the main ones.
+    const code = previewLanguage.code();
+    shownIn.hidden = !code;
+    shownIn.textContent = code ? tx("Texts: {0}", languageName(code)) : "";
+    const own = (key, input) => (code ? previewLanguage.text(key) : undefined) ?? input.value;
+    const rawLabel = own("launcherLabel", f.launcherLabel);
+    const intro = !!own("intro", f.intro).trim();
+    const label = look ? look.shortLabel(rawLabel) : rawLabel.trim();
     const name = assistantsList.find((a) => a.id === f.assistantId.value)?.name || tx("Assistant");
     // The button's style: without one, a pill with the button text, else round. A pill or a bubble without text shows the built-in name.
     const style = f.launcherStyle.value || (label ? "pill" : "icon");
@@ -835,7 +845,7 @@ function widgetLook(f, t, assistantsList) {
         "div",
         { class: "wl-answer" },
         avatar,
-        h("span", { class: "wl-bubbles" }, h("span", { class: "wl-bubble" }, h("i")), f.intro.value.trim() ? h("span", { class: "wl-bubble" }, h("i"), h("i")) : null),
+        h("span", { class: "wl-bubbles" }, h("span", { class: "wl-bubble" }, h("i")), intro ? h("span", { class: "wl-bubble" }, h("i"), h("i")) : null),
       );
     }
     // The welcome page, then the first answer, where the picture beside the answers shows.
@@ -846,7 +856,7 @@ function widgetLook(f, t, assistantsList) {
           { class: "wl-hero" },
           greeting ? glyph("wl-welcome") : null,
           h("span", { class: "wl-lines wl-title" }, h("i")),
-          f.intro.value.trim() ? h("span", { class: "wl-lines" }, h("i"), h("i")) : null,
+          intro ? h("span", { class: "wl-lines" }, h("i"), h("i")) : null,
         ),
         h("div", { class: "wl-answer" }, answerIcon(), h("span", { class: "wl-bubbles" }, h("span", { class: "wl-bubble" }, h("i"), h("i")))),
       ];
@@ -883,7 +893,13 @@ function widgetLook(f, t, assistantsList) {
     /** The chat's own pictures: header, answers, start screen. */
     images: [headerField, messageField, welcomeField],
     /** The live preview of the button and the header. */
-    preview: h("div", { class: "wl-preview" }, stage, caption),
+    preview: h("div", { class: "wl-preview" }, shownIn, stage, caption),
+    /** The preview in a language: `code()` the language whose texts it shows (null: the main ones), `text(key)` its own. */
+    previewIn: (language) => {
+      previewLanguage = language;
+      update();
+    },
+    refresh: () => update(),
     /** An image at an address keeps the saved built-in icon, shown when the image cannot be loaded. A moving image only with a still one. */
     value: () => {
       const choice = f.icon.value;
@@ -901,7 +917,7 @@ const BUILT_IN = () => tx("Main text: the built-in one, in the visitor's languag
  * The widget's texts in other languages: the language bar over the main texts (`main`), a tab per version with
  * the same texts, and the notes for Save. Fields are named after their place in the API (texts.<language>.…).
  */
-function widgetTexts(f, w, assistantsList, main) {
+function widgetTexts(f, w, assistantsList, main, onSelect = null) {
   const saved = w?.texts ?? {};
   const version = (code) => {
     const s = saved[code] ?? {};
@@ -976,6 +992,7 @@ function widgetTexts(f, w, assistantsList, main) {
     codes: Object.keys(saved),
     mainLanguage: () => f.locale.value || null,
     version,
+    onSelect,
   });
   /** What to check before saving, in the form as it is now (the readiness check says the same of what is saved, as advice). */
   const notes = () => {
@@ -1035,7 +1052,9 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     messageMeta: choice([AS_STYLE(), ["none", tx("Time only")], ["name-time", tx("Name and time")]], t.messageMeta ?? ""),
     messageMetaShow: choice([["", tx("On hover or tap (default)")], ["always", tx("Always")]], t.messageMetaShow === "always" ? "always" : ""),
     messageAvatar: choice([["", tx("Show")], ["hide", tx("Hide")]], t.messageAvatar === "hide" ? "hide" : ""),
-    welcomeStyle: choice([["", tx("Welcome message")], ["hero", tx("Welcome page with picture")]], t.welcomeStyle === "hero" ? "hero" : ""),
+    // The style the widget shows: the API gives it also for widgets saved without one (with a picture, the welcome page),
+    // and Save sends the one chosen, so a picture left in the hidden field never brings the welcome page back.
+    welcomeStyle: choice([["bubble", tx("Welcome message")], ["hero", tx("Welcome page with picture")]], t.welcomeStyle === "hero" ? "hero" : "bubble"),
     resumeConversation: choice(
       [
         ["", tx("Ask whether to continue (default)")],
@@ -1210,7 +1229,16 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     privacyNotice,
     f.privacyAck.el,
     f.links.el,
-  ]);
+  ], () => look.refresh());
+  // The preview shows the texts of the language whose tab is open here, as that language's visitors read them.
+  // A version in the main texts' own language is not used: the main texts then.
+  const previewCode = () => {
+    const code = texts.bar.current();
+    return code && code !== (f.locale.value || null) ? code : null;
+  };
+  look.previewIn({ code: previewCode, text: (key) => texts.bar.versions().get(previewCode())?.value()[key] });
+  texts.bar.el.addEventListener("input", () => look.refresh());
+  f.locale.addEventListener("change", () => look.refresh());
   // The texts in other languages as the form opened them. Left so, a save does not send them: versions someone else
   // saved meanwhile are kept (the API keeps what is not sent).
   const openedTexts = w && JSON.stringify(versionTexts(texts.bar.versions()));
@@ -1258,7 +1286,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             messageMetaShow: f.messageMetaShow.value || undefined,
             // The picture beside answers and what a chat opened again shows (1.0.50): left out at their defaults.
             messageAvatar: f.messageAvatar.value || undefined,
-            welcomeStyle: f.welcomeStyle.value || undefined,
+            // Always sent: absent, the API takes a widget with a welcome picture for the welcome page.
+            welcomeStyle: f.welcomeStyle.value,
             resumeConversation: f.resumeConversation.value || undefined,
             resumeAfterMinutes: f.resumeAfterMinutes.value.trim() === "" ? undefined : Math.round(Number(f.resumeAfterMinutes.value)),
             sections: f.sections.value ? f.sections.value === "true" : undefined,
@@ -1519,9 +1548,9 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
             tx("Author and time"),
             null,
             two(
-              field(tx("Line under messages"), f.messageMeta, tx("The line under the visitor's messages. Answers and replies always show who wrote them.")),
+              field(tx("Under the visitor's messages"), f.messageMeta, tx("The time, or their name and the time. Answers and replies always show who wrote them.")),
               field(
-                tx("Line under messages: when shown"),
+                tx("When author and time show"),
                 f.messageMetaShow,
                 tx("Who wrote each message and when. On hover it stays out of the way until the pointer, the keyboard focus or a tap reaches the message; screen readers always read it."),
               ),
