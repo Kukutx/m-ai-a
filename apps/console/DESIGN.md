@@ -151,10 +151,13 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
 - `Label`: `variant="option"` (beside a checkbox or radio button: regular weight, may wrap).
 - `Empty`: `variant="outline"` (the dashed frame).
 - `Card`: `size="sm"` (less space inside, for a figure; as shadcn's newer card); `CardTitle variant="figure"` (a
-  large figure with digits of equal width).
+  large figure with digits of equal width) and `variant="figure-fit"` (a long figure, such as two numbers, kept on one
+  line: as large as the nearest `@container` allows, up to the figure's size).
 - `Toggle`, `ToggleGroup` (a choice of a few, such as the period of a page with figures): with `variant="outline"`
-  the chosen item has a border in the primary colour, 3:1 and more against the others (shadcn's grey fill alone is
-  about 1.1:1), and outlined items overlap by their border so the chosen one shows all of it.
+  the chosen item is filled with the primary colour and its text is primary-foreground, 3:1 and more against the other
+  options, not only against the page, so it differs in lightness and not by hue alone (shadcn's grey fill is about
+  1.1:1 against them, a primary border alone about 1.6:1); outlined items overlap by their border so the chosen one
+  shows all of it.
 
 Other changes to shadcn's components, each marked `m-ai-a:` in the code:
 - Every fixed value moved to the tokens: the focus halo and ring widths, the checkbox and tooltip-arrow radii, the
@@ -165,6 +168,8 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   dark mode is 60 % at rest and 50 % under the pointer (shadcn's turns it 90 %, below 4.5:1). `xs` and `icon-xs` are
   never smaller than `--target-min`, even at a compact density.
 - `alert.tsx`: the title wraps instead of being cut to one line.
+- `dialog.tsx`: a dialog is never taller than the screen (less a margin); a taller one (a phone held sideways, large
+  text, 400 % zoom) scrolls inside, so its title, its close button and its actions can always be reached.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
 - Menus, dialogs, drawers and tooltips open inside a `PortalContainer` when there is one (`packages/ui/src/lib/portal.ts`),

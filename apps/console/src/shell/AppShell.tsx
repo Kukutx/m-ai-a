@@ -89,23 +89,36 @@ function currentPageId(pathname: string): string {
 
 function PageHeader() {
   const { t } = useI18n();
+  const { can } = useSession();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const found = findPage(currentPageId(pathname));
+  const pageId = currentPageId(pathname);
+  // A page the role cannot open is "not found", in the header too, as the page itself says.
+  const found = findPage(pageId);
+  const shown = found && can(found.page.perm) ? found : null;
   return (
-    <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:px-6 md:px-8">
+    // Opaque: the page scrolls under it, and text behind a see-through bar shows as smears.
+    <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4 sm:px-6 md:px-8">
       <SidebarTrigger className="-ml-1 md:hidden" aria-label={t("Open the menu")} />
       <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4 md:hidden" />
-      {found ? (
+      {shown ? (
         <Breadcrumb>
           <BreadcrumbList>
-            {found.group?.label ? (
+            {shown.group?.label ? (
               <>
-                <BreadcrumbItem className="hidden sm:inline-flex">{t(found.group.label)}</BreadcrumbItem>
+                <BreadcrumbItem className="hidden sm:inline-flex">{t(shown.group.label)}</BreadcrumbItem>
                 <BreadcrumbSeparator className="hidden sm:inline-flex" />
               </>
             ) : null}
             <BreadcrumbItem>
-              <BreadcrumbPage>{t(found.page.title)}</BreadcrumbPage>
+              <BreadcrumbPage>{t(shown.page.title)}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+      ) : pageId ? (
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbPage>{t("Page not found")}</BreadcrumbPage>
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
