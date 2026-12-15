@@ -1,0 +1,120 @@
+/**
+ * Getting started: what is still missing before visitors get good answers, hidden once everything is done (the
+ * classic console's setupCard). Quick setup itself is still the classic console's (wave 4): its entry opens it there.
+ */
+import { useQueries } from "@tanstack/react-query";
+import type { Assistant, KnowledgeSource, ModelAliasInfo, UsageSummary, Widget } from "@m-ai-a/protocol";
+import { Badge } from "@m-ai-a/ui/components/badge";
+import { Button } from "@m-ai-a/ui/components/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
+import { msg, useI18n } from "@m-ai-a/ui/i18n";
+import { PageLink } from "../../links";
+import { api } from "../../session/api";
+import { useQueryKey, useSession } from "../../session/session";
+
+/** An address that only the person's own computer opens (or every site): a widget allowed only there is not live yet. */
+const localOrigin = (o: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(o) || o === "*";
+
+export interface SetupFacts {
+  models: ModelAliasInfo[];
+  sources: KnowledgeSource[];
+  assistants: Assistant[];
+  widgets: Widget[];
+  usage30: UsageSummary;
+}
+
+export interface SetupStep {
+  done: boolean;
+  title: string;
+  hint: string;
+  pageId: string;
+}
+
+/** The five steps, in order, and whether Quick setup is still worth offering (no assistant on a live site yet). */
+export function setupSteps({ models, sources, assistants, widgets, usage30 }: SetupFacts): { steps: SetupStep[]; quick: boolean } {
+  const realModel = models.some((m) => m.deployments.some((d) => d.available && d.model !== "extractive"));
+  const docs = sources.reduce((n, x) => n + (x.documentCount ?? 0), 0);
+  const liveWidget = widgets.some((w) => (w.allowedOrigins ?? []).some((o) => !localOrigin(o)));
+  const steps: SetupStep[] = [
+    {
+      done: realModel,
+      title: msg("Connect an AI model"),
+      hint: msg("Add a cloud API key (Claude, OpenAI…) or your own model server (Ollama, vLLM…). Until then answers are quotes from your knowledge, not written answers."),
+      pageId: "models",
+    },
+    { done: docs > 0, title: msg("Add your knowledge"), hint: msg("A website (start page), a sitemap, files or documents pushed through the API."), pageId: "knowledge" },
+    { done: assistants.length > 0, title: msg("Set up an assistant"), hint: msg("Greeting, suggested questions, tone and where to hand off when it cannot help."), pageId: "assistants" },
+    {
+      done: liveWidget,
+      title: msg("Allow your website"),
+      hint: msg("Add your site's address (for example https://www.example.com) to a widget's allowed websites, then paste its embed code."),
+      pageId: "widgets",
+    },
+    { done: usage30.runs > 0, title: msg("Get the first questions"), hint: msg("Open your site and ask something, or use Try on the widget."), pageId: "widgets" },
+  ];
+  return { steps, quick: !(assistants.length > 0 && liveWidget) };
+}
+
+export function SetupCard() {
+  const { t } = useI18n();
+  const key = useQueryKey();
+  const { can } = useSession();
+  // The same reads as the pages they come from (one cache): nothing is shown until all have answered, and nothing
+  // when one fails, as in the classic console.
+  const [models, sources, assistants, widgets, usage30] = useQueries({
+    queries: [
+      { queryKey: key("models"), queryFn: ({ signal }) => api<ModelAliasInfo[]>("/v1/admin/models", { signal }) },
+      { queryKey: key("sources"), queryFn: ({ signal }) => api<KnowledgeSource[]>("/v1/admin/sources", { signal }) },
+      { queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }) },
+      { queryKey: key("widgets"), queryFn: ({ signal }) => api<Widget[]>("/v1/admin/widgets", { signal }) },
+      { queryKey: key("usage", 30), queryFn: ({ signal }) => api<UsageSummary>("/v1/admin/usage?days=30", { signal }) },
+    ],
+  });
+  if (!models.data || !sources.data || !assistants.data || !widgets.data || !usage30.data) return null;
+  const { steps, quick } = setupSteps({ models: models.data, sources: sources.data, assistants: assistants.data, widgets: widgets.data, usage30: usage30.data });
+  const done = steps.filter((s) => s.done).length;
+  if (done === steps.length) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle role="heading" aria-level={2}>
+          {t("Getting started · {0} of {1} done", done, steps.length)}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-col gap-4">
+          {quick && can("config:write") ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <Button asChild>
+                <PageLink pageId="overview" classic>
+                  {t("Quick setup")}
+                </PageLink>
+              </Button>
+              <p className="text-sm text-muted-foreground">{t("Website, assistant and embed code in one step.")}</p>
+            </div>
+          ) : null}
+          {/* The state in one column, the steps in the next, in line whatever the length of the words. */}
+          <ol className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-3">
+            {steps.map((s) => (
+              <li key={s.title} className="col-span-2 grid grid-cols-subgrid items-start">
+                <Badge variant={s.done ? "success" : "warning"} className="mt-0.5 justify-self-start">
+                  {s.done ? t("done") : t("to do")}
+                </Badge>
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  {s.done ? (
+                    <strong className="font-semibold">{t(s.title)}</strong>
+                  ) : (
+                    <PageLink pageId={s.pageId} className="font-semibold text-primary underline-offset-4 hover:underline">
+                      {t(s.title)}
+                    </PageLink>
+                  )}
+                  {s.done ? null : <p className="text-sm break-words text-muted-foreground">{t(s.hint)}</p>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

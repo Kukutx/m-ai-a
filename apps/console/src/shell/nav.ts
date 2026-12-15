@@ -43,7 +43,7 @@ export interface Group {
 }
 
 export const GROUPS: readonly Group[] = [
-  { label: null, pages: [{ id: "overview", title: msg("Overview"), icon: LayoutDashboard, perm: "analytics:read", built: false }] },
+  { label: null, pages: [{ id: "overview", title: msg("Overview"), icon: LayoutDashboard, perm: "analytics:read", built: true }] },
   {
     label: msg("Activity"),
     pages: [
