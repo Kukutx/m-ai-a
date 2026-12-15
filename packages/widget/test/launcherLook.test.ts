@@ -1264,4 +1264,15 @@ describe("one prompt on the button with text: what a press does (1.0.50)", () =>
     }
     expect(sheet).toMatch(/\.ga-teaser\.ga-teaser-side ?\{[^}]*padding-block: ?8px calc\(6px \+ 5px ?\* ?var\(--ga-text-scale, ?1\)\)/);
   });
+
+  it("in dark mode the hint in the text's place keeps the accent line, on the dark surface", async () => {
+    // The loader's dark teaser rule sets the whole background and is more specific than the pill's own rule: the
+    // pill's dark rule must bring the line back, then the dark colour.
+    recordingApp();
+    await load({ ...capsule, teaser: "Ciao!", teaserDelay: 120 });
+    const body = lookSheet().match(/\[data-ga-scheme="?dark"?\]\) \.ga-teaser\.ga-teaser-side ?\{([^}]*)\}/)![1]!;
+    expect(body).toMatch(/background-size: ?calc\(100% - 20px\) 2px/);
+    expect(body).toMatch(/background-repeat: ?no-repeat/);
+    expect(body).toMatch(/background-color: ?var\(--ga-surface, ?#25272c\)/);
+  });
 });

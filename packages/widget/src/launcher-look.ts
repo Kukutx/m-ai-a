@@ -119,7 +119,7 @@ z-index:calc(var(--ga-z-index,2147483000) - 1);max-width:min(380px,calc(100vw - 
 box-sizing:border-box;gap:6px;padding-block:8px calc(6px + 5px*${TS});padding-${far}:20px;padding-${side}:calc(${SIZE}/2 + 8px);border:${PILL_BORDER};
 border-radius:calc(${PILL_H}/2);${LINE};box-shadow:${PILL_SHADOW};align-items:center;font-weight:600;line-height:1.3;
 animation:ga-pill-in .25s ease-out}
-:host([data-ga-scheme=dark]) .ga-teaser.ga-teaser-side{background-color:var(--ga-surface,#25272c)}
+:host([data-ga-scheme=dark]) .ga-teaser.ga-teaser-side{${LINE};background-color:var(--ga-surface,#25272c)}
 @keyframes ga-pill-in{from{opacity:0}to{opacity:1}}
 :host .ga-launcher-label,:host .ga-l-pill::after,:host .ga-l-capsule::after,.ga-teaser-text,.ga-line{unicode-bidi:plaintext;text-align:start}
 .ga-lines{display:grid;align-items:center}
