@@ -1560,14 +1560,20 @@ class App {
   }
 
   /**
-   * Until this open has decided whether to ask first (resumeGate, 1.0.50): the conversation out of sight (`veil`), the
-   * message box out of reach, no answer to other tabs, and a question or a request for a person sent meanwhile waits.
-   * The open's number.
+   * Until this open has decided whether to ask first (resumeGate, 1.0.50): the conversation out of sight (`veil`), its
+   * draft too (the words in the box, the files in the tray, what was last read out: the question may put them away for
+   * whoever opens the chat next), the message box out of reach, no answer to other tabs, and a question or a request for
+   * a person sent meanwhile waits. The open's number.
    */
   private decide(veil: boolean): number {
     if (!this.deciding) this.decision = new Promise((r) => (this.decisionMade = r));
     this.deciding = true;
-    if (veil) this.body.style.visibility = "hidden";
+    if (veil) {
+      this.body.style.visibility = "hidden";
+      this.composer.footer.style.visibility = "hidden";
+      // What was last read out goes too (one about to be read out now still is).
+      this.live.textContent = "";
+    }
     this.body.setAttribute("aria-busy", "true");
     this.composer.footer.inert = true;
     return ++this.gateSeq;
@@ -1578,6 +1584,7 @@ class App {
     if (seq !== undefined && seq !== this.gateSeq) return;
     this.deciding = false;
     this.body.style.visibility = "";
+    this.composer.footer.style.visibility = "";
     this.body.removeAttribute("aria-busy");
     this.composer.footer.inert = false;
     this.decisionMade();
