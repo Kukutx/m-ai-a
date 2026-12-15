@@ -1,4 +1,4 @@
--- 1.0.51: channels beyond the widget. A widget of kind 'channel' answers on a messaging service (Telegram, WhatsApp)
+-- 1.0.52: channels beyond the widget. A widget of kind 'channel' answers on a messaging service (Telegram, WhatsApp)
 -- through an adapter (apps/server/src/channels). Its on/off switch is the widget's pause (046): a channel widget is
 -- created paused. Additive: older versions ignore the new column and tables, and see a channel widget as a widget with
 -- no allowed site (which no page can use); after a rollback the providers' calls get 404 and nothing is sent.
