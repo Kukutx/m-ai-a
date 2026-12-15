@@ -14,7 +14,7 @@ import type { Context, Hono } from "hono";
 import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, DraftQuery, ErrorCode, Message, ReleaseRequest } from "@m-ai-a/protocol";
 import type { Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
-import { adminGetConversation, channelProvider, getAssistant, handoffEnded, insertMessage, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../../db/store.js";
+import { adminGetConversation, channelProvider, getAssistant, handoffEnded, insertMessage, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../../db/store.js";
 import { endWait } from "../../runs/handoffWaits.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
 import { operatorName } from "../../runs/handoff.js";
@@ -128,7 +128,8 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/conversations/{id}/assign", tag: A, summary: "Take over a conversation",
       description:
         "Switches it to `human` mode: the AI stops answering and the visitor sees that a person joined. A person who was not handling it " +
-        "yet also greets the visitor by themselves (1.0.51), with the organization's take-over greeting (`/saved-replies/greeting`), unless it is off.",
+        "yet also greets the visitor by themselves (1.0.51), with the organization's take-over greeting (`/saved-replies/greeting`), unless it is off. " +
+        "Not on a channel (1.0.52): there the person reads «<name> joined the conversation» from the channel itself.",
       auth: "admin", body: AssignRequest, response: { status: 200, schema: AdminConversation },
     },
     async (c, { body }) => {
@@ -144,8 +145,9 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
             AND (a.author_id = ${actor.id} OR (a.message_id IS NULL AND m.author_name = ${name})) LIMIT 1`).length > 0;
         const row = await takeOver(tx, actor, conv, name, body.force);
         // A new person on the conversation says hello as themselves (never under the team's name: "I'm Support team"
-        // says nothing); taking it over again changes nothing for the visitor.
-        const text = fresh && own && !known ? await greetingFor(tx, row, name) : null;
+        // says nothing); taking it over again changes nothing for the visitor. A person on a channel reads the channel's
+        // own line instead, which goes out only with a reply when their reply window is closed: no second hello.
+        const text = fresh && own && !known && !threadOfSubject(conv.subject_id) ? await greetingFor(tx, row, name) : null;
         const greeting = text ? await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: text, status: "complete", authorName: name, authorId: actor.id }) : null;
         return { before: conv, row, greeting };
       });
