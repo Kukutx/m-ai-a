@@ -437,7 +437,7 @@ function Components({ scheme }: { scheme: Scheme }) {
               <p className="text-sm text-muted-foreground">{t("Failed: {0} ({1})", 12, "1%")}</p>
             </CardFooter>
           </Card>
-          <div className="@container">
+          <div className="@container/figure">
             <Card size="sm" className="h-full">
               <CardHeader>
                 <CardDescription>{t("Tokens in / out")}</CardDescription>

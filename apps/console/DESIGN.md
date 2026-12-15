@@ -152,7 +152,7 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
 - `Empty`: `variant="outline"` (the dashed frame).
 - `Card`: `size="sm"` (less space inside, for a figure; as shadcn's newer card); `CardTitle variant="figure"` (a
   large figure with digits of equal width) and `variant="figure-fit"` (a long figure, such as two numbers, kept on one
-  line: as large as the nearest `@container` allows, up to the figure's size).
+  line: as large as its card's wrapper, `@container/figure`, allows, up to the figure's size).
 - `Toggle`, `ToggleGroup` (a choice of a few, such as the period of a page with figures): with `variant="outline"`
   the chosen item is filled with the primary colour and its text is primary-foreground, 3:1 and more against the other
   options, not only against the page, so it differs in lightness and not by hue alone (shadcn's grey fill is about

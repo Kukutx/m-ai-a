@@ -148,10 +148,10 @@ function LoadError({ title, retry }: { title: string; retry: () => void }) {
 }
 
 /** One figure of the period, with a line or two that explain it; a long one (`fit`) stays on one line. */
-function Figure({ title, value, lines, fit = false }: { title: string; value: string; lines?: (string | null)[]; fit?: boolean }) {
+function Figure({ title, value, lines, fit = false }: { title: string; value: React.ReactNode; lines?: (string | null)[]; fit?: boolean }) {
   const shown = (lines ?? []).filter((l): l is string => Boolean(l));
   return (
-    <div className="@container">
+    <div className="@container/figure">
       <Card size="sm" className="h-full">
         <CardHeader>
           <CardDescription>{title}</CardDescription>
@@ -177,7 +177,16 @@ function Figures({ usage: u, cost, f }: { usage: UsageSummary; cost: CapacityRep
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {/* From the usage ledger: answers of deleted conversations count too. */}
       <Figure title={t("Answers (deleted ones too)")} value={f.num(u.runs)} lines={[u.runs ? t("Failed: {0} ({1})", f.num(u.failedRuns), f.share(u.failedRuns, u.runs)) : null]} />
-      <Figure title={t("Tokens in / out")} value={`${f.num(u.inputTokens)} / ${f.num(u.outputTokens)}`} fit />
+      <Figure
+        title={t("Tokens in / out")}
+        value={
+          // Each number whole; only a figure too long for any size breaks, and then at the slash.
+          <>
+            <span className="whitespace-nowrap">{f.num(u.inputTokens)}</span> / <span className="whitespace-nowrap">{f.num(u.outputTokens)}</span>
+          </>
+        }
+        fit
+      />
       <Figure
         title={t("Time to the first words")}
         value={u.p50FirstTokenMs === null ? "—" : f.duration(u.p50FirstTokenMs)}

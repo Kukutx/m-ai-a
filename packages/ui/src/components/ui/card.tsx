@@ -41,10 +41,11 @@ const cardTitleVariants = cva("leading-none font-semibold", {
       /** A figure on a dashboard card: large, digits of equal width. */
       figure: "text-2xl tabular-nums",
       /**
-       * m-ai-a: a long figure (two numbers, "98.765.432 / 12.345.678") on one line: as large as the width allows, up
-       * to the figure's size. The sizes follow the nearest `@container` (the card's wrapper); without one, the smallest.
+       * m-ai-a: a long figure (two numbers, "98.765.432 / 12.345.678"), on one line in any card: smaller when the card
+       * is narrow, up to the figure's size. The sizes follow the card's wrapper, `@container/figure`; without one, the
+       * smallest.
        */
-      "figure-fit": "text-base whitespace-nowrap tabular-nums @3xs:text-lg @2xs:text-xl @xs:text-2xl",
+      "figure-fit": "text-base tabular-nums @3xs/figure:text-xl @xs/figure:text-2xl",
     },
   },
   defaultVariants: { variant: "default" },
