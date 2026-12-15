@@ -1,6 +1,6 @@
 # ADR 0008: The new console's session in an HttpOnly cookie, on the console's own address
 
-Status: accepted (1.0.50, stage 1 behind `CONSOLE_PREVIEW`). Replaces, for the new console only, the choice of [ADR 0007](0007-console-accounts.md) to keep the session in tab storage.
+Status: accepted (1.0.52, stage 1 behind `CONSOLE_PREVIEW`). Replaces, for the new console only, the choice of [ADR 0007](0007-console-accounts.md) to keep the session in tab storage.
 
 ## Context
 The console is being rebuilt in React and TypeScript. Its build brings hundreds of third-party packages into the page that holds the session. With the token in tab storage (ADR 0007), any one of them could read it and carry it away by changing the page's address, and it would keep working for up to 12 hours from anywhere. The old console stays alive beside the new one for a while, on the same address, and both must share one sign-in. Admin keys must keep working in `Authorization` for automation, for good. The server still runs from one folder on hosts without build tools, behind any proxy, on one address that also serves the widget's files and `/demo`.

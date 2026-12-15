@@ -6,7 +6,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 
 ### Before you upgrade
 
-- **Migration 063** prepares console sessions for the new console's session in the browser: `console_sessions` gets `key_id`, `carrier` (`bearer` for every existing row) and `public_id` (empty for existing rows), `user_id` becomes optional, and the table `console_session_proofs` is added (empty). Tested on PostgreSQL 18 and run twice without error. It waits at most 5 s for `console_sessions` (then the server stops and can be started again); sessions stay signed in. A 1.0.49 server still running during the update keeps working.
+- **Migration 063** prepares console sessions for the new console's session in the browser: `console_sessions` gets `key_id`, `carrier` (`bearer` for every existing row) and `public_id` (empty for existing rows), `user_id` becomes optional, and the table `console_session_proofs` is added (empty). Tested on PostgreSQL 18 and run twice without error. It waits at most 5 s for `console_sessions` (then the server stops and can be started again); sessions stay signed in. A 1.0.51 server still running during the update keeps working.
 - **These change with the console preview off (the default):**
   - On an https address, the single sign-on state cookie is now `__Host-ga_oidc` on path `/` (a sibling host name can no longer plant one). A single sign-on started before the upgrade and finished after it shows an error once: **Sign in with single sign-on** again.
   - The classic console's page rule adds `form-action 'self'` and `/demo`'s adds `form-action 'none'` (the widget's forms are sent by script and keep working).

@@ -64,7 +64,7 @@ import { hasLiveCookieSession } from "../../auth/cookieSession.js";
 import { signIns } from "./signIn.js";
 
 /**
- * The signed sign-in state. On an https address (1.0.50) it is `__Host-ga_oidc` on path `/`: the browser accepts it only
+ * The signed sign-in state. On an https address (1.0.52) it is `__Host-ga_oidc` on path `/`: the browser accepts it only
  * host-only and Secure, so another host name of the same domain cannot plant its own state and code and sign this
  * browser in to another account. Over http it stays `ga_oidc` on /auth/oidc, without the prefix the browser would refuse.
  */

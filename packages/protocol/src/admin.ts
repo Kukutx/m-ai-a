@@ -3779,7 +3779,7 @@ export type TotpSetup = z.infer<typeof TotpSetup>;
 export const TotpConfirm = z.object({ code: z.string().trim().min(6).max(12) });
 /** Confirms a change to the second factor: the current password, or a current code from the authenticator app. */
 export const StepUpInput = z.object({ current: PasswordText.optional(), code: z.string().trim().max(40).optional() });
-/** `code`: on a session in the browser's cookie, a person with an authenticator app confirms with a current code too (1.0.50). */
+/** `code`: on a session in the browser's cookie, a person with an authenticator app confirms with a current code too (1.0.52). */
 export const PasswordChange = z.object({ current: PasswordText, password: PasswordText, code: z.string().trim().max(40).optional() });
 /** Recovery codes, shown once. */
 export const RecoveryCodes = z.object({ codes: z.array(z.string()) });
@@ -3817,9 +3817,9 @@ export const MySecurity = z.object({
       userAgent: z.string().nullable(),
       /** The session making this request. */
       current: z.boolean(),
-      /** The session's public id (not a credential); left out for sessions opened before 1.0.50. */
+      /** The session's public id (not a credential); left out for sessions opened before 1.0.52. */
       id: z.string().optional(),
-      /** Held in the browser's cookie (the new console), not sent in Authorization (1.0.50). */
+      /** Held in the browser's cookie (the new console), not sent in Authorization (1.0.52). */
       browser: z.boolean().optional(),
     }),
   ),
@@ -3827,7 +3827,7 @@ export const MySecurity = z.object({
 export type MySecurity = z.infer<typeof MySecurity>;
 
 // ---------------------------------------------------------------------------
-// The console's session in the browser (1.0.50, only with CONSOLE_PREVIEW; ADR 0008). An HttpOnly cookie the page
+// The console's session in the browser (1.0.52, only with CONSOLE_PREVIEW; ADR 0008). An HttpOnly cookie the page
 // cannot read; every request with it carries CONSOLE_HEADER (value "1") and, to /v1/admin, CONSOLE_SESSION_HEADER with
 // the session's public id. Refusals carry `details.reason`: console_header, fetch_site, origin (+ `expected`),
 // session_ended, session_changed (+ `session`), cookie_ambiguous, json_required, credential_invalid,

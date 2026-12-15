@@ -1,4 +1,4 @@
--- 1.0.50: the console's session in an HttpOnly cookie (CONSOLE_PREVIEW, ADR 0008). A session row now belongs to a person
+-- 1.0.52: the console's session in an HttpOnly cookie (CONSOLE_PREVIEW, ADR 0008). A session row now belongs to a person
 -- or to an admin key (a key typed into the new console becomes a session: the browser keeps nothing), says how it is
 -- carried (bearer in Authorization, or the cookie; fixed at creation) and has a public id the console names its tab's
 -- session with (not a credential). Proofs: a request a cookie session confirmed again (a code, the password, the key),
