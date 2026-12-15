@@ -35,7 +35,6 @@ export function launcherLookOf(
   asks = true,
   pause: "notice" | "hide" | null = null,
 ): { theme: Theme; look: boolean } {
-  if (!KEYS.some((k) => k in theme)) return { theme, look: false };
   const t: Theme = { ...theme };
   if (pause) {
     delete t.teaserMode;
@@ -59,5 +58,6 @@ export function launcherLookOf(
   const pillOrCapsule = t.launcherStyle === "pill" || t.launcherStyle === "avatar-capsule" || (!t.launcherStyle && labels.some(some));
   if (t.launcherLabelMode !== "hover" || !pillOrCapsule) delete t.launcherLabelMode;
   if ((t.launcherStyle === "icon" && !labels.some(some)) || (t.launcherStyle === "pill" && labels.every(some))) delete t.launcherStyle;
-  return { theme: t, look: KEYS.some((k) => k in t) };
+  // A button with text and a hint: the hint takes the text's place (the separate file), never a second prompt above it.
+  return { theme: t, look: KEYS.some((k) => k in t) || (!pause && pillOrCapsule && hasHint) };
 }

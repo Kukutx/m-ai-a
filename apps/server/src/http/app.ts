@@ -31,6 +31,7 @@ import { searchRoutes } from "./routes/search.js";
 import { playbookRoutes } from "./routes/playbooks.js";
 import { opsRoutes } from "./routes/ops.js";
 import { publicRoutes } from "./routes/public.js";
+import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
 import { serveDir } from "./static.js";
 import { demoSitesPayload, findDemoGallery, galleryKey } from "../templates/gallery.js";
 
@@ -224,6 +225,7 @@ export function createApp(s: Services): Hono<AppEnv> {
       if (!webauthn) return c.notFound();
       return c.body(webauthn, 200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" });
     });
+    newConsoleRoutes(app, s, resolveNewConsoleDir(s.cfg.CONSOLE_NEXT_DIST_DIR));
     app.get("/", (c) => c.redirect("/admin/"));
     app.get("/admin", (c) => c.redirect("/admin/"));
     app.get("/admin/*", async (c) => (await serveConsole(c, `admin/${c.req.path.slice("/admin/".length) || "index.html"}`)) ?? c.notFound());
