@@ -767,7 +767,7 @@ function widgetLook(f, t, assistantsList) {
     labelModeField.hidden = style !== "pill" && style !== "avatar-capsule";
     labelHelp.textContent =
       style === "avatar-capsule"
-        ? tx("Shown in a bubble beside the picture, e.g. \"Ask us\". On a narrow screen it can take two lines.")
+        ? tx("Shown beside the picture, on one line, e.g. \"Ask us\". On a narrow screen only the picture shows.")
         : f.launcherStyle.value === "icon" || style === "avatar"
           ? tx("Not shown on a round button or a picture: it names the button for screen readers, e.g. \"Ask us\".")
           : tx("Shown next to the icon, e.g. \"Ask us\". Makes the button easier to notice.");
@@ -1062,9 +1062,22 @@ function widgetForm(w, assistantsList, done, settings = null) {
         ? tx("Appears next to the button once per visit, and while the pointer is on the button or it has the keyboard focus, e.g. \"Questions about your bill? Ask me.\" Closing it or opening the chat hides it.")
         : tx("Appears next to the button once per visit, e.g. \"Questions about your bill? Ask me.\" Closing it or opening the chat hides it.");
   };
-  f.teaserMode.addEventListener("change", helpTeaser);
-  f.teaserOnHover.addEventListener("change", helpTeaser);
-  helpTeaser();
+  // A button with text (a pill, the picture with text) shows every hint in its text's place: the hint position is for a
+  // round button only.
+  const placementHelp = h("span");
+  const textButton = () => ["pill", "avatar-capsule"].includes(f.launcherStyle.value || (f.launcherLabel.value.trim() ? "pill" : "icon"));
+  const helpHint = () => {
+    helpTeaser();
+    const text = textButton();
+    if (text) teaserHelp.textContent += ` ${tx("On a button with text it shows in the text's place; the text comes back when it ends.")}`;
+    f.teaserPlacement.disabled = text;
+    placementHelp.textContent = text ? tx("A button with text always shows the hint in the text's place.") : tx("Beside the button: shows in the side bubble in place of the button text, so two boxes never stack.");
+  };
+  f.teaserMode.addEventListener("change", helpHint);
+  f.teaserOnHover.addEventListener("change", helpHint);
+  f.launcherStyle.addEventListener("change", helpHint);
+  f.launcherLabel.addEventListener("input", helpHint);
+  helpHint();
   // The sign-in page and message matter only when the assistant is for signed-in people.
   const signIn = h(
     "div",
@@ -1313,7 +1326,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
     h(
       "div",
       { class: "two" },
-      field(tx("Hint position"), f.teaserPlacement, tx("Beside the button: shows in the side bubble in place of the button text, so two boxes never stack.")),
+      field(tx("Hint position"), f.teaserPlacement, placementHelp),
       checkWithHint(f.teaserClosable, tx("Show close button on hint"), tx("Rotating hints always have a close button. With focus on the widget, Esc dismisses the hint.")),
     ),
     h(

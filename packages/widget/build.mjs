@@ -297,8 +297,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // only from the assistant's host or the page's own site, follow a new accent, and a refused one is not asked again.
 // App 200 KB (2026-12-14, 1.0.49; measured 203,847 / 62,653 B gzip): the leave-a-contact form's review fixes (the privacy
 // acknowledgement, a person who joined meanwhile).
-// That file 20 KB (2026-12-14, 1.0.50; measured 19,945 / 7,219 B gzip): one pill for the button text and the hint
-// beside the picture, the hint always in the text's place on a button with text, and the pill on hover with its lines.
+// That file 20 KB (2026-12-14, 1.0.50; measured 20,463 / 7,397 B gzip): one pill for the button text and the hint
+// beside the picture, the hint always in the text's place on a button with text, the accent line clear of the text at
+// every text size, and a press on the text that always opens the chat.
 const BUDGET = { loader: 21 * 1024, loaderGzip: 8.7 * 1024, app: 200 * 1024, look: 20 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(

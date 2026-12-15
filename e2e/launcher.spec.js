@@ -559,6 +559,41 @@ for (const how of ["the keyboard", "the mouse"])
       await page.waitForTimeout(wait);
       await expect(hint(page)).toHaveCount(0);
     }
+    if (how === "the mouse") {
+      // The text's own × lies at the same spot: hidden while the pointer stays, a second press there leaves the text.
+      const x = page.locator(".ga-l-label-close");
+      await expect(x).toHaveCSS("opacity", "0");
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+      await expect(launcher(page).locator(".ga-launcher-label")).toBeVisible();
+      await expect(page.locator(".ga-panel")).toBeHidden();
+      // The pointer gone, the × shows again and works.
+      await page.mouse.move(2, 2);
+      await expect(x).toHaveCSS("opacity", "1");
+      await x.click();
+      await expect(launcher(page).locator(".ga-launcher-label")).toBeHidden();
+    }
+  });
+
+for (const style of ["pill", "avatar-capsule"])
+  test(`hovering the button text never turns it into a question: a press there opens the chat and asks nothing (${style})`, async ({ page, request }) => {
+    const pictures = await buttonPictures(page);
+    const w = await town.widget(request, { launcherStyle: style, launcherLabel: "Ask the town", ...(style === "pill" ? {} : { iconUrl: pictures.still }), teaserMode: "rotate", teaserDelay: 2 });
+    await page.goto(`/demo?widget=${w.id}`);
+    await expect(launcher(page)).toHaveAccessibleName("Ask the town");
+    await expect(launcher(page)).toBeVisible();
+    const box = await launcher(page).boundingBox();
+    // The pointer comes onto the text before the rotation starts, and rests there past its start.
+    await page.mouse.move(box.x + 30, box.y + box.height / 2, { steps: 4 });
+    await page.waitForTimeout(3000);
+    await expect(hint(page)).toHaveCount(0);
+    await expect(launcher(page)).toHaveAccessibleName("Ask the town");
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(page.locator(".ga-panel")).toBeVisible();
+    await page.waitForTimeout(800);
+    await expect(page.locator(".ga-msg-user")).toHaveCount(0);
   });
 
 test("a hint closed from the keyboard gives the focus to the button, without the greeting", async ({ request, context }) => {
@@ -858,16 +893,24 @@ test("the console: the help under the button text and the hint message follow th
   const style = form.getByLabel("Button style");
   const shape = form.locator("label", { hasText: /^Button shape/ });
   const labelHelp = form.locator("label", { hasText: /^Button text/ }).locator(".hint");
-  await expect(labelHelp).toContainText("Shown in a bubble beside the picture");
+  await expect(labelHelp).toContainText("Shown beside the picture, on one line");
   await expect(shape).toBeHidden();
+  // A button with text always shows its hint in the text's place: the hint position is off, with the reason.
+  const placement = form.getByLabel("Hint position");
+  const placementHelp = form.locator("label", { hasText: /^Hint position/ }).locator(".hint");
+  await expect(placement).toBeDisabled();
+  await expect(placementHelp).toHaveText("A button with text always shows the hint in the text's place.");
   await style.selectOption("avatar");
   await expect(labelHelp).toContainText("names the button for screen readers");
   await expect(shape).toBeHidden();
+  await expect(placement).toBeEnabled();
+  await expect(placementHelp).toContainText("Beside the button");
   await style.selectOption("pill");
   await expect(labelHelp).toContainText("Shown next to the icon");
   await expect(shape).toBeVisible();
   const hintHelp = form.locator("label", { hasText: /^Hint message/ }).locator(".hint");
   await expect(hintHelp).toContainText("once per visit, e.g.");
+  await expect(hintHelp).toContainText("On a button with text it shows in the text's place");
   await form.getByLabel("How the hint shows").selectOption("rotate");
   await expect(hintHelp).toContainText("The first line of the rotating hint, before the suggested questions");
   await form.getByLabel("Show the hint message on hover").check();
@@ -878,9 +921,17 @@ test("the console: the help under the button text and the hint message follow th
   await style.selectOption("avatar-capsule");
   const preview = form.locator(".wl-launcher.avatar-capsule");
   const order = () => preview.evaluate((b) => b.querySelector(".wl-disc").getBoundingClientRect().x < b.querySelector(".wl-words").getBoundingClientRect().x);
+  // As the widget draws it: the text's pill tucked under the picture, up to its middle.
+  const tucked = () =>
+    preview.evaluate((b) => {
+      const [d, w] = [b.querySelector(".wl-disc").getBoundingClientRect(), b.querySelector(".wl-words").getBoundingClientRect()];
+      return Math.round(w.x < d.x ? w.right - (d.x + d.width / 2) : d.x + d.width / 2 - w.x);
+    });
   expect(await order()).toBe(false);
+  expect(await tucked()).toBe(0);
   await form.getByRole("combobox", { name: /^Position\b/ }).selectOption("bottom-left");
   expect(await order()).toBe(true);
+  expect(await tucked()).toBe(0);
 });
 
 test("a side hint replaces the label without leaving a narrow screen", async ({ page, request }) => {
