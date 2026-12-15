@@ -1,0 +1,366 @@
+/**
+ * Add a source, or change one (views/knowledge.js sourceForm and sourceEdit). C07: the address first, with the name
+ * taken from it until the person writes one; who may read it as a choice of every visitor, signed-in visitors or some
+ * access groups; the update interval in words. A save someone else's save overtook (409 `changed`) keeps what was
+ * typed and offers to reload the source with this person's changes put back on it.
+ */
+import * as React from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { SOURCE_DESCRIPTION_MAX, SOURCE_MAX_PAGES, type KnowledgeSource } from "@m-ai-a/protocol";
+import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
+import { Button } from "@m-ai-a/ui/components/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
+import { Field, FieldDescription, FieldError, FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
+import { Input } from "@m-ai-a/ui/components/input";
+import { Label } from "@m-ai-a/ui/components/label";
+import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
+import { Spinner } from "@m-ai-a/ui/components/spinner";
+import { useI18n } from "@m-ai-a/ui/i18n";
+import { Info } from "lucide-react";
+import { api } from "../../session/api";
+import { useQueryKey } from "../../session/session";
+import { changedMeanwhile, ErrorNotice, errorWords } from "../../shell/ErrorNotice";
+import { useUnsavedGuard } from "../../shell/unsaved";
+import { useKnowledgeRights } from "./rights";
+import { AreaField, fieldId, focusRefused, FormError, labelsIn, refusedOf, SelectField, TextField, type Refused } from "./fields";
+import { ApiSettings, FeedSettings } from "./SourceSettings";
+import {
+  changed,
+  createBody,
+  keepMyChanges,
+  newSourceForm,
+  parseHeaders,
+  patchBody,
+  revisionOf,
+  sourceFormOf,
+  withType,
+  type SourceForm,
+} from "./sourceForm";
+import { isFeed, isPushed, nameFromAddress, readsWithHeaders, SOURCE_TYPES, syncChoices, type SourceType } from "./sourceWords";
+
+const FORM = "source";
+
+export function SourceDialog({
+  source,
+  onClose,
+  onCreated,
+  onCloseAutoFocus,
+}: {
+  source: KnowledgeSource | null;
+  onClose: () => void;
+  onCreated: (s: KnowledgeSource) => void;
+  onCloseAutoFocus: (e: Event) => void;
+}) {
+  const { t, lang } = useI18n();
+  const key = useQueryKey();
+  const queryClient = useQueryClient();
+  const rights = useKnowledgeRights();
+  const editing = source !== null;
+  const [opened, setOpened] = React.useState<SourceForm>(() => (source ? sourceFormOf(source) : newSourceForm()));
+  const [form, setForm] = React.useState<SourceForm>(opened);
+  const [revision, setRevision] = React.useState(() => revisionOf(source));
+  /** The person wrote a name: the address no longer gives it. */
+  const [named, setNamed] = React.useState(editing);
+  const [headersWrong, setHeadersWrong] = React.useState(false);
+  const [reloaded, setReloaded] = React.useState(false);
+  /** The form's own names of its fields, read when a save is refused, for the sentences about them. */
+  const [labels, setLabels] = React.useState<Record<string, string>>({});
+  const content = React.useRef<HTMLDivElement>(null);
+  const dirty = changed(opened, form);
+  const guard = useUnsavedGuard(dirty);
+  const type = form.type;
+  const pushed = isPushed(type);
+  const feed = isFeed(type);
+  const api_ = type === "api";
+  const set = (patch: Partial<SourceForm>) => setForm((f) => ({ ...f, ...patch }));
+
+  const save = useMutation({
+    mutationFn: async (f: SourceForm) => {
+      const typed = api_ ? f.api.headers : feed ? f.feed.headers : "";
+      const headers = parseHeaders(typed);
+      if (!headers.ok) throw new HeadersError();
+      if (!source) return api<KnowledgeSource>("/v1/admin/sources", { method: "POST", body: createBody(f, headers.value) });
+      return api<KnowledgeSource>(`/v1/admin/sources/${source.id}`, { method: "PATCH", body: patchBody(f, headers.value, revision) });
+    },
+    onSuccess: async (saved) => {
+      await queryClient.invalidateQueries({ queryKey: key("sources") });
+      if (source) onClose();
+      else onCreated(saved);
+    },
+    onError: (err) => {
+      if (err instanceof HeadersError) setHeadersWrong(true);
+      else setLabels(labelsIn(content.current));
+    },
+  });
+  const refusal = save.error && !(save.error instanceof HeadersError) ? save.error : null;
+  const words = refusal ? errorWords({ t, lang }, refusal, labels) : null;
+  const refused: Refused = refusedOf(words);
+
+  // Once the refused values are marked, the first one takes focus and reads its sentence.
+  React.useEffect(() => {
+    if (headersWrong) document.getElementById(fieldId(FORM, `${type === "api" ? "config" : "feed"}.headers`))?.focus();
+    else if (refusal) focusRefused(content.current, FORM, refused);
+    // Only when a save ends refused, not while the person types.
+  }, [refusal, headersWrong]);
+
+  // Someone else saved this source meanwhile: read it again and put this person's changes back on it.
+  const reload = useMutation({
+    mutationFn: () => api<KnowledgeSource>(`/v1/admin/sources/${source!.id}`),
+    onSuccess: (fresh) => {
+      const now = sourceFormOf(fresh);
+      setForm((mine) => keepMyChanges(opened, mine, now));
+      setOpened(now);
+      setRevision(revisionOf(fresh));
+      setReloaded(true);
+      save.reset();
+    },
+  });
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (save.isPending) return;
+    setHeadersWrong(false);
+    setReloaded(false);
+    save.mutate(form);
+  };
+
+  const close = () => guard.leave(onClose);
+  const typeHints: Partial<Record<SourceType, string>> = {
+    manual: t("Upload files or push documents through the API after adding the source."),
+    answers: t("Questions with the answer your team checked. Assistants follow them over other sources."),
+    api: t("The address of a JSON API (GET). Each item of the list it returns becomes a document; items removed from the API are removed here at the next sync."),
+    suggestions: t(
+      "The address of a JSON list of suggested questions, such as a portal's most searched pages. Its items are never searched: an assistant shows them under Suggested questions, Also show, when its sources answer them.",
+    ),
+  };
+  const urlPlaceholder = api_ ? "https://example.com/api/v1/news" : feed ? "https://example.com/api/content-feed/v1/ricerche_popolari" : "https://example.com/help/";
+  const wide = api_ || feed;
+
+  return (
+    <>
+      <Dialog open onOpenChange={(o) => o || close()}>
+        <DialogContent onCloseAutoFocus={onCloseAutoFocus} className={wide ? "sm:max-w-3xl" : "sm:max-w-xl"}>
+          <DialogHeader>
+            <DialogTitle>{source ? t("Edit {0}", source.name) : t("Add knowledge")}</DialogTitle>
+            <DialogDescription>{source ? t("Changes apply from the next sync; access applies at once.") : t("A website, a sitemap, an API, files or answers your team writes.")}</DialogDescription>
+          </DialogHeader>
+          <div ref={content}>
+            <form id="source-form" className="flex flex-col gap-5" onSubmit={submit}>
+              {editing ? null : (
+                <SelectField
+                  form={FORM}
+                  path="type"
+                  label={t("Type")}
+                  value={type}
+                  onChange={(v) => setForm((f) => withType(f, v))}
+                  options={SOURCE_TYPES.map(([v, l]) => [v, t(l), readsWithHeaders(v) && !rights.editApi] as const)}
+                  aria-describedby={rights.editApi ? undefined : "source-api-note"}
+                  refused={refused}
+                />
+              )}
+              {editing || rights.editApi ? null : (
+                <p id="source-api-note" className="text-sm text-muted-foreground">
+                  {t("API (JSON) sources keep the credentials of another service, which the server then calls: only the Owner and Admin roles can add, change or test them.")}{" "}
+                  {t("The same holds for feeds of suggested questions, whose items every visitor sees.")}
+                </p>
+              )}
+              {!editing && typeHints[type] ? (
+                <Alert>
+                  <Info />
+                  <AlertDescription>{typeHints[type]}</AlertDescription>
+                </Alert>
+              ) : null}
+              {pushed ? null : (
+                <TextField
+                  form={FORM}
+                  path="url"
+                  label={t("URL")}
+                  type="url"
+                  required
+                  maxLength={2048}
+                  placeholder={urlPlaceholder}
+                  autoFocus={!editing}
+                  value={form.url}
+                  onChange={(url) => set(named ? { url } : { url, name: nameFromAddress(url) })}
+                  hint={
+                    api_ || feed
+                      ? undefined
+                      : t("Website: the start page; links are followed on the same site under its folder, respecting robots.txt. Sitemap: a sitemap.xml or llms.txt.")
+                  }
+                  refused={refused}
+                />
+              )}
+              <TextField
+                form={FORM}
+                path="name"
+                label={t("Name")}
+                required
+                maxLength={200}
+                placeholder={t("Help center")}
+                autoFocus={!editing && pushed}
+                value={form.name}
+                onChange={(name) => {
+                  setNamed(name.trim() !== "");
+                  set({ name });
+                }}
+                hint={!editing && !pushed && !named ? t("Taken from the address until you write one.") : undefined}
+                refused={refused}
+              />
+              {feed ? null : (
+                <AreaField
+                  form={FORM}
+                  path="description"
+                  label={t("Description")}
+                  rows={2}
+                  maxLength={SOURCE_DESCRIPTION_MAX}
+                  dir="auto"
+                  placeholder={t("e.g. Offices: opening hours, addresses, phone numbers and e-mail addresses")}
+                  value={form.description}
+                  onChange={(description) => set({ description })}
+                  hint={t("What this source holds, in a few words. Search uses it to tell your sources apart.")}
+                  refused={refused}
+                />
+              )}
+              {feed ? null : <AccessField form={form} set={set} editing={editing} refused={refused} />}
+              {api_ ? (
+                <ApiSettings
+                  form={FORM}
+                  value={form.api}
+                  onChange={(a) => set({ api: a })}
+                  source={source}
+                  currentUrl={form.url}
+                  headersWrong={headersWrong}
+                  refused={refused}
+                />
+              ) : null}
+              {feed ? (
+                <FeedSettings
+                  form={FORM}
+                  value={form.feed}
+                  onChange={(fd) => set({ feed: fd })}
+                  source={source}
+                  currentUrl={form.url}
+                  headersWrong={headersWrong}
+                  refused={refused}
+                />
+              ) : null}
+              {pushed ? null : (
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <TextField
+                    form={FORM}
+                    path="maxPages"
+                    label={api_ || feed ? t("Max items") : t("Max pages")}
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={feed ? 100 : SOURCE_MAX_PAGES}
+                    step={1}
+                    required
+                    value={form.maxPages}
+                    onChange={(maxPages) => set({ maxPages })}
+                    refused={refused}
+                  />
+                  <SelectField
+                    form={FORM}
+                    path="syncIntervalHours"
+                    label={t("Keep in sync")}
+                    value={form.sync}
+                    onChange={(sync) => set({ sync })}
+                    options={syncChoices({ t, lang }, form.sync, feed)}
+                    refused={refused}
+                  />
+                </div>
+              )}
+            </form>
+          </div>
+          {reloaded ? (
+            <p role="status" className="text-sm">
+              {t("Reloaded as saved by the other person, with your changes kept. Check them, then save.")}
+            </p>
+          ) : null}
+          {refusal && words ? (
+            changedMeanwhile(refusal) ? (
+              <div className="flex flex-col items-start gap-2">
+                <ErrorNotice error={refusal} />
+                <Button type="button" variant="outline" disabled={reload.isPending} onClick={() => reload.mutate()}>
+                  {reload.isPending ? <Spinner aria-hidden="true" /> : null}
+                  {t("Reload and keep my changes")}
+                </Button>
+                {reload.isError ? <ErrorNotice error={reload.error} /> : null}
+              </div>
+            ) : (
+              <FormError words={words} />
+            )
+          ) : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={close}>
+              {t("Cancel")}
+            </Button>
+            <Button type="submit" form="source-form" disabled={save.isPending}>
+              {save.isPending ? <Spinner aria-hidden="true" /> : null}
+              {source ? t("Save") : t("Add")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.prompt}
+    </>
+  );
+}
+
+/** Headers typed that are not a JSON object of texts: shown on the field, nothing is sent. */
+class HeadersError extends Error {}
+
+/** Who may read a source (C07): every visitor, signed-in visitors only, or the access groups written. */
+function AccessField({ form, set, editing, refused }: { form: SourceForm; set: (p: Partial<SourceForm>) => void; editing: boolean; refused: Refused }) {
+  const { t } = useI18n();
+  const groupsId = fieldId(FORM, "access");
+  const error = [...refused].find(([p]) => p === "access" || p.startsWith("access."))?.[1];
+  return (
+    <FieldSet>
+      <FieldLegend variant="label">{t("Who can read it")}</FieldLegend>
+      <RadioGroup value={form.access} onValueChange={(v) => set({ access: v as SourceForm["access"] })} aria-describedby={editing ? "source-access-hint" : undefined}>
+        {(
+          [
+            ["public", t("Every visitor")],
+            ["users", t("Signed-in visitors only")],
+            ["groups", t("Only some access groups")],
+          ] as const
+        ).map(([v, label]) => (
+          <div key={v} className="flex items-center gap-2">
+            <RadioGroupItem id={`source-access-${v}`} value={v} />
+            <Label variant="option" htmlFor={`source-access-${v}`}>
+              {label}
+            </Label>
+          </div>
+        ))}
+      </RadioGroup>
+      {form.access === "groups" ? (
+        <Field data-invalid={error ? true : undefined}>
+          <Label htmlFor={groupsId}>{t("Access groups")}</Label>
+          <Input
+            id={groupsId}
+            name="access"
+            required
+            value={form.groups}
+            onChange={(e) => set({ groups: e.target.value })}
+            aria-describedby={error ? `${groupsId}-hint ${groupsId}-error` : `${groupsId}-hint`}
+            aria-invalid={error ? true : undefined}
+            placeholder="staff, hr"
+          />
+          <FieldDescription id={`${groupsId}-hint`}>
+            {t("Comma-separated. People see it when their sign-in lists one of these groups; public and users work here too.")}
+          </FieldDescription>
+          {error ? (
+            <FieldError id={`${groupsId}-error`} role={undefined}>
+              {error}
+            </FieldError>
+          ) : null}
+        </Field>
+      ) : null}
+      {editing ? (
+        <FieldDescription id="source-access-hint">{t("Changing who can read it applies to all stored documents immediately.")}</FieldDescription>
+      ) : null}
+    </FieldSet>
+  );
+}
