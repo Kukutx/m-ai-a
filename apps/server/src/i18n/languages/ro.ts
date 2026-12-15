@@ -4,7 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Română",
   englishName: "Romanian",
-  address: { default: "formal" },
+  address: { default: "formal", informal: { takeoverGreeting: "Bună, sunt {operator}. Cu ce te pot ajuta?" } },
   messages: {
     extractiveIntro: "Iată ce am găsit în sursele disponibile:",
     extractiveNothing:
@@ -29,6 +29,7 @@ export default {
     draftNothingNew: "Vizitatorul nu a scris nimic după ultimul răspuns al echipei.",
     draftFailed: "Modelul nu a returnat o ciornă. Încercați din nou sau verificați modelul în Modele de IA.",
     teamName: "Operator",
+    takeoverGreeting: "Bună ziua, sunt {operator}. Cu ce vă pot ajuta?",
     officialStep: "Se consultă site-urile oficiale",
     officialNotOnSite: "Această informație nu se află pe site: am preluat-o de pe site-ul {source} ({link}).",
     quotesModeNotice: "Asistentul răspunde cu pasaje din surse, fără a scrie un rezumat.",

@@ -1038,18 +1038,23 @@ describe("assistant versions", () => {
 });
 
 describe("operator names", () => {
-  it("never uses an API key's label or an e-mail address", async () => {
-    const { ownName } = await import("../src/runs/handoff.js");
-    const key = { type: "api_key" as const, name: "seed", email: null };
-    const user = { type: "user" as const, name: "Maria Rossi", email: "maria.rossi@example.com" };
-    expect(ownName(undefined, key)).toBeNull();
-    expect(ownName("  ", key)).toBeNull();
-    expect(ownName(" Giulia ", key)).toBe("Giulia");
-    expect(ownName(undefined, user)).toBe("Maria Rossi");
-    expect(ownName("Maria", user)).toBe("Maria");
-    // No name of their own: the caller falls back to the team name, never to the e-mail address.
-    expect(ownName(null, { ...user, name: null })).toBeNull();
-    expect(ownName(null, { type: "user", name: " ", email: null })).toBeNull();
+  it("never uses an API key's label, an e-mail address or a whole name the person did not choose", async () => {
+    const { ownName, visitorNameOf } = await import("../src/runs/handoff.js");
+    // A key, or a name given with the request, needs no query.
+    const noQuery = (() => {
+      throw new Error("no query expected");
+    }) as never;
+    const key = { type: "api_key" as const, id: "key_1", tenantId: "ten_1" };
+    expect(await ownName(noQuery, undefined, key)).toBeNull();
+    expect(await ownName(noQuery, "  ", key)).toBeNull();
+    expect(await ownName(noQuery, " Giulia ", key)).toBe("Giulia");
+    expect(await ownName(noQuery, "Maria", { type: "user", id: "usr_1", tenantId: "ten_1" })).toBe("Maria");
+    // A person: the name they chose, else their first name; never the e-mail. None: the caller uses the team name.
+    expect(visitorNameOf({ public_name: " Maria R. ", name: "Maria Rossi" })).toBe("Maria R.");
+    expect(visitorNameOf({ public_name: null, name: "Maria Rossi" })).toBe("Maria");
+    expect(visitorNameOf({ public_name: null, name: "maria.rossi@example.com" })).toBeNull();
+    expect(visitorNameOf({ public_name: null, name: null })).toBeNull();
+    expect(visitorNameOf({ public_name: " ", name: " " })).toBeNull();
   });
 
   it("has a default team name in every language", () => {

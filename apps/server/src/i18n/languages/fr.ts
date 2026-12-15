@@ -4,7 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Français",
   englishName: "French",
-  address: { default: "formal" },
+  address: { default: "formal", informal: { takeoverGreeting: "Salut, je suis {operator}. Comment je peux t'aider ?" } },
   messages: {
     extractiveIntro: "Voici ce que j'ai trouvé dans la documentation :",
     extractiveNothing:
@@ -24,6 +24,7 @@ export default {
     guardrailSupport:
       "Vous semblez traverser un moment difficile. Vous n'avez pas à y faire face sans aide : parlez-en à une personne de confiance ou, si vous êtes en danger, appelez une ligne d'écoute ou les services d'urgence.",
     draftPlaceholder: "[à vérifier : date de livraison]",
+    takeoverGreeting: "Bonjour, je suis {operator}. Comment puis-je vous aider ?",
     draftNeedsModel: "Pour rédiger un brouillon, il faut un modèle de langage : connectez-en un dans Modèles d'IA (ou dans la configuration du serveur).",
     draftNoVisitor: "Le visiteur n'a encore rien écrit.",
     draftNothingNew: "Le visiteur n'a rien écrit depuis la dernière réponse de l'équipe.",

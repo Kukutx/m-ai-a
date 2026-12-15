@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
-import { tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, copyButton, csv, errorNotice, field, fmtDate, guardUnsaved, h, headRow, modal, notice, ownerNote, readOnly, roleName, safely, showError } from "../lib/ui.js";
+import { plural, tx } from "../lib/i18n.js";
+import { address, announce, api, busySubmit, confirmAction, copyButton, csv, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, notice, ownerNote, readOnly, roleName, safely, showError } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 
 const ROLES = [
@@ -61,6 +61,55 @@ async function passwordLink(u, mail) {
   copy.focus();
 }
 
+/** Which sites a person sees (1.0.51): every one, or the ones chosen. */
+/** The roles a site limit applies to: those who manage no settings or people (1.0.51). */
+const SCOPED_ROLES = new Set(["editor", "agent", "analyst", "viewer"]);
+const scopeText = (u) => (u.widgetScope ? plural(u.widgetScope.length, tx("{0} site", u.widgetScope.length), tx("{0} sites", u.widgetScope.length)) : tx("All sites"));
+
+/**
+ * Limits a person to some sites (1.0.51): they see only those sites' requests, conversations and insights, as for a
+ * team that answers for one office among many. Every site is the default.
+ */
+function scopeDialog(u, widgets) {
+  const who = u.name ?? u.email;
+  const all = h("input", { type: "radio", name: "scope", value: "all", checked: !u.widgetScope });
+  const some = h("input", { type: "radio", name: "scope", value: "some", checked: !!u.widgetScope });
+  const boxes = widgets.map((w) => h("input", { type: "checkbox", value: w.id, checked: !!u.widgetScope?.includes(w.id) }));
+  const list = h("div", { class: "scope-sites", style: "display:grid;gap:6px;margin-left:24px;max-height:280px;overflow:auto" }, widgets.map((w, i) => h("label", { class: "check" }, boxes[i], h("span", { dir: "auto", text: w.name }))));
+  const sync = () => boxes.forEach((b) => (b.disabled = all.checked));
+  all.onchange = some.onchange = sync;
+  boxes.forEach((b) => b.addEventListener("change", () => b.checked && ((some.checked = true), sync())));
+  sync();
+  const msg = h("div");
+  const form = h(
+    "form",
+    {
+      class: "form tm-scope-form",
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          msg.replaceChildren();
+          const ids = boxes.filter((b) => b.checked).map((b) => b.value);
+          if (some.checked && !ids.length) return msg.replaceChildren(notice(tx("Choose at least one site, or every site."), true));
+          try {
+            await api("PATCH", `/users/${u.id}`, { widgetScope: some.checked ? ids : null });
+            dlg.close();
+            announce(tx("Sites of {0} saved.", who));
+            await backToRow(u.id);
+          } catch (err) {
+            msg.replaceChildren(errorNotice(err, form));
+          }
+        }),
+    },
+    h("p", { class: "muted", style: "margin-top:0", text: tx("They see only the requests, conversations and insights of these sites. Erasing a visitor's data across every site is not available to them.") }),
+    h("label", { class: "check" }, all, tx("Every site")),
+    h("label", { class: "check" }, some, tx("Only these sites")),
+    list,
+    msg,
+    h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+  );
+  const dlg = modal(tx("Sites of {0}", who), form);
+}
+
 /** After a row action the page shows again: the focus goes back to that person's row. */
 async function backToRow(id) {
   await route();
@@ -68,11 +117,12 @@ async function backToRow(id) {
 }
 
 export async function team(main) {
-  const [users, sso, methods, settings] = await Promise.all([
+  const [users, sso, methods, settings, widgets] = await Promise.all([
     api("GET", "/users"),
     api("GET", "/sso"),
     fetch("/auth/methods").then((r) => (r.ok ? r.json() : null)).catch(() => null),
     api("GET", "/settings").catch(() => null),
+    api("GET", "/widgets").catch(() => []),
   ]);
   // Mail set up on the server: links are e-mailed; otherwise they are copied and handed over.
   const mail = methods?.password?.forgotPassword === true;
@@ -115,7 +165,17 @@ export async function team(main) {
         "tr",
         { "data-user": u.id, tabindex: "-1" },
         h("td", { "data-label": tx("Person") }, h("strong", { dir: "auto", text: who }), h("div", { class: "small muted" }, address(u.email)), self ? h("span", { class: "badge", text: tx("you") }) : null),
-        h("td", { "data-label": tx("Role") }, role),
+        h(
+          "td",
+          { "data-label": tx("Role") },
+          role,
+          // Sites (1.0.51): only with more than one, and only for roles that change no settings (the server refuses the others).
+          (widgets.length > 1 && SCOPED_ROLES.has(u.role)) || u.widgetScope
+            ? h("div", {}, locked || !SCOPED_ROLES.has(u.role)
+                ? h("span", { class: "small muted", text: scopeText(u) })
+                : h("button", { class: "btn small tm-scope", type: "button", "aria-label": tx("Sites of {0}: {1}", who, scopeText(u)), onclick: () => scopeDialog(u, widgets) }, icon("widgets"), h("span", { text: scopeText(u) })))
+            : null,
+        ),
         h(
           "td",
           { "data-label": tx("Status") },

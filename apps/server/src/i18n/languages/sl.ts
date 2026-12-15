@@ -4,7 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Slovenščina",
   englishName: "Slovenian",
-  address: { default: "formal" },
+  address: { default: "formal", informal: { takeoverGreeting: "Živjo, sem {operator}. Kako ti lahko pomagam?" } },
   messages: {
     extractiveIntro: "V razpoložljivih virih je navedeno naslednje:",
     extractiveNothing:
@@ -29,6 +29,7 @@ export default {
     draftNothingNew: "Obiskovalec po zadnjem odgovoru ekipe ni napisal ničesar.",
     draftFailed: "Model ni vrnil osnutka. Poskusite znova ali preverite model v razdelku z modeli UI.",
     teamName: "Operater",
+    takeoverGreeting: "Dober dan, sem {operator}. Kako vam lahko pomagam?",
     officialStep: "Preverjanje uradnih spletnih mest",
     officialNotOnSite: "Te informacije ni na spletnem mestu: vzeta je s spletnega mesta {source} ({link}).",
     quotesModeNotice: "Pomočnik odgovarja z odlomki iz virov, brez povzetka.",

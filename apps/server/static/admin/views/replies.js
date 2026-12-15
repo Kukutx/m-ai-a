@@ -1,0 +1,366 @@
+// ------------------------------------------------------------------ quick replies (1.0.51)
+// Texts the team sends often, as in mature help desks (macros, templates): the team's and each person's own, per
+// language. In the Inbox they open with a button or by typing "/" at the start of the reply; {operator} is filled in
+// when inserted. This page creates, edits, orders and deletes them.
+import { allowed, me } from "../lib/auth.js";
+import { LANG, LANGS, tx } from "../lib/i18n.js";
+import { installation, languageName as ownName } from "../lib/languages.js";
+import { route } from "../lib/nav.js";
+import { announce, api, busy, busySubmit, confirmAction, errorNotice, field, h, icon, modal, notice, present, safely } from "../lib/ui.js";
+
+/** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
+export const VARIABLES = () => [["{operator}", tx("your name, as visitors see it")]];
+
+// The list, read once and kept a minute: the picker opens at once, a change on the page shows at the next opening.
+let cache = null;
+const load = () => {
+  if (!cache || Date.now() - cache.at > 60_000) cache = { at: Date.now(), list: api("GET", "/saved-replies").catch((err) => ((cache = null), Promise.reject(err))) };
+  return cache.list;
+};
+const forget = () => (cache = null);
+
+/** The console's language and replies for every language first, then the others. */
+const ordered = (list) => [...list].sort((a, b) => Number(!(a.language === null || a.language === LANG)) - Number(!(b.language === null || b.language === LANG)));
+
+/** Fills in the variables; an unknown one is left as written, for the person to see. */
+export function fill(text, vars) {
+  return text.replace(/\{(operator)\}/g, (all, name) => {
+    const v = vars[name]?.();
+    return v ? v : all;
+  });
+}
+
+const matches = (r, q) => !q || r.title.toLowerCase().includes(q) || r.body.toLowerCase().includes(q);
+
+/**
+ * The picker of the Inbox composer: `button` opens it with a search field; "/" at the start of the reply opens it
+ * and searches what follows. Arrows move, Enter inserts, Escape closes. Nothing is sent: the text goes into the reply.
+ */
+export function quickReplies(input, vars) {
+  let open = false;
+  let fromSlash = false;
+  let shown = [];
+  let at = 0;
+  const search = h("input", { type: "search", class: "qr-search", placeholder: tx("Search quick replies"), "aria-label": tx("Search quick replies"), autocomplete: "off" });
+  const list = h("div", { class: "qr-list", role: "listbox", id: `qr-${Math.random().toString(36).slice(2, 8)}`, "aria-label": tx("Quick replies") });
+  const picker = h(
+    "div",
+    { class: "qr-pop", hidden: true },
+    search,
+    list,
+    h("div", { class: "qr-foot" }, h("span", { class: "qr-keys", text: tx("↑↓ to choose, Enter to insert, Esc to close") }), h("a", { href: "#/replies", text: tx("Manage") })),
+  );
+  // On a narrow reply box only the icon shows, so the actions and Send fit on one row.
+  const button = h("button", { class: "btn ghost ib-tool", type: "button", "aria-label": tx("Quick replies"), "aria-haspopup": "listbox", "aria-expanded": "false", title: tx("Or type / at the start of the reply") }, icon("actions"), h("span", { class: "ib-tool-text", text: tx("Quick replies") }));
+
+  const select = (i) => {
+    at = Math.max(0, Math.min(shown.length - 1, i));
+    list.querySelectorAll(".qr-item").forEach((el, j) => el.setAttribute("aria-selected", String(j === at)));
+    const el = list.children[at];
+    el?.scrollIntoView?.({ block: "nearest" });
+    const active = el?.id ?? "";
+    for (const box of [search, input]) active && open ? box.setAttribute("aria-activedescendant", active) : box.removeAttribute("aria-activedescendant");
+  };
+  const draw = async (q) => {
+    let all;
+    try {
+      all = await load();
+    } catch (err) {
+      list.replaceChildren(notice(tx("The quick replies could not be loaded."), true));
+      return;
+    }
+    const query = q.trim().toLowerCase();
+    shown = ordered(all).filter((r) => matches(r, query)).slice(0, 50);
+    if (!shown.length) {
+      list.replaceChildren(
+        h(
+          "div",
+          { class: "qr-empty" },
+          all.length ? tx("No quick reply matches.") : tx("No quick replies yet."),
+          " ",
+          h("a", { href: "#/replies", text: all.length ? tx("Manage") : tx("Add some") }),
+        ),
+      );
+      return;
+    }
+    list.replaceChildren(
+      ...shown.map((r, i) =>
+        h(
+          "button",
+          { class: "qr-item", type: "button", role: "option", id: `${list.id}-${i}`, tabindex: "-1", onmousedown: (e) => e.preventDefault(), onclick: () => insert(r) },
+          h("b", { dir: "auto" }, r.title, r.personal ? h("span", { class: "qr-tag", text: tx("mine") }) : null, r.language && r.language !== LANG ? h("span", { class: "qr-tag", text: r.language }) : null),
+          h("span", { dir: "auto", text: r.body.replace(/\s+/g, " ") }),
+        ),
+      ),
+    );
+    select(0);
+  };
+  const show = (slash) => {
+    open = true;
+    fromSlash = slash;
+    picker.hidden = false;
+    search.hidden = slash;
+    button.setAttribute("aria-expanded", "true");
+    input.setAttribute("aria-controls", list.id);
+    if (!slash) {
+      search.value = "";
+      search.focus();
+    }
+    draw(slash ? slashQuery() ?? "" : "");
+  };
+  const hide = (focus = true) => {
+    if (!open) return;
+    open = false;
+    picker.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    search.removeAttribute("aria-activedescendant");
+    if (focus) input.focus();
+  };
+  // "/word" at the start of the reply, with the caret in it: the text to search, or null.
+  const slashQuery = () => {
+    const m = /^\/(\S{0,40})$/.exec(input.value.slice(0, input.selectionStart));
+    return m && !/\s/.test(input.value.slice(input.selectionStart).split("\n")[0].slice(0, 1)) ? m[1] : null;
+  };
+  const insert = (r) => {
+    const text = fill(r.body, vars);
+    let start = input.selectionStart;
+    let end = input.selectionEnd;
+    if (fromSlash && slashQuery() !== null) {
+      start = 0;
+      end = input.selectionStart;
+    }
+    input.setRangeText(text, start, end, "end");
+    hide();
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    // A part still to fill in ("[…]") is selected, ready to type over.
+    const gap = input.value.indexOf("[", start);
+    if (gap >= 0 && gap < start + text.length) {
+      const close = input.value.indexOf("]", gap);
+      if (close > gap) input.setSelectionRange(gap, close + 1);
+    }
+    announce(tx("Inserted: {0}", r.title));
+  };
+  const keys = (e) => {
+    if (!open) return false;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      select(at + (e.key === "ArrowDown" ? 1 : -1));
+    } else if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      if (!shown[at]) return false;
+      e.preventDefault();
+      insert(shown[at]);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      hide();
+    } else return false;
+    return true;
+  };
+  button.addEventListener("click", () => (open && !fromSlash ? hide() : show(false)));
+  search.addEventListener("input", () => draw(search.value));
+  search.addEventListener("keydown", keys);
+  input.addEventListener("keydown", (e) => fromSlash && keys(e));
+  input.addEventListener("input", () => {
+    const q = slashQuery();
+    if (q !== null) return open && fromSlash ? draw(q) : show(true);
+    if (open && fromSlash) hide(false);
+  });
+  // A click elsewhere closes it.
+  document.addEventListener("pointerdown", function away(e) {
+    if (!picker.isConnected) return document.removeEventListener("pointerdown", away);
+    if (open && !picker.contains(e.target) && e.target !== button && e.target !== input) hide(false);
+  });
+  return { button, picker };
+}
+
+// ------------------------------------------------------------------ the page
+const languageName = (code) => (code ? (LANGS[code] ?? code) : tx("Every language"));
+
+function replyForm(r, onSaved) {
+  const teamAllowed = allowed("config:write");
+  const title = h("input", { required: true, maxlength: 120, value: r?.title ?? "" });
+  const body = h("textarea", { required: true, maxlength: 4000, rows: 6, dir: "auto" });
+  body.value = r?.body ?? "";
+  const language = h(
+    "select",
+    {},
+    h("option", { value: "", text: tx("Every language") }),
+    Object.entries(LANGS).map(([code, name]) => h("option", { value: code, text: name, selected: (r ? r.language : LANG) === code })),
+  );
+  // An admin key has no replies of its own; people who cannot change the team's keep their own.
+  const keyOnly = me?.type !== "user";
+  const personal = h("input", { type: "checkbox", checked: r ? r.personal : !teamAllowed, disabled: !teamAllowed || keyOnly || !!r });
+  const out = h("div");
+  const form = h(
+    "form",
+    {
+      class: "form",
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          out.replaceChildren();
+          const data = { title: title.value.trim(), body: body.value.trim(), language: language.value || null };
+          try {
+            if (r) await api("PATCH", `/saved-replies/${encodeURIComponent(r.id)}`, data);
+            else await api("POST", "/saved-replies", { ...data, personal: personal.checked });
+            forget();
+            onSaved();
+          } catch (err) {
+            out.replaceChildren(errorNotice(err, form));
+          }
+        }),
+    },
+    field(tx("Title"), title, tx("Short, to find it when searching.")),
+    field(
+      tx("Text"),
+      body,
+      h("span", {}, tx("Variables:"), " ", ...VARIABLES().flatMap(([v, what], i) => [i ? "; " : "", h("code", { text: v }), ` ${what}`]), ". ", tx("Parts in square brackets, such as [date], are selected after inserting, ready to type over.")),
+    ),
+    field(tx("Language"), language),
+    keyOnly ? null : h("label", { class: "check" }, personal, tx("Only for me")),
+    teamAllowed ? null : h("span", { class: "hint", text: tx("Replies for the whole team are added by admins.") }),
+    out,
+    h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: r ? tx("Save") : tx("Add") })),
+  );
+  return form;
+}
+
+/**
+ * The greeting a person sends by themselves on taking a request over (1.0.51): on or off for the organization, and its
+ * text per language behind a click. Sent as that person, never as the assistant.
+ */
+function greetingCard(g) {
+  const canEdit = allowed("config:write");
+  // Every language the server greets in (and any with a text of its own), the console's first: saving sends them all.
+  const langs = [...new Set([...Object.keys(g.defaults), ...Object.keys(g.texts)])].sort((a, b) => Number(b === LANG) - Number(a === LANG));
+  const enabled = h("input", { type: "checkbox", checked: g.enabled, disabled: !canEdit });
+  const texts = Object.fromEntries(langs.map((code) => [code, h("textarea", { rows: 2, maxlength: 500, dir: "auto", lang: code, placeholder: g.defaults[code] ?? "", disabled: !canEdit })]));
+  for (const code of langs) texts[code].value = g.texts[code] ?? "";
+  const shown = (g.texts[LANG] ?? g.defaults[LANG] ?? "").replace("{operator}", "Marco");
+  const out = h("div");
+  const form = h(
+    "form",
+    {
+      class: "form",
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          out.replaceChildren();
+          const body = { enabled: enabled.checked, texts: Object.fromEntries(langs.map((c) => [c, texts[c].value.trim()]).filter(([, v]) => v)) };
+          try {
+            await api("PUT", "/saved-replies/greeting", body);
+            announce(tx("Saved."));
+            route();
+          } catch (err) {
+            out.replaceChildren(errorNotice(err, form));
+          }
+        }),
+    },
+    h("label", { class: "check" }, enabled, tx("Greet the visitor when someone takes a request over")),
+    h("p", { class: "muted small", style: "margin:0" }, tx("Sent as that person, in the visitor's language, for example:"), " ", h("q", { dir: "auto", text: shown })),
+    h(
+      "details",
+      {},
+      h("summary", { class: "small", text: tx("Change the text") }),
+      h(
+        "div",
+        { class: "form", style: "margin-top:8px" },
+        h("span", { class: "hint" }, tx("Variables:"), " ", ...VARIABLES().flatMap(([v, what], i) => [i ? "; " : "", h("code", { text: v }), ` ${what}`]), ". ", tx("Empty: the text shown in grey. Other languages get the built-in text.")),
+        langs.map((code) => field(ownName(code), texts[code])),
+      ),
+    ),
+    out,
+    canEdit ? h("div", { class: "row end" }, h("button", { class: "btn", type: "submit", text: tx("Save") })) : h("span", { class: "hint", text: tx("Admins change it.") }),
+  );
+  return h("div", { class: "card" }, h("h2", { text: tx("Greeting when taking over") }), form);
+}
+
+export async function replies(main) {
+  // installation(): each language under its own name in the greeting's texts.
+  const [list, greeting] = await Promise.all([api("GET", "/saved-replies"), api("GET", "/saved-replies/greeting").catch(() => null), installation()]);
+  const teamAllowed = allowed("config:write");
+  const mayChange = (r) => r.personal || teamAllowed;
+  const open = (r) => {
+    const dlg = modal(r ? tx("Edit quick reply") : tx("New quick reply"), replyForm(r, () => (dlg.close(), route())));
+  };
+  const move = (group, i, by) => async (e) => {
+    const ids = group.map((r) => r.id);
+    const [id] = ids.splice(i, 1);
+    ids.splice(i + by, 0, id);
+    await busy(e.currentTarget, async () => {
+      await api("PUT", "/saved-replies/order", { ids });
+      forget();
+      route();
+    });
+  };
+  const item = (r, i, group) =>
+    h(
+      "div",
+      { class: "rp-item" },
+      // The language only when it is not the console's own: the usual case says nothing.
+      h("div", { class: "row" }, h("b", { dir: "auto", text: r.title }), r.language === LANG ? null : h("span", { class: "badge", text: languageName(r.language) })),
+      h("div", { class: "rp-body", dir: "auto", text: r.body }),
+      mayChange(r)
+        ? h(
+            "div",
+            { class: "rp-tools" },
+            h("button", { class: "btn ghost", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(group, i, -1)) }),
+            h("button", { class: "btn ghost", type: "button", text: "↓", disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(group, i, 1)) }),
+            h("button", { class: "btn ghost", type: "button", text: tx("Edit"), "aria-label": tx("Edit: {0}", r.title), onclick: () => open(r) }),
+            h("button", {
+              class: "btn ghost danger",
+              type: "button",
+              text: tx("Delete"),
+              "aria-label": tx("Delete: {0}", r.title),
+              onclick: safely(async (e) => {
+                const b = e.currentTarget;
+                if (!(await confirmAction(tx("Delete the quick reply «{0}»?", r.title), tx("Delete")))) return;
+                await busy(b, async () => {
+                  await api("DELETE", `/saved-replies/${encodeURIComponent(r.id)}`);
+                  forget();
+                  route();
+                });
+              }),
+            }),
+          )
+        : null,
+    );
+  const section = (title, group, hint) =>
+    group.length ? h("div", { class: "card" }, h("h2", { text: title }), hint ? h("p", { class: "muted small", style: "margin-top:-6px", text: hint }) : null, h("div", { class: "rp-list" }, group.map(item))) : null;
+  const team = list.filter((r) => !r.personal);
+  const mine = list.filter((r) => r.personal);
+  const examples = (language) =>
+    h("button", {
+      class: "btn",
+      type: "button",
+      text: LANGS[language],
+      onclick: (e) =>
+        busy(e.currentTarget, async () => {
+          await api("POST", "/saved-replies/examples", { language, personal: !teamAllowed });
+          forget();
+          announce(tx("Examples added."));
+          route();
+        }),
+    });
+  main.append(
+    ...present(
+    h(
+      "div",
+      { class: "row", style: "justify-content:space-between;margin-bottom:16px" },
+      h("p", { class: "muted", style: "margin:0;max-width:62ch", text: tx("Answers the team gives often. In the Inbox, insert one with Quick replies or by typing / at the start of the reply, then change it if needed before sending.") }),
+      h("button", { class: "btn primary", type: "button", text: tx("New quick reply"), onclick: () => open(null) }),
+    ),
+    list.length
+      ? null
+      : h(
+          "div",
+          { class: "card" },
+          h("h2", { text: tx("Start with the examples") }),
+          h("p", { class: "muted", text: tx("Seven short replies for a public office: greeting, checking, an appointment, no personal data in chat, closing. Change them as you like.") }),
+          h("div", { class: "row" }, Object.keys(LANGS).sort((a, b) => Number(b === LANG) - Number(a === LANG)).map(examples)),
+        ),
+    section(tx("Team"), team, teamAllowed ? tx("Everyone in the team sees these.") : tx("Everyone in the team sees these; admins change them.")),
+    section(tx("Mine"), mine, tx("Only you see these.")),
+    greeting ? greetingCard(greeting) : null,
+    ),
+  );
+}
