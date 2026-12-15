@@ -6,7 +6,7 @@
  */
 import type { Citation, GuardrailKind } from "@m-ai-a/protocol";
 import type { Logger } from "pino";
-import { guardrailsOf, styleOf, type AssistantRow } from "../db/store.js";
+import { guardrailsOf, officialSourcesOf, styleOf, type AssistantRow } from "../db/store.js";
 import type { Sql } from "../db/pool.js";
 import { coversPassage, eventsInRange, keptApart, parallelSections, retrieve, type PeriodEvents, type SearchModels } from "../knowledge/retrieve.js";
 import { searchPeriod } from "../knowledge/eventDates.js";
@@ -19,6 +19,8 @@ import { auxAlias, contextualQuery, helperModels, quotesQueryOf, turnPassages } 
 import { AnswerWatch, checkQuestion, TermMatcher } from "./guardrails.js";
 import { answerTimeZone, buildSystemPrompt, buildUserTurn, citedAnswer, citedPassages, relativeDay, sourcesBlock, todayOf, trimHistory, withAnswerLanguage, withoutCitationMarks, type PromptClock } from "./prompt.js";
 import { HANDOFF_TOOL, handoffResult, handoffToolDef, SEARCH_TOOL, searchToolDef } from "./tools.js";
+import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
+import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { placeholdersGiven, visitorText } from "./visitorText.js";
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
 import { answerLanguage, handoffForeign, handoffMessage, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage } from "../i18n/messages.js";
@@ -29,6 +31,8 @@ export interface AnswerDeps {
   sql: Sql;
   models: ModelRegistry;
   log: Logger;
+  /** Reads a page of an official website (tests replace it); unset = readOfficialPage. */
+  officialReader?: OfficialPageReader;
 }
 
 export interface AnswerInput {
@@ -44,6 +48,8 @@ export interface AnswerInput {
   locale?: string | null;
   /** Each piece of answer text as it streams (e.g. to keep a partial answer when a time limit stops it). */
   onText?: (piece: string) => void;
+  /** A preview or an evaluation (not a visitor's question): its searches of official websites count on their own. */
+  testRun?: boolean;
 }
 
 export interface AnswerResult {
@@ -250,16 +256,21 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const canUseTools = deps.models.hasLanguageModel(a.model_alias);
   // Playbooks only read text, so they run here too (evaluations test them).
   const playbooks = canUseTools && a.playbook_ids.length ? (await listPlaybooks(deps.sql, p.tenantId, a.playbook_ids)).filter((r) => r.enabled) : [];
+  // Official websites beyond the organisation's own (1.0.50): only when set and a model of the assistant can search.
+  const official = officialSourcesOf(a);
+  const officialAlias = canUseTools && official.enabled && official.domains.length ? officialSearchAlias(helpers, a.model_alias, aux) : null;
+  const officialDef = officialAlias ? officialToolDef(official.domains) : null;
   const tools = [
     ...(canUseTools && a.agentic_search && a.source_ids.length ? [searchToolDef] : []),
     ...(canUseTools && a.handoff.enabled ? [handoffToolDef] : []),
     ...(playbooks.length ? [playbookToolDef(playbooks)] : []),
+    ...(officialDef ? [officialDef] : []),
   ];
   const system = buildSystemPrompt({
     assistantName: a.name,
     instructions: a.instructions,
     groundedOnly: a.grounded_only,
-    tools: tools.length ? { search: tools.includes(searchToolDef), handoff: tools.includes(handoffToolDef), actions: false } : undefined,
+    tools: tools.length ? { search: tools.includes(searchToolDef), handoff: tools.includes(handoffToolDef), actions: false, official: !!officialDef } : undefined,
     style: styleOf(a),
     playbooks,
     masked: placeholdersGiven(visitor.masked, { history, memory: undefined, files: undefined, page: undefined }),
@@ -267,6 +278,22 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const answerIn = statedLanguage(question, p.locale);
   const transcript: ChatTurn[] = [...history, { role: "user", content: buildUserTurn({ question, sources, context: undefined, now, answerIn }) }];
   const confirmation = handoffMessage(a, spoken);
+  const searchOfficial = officialAlias
+    ? officialSearch({ sql: deps.sql, models: helpers, log: deps.log, ...(deps.officialReader ? { read: deps.officialReader } : {}) }, {
+        tenantId: p.tenantId,
+        // A preview or an evaluation counts on a day's counter of its own: tests never use up the visitors' searches.
+        assistantId: p.testRun ? `${a.id}:test` : a.id,
+        conversationId: null,
+        settings: official,
+        alias: officialAlias,
+        modelAlias: a.model_alias,
+        sources,
+        signal,
+        answerIn,
+        language,
+        now,
+      })
+    : null;
 
   const watch = new AnswerWatch(terms);
   let text = "";
@@ -323,6 +350,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
         handoff = true;
         content = handoffResult({ message: confirmation, url: a.handoff.url }, answerIn, handoffForeign(a, spoken, confirmation));
       } else if (call.name === PLAYBOOK_TOOL) content = withAnswerLanguage(openPlaybook(playbooks, String(call.input.name ?? "")).content, answerIn);
+      else if (call.name === OFFICIAL_TOOL && searchOfficial) content = await searchOfficial(String(call.input.query ?? ""));
       else content = `Unknown tool "${call.name}".`;
       results.push({ callId: call.id, name: call.name, content, isError: false });
     }

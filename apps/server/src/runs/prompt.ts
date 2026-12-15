@@ -21,7 +21,7 @@ const HISTORY_MAX_TURNS = 12;
 /** The system prompt depends only on the assistant config, so it caches well across requests. */
 export function buildSystemPrompt(
   p: Pick<PromptInput, "assistantName" | "instructions" | "groundedOnly"> & {
-    tools?: { search: boolean; handoff: boolean; actions: boolean } | undefined;
+    tools?: { search: boolean; handoff: boolean; actions: boolean; official?: boolean } | undefined;
     /**
      * The handoff tool only offers a person and the visitor chooses on a card (1.0.47, `handoff.confirm`): the model
      * calls it instead of asking in its own words. Absent or false: the tool hands over, after the model's offer.
@@ -42,6 +42,12 @@ export function buildSystemPrompt(
         t.search
           ? "If the sources do not answer the question, call search_knowledge with better keywords (up to a few times) before saying you don't know. Its results are numbered sources you can cite. Call it without announcing it first. " +
             "When the user asks which events there are, or how many, on a date or in a period, call it with `from` and `to` worked out from the current date: list only events whose dates fall in that period, and give how many there are from the count it returns, never one of your own or one no result states."
+          : "",
+        t.official
+          ? "When the sources do not answer a question about a rule, fee, document, deadline or procedure set by a national or regional body, " +
+            (t.search ? "and search_knowledge found nothing either, " : "") +
+            "call search_official_sources before saying you don't know. Never call it for this organization's own facts (its offices, opening hours, local services, events, people). " +
+            "Its passages carry official_site: say that the information is not on this organization's site and which body it comes from, with the page's link, in the words its result gives, and cite it like any source; never add a national fee and a local one into one sum the organization's own sources do not state."
           : "",
         t.actions
           ? "Use the other tools when they help the user (look something up, perform a task they asked for). Ask for missing required details instead of guessing them. Never claim an action happened unless a tool result confirms it."
@@ -217,7 +223,7 @@ export function sourcesBlock(sources: SourcePassage[], now?: PromptClock): strin
   const body = sources
     .map(
       (s) =>
-        `<source index="${s.index}" title="${escapeAttr(s.title)}"${s.url ? ` url="${escapeAttr(s.url)}"` : ""}${sourceDates(s, now)}${s.verified ? ' verified="true"' : ""}>\n` +
+        `<source index="${s.index}" title="${escapeAttr(s.title)}"${s.url ? ` url="${escapeAttr(s.url)}"` : ""}${sourceDates(s, now)}${s.verified ? ' verified="true"' : ""}${s.official ? ` official_site="${escapeAttr(s.official)}"` : ""}>\n` +
         `${s.heading ? `${neutralize(s.heading)}\n` : ""}${neutralize(s.content)}\n</source>`,
     )
     .join("\n");
@@ -331,18 +337,26 @@ export function citationTitle(s: Pick<SourcePassage, "title" | "heading">): stri
   return `${s.title} › ${section}`;
 }
 
+/** A citation's title with the official website it comes from (1.0.50), unless the title already names it. */
+function withOfficialSite(title: string, official: string | undefined): string {
+  return official && !title.toLowerCase().includes(official) ? `${title} · ${official}` : title;
+}
+
 export function toCitation(s: SourcePassage): Citation {
   // A verified answer's passage starts with its question, which is already the citation's title. The snippet is plain
   // text (a tooltip, a preview): a link in the passage shows as its text, without its address.
   const snippet = (s.verified ? answerPart(s) : s.content).replace(PASSAGE_LINK, "$1").replace(/\s+/g, " ").trim();
+  const title = citationTitle(s);
   return {
     index: s.index,
     documentId: s.documentId,
-    title: citationTitle(s),
+    // An official website outside the organisation's own: its host stays in sight under the answer.
+    title: withOfficialSite(title, s.official),
     url: s.url,
     snippet: snippet.length > 240 ? `${snippet.slice(0, 240)}…` : snippet,
     ...(s.modified || s.published ? { date: s.modified ?? s.published ?? null } : {}),
     ...(s.verified ? { verified: true } : {}),
+    ...(s.official ? { official: s.official } : {}),
   };
 }
 
@@ -620,7 +634,7 @@ function readReferences(text: string, into: { labels: Set<number>; defined: Set<
 /** Numbers a reference-style label shows and a definition gives an address: the link's, never changed. */
 const pinnedOf = (refs: { labels: Set<number>; defined: Set<number> }) => new Set([...refs.labels].filter((n) => refs.defined.has(n)));
 
-type PagePassage = Pick<SourcePassage, "index" | "documentId" | "sourceId" | "url" | "title" | "heading" | "published" | "eventStart">;
+type PagePassage = Pick<SourcePassage, "index" | "documentId" | "sourceId" | "url" | "title" | "heading" | "published" | "eventStart" | "official">;
 
 /**
  * A title as documents at one address are told apart, as eventsInRange tells events apart: case, accents and every run
@@ -813,11 +827,11 @@ function pageRows(found: Citation[], pages: PageNumbers, passage: ReadonlyMap<nu
       const s = passage.get(c.index);
       const same = (n: number) => {
         const p = passage.get(n);
-        return !!p && citationTitle(p) === c.title;
+        return !!p && withOfficialSite(citationTitle(p), p.official) === c.title;
       };
       if (!s || pages.rows.get(c.index)!.every(same)) return c;
       const page = pdfPageOf(s.heading);
-      const title = page === null ? s.title : citationTitle({ title: s.title, heading: pdfPageHeading(page) });
+      const title = withOfficialSite(page === null ? s.title : citationTitle({ title: s.title, heading: pdfPageHeading(page) }), s.official);
       return title === c.title ? c : { ...c, title };
     });
 }

@@ -478,6 +478,85 @@ export const SuggestionSources = z.object({
 });
 export type SuggestionSources = z.infer<typeof SuggestionSources>;
 
+/**
+ * A host name an assistant may search (1.0.50): lower case, without scheme, path or port; a domain covers its
+ * subdomains ("interno.gov.it" covers "cartaidentita.interno.gov.it"). An address pasted whole is reduced to its host.
+ */
+export const OfficialDomain = z.preprocess(
+  (v) =>
+    typeof v === "string"
+      ? v
+          .trim()
+          .toLowerCase()
+          .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
+          .replace(/[/?#].*$/, "")
+          .replace(/:\d+$/, "")
+          .replace(/^\*\./, "")
+          .replace(/\.$/, "")
+          // A name in another script as its ASCII form (città.it -> xn--citt-1ra.it), as addresses carry it.
+          .replace(/^.*[^\x00-\x7f].*$/, (h) => {
+            // URL as browsers and Node have it (this package names no platform library).
+            const Url = (globalThis as { URL?: new (s: string) => { hostname: string } }).URL;
+            try {
+              return Url ? new Url(`https://${h}`).hostname : h;
+            } catch {
+              return h;
+            }
+          })
+          // The site's name as people paste it ("www.inps.it"): its subdomains (servizi2.inps.it) are the same site.
+          .replace(/^www\./, "")
+      : v,
+  z
+    .string()
+    .max(253)
+    .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/, "a host name such as interno.gov.it"),
+);
+
+/**
+ * Official public websites an assistant may search when its own sources do not answer (1.0.50): national or regional
+ * rules, fees, documents and procedures that the organisation's site does not publish, or not up to date. Off by
+ * default. A search goes through the web search of a language model provider the server is connected to (the
+ * search words reach that provider, and each search costs money on its account), limited to these domains; this
+ * server then reads the pages found like any other page and gives the model the passages that fit the question,
+ * marked as official sites outside the organisation's own. Replaced as a whole when sent.
+ */
+export const OfficialSources = z.object({
+  enabled: z.boolean().default(false),
+  /** Where it may search; empty = nowhere (switched on without domains, it does not search). */
+  domains: z.array(OfficialDomain).max(40).default([]),
+  /** Searches in one conversation. */
+  perConversation: z.number().int().min(1).max(10).default(3),
+  /** Searches in one day (UTC) for this assistant, all conversations together. */
+  perDay: z.number().int().min(1).max(5000).default(100),
+});
+export type OfficialSources = z.infer<typeof OfficialSources>;
+export const DEFAULT_OFFICIAL_SOURCES: OfficialSources = { enabled: false, domains: [], perConversation: 3, perDay: 100 };
+
+/**
+ * A starting list for public administrations in Italy (1.0.50): what citizens ask a Comune about that national
+ * bodies decide (laws, identity documents, residence and registry, taxes, benefits, vehicles and licences, health,
+ * school, citizens abroad). The console offers it in one click; the region's own site is added by hand.
+ */
+export const PUBLIC_ADMINISTRATION_DOMAINS: readonly string[] = [
+  "normattiva.it",
+  "gazzettaufficiale.it",
+  "governo.it",
+  "interno.gov.it",
+  "anagrafenazionale.interno.it",
+  "agenziaentrate.gov.it",
+  "inps.it",
+  "inail.it",
+  "salute.gov.it",
+  "mit.gov.it",
+  "ilportaledellautomobilista.it",
+  "esteri.it",
+  "poliziadistato.it",
+  "lavoro.gov.it",
+  "mim.gov.it",
+  "agid.gov.it",
+  "garanteprivacy.it",
+];
+
 export const Assistant = z.object({
   id: Id,
   name: z.string(),
@@ -525,6 +604,8 @@ export const Assistant = z.object({
   mainLanguage: LanguageCode.nullable().default(null),
   /** Absent before 1.0.43 (= no feed, no verified answers). */
   suggestionSources: SuggestionSources.default({ feedSourceId: null, verifiedAnswers: false }),
+  /** Official websites it may search (1.0.50); absent before (= off). */
+  officialSources: OfficialSources.default(DEFAULT_OFFICIAL_SOURCES),
   /**
    * The template it was created from (GET /v1/admin/assistant-templates), or null. The readiness check
    * reads the template's safeguards and audience tags from it. Absent before 1.0.43.
@@ -567,6 +648,8 @@ const AssistantFields = {
   mainLanguage: LanguageCode.nullable(),
   /** Replaced as a whole when sent. */
   suggestionSources: SuggestionSources,
+  /** Replaced as a whole when sent (1.0.50). */
+  officialSources: OfficialSources,
 };
 
 export const AssistantInput = z.object({
@@ -594,6 +677,7 @@ export const AssistantInput = z.object({
   texts: AssistantFields.texts.default({}),
   mainLanguage: AssistantFields.mainLanguage.default(null),
   suggestionSources: SuggestionSources.default({ feedSourceId: null, verifiedAnswers: false }),
+  officialSources: AssistantFields.officialSources.default(DEFAULT_OFFICIAL_SOURCES),
   /** The template the form started from; unknown ids are refused. Not part of the version history. */
   templateId: TemplateId.nullable().optional(),
   changeNote: z.string().trim().max(300).optional(),
@@ -688,7 +772,8 @@ export const AssistantPreviewInput = z.object({
 });
 export const AssistantPreview = z.object({
   answer: z.string(),
-  citations: z.array(z.object({ index: z.number().int(), documentId: z.string(), title: z.string(), url: z.string().nullable(), verified: z.boolean().optional() })),
+  /** `official`: the host of an official website outside the organisation's own sources (1.0.50). */
+  citations: z.array(z.object({ index: z.number().int(), documentId: z.string(), title: z.string(), url: z.string().nullable(), verified: z.boolean().optional(), official: z.string().optional() })),
   /** The guardrail that refused the question, if one did. */
   guardrail: z.object({ kind: GuardrailKind, detail: z.string() }).nullable(),
   /** The model asked for a person (a preview only reports it). */

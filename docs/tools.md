@@ -12,6 +12,7 @@ Each run is a short agent loop (at most 6 model steps). On every step the model 
 | HTTP actions | Your API, called by the server | Attaching actions to the assistant (`actionIds`) |
 | Page tools | The visitor's browser | `MAiA.registerTool(...)` and the assistant setting *page tools* |
 | `handoff_to_human` | Server (records the request, sends the webhook) | Assistant setting *handoff* |
+| `search_official_sources` | Server (the model provider's web search finds pages on the listed official websites; the server reads them) | Assistant setting `officialSources` (off by default), see [Official websites](#official-websites) |
 | `open_playbook` | Server (returns a playbook's steps) | Attaching playbooks to the assistant (`playbookIds`), see [Playbooks](#playbooks) |
 | `remember`, `forget` | Server (the signed-in user's memory) | Assistant setting *memory*, see [identity.md](identity.md#long-term-memory) |
 | Remote MCP tools (`<server>__<tool>`) | A remote MCP server | Attaching MCP servers to the assistant (`mcpServerIds`); each tool only once an owner or admin, signed in to the console, approved it as the server lists it (*MCP servers → Tools*), see [mcp.md](mcp.md#approving-tools) |
@@ -48,6 +49,65 @@ evaluations (cases can test that a procedure is followed, including over
 several turns, see [quality.md](quality.md)), and show up in the answer
 inspector as `open_playbook` calls. Disabled playbooks are not offered;
 deleting one detaches it from every assistant.
+
+## Official websites
+
+Some questions are about rules the organization does not set: the fee of an identity card, the documents for a
+passport, a national deadline, the text of a law. The organization's site may not say, or may say it out of date.
+With `officialSources` on, the model may search official websites the assistant lists, when its own sources do not
+answer such a question (1.0.50):
+
+```bash
+curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" -H 'content-type: application/json' -d '{
+  "officialSources": { "enabled": true, "domains": ["normattiva.it", "interno.gov.it", "inps.it"], "perConversation": 3, "perDay": 100 }
+}'
+```
+
+- **What runs.** The model calls `search_official_sources` with a few search words. A model of the assistant (its
+  fast model first) that has a web search runs it, limited to the listed websites and their subdomains
+  (Anthropic models: the `web_search` tool with `allowed_domains`); only the addresses and titles of the results are
+  used. The server then reads up to three of those pages itself, like any page (`https` only, no address on its own
+  network, every redirect checked to stay on the listed websites, up to 3 redirects, 4 MB and about 8 seconds per
+  request), and gives the model the
+  passages that fit the search: a short page whole, of a longer one the best passages, at most 8 passages and 9,000
+  characters a search. With an embedding model the passages are compared by meaning, so a page in another language or
+  in other words still gives the answer; without one, by their words. Pages are read when asked about, so they are
+  as current as the website; the pages themselves are not stored, but an answer's citations are stored with it, as
+  any answer's: each passage cited, with its title, address and a snippet of up to 240 characters.
+- **What the visitor sees.** The step «Checking official websites», then an answer that says, in the visitor's
+  language, that the information is not on the site and whose website it comes from, with the page's link (in Italian
+  always in these words: «Questa informazione non è presente nel sito: l'ho presa dal sito Ministero dell'Interno
+  (link).», `officialNotOnSite` in the server's texts), and cites the page: its citation carries the
+  website (`official`, the host) and shows it after the title (`Carta d'identità elettronica ·
+  www.cartaidentita.interno.gov.it`). A fee or deadline with a national and a local part (the identity card's state
+  fee plus the municipality's own fees) is never given as one sum unless the organization's own sources state it. The
+  model is told that the organization's own sources come first for its own procedures, offices and local rules, and
+  to mention a difference.
+- **Limits.** `perConversation` (1–10, default 3) searches per conversation, counted when each is made (a cancelled
+  answer's too); `perDay` (1–5,000, default 100) per assistant and UTC day, counted atomically across runs. Past a
+  limit the model is told so and answers from what it has. A failed search or a page that cannot be read is never an
+  error of the answer. Previews and evaluations search too, on a daily count of their own, so tests never use up the
+  visitors' searches.
+- **Which models.** Models with a web search (today Anthropic's, also when connected in the console); with none, the
+  tool is not offered. Never for the `private` alias: the search words would reach a search engine. Its tokens count
+  in the run's totals and the daily budget like a helper call's.
+- **Cost.** A search is one short call of the searching model plus the provider's search fee (Anthropic: 10 USD per
+  1,000 searches at the time of writing), and the passages are read by the answer as tokens (about 2,500 at most).
+- **Domains.** Host names only, at most 40: a pasted address keeps its host without `www.` (`https://www.Inps.it/x`
+  is kept as `inps.it`, which covers `servizi2.inps.it` too), a name in another script its ASCII form. A platform
+  where anyone can have a site (`github.io`, `blogspot.com`, `wordpress.com`, `sites.google.com`, `netlify.app`,
+  `vercel.app`, `pages.dev`) is refused (`400`, `reason: official_domain_platform`), and so is an ending anyone can
+  register a name under (`co.uk`, `com.br`, `roma.it`: `reason: official_domain_public_suffix`); a government's own
+  ending stays allowed (`gov.it` covers the ministries; `gouv.fr`, `gob.es`). A site under a platform inside a listed
+  domain is never read (a Google Site when `google.com` is listed). An address in a
+  list of results that is not on one of them is never read. `PUBLIC_ADMINISTRATION_DOMAINS` in `@m-ai-a/protocol` is a
+  starter list for Italian public administration (Normattiva, Gazzetta Ufficiale, Governo, Ministero dell'Interno,
+  ANPR, Agenzia delle Entrate, INPS, INAIL, Ministero della Salute, MIT, Portale dell'Automobilista, Esteri, Polizia
+  di Stato, Ministero del Lavoro, Ministero dell'Istruzione e del Merito, AgID, Garante privacy); add the region's own
+  site. Normattiva addresses that search indexes rewrite (the URN cut at its `;`) are read as Normattiva serves them.
+- **Privacy.** The search words the model writes go to the model provider (as any tool call); the official websites
+  receive only the server's requests for their pages, with the server's user agent and nothing of the visitor.
+  See [privacy](privacy.md#where-data-goes).
 
 ## HTTP actions
 
