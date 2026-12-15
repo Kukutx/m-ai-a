@@ -23,6 +23,7 @@ import { countryOfDomains, OFFICIAL_TOOL, officialNote, officialSearchAlias, off
 import { messages } from "../src/i18n/messages.js";
 import { buildSystemPrompt, sourcesBlock, toCitation } from "../src/runs/prompt.js";
 import { createServices } from "../src/services.js";
+import { contexts as readinessContexts } from "../src/readiness/readiness.js";
 import { refusedDomains } from "../src/assistants/refs.js";
 
 const CIE_URL = "https://www.interno.gov.it/it/temi/cittadinanza-e-altri-diritti-civili/carta-identita-elettronica";
@@ -636,6 +637,21 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     const second = await ask(conv, "Quanto costa la CIE?");
     expect(model.searches).toHaveLength(1);
     expect(second.content).toContain("Not searched");
+  });
+
+  it("leaves the search out of the readiness context built from the database while it is off", async () => {
+    // Its absence keeps the fingerprint of every widget confirmed before 1.0.50 (a false would change them all).
+    const tenantId = (await sql<{ id: string }[]>`SELECT id FROM tenants LIMIT 1`)[0]!.id;
+    const deps = { sql, models: s.models, defaultRetentionDays: 0, warnDays: 30, evalPassPercent: 80 };
+    const assistantOf = async () => (await readinessContexts(deps, tenantId, { widgetId }))[0]!.ctx.assistant;
+    for (const off of [{ enabled: false, domains: [] }, { enabled: false, domains: ["interno.gov.it"] }, { enabled: true, domains: [] }]) {
+      await setOfficial(off);
+      const a = await assistantOf();
+      expect(Object.keys(a), JSON.stringify(off)).not.toContain("officialSources");
+      expect(JSON.stringify(a)).not.toContain("officialSources");
+    }
+    await setOfficial({ enabled: true, domains: ["interno.gov.it"] });
+    expect((await assistantOf()).officialSources).toBe(true);
   });
 
   it("opens the data-protection review again while it is on, and only then", async () => {

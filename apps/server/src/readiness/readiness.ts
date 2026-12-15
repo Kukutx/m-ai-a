@@ -105,8 +105,11 @@ interface RecordedModel {
   key: string;
 }
 
-/** What the checks read about each of the tenant's widgets (all, one assistant's, or one), with its confirmations. */
-async function contexts(
+/**
+ * What the checks read about each of the tenant's widgets (all, one assistant's, or one), with its confirmations.
+ * Exported for tests: what it builds decides every fingerprint a confirmation holds.
+ */
+export async function contexts(
   d: ReadinessDeps,
   tenantId: string,
   filter: { widgetId?: string; assistantId?: string },
