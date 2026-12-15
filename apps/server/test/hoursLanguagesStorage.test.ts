@@ -109,7 +109,7 @@ describe("nothing changes while nothing new is set", () => {
         const assistant = { handoff: { message: LANGUAGE_FILES.en.messages.handoff }, style: { address } };
         expect(handoffMessage(assistant, { language: l, found: l })).toBe(handoffMessage({ handoff: assistant.handoff }, { language: l, found: l }));
       }
-    expect(addressLanguages()).toEqual({ formal: ["it", "zh", "es", "pt"], informal: ["fr", "de", "ja"] });
+    expect(addressLanguages()).toEqual({ formal: ["it", "zh", "es", "pt"], informal: ["fr", "de", "ja", "sl", "ro", "sq", "uk"] });
   });
 });
 
@@ -363,7 +363,7 @@ describe.skipIf(!DB)("storage and the admin API (postgres)", () => {
   });
 
   it("lists in the defaults, per form of address, the languages whose texts change", async () => {
-    expect((await admin("GET", "/defaults")).address).toEqual({ formal: ["it", "zh", "es", "pt"], informal: ["fr", "de", "ja"] });
+    expect((await admin("GET", "/defaults")).address).toEqual({ formal: ["it", "zh", "es", "pt"], informal: ["fr", "de", "ja", "sl", "ro", "sq", "uk"] });
   });
 
   it("stores operator hours per organization; an unreadable value is always open", async () => {

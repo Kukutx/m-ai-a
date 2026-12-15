@@ -4,7 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Shqip",
   englishName: "Albanian",
-  address: { default: "formal" },
+  address: { default: "formal", informal: { takeoverGreeting: "Përshëndetje, jam {operator}. Si mund të të ndihmoj?" } },
   messages: {
     extractiveIntro: "Ja çfarë gjeta në burimet e disponueshme:",
     extractiveNothing:
@@ -28,6 +28,7 @@ export default {
     draftNothingNew: "Vizitori nuk ka shkruar asgjë pas përgjigjes së fundit të ekipit.",
     draftFailed: "Modeli nuk ktheu asnjë draft. Provoni sërish ose kontrolloni modelin te Modelet e IA.",
     teamName: "Operator",
+    takeoverGreeting: "Mirëdita, jam {operator}. Si mund t'ju ndihmoj?",
     officialStep: "Po kontrollohen faqet zyrtare",
     officialNotOnSite: "Ky informacion nuk gjendet në faqe: e kam marrë nga faqja e {source} ({link}).",
     quotesModeNotice: "Asistenti përgjigjet me pjesë nga burimet, pa shkruar një përmbledhje.",
