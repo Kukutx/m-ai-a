@@ -145,7 +145,8 @@ test("files go to the person who took over; a photo is stored without its locati
   test.setTimeout(90_000);
   const w = await handoffWidget(request);
   try {
-    await w.admin("PATCH", `/widgets/${w.widget.id}`, { features: { attachments: true } });
+    // Files to a person are a switch of their own (1.0.50), off until a widget turns it on.
+    await w.admin("PATCH", `/widgets/${w.widget.id}`, { features: { attachments: true, attachmentsToPerson: true } });
     const { panel, person } = await openChat(page, w.widget.id);
     // The built-in answers read neither pictures nor files: no "+" while the assistant answers.
     const attach = panel.locator(".ga-attach");
