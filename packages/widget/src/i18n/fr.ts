@@ -72,6 +72,7 @@ export default {
   voiceUnavailable: "La dictée n'est pas disponible dans ce navigateur.",
   voiceNetwork: "La dictée n'est pas disponible pour le moment. Réessayez plus tard.",
   uploading: "Envoi de {name}",
+  uploadFailed: "Échec de l'envoi.",
   filesNotReady: "Réessayez ou retirez les fichiers non envoyés.",
   imageUnreadable: "l'image ne peut pas être lue.",
   imageDamaged: "L'image est endommagée : reprenez-la ou enregistrez-la à nouveau.",

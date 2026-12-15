@@ -320,7 +320,10 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // the dictation, files and picture viewer above, together.
 // App 222.75 KB (2026-12-15, 1.0.50; measured 227,911 / 69,210 B gzip, rounded up to the next 256 B): the console's
 // settings in categories, with the accent for outlines and dots kept at 3:1 on the panel (`uiColor` in theme.ts, 167 B).
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 222.75 * 1024, look: 21.25 * 1024 };
+// App 223 KB (2026-12-15, 1.0.50; measured 228,173 / 69,480 B gzip, rounded up to the next 256 B; 262 B more): the
+// interaction review's fixes. 44 px dictation buttons and retry on phones, quick-reply hover only with a hovering pointer,
+// and "Upload failed." beside the retry in each language.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 223 * 1024, look: 21.25 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

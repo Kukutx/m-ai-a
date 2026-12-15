@@ -72,6 +72,7 @@ export default {
   voiceUnavailable: "El dictado no está disponible en este navegador.",
   voiceNetwork: "El dictado no está disponible ahora. Inténtalo más tarde.",
   uploading: "Subiendo {name}",
+  uploadFailed: "No se ha podido subir.",
   filesNotReady: "Reintenta o quita los archivos que no se subieron.",
   imageUnreadable: "no se puede leer la imagen.",
   imageDamaged: "La imagen está dañada: intenta hacerla o guardarla de nuevo.",

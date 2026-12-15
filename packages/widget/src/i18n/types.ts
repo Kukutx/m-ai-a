@@ -83,8 +83,12 @@ export interface Strings {
   voiceDenied: string;
   voiceUnavailable: string;
   voiceNetwork: string;
-  /** Files picked are uploaded at once (1.0.50): "Uploading {name}", Send pressed while one is refused, an image that cannot be read. */
+  /**
+   * Files picked are uploaded at once (1.0.50): "Uploading {name}", an upload that may pass when tried again (the retry
+   * beside it says what to do), Send pressed while one is refused, an image that cannot be read.
+   */
   uploading: string;
+  uploadFailed: string;
   filesNotReady: string;
   imageUnreadable: string;
   /** The server refused a picture whose file is damaged (1.0.50): nothing drawable is left once it is cut where it breaks. */

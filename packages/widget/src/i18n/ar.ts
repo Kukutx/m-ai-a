@@ -72,6 +72,7 @@ export default {
   voiceUnavailable: "الإملاء غير متاح في هذا المتصفح.",
   voiceNetwork: "الإملاء غير متاح حاليًا. يرجى المحاولة لاحقًا.",
   uploading: "جارٍ رفع {name}",
+  uploadFailed: "تعذّر رفع الملف.",
   filesNotReady: "أعد المحاولة أو أزل الملفات التي لم يتم رفعها.",
   imageUnreadable: "تتعذّر قراءة الصورة.",
   imageDamaged: "الصورة تالفة: حاول التقاطها أو حفظها مرة أخرى.",
