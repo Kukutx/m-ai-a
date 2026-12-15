@@ -1,7 +1,8 @@
 import { answeringAssistant, buttonPictures, expect, openPaused, test } from "./helpers.js";
 
 // The button styles and hints of 1.0.47 on a phone (touch): a tap opens the chat and leaves no hint behind, the
-// picture with text and its hint above it stay on the screen, and a tap on a question asks it.
+// picture with text and its hint beside it (in the text's place, 1.0.50) stay on the screen, and a tap on a question
+// asks it.
 const Q1 = "How do I renew my identity card?";
 
 let town;
@@ -48,11 +49,13 @@ test("the picture with text and its rotating hint fit the screen; a tap on a que
   await expect(page.locator(".ga-l-label-close")).toBeHidden();
   await page.clock.runFor(2000);
   await expect(hint(page)).toBeVisible();
-  // The hint shows above the button, inside the screen.
+  // The hint shows beside the picture in one pill, centred on it, inside the screen.
   const box = await hint(page).boundingBox();
+  const disc = await button.boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(width);
-  expect(box.y + box.height).toBeLessThanOrEqual((await button.boundingBox()).y);
+  expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize().height);
+  expect(Math.abs(box.y + box.height / 2 - (disc.y + disc.height / 2))).toBeLessThanOrEqual(1);
   await page.clock.runFor(4000);
   // The hint holds all its lines, the one shown visible.
   await expect(page.locator(".ga-teaser-text .ga-now")).toHaveText(Q1);
@@ -61,7 +64,7 @@ test("the picture with text and its rotating hint fit the screen; a tap on a que
   await expect(page.locator(".ga-msg-user").last()).toContainText(Q1);
 });
 
-test("a long hint above the picture with text stays on the screen", async ({ page, request }) => {
+test("a long hint beside the picture with text stays on the screen, clear of its bottom edge", async ({ page, request }) => {
   const pictures = await buttonPictures(page);
   const long = "Questions about the registry office, identity cards, certificates, residence or opening hours? Ask me: I answer from the town's pages.";
   const w = await town.widget(request, { launcherStyle: "avatar-capsule", launcherSize: 64, launcherLabel: "Ask the town", iconUrl: pictures.still, teaser: long, teaserDelay: 0 });
@@ -71,12 +74,11 @@ test("a long hint above the picture with text stays on the screen", async ({ pag
   await page.waitForTimeout(400);
   const { height } = page.viewportSize();
   const box = await hint(page).boundingBox();
-  const button = await page.getByRole("button", { name: "Ask the town" }).boundingBox();
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize().width);
-  expect(box.y + box.height).toBeLessThanOrEqual(button.y);
-  expect(box.y + box.height).toBeLessThanOrEqual(height);
+  // However many lines, at least 8 px above the screen's bottom edge.
+  expect(box.y + box.height).toBeLessThanOrEqual(height - 7);
 });
 
 test("on a narrow screen the picture with text shows the picture alone, round, its text as its name", async ({ page, request }) => {

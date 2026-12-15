@@ -166,6 +166,25 @@ describe("header icon", () => {
   });
 });
 
+describe("theme before the settings arrive", () => {
+  it("opened before its settings arrive, the chat keeps the site's colours the loader set: no default theme over them (no flash of blue)", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const w = mount(undefined, { accentColor: "#305631" }, (path) => (path.endsWith("/config") ? gate.then(() => json(config({ accentColor: "#305631" }))) : undefined));
+    type Named = CSSStyleSheet & { gaName?: string };
+    const themeSheet = () =>
+      ((w.root as ShadowRoot & { adoptedStyleSheets?: Named[] }).adoptedStyleSheets ?? []).find((s) => s.gaName === "theme") ?? w.root.querySelector("style[data-ga-theme]");
+    w.handle.open();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(themeSheet()).toBeFalsy();
+    release();
+    await until(() => themeSheet());
+    const css = [...((themeSheet() as Named).cssRules ?? [])].map((r) => r.cssText).join("") || (themeSheet() as HTMLStyleElement).textContent || "";
+    expect(css.toLowerCase()).toContain("#305631");
+    expect(css.toLowerCase()).not.toContain("#2563eb");
+  });
+});
+
 describe("variants", () => {
   it("institutional: sections, text feedback, name and time under messages", async () => {
     const w = mount("institutional");
@@ -648,6 +667,23 @@ it("a widget removed stops listening to the page", () => {
   expect(signal.aborted).toBe(true);
 });
 
+it("a widget removed leaves no listeners on the colour scheme or the screen size (started again by the React package)", () => {
+  const listening = new Map<string, Set<unknown>>();
+  vi.stubGlobal("matchMedia", (q: string) => ({
+    matches: false,
+    media: q,
+    addEventListener: (_: string, fn: unknown) => (listening.get(q) ?? listening.set(q, new Set()).get(q)!).add(fn),
+    removeEventListener: (_: string, fn: unknown) => listening.get(q)?.delete(fn),
+    addListener() {},
+    removeListener() {},
+  }));
+  const w = mount(undefined);
+  w.handle.open();
+  expect([...listening.values()].some((fns) => fns.size > 0)).toBe(true);
+  w.handle.destroy();
+  expect([...listening].filter(([, fns]) => fns.size > 0).map(([q]) => q)).toEqual([]);
+});
+
 describe("signed-in users only", () => {
   it("anonymous visitors see the sign-in screen, with no input and no session request", async () => {
     const w = mount(undefined, {}, signedIn());
@@ -852,19 +888,33 @@ describe("language and direction", () => {
     expect(labels(b)).toEqual(labelsIn(navigator.language));
   });
 
-  it("a right-to-left language turns the panel, even when its texts fall back to another language", async () => {
-    const w = mount(undefined, {}, undefined, { locale: "ar" });
+  it("mirrors an Arabic interface even when the requested locale is unsupported", async () => {
+    const arabic: Route = (path) => (path.endsWith("/config") ? json({ ...config(), defaultLocale: "ar" }) : undefined);
+    const w = mount(undefined, {}, arabic, { locale: "nl" });
     w.handle.open();
     await until(() => w.$(".ga-suggestion"));
+    expect(w.$(".ga-panel")!.lang).toBe("ar");
+    expect(w.$(".ga-panel")!.dir).toBe("rtl");
+  });
+
+  it("Arabic loads its own texts and mirrors only the panel", async () => {
+    const w = mount(undefined, {}, undefined, { locale: "ar-EG", withLauncher: true });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    expect(w.$(".ga-panel")!.lang).toBe("ar");
+    expect(w.$("#ga-ai")!.textContent).toBe(STRINGS.ar.aiAssistant);
+    expect(w.host.dir).toBe("");
+    expect(w.$(".ga-launcher")!.dir).toBe("");
     expect(w.$(".ga-panel")!.dir).toBe("rtl");
     expect(sessions(w)).toEqual([]);
   });
 
   it("the page's own texts for a language the widget does not ship: the AI notice keeps the language of its texts", async () => {
-    const w = mount(undefined, {}, undefined, { locale: "ar", strings: { newChat: "محادثة جديدة" } });
+    const w = mount(undefined, {}, undefined, { locale: "fa", strings: { newChat: "گفتگوی جدید" } });
     await ask(w);
-    expect(w.$(".ga-panel")!.lang).toBe("ar");
-    // Read with the voice of the language they are written in, not as Arabic.
+    expect(w.$(".ga-panel")!.lang).toBe("fa");
+    expect(w.$(".ga-panel")!.dir).toBe("rtl");
+    // Read with the voice of the language they are written in, not as Persian.
     expect(w.$("#ga-ai")!.textContent).toBe(IT.aiAssistant);
     expect(w.$("#ga-ai")!.lang).toBe("it");
     const tag = w.$(".ga-msg-assistant .ga-meta .ga-ai")!;
@@ -1082,7 +1132,7 @@ describe("texts in more than one language (1.0.43)", () => {
     await until(() => w.$(".ga-ack-text")!.textContent === "Ho letto l'informativa");
     // A widget on "auto" whose main texts are Italian (the installation's language), on a page in a language it does not ship.
     const auto: Route = (path) => (path.endsWith("/config") ? json({ ...config(), defaultLocale: null, mainLocale: "it", privacyAck: ack }) : undefined);
-    const b = mount(undefined, {}, auto, { locale: "ar" });
+    const b = mount(undefined, {}, auto, { locale: "fa" });
     b.handle.open();
     await until(() => b.$(".ga-ack-text")?.textContent);
     expect(b.$(".ga-ack-text")!.textContent).toBe("Ho letto l'informativa");

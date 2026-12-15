@@ -237,14 +237,14 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const assistant = rowAtVersion(base, { ...saved, ...draft, style }, base.version);
       const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(120_000)]);
       // As in the widget, answerOnce masks the visitor's text when the assistant masks personal data.
-      const r = await answerOnce({ sql, models: s.models, log: s.log }, { tenantId: tid(c), assistant, question: body.question, history: body.history, access: body.access, signal });
+      const r = await answerOnce({ sql, models: s.models, log: s.log, ...(s.officialReader ? { officialReader: s.officialReader } : {}) }, { tenantId: tid(c), assistant, question: body.question, history: body.history, access: body.access, signal, testRun: true });
       if (r.deploymentId) {
         metrics.tokens.inc({ direction: "input", deployment: r.deploymentId }, r.usage.inputTokens);
         metrics.tokens.inc({ direction: "output", deployment: r.deploymentId }, r.usage.outputTokens);
       }
       return c.json({
         answer: r.answer.trim(),
-        citations: r.citations.map((x) => ({ index: x.index, documentId: x.documentId, title: x.title, url: x.url, ...(x.verified ? { verified: true } : {}) })),
+        citations: r.citations.map((x) => ({ index: x.index, documentId: x.documentId, title: x.title, url: x.url, ...(x.verified ? { verified: true } : {}), ...(x.official ? { official: x.official } : {}) })),
         guardrail: r.guardrail,
         handoff: r.handoff,
         refused: r.refused,

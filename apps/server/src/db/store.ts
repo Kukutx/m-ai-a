@@ -19,6 +19,7 @@ import type {
   KnowledgeDocument,
   KnowledgeSource,
   Message,
+  OfficialSources as OfficialSourcesValue,
   OperatorHours as OperatorHoursValue,
   PauseMode,
   SuggestionFeedSettings,
@@ -39,6 +40,8 @@ import {
   LanguageCode,
   MAX_ANSWER_LANGUAGES,
   MAX_TEXT_LANGUAGES,
+  DEFAULT_OFFICIAL_SOURCES,
+  OfficialSources as OfficialSourcesSchema,
   OperatorHours,
   ROLE_PERMISSIONS,
   SuggestionSources as SuggestionSourcesSchema,
@@ -93,6 +96,8 @@ export interface AssistantRow {
   main_language?: string | null;
   /** 037: the template it was created from, or null. */
   template_id?: string | null;
+  /** 060: official websites it may search (1.0.50); read through officialSourcesOf(). Absent on rows built by older code. */
+  official_sources?: Partial<OfficialSourcesValue> | null;
   version: number;
   created_at: Date;
   updated_at: Date;
@@ -136,6 +141,13 @@ export function suggestionSourcesOf(r: Pick<AssistantRow, "id" | "suggestion_sou
   const parsed = SuggestionSourcesSchema.safeParse(r.suggestion_sources ?? {});
   if (!parsed.success) unreadable({ table: "assistants", id: r.id, column: "suggestion_sources" });
   return parsed.success ? parsed.data : { feedSourceId: null, verifiedAnswers: false };
+}
+
+/** An assistant's official websites (1.0.50) with the defaults of what it does not hold; off when it cannot be read. */
+export function officialSourcesOf(r: Pick<AssistantRow, "id" | "official_sources">): OfficialSourcesValue {
+  const parsed = OfficialSourcesSchema.safeParse(r.official_sources ?? {});
+  if (!parsed.success) unreadable({ table: "assistants", id: r.id, column: "official_sources" });
+  return parsed.success ? parsed.data : { ...DEFAULT_OFFICIAL_SOURCES, domains: [] };
 }
 
 /** A `suggestions` source's settings as stored (header values left out); null for other types. */
@@ -382,6 +394,7 @@ export const toAssistant = (r: AssistantRow): Assistant => ({
   texts: assistantTextsOf(r),
   mainLanguage: mainLanguageOf(r),
   suggestionSources: suggestionSourcesOf(r),
+  officialSources: officialSourcesOf(r),
   templateId: r.template_id ?? null,
   version: r.version,
   createdAt: iso(r.created_at),
@@ -726,14 +739,15 @@ export async function createAssistant(sql: Tx, tenantId: string, given: Assistan
     INSERT INTO assistants (id, tenant_id, name, instructions, model_alias, greeting, suggestions,
                             placeholder, disclaimer, source_ids, grounded_only, action_ids, mcp_server_ids, handoff,
                             follow_ups, query_rewrite, agentic_search, client_tools, redact_pii, guardrails, memory, playbook_ids, style,
-                            texts, main_language, suggestion_sources, template_id)
+                            texts, main_language, suggestion_sources, template_id, official_sources)
     VALUES (${id}, ${tenantId}, ${input.name}, ${input.instructions}, ${input.modelAlias}, ${input.greeting},
             ${sql.json(input.suggestions)}, ${input.placeholder}, ${input.disclaimer},
             ${input.sourceIds}, ${input.groundedOnly}, ${input.actionIds}, ${input.mcpServerIds},
             ${sql.json(input.handoff as never)}, ${input.followUps}, ${input.queryRewrite}, ${input.agenticSearch},
             ${input.clientTools}, ${input.redactPii}, ${sql.json(input.guardrails as never)}, ${input.memory},
             ${input.playbookIds}, ${sql.json(input.style as never)}, ${sql.json(withoutEmpty(input.texts ?? {}) as never)}, ${input.mainLanguage ?? null},
-            ${sql.json((input.suggestionSources ?? { feedSourceId: null, verifiedAnswers: false }) as never)}, ${input.templateId ?? null})
+            ${sql.json((input.suggestionSources ?? { feedSourceId: null, verifiedAnswers: false }) as never)}, ${input.templateId ?? null},
+            ${sql.json((input.officialSources ?? DEFAULT_OFFICIAL_SOURCES) as never)})
     RETURNING *`;
   await recordVersion(sql, rows[0]!, meta);
   if (suggestsAny(rows[0]!)) await requestSuggestionCheck(sql, tenantId, id);
@@ -787,6 +801,7 @@ export async function updateAssistant(
     texts: patch.texts ? withoutEmpty(patch.texts) : (current.texts ?? {}),
     mainLanguage: patch.mainLanguage !== undefined ? patch.mainLanguage : mainLanguageOf(current),
     suggestionSources: patch.suggestionSources ?? suggestionSourcesOf(current),
+    officialSources: patch.officialSources ?? officialSourcesOf(current),
     templateId: patch.templateId !== undefined ? patch.templateId : (current.template_id ?? null),
   };
   const rows = await sql<AssistantRow[]>`
@@ -800,7 +815,7 @@ export async function updateAssistant(
       client_tools = ${next.clientTools}, redact_pii = ${next.redactPii}, guardrails = ${sql.json(next.guardrails as never)}, memory = ${next.memory},
       playbook_ids = ${next.playbookIds}, style = ${sql.json(next.style as never)},
       texts = ${sql.json(next.texts as never)}, main_language = ${next.mainLanguage}, template_id = ${next.templateId},
-      suggestion_sources = ${sql.json(next.suggestionSources as never)},
+      suggestion_sources = ${sql.json(next.suggestionSources as never)}, official_sources = ${sql.json(next.officialSources as never)},
       version = version + 1, updated_at = now()
     WHERE tenant_id = ${tenantId} AND id = ${id}
     RETURNING *`;

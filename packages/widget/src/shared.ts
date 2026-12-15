@@ -10,6 +10,8 @@ declare global {
     EmbedAssistant?: MAiAApi; // the old name, an alias until 1.0.48
     __mAiAMount?: (ctx: MountContext) => AppHandle;
     __mAiALook?: LauncherLook;
+    /** Runs the loader again after destroy(), with this script tag's attributes and address (the React package). */
+    __mAiABoot?: (script?: HTMLScriptElement) => void;
   }
 }
 
@@ -138,7 +140,7 @@ export interface MAiAApi {
   /** Let the assistant call a function on this page. Returns an unregister function. */
   registerTool(tool: ToolRegistration): () => void;
   unregisterTool(name: string): void;
-  /** Remove the widget from the page. */
+  /** Remove the widget from the page. Afterwards this object does nothing: a chat still loading does not start. */
   destroy(): void;
   /**
    * Run commands written as arrays, e.g. `push(["open"], ["on", "ready", fn])`. A page can queue them in
@@ -348,6 +350,7 @@ export function renderLauncher(el: HTMLButtonElement, look: Look, opened: boolea
   if (label) {
     const text = document.createElement("span");
     text.className = "ga-launcher-label";
+    text.dir = "auto";
     text.textContent = label;
     el.appendChild(text);
   }

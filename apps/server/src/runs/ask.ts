@@ -11,7 +11,7 @@ import { ApiError, conflictBecause, notFound, widgetPaused } from "../lib/errors
 import { newId } from "../lib/ids.js";
 import { metrics } from "../lib/metrics.js";
 import { redactPii } from "../lib/pii.js";
-import { ackGiven, type PrivacyAck } from "../lib/privacyAck.js";
+import { ackGiven, ackVersion, type PrivacyAck } from "../lib/privacyAck.js";
 import { budgetUsedUp as usedUp } from "../lib/rateLimit.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import type { RefusedRun, RunSubject } from "./executor.js";
@@ -225,16 +225,17 @@ export async function postVisitorMessage(
 
 /**
  * Record the acknowledgement of the privacy notice on a conversation, with the server's time; one at a time per
- * conversation: two acknowledgements at once keep the first time. Returns when it was given.
+ * conversation: two acknowledgements at once keep the first time. Recorded as the version of the notice a person in
+ * `locale` is shown (ackVersion, 1.0.50). Returns when it was given.
  */
-export async function recordAck(sql: Services["sql"], conv: Pick<ConversationRow, "id" | "tenant_id">, ack: PrivacyAck): Promise<Date> {
+export async function recordAck(sql: Services["sql"], conv: Pick<ConversationRow, "id" | "tenant_id">, ack: PrivacyAck, locale: string | null | undefined): Promise<Date> {
   return sql.begin(async (tx) => {
     const [row] = await tx<Pick<ConversationRow, "privacy_ack_at" | "privacy_ack_version">[]>`
       SELECT privacy_ack_at, privacy_ack_version FROM conversations WHERE id = ${conv.id} AND tenant_id = ${conv.tenant_id} FOR UPDATE`;
     if (!row) throw notFound("conversation");
-    if (ackGiven(row, ack)) return row.privacy_ack_at!;
+    if (ackGiven(row, ack, locale)) return row.privacy_ack_at!;
     const [set] = await tx<{ privacy_ack_at: Date }[]>`
-      UPDATE conversations SET privacy_ack_at = now(), privacy_ack_version = ${ack.version}
+      UPDATE conversations SET privacy_ack_at = now(), privacy_ack_version = ${ackVersion(ack, locale)}
       WHERE id = ${conv.id} AND tenant_id = ${conv.tenant_id} RETURNING privacy_ack_at`;
     return set!.privacy_ack_at;
   });

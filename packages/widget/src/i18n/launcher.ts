@@ -14,6 +14,11 @@ export const LAUNCHER_TEXTS = {
   de: ["Virtueller Assistent", "Schließen"],
   ja: ["バーチャルアシスタント", "閉じる"],
   pt: ["Assistente virtual", "Fechar"],
+  sl: ["Virtualni pomočnik", "Zapri"],
+  ro: ["Asistent virtual", "Închide"],
+  sq: ["Asistent virtual", "Mbyll"],
+  ar: ["المساعد الافتراضي", "إغلاق"],
+  uk: ["Віртуальний помічник", "Закрити"],
 } satisfies Record<Locale, [string, string]>;
 
 /** True for a language the widget ships (own keys only: "constructor" is not one). */

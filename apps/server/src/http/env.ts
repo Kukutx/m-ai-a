@@ -5,6 +5,7 @@ import type { KeyRow, WidgetRow } from "../db/store.js";
 import type { SessionClaims, SessionSigner } from "../auth/session.js";
 import type { Actor } from "../auth/permissions.js";
 import type { IngestDeps } from "../knowledge/ingest.js";
+import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import type { PasswordHasher } from "../auth/password.js";
 import type { Mailer } from "../lib/mail.js";
 import type { RateLimiter } from "../lib/rateLimit.js";
@@ -36,6 +37,8 @@ export interface Services {
   ingest: IngestDeps;
   /** Channels beyond the widget (messaging services, 1.0.51): their webhooks and their worker (started by main.ts). */
   channels?: ChannelService;
+  /** Reads a page of an official website for answers that search them (tests replace it); unset = readOfficialPage. */
+  officialReader?: OfficialPageReader;
 }
 
 export interface AppEnv {

@@ -39,7 +39,7 @@ import { publicTextsOf } from "../i18n/versions.js";
 import { recordAudit } from "../lib/audit.js";
 import { ApiError } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
-import { ackGiven, ackNotice, privacyAckOf, type PrivacyAck } from "../lib/privacyAck.js";
+import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type PrivacyAck } from "../lib/privacyAck.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { postVisitorMessage, recordAck, startAnswer, titleFrom } from "../runs/ask.js";
 import { requestHandoff } from "../runs/handoff.js";
@@ -147,6 +147,21 @@ const REFUSED_LOG_MS = 60_000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const choiceId = () => `c_${randomBytes(9).toString("base64url")}`;
+
+/**
+ * The language whose notice a held acknowledgement is of (1.0.50: one version per language, the main one for null);
+ * undefined when the widget shows that notice in no language any more. A person on a channel acknowledges the notice in
+ * the language their messages read as, which can change from message to message: an acknowledgement of a notice still
+ * shown stands, so a reply in another language does not ask again.
+ */
+function ackLanguage(ack: PrivacyAck, version: string | null | undefined): string | null | undefined {
+  return [null, ...Object.keys(ack.versions), ...(ack.earlier?.languages ?? [])].find((l) => ackAccepts(ack, l, version));
+}
+/** The held acknowledgement is of a notice still shown, and recent enough when the widget asks again after some days. */
+function ackHeld(held: Pick<ConversationRow, "privacy_ack_at" | "privacy_ack_version">, ack: PrivacyAck): boolean {
+  const l = ackLanguage(ack, held.privacy_ack_version);
+  return l !== undefined && ackGiven(held, ack, l);
+}
 
 /** What one pass over a thread works with. */
 interface Ctx {
@@ -526,7 +541,7 @@ export class ChannelService {
       if (Date.now() - lastAt.getTime() < this.timing.conversationIdleMs) return conv;
     }
     const keptAck =
-      ctx.ack && ctx.t.ack_version && ctx.t.ack_at && ackGiven({ privacy_ack_version: ctx.t.ack_version, privacy_ack_at: ctx.t.ack_at }, ctx.ack) ? ctx.ack.version : null;
+      ctx.ack && ctx.t.ack_version && ctx.t.ack_at && ackHeld({ privacy_ack_version: ctx.t.ack_version, privacy_ack_at: ctx.t.ack_at }, ctx.ack) ? ctx.t.ack_version : null;
     const created = await createConversation(
       sql,
       { tenantId: ctx.t.tenant_id, widgetId: ctx.widget.id, subjectId: channelSubject(ctx.t.id), assistantId: ctx.widget.assistant_id, subjectKind: "anonymous" },
@@ -592,7 +607,7 @@ export class ChannelService {
       await sql`UPDATE channel_outbound SET state = 'waiting', next_attempt_at = now() WHERE thread_id = ${ctx.t.id} AND state = 'kept'`;
     }
     const conv = await this.currentConversation(ctx);
-    const needsAck = () => !!ctx.ack && !ackGiven(ctx.conv!, ctx.ack);
+    const needsAck = () => !!ctx.ack && !ackHeld(ctx.conv!, ctx.ack);
     const texts: { row: InboundRow; text: string }[] = [];
     for (const r of rows) {
       if (late(r)) {
@@ -735,22 +750,24 @@ export class ChannelService {
    */
   private async hold(ctx: Ctx, ids: string[]): Promise<void> {
     await this.s.sql`UPDATE channel_inbound SET state = 'held' WHERE id = ANY(${ids}) AND state = 'waiting'`;
-    await this.ackPrompt(ctx, `ack:${ctx.conv!.id}:${ctx.ack!.version}`);
+    await this.ackPrompt(ctx, `ack:${ctx.conv!.id}`);
   }
 
+  /** The request to acknowledge the notice in the person's language; `source` names the conversation, the notice's version is added. */
   private async ackPrompt(ctx: Ctx, source: string, before: Part[] = []): Promise<void> {
     const ack = ctx.ack!;
     const lang = await this.language(ctx);
+    const version = ackVersion(ack, lang);
     const t = messages(lang).channel;
     const notice = ackNotice(ack, lang, ctx.widget.default_locale);
     const links = notice.links.map((l) => `${l.label.charAt(0).toLocaleUpperCase(lang)}${l.label.slice(1)}: ${l.url}`);
     // The option says what the widget's line says ("I have read the privacy notice"), when it is short enough for a button.
     const label = notice.text.trim().length <= 60 ? notice.text.trim() : t.ackButton;
     await this.queue(ctx, {
-      source,
+      source: `${source}:${version}`,
       kind: "ack",
       parts: [...before, ...(await this.noticeParts(ctx, false)), { text: [t.ackRequired, ...links].join("\n"), convert: this.plain(ctx) }],
-      choices: [{ id: choiceId(), label, action: { type: "ack", version: ack.version } }],
+      choices: [{ id: choiceId(), label, action: { type: "ack", version } }],
       noticed: true,
     });
   }
@@ -767,15 +784,18 @@ export class ChannelService {
         await this.mark([r.id], "dropped");
         return;
       }
-      if (a.version !== ctx.ack.version) {
+      const l = ackLanguage(ctx.ack, a.version);
+      if (l === undefined) {
         // The notice changed since: the new one is shown.
-        await this.ackPrompt(ctx, `ack:${conv.id}:${ctx.ack.version}`);
+        await this.ackPrompt(ctx, `ack:${conv.id}`);
         await this.mark([r.id], "told");
         return;
       }
-      const at = await recordAck(sql, conv, ctx.ack);
-      ctx.conv = { ...conv, privacy_ack_at: at, privacy_ack_version: ctx.ack.version };
-      await this.saveThread(ctx, { ack_version: ctx.ack.version, ack_at: at });
+      const at = await recordAck(sql, conv, ctx.ack, l);
+      const [held] = await sql<{ privacy_ack_version: string }[]>`SELECT privacy_ack_version FROM conversations WHERE id = ${conv.id}`;
+      const version = held?.privacy_ack_version ?? ackVersion(ctx.ack, l);
+      ctx.conv = { ...conv, privacy_ack_at: at, privacy_ack_version: version };
+      await this.saveThread(ctx, { ack_version: version, ack_at: at });
       await this.mark([r.id], "told");
       const released = await sql`UPDATE channel_inbound SET state = 'waiting' WHERE thread_id = ${ctx.t.id} AND state = 'held' RETURNING id`;
       if (released.length) this.wake(ctx.t.id);
@@ -996,8 +1016,8 @@ export class ChannelService {
   private async greet(ctx: Ctx, inboundId: string, afterAck = false): Promise<void> {
     const texts = await this.assistantTexts(ctx);
     const greeting: Part = { text: texts.greeting || "", convert: (x) => toChannelText(x, ctx.markup) };
-    if (!afterAck && ctx.ack && ctx.conv && !ackGiven(ctx.conv, ctx.ack)) {
-      await this.ackPrompt(ctx, `ack:${ctx.conv.id}:${ctx.ack.version}`);
+    if (!afterAck && ctx.ack && ctx.conv && !ackHeld(ctx.conv, ctx.ack)) {
+      await this.ackPrompt(ctx, `ack:${ctx.conv.id}`);
       return;
     }
     const suggestions = (texts.suggestions ?? []).filter((x) => x.trim()).slice(0, 6);

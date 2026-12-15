@@ -28,6 +28,8 @@ export default {
     draftNothingNew: "El visitante no ha escrito nada desde la última respuesta del equipo.",
     draftFailed: "El modelo no ha devuelto un borrador. Inténtalo de nuevo o revisa el modelo en Modelos de IA.",
     teamName: "Equipo de atención",
+    officialStep: "Consultando sitios web oficiales",
+    officialNotOnSite: "Esta información no está en el sitio: la he tomado del sitio de {source} ({link}).",
     quotesModeNotice: "El asistente responde con fragmentos de sus fuentes, sin redactar un resumen.",
     handoffCard: {
       question: "¿Quieres hablar con una persona?",

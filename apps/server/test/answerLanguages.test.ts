@@ -91,7 +91,7 @@ describe("visitor mode", () => {
   });
 
   it("names the question's language as the answer's code when it shows one, else the server texts' language", () => {
-    expect(chooseLanguage(null, ["Copilul meu merge la scoala"], { page: "it-IT" })).toMatchObject({ language: "it", code: "ro", name: "Romanian", stated: "Romanian" });
+    expect(chooseLanguage(null, ["Copilul meu merge la scoala"], { page: "it-IT" })).toMatchObject({ language: "ro", code: "ro", name: "Romanian", stated: "Romanian" });
     expect(chooseLanguage(null, ["Wie kann ich die Müllgebühr bezahlen?"], { page: "it-IT" })).toMatchObject({ language: "de", code: "de", name: "German", stated: "German" });
     expect(chooseLanguage(null, ["ok"], { page: "it-IT" })).toMatchObject({ language: "it", code: "it", name: "Italian", stated: undefined });
     expect(chooseLanguage(null, [])).toMatchObject({ language: "en", code: "en", found: null, stated: undefined, outside: false });
@@ -103,8 +103,7 @@ describe("list mode", () => {
     expect(chooseLanguage(list("it", "de"), ["Wie kann ich die Müllgebühr bezahlen?"], { page: "it-IT" })).toEqual({ language: "de", conversation: "de", code: "de", name: "German", found: "de", stated: "German", outside: false });
     expect(chooseLanguage(list("it", "es"), ["Mi hijo necesita transporte escolar"], { page: "it-IT" })).toMatchObject({ code: "es", outside: false });
     expect(chooseLanguage(list("it", "pt"), ["Como posso pagar a taxa do lixo?"], { page: "it-IT" })).toMatchObject({ code: "pt", outside: false });
-    // Romanian has no server texts: those come in DEFAULT_LANGUAGE (en here).
-    expect(chooseLanguage(list("it", "ro"), ["Copilul meu merge la scoala"], { page: "it-IT" })).toMatchObject({ language: "en", code: "ro", name: "Romanian", found: "ro", stated: "Romanian", outside: false });
+    expect(chooseLanguage(list("it", "ro"), ["Copilul meu merge la scoala"], { page: "it-IT" })).toMatchObject({ language: "ro", code: "ro", name: "Romanian", found: "ro", stated: "Romanian", outside: false });
     expect(chooseLanguage(list("de", "it"), ["Vorrei parlare con un operatore"], { page: "de-DE", session: "de" })).toMatchObject({ code: "it", outside: false });
   });
 
@@ -188,11 +187,11 @@ describe("list mode", () => {
 
   it("gives a language without server texts its name, and the server's texts in the default language", () => {
     setDefaultLanguage("it");
-    expect(chooseLanguage(list("sl", "it"), ["ok"])).toEqual({ language: "it", conversation: "it", code: "sl", name: "Slovenian", found: "sl", stated: "Slovenian", outside: false });
-    expect(chooseLanguage(list("ro"), ["ok"])).toMatchObject({ language: "it", code: "ro", name: "Romanian" });
+    expect(chooseLanguage(list("nl", "it"), ["ok"])).toEqual({ language: "it", conversation: "it", code: "nl", name: "Dutch", found: "nl", stated: "Dutch", outside: false });
+    expect(chooseLanguage(list("ro"), ["ok"])).toMatchObject({ language: "ro", code: "ro", name: "Romanian" });
     setDefaultLanguage("de");
-    expect(chooseLanguage(list("sl"), ["ok"]).language).toBe("de");
-    expect(englishName("sl")).toBe("Slovenian");
+    expect(chooseLanguage(list("nl"), ["ok"]).language).toBe("de");
+    expect(englishName("nl")).toBe("Dutch");
     expect(englishName("it")).toBe("Italian");
     expect(englishName("tl")).toBe("Tagalog (Filipino)");
     expect(englishName("qq")).toBe("qq");

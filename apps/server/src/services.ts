@@ -24,6 +24,7 @@ import { usageMeter } from "./insights/usageMeter.js";
 import { maskSecrets } from "./lib/secrets.js";
 import { setFetchUserAgent } from "./knowledge/safeFetch.js";
 import { ChannelService } from "./channels/core.js";
+import type { OfficialPageReader } from "./knowledge/officialSources.js";
 import { setResponseLimits } from "./models/limits.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -49,7 +50,7 @@ export async function closeDatabase(s: Pick<Services, "bus" | "sql">): Promise<v
 /** Wire every dependency from configuration. Tests pass their own sql/models. */
 export function createServices(
   cfg: Config,
-  overrides: { sql?: Sql; log?: Logger; models?: ModelRegistry; mailer?: Mailer; passwords?: PasswordHasher; announcer?: () => Sql } = {},
+  overrides: { sql?: Sql; log?: Logger; models?: ModelRegistry; mailer?: Mailer; passwords?: PasswordHasher; announcer?: () => Sql; officialReader?: OfficialPageReader } = {},
 ): Services {
   const log = overrides.log ?? createLogger(cfg.LOG_LEVEL);
   const sql = overrides.sql ?? createSql(cfg.DATABASE_URL, cfg.DATABASE_POOL_MAX);
@@ -119,6 +120,7 @@ export function createServices(
       maxConcurrent: cfg.MAX_CONCURRENT_RUNS,
       queueMax: cfg.RUN_QUEUE_MAX,
       perIpMax: cfg.MAX_ACTIVE_RUNS_PER_IP,
+      ...(overrides.officialReader ? { officialReader: overrides.officialReader } : {}),
     }),
     limiter: new RateLimiter(sql, deriveKey(cfg.SECRET_KEY, "rate-limit-keys")),
     sessions: new SessionSigner(
@@ -131,6 +133,7 @@ export function createServices(
     passwords: overrides.passwords ?? new PasswordHasher(),
     mailer: overrides.mailer ?? createMailer(cfg),
     ingest: { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS, secretsKey, apiPageDelayMs: cfg.API_SOURCE_PAGE_DELAY_MS },
+    ...(overrides.officialReader ? { officialReader: overrides.officialReader } : {}),
   };
   // Asks questions and posts messages through the same functions as the widget's routes.
   services.channels = new ChannelService(services);

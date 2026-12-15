@@ -18,7 +18,7 @@ import { MessageView } from "./chat/message-view.js";
 import { availability, handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
 import { Composer } from "./composer.js";
-import { keptAck, PrivacyAck } from "./privacy-ack.js";
+import { configNotice, keptNotice, PrivacyAck } from "./privacy-ack.js";
 import { I, h, label, retint, themeImage } from "./dom.js";
 import { errorText } from "./format.js";
 import en from "./i18n/en.js";
@@ -46,7 +46,7 @@ import {
 } from "./shared.js";
 import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
-import { applyTheme, resolveTheme, setStyle } from "./theme.js";
+import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
 import { linkList, welcome, type HomeDeps } from "./views/home.js";
@@ -298,6 +298,9 @@ class App {
       window.removeEventListener("popstate", this.onPopState);
       window.removeEventListener("storage", this.onStorage);
       document.removeEventListener("visibilitychange", this.onVisibility);
+      // A widget started again (the React package) leaves none of these behind.
+      this.mediaDark?.removeEventListener?.("change", this.onDark);
+      this.mediaFull?.removeEventListener?.("change", this.onFull);
       this.panel?.remove();
     },
     isOpen: () => this.opened,
@@ -593,6 +596,8 @@ class App {
     if (mark && (history.state as Record<string, unknown> | null)?.[HISTORY_KEY] === mark) history.back();
   }
 
+  private readonly onDark = () => this.applyTheme();
+  private readonly onFull = () => this.syncLauncher();
   /** A hidden page does not look at the chat (see Human.look). */
   private readonly onVisibility = () => this.opened && this.chat.human.look(!document.hidden);
   /** The privacy notice acknowledged (or the record dropped) in another tab: the block follows; so do offers answered there. */
@@ -609,8 +614,8 @@ class App {
    */
   private ackVersion(): string | null {
     if (this.built) return this.searchAck.acknowledged() ?? this.ack.acknowledged();
-    const a = this.env.cfg?.privacyAck;
-    return a && keptAck(this.client.get("privacyAck"), a.version, a.reaskDays) ? a.version : null;
+    const n = configNotice(this.env, this.asked() ?? this.env.lang);
+    return n && keptNotice(this.client.get("privacyAck"), n) ? n.version : null;
   }
 
   private readonly onPopState = () => {
@@ -921,8 +926,8 @@ class App {
         this.close();
       } else if (e.key === "Tab" && this.mediaFull?.matches && !ctx.options.inline) this.trapFocus(e);
     });
-    this.mediaDark?.addEventListener?.("change", () => this.applyTheme());
-    this.mediaFull?.addEventListener?.("change", () => this.syncLauncher());
+    this.mediaDark?.addEventListener?.("change", this.onDark);
+    this.mediaFull?.addEventListener?.("change", this.onFull);
 
     this.applyConfig();
     this.renderChat();
@@ -1075,7 +1080,7 @@ class App {
     // when neither the embed nor the page names one, the page's own direction.
     const asked = (this.asked() ?? env.lang).toLowerCase().split(/[-_]/)[0] ?? "";
     const page = document.documentElement;
-    this.panel.dir = RTL.has(asked) || (!o.locale && !page.lang && page.dir.toLowerCase() === "rtl") ? "rtl" : "ltr";
+    this.panel.dir = RTL.has(env.lang) || RTL.has(asked) || (!o.locale && !page.lang && page.dir.toLowerCase() === "rtl") ? "rtl" : "ltr";
     this.applyTheme();
     this.applyLabels();
     this.chrome();
@@ -1101,6 +1106,9 @@ class App {
   private applyTheme() {
     const state = resolveTheme(this.ctx.options, this.env.cfg?.theme, Boolean(this.mediaDark?.matches), DEFAULT_ACCENT);
     this.panel.classList.toggle("ga-dark", state.dark);
+    // Before the settings arrive (a click right after the page loads), the loader's theme in the site's colours stays:
+    // written now, the defaults would show for a frame (a flash of blue before the site's green).
+    if (!this.env.cfg) return void (this.env.vars ??= resolveVariants(state));
     const before = this.env.vars;
     const v = (this.env.vars = applyTheme(this.ctx.root, state));
     // Pictures drawn in the site's colour follow a new one.
