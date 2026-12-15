@@ -195,6 +195,11 @@ export interface ReadinessContext {
     memory: boolean;
     /** It may call functions of the site in the visitor's browser. */
     clientTools: boolean;
+    /**
+     * It searches official websites (1.0.50): the provider's search engine receives the search words the model
+     * writes. Present only while on, so a widget confirmed before keeps its confirmation.
+     */
+    officialSources?: true;
   };
   /** Where visitors' data goes besides the conversation itself (the data-protection review covers it). */
   dataFlows: ReadinessDataFlows;
@@ -391,6 +396,11 @@ export const PRIVACY_REVIEW_COVERS: Readonly<Record<string, (ctx: ReadinessConte
   actions: (ctx) => ctx.dataFlows.actions,
   mcpServers: (ctx) => ctx.dataFlows.mcpServers,
   clientTools: (ctx) => ctx.assistant.clientTools,
+  /**
+   * The search of official websites (1.0.50): a recipient more, the provider's search engine. Only while it is on
+   * (undefined is left out of the fingerprint), so confirmations given before 1.0.50 hold.
+   */
+  officialSources: (ctx) => ctx.assistant.officialSources,
   /**
    * What visitors can send besides text: files and images, voice (the browser's speech service). Files to a person of
    * the team (1.0.50) count only when on, so a widget without them keeps its confirmation.

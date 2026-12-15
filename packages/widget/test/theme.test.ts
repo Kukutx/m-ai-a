@@ -151,9 +151,9 @@ describe("styles", () => {
     expect(rules.find((r) => r.sel === ".ga-author-dot")?.body).toContain("flex:none");
     const own = rules.filter((r) => /\.ga-(subtitle|ai)\b/.test(r.sel) && /(^|;)\s*(color|font-size|font-weight):/.test(r.body));
     expect(own.map((r) => r.sel)).toEqual([]);
-    const dot = rules.find((r) => r.sel.endsWith("+.ga-ai>[title]::before"));
-    expect(dot?.sel).toBe(".ga-meta b+.ga-ai>[title]::before"); // "Assistente · IA · 11:39"
-    expect(dot?.body).toContain('content:"·"');
+    // "Assistente · IA · 11:39": the dot is an item of its own, so a right-to-left panel keeps it between the two.
+    expect(rules.find((r) => r.sel === ".ga-meta b+.ga-ai::before")?.body).toContain('content:"·"');
+    expect(rules.find((r) => r.sel === ".ga-meta b+.ga-ai")?.body).toContain("display:flex");
   });
 });
 

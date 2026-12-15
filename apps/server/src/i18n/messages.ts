@@ -355,6 +355,20 @@ const LATIN_ROWS: Record<string, LanguageRow> = {
       "goedemorgen goedemiddag goedendag alstublieft alsjeblieft gemeente gemeentehuis kantoor belasting betalen afspraak maken kost vandaag gisteren zondag " +
       "maandag dinsdag woensdag donderdag vrijdag zaterdag paspoort kwijt nodig hulp zoon dochter kinderen gesloten opzeggen",
   },
+  // Common Croatian, Bosnian and Serbian requests share words with Slovenian.
+  hr: {
+    words: "dobar dan kako mogu vam pomoći pomoci hvala puno na gdje kada koliko je za u radno vrijeme otvoreno zatvoreno trebam želim zelim platiti račun općina opština",
+    guard: true,
+  },
+  sl: {
+    words:
+      "pozdravljeni živjo zivjo zdravo dober dan hvala prosim kako lahko kje kdaj kaj zakaj koliko kateri katera katere ali ste potrebujem potrebujete " +
+      "želim zelim rad rada bi sem imam imate mi me vam vas nam se je so za na pri v in od do ob iz ne ni še tudi več pomoč pomagate vprašanje " +
+      "dobim najdem oddam vložim oddati vlogo prošnjo obrazec potrdilo dokumente dokumenti prijavim prijava prebivališče prebivališča naslov stalnega " +
+      "plačam placam plačati davek račun naročim narocim termin rezerviram občina občine občini občino uradne ure odprto odprta odprti zaprti kakšen kaksen vaš delovni čas cas danes jutri " +
+      "osebno izkaznico podaljšam vozniško dovoljenje otroka vrtec šolo pogovor operaterjem pogovoriti informacije",
+    letters: "čšž",
+  },
   // Czech and Slovak together.
   cs: {
     words:
@@ -599,7 +613,6 @@ const JAPANESE_ONLY = /[険駅発対売図様気楽広払込働帰県庁円転�
 
 /** English names of languages the server has no texts for (those with texts name themselves: languages/*.ts). */
 const OTHER_NAMES: Record<string, string> = {
-  ar: "Arabic",
   fa: "Persian",
   ur: "Urdu",
   he: "Hebrew",
@@ -608,14 +621,11 @@ const OTHER_NAMES: Record<string, string> = {
   hy: "Armenian",
   ka: "Georgian",
   ru: "Russian",
-  uk: "Ukrainian",
   be: "Belarusian",
   bg: "Bulgarian",
   sr: "Serbian",
   mk: "Macedonian",
   ko: "Korean",
-  ro: "Romanian",
-  sq: "Albanian",
   tl: "Tagalog (Filipino)",
   pl: "Polish",
   ca: "Catalan",
@@ -740,7 +750,7 @@ export interface VisitorLanguage {
   language: Language;
   /**
    * For texts an admin wrote per language: the language their messages show (also one the server has no
-   * texts for, such as `pt`), else a locale's when the messages could be in it or have no words at all, else null.
+   * texts for, such as `nl`), else a locale's when the messages could be in it or have no words at all, else null.
    */
   found: string | null;
 }
@@ -842,7 +852,7 @@ export function handoffShown(a: AssistantTexts, visitor: VisitorLanguage): Hando
 
 /**
  * Whether the handoff message a visitor sees (`message`, from handoffMessage) is still in another language than the one
- * they write in: one the server has no texts for (e.g. Arabic, Ukrainian), with no version of the admin's.
+ * they write in: one the server has no texts for (e.g. Persian, Russian), with no version of the admin's.
  */
 export function handoffForeign(a: AssistantTexts, visitor: VisitorLanguage, message: string): boolean {
   const h = handoffFor(a, visitor);

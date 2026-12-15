@@ -124,11 +124,11 @@ describe("the quotes notice in the public config", () => {
       ja: { name: "日本語", quotesNotice: LANGUAGE_FILES.ja.messages.quotesModeNotice },
     });
     // A widget language the server has no file for: the installation's.
-    const ar = publicTexts({ assistant: { main, texts: {}, mainLanguage: null }, widget: { defaultLocale: "ar", texts: {} }, defaultLanguage: "it" });
-    expect(ar.languages.ar!.quotesNotice).toBe(LANGUAGE_FILES.it.messages.quotesModeNotice);
+    const nl = publicTexts({ assistant: { main, texts: {}, mainLanguage: null }, widget: { defaultLocale: "nl", texts: {} }, defaultLanguage: "it" });
+    expect(nl.languages.nl!.quotesNotice).toBe(LANGUAGE_FILES.it.messages.quotesModeNotice);
   });
 
-  it("is written in all eight languages, each its own", () => {
+  it("is written in all supported languages, each its own", () => {
     const notices = LANGUAGES.map((l) => LANGUAGE_FILES[l].messages.quotesModeNotice);
     expect(new Set(notices).size).toBe(LANGUAGES.length);
     for (const n of notices) expect(n.trim().length).toBeGreaterThan(20);

@@ -34,9 +34,20 @@ const USER_SESSION_MAX_SECONDS = 3600;
 /** How long the public config reuses a widget's budget check: enough for a notice, and one query a widget at most. */
 export const BUDGET_CHECK_MS = 30_000;
 
-/** The acknowledgement as the public config sends it: the address per language travels in `texts[L].privacyUrl`. */
+/**
+ * The acknowledgement as the public config sends it: the address per language travels in `texts[L].privacyUrl`; the
+ * version of each language shown another notice than the main one in `versions` (1.0.50), and until 1.1 the languages
+ * for which 1.0.49's version still counts in `earlier`.
+ */
 const publicAck = (a: ReturnType<typeof privacyAckOf>): PublicWidgetConfig["privacyAck"] =>
-  a && { version: a.version, url: a.url, texts: a.texts, reaskDays: a.reaskDays };
+  a && {
+    version: a.version,
+    url: a.url,
+    texts: a.texts,
+    reaskDays: a.reaskDays,
+    ...(Object.keys(a.versions).length ? { versions: a.versions } : {}),
+    ...(a.earlier ? { earlier: a.earlier } : {}),
+  };
 
 /**
  * The widget's stored features for the public config; the leave-a-contact form and files to a person (1.0.50) are set

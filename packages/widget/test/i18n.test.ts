@@ -97,9 +97,9 @@ describe("choice of language", () => {
     expect(choose(undefined, auto, null, "de-DE", ["es"])).toBe("de");
     expect(choose(undefined, auto, null, "", ["es-ES", "fr"])).toBe("es");
     // Only the browser's first language, as before; none the widget ships: the main texts' language, not English.
-    expect(choose("ar", auto, null, "ko", ["ar", "fr"])).toBe("pt");
+    expect(choose("fa", auto, null, "ko", ["fa", "fr"])).toBe("pt");
     // An older server (no mainLocale): English last, as before.
-    expect(choose(undefined, { defaultLocale: null }, null, "ko", ["ar"])).toBe("en");
+    expect(choose(undefined, { defaultLocale: null }, null, "ko", ["fa"])).toBe("en");
     expect(choose(undefined, undefined, null, "", ["ja-JP"])).toBe("ja");
     // A choice kept from when the widget had versions counts for nothing.
     expect(choose(undefined, one, "en", "de", ["es"])).toBe("it");

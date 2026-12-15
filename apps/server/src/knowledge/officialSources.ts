@@ -1,0 +1,272 @@
+/**
+ * Official public websites outside the organisation's own sources (1.0.50). When a question is about a rule, a fee or
+ * a procedure that a national or regional body sets and the site does not publish (or not up to date), the model may
+ * search the official websites the assistant lists (OfficialSources): a provider's web search finds the pages (only
+ * their addresses and titles are used), this server reads them like any page, under the same address checks, and
+ * gives the model the passages that fit the question, each marked with the site it comes from. Nothing is stored in
+ * the index: a page is read when it is asked about, so it is as current as the site.
+ */
+import { createHash } from "node:crypto";
+import { parse } from "tldts";
+import type { EmbeddingModel, SourcePassage, WebResult } from "../models/types.js";
+import { chunkText } from "./chunk.js";
+import { extractDocument } from "./extract.js";
+import { passageMatch } from "./relevance.js";
+import { FetchBlockedError, safeFetch, type FetchedDocument } from "./safeFetch.js";
+
+/**
+ * How much one search reads and gives: results asked of the search, pages read, passages of a long page, passages and
+ * characters in all (about 2,500 tokens). A short page is given whole, as a person would read it: its words need not
+ * be the query's ("costo" and «la somma di € 16,79»).
+ */
+export const OFFICIAL_LIMITS = {
+  results: 6,
+  pages: 3,
+  perPage: 3,
+  passages: 8,
+  chars: 9000,
+  /** A page with no more text than this is given whole. */
+  wholePage: 5000,
+  /** A larger page (or PDF) is not read. */
+  pageBytes: 4 * 1024 * 1024,
+  pageTimeoutMs: 8000,
+  /** A passage longer than this is cut. */
+  passageChars: 1600,
+  /** Passages of one long page compared in meaning with the query: those whose words fit best (the first ones on a tie). */
+  compared: 40,
+} as const;
+
+/**
+ * Hosts where anyone can have a site that the public suffix list does not name as such (it names github.io,
+ * blogspot.com, netlify.app…): never official as a whole.
+ */
+export const PLATFORM_HOSTS: readonly string[] = ["wordpress.com", "sites.google.com", "blogspot.com", "netlify.app", "vercel.app", "pages.dev", "github.io"];
+
+/** `host` is `domain` or under it. */
+const within = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
+
+/**
+ * The domain of `domains` that `host` is, or is under; null when none. Not a site under a platform's ending inside a
+ * listed domain (bucket.s3.amazonaws.com under amazonaws.com, a Google Site under google.com), where anyone can have one.
+ */
+export function officialDomainOf(host: string, domains: readonly string[]): string | null {
+  const h = host.toLowerCase().replace(/\.$/, "");
+  const p = parse(h, { allowPrivateDomains: true });
+  const suffix = p.publicSuffix ?? "";
+  for (const d of domains) {
+    if (!within(h, d)) continue;
+    // A platform's ending inside the listed domain, or the listed domain itself a platform's ending.
+    if (suffix.endsWith(`.${d}`) || (p.isPrivate && suffix === d)) continue;
+    if (PLATFORM_HOSTS.some((ph) => within(h, ph) && within(ph, d))) continue;
+    return d;
+  }
+  return null;
+}
+
+/** The address of an official page, when it may be read: https, on one of the domains, no user name or password. */
+export function officialUrl(raw: string, domains: readonly string[]): URL | null {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || u.username || u.password || !officialDomainOf(u.hostname, domains)) return null;
+  u.hash = "";
+  return u;
+}
+
+/**
+ * A search result's address as the website serves it. Search indexes rewrite some addresses: Normattiva's
+ * `N2Ls?urn:nir:stato:legge:1990-08-07;241~art2` comes back as `N2Ls?urn%3Anir%3A…1990-08-07=&241%7Eart2%21vig=` (the
+ * URN cut at its ";", its parts reordered or encoded), which opens an error page, and on `normattiva.it`, a host
+ * with no address of its own. Other addresses are kept as they are.
+ */
+export function servedAddress(raw: string): string {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return raw;
+  }
+  const host = u.hostname.toLowerCase();
+  if (host !== "normattiva.it" && host !== "www.normattiva.it") return raw;
+  u.hostname = "www.normattiva.it";
+  const query = u.search.slice(1);
+  if (u.pathname === "/uri-res/N2Ls" && query && !query.startsWith("urn:nir:")) {
+    let parts: string[];
+    try {
+      parts = query.split("&").map((x) => decodeURIComponent(x).replace(/=$/, "")).filter(Boolean);
+    } catch {
+      return u.href;
+    }
+    const urn = parts.find((x) => x.startsWith("urn:nir:"));
+    const rest = parts.filter((x) => x !== urn);
+    // Only the cut URN as seen ("<authority>:<type>:<date>" and "<number>[~art…][!vig=…]"): anything else is left alone.
+    if (urn && /^urn:nir:[a-z.]+:[a-z.]+:\d{4}-\d{2}-\d{2}$/.test(urn) && rest.length === 1 && /^\d+[\w~:]*(?:!vig=?[\d-]*)?$/.test(rest[0]!)) {
+      // An empty "!vig=" asks for the text in force today, as no date does.
+      return `${u.origin}/uri-res/N2Ls?${urn};${rest[0]!.replace(/!vig=?$/, "")}`;
+    }
+  }
+  return u.href;
+}
+
+/** A page's id among the passages of an answer (citations carry it; it names no document of the index). */
+export const officialDocumentId = (url: string): string => `web_${createHash("sha256").update(url).digest("hex").slice(0, 32)}`;
+
+/** Reads one official page. Every request, redirects included, must stay on https and on the domains. */
+export type OfficialPageReader = (url: string, o: { domains: readonly string[]; signal: AbortSignal }) => Promise<FetchedDocument>;
+
+export const readOfficialPage: OfficialPageReader = (url, o) =>
+  safeFetch(url, {
+    // Public websites only: never an address of the server's own network, whatever the server allows elsewhere.
+    allowPrivate: false,
+    maxBytes: OFFICIAL_LIMITS.pageBytes,
+    timeoutMs: OFFICIAL_LIMITS.pageTimeoutMs,
+    maxRedirects: 3,
+    signal: o.signal,
+    accept: "text/html,application/xhtml+xml,application/pdf;q=0.9,text/plain;q=0.8",
+    onRequest: (u) => {
+      if (u.protocol !== "https:" || !officialDomainOf(u.hostname, o.domains)) throw new FetchBlockedError("an address outside the official websites");
+    },
+  });
+
+/** How well a passage fits the query, 0 to 1: its words in the page title or section heading count most, in the text too. */
+function fit(query: string, title: string, heading: string | null, content: string): number {
+  const named = passageMatch(query, { title, heading, content }, null).topic ?? 0;
+  // The share of the query's words found anywhere in the passage (title, heading or text).
+  const anywhere = passageMatch(query, { title: `${title} ${heading ?? ""} ${content}`, heading: null, content: "" }, null).topic ?? 0;
+  return Math.round((0.5 * named + anywhere) * 1e4) / 1e4;
+}
+
+/** How close in meaning each text is to the query (cosine, about 0 to 1), in their order; null when it cannot say. */
+export type MeaningScorer = (query: string, texts: string[], signal: AbortSignal) => Promise<number[] | null>;
+
+const cosine = (a: number[], b: number[]) => {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    dot += a[i]! * b[i]!;
+    na += a[i]! * a[i]!;
+    nb += b[i]! * b[i]!;
+  }
+  return na && nb ? dot / Math.sqrt(na * nb) : 0;
+};
+
+/**
+ * The embedding model's comparison: a page in another language than the query, or in other words ("costo" and «la
+ * somma di € 16,79»), still gives the passage that answers. None without an embedding model.
+ */
+export function embeddingScorer(model: EmbeddingModel | null): MeaningScorer | undefined {
+  if (!model) return undefined;
+  return async (query, texts, signal) => {
+    const v = await model.embed([query, ...texts], AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
+    if (v.length !== texts.length + 1 || !v[0]?.length) return null;
+    return texts.map((_, i) => cosine(v[0]!, v[i + 1] ?? []));
+  };
+}
+
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S*$/, "")}…` : s);
+
+/**
+ * The passages of the pages a search found that fit the query, best first (at most OFFICIAL_LIMITS.passages, and
+ * OFFICIAL_LIMITS.perPage of one page), numbered 0: the caller numbers them after the sources it has. With `meaning`
+ * they are ranked by meaning first and their words second; without it (or when it fails) by their words, and a
+ * passage none of whose words fits is left out. A page that cannot be read (refused, too large, not a page, no text)
+ * is left out; none is an error.
+ */
+export async function officialPassages(
+  results: WebResult[],
+  query: string,
+  o: { domains: readonly string[]; signal: AbortSignal; read?: OfficialPageReader; meaning?: MeaningScorer; onSkip?: (url: string, why: unknown) => void },
+): Promise<SourcePassage[]> {
+  const read = o.read ?? readOfficialPage;
+  const seen = new Set<string>();
+  const pages: { url: URL; title: string }[] = [];
+  for (const r of results) {
+    const url = officialUrl(servedAddress(r.url), o.domains);
+    if (!url || seen.has(url.href)) continue;
+    seen.add(url.href);
+    pages.push({ url, title: r.title.trim() });
+    if (pages.length >= OFFICIAL_LIMITS.pages) break;
+  }
+  const read_ = await Promise.allSettled(
+    pages.map(async (p) => {
+      const doc = await read(p.url.href, { domains: o.domains, signal: o.signal });
+      if (doc.status < 200 || doc.status >= 300) throw new Error(`HTTP ${doc.status}`);
+      const final = officialUrl(doc.url, o.domains);
+      if (!final) throw new FetchBlockedError("an address outside the official websites");
+      const text = await extractDocument(doc.bytes, { contentType: doc.contentType, name: final.pathname, baseUrl: final.href, signal: o.signal });
+      return { url: final, title: text.title?.trim() || p.title || final.hostname, doc: text };
+    }),
+  );
+  type Candidate = { url: URL; title: string; doc: { published?: string | null; modified?: string | null }; heading: string | null; content: string; fit: number; whole: boolean };
+  const candidates: Candidate[] = [];
+  read_.forEach((r, i) => {
+    if (r.status === "rejected") return o.onSkip?.(pages[i]!.url.href, r.reason);
+    const { url, title, doc } = r.value;
+    if (!doc.text.trim()) return o.onSkip?.(url.href, "no text");
+    // Short or long by its whole text: a long page with many small sections is not given as a short one.
+    const whole = doc.text.length <= OFFICIAL_LIMITS.wholePage;
+    const all = chunkText(doc.text, title).map((c, at) => ({ c, at, fit: fit(query, title, c.heading, c.content) }));
+    const kept = whole ? all : [...all].sort((a, b) => b.fit - a.fit || a.at - b.at).slice(0, OFFICIAL_LIMITS.compared).sort((a, b) => a.at - b.at);
+    for (const { c, fit: f } of kept) candidates.push({ url, title, doc, heading: c.heading, content: c.content, fit: f, whole });
+  });
+  let similar: number[] | null = null;
+  if (o.meaning && candidates.length) {
+    similar = await o
+      .meaning(query, candidates.map((c) => [c.title, c.heading, c.content].filter(Boolean).join("\n").slice(0, 2000)), o.signal)
+      .catch((err: unknown) => {
+        if (o.signal.aborted) throw err;
+        return null;
+      });
+    if (similar && similar.length !== candidates.length) similar = null;
+  }
+  const score = (i: number) => (similar ? similar[i]! + 0.25 * candidates[i]!.fit : candidates[i]!.fit);
+  // Pages by their best passage; a page none of whose passages fits (by words, without a model) is left out.
+  const byPage = new Map<string, { at: number[]; best: number; whole: boolean }>();
+  candidates.forEach((c, i) => {
+    const p = byPage.get(c.url.href) ?? { at: [], best: -Infinity, whole: c.whole };
+    p.at.push(i);
+    if (similar || c.fit > 0) p.best = Math.max(p.best, score(i));
+    byPage.set(c.url.href, p);
+  });
+  const found: SourcePassage[] = [];
+  let chars = 0;
+  for (const p of [...byPage.values()].filter((x) => x.best > -Infinity).sort((a, b) => b.best - a.best)) {
+    // A short page whole, in its order, its sections joined up to a passage's length; of a long one, the passages that
+    // fit best.
+    const chosen: { heading: string | null; content: string; i: number }[] = [];
+    if (p.whole) {
+      for (const i of p.at) {
+        const c = candidates[i]!;
+        const last = chosen.at(-1);
+        const part = last && c.heading && c.heading !== last.heading ? `${c.heading.split(" › ").at(-1)}\n${c.content}` : c.content;
+        if (last && last.content.length + part.length + 2 <= OFFICIAL_LIMITS.passageChars) last.content += `\n\n${part}`;
+        else chosen.push({ heading: c.heading, content: c.content, i });
+      }
+    } else {
+      for (const i of p.at.filter((x) => similar || candidates[x]!.fit > 0).sort((a, b) => score(b) - score(a)).slice(0, OFFICIAL_LIMITS.perPage))
+        chosen.push({ heading: candidates[i]!.heading, content: candidates[i]!.content, i });
+    }
+    for (const x of chosen) {
+      const c = candidates[x.i]!;
+      const content = clip(x.content, OFFICIAL_LIMITS.passageChars);
+      if (found.length >= OFFICIAL_LIMITS.passages || chars + content.length > OFFICIAL_LIMITS.chars) break;
+      chars += content.length;
+      found.push({
+        index: 0,
+        documentId: officialDocumentId(c.url.href),
+        title: c.title,
+        url: c.url.href,
+        heading: x.heading,
+        content,
+        published: c.doc.published ?? null,
+        modified: c.doc.modified ?? null,
+        official: c.url.hostname,
+      });
+    }
+  }
+  return found;
+}

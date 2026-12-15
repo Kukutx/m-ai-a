@@ -27,6 +27,22 @@ const LOCALES = ["it-IT", "en", "es-ES", "pt-PT", "fr-FR", "de-DE", "ro", undefi
 const detect = (text: string, locale: string | undefined) => (locale ? textLanguage(text, locale) : textLanguage(text));
 
 describe("language of the question", () => {
+  it.each([
+    ["sl", "Kdaj ste odprti?"],
+    ["sl", "Kakšen je vaš delovni čas?"],
+    ["sl", "Kako lahko oddam vlogo za spremembo prebivališča?"],
+    ["ro", "Cum pot plăti impozitul pe casă?"],
+    ["sq", "Ku mund ta gjej formularin për aplikim?"],
+    ["ar", "كيف يمكنني حجز موعد؟"],
+    ["uk", "Де можна отримати довідку про місце проживання?"],
+  ])("uses %s for the visitor and the server's own replies to %s", (language, question) => {
+    expect(visitorLanguage([question], "it-IT")).toEqual({ language, found: language });
+  });
+
+  it("does not mistake shared Croatian greetings and offers of help for Slovenian", () => {
+    for (const text of ["Kako vam mogu pomoći?", "Hvala vam na pomoći"]) expect(textLanguage(text, "it-IT")).toBeNull();
+  });
+
   it("does not take Italian with a, e, o, i, 'ce ne' or 'ad es.' for Portuguese, English, French or Spanish", () => {
     const italian = [
       "Tari a rate o in unica soluzione?",
@@ -78,7 +94,7 @@ describe("language of the question", () => {
     expect(statedLanguage("Copilul meu merge la scoala", "it-IT")).toBe("Romanian");
     // Server texts: the question's language when the server has texts for it, else the page's.
     expect(answerLanguage("Mi hijo necesita transporte escolar", "it-IT")).toBe("es");
-    expect(answerLanguage("Copilul meu merge la scoala", "it-IT")).toBe("it");
+    expect(answerLanguage("Copilul meu merge la scoala", "it-IT")).toBe("ro");
   });
 
   it("takes a conversation's language from the newest visitor message that shows one", () => {

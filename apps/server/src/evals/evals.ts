@@ -572,6 +572,7 @@ export async function runEvalJob(deps: EvalDeps, job: JobRow): Promise<void> {
           history: c.history ?? [],
           signal,
           onText: (piece) => (partial += piece),
+          testRun: true,
         };
         try {
           r = await answerOnce(deps, input);

@@ -80,7 +80,7 @@ Add your site's origin (for example `https://www.example.com`) to the widget's *
 | Attribute | Meaning |
 |---|---|
 | `data-widget-id` | Required. |
-| `data-locale` | UI language (`en`, `zh`, `it`, `es`, `fr`, `de`, `ja`, `pt` built in; any other with your own `strings`, below). Defaults to the widget's default language, then the page's `<html lang>`, then the visitor's browser. Answers always follow the user's language. Right-to-left languages (Arabic, Hebrew, Persian, Urdu...) mirror the panel. |
+| `data-locale` | UI language (`en`, `zh`, `it`, `es`, `fr`, `de`, `ja`, `pt`, `sl`, `ro`, `sq`, `ar`, `uk` built in; any other with your own `strings`, below). Defaults to the widget's default language, then the page's `<html lang>`, then the visitor's browser. Answers always follow the user's language. Right-to-left languages (Arabic, Hebrew, Persian, Urdu...) mirror the panel. |
 | `data-position` | `bottom-right` or `bottom-left`. |
 | `data-accent-color` | Hex color, e.g. `#0f766e`, or `auto` to use the site's own brand colour (`--ga-brand`, `--bs-primary`, `--primary`, a `.btn-primary` button, `<meta name="theme-color">`). |
 | `data-accent-probe` | Element read for the brand colour, as `tag.class.class` (default `.btn.btn-primary`; empty = none). |

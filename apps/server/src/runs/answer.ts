@@ -6,7 +6,7 @@
  */
 import type { Citation, GuardrailKind } from "@m-ai-a/protocol";
 import type { Logger } from "pino";
-import { guardrailsOf, styleOf, type AssistantRow } from "../db/store.js";
+import { guardrailsOf, officialSourcesOf, styleOf, type AssistantRow } from "../db/store.js";
 import type { Sql } from "../db/pool.js";
 import { coversPassage, eventsInRange, keptApart, parallelSections, retrieve, type PeriodEvents, type SearchModels } from "../knowledge/retrieve.js";
 import { searchPeriod } from "../knowledge/eventDates.js";
@@ -17,8 +17,10 @@ import type { FirstModel, ModelRegistry } from "../models/registry.js";
 import type { ChatTurn, SourcePassage, TextTurn, ToolCall, ToolResult } from "../models/types.js";
 import { auxAlias, contextualQuery, helperModels, quotesQueryOf, turnPassages } from "./assist.js";
 import { AnswerWatch, checkQuestion, TermMatcher } from "./guardrails.js";
-import { answerTimeZone, buildSystemPrompt, buildUserTurn, citedAnswer, citedPassages, relativeDay, sourcesBlock, trimHistory, withAnswerLanguage, withoutCitationMarks, type PromptClock } from "./prompt.js";
+import { answerTimeZone, buildSystemPrompt, buildUserTurn, citedAnswer, citedPassages, relativeDay, sourcesBlock, todayOf, trimHistory, withAnswerLanguage, withoutCitationMarks, type PromptClock } from "./prompt.js";
 import { HANDOFF_TOOL, handoffResult, handoffToolDef, SEARCH_TOOL, searchToolDef } from "./tools.js";
+import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
+import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { placeholdersGiven, visitorText } from "./visitorText.js";
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
 import { answerLanguage, handoffForeign, handoffMessage, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage } from "../i18n/messages.js";
@@ -29,6 +31,8 @@ export interface AnswerDeps {
   sql: Sql;
   models: ModelRegistry;
   log: Logger;
+  /** Reads a page of an official website (tests replace it); unset = readOfficialPage. */
+  officialReader?: OfficialPageReader;
 }
 
 export interface AnswerInput {
@@ -44,6 +48,8 @@ export interface AnswerInput {
   locale?: string | null;
   /** Each piece of answer text as it streams (e.g. to keep a partial answer when a time limit stops it). */
   onText?: (piece: string) => void;
+  /** A preview or an evaluation (not a visitor's question): its searches of official websites count on their own. */
+  testRun?: boolean;
 }
 
 export interface AnswerResult {
@@ -72,6 +78,9 @@ export function periodOf(input: Record<string, unknown>): SearchPeriod | null | 
   return searchPeriod(input.from, input.to) ?? "invalid";
 }
 
+/** Pages without event days that a search by period hands over with its list, found by the same words. */
+const UNDATED_PAGES = 6;
+
 /** The search tool's answer to `from` or `to` that is not a day. */
 export const INVALID_PERIOD = "Not searched: write `from` and `to` as days, YYYY-MM-DD (for example 2026-12-20).";
 
@@ -95,42 +104,11 @@ export function knowledgeSearch(
 ) {
   const max = opts.max ?? 30;
   const seen = new Set(sources.map((x) => `${x.documentId}:${x.content.slice(0, 200)}`));
-  const byPeriod = async (p: SearchPeriod, list: (p: SearchPeriod) => Promise<PeriodEvents>): Promise<{ text: string; fresh: SourcePassage[] }> => {
-    const { total, events, pages } = await list(p);
-    const span = p.from === p.to ? `on ${p.from}` : `from ${p.from} to ${p.to}`;
-    const caveat =
-      "Only documents that state an event date are in this list and count. If other sources may describe more events, " +
-      "also search by keywords, and add only events whose date in the text falls in the period; " +
-      "give this count as the number of events with a stated date, never one you add up yourself.";
-    if (!total) return { text: `No document states an event date ${span}. ${caveat}`, fresh: [] };
-    const fresh: SourcePassage[] = [];
-    const lines = events.map((e) => {
-      // An event already given keeps its number; a new one gets a passage while there is room.
-      let index = sources.find((x) => x.documentId === e.documentId)?.index ?? fresh.find((x) => x.documentId === e.documentId)?.index;
-      if (index === undefined && sources.length + fresh.length < max) {
-        index = sources.length + fresh.length + 1;
-        fresh.push({ ...e, index });
-        seen.add(`${e.documentId}:${e.content.slice(0, 200)}`);
-      }
-      const ref = index === undefined ? "" : `[${index}] `;
-      return `- ${ref}${e.title}${index === undefined && e.url ? ` (${e.url})` : ""}: ${eventDays(e, opts.now)}`;
-    });
-    sources.push(...fresh);
-    const capped = events.length < total;
-    const shown = capped ? `, the first ${events.length} by date below` : "";
-    const rest = !capped
-      ? ""
-      : pages?.length
-        ? `\nSay that there are ${total}, that these are the first ${events.length}, and give the page that lists them all: ${pages.join(" ")}`
-        : `\nSay that there are ${total} and that these are the first ${events.length}; for the others, a shorter period can be asked.`;
-    const text =
-      `Events dated ${span} (an event over several days counts when any of its days is in the period): ${total} in all${shown}. In date order:\n` +
-      `${lines.join("\n")}${rest}\n${caveat}` +
-      (fresh.length ? `\n${sourcesBlock(fresh, opts.now)}` : "");
-    return { text, fresh };
-  };
-  return async (q: string, period?: SearchPeriod | null): Promise<{ text: string; fresh: SourcePassage[] }> => {
-    if (period && opts.period) return byPeriod(period, opts.period);
+  /**
+   * The search by words: passages not given yet, numbered after the others. `keep` leaves some out (with a period:
+   * the documents that state event days, which the period's own list has or leaves out by their days).
+   */
+  const byWords = async (q: string, keep: (f: SourcePassage) => boolean = () => true, most = Infinity): Promise<{ text: string; fresh: SourcePassage[] }> => {
     // Passages already given, and the copies of their text set aside for them, are left out of the search itself:
     // its per-document limit goes to new passages, and a copy set aside (often an older summary) does not come back as new.
     // A same-named section of another page set aside with them ("Opening hours" of another office) holds that page's own facts: it stays findable,
@@ -144,7 +122,7 @@ export function knowledgeSearch(
     const fresh: SourcePassage[] = [];
     for (const f of found) {
       const k = `${f.documentId}:${f.content.slice(0, 200)}`;
-      if (seen.has(k) || sources.length + fresh.length >= max) continue;
+      if (!keep(f) || seen.has(k) || sources.length + fresh.length >= max || fresh.length >= most) continue;
       // Another page's copy of text the model already has (a listing repeating an article) adds nothing.
       if (coversPassage([...sources, ...fresh].filter((x) => x.documentId !== f.documentId), f, asked)) continue;
       seen.add(k);
@@ -161,6 +139,58 @@ export function knowledgeSearch(
       return { text, fresh };
     }
     return { text: sourcesBlock(fresh), fresh };
+  };
+  const byPeriod = async (q: string, p: SearchPeriod, list: (p: SearchPeriod) => Promise<PeriodEvents>): Promise<{ text: string; fresh: SourcePassage[] }> => {
+    const { total, events, pages } = await list(p);
+    const span = p.from === p.to ? `on ${p.from}` : `from ${p.from} to ${p.to}`;
+    const caveat =
+      "Only documents that state event days are in this list and count: give this count as the number of events with a stated date, never one you add up yourself. " +
+      "An event that began before the period and has not ended is on during it: list it with its last day, never leave it out as past.";
+    const fresh: SourcePassage[] = [];
+    // Room kept for the pages without event days found by the same words, the same in every period (see below).
+    const room = q.trim().length >= 2 ? Math.min(UNDATED_PAGES, Math.floor(max / 4)) : 0;
+    const today = opts.now ? todayOf(opts.now) : null;
+    const lines = events.map((e) => {
+      // An event already given keeps its number; a new one gets a passage while there is room.
+      let index = sources.find((x) => x.documentId === e.documentId)?.index ?? fresh.find((x) => x.documentId === e.documentId)?.index;
+      if (index === undefined && sources.length + fresh.length < max - room) {
+        index = sources.length + fresh.length + 1;
+        fresh.push({ ...e, index });
+        seen.add(`${e.documentId}:${e.content.slice(0, 200)}`);
+      }
+      const ref = index === undefined ? "" : `[${index}] `;
+      // Begun before the period: on during it; "still on" only when it has not ended by today.
+      const last = e.eventEnd ?? e.eventStart;
+      const on = e.eventStart && e.eventStart < p.from ? (today && last && last >= today ? " (began before the period, still on)" : " (began before the period)") : "";
+      return `- ${ref}${e.title}${index === undefined && e.url ? ` (${e.url})` : ""}: ${eventDays(e, opts.now)}${on}`;
+    });
+    sources.push(...fresh);
+    // Pages the same words find that state no event days (a page without event markup): the same for every period asked
+    // with the same words (at most UNDATED_PAGES, in the room kept for them), so a longer period never hands over less
+    // than a shorter one, and none depends on the model choosing to search again.
+    const undated = room ? await byWords(q, (f) => !f.eventStart, room) : { text: "", fresh: [] };
+    const others = undated.fresh.length
+      ? `\nPages found by the words of this search that state no event days (a date, if any, is only in their text): ` +
+        `add an event of one only when a day in its text falls in the period, and do not count it in the number above.\n${undated.text}`
+      : " If other pages may describe more events, also search by keywords, and add only events whose day in the text falls in the period.";
+    if (!total) return { text: `No document states an event date ${span}. ${caveat}${others}`, fresh: undated.fresh };
+    const capped = events.length < total;
+    const shown = capped ? `, the first ${events.length} by date below` : "";
+    const rest = !capped
+      ? ""
+      : pages?.length
+        ? `\nSay that there are ${total}, that these are the first ${events.length}, and give the page that lists them all: ${pages.join(" ")}`
+        : `\nSay that there are ${total} and that these are the first ${events.length}; for the others, a shorter period can be asked.`;
+    const text =
+      `Events dated ${span} (an event over several days counts when any of its days is in the period): ${total} in all${shown}. In date order:\n` +
+      `${lines.join("\n")}${rest}\n${caveat}` +
+      (fresh.length ? `\n${sourcesBlock(fresh, opts.now)}` : "") +
+      others;
+    return { text, fresh: [...fresh, ...undated.fresh] };
+  };
+  return async (q: string, period?: SearchPeriod | null): Promise<{ text: string; fresh: SourcePassage[] }> => {
+    if (period && opts.period) return byPeriod(q, period, opts.period);
+    return byWords(q);
   };
 }
 
@@ -226,16 +256,21 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const canUseTools = deps.models.hasLanguageModel(a.model_alias);
   // Playbooks only read text, so they run here too (evaluations test them).
   const playbooks = canUseTools && a.playbook_ids.length ? (await listPlaybooks(deps.sql, p.tenantId, a.playbook_ids)).filter((r) => r.enabled) : [];
+  // Official websites beyond the organisation's own (1.0.50): only when set and a model of the assistant can search.
+  const official = officialSourcesOf(a);
+  const officialAlias = canUseTools && official.enabled && official.domains.length ? officialSearchAlias(helpers, a.model_alias, aux) : null;
+  const officialDef = officialAlias ? officialToolDef(official.domains) : null;
   const tools = [
     ...(canUseTools && a.agentic_search && a.source_ids.length ? [searchToolDef] : []),
     ...(canUseTools && a.handoff.enabled ? [handoffToolDef] : []),
     ...(playbooks.length ? [playbookToolDef(playbooks)] : []),
+    ...(officialDef ? [officialDef] : []),
   ];
   const system = buildSystemPrompt({
     assistantName: a.name,
     instructions: a.instructions,
     groundedOnly: a.grounded_only,
-    tools: tools.length ? { search: tools.includes(searchToolDef), handoff: tools.includes(handoffToolDef), actions: false } : undefined,
+    tools: tools.length ? { search: tools.includes(searchToolDef), handoff: tools.includes(handoffToolDef), actions: false, official: !!officialDef } : undefined,
     style: styleOf(a),
     playbooks,
     masked: placeholdersGiven(visitor.masked, { history, memory: undefined, files: undefined, page: undefined }),
@@ -243,6 +278,22 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const answerIn = statedLanguage(question, p.locale);
   const transcript: ChatTurn[] = [...history, { role: "user", content: buildUserTurn({ question, sources, context: undefined, now, answerIn }) }];
   const confirmation = handoffMessage(a, spoken);
+  const searchOfficial = officialAlias
+    ? officialSearch({ sql: deps.sql, models: helpers, log: deps.log, ...(deps.officialReader ? { read: deps.officialReader } : {}) }, {
+        tenantId: p.tenantId,
+        // A preview or an evaluation counts on a day's counter of its own: tests never use up the visitors' searches.
+        assistantId: p.testRun ? `${a.id}:test` : a.id,
+        conversationId: null,
+        settings: official,
+        alias: officialAlias,
+        modelAlias: a.model_alias,
+        sources,
+        signal,
+        answerIn,
+        language,
+        now,
+      })
+    : null;
 
   const watch = new AnswerWatch(terms);
   let text = "";
@@ -299,6 +350,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
         handoff = true;
         content = handoffResult({ message: confirmation, url: a.handoff.url }, answerIn, handoffForeign(a, spoken, confirmation));
       } else if (call.name === PLAYBOOK_TOOL) content = withAnswerLanguage(openPlaybook(playbooks, String(call.input.name ?? "")).content, answerIn);
+      else if (call.name === OFFICIAL_TOOL && searchOfficial) content = await searchOfficial(String(call.input.query ?? ""));
       else content = `Unknown tool "${call.name}".`;
       results.push({ callId: call.id, name: call.name, content, isError: false });
     }

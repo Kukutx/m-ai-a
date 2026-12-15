@@ -511,7 +511,7 @@ function privacyAckEditor(initial) {
       checkWithHint(
         enabled,
         tx("Ask visitors to confirm they have read the privacy notice"),
-        tx("Before their first question or file, and before they ask for or write to a person, visitors see a short text with the link to the privacy notice and an \"I have read\" button. It is an acknowledgement, not a consent. Asked once per visitor and widget, and again from every visitor when the notice address or any text, in any language, changes. Each conversation records when it started with the acknowledgement; the moment a visitor first gives it in their browser is not stored on the server. The AI notice stays visible under the input box. Needs the privacy notice address."),
+        tx("Before their first question or file, and before they ask for or write to a person, visitors see a short text with the link to the privacy notice and an \"I have read\" button. It is an acknowledgement, not a consent. Asked once per visitor and widget, and again when the notice address or the text that visitor reads changes (a text in another language asks only that language's visitors). Each conversation records when it started with the acknowledgement; the moment a visitor first gives it in their browser is not stored on the server. The AI notice stays visible under the input box. Needs the privacy notice address."),
       ),
       details,
     ),

@@ -67,6 +67,11 @@ export interface SourcePassage {
   eventEnd?: string | null | undefined;
   /** A verified answer the team wrote (from an `answers` source). */
   verified?: boolean | undefined;
+  /**
+   * From an official website outside the organisation's own sources (1.0.50, the official-sites search): its host.
+   * Not in the index: read when the question was asked.
+   */
+  official?: string | undefined;
   /** Cosine similarity (0-1) to the question, when the vector search found the passage. */
   similarity?: number | undefined;
   /**
@@ -75,6 +80,27 @@ export interface SourcePassage {
    * one fits the question and this one does not.
    */
   copies?: SourcePassage[] | undefined;
+}
+
+/** One page a web search found (1.0.50, the official-sites search): its address and title as the search gave them. */
+export interface WebResult {
+  url: string;
+  title: string;
+  /** How old the search says the page is, as it wrote it ("2 weeks ago", a date), when it says. */
+  age?: string | null;
+}
+
+/** A web search limited to some sites (1.0.50). */
+export interface WebSearchRequest {
+  /** What to search for, as a person would type it. */
+  query: string;
+  /** Host names; a domain covers its subdomains. Never empty. */
+  domains: string[];
+  /** At most this many results are wanted. */
+  maxResults: number;
+  signal: AbortSignal;
+  /** ISO 3166-1 country the results should favour ("IT"), when known. */
+  country?: string | undefined;
 }
 
 export interface ChatRequest {
@@ -149,6 +175,11 @@ export interface ChatModel {
   /** False when credentials are missing; the router skips it. */
   available(): boolean;
   stream(req: ChatRequest): AsyncIterable<ChatChunk>;
+  /**
+   * The provider's own web search, limited to some sites (1.0.50): only providers that have one. Reports the call's
+   * tokens through `onUsage` (results the provider loads count as input); throws ModelError like stream().
+   */
+  webSearch?(req: WebSearchRequest, onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void): Promise<WebResult[]>;
 }
 
 export interface EmbeddingModel {
@@ -177,6 +208,17 @@ export class ModelError extends Error {
     super(message);
     this.name = "ModelError";
     if (detail !== undefined) this.detail = maskSecrets(detail);
+  }
+}
+
+/**
+ * The web search itself failed (its engine busy or unavailable, a query it refused, or the model stopped before
+ * searching), not the model's API (1.0.50): it does not count against the deployment's answers.
+ */
+export class WebSearchFailed extends ModelError {
+  constructor(message: string) {
+    super(message, false);
+    this.name = "WebSearchFailed";
   }
 }
 
