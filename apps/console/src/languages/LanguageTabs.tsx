@@ -66,12 +66,18 @@ export function LanguageTabs(props: LanguageTabsProps) {
   const tabs = React.useRef<HTMLDivElement>(null);
   const shown = tab === MAIN || codes.includes(tab) ? tab : MAIN;
   const left = languagesToAdd(installation, codes, mainLanguage);
+  // The language just added: once the menu has closed, the focus goes to its first field (not back to the button).
+  const added = React.useRef<string | null>(null);
+  // A form's check fires on every refused field in order, then the browser points at the first: only that one's tab shows.
+  const checking = React.useRef(false);
+  // A language just removed: the button that opened the question is gone with it.
+  const removedNow = React.useRef(false);
+  const focusIn = (key: string, selector: string) => tabs.current?.querySelector<HTMLElement>(`[data-language-tab="${CSS.escape(key)}"] ${selector}`)?.focus();
 
   const add = (code: string) => {
+    added.current = code;
     onAdd(code);
     onTab(code);
-    // The new version's first field takes the focus once it is drawn.
-    requestAnimationFrame(() => tabs.current?.querySelector<HTMLElement>(`[data-language-tab="${CSS.escape(code)}"] :is(input, textarea, select)`)?.focus());
   };
 
   return (
@@ -79,6 +85,9 @@ export function LanguageTabs(props: LanguageTabsProps) {
       className="flex min-w-0 flex-col gap-3 rounded-xl border p-4"
       // A value the browser refuses on a hidden tab: that tab is shown, so the browser can point at it.
       onInvalidCapture={(e) => {
+        if (checking.current) return;
+        checking.current = true;
+        setTimeout(() => (checking.current = false));
         const panel = (e.target as HTMLElement).closest<HTMLElement>("[data-language-tab]");
         if (panel && panel.dataset.languageTab !== shown) onTab(panel.dataset.languageTab!);
       }}
@@ -87,15 +96,15 @@ export function LanguageTabs(props: LanguageTabsProps) {
       <Tabs value={shown} onValueChange={onTab} ref={tabs}>
         <div className="flex flex-wrap items-center gap-2">
           <TabsList aria-label={t("Languages of these texts")}>
-            <TabsTrigger value={MAIN} title={t("Main texts")}>
+            <TabsTrigger value={MAIN} title={t("Main texts")} data-main-tab="">
               {mainLanguage ? languageName(mainLanguage, installation) : t("Main texts")}
             </TabsTrigger>
             {codes.map((code) => {
               const n = missing(code);
               const lacking = plural(n, "{0} main text not yet in this language", "{0} main texts not yet in this language");
               return (
-                <TabsTrigger key={code} value={code} lang={code} title={n ? lacking : undefined}>
-                  {languageName(code, installation)}
+                <TabsTrigger key={code} value={code} title={n ? lacking : undefined}>
+                  <span lang={code}>{languageName(code, installation)}</span>
                   {n ? (
                     <>
                       <Badge variant="warning" aria-hidden="true">
@@ -116,7 +125,16 @@ export function LanguageTabs(props: LanguageTabsProps) {
                   {t("Add a language")}
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
+              <DropdownMenuContent
+                align="start"
+                onCloseAutoFocus={(e) => {
+                  const code = added.current;
+                  if (!code) return;
+                  added.current = null;
+                  e.preventDefault();
+                  focusIn(code, ":is(input, textarea, select)");
+                }}
+              >
                 {addBlocked ? (
                   <DropdownMenuLabel className="max-w-72">{addBlocked}</DropdownMenuLabel>
                 ) : left.length ? (
@@ -154,7 +172,16 @@ export function LanguageTabs(props: LanguageTabsProps) {
       </Tabs>
       {removing ? (
         <Dialog open onOpenChange={(open) => open || setRemoving(null)}>
-          <DialogContent showCloseButton={false}>
+          <DialogContent
+            showCloseButton={false}
+            onCloseAutoFocus={(e) => {
+              // The button that opened it is gone with its language: the main texts' tab takes the focus.
+              if (!removedNow.current) return;
+              removedNow.current = false;
+              e.preventDefault();
+              tabs.current?.querySelector<HTMLElement>("[data-main-tab]")?.focus();
+            }}
+          >
             <DialogHeader>
               <DialogTitle>{t("Please confirm")}</DialogTitle>
               <DialogDescription>{t("Remove the texts in {0}? They are deleted when you save.", languageName(removing, installation))}</DialogDescription>
@@ -166,6 +193,7 @@ export function LanguageTabs(props: LanguageTabsProps) {
               <Button
                 variant="destructive"
                 onClick={() => {
+                  removedNow.current = true;
                   onRemove(removing);
                   setRemoving(null);
                   onTab(MAIN);

@@ -92,17 +92,20 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
   const [confirming, setConfirming] = React.useState(false);
   const [withdrawing, setWithdrawing] = React.useState(false);
   const [failed, setFailed] = React.useState<unknown>(null);
+  const [moved, setMoved] = React.useState(false);
   const page = item.fix?.page;
 
   const withdraw = async () => {
     setWithdrawing(true);
     setFailed(null);
+    setMoved(false);
     try {
       // The confirmation shown: one given since is kept (409), and the list is shown as it is now.
       await api(`/v1/admin/widgets/${encodeURIComponent(widgetId)}/readiness/withdraw`, { method: "POST", body: { check: item.id, revision: item.revision } });
     } catch (err) {
-      // Withdrawn already (404): as wanted.
-      if (!(err instanceof ApiError && err.status === 404)) setFailed(err);
+      // Withdrawn already (404): as wanted. Changed meanwhile (409): the list read again shows how it is now.
+      if (err instanceof ApiError && err.status === 409) setMoved(true);
+      else if (!(err instanceof ApiError && err.status === 404)) setFailed(err);
     } finally {
       setWithdrawing(false);
       await refresh();
@@ -135,6 +138,11 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
           </p>
         ) : null}
         {failed ? <ErrorNotice error={failed} /> : null}
+        {moved ? (
+          <p className="text-sm text-attention" role="status">
+            {t("This item changed meanwhile: it is shown as it is now.")}
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-2 empty:hidden">
           {item.state === "todo" && page ? (
             <Button variant="outline" size="sm" asChild>
@@ -174,7 +182,8 @@ function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: Re
   const [busy, setBusy] = React.useState(false);
   const [failed, setFailed] = React.useState<unknown>(null);
   const guard = useUnsavedGuard(note !== (item.confirmation?.note ?? ""));
-  const close = () => guard.leave(onClose);
+  // While the confirmation is on its way, the dialog stays: it would be recorded all the same.
+  const close = () => (busy ? undefined : guard.leave(onClose));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -190,6 +199,8 @@ function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: Re
       onClose();
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 409 && err.reason === "changed")) {
+        // Not open any more (someone confirmed it, or it is done): said, and the list behind is read again.
+        if (err instanceof ApiError && err.status === 409) void refresh();
         setFailed(err);
         return;
       }
@@ -233,7 +244,7 @@ function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: Re
           </div>
         </form>
         <DialogFooter>
-          <Button variant="outline" onClick={close}>
+          <Button variant="outline" onClick={close} disabled={busy}>
             {t("Cancel")}
           </Button>
           <Button type="submit" form={`${id}-form`} disabled={busy}>

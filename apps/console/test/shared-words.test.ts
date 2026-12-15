@@ -15,25 +15,46 @@ const it_ = makeT("it", CATALOGS);
 const refused = (status: number, code = "x", reason?: string) => new ApiError(status, code, reason, undefined, "server words");
 
 describe("error words", () => {
+  const w = { t: en, lang: "en" as const };
   it("says a save refused by the revision check plainly, and keeps the server's words out of it", () => {
     const changed = refused(409, "conflict", "changed");
     expect(changedMeanwhile(changed)).toBe(true);
     expect(changedMeanwhile(refused(409, "conflict", "other"))).toBe(false);
     expect(changedMeanwhile(new Error("x"))).toBe(false);
-    expect(errorWords(en, changed)).toEqual({ text: "Someone else changed this meanwhile. Reload to see it as it is now; what you typed is kept.", technical: null });
-    expect(errorWords(it_, changed).text).toBe("Nel frattempo qualcun altro l'ha modificato. Ricarica per vederlo com'è ora; quello che hai scritto resta.");
+    expect(errorWords(w, changed)).toEqual({ text: "Someone else saved a change meanwhile, so this was not saved. Reload to see the current version.", technical: null, fields: [] });
+    expect(errorWords({ t: it_, lang: "it" }, changed).text).toBe(CATALOGS.it!["Someone else saved a change meanwhile, so this was not saved. Reload to see the current version."]);
   });
 
-  it("has a sentence for each kind of failure, with the server's words folded as technical", () => {
-    expect(errorWords(en, refused(0)).text).toBe("The server cannot be reached. Check the connection and try again.");
-    expect(errorWords(en, refused(403, "forbidden"))).toEqual({ text: "Your role does not allow this. Ask an administrator.", technical: "server words" });
-    expect(errorWords(en, refused(404)).text).toBe("It no longer exists: someone may have deleted it meanwhile.");
-    expect(errorWords(en, refused(400)).text).toBe("Some values are not valid. Check them and try again.");
-    expect(errorWords(en, refused(500, "internal"))).toEqual({
-      text: "The server could not do this (error 500). Try again; if it keeps happening, tell whoever runs the server.",
-      technical: "internal\nserver words",
+  it("words each code and reason as the classic console does, with the server's words folded as technical", () => {
+    expect(errorWords(w, refused(0, "network")).text).toBe("The server cannot be reached. Check the connection and try again.");
+    expect(errorWords(w, refused(409, "conflict", "not_open")).text).toBe("This item is not open any more: it changed meanwhile. Close this window to see the list as it is now.");
+    expect(errorWords(w, refused(409, "conflict", "something_new")).text).toBe("This clashes with something that already exists or is in progress.");
+    expect(errorWords(w, refused(403, "forbidden", "owner_only"))).toMatchObject({ text: "Only an Owner can manage keys with full admin access." });
+    expect(errorWords(w, new ApiError(403, "forbidden", undefined, { role: "viewer" }, "x")).text).toBe("Your role (Viewer) does not allow this. Ask an administrator.");
+    expect(errorWords(w, refused(404, "not_found"))).toEqual({ text: "Not found: it may have been deleted in the meantime. Reload the page.", technical: "server words", fields: [] });
+    expect(errorWords(w, refused(500, "internal_error")).technical).toBeNull();
+    expect(errorWords(w, refused(502, "gateway"))).toEqual({
+      text: "The server could not do this (error 502). Try again; if it keeps happening, tell whoever runs the server.",
+      technical: "gateway\nserver words",
+      fields: [],
     });
-    expect(errorWords(en, new Error("boom"))).toEqual({ text: "Something went wrong. Try again.", technical: "boom" });
+    expect(errorWords(w, new Error("boom"))).toEqual({ text: "Something went wrong. Try again.", technical: "boom", fields: [] });
+  });
+
+  it("says which field a form sent wrong, by the form's own label or a known one", () => {
+    const issues = [
+      { path: "name", code: "too_big", origin: "string", maximum: 80, message: "Too big" },
+      { path: "allowedOrigins.1", code: "custom", reason: "origin_wildcard", message: "bad" },
+      { path: "extra", code: "weird", message: "Unknown thing" },
+    ];
+    const err = new ApiError(400, "bad_request", undefined, issues as unknown as Record<string, unknown>, "Invalid");
+    const r = errorWords(w, err, { name: "Widget name" });
+    expect(r.fields).toEqual([
+      { path: "name", text: "Widget name: too long (at most 80 characters)." },
+      { path: "allowedOrigins.1", text: "Allowed websites, line 2: an address with * must look like https://*.example.com." },
+      { path: "extra", text: "A value: this value is not valid." },
+    ]);
+    expect(r.technical).toBe("extra: Unknown thing");
   });
 });
 

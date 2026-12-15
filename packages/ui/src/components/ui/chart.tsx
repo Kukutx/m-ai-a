@@ -64,7 +64,8 @@ export function monotonePath(points: readonly Point[]): string {
  * `max` (88 → 0, 20, 40 … 100; 3 → 0, 1, 2, 3).
  */
 export function countAxis(max: number): { top: number; step: number } {
-  const peak = Math.max(1, Math.ceil(max))
+  // A value that is not a number (a field an older server leaves out) counts as none.
+  const peak = Number.isFinite(max) ? Math.max(1, Math.ceil(max)) : 1
   for (let mag = 1; ; mag *= 10) {
     for (const m of [1, 2, 5]) {
       const step = m * mag
@@ -123,6 +124,21 @@ function ProgressRing({ value, className }: { value: number | null; className?: 
   )
 }
 
+/** The root text size against the browser's 16 px, read again when the element's size changes. */
+function useTextZoom(ref: React.RefObject<HTMLElement | null>): number {
+  const [zoom, setZoom] = React.useState(1)
+  React.useLayoutEffect(() => {
+    const read = () => setZoom(parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1)
+    read()
+    const el = ref.current
+    if (!el || typeof ResizeObserver === "undefined") return
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ref])
+  return zoom
+}
+
 export interface TrendSeries {
   /** The series' name, in the legend. */
   label: string
@@ -172,19 +188,23 @@ function TrendChart({
   }, [])
 
   const n = days.length
-  const H = 220
-  const left = 36
-  const bottom = 24
+  // The geometry follows the person's text size (the labels are in rem): 1 at the browser's 16 px.
+  const zoom = useTextZoom(wrap)
+  const values = (v: readonly number[]) => v.map((x) => (Number.isFinite(x) ? x : 0))
+  const { top: peak, step } = countAxis(Math.max(0, ...series.flatMap((s) => values(s.values))))
+  const ticks = Array.from({ length: peak / step + 1 }, (_, k) => k * step)
+  const H = Math.round(220 * Math.max(1, zoom * 0.85))
+  // Room for the widest count on the axis (about 0.62 of the label's size a character, at 11 px a 1).
+  const left = Math.ceil(Math.max(36 * zoom, (Math.max(...ticks.map((v) => formatCount(v).length)) * 0.62 * 11 + 12) * zoom))
+  const bottom = Math.round(24 * zoom)
   const top = 10
   const W = Math.max(width, 120)
   const plotW = W - left - 8
   const plotH = H - top - bottom
-  const { top: peak, step } = countAxis(Math.max(0, ...series.flatMap((s) => s.values)))
   const x = (i: number) => left + (n > 1 ? (i / (n - 1)) * plotW : plotW / 2)
   const y = (v: number) => top + plotH - (v / peak) * plotH
-  const ticks = Array.from({ length: peak / step + 1 }, (_, k) => k * step)
   // As many day labels as fit, always the first and the last.
-  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(plotW / 64))))
+  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(plotW / (64 * zoom)))))
   const shown = days.map((_, i) => i).filter((i) => i === 0 || i === n - 1 || (i % every === 0 && n - 1 - i >= every / 2))
 
   const pick = (clientX: number) => {
@@ -194,6 +214,7 @@ function TrendChart({
     setActive(Math.min(n - 1, Math.max(0, Math.round(((at - left) / plotW) * (n - 1)))))
   }
   const onKey = (e: React.KeyboardEvent) => {
+    if (!n) return
     const now = active ?? n - 1
     const to = { ArrowRight: now + 1, ArrowLeft: now - 1, Home: 0, End: n - 1 }[e.key]
     if (to === undefined) return
@@ -216,7 +237,7 @@ function TrendChart({
         onPointerMove={(e) => e.pointerType === "mouse" && pick(e.clientX)}
         onPointerDown={(e) => pick(e.clientX)}
         onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}
-        onFocus={() => setActive((a) => a ?? n - 1)}
+        onFocus={() => n && setActive((a) => a ?? n - 1)}
         onBlur={() => setActive(null)}
         onKeyDown={onKey}
       >
@@ -236,7 +257,7 @@ function TrendChart({
             </text>
           ))}
           {series.map((s) => {
-            const pts = s.values.map((v, i) => ({ x: x(i), y: y(v) }))
+            const pts = values(s.values).map((v, i) => ({ x: x(i), y: y(v) }))
             const line = monotonePath(pts)
             if (!pts.length) return null
             return s.tone === "main" ? (
@@ -255,7 +276,7 @@ function TrendChart({
                 <circle
                   key={s.label}
                   cx={x(active)}
-                  cy={y(s.values[active] ?? 0)}
+                  cy={y(values(s.values)[active] ?? 0)}
                   r={6}
                   strokeWidth={2.5}
                   className={cn("fill-card", s.tone === "main" ? "stroke-chart-1" : "stroke-chart-2")}
