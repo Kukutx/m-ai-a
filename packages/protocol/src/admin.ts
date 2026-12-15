@@ -11,6 +11,19 @@ const Timestamp = z.string();
 
 export const AccessTag = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
 
+/**
+ * How many times an editable admin resource was saved (1.0.51): it goes up by 1 with every save of what its edit
+ * route writes. Send it back with an edit as it was read: when someone saved meanwhile, the edit is refused with 409
+ * `conflict`, `details.reason: changed` and the current `details.revision`, and nothing is saved. Without it an edit
+ * saves as before (API keys, scripts, older clients). See docs/api.md, Concurrent edits.
+ */
+export const Revision = z.number().int().min(0).max(2_147_483_647);
+/** The field an edit sends its `revision` in. */
+const EditRevision = {
+  /** The resource's `revision` as it was read: refused with 409 `changed` when it was saved since. Omitted: no check. */
+  revision: Revision.optional(),
+};
+
 /** Absolute http(s) URL. Other schemes (javascript:, data:, file:) are rejected everywhere. */
 export const HttpUrl = z
   .string()
@@ -612,6 +625,8 @@ export const Assistant = z.object({
    */
   templateId: z.string().nullable().optional(),
   version: z.number().int(),
+  /** The same number as `version` (1.0.51), under the name every editable resource uses: send it back with an edit. */
+  revision: Revision,
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -691,6 +706,7 @@ export const AssistantPatch = z.object(UpdateFields).partial().extend({
   changeNote: z.string().trim().max(300).optional(),
   /** Link it to another template, or null to unlink it (its safeguards are then no longer checked). */
   templateId: TemplateId.nullable().optional(),
+  ...EditRevision,
 });
 
 /**
@@ -801,7 +817,7 @@ export const AssistantVersion = z.object({
 export type AssistantVersion = z.infer<typeof AssistantVersion>;
 export const AssistantVersionList = z.object({ items: z.array(AssistantVersion) });
 export const AssistantVersionDetail = AssistantVersion.extend({ config: AssistantConfig });
-export const RestoreVersionInput = z.object({ note: z.string().trim().max(300).optional() });
+export const RestoreVersionInput = z.object({ note: z.string().trim().max(300).optional(), ...EditRevision });
 
 /**
  * A site address as browsers send it in the Origin header: scheme and host in lower case, without
@@ -1262,6 +1278,8 @@ export const Widget = z.object({
    * resume does not change `updatedAt`.
    */
   paused: z.object({ at: Timestamp, by: z.string().nullable(), mode: PauseMode }).nullable().default(null),
+  /** See Revision (1.0.51). A pause, a resume and a new identity secret do not change it: a form open meanwhile cannot undo them. */
+  revision: Revision,
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -1383,7 +1401,7 @@ export const WidgetInput = z.object({
 });
 export type WidgetInput = z.infer<typeof WidgetInput>;
 /** PATCH body. `theme` and `features` are replaced as a whole (missing keys take their defaults). */
-export const WidgetPatch = z.object(WidgetFields).partial();
+export const WidgetPatch = z.object(WidgetFields).partial().extend(EditRevision);
 
 /** Returned once on widget creation / secret rotation. Store it in the HOST backend only. */
 export const WidgetSecret = z.object({ widgetId: Id, identitySecret: z.string() });
@@ -1660,6 +1678,8 @@ export const KnowledgeSource = z.object({
    */
   syncNotes: z.array(SourceSyncNote).optional(),
   lastIngestedAt: Timestamp.nullable(),
+  /** See Revision (1.0.51). Reads (syncs) and their results do not change it. */
+  revision: Revision,
   createdAt: Timestamp,
 });
 export type KnowledgeSource = z.infer<typeof KnowledgeSource>;
@@ -1707,7 +1727,8 @@ export const KnowledgeSourcePatch = z
     /** suggestions sources: replaces the settings, headers as for `config`. */
     feed: SuggestionFeedConfig,
   })
-  .partial();
+  .partial()
+  .extend(EditRevision);
 export type KnowledgeSourcePatch = z.infer<typeof KnowledgeSourcePatch>;
 
 /**
@@ -1842,6 +1863,8 @@ export const VerifiedAnswer = z.object({
    */
   questionFromVisitor: z.boolean().default(false),
   updatedBy: z.string().nullable(),
+  /** See Revision (1.0.51): a save that changes nothing (the same question and answer) keeps it, as it keeps `updatedAt`. */
+  revision: Revision,
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -1865,6 +1888,8 @@ export const VerifiedAnswerInput = z.object({
    * kept while the first line is unchanged, else set by `fromVisitor`.
    */
   questionFromVisitor: z.boolean().optional(),
+  /** With `id`: the answer's `revision` as it was read (see Revision). Not read for a new answer. */
+  ...EditRevision,
 });
 export type VerifiedAnswerInput = z.infer<typeof VerifiedAnswerInput>;
 
@@ -2434,6 +2459,8 @@ export const Action = z.object({
   requireUser: z.boolean(),
   timeoutMs: z.number().int(),
   enabled: z.boolean(),
+  /** See Revision (1.0.51). */
+  revision: Revision,
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -2467,7 +2494,7 @@ export const ActionInput = z.object({
   enabled: ActionFields.enabled.default(true),
 });
 export type ActionInput = z.infer<typeof ActionInput>;
-export const ActionPatch = z.object(ActionFields).partial();
+export const ActionPatch = z.object(ActionFields).partial().extend(EditRevision);
 
 export const ActionTestRequest = z.object({ arguments: z.record(z.string(), z.unknown()).default({}) });
 export const ActionTestResult = z.object({
@@ -2636,6 +2663,8 @@ export const McpServer = z.object({
   /** Why the last connection failed (1.0.42), with `lastError`; null when it worked. */
   lastErrorCode: z.enum(["unreachable", "timeout", "http_error", "tls", "blocked_address", "bad_response", "secret_unreadable"]).nullable().optional(),
   refreshedAt: Timestamp.nullable(),
+  /** See Revision (1.0.51). Refreshing the tool list and approving tools do not change it. */
+  revision: Revision,
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -2662,7 +2691,7 @@ export const McpServerInput = z.object({
   enabled: McpServerFields.enabled.default(true),
 });
 export type McpServerInput = z.infer<typeof McpServerInput>;
-export const McpServerPatch = z.object(McpServerFields).partial();
+export const McpServerPatch = z.object(McpServerFields).partial().extend(EditRevision);
 
 // ---------------------------------------------------------------------------
 // Webhooks (Standard Webhooks signatures: webhook-id / webhook-timestamp / webhook-signature)
@@ -3877,6 +3906,8 @@ export const Playbook = z.object({
   /** The steps, conditions and wording to follow. Markdown. May refer to tools by name. */
   instructions: z.string(),
   enabled: z.boolean(),
+  /** See Revision (1.0.51). */
+  revision: Revision,
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -3890,7 +3921,7 @@ const PlaybookFields = {
 };
 export const PlaybookInput = z.object({ ...PlaybookFields, enabled: PlaybookFields.enabled.default(true) });
 export type PlaybookInput = z.infer<typeof PlaybookInput>;
-export const PlaybookPatch = z.object(PlaybookFields).partial();
+export const PlaybookPatch = z.object(PlaybookFields).partial().extend(EditRevision);
 
 // ---------------------------------------------------------------------------
 // Assistant templates: starting points for common uses (customer support, an

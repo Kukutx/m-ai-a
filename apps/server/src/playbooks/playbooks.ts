@@ -7,6 +7,7 @@
 import type { Playbook, PlaybookInput } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { detachFromAssistants, inTransaction } from "../db/store.js";
+import { refuseOlderRevision } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import type { ToolDef } from "../models/types.js";
@@ -23,6 +24,8 @@ export interface PlaybookRow {
   description: string;
   instructions: string;
   enabled: boolean;
+  /** 064: how many times it was saved (1.0.51). Absent on rows built by older code (= 0). */
+  revision?: number;
   created_at: Date;
   updated_at: Date;
 }
@@ -34,6 +37,7 @@ export const toPlaybook = (r: PlaybookRow): Playbook => ({
   description: r.description,
   instructions: r.instructions,
   enabled: r.enabled,
+  revision: r.revision ?? 0,
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
@@ -56,16 +60,17 @@ export async function createPlaybook(sql: Tx, tenantId: string, p: PlaybookInput
   return r!;
 }
 
-export async function updatePlaybook(sql: Tx, tenantId: string, id: string, p: Partial<PlaybookInput>): Promise<PlaybookRow | null> {
+export async function updatePlaybook(sql: Tx, tenantId: string, id: string, p: Partial<PlaybookInput> & { revision?: number }): Promise<PlaybookRow | null> {
   // Read and write under a row lock, in one transaction (the caller's, or a new one): a save that began meanwhile waits,
   // then reads this one's values instead of writing back what it read before. NO KEY UPDATE, not FOR UPDATE: the id
   // never changes, and a row that refers to this one (a foreign key takes FOR KEY SHARE) need not wait.
   return inTransaction(sql, async (tx) => {
     const [cur] = await tx<PlaybookRow[]>`SELECT * FROM playbooks WHERE tenant_id = ${tenantId} AND id = ${id} FOR NO KEY UPDATE`;
     if (!cur) return null;
+    refuseOlderRevision("playbook", p.revision, cur.revision ?? 0);
     const [r] = await tx<PlaybookRow[]>`
       UPDATE playbooks SET name = ${p.name ?? cur.name}, title = ${p.title ?? cur.title}, description = ${p.description ?? cur.description},
-        instructions = ${p.instructions ?? cur.instructions}, enabled = ${p.enabled ?? cur.enabled}, updated_at = now()
+        instructions = ${p.instructions ?? cur.instructions}, enabled = ${p.enabled ?? cur.enabled}, revision = revision + 1, updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING *`;
     return r ?? null;
   });

@@ -6,7 +6,7 @@
  */
 import { VERIFIED_ANSWER_MAX, VERIFIED_QUESTION_MAX, type VerifiedAnswer, type VerifiedAnswerImportError } from "@m-ai-a/protocol";
 import { deleteDocument, deleteDocumentByExternalId, type SourceRow } from "../db/store.js";
-import { badRequest, notFound } from "../lib/errors.js";
+import { badRequest, notFound, refuseOlderRevision } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import { indexedText, questionLines } from "./answerText.js";
@@ -22,6 +22,8 @@ interface AnswerRow {
   answer: string;
   question_from_visitor: boolean;
   updated_by: string | null;
+  /** 064: how many times it was changed (1.0.51). Absent on rows built by older code (= 0). */
+  revision?: number;
   created_at: Date;
   updated_at: Date;
 }
@@ -34,6 +36,7 @@ const toAnswer = (r: AnswerRow): VerifiedAnswer => ({
   documentId: r.document_id,
   questionFromVisitor: r.question_from_visitor,
   updatedBy: r.updated_by,
+  revision: r.revision ?? 0,
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
@@ -74,13 +77,19 @@ export async function listAnswers(deps: Pick<IngestDeps, "sql">, tenantId: strin
 export async function saveAnswer(
   deps: IngestDeps,
   source: Pick<SourceRow, "id" | "tenant_id" | "access">,
-  input: { id?: string | undefined; question: string; answer: string } & VisitorMark,
+  input: { id?: string | undefined; question: string; answer: string; revision?: number | undefined } & VisitorMark,
   actor: string | null,
 ): Promise<{ answer: VerifiedAnswer; changed: boolean } | null> {
   const lines = questionLines(input.question);
   if (!lines.length) throw badRequest("the question is empty");
   const id = input.id ?? newId("ans");
   const answer = input.answer.trim();
+  // Refused before its text is embedded; checked again under the lock below.
+  if (input.id && input.revision !== undefined) {
+    const [now] = await deps.sql<{ revision: number }[]>`
+      SELECT revision FROM verified_answers WHERE tenant_id = ${source.tenant_id} AND source_id = ${source.id} AND id = ${input.id}`;
+    if (now) refuseOlderRevision("verified answer", input.revision, now.revision);
+  }
   const [prepared] = await prepareAnswers(deps, source, [{ lines, answer }]);
   const saved = await deps.sql.begin(async (tx) => {
     await lockSourceAnswers(tx, source.id, "shared");
@@ -90,6 +99,7 @@ export async function saveAnswer(
     const [existing] = await tx<AnswerRow[]>`
       SELECT * FROM verified_answers WHERE tenant_id = ${source.tenant_id} AND source_id = ${source.id} AND id = ${id}`;
     if (input.id && !existing) return null;
+    if (existing) refuseOlderRevision("verified answer", input.revision, existing.revision ?? 0);
     return writeAnswer(deps, tx, { ...source, access }, id, existing, lines, answer, actor, prepared, input);
   });
   if (!saved) return null;
@@ -143,6 +153,8 @@ async function writeAnswer(
   const question = lines.join("\n");
   const fromVisitor = visitorWords(existing, lines[0]!, mark);
   const changed = !existing || existing.question !== question || existing.answer !== answer;
+  // Its revision goes up with anything stored that changes, the visitor's-words mark too.
+  const revised = changed || existing.question_from_visitor !== fromVisitor;
   const updatedAt = changed ? new Date() : existing.updated_at;
   const doc = await upsertDocument(
     deps,
@@ -163,6 +175,7 @@ async function writeAnswer(
     ON CONFLICT (id) DO UPDATE SET document_id = EXCLUDED.document_id, question = EXCLUDED.question, answer = EXCLUDED.answer,
       question_from_visitor = EXCLUDED.question_from_visitor,
       updated_by = CASE WHEN ${changed} THEN EXCLUDED.updated_by ELSE verified_answers.updated_by END,
+      revision = verified_answers.revision + CASE WHEN ${revised} THEN 1 ELSE 0 END,
       updated_at = EXCLUDED.updated_at
     RETURNING *`;
   return { row: row!, changed, vectorDim: doc.vectorDim ?? null };

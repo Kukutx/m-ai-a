@@ -48,6 +48,7 @@ import {
   WidgetTextVersion as WidgetTextVersionSchema,
 } from "@m-ai-a/protocol";
 import { storedText } from "../i18n/messages.js";
+import { refuseOlderRevision } from "../lib/errors.js";
 import { storedName } from "../attachments/names.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import { newId } from "../lib/ids.js";
@@ -229,6 +230,8 @@ export interface WidgetRow {
   paused_at?: Date | null;
   paused_by?: string | null;
   pause_mode?: string | null;
+  /** 064: how many times it was saved (1.0.51). Absent on rows built by older code (= 0). */
+  revision?: number;
   created_at: Date;
   updated_at: Date;
 }
@@ -365,6 +368,8 @@ export interface SourceRow {
   last_ingested_at: Date | null;
   /** 1.0.43: the first failed read since the last good one; null while reads do not fail. */
   failing_since: Date | null;
+  /** 064: how many times it was saved (1.0.51). Absent on rows built by older code (= 0). */
+  revision?: number;
   created_at: Date;
   document_count?: number;
 }
@@ -402,6 +407,7 @@ export const toAssistant = (r: AssistantRow): Assistant => ({
   officialSources: officialSourcesOf(r),
   templateId: r.template_id ?? null,
   version: r.version,
+  revision: r.version,
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
@@ -446,6 +452,7 @@ export const toWidget = (r: WidgetRow, key: Buffer): Widget => ({
   answerLanguages: answerLanguagesOf(r),
   identitySecretUnreadable: isUnreadable(key, r.identity_secret),
   paused: pausedOf(r),
+  revision: r.revision ?? 0,
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
@@ -600,6 +607,7 @@ export const toSource = (r: SourceRow, key: Buffer, whole = true): KnowledgeSour
   shorterList: refusedList(r),
   syncNotes: syncNotes(r),
   lastIngestedAt: isoOrNull(r.last_ingested_at),
+  revision: r.revision ?? 0,
   createdAt: iso(r.created_at),
 });
 
@@ -725,7 +733,7 @@ export interface ChangeMeta {
 /** The configurable part of an assistant (what the version history stores). */
 export function assistantConfig(r: AssistantRow): AssistantConfig {
   // The template link is not configuration: restoring a version keeps it.
-  const { id: _id, version: _v, createdAt: _c, updatedAt: _u, templateId: _t, ...config } = toAssistant(r);
+  const { id: _id, version: _v, revision: _r, createdAt: _c, updatedAt: _u, templateId: _t, ...config } = toAssistant(r);
   return config;
 }
 
@@ -780,7 +788,7 @@ export async function updateAssistant(
   sql: Tx,
   tenantId: string,
   id: string,
-  patch: Partial<Omit<AssistantInput, "style">> & { style?: AnswerStyleUpdate },
+  patch: Partial<Omit<AssistantInput, "style">> & { style?: AnswerStyleUpdate; revision?: number | undefined },
   meta: ChangeMeta = {},
 ): Promise<AssistantRow | null> {
   // Read and write under a row lock, so a concurrent update cannot write back fields it read before this one. Not
@@ -788,6 +796,8 @@ export async function updateAssistant(
   if (!("savepoint" in sql)) return (sql as Sql).begin((tx) => updateAssistant(tx, tenantId, id, patch, meta));
   const [current] = await sql<AssistantRow[]>`SELECT * FROM assistants WHERE tenant_id = ${tenantId} AND id = ${id} FOR NO KEY UPDATE`;
   if (!current) return null;
+  // An assistant's revision is its version, which every save raises.
+  refuseOlderRevision("assistant", patch.revision, current.version);
   const next = {
     name: patch.name ?? current.name,
     instructions: patch.instructions ?? current.instructions,
@@ -957,7 +967,7 @@ export async function updateWidget(
   sql: Tx,
   tenantId: string,
   id: string,
-  patch: Partial<WidgetInput>,
+  patch: Partial<WidgetInput> & { revision?: number | undefined },
   check?: (saved: WidgetRow) => void,
 ): Promise<WidgetRow | null> {
   // Read and write under a row lock, so a concurrent update cannot write back fields it read before this one. NO KEY
@@ -965,6 +975,7 @@ export async function updateWidget(
   if (!("savepoint" in sql)) return (sql as Sql).begin((tx) => updateWidget(tx, tenantId, id, patch, check));
   const [c] = await sql<WidgetRow[]>`SELECT * FROM widgets WHERE tenant_id = ${tenantId} AND id = ${id} FOR NO KEY UPDATE`;
   if (!c) return null;
+  refuseOlderRevision("widget", patch.revision, c.revision ?? 0);
   check?.(c);
   const answer = patch.answerLanguages ? answerLanguageColumns(patch.answerLanguages) : { list: c.answer_languages ?? null, note: c.source_language_note ?? false };
   const rows = await sql<WidgetRow[]>`
@@ -982,6 +993,7 @@ export async function updateWidget(
       texts = ${sql.json((patch.texts ? withoutEmpty(patch.texts) : (c.texts ?? {})) as never)},
       answer_languages = ${answer.list},
       source_language_note = ${answer.note},
+      revision = revision + 1,
       updated_at = now()
     WHERE tenant_id = ${tenantId} AND id = ${id}
     RETURNING *`;
@@ -1323,6 +1335,8 @@ export async function updateSource(
     /** api and suggestions sources: new settings; `secretHeadersEnc` undefined keeps the stored headers. */
     config?: ApiSourceSettings | StoredFeedSettings;
     secretHeadersEnc?: string | null;
+    /** The source's revision as the client read it: 409 `changed` when it was saved since. */
+    revision?: number;
   },
 ): Promise<SourceRow | null> {
   return inTransaction(sql, async (tx) => {
@@ -1330,6 +1344,7 @@ export async function updateSource(
     await tx`SELECT 1 FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id = ${id} FOR UPDATE`;
     const c = await getSource(tx, tenantId, id);
     if (!c) return null;
+    refuseOlderRevision("source", p.revision, c.revision ?? 0);
     const access = p.access ?? c.access;
     const api = readsWithHeaders(c.type);
     // Stored headers (API keys) never follow the source to another origin: a new origin needs new headers.
@@ -1343,7 +1358,7 @@ export async function updateSource(
         access = ${access}, max_pages = ${p.maxPages ?? c.max_pages},
         sync_interval_hours = ${isPushedSource(c.type) ? null : p.syncIntervalHours !== undefined ? p.syncIntervalHours : c.sync_interval_hours},
         config = ${config ? tx.json(config as never) : null}, secret_headers_enc = ${secretHeaders},
-        updated_at = now()
+        revision = revision + 1, updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${id}`;
     if (p.access) await tx`UPDATE chunks SET access = ${access} WHERE tenant_id = ${tenantId} AND source_id = ${id}`;
     // The old description's vector goes with it (the new one is embedded after saving).
