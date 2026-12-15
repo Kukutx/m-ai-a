@@ -7,6 +7,7 @@
  * the index: a page is read when it is asked about, so it is as current as the site.
  */
 import { createHash } from "node:crypto";
+import { domainToUnicode } from "node:url";
 import { parse } from "tldts";
 import type { EmbeddingModel, SourcePassage, WebResult } from "../models/types.js";
 import { chunkText } from "./chunk.js";
@@ -46,6 +47,9 @@ export const PLATFORM_HOSTS: readonly string[] = [
   "weeblysite.com", "medium.com", "netlify.app", "vercel.app", "pages.dev", "github.io",
 ];
 
+/** A host as visitors read it: an internationalised name in its own letters (xn--mnchen-3ya.de: münchen.de). */
+export const shownHost = (host: string): string => domainToUnicode(host) || host.toLowerCase();
+
 /** Labels of a host name, lower case, without a trailing dot. */
 const labelsOf = (host: string) => host.toLowerCase().replace(/\.$/, "").split(".");
 
@@ -77,9 +81,9 @@ export function platformOf(host: string): string | null {
 }
 
 /**
- * The domain of `domains` that `host` is, or is under; null when none. Decided with the public suffix list: the host
- * must be on a public suffix it knows, and a listed domain covers only the registrable domain it names (its
- * subdomains included), or, when it is a public suffix itself (gov.it), the names registered right under it. So a
+ * The domain of `domains` that `host` is, or is under, label by label; null when none. Decided with the public suffix
+ * list: the host must be on a public suffix it knows, and a listed domain covers only the registrable domain it names
+ * (its subdomains included). A public suffix listed (gov.it, go.it, saved before it was refused) covers nothing, a
  * site under a platform's ending inside a listed domain (bucket.s3.amazonaws.com under amazonaws.com) is never
  * covered, nor a platform where anyone can have a site (a Google Site or Doc under google.com).
  */
@@ -88,9 +92,9 @@ export function officialDomainOf(host: string, domains: readonly string[]): stri
   if (!p || platformOf(p.host)) return null;
   for (const d of domains) {
     if (!under(p.host, d)) continue;
+    // A public suffix listed has no registrable domain (null): it covers nothing.
     const listed = parse(d, { allowPrivateDomains: true });
-    // A public suffix listed (a government's own, gov.it): the names right under it, never a platform's ending.
-    if (listed.publicSuffix === d ? p.suffix === d && !p.isPrivate : listed.domain !== null && listed.domain === p.domain) return d;
+    if (listed.domain !== null && listed.domain === p.domain) return d;
   }
   return null;
 }
@@ -230,7 +234,7 @@ export async function officialPassages(
       const final = officialUrl(doc.url, o.domains);
       if (!final) throw new FetchBlockedError("an address outside the official websites");
       const text = await extractDocument(doc.bytes, { contentType: doc.contentType, name: final.pathname, baseUrl: final.href, signal: o.signal });
-      return { url: final, title: text.title?.trim() || p.title || final.hostname, doc: text };
+      return { url: final, title: text.title?.trim() || p.title || shownHost(final.hostname), doc: text };
     }),
   );
   type Candidate = { url: URL; title: string; doc: { published?: string | null; modified?: string | null }; heading: string | null; content: string; fit: number; whole: boolean };

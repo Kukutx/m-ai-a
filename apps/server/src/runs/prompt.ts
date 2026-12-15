@@ -1,6 +1,7 @@
 import type { AnswerStyle, Citation } from "@m-ai-a/protocol";
 import { answerPart } from "../knowledge/answerText.js";
 import { pdfPageHeading, pdfPageOf } from "../knowledge/chunk.js";
+import { shownHost } from "../knowledge/officialSources.js";
 import type { SourcePassage, TextTurn } from "../models/types.js";
 import type { ModelFile, ModelPage, ModelText } from "./visitorText.js";
 
@@ -337,12 +338,13 @@ export function citationTitle(s: Pick<SourcePassage, "title" | "heading">): stri
   return `${s.title} › ${section}`;
 }
 
-/** An official website as the answer names it: its host without "www." (interno.gov.it). */
-export const siteName = (host: string): string => host.toLowerCase().replace(/^www\./, "");
+/** An official website as the answer names it: its host without "www.", in its own letters (interno.gov.it). */
+export const siteName = (host: string): string => shownHost(host).replace(/^www\./, "");
 
 /** A citation's title with the official website it comes from (1.0.50), unless the title already names it. */
 function withOfficialSite(title: string, official: string | undefined): string {
-  return official && !title.toLowerCase().includes(official) ? `${title} · ${official}` : title;
+  const site = official ? shownHost(official) : "";
+  return site && !title.toLowerCase().includes(site) ? `${title} · ${site}` : title;
 }
 
 export function toCitation(s: SourcePassage): Citation {

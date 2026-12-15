@@ -88,8 +88,8 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   limit the model is told so and answers from what it has. A failed search (a refusal of the provider's API, no
   connection, its time limit) or a page that cannot be read is never an error of the answer: the model is told the
   search failed, answers from its own sources and says that official websites could not be checked, and the model
-  stays available for answers. `ga_official_searches_total` counts searches by `outcome`: `searched`, `no_results`,
-  `failed`, `limit`. Previews and evaluations search too, on a daily count of their own, so tests never use up the
+  stays available for answers. `ga_official_searches_total` counts the searches of visitors (not of previews and
+  evaluations) by `outcome`: `searched`, `no_results`, `failed`, `limit`. Previews and evaluations search too, on a daily count of their own, so tests never use up the
   visitors' searches.
 - **Which models.** Models with a web search (today Anthropic's, also when connected in the console); with none, the
   tool is not offered. Never for the `private` alias: the search words would reach a search engine. Its tokens count
@@ -101,23 +101,28 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   where anyone can have a site or publish pages (`github.io`, `blogspot.com` and Blogger's other endings such as
   `blogspot.it`, `wordpress.com`, `sites.google.com`, `docs.google.com`, `drive.google.com`, `weebly.com`,
   `weeblysite.com`, `medium.com`, `netlify.app`, `vercel.app`, `pages.dev`, or a site on one) is refused (`400`,
-  `reason: official_domain_platform`); so is a name
-  that is not on a public ending (`intranet.local`, `metadata.google.internal`, an IP address:
-  `reason: official_domain_not_public`) and an ending anyone can register a name under (`co.uk`, `com.br`, `roma.it`:
-  `reason: official_domain_public_suffix`); a government's own ending stays allowed (`gov.it` covers the ministries;
-  `gouv.fr`, `gob.es`). Addresses are matched with the Public Suffix List (1.0.51): a listed website covers its
-  subdomains within the same registered name, a page on a platform is never read (a Google Site or Google Doc when
-  `google.com` is listed), and a host the list does not know is never read. An address in a list of results that is
-  not on one of the listed websites is never read. `PUBLIC_ADMINISTRATION_DOMAINS` in `@m-ai-a/protocol` is a
+  `reason: official_domain_platform`); so is a name that is not on a public ending (`intranet.local`,
+  `metadata.google.internal`, an IP address: `reason: official_domain_not_public`) and an ending names are
+  registered under (`co.uk`, `com.br`, `roma.it`: `reason: official_domain_public_suffix`), a government's own too
+  (`gov.it`, `gouv.fr`): which names under an ending belong to a government cannot be told from its letters (`go.it`
+  is Gorizia's, as `roma.it` is Rome's), so list each body's website (`interno.gov.it`). Addresses are matched with
+  the Public Suffix List, label by label: a listed website covers its subdomains within the same registered name, a
+  page on a platform is never read (a Google Site or Google Doc when `google.com` is listed), and a host the list does
+  not know is never read. An address in a list of results that is not on one of the listed websites is never read. `PUBLIC_ADMINISTRATION_DOMAINS` in `@m-ai-a/protocol` is a
   starter list for Italian public administration (Normattiva, Gazzetta Ufficiale, Governo, Ministero dell'Interno,
   ANPR, Agenzia delle Entrate, INPS, INAIL, Ministero della Salute, MIT, Portale dell'Automobilista, Esteri, Polizia
   di Stato, Ministero del Lavoro, Ministero dell'Istruzione e del Merito, AgID, Garante privacy); add the region's own
   site. Normattiva addresses that search indexes rewrite (the URN cut at its `;`) are read as Normattiva serves them.
 - **Privacy.** The search words the model writes go to the model provider (as any tool call), which passes them to
   its search engine. Before they leave the server, e-mail addresses, phone numbers, tax codes, IBANs, VAT and card
-  numbers are taken out of them (1.0.51), whatever the assistant's masking setting, and so are a signed-in visitor's
-  own name and e-mail address; other names cannot be recognised reliably, so the model is told to keep them,
-  addresses and case numbers out. The official websites receive only the server's requests for their pages, with the server's user agent and nothing of the visitor.
+  numbers are taken out of them, whatever the assistant's masking setting, and so are a signed-in visitor's own
+  e-mail address and full name, in either order (`Mario Rossi`, `Rossi Mario`), in any case, with or without accents.
+  A single part of the name is left on purpose: alone it says little of who asks, and it is often an ordinary word
+  of the question (a visitor named Maria Carta asking about the `carta d'identità`, Paolo Conti about `conti
+  correnti`, Rosa Roma about the `TARI Roma`), which removing it would break. Names of other people are not masked:
+  there is no reliable way to recognise them; the model is told to keep personal data (names, tax codes, addresses,
+  case numbers) out of the search words. The official websites receive only the server's requests for their pages,
+  with the server's user agent and nothing of the visitor.
   See [privacy](privacy.md#where-data-goes).
 
 ## HTTP actions

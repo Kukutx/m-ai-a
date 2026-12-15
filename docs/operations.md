@@ -863,7 +863,7 @@ alerts keep working while you switch them to the `ga_` names. Useful alerts:
 | Guardrail classifier unavailable | `rate(ga_guardrail_checks_total{result="error"}[15m])` |
 | Spend | `increase(ga_model_tokens_total[1d])` by deployment |
 | Gemini answers cut short after their text began (thinking used most of the room) | `increase(ga_gemini_answers_cut_total[1d])` by `deployment` and `reason` |
-| Searches of official websites failing (a refusal of the provider's API, no connection, its time limit) or held by a limit | `increase(ga_official_searches_total{outcome="failed"}[1h])`, by `outcome` (`searched`, `no_results`, `failed`, `limit`) |
+| Visitors' searches of official websites failing (a refusal of the provider's API, no connection, its time limit) or held by a limit; previews and evaluations are not counted | `increase(ga_official_searches_total{outcome="failed"}[1h])`, by `outcome` (`searched`, `no_results`, `failed`, `limit`) |
 
 Traces go to any OpenTelemetry backend ([configuration.md](configuration.md#tracing-opentelemetry)),
 and every log line is JSON with a request id that also appears in error

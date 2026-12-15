@@ -25,27 +25,22 @@ export interface AssistantRefs {
   officialSources?: { domains: string[] };
 }
 
-/**
- * Endings that only a government's bodies can register under (gov.it: the ministries; gouv.fr, gob.es, gv.at…): a
- * public suffix, yet official as a whole.
- */
-const GOVERNMENT_SUFFIX = /^(gov|gouv|gob|gv|govt|gc|go)\./;
-
 /** A listed website refused (refusedDomains): its index in the list, and why. */
 export type RefusedDomain = { index: number; reason: "official_domain_platform" | "official_domain_public_suffix" | "official_domain_not_public" };
 
 /**
  * Official websites refused, by their index in `domains`: a platform where anyone can have a site, or a site on one
  * (github.io, blogspot.com, sites.google.com, medium.com: `platform`), a name that is not on a public suffix the
- * public suffix list knows (intranet.local, metadata.google.internal: `not_public`), or an ending anyone can register
- * a name under (co.uk, com.br, roma.it: `public_suffix`), but for a government's own (gov.it).
+ * public suffix list knows (intranet.local, metadata.google.internal: `not_public`), or an ending names are registered
+ * under (co.uk, com.br, roma.it, go.it: `public_suffix`), a government's own too (gov.it): which names under an ending
+ * belong to a government cannot be told from its letters, so each body's website is listed (interno.gov.it).
  */
 export function refusedDomains(domains: readonly string[]): RefusedDomain[] {
   return domains.flatMap((d, index): RefusedDomain[] => {
     const p = parse(d, { allowPrivateDomains: true });
     if ((p.isPrivate && p.publicSuffix === d) || platformOf(d)) return [{ index, reason: "official_domain_platform" }];
     if (p.isIp || (!p.isIcann && !p.isPrivate)) return [{ index, reason: "official_domain_not_public" }];
-    if (p.publicSuffix === d && !GOVERNMENT_SUFFIX.test(d)) return [{ index, reason: "official_domain_public_suffix" }];
+    if (p.publicSuffix === d) return [{ index, reason: "official_domain_public_suffix" }];
     return [];
   });
 }

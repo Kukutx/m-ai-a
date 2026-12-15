@@ -42,28 +42,41 @@ export function officialToolDef(domains: readonly string[]): ToolDef {
   };
 }
 
+/** A regular expression's text that matches `s` literally. */
+const literally = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * A pattern for a name's words in this order (text in NFD form): whole words, in any case, with or without accents,
+ * apart by spaces or dashes.
+ */
+function nameInOrder(words: readonly string[]): string {
+  const word = (w: string) => [...w].map((ch) => `${/['’]/.test(ch) ? "['’]" : literally(ch)}\\p{M}*`).join("");
+  return `(?<![\\p{L}\\p{N}\\p{M}])${words.map(word).join("[\\s\\p{Pd}]+")}(?![\\p{L}\\p{N}])`;
+}
+
 /**
  * The search words as they may leave the server for the provider's search engine, a third party: e-mail addresses,
  * phone numbers, tax codes and the other personal numbers the server masks everywhere (redactPii) taken out, whatever
- * the assistant's own masking setting, and so are the signed-in visitor's own name and e-mail address (`known`): the
- * whole name and each part of it of three letters or more, as whole words in any case. Other names have no reliable
- * mask: the tool's description keeps them out.
+ * the assistant's own masking setting, and so are the signed-in visitor's own e-mail address and full name, in either
+ * order (first and last name or last and first), in any case, with or without accents, apart by spaces or dashes.
+ * A single part of a name is left: alone it says little of who asks, and it is often an ordinary word of the question
+ * (Carta, Conti, Casa, Roma, Del). Other people's names cannot be recognised reliably: the tool's description keeps
+ * them out.
  */
-export function searchWords(raw: string, known: readonly (string | null | undefined)[] = []): string {
-  let words = redactPii(raw.replace(/\s+/g, " "));
+export function searchWords(raw: string, visitor?: { name?: string | null | undefined; email?: string | null | undefined }): string {
+  let words = raw.replace(/\s+/g, " ");
+  if (visitor?.email?.trim()) words = words.replace(new RegExp(literally(visitor.email.trim()), "gi"), " ");
+  const name = (visitor?.name ?? "").normalize("NFD").replace(/\p{M}+/gu, "").split(/[\s\p{Pd}]+/u).filter(Boolean);
+  if (name.length >= 2) {
+    // Each order that puts the last name (one part or more) first, and the name as given.
+    const orders = name.map((_, k) => nameInOrder([...name.slice(k), ...name.slice(0, k)]));
+    words = words.normalize("NFD").replace(new RegExp(orders.join("|"), "giu"), " ").normalize("NFC");
+  }
+  words = redactPii(words);
   for (const placeholder of Object.values(PII_PLACEHOLDERS)) words = words.split(placeholder).join(" ");
-  const parts = known.flatMap((k) => {
-    const whole = (k ?? "").replace(/\s+/g, " ").trim();
-    return whole ? [whole, ...whole.split(" ").filter((p) => [...p].length >= 3)] : [];
-  });
-  // Longest first: the whole name goes before its parts.
-  for (const p of [...new Set(parts)].sort((a, b) => b.length - a.length))
-    words = words.replace(new RegExp(`(?<![\\p{L}\\p{N}])${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "giu"), " ");
   return words.replace(/\s+/g, " ").trim().slice(0, 200);
 }
 
-/** Counts a search of official websites by how it ended (ga_official_searches_total). */
-const counted = (outcome: "searched" | "no_results" | "failed" | "limit") => metrics.officialSearches.inc({ outcome });
 
 /** Country-code endings that are used as generic names (`.io`, `.ai`…): they say nothing of a country. */
 const GENERIC_ENDINGS = new Set(["ai", "co", "io", "me", "tv", "fm", "ly", "to", "cc", "ws", "eu"]);
@@ -163,6 +176,8 @@ export interface OfficialSearchRun {
   language: string;
   /** The signed-in visitor's own name and e-mail address, never sent in the search words (searchWords). */
   visitor?: { name: string | null; email?: string | null | undefined } | undefined;
+  /** A preview or an evaluation: its searches are not counted in ga_official_searches_total, which shows visitors'. */
+  testRun?: boolean | undefined;
   now?: PromptClock | undefined;
   /** At most this many passages in all (as knowledgeSearch). */
   max?: number;
@@ -179,8 +194,12 @@ export function officialSearch(deps: OfficialSearchDeps, run: OfficialSearchRun)
   let thisAnswer = 0;
   const max = run.max ?? 30;
   const say = (text: string) => withAnswerLanguage(text, run.answerIn);
+  /** Counts a visitor's search of official websites by how it ended (ga_official_searches_total). */
+  const counted = (outcome: "searched" | "no_results" | "failed" | "limit") => {
+    if (!run.testRun) metrics.officialSearches.inc({ outcome });
+  };
   return async (raw: string) => {
-    const query = searchWords(raw, [run.visitor?.name, run.visitor?.email]);
+    const query = searchWords(raw, run.visitor);
     if (query.length < 2) return "Not searched: give a few search words.";
     const domains = run.settings.domains;
     if (!run.settings.enabled || !domains.length) return "Not searched: no official websites are set for this assistant.";
