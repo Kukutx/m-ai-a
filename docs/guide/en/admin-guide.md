@@ -660,12 +660,21 @@ Makes the console look like your organization's own tool. Everyone who signs in 
 - **Name**: replaces "m-ai-a" in the menu, on the sign-in page and in the browser tab ("Settings · *your name*"). Up to 60 characters.
 - **Subtitle**: the line under the name. Empty shows "Admin console" in each person's language.
 - **Logo or icon**: **Choose an image…** (PNG, JPEG or WebP, up to 200 KB; SVG is not accepted). It appears next to the name and as the browser tab icon. A square image works best; other shapes are fitted on a white tile. **Remove logo** brings back the built-in icon. Widgets can show the same logo on their button and header (**Widgets → Edit → Icon of the button and the header → Organization logo**).
-- **Accent color**: buttons, links and highlights. The text color on buttons and a lighter shade for the dark theme are worked out automatically. If the color is too light to read on white, a warning says so: choose a darker shade. **Default** brings back the standard blue.
+- **Accent color**: buttons, links and highlights. The text color on buttons and a lighter shade for the dark theme are worked out automatically. If the color is too light to read on white, a warning says so: choose a darker shade. **Default** brings back the colour of the theme chosen under **Theme and sign-in page**.
 - **Support contact**: whom to ask for help, for example "IT help desk, ext. 1234". It appears in the account menu and on the sign-in page as "Need help? …". An e-mail address or an `https://` address becomes a link.
 
 The **Preview** shows the top of the menu as you type. Press **Save**: the console changes at once, without reloading. **Restore the default look** removes everything set here. Every change is recorded in the **Audit log**.
 
 The sign-in page shows your look when this server serves only your organization; on a server shared by several organizations it keeps the standard look.
+
+### Theme and sign-in page
+
+How the console and its sign-in page look for everyone on this server. On a server shared by several organizations the operator of the server sets them, and you read them with "Set by the operator of this server.".
+
+- **Theme**: colours, fonts, corners and buttons of the console and of the sign-in page. **M-AI-A** (teal, buttons with a gradient, rounded corners) is the default; **Institutional** (blue, the device's own fonts, flat buttons, small corners) suits a public administration's sober look. The accent colour under **Console look** stays on top of either theme. People see the new theme the next time they open a page.
+- **Sign-in page**: what the page shows beside the form. **Title** and **Sentence under the title** replace the product's own texts ("Manage your digital assistant", "Sign in to set up the assistant and follow its work."). **Logo above the texts** with **Name beside the logo** (read out in place of the logo); **Picture beside the form** (a mascot, with a greeting: "Welcome!", or "Welcome back!" in a browser that has signed in before; small in the header on phones); **Page background** (light pages only); **Service line** (for example whose service this is) with **Logo of the service line**; **"Powered by" name** and **"Powered by" logo**, under the form.
+
+Images are addresses on this server that start with `/`, such as `/images/logo.png`: technical support publishes the files on the console's own address. Any field can stay empty: the page is complete without images, and without a picture the texts and the form stand side by side. Press **Save**; every change is recorded in the **Audit log**.
 
 ### Vendor details
 

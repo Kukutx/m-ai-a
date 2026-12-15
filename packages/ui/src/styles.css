@@ -1,7 +1,10 @@
 /* The console's stylesheet: Tailwind 4, shadcn's animations, and the theme generated from @m-ai-a/tokens.
-   No colour, size, radius, shadow or font is written here or in a component: change packages/tokens/src/console.ts. */
+   No colour, size, radius, shadow or font is written here or in a component: change packages/tokens/src/themes.ts
+   (a theme's values) or console.ts (what every theme shares). */
 @import "tailwindcss";
 @import "tw-animate-css";
+/* The brand's fonts: declared here, downloaded only when the theme's stacks name them. */
+@import "@m-ai-a/tokens/fonts.css";
 @import "@m-ai-a/tokens/console.css";
 
 /* The kit's own files are part of the app's build. */
@@ -10,6 +13,12 @@
 /* dark: inside .dark and outside every .light, so the gallery's light panel stays light on a dark page. A .dark
    inside a .light is not dark: nothing nests them that way. */
 @custom-variant dark (&:where(.dark, .dark *):not(:where(.light, .light *)));
+
+/* tall: a screen tall enough for a dialog to keep its actions in view while the rest scrolls (dialog.tsx). In rem,
+   which a media query reads at the person's text size, as the footer's own height is: 18rem is 288 px at 16 px
+   text and 360 px at 20 px (125 %), so a phone held sideways (390 px) keeps the footer and 400 % zoom on a 720 px
+   screen (180 px) does not. */
+@custom-variant tall (@media (min-height: 18rem));
 
 @layer base {
   * {

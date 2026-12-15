@@ -120,10 +120,12 @@ interface RecordedModel {
 export async function contexts(
   d: ReadinessDeps,
   tenantId: string,
-  filter: { widgetId?: string; assistantId?: string },
+  filter: ReadinessFilter,
 ): Promise<{ w: WidgetRow; a: AssistantRow; ctx: ReadinessContext; confirmations: Confirmations; revisions: Revisions }[]> {
   const { sql } = d;
-  const widgets = (await listWidgets(sql, tenantId)).filter((w) => (!filter.widgetId || w.id === filter.widgetId) && (!filter.assistantId || w.assistant_id === filter.assistantId));
+  const widgets = (await listWidgets(sql, tenantId)).filter(
+    (w) => (!filter.widgetId || w.id === filter.widgetId) && (!filter.assistantId || w.assistant_id === filter.assistantId) && (!filter.sites || filter.sites.includes(w.id)),
+  );
   if (!widgets.length) return [];
   // A few at a time: the console asks for it on every save, and shares the pool with visitors.
   const [assistants, sources, connections, tenant, people, hooks, suiteRows, confirmations, actions, mcpServers, webhooks, runAliases] = await fewAtATime(REPORT_QUERY_WIDTH, [
@@ -248,7 +250,14 @@ export function receivingModels(models: ModelRegistry, alias: string, reportAlia
 }
 
 /** The readiness of the tenant's widgets: all of them, those of one assistant, or one widget. */
-export async function widgetReadiness(d: ReadinessDeps, tenantId: string, filter: { widgetId?: string; assistantId?: string } = {}): Promise<WidgetReadiness[]> {
+/** One widget, one assistant's, and for a person limited to some sites (1.0.51) only theirs (`sites`). */
+export interface ReadinessFilter {
+  widgetId?: string;
+  assistantId?: string;
+  sites?: readonly string[] | null;
+}
+
+export async function widgetReadiness(d: ReadinessDeps, tenantId: string, filter: ReadinessFilter = {}): Promise<WidgetReadiness[]> {
   return (await contexts(d, tenantId, filter)).map(({ w, a, ctx, confirmations, revisions }) => {
     const items = evaluate(ctx, confirmations, undefined, revisions);
     const open = (sev: string) => items.filter((i) => i.state === "todo" && i.severity === sev).length;

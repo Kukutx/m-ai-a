@@ -4,6 +4,7 @@
  * daily token budget and the usage totals read it. It holds no text, no conversation and no visitor.
  */
 import type { Sql } from "../db/pool.js";
+import { inSites, type Sites } from "./siteFilter.js";
 
 /** Midnight UTC starting a period of `days` whole UTC days that ends today (today is the last of them). */
 export function utcDaysStart(days: number, now = new Date()): Date {
@@ -11,10 +12,10 @@ export function utcDaysStart(days: number, now = new Date()): Date {
 }
 
 /** A tenant's answers and tokens from the UTC day of `from` on, deleted conversations included. */
-export async function usageSince(sql: Sql, tenantId: string, from: Date): Promise<{ runs: number; inputTokens: number; outputTokens: number }> {
+export async function usageSince(sql: Sql, tenantId: string, from: Date, sites: Sites = null): Promise<{ runs: number; inputTokens: number; outputTokens: number }> {
   const [r] = await sql<{ runs: string | null; inp: string | null; out: string | null }[]>`
     SELECT sum(runs) AS runs, sum(input_tokens) AS inp, sum(output_tokens) AS out
-    FROM usage_ledger WHERE tenant_id = ${tenantId} AND day >= (${from}::timestamptz AT TIME ZONE 'UTC')::date`;
+    FROM usage_ledger WHERE tenant_id = ${tenantId} AND day >= (${from}::timestamptz AT TIME ZONE 'UTC')::date${inSites(sql, sites, sql`widget_id`)}`;
   return { runs: Number(r?.runs ?? 0), inputTokens: Number(r?.inp ?? 0), outputTokens: Number(r?.out ?? 0) };
 }
 

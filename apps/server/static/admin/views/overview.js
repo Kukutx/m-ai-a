@@ -1,4 +1,4 @@
-import { allowed } from "../lib/auth.js";
+import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, present, showError, technicalDetails, viewerZone } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
@@ -552,7 +552,8 @@ function healthSection(cap, days) {
   const storageCard = stat(
     tx("Attachments stored"),
     st.attachmentCap ? share(st.attachmentBytes, st.attachmentCap) : bytes(st.attachmentBytes),
-    st.attachmentCap ? tx("{0} of {1}", bytes(st.attachmentBytes), bytes(st.attachmentCap)) : tx("No storage limit."),
+    // Someone limited to some sites gets their sites' files only, without the organization's limit, which counts every site.
+    st.attachmentCap ? tx("{0} of {1}", bytes(st.attachmentBytes), bytes(st.attachmentCap)) : me?.widgetScope ? tx("Files of your sites only.") : tx("No storage limit."),
     tx("Sources: {0} · documents: {1} · passages: {2}", num(st.sources), num(st.documents), num(st.chunks)),
   );
   const costCard = cap.cost

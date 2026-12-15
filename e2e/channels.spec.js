@@ -60,11 +60,11 @@ test("a simulator channel starts off, is switched on, answers in Try it and pass
 
   // In the Inbox, marked with the channel; the pane names the person's number for those who may reply, spaced for reading.
   await openPage(page, "inbox");
-  const item = page.locator(".inbox-item", { hasText: "I want to talk to a person" }).filter({ has: page.locator(".badge", { hasText: "Simulator" }) });
+  const item = page.locator(".ib-item", { hasText: "I want to talk to a person" }).filter({ has: page.locator(".badge", { hasText: "Simulator" }) });
   await expect(item.first()).toBeVisible();
-  await item.first().click();
-  await expect(page.locator(".inbox-pane .top")).toContainText("Person on Simulator");
-  await expect(page.locator(".inbox-pane .top")).toContainText("+39 000 000 0777");
+  await item.first().locator(".ib-open").click();
+  await expect(page.locator(".ib-head")).toContainText("Person on Simulator");
+  await expect(page.locator(".ib-head")).toContainText("+39 000 000 0777");
 
   // Off again: the list says so and the readiness check names it.
   await openPage(page, "channels");

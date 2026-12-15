@@ -2298,10 +2298,32 @@ export type AdminConversation = z.infer<typeof AdminConversation>;
 export const HandoffState = z.enum(["waiting", "active", "resolved", "any"]);
 /** Conversation list order (1.0.42): `recent` = most recently active first; `waiting_oldest` = longest waiting first (with `handoff=waiting` only). */
 export const ConversationSort = z.enum(["recent", "waiting_oldest"]);
+/** With `handoff=waiting` (1.0.51): `only` the requests waiting longer than the organization's `inboxStaleHours`, or `exclude` them. */
+export const StaleFilter = z.enum(["only", "exclude"]);
+
+/** How many handoff requests each inbox view holds (1.0.51), with the same site, assistant and search filters as the list. */
+export const InboxCounts = z.object({
+  /** Waiting for a person, the unanswered ones included. */
+  waiting: z.number().int(),
+  /** Waiting longer than `staleHours`. */
+  unanswered: z.number().int(),
+  /** A person is handling them. */
+  active: z.number().int(),
+  /** Handled by the caller. */
+  mine: z.number().int(),
+  /** Closed in the last 30 days. */
+  resolved: z.number().int(),
+  /** Waiting requests per site (widget id), for the sites with any. */
+  waitingBySite: z.record(z.string(), z.number().int()),
+  /** The organization's `inboxStaleHours`. */
+  staleHours: z.number().int(),
+});
+export type InboxCounts = z.infer<typeof InboxCounts>;
 export const AssignRequest = z.object({
   /**
-   * Name shown to the visitor. Default: a console user's own name, else the assistant's
-   * `handoff.agentName`, else a localized "Support team". An API key's label is never shown.
+   * Name shown to the visitor. Default: a console user's name for visitors (`Me.visitorName`: the one set in My account,
+   * else their first name, 1.0.51), else the assistant's `handoff.agentName`, else a localized "Support team". An API
+   * key's label is never shown.
    */
   displayName: VisibleLine().min(1).max(80).optional(),
   /** Take over from another person. */
@@ -2314,6 +2336,11 @@ export const AgentDraft = z.object({
   sources: z.array(z.object({ title: z.string(), url: z.string().nullable() })),
   /** Parts in square brackets the person still has to fill in or remove: "[check: …]" notes, masked data such as "[email]". */
   toFill: z.array(z.string()),
+  /**
+   * Sentences left out because they spoke as the AI assistant or about the search (1.0.51), for the person to check
+   * nothing needed went with them; absent when none.
+   */
+  removed: z.number().int().positive().optional(),
 });
 export type AgentDraft = z.infer<typeof AgentDraft>;
 export const DraftQuery = z.object({
@@ -2821,6 +2848,96 @@ export type ConsoleBrand = z.infer<typeof ConsoleBrand>;
 /** Fields left out stay as they are; null resets one to the default. */
 export const ConsoleBrandPatch = ConsoleBrand.partial();
 /**
+ * The address of an image on this server for the sign-in page: a path such as `/immagini/mascotte.webp`. The
+ * console shows images from its own server only (no other site learns who opens it), so other addresses are refused.
+ * No `..` segment, also not written as %2e, and no slash or backslash written as %2f or %5c (a browser or a proxy decodes them).
+ */
+export const isServerImagePath = (value: string): boolean =>
+  /^\/(?![/\\])[\w\-./%~@+]*(?:\?[\w\-./%~@+=&]*)?$/.test(value) && !/(^|\/)\.\.(\/|$|\?)/.test(value) && !/%(?:2e|2f|5c)/i.test(value);
+const ServerImagePath = () => OneLine().min(2).max(500).refine(isServerImagePath, because("must be an address on this server that starts with /, such as /images/logo.png", "image_path"));
+
+/**
+ * The console's sign-in page, for the whole installation (1.0.51): the texts beside the form, the images and the lines
+ * about who provides the service. Every field is optional; null = not shown (the texts: the product's own, in the
+ * console's language). Images are addresses on this server, hosted by the installation.
+ */
+export const SignInPage = z.object({
+  /** The heading beside the form; null = "Manage your digital assistant". */
+  title: z.string().nullable(),
+  /** The sentence under it; null = "Sign in to set up the assistant and follow its work." */
+  text: z.string().nullable(),
+  /** The logo above them (the product's or the service's mark with its name). */
+  logo: z.string().nullable(),
+  /** What the logo says, read out by screen readers in its place. */
+  logoName: z.string().nullable(),
+  /** A picture beside the form (the mascot), with a greeting; on phones a small one in the header. */
+  mascot: z.string().nullable(),
+  /** The page's background, on its right side (on phones behind the header). */
+  background: z.string().nullable(),
+  /** A line under the texts about whose service this is, such as "M-AI-A is a service of Example City". */
+  serviceText: z.string().nullable(),
+  /** The logo beside that line. */
+  serviceLogo: z.string().nullable(),
+  /** Who makes the product, after "Powered by" under the form: its name, read out in place of its logo. */
+  poweredByName: z.string().nullable(),
+  /** Their logo, shown in place of the name. */
+  poweredByLogo: z.string().nullable(),
+});
+export type SignInPage = z.infer<typeof SignInPage>;
+
+/** Fields left out stay as they are; null clears one. */
+export const SignInPagePatch = z
+  .object({
+    title: VisibleLine().min(1).max(80).nullable(),
+    text: VisibleLine().min(1).max(200).nullable(),
+    logo: ServerImagePath().nullable(),
+    logoName: VisibleLine().min(1).max(60).nullable(),
+    mascot: ServerImagePath().nullable(),
+    background: ServerImagePath().nullable(),
+    serviceText: VisibleLine().min(1).max(120).nullable(),
+    serviceLogo: ServerImagePath().nullable(),
+    poweredByName: VisibleLine().min(1).max(60).nullable(),
+    poweredByLogo: ServerImagePath().nullable(),
+  })
+  .partial();
+export type SignInPagePatch = z.infer<typeof SignInPagePatch>;
+
+export const SignInPageView = z.object({
+  page: SignInPage,
+  /** False when this caller cannot change it here: the operator does (PATCH /v1/platform/sign-in-page), with the platform API on or more than one tenant. */
+  editable: z.boolean(),
+  updatedAt: Timestamp.nullable(),
+  /** Who saved it last, as the console names people (or "platform operator"); null when a person of another tenant did. */
+  updatedBy: z.string().nullable(),
+});
+export type SignInPageView = z.infer<typeof SignInPageView>;
+
+/**
+ * The look of both consoles for the whole installation (1.0.51): one of the themes the product ships (`themes`), by
+ * name. The default theme is "m-ai-a"; an organization's accent colour still applies on top of any theme.
+ */
+export const ConsoleThemePatch = z
+  .object({
+    /** null = the default theme. */
+    name: z.string().trim().min(1).max(40).regex(/^[a-z0-9-]+$/, because("must be the name of one of the themes, such as institutional", "theme_unknown")).nullable(),
+  })
+  .partial();
+export type ConsoleThemePatch = z.infer<typeof ConsoleThemePatch>;
+
+export const ConsoleThemeView = z.object({
+  /** The theme in use. */
+  name: z.string(),
+  /** The themes to choose from, the default first. */
+  themes: z.array(z.string()),
+  /** False when this caller cannot change it here: the operator does (PATCH /v1/platform/console-theme), with the platform API on or more than one tenant. */
+  editable: z.boolean(),
+  updatedAt: Timestamp.nullable(),
+  /** Who saved it last, as the console names people (or "platform operator"); null when a person of another tenant did. */
+  updatedBy: z.string().nullable(),
+});
+export type ConsoleThemeView = z.infer<typeof ConsoleThemeView>;
+
+/**
  * The sign-in page's brand (GET /auth/brand): `logoUrl` is the logo's address (GET /auth/brand/logo, with a
  * version that changes with the image), null without a logo. `logo` repeats the image inline for consoles
  * that do not read `logoUrl` yet; it will be removed.
@@ -2829,6 +2946,10 @@ export const SignInBrand = ConsoleBrand.extend({
   logoUrl: z.string().nullable(),
   /** The installation's language (DEFAULT_LANGUAGE, 1.0.43): the console's language when neither a saved choice nor the browser gives one it has. */
   language: z.string().optional(),
+  /** The installation's sign-in page (texts, images, who provides the service), 1.0.51; absent from older servers. */
+  page: SignInPage.optional(),
+  /** The installation's console theme (1.0.51); absent from older servers, which have only the default. */
+  theme: z.string().optional(),
 });
 export type SignInBrand = z.infer<typeof SignInBrand>;
 
@@ -2873,6 +2994,11 @@ export const TenantSettings = z.object({
    * (`owner_only`, action `settings.local-passwords`); turning it off needs single sign-on enabled with an owner linked to it.
    */
   localPasswords: z.boolean().optional(),
+  /**
+   * A handoff request nobody took within this many hours is shown as unanswered (1.0.51): its own view and count in the
+   * inbox, longest first. Nothing is closed by itself: the request may hold a contact to call back. Default 24.
+   */
+  inboxStaleHours: z.number().int().min(1).max(720).optional(),
 });
 export type TenantSettings = z.infer<typeof TenantSettings>;
 export const TenantSettingsPatch = TenantSettings.omit({ serverDefaults: true })
@@ -3422,18 +3548,95 @@ export const ConsoleUser = z.object({
   secondFactorDueAt: Timestamp.nullable().optional(),
   /** Password sign-in attempts are held off from some address, or slowed for everyone (Unlock clears it). */
   signInHeld: z.boolean().optional(),
+  /**
+   * The sites (widgets) this person works on (1.0.51): their conversations, handoff requests and visitor quotes only;
+   * those of other sites are hidden, as if they did not exist. null (or absent, from older servers): every site.
+   */
+  widgetScope: z.array(Id).nullable().optional(),
 });
 export type ConsoleUser = z.infer<typeof ConsoleUser>;
+/** At most this many sites in one person's scope. */
+export const MAX_WIDGET_SCOPE = 500;
+const WidgetScope = z.array(Id).min(1).max(MAX_WIDGET_SCOPE).nullable();
 export const ConsoleUserInput = z.object({
   email: Email,
   name: z.string().trim().min(1).max(200).nullable().default(null),
   role: Role,
+  /** See `ConsoleUser.widgetScope`; ids of this organization's widgets (`400 unknown_widget` otherwise). Default: every site. */
+  widgetScope: WidgetScope.default(null),
 });
 export const ConsoleUserPatch = z.object({
   name: z.string().trim().min(1).max(200).nullable(),
   role: Role,
   disabled: z.boolean(),
+  widgetScope: WidgetScope,
 }).partial();
+
+/**
+ * A quick reply for the inbox (1.0.51): text a person inserts into a reply and edits before sending. `{operator}` is
+ * filled in by the console when inserted (the name visitors see); any other text stays as written. Team replies are
+ * shared; personal ones belong to one person.
+ */
+export const SavedReply = z.object({
+  id: Id,
+  title: z.string(),
+  body: z.string(),
+  /** A language code (`it`, `en`…), or null for every language. */
+  language: z.string().nullable(),
+  /** The caller's own reply; false: the team's. */
+  personal: z.boolean(),
+  position: z.number().int(),
+  updatedAt: Timestamp,
+});
+export type SavedReply = z.infer<typeof SavedReply>;
+export const SavedReplyInput = z.object({
+  title: VisibleLine().min(1).max(120),
+  body: z.string().trim().min(1).max(4000),
+  language: z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/).nullable().default(null),
+  /** A person's own reply (default); false: for the whole team (needs `config:write`). An API key writes team replies only. */
+  personal: z.boolean().default(true),
+});
+export const SavedReplyPatch = z.object({
+  title: VisibleLine().min(1).max(120),
+  body: z.string().trim().min(1).max(4000),
+  language: z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/).nullable(),
+}).partial();
+/** The new order of the replies listed: their ids, first to last (others keep their place after them). */
+export const SavedReplyOrder = z.object({ ids: z.array(Id).min(1).max(500) });
+/** Add the ready-made replies for a public office in one language (1.0.51), as the team's (or the caller's own). */
+export const SavedReplyExamples = z.object({ language: z.enum(["it", "en", "zh"]), personal: z.boolean().default(false) });
+
+/** At most this long, a greeting sent on taking a request over. */
+export const MAX_TAKEOVER_GREETING = 500;
+/** A greeting's only variable: `{operator}`; any other `{…}` would reach visitors as written. */
+const GREETING_VARIABLES = /\{(?!operator\})[^{}\n]*\}/;
+/**
+ * What a person says to the visitor by themselves on taking a request over (1.0.51), as that person: one text per
+ * language (`it`, `en`…), with `{operator}` for the name visitors see (else 400 `greeting_variable`); a language
+ * without one gets the built-in text (`defaults`). Off: nothing is sent.
+ */
+export const TakeoverGreetingInput = z.object({
+  enabled: z.boolean(),
+  texts: z
+    .record(
+      z.string().regex(/^[a-z]{2,3}$/),
+      z.string().trim().min(1).max(MAX_TAKEOVER_GREETING).refine((t) => !GREETING_VARIABLES.test(t), because("no variable but {operator}", "greeting_variable")),
+    )
+    .default({}),
+});
+export const TakeoverGreeting = TakeoverGreetingInput.extend({
+  /**
+   * The built-in text of each language the server speaks, in the form of address (tu or Lei) of the organization's
+   * assistants when they all use one, else in each language's usual form. Each take-over uses its own assistant's.
+   */
+  defaults: z.record(z.string(), z.string()),
+});
+export type TakeoverGreeting = z.infer<typeof TakeoverGreeting>;
+
+
+/** `PUT /v1/admin/me/public-name` (1.0.51): the name visitors see when this person answers; null: their first name. */
+export const PublicNameInput = z.object({ publicName: VisibleLine().min(1).max(80).nullable() });
+export type PublicNameInput = z.infer<typeof PublicNameInput>;
 
 /** Who is calling the admin API. */
 export const Me = z.object({
@@ -3444,8 +3647,19 @@ export const Me = z.object({
   role: Role,
   permissions: z.array(Permission),
   tenantId: Id,
-  /** How the console looks for the caller's organization (every role sees it). */
-  brand: ConsoleBrand,
+  /** The organization's name (1.0.51), shown in the console so people with several organizations know where they are. */
+  tenantName: z.string().optional(),
+  /** See `ConsoleUser.widgetScope` (1.0.51); null or absent: every site. Always null for an API key. */
+  widgetScope: z.array(Id).nullable().optional(),
+  /** The name visitors see when this person answers, as they set it in My account (1.0.51); null: none set. Null for an API key. */
+  publicName: z.string().nullable().optional(),
+  /**
+   * The name visitors see when this person answers (1.0.51): `publicName`, else the first word of `name`; null when
+   * neither gives one (and for an API key): the assistant's team name is shown then.
+   */
+  visitorName: z.string().nullable().optional(),
+  /** How the console looks for the caller's organization (every role sees it), and the installation's theme (1.0.51). */
+  brand: ConsoleBrand.extend({ theme: z.string().optional() }),
 });
 export type Me = z.infer<typeof Me>;
 
@@ -3554,7 +3768,14 @@ export type SignInStep = z.infer<typeof SignInStep>;
 export const LinkToken = z.string().min(20).max(200);
 export const PasswordLinkCheck = z.object({ token: LinkToken });
 /** What a valid set-password link is for (the link is not used up by checking it). */
-export const PasswordLinkInfo = z.object({ email: z.string(), organisation: z.string(), purpose: z.enum(["invite", "reset"]), expiresAt: Timestamp });
+export const PasswordLinkInfo = z.object({
+  email: z.string(),
+  organisation: z.string(),
+  purpose: z.enum(["invite", "reset"]),
+  expiresAt: Timestamp,
+  /** True when the installation has more than one organization (1.0.51): only then does the page name the account's one. */
+  sharedInstallation: z.boolean().optional(),
+});
 export type PasswordLinkInfo = z.infer<typeof PasswordLinkInfo>;
 export const PasswordLinkUse = z.object({ token: LinkToken, password: PasswordText });
 export const ForgotPassword = z.object({ email: SignInEmail, tenant: TenantChoice });

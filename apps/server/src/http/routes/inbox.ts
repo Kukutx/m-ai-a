@@ -18,6 +18,7 @@ import { adminGetConversation, channelProvider, getAssistant, handoffEnded, inse
 import { endWait } from "../../runs/handoffWaits.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
 import { operatorName } from "../../runs/handoff.js";
+import { greetingFor } from "../../inbox/greeting.js";
 import { preferredLanguage } from "../../i18n/messages.js";
 import { ApiError, conflictBecause, notFound } from "../../lib/errors.js";
 import { param, route } from "../define.js";
@@ -51,11 +52,13 @@ export function handledBy(conv: ConversationRow, actor: Pick<Actor, "type" | "id
   return conv.assignee_name === name || conv.assignee_name === actor.name;
 }
 
-/** The name the current handler shows, when `actor` is that handler (by id): kept when no new name is sent. */
+/**
+ * The name an API key handling the conversation shows (by id): kept when no new name is sent. A console user's is
+ * always the one of their account (operatorName, 1.0.51), so a name they change shows from their next message.
+ */
 function ownStoredName(conv: ConversationRow, actor: Pick<Actor, "type" | "id">): string | null {
-  if (conv.mode !== "human") return null;
-  const same = actor.type === "user" ? conv.assignee_id === actor.id : conv.assignee_id === null && assigneeKeyId(conv) === actor.id;
-  return same ? conv.assignee_name : null;
+  if (conv.mode !== "human" || actor.type === "user") return null;
+  return conv.assignee_id === null && assigneeKeyId(conv) === actor.id ? conv.assignee_name : null;
 }
 
 const busy = (conv: ConversationRow) =>
@@ -123,16 +126,31 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/conversations/{id}/assign", tag: A, summary: "Take over a conversation",
-      description: "Switches it to `human` mode: the AI stops answering and the visitor sees that a person joined.",
+      description:
+        "Switches it to `human` mode: the AI stops answering and the visitor sees that a person joined. A person who was not handling it " +
+        "yet also greets the visitor by themselves (1.0.51), with the organization's take-over greeting (`/saved-replies/greeting`), unless it is off.",
       auth: "admin", body: AssignRequest, response: { status: 200, schema: AdminConversation },
     },
     async (c, { body }) => {
       const actor = c.get("actor");
-      const { before, row } = await locked(c, async (tx, conv) => ({
-        before: conv,
-        row: await takeOver(tx, actor, conv, await operatorName(tx, conv, actor, body.displayName ?? ownStoredName(conv, actor)), body.force),
-      }));
+      const { before, row, greeting } = await locked(c, async (tx, conv) => {
+        const { name, own } = await operatorName(tx, conv, actor, body.displayName ?? ownStoredName(conv, actor));
+        const fresh = !(conv.mode === "human" && handledBy(conv, actor, name));
+        // Whoever already wrote to the visitor (a greeting, a reply) does not say hello again, also after handing the
+        // request back and taking it once more under another name. Rows from before 1.0.51 carry only the name.
+        const known = fresh && (await tx`
+          SELECT 1 FROM messages m LEFT JOIN message_authors a ON a.message_id = m.id
+          WHERE m.conversation_id = ${conv.id} AND m.role = 'assistant'
+            AND (a.author_id = ${actor.id} OR (a.message_id IS NULL AND m.author_name = ${name})) LIMIT 1`).length > 0;
+        const row = await takeOver(tx, actor, conv, name, body.force);
+        // A new person on the conversation says hello as themselves (never under the team's name: "I'm Support team"
+        // says nothing); taking it over again changes nothing for the visitor.
+        const text = fresh && own && !known ? await greetingFor(tx, row, name) : null;
+        const greeting = text ? await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: text, status: "complete", authorName: name, authorId: actor.id }) : null;
+        return { before: conv, row, greeting };
+      });
       await afterTakeOver(before, row);
+      if (greeting) await s.bus.appendConversation(row.id, "message.created", { message: toMessage(greeting) });
       return c.json(toAdminConversation(row));
     });
 
@@ -152,10 +170,10 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         // A key's own label stored as the name by older releases: taken over again under the right name.
         const bridged = conv.mode === "human" && conv.assignee_id === null && conv.assignee_name !== null;
         const label = bridged && actor.type === "api_key" && !assigneeKeyId(conv) && conv.assignee_name === actor.name;
-        // Without a displayName only the handler itself (by id) keeps the stored name. Take-overs stored by
+        // Without a displayName a key handling it (by id) keeps the stored name; a person answers under the name of their account. Take-overs stored by
         // older releases have no key id: there every key, the one that took over too, must send the same
         // displayName, else 409.
-        const name = await operatorName(tx, conv, actor, body.displayName ?? ownStoredName(conv, actor));
+        const { name } = await operatorName(tx, conv, actor, body.displayName ?? ownStoredName(conv, actor));
         let row = conv;
         if (conv.mode !== "human" || label) row = await takeOver(tx, actor, conv, name, label);
         else if (!handledBy(conv, actor, name)) throw busy(conv);
@@ -164,7 +182,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
           const [renamed] = await tx<ConversationRow[]>`UPDATE conversations SET assignee_name = ${name} WHERE id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}`;
           row = renamed!;
         }
-        const msg = await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: body.content, status: "complete", authorName: name });
+        const msg = await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: body.content, status: "complete", authorName: name, authorId: actor.id });
         await tx`UPDATE conversations SET updated_at = now() WHERE id = ${conv.id}`;
         return { before: conv, row, msg };
       });

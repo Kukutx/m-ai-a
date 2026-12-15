@@ -1092,7 +1092,7 @@ export async function listOwnedConversations(
     SELECT *, ${waitExpiry(sql)} FROM conversations
     WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
       AND subject_id = ${owner.subjectId} AND deleted_at IS NULL
-      ${before ? sql`AND (updated_at, id) < (SELECT updated_at, id FROM conversations WHERE id = ${before})` : sql``}
+      ${before ? sql`AND (updated_at, id) < (SELECT updated_at, id FROM conversations WHERE tenant_id = ${owner.tenantId} AND id = ${before})` : sql``}
     ORDER BY updated_at DESC, id DESC
     LIMIT ${limit}`;
 }
@@ -1131,13 +1131,27 @@ export async function getMessage(sql: Tx, tenantId: string, id: string): Promise
 
 export async function insertMessage(
   sql: Tx,
-  m: { tenantId: string; conversationId: string; role: "user" | "assistant"; content: string; status: Message["status"]; authorName?: string | null; runId?: string },
+  m: {
+    tenantId: string;
+    conversationId: string;
+    role: "user" | "assistant";
+    content: string;
+    status: Message["status"];
+    authorName?: string | null;
+    /** Who wrote a person's message: the console user or API key (1.0.51, in message_authors). Never shown. */
+    authorId?: string;
+    runId?: string;
+  },
 ): Promise<MessageRow> {
   const id = newId("msg");
   const rows = await sql<MessageRow[]>`
     INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, author_name, run_id)
     VALUES (${id}, ${m.tenantId}, ${m.conversationId}, ${m.role}, ${m.content}, ${m.status}, ${m.authorName ?? null}, ${m.runId ?? null})
     RETURNING *`;
+  // Who wrote it, in a table of its own (061): messages keeps its row type for the servers of the previous version.
+  if (m.authorId) {
+    await sql`INSERT INTO message_authors (message_id, conversation_id, tenant_id, author_id) VALUES (${id}, ${m.conversationId}, ${m.tenantId}, ${m.authorId})`;
+  }
   return rows[0]!;
 }
 
@@ -1238,12 +1252,51 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   updatedAt: iso(r.updated_at),
 });
 
+/** The conversation lists' filters (1.0.51: sites, assistant, search, unanswered requests, the caller's sites). */
+export interface ConversationFilter {
+  handoff?: "waiting" | "active" | "resolved" | "any" | undefined;
+  assigneeId?: string | undefined;
+  sort?: "recent" | "waiting_oldest" | undefined;
+  widgetId?: string | undefined;
+  assistantId?: string | undefined;
+  /** Words in the title, the reason of the request or the visitor's id. */
+  q?: string | undefined;
+  /** With `handoff=waiting`: only the requests waiting longer than `staleHours`, or none of them. */
+  stale?: "only" | "exclude" | undefined;
+  staleHours?: number | undefined;
+  /** The sites the caller works on; null or absent: every site. */
+  scope?: string[] | null | undefined;
+}
+
+/** The organization's hours after which a request nobody took is unanswered (1.0.51). */
+export const DEFAULT_STALE_HOURS = 24;
+export async function staleHours(sql: Tx, tenantId: string): Promise<number> {
+  const [t] = await sql<{ inbox_stale_hours: number | null }[]>`SELECT inbox_stale_hours FROM tenants WHERE id = ${tenantId}`;
+  return t?.inbox_stale_hours ?? DEFAULT_STALE_HOURS;
+}
+
+/** `%…%` for ILIKE, the pattern characters taken literally. */
+const contains = (q: string) => `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+
+/** Since when a request waits for the queue: the last hand-back after it, else the request (see waitingSince). */
+const QUEUED_SINCE = "GREATEST(c.handoff_at, c.handoff_released_at)";
+
+/** The filters other than the inbox state, shared by the list and the counts. Every column is of `c`. */
+export function conversationWhere(sql: Tx, f: Omit<ConversationFilter, "handoff" | "sort" | "assigneeId" | "stale">) {
+  const q = f.q?.trim();
+  return sql`
+    ${f.scope ? sql`AND c.widget_id IN ${f.scope.length ? sql(f.scope) : sql`(NULL)`}` : sql``}
+    ${f.widgetId ? sql`AND c.widget_id = ${f.widgetId}` : sql``}
+    ${f.assistantId ? sql`AND c.assistant_id = ${f.assistantId}` : sql``}
+    ${q ? sql`AND (c.title ILIKE ${contains(q)} OR c.handoff_reason ILIKE ${contains(q)} OR c.subject_id ILIKE ${contains(q)} OR c.id = ${q})` : sql``}`;
+}
+
 export async function adminListConversations(
   sql: Tx,
   tenantId: string,
   limit: number,
   before: string | null,
-  filter: { handoff?: "waiting" | "active" | "resolved" | "any" | undefined; assigneeId?: string | undefined; sort?: "recent" | "waiting_oldest" | undefined } = {},
+  filter: ConversationFilter = {},
 ): Promise<AdminConversation[]> {
   const h = filter.handoff;
   // Longest waiting first: from the last hand-back after the request, else the request (see waitingSince).
@@ -1252,7 +1305,14 @@ export async function adminListConversations(
     ? sql``
     : waitingOldest
       ? sql`AND (GREATEST(c.handoff_at, c.handoff_released_at), c.id) > (SELECT GREATEST(handoff_at, handoff_released_at), id FROM conversations WHERE tenant_id = ${tenantId} AND id = ${before})`
-      : sql`AND (c.updated_at, c.id) < (SELECT updated_at, id FROM conversations WHERE id = ${before})`;
+      : sql`AND (c.updated_at, c.id) < (SELECT updated_at, id FROM conversations WHERE tenant_id = ${tenantId} AND id = ${before})`;
+  const hours = filter.staleHours ?? DEFAULT_STALE_HOURS;
+  const stale =
+    h !== "waiting" || !filter.stale
+      ? sql``
+      : filter.stale === "only"
+        ? sql`AND ${sql.unsafe(QUEUED_SINCE)} < now() - make_interval(hours => ${hours})`
+        : sql`AND ${sql.unsafe(QUEUED_SINCE)} >= now() - make_interval(hours => ${hours})`;
   const rows = await sql<(ConversationRow & { message_count: string })[]>`
     SELECT c.*, (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count, ${waitExpiry(sql, "c")}, ${channelProvider(sql, "c")}
     FROM conversations c
@@ -1263,9 +1323,46 @@ export async function adminListConversations(
       ${h === "active" ? sql`AND c.mode = 'human'` : sql``}
       ${h === "resolved" ? sql`AND c.handoff_resolved_at IS NOT NULL AND c.mode = 'assistant'` : sql``}
       ${filter.assigneeId ? sql`AND (c.assignee_id = ${filter.assigneeId} OR (c.assignee_key_id = ${filter.assigneeId} AND c.assignee_key_at = c.assigned_at))` : sql``}
+      ${stale}
+      ${conversationWhere(sql, filter)}
     ${waitingOldest ? sql`ORDER BY GREATEST(c.handoff_at, c.handoff_released_at), c.id` : sql`ORDER BY c.updated_at DESC, c.id DESC`}
     LIMIT ${limit}`;
   return rows.map(toAdminConversation);
+}
+
+/** How many requests each inbox view holds (1.0.51), with the list's site, assistant, search and scope filters. */
+export async function inboxCounts(
+  sql: Tx,
+  tenantId: string,
+  me: string,
+  filter: Omit<ConversationFilter, "handoff" | "sort" | "assigneeId" | "stale">,
+): Promise<{ waiting: number; unanswered: number; active: number; mine: number; resolved: number; waitingBySite: Record<string, number>; staleHours: number }> {
+  const hours = filter.staleHours ?? DEFAULT_STALE_HOURS;
+  const waiting = sql`c.handoff_at IS NOT NULL AND c.handoff_resolved_at IS NULL AND c.mode = 'assistant'`;
+  const [[n], bySite] = await Promise.all([
+    sql<{ waiting: string; unanswered: string; active: string; mine: string; resolved: string }[]>`
+      SELECT
+        count(*) FILTER (WHERE ${waiting}) AS waiting,
+        count(*) FILTER (WHERE ${waiting} AND ${sql.unsafe(QUEUED_SINCE)} < now() - make_interval(hours => ${hours})) AS unanswered,
+        count(*) FILTER (WHERE c.mode = 'human') AS active,
+        count(*) FILTER (WHERE c.mode = 'human' AND (c.assignee_id = ${me} OR (c.assignee_key_id = ${me} AND c.assignee_key_at = c.assigned_at))) AS mine,
+        count(*) FILTER (WHERE c.handoff_resolved_at IS NOT NULL AND c.mode = 'assistant' AND c.handoff_resolved_at >= now() - interval '30 days') AS resolved
+      FROM conversations c
+      WHERE c.tenant_id = ${tenantId} AND (c.handoff_at IS NOT NULL OR c.mode = 'human') ${conversationWhere(sql, filter)}`,
+    sql<{ widget_id: string; n: string }[]>`
+      SELECT c.widget_id, count(*) AS n FROM conversations c
+      WHERE c.tenant_id = ${tenantId} AND ${waiting} ${conversationWhere(sql, { ...filter, widgetId: undefined })}
+      GROUP BY c.widget_id`,
+  ]);
+  return {
+    waiting: Number(n?.waiting ?? 0),
+    unanswered: Number(n?.unanswered ?? 0),
+    active: Number(n?.active ?? 0),
+    mine: Number(n?.mine ?? 0),
+    resolved: Number(n?.resolved ?? 0),
+    waitingBySite: Object.fromEntries(bySite.map((r) => [r.widget_id, Number(r.n)])),
+    staleHours: hours,
+  };
 }
 
 export async function adminGetConversation(sql: Tx, tenantId: string, id: string): Promise<ConversationRow | null> {

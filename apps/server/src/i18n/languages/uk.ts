@@ -4,7 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Українська",
   englishName: "Ukrainian",
-  address: { default: "formal" },
+  address: { default: "formal", informal: { takeoverGreeting: "Привіт, я {operator}. Чим можу тобі допомогти?" } },
   messages: {
     extractiveIntro: "Ось що вдалося знайти в доступних джерелах:",
     extractiveNothing:
@@ -29,6 +29,7 @@ export default {
     draftNothingNew: "Відвідувач нічого не написав після останньої відповіді команди.",
     draftFailed: "Модель не повернула чернетку. Спробуйте ще раз або перевірте модель у розділі «Моделі ШІ».",
     teamName: "Оператор",
+    takeoverGreeting: "Добрий день, я {operator}. Чим можу вам допомогти?",
     officialStep: "Перевірка офіційних сайтів",
     officialNotOnSite: "Цієї інформації немає на сайті: її взято з сайту {source} ({link}).",
     quotesModeNotice: "Асистент відповідає уривками з джерел, без власного підсумку.",

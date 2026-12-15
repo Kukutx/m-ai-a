@@ -1,77 +1,150 @@
 # The new console: notes for its designer
 
 The new console is built from [shadcn/ui](https://ui.shadcn.com) components (style "new-york", Radix primitives,
-Tailwind CSS 4, Lucide icons), copied into the repository and owned here. Today's look is shadcn's neutral theme with
-the product's blue accent: a starting point, meant to be replaced by your design without rewriting screens.
+Tailwind CSS 4, Lucide icons), copied into the repository and owned here. Its look is a **theme**: data in
+`packages/tokens`, never values in a component. The default theme, `m-ai-a`, is the designer's console of December
+2026 with the fixes below; `institutional` is a neutral public-administration look (blue, the platform's fonts, flat
+buttons, small corners). An installation picks one; an organisation's colour goes on top of either.
 
 ## Where the look lives
 
-One file holds every value of the look: [`packages/tokens/src/console.ts`](../../packages/tokens/src/console.ts).
+| File | What it holds |
+|---|---|
+| [`packages/tokens/src/themes.ts`](../../packages/tokens/src/themes.ts) | `THEMES`: each theme's colours light and dark, its accent, its gradients (or `null`: flat), its tints, radius, density, control border, fonts, text sizes, label tracking and shadows. `themeColors()` works out the accent-based colours and makes each one that carries text readable; `themeShape()` gives the rest as CSS variables |
+| [`packages/tokens/src/console.ts`](../../packages/tokens/src/console.ts) | what every theme shares: the focus line, the smallest target, the side menu's widths, the letter spacing of codes; `consoleLight` / `consoleDark` / `consoleShape` are the default theme's values |
+| [`packages/tokens/src/fonts.ts`](../../packages/tokens/src/fonts.ts), `packages/tokens/fonts/` | the brand's fonts (Poppins, Outfit), Latin subset in WOFF2 with their licence (`OFL.txt`), served with the console; never from Google's servers |
+| [`packages/tokens/src/brand.ts`](../../packages/tokens/src/brand.ts) | an organisation's colour in place of the accent, by the active theme's rules |
+| [`packages/tokens/src/contrast.ts`](../../packages/tokens/src/contrast.ts) | every pair of colours a component draws, measured in every theme and scheme, with nine organisation colours too |
 
-| In console.ts | What it sets | Tailwind names the components use |
-|---|---|---|
-| `consoleLight`, `consoleDark` | every colour, light and dark | `bg-primary`, `text-muted-foreground`, `border-input`, `bg-overlay` … |
-| `consoleShape.radius` | the base corner radius | `rounded-xs`, `-sm`, `-md`, `-lg`, `-xl`: 0.4, 0.6, 0.8, 1 and 1.4 times it |
-| `consoleShape.radiusPill` | the ends of badges and avatars | `rounded-pill` (round; `0rem` squares them) |
-| `consoleShape.spacing` | density: one step of space | every padding, gap, height and icon size (`p-4`, `gap-2`, `h-9`, `size-4`) |
-| `consoleShape.text` | text sizes and line heights, in rem | `text-xs` … `text-3xl` |
-| `consoleShape.shadow` | depth | `shadow-2xs` … `shadow-lg` |
-| `consoleShape.focus` | the keyboard focus line and the halo around fields | used by every control |
-| `consoleShape.fontSans`, `fontMono` | type | `font-sans`, `font-mono` |
-| `consoleShape.trackingCode` | letter spacing of one-time codes | `tracking-code` |
-| `consoleShape.targetMin` | the smallest control at any density (24 px at 100 % text, WCAG 2.5.8) | `min-h-(--target-min)` on `xs` buttons |
-| `consoleShape.sidebar` | the side menu's widths: open, folded, phone drawer | `--sidebar-width`, `-icon`, `-mobile` |
+| Value | Tailwind names the components use |
+|---|---|
+| colours (`light`, `dark`) | `bg-primary`, `text-heading`, `border-input`, `bg-field`, `bg-track`, `text-success`, `bg-count` … |
+| `radius` | `rounded-xs`, `-sm`, `-md`, `-lg`, `-xl`: 0.4, 0.6, 0.8, 1 and 1.4 times it |
+| `radiusPill` | `rounded-pill` (badges, avatars, switches; `0rem` squares them) |
+| `spacing` | density: every padding, gap, height and icon size (`p-4`, `gap-2`, `h-9`, `size-4`) |
+| `controlBorder` | `border-(length:--control-border)` on fields and outlined buttons |
+| `fonts.text`, `fonts.heading`, `fonts.mono` | `font-sans` (the page), `font-heading` (titles, figures, the product name), `font-mono` |
+| `text` | `text-2xs` … `text-3xl`, in rem, nothing under 0.6875rem (11 px at 100 %) |
+| `trackingLabel` | `tracking-label` (small upper-case labels: menu sections, the line above a page title, table headings) |
+| `shadow` | `shadow-2xs` … `shadow-lg`; the main button's own is `--button-shadow` |
+| `gradient` | `bg-(image:--button-fill)`, `--button-fill-hover`, `--decor-fill`, `--tint-fill` (below) |
 
 ```
-packages/tokens/src/console.ts   (data)
+packages/tokens/src/themes.ts, console.ts   (data)
         │  pnpm --filter @m-ai-a/tokens generate
         ▼
-packages/tokens/generated/console.css   (CSS variables + the Tailwind theme; never edited by hand)
+packages/tokens/generated/console.css   (the default theme on :root, every other under
+        │                                [data-console-theme="<name>"], light and dark; never edited by hand)
         ▼
 components use the Tailwind names only
 ```
 
 Tailwind's own text sizes, radii, shadows and fonts are cleared in the generated theme, so a component can use only
-what the tokens define. No component or page writes a colour, a pixel size, a radius, a font, a text size or a shadow
-of its own; `apps/console/test/catalog.test.ts` fails if one does, in the kit, in every page and in the gallery:
+what the tokens define. No component, page, stylesheet or the page itself (`index.html`) writes a colour (hex,
+`rgb()`, a named colour), a pixel size, a radius, a font family, a text size or a shadow of its own;
+`apps/console/test/catalog.test.ts` fails if one does, in the kit, every page, the gallery and the stylesheets:
 in a class, in an arbitrary property (`[border-radius:…]`), in a rem size in brackets (`h-[2.3rem]` would ignore the
-density) or in an inline style (a style object may set only custom properties). It also fails on a radius, shadow,
-text size or font name the tokens do not define (`rounded-2xl`, `shadow-xl`, `text-4xl`): those draw nothing.
-So a new design is a change of values in that one file, plus layout changes in the screens where the design asks
-for them. Then run `pnpm --filter @m-ai-a/tokens generate` and `pnpm --filter @m-ai-a/tokens test`.
+density), in an inline style (a style object may set only custom properties) or as a font family name any theme's
+stacks hold. It also fails on a radius, shadow, text size or font name the tokens do not define (`rounded-2xl`,
+`shadow-xl`, `text-4xl`): those draw nothing. The exceptions are one list in that test, each with its reason (today:
+the white behind a QR code, which a camera reads whatever the theme, and the gallery's swatch of the decoration).
+The check reads what is written in the files, strings inside a `${…}` of a template included; it cannot follow
+classes kept in a variable (`className={CLS}`), so keep a page's classes written where they are used.
+After changing a theme, run `pnpm --filter @m-ai-a/tokens generate` and `pnpm --filter @m-ai-a/tokens test`.
+
+### Themes: which one, and adding one
+
+- **Which one:** `m-ai-a` unless the installation picks another. `setThemeName()` (`packages/ui/src/lib/theme.ts`)
+  writes it on `<html>` as `data-console-theme="<name>"` (the default theme removes the attribute) and repaints the
+  organisation's colour by that theme's rules; the sign-in pages call it with `brand.theme` when the server sends
+  one. The server's side is still to come with the server and protocol change of the new look: an installation
+  setting (`console-theme`; absent or unknown: `m-ai-a`), written on `<html>` in the page the server sends and sent
+  as `brand.theme` with the sign-in page and the signed-in person. Until then every installation shows `m-ai-a`, and
+  the gallery switches themes to try them. The attribute is not `data-theme`: the classic console uses that for
+  light and dark.
+- **Adding one:** a new entry in `THEMES` with every colour light and dark (the test fails on a missing one), and its
+  name in `ThemeName`. No component changes. The contrast test measures it at once, with organisation colours too.
+- **Turning things off:** `gradient: null` gives flat buttons, a flat chosen menu entry and no coloured shadow, and
+  every screen still looks finished; `tint: null` keeps the theme's neutral hover surface; `fonts` set to the
+  platform's stack (`SYSTEM_FONT`) downloads no font file (a file loads only when a stack names its family).
+- **Mascot and logos** are installation settings, never required: with no logo the product's name stands alone and
+  the layout closes up (no empty box, no letter in a square).
 
 ### Changing the brand colour, the density, the radius
 
-- **Brand colour:** `DEFAULT_ACCENT` and `DEFAULT_ACCENT_DARK` in `packages/tokens/src/roles.ts`; they become
-  `primary` and `ring` (made readable, see below). Any other colour: its entry in `consoleLight` / `consoleDark`.
-- **Density:** `consoleShape.spacing`. 0.25rem is shadcn's; about 0.225rem is compact, 0.275rem roomy. Every
-  control, gap and padding follows; text sizes do not (they are `consoleShape.text`).
-- **Radius:** `consoleShape.radius`. The other radii are in proportion to it, so 0 makes every corner square.
-  Badges and avatars keep round ends (`consoleShape.radiusPill`); set it to `0rem` too for a square look. Radio
+- **Brand colour:** the theme's `accent`; `primary`, `ring`, the gradients and the tints are worked out from it and
+  made readable. Any other colour: its entry in the theme's `light` / `dark`.
+- **Density:** the theme's `spacing`. 0.25rem is shadcn's; about 0.225rem is compact, 0.275rem roomy. Every
+  control, gap and padding follows; text sizes do not (they are the theme's `text`).
+- **Radius:** the theme's `radius`. The other radii are in proportion to it, so 0 makes every corner square.
+  Badges, avatars and switches keep round ends (`radiusPill`); set it to `0rem` too for a square look. Radio
   buttons and status dots stay round (`rounded-full`): they are circles.
-- **Text sizes, shadows, focus:** their entries in `consoleShape`, in rem for sizes.
+- **Text sizes, shadows:** the theme's `text` and `shadow`, in rem for sizes; focus is `consoleShape.focus`.
 
-The gallery (below) lets you try a brand colour, a density and a radius on every component before changing the file.
+The gallery (below) lets you try a theme, a brand colour, a density and a radius on every component before changing
+the file.
+
+## The designer's look, the default theme
+
+Her values and where they live in `THEMES["m-ai-a"]`; the ones the contrast test refused were changed, with the
+reason. Her later accessible values (sign-in pages, 2026-12-15) replace her first console values where they differ.
+
+| Her value | Where | Kept or changed, and why |
+|---|---|---|
+| primary `#0B7F86` | `accent`; the main button's middle stop | as text on her page background `#F3F6F6` it is 4.40:1, so `primary` (links, the line above a title, outlined buttons) comes out `#0B7A81` (4.70) |
+| button `#0A6A71` → `#0B7F86` at 55 % → `#0E7F62`, 120° | `gradient.button`, `gradient.angle`, `gradient.via` | hers; white on every point of it at 4.78:1 or more (measured along the blend, not only at the stops). In dark her first stop is 2.6:1 on the card, so there it is lifted to `#1C747B` (3:1, same hue) |
+| her first gradient `#0B6F7A` → `#0E8F86` → `#22B27F` | `gradient.decor` | white on its end is 2.71:1, so it is decoration only (chart areas, shapes without text): never under text, a test makes sure |
+| text `#2B3F42`, titles `#12302F`, secondary `#5D7275` | `foreground`, `heading`, `muted-foreground` | hers |
+| pale labels `#8EA3A5` (menu sections, table headings) | `muted-foreground` | 2.65:1 on white: they use her secondary text colour, with her upper case and letter spacing (`tracking-label`) |
+| placeholder `#5F7376`, field `#F7FAFA` | `placeholder`, `field` | hers |
+| field border `#7F9395` (first `#DDE8E8`) | `input` | `#809092`: hers is 3.23:1 on white but 2.96 on her page background, and a control's border needs 3:1 |
+| error `#B3261E` on `#FDECEA`; warning `#7A4A00` on `#FFF4E0`; success `#13795B` on `#E1F5EC` | `destructive`, `destructive-soft`, `warning`, `warning-soft`, `success`, `success-soft` | hers |
+| counter `#C8352A` (first `#EF5A4C`, 3.37:1) | `count` | hers |
+| chart line `#F0A43A` | `chart-2` | `#D48210`: hers is 2.08:1 on white as a line; the lighter tone can fill areas |
+| page `#F3F6F6`, cards white, borders `#DDE8E8` | `background`, `card`, `border` | hers |
+| chosen menu entry: tint of her gradient | `activeTint` → `--tint-fill` | a tint of the accent and of the gradient's end, opaque; its text in `sidebar-primary` (`#06747A`) is held to 4.6:1 at both ends and measured along the blend |
+| chosen segment: white raised item | `toggle.tsx` (outline) | with a primary border: the white item alone is about 1.2:1 against the groove, a choice needs 3:1 (WCAG 1.4.11) |
+| avatar circles in the gradient, with initials | `avatar.tsx` (`variant="brand"`) | the button fill, which carries text, not the decoration |
+| Poppins (text), Outfit (titles, figures) | `fonts`, `packages/tokens/fonts/` | hers, served from the console |
+| sizes in px (labels at 10–10.5 px) | `text` | in rem, so they follow the person's text size; nothing under 11 px |
+| radii 10–14, field and outlined button border 1.5 px | `radius` (0.625rem), `controlBorder` | hers |
+| soft shadows tinted with her darkest teal | `shadow` | hers |
+| light only | `dark` | a dark scheme from her hues, measured as the light one |
+| no phone layout | the existing phone shell | the menu as a sheet from a bar at the top, in her colours |
+
+An organisation's colour follows her rule for customers: its button runs from a darker shade into the colour itself
+(her second colour is optional and is the primary when not given), and the decoration takes her lightness and
+chroma but not her turn of hue, so a red stays red (taking the teal's turn towards green, it ended in magenta).
+
+### The decoration and the fills
+
+The theme's gradients are drawn through four variables: `--button-fill` and `--button-fill-hover` (main buttons,
+the brand avatar, a switch that is on), `--tint-fill` (the chosen menu entry) and `--decor-fill` (decoration only).
+They are declared with each scheme's colours, not on `:root`: a variable that reads others is worked out where it is
+declared, so an organisation's colour or a dark panel inside a light page gets its own. The decoration goes only on
+an element with `aria-hidden="true"` and nothing inside (the catalogue test checks it).
 
 ## The gallery: every component in one place
 
 `/console/gallery`, for owners and admins (not in the menu): every component in every variant, light and dark side by
-side, with the colours, text sizes, radii and shadows they are drawn from. Menus and dialogs open in the theme of the
-side they belong to. Three controls try an organisation's colour (as it can be saved: `#` and six hex digits), a density and a radius
-without saving anything. They apply to the two panels only; the page's own header keeps the live theme.
+side, with the colours, fills, text sizes, radii and shadows they are drawn from. Menus and dialogs open in the theme
+of the side they belong to. Four controls try a theme (on the whole page, given back when you leave), an
+organisation's colour (as it can be saved: `#` and six hex digits), a density and a radius without saving anything.
 The page is `src/gallery/Gallery.tsx`; a new component or variant is added there too.
 
 ## From a Figma or shadcn theme to the tokens
 
 shadcn themes (the shadcn Figma kits, the theme builders on ui.shadcn.com or tweakcn) use the same variable names the
-tokens use. Copy each value across, light into `consoleLight` and dark into `consoleDark`, as hex (`#1d4ed8`):
+tokens use. Copy each value across into a theme's `light` and `dark` in `themes.ts`, as hex (`#1d4ed8`); the
+product's own names (`heading`, `field`, `track`, `divider`, the status colours, `count`, `placeholder`) are filled
+in the same way:
 
 | Figma / shadcn variable | What it colours here |
 |---|---|
 | `background`, `foreground` | the page and its text |
 | `card`, `card-foreground` | panels, the sign-in card, table frames |
 | `popover`, `popover-foreground` | menus |
-| `primary`, `primary-foreground` | main buttons, links, the active state; **the organisation's own colour replaces it** |
+| `primary` | goes into the theme's `accent`: `primary`, the buttons' fill, links and the active state are worked out from it; **the organisation's own colour replaces it** |
 | `secondary`, `secondary-foreground` | secondary buttons, step numbers |
 | `muted`, `muted-foreground` | quiet surfaces; hints and secondary text |
 | `accent`, `accent-foreground` | hover and selected rows of menus (a quiet surface, not the brand colour) |
@@ -81,25 +154,28 @@ tokens use. Copy each value across, light into `consoleLight` and dark into `con
 | `ring` | the focus ring |
 | `overlay` | the dimming behind dialogs and the phone menu |
 | `sidebar`, `sidebar-*` | the side menu |
-| `radius` (`consoleShape`) | the base radius |
+| `radius` (the theme's) | the base radius |
 
 ## The organisation's brand
 
 Each organisation brings its name, its logo and its colour (Settings, branding; the server sends them as `brand` with
-the signed-in person and with the sign-in page). Name and logo are shown as they come. The colour goes through
-`brandVars` (`packages/tokens/src/brand.ts`): it replaces `primary`, `ring` and their sidebar twins at run time, on top
-of the same tokens, darkened or lightened until it stays readable. Nothing else changes per organisation, so a design
-works for every organisation if it works with any primary colour. Per-organisation choices beyond these three are not
-built yet; they would be more entries for `brandVars`, never values in a component.
+the signed-in person and with the sign-in page). Name and logo are shown as they come; with no logo, the name alone.
+The colour goes through `brandVars` (`packages/tokens/src/brand.ts`): it takes the place of the theme's accent at run
+time, so `primary`, `ring`, the gradients, the tints and their sidebar twins follow it by the active theme's rules,
+darkened or lightened until each stays readable. Nothing else changes per organisation, so a design works for every
+organisation if it works with any accent; the contrast test runs every pair with nine organisation colours.
 
 ## What the design keeps, whatever it looks like
 
 - **Contrast, WCAG 2.2 AA, tested on every pair:** text 4.5:1 on its background; the border of a field and the focus
   ring 3:1. shadcn's own neutral theme misses this in two places, which is why `muted-foreground` and `input` differ
   from it today. A theme below AA fails the test with the pair and its ratio.
-- **Any primary colour stays readable:** the organisation's colour and the product's own `primary` are darkened or
-  lightened until they are readable as text, as a button and as a button under the pointer (shadcn draws it at 90 %
-  then; `packages/tokens/src/accent.ts`), so a slightly different shade may come out than the one written.
+- **Any primary colour stays readable:** the organisation's colour and the theme's accent are darkened or lightened
+  until they are readable as text, as a button and under the pointer (`primary-hover`, `button-hover-*`;
+  `packages/tokens/src/accent.ts`, `themes.ts`), so a slightly different shade may come out than the one written.
+  Text on a gradient is held to 4.6:1 at its stops and measured at its worst point along the blend. Each stop of the
+  main button also stands 3:1 apart from the card and the page (a switch that is on, a button's shape): a dark
+  organisation colour on a dark page is lifted as far as its white text allows.
 - **Keyboard focus you can see:** buttons, links, checkboxes and the like get a line in the `ring` colour around them
   (`consoleShape.focus`, 2 px today; `packages/ui/src/styles.css`), because shadcn's own ring, the ring colour at
   50 %, is about 2.3:1 on white. Text fields, text areas and selects show focus as shadcn draws it: their border turns
@@ -109,7 +185,8 @@ built yet; they would be more entries for `brandVars`, never values in a compone
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
   laptop (1366 × 768).
 - **Fonts ship with the console** or are the system's: nothing is loaded from another site (the page rule forbids it).
-- **Formal and calm** (public administration): no gradients, glows, mascots or emoji in the interface.
+- **No emoji in the interface.** Gradients, the mascot and logos belong to a theme or an installation, never to a
+  component: each can be off, and every screen still looks finished.
 
 ## Screens and where they live
 
@@ -120,8 +197,8 @@ built yet; they would be more entries for `brandVars`, never values in a compone
 | Two-step verification: code, recovery code | `src/signin/SignIn.tsx` (`SecondFactorStep`), `src/signin/CodeField.tsx` |
 | Set up the authenticator app (QR code, key, code) | `src/signin/TotpEnrolment.tsx` |
 | Recovery codes, shown once | `src/signin/RecoveryCodes.tsx` |
-| The frame of the console: side menu by category, drawer on phones, account menu | `src/shell/AppShell.tsx`, menu entries in `src/shell/nav.ts` |
-| Page title and description | `src/shell/PageHeading.tsx` |
+| The frame of the console: side menu by category with the organisation's mark, a bar on phones that opens it as a sheet, account menu | `src/shell/AppShell.tsx`, menu entries in `src/shell/nav.ts` |
+| Page title, the line above it (its group in the menu), description | `src/shell/PageHeading.tsx` |
 | Widgets (read-only list; cards on phones, a table on computers) | `src/pages/WidgetsPage.tsx` |
 | A page not moved yet ("still in the classic console"), page not found | `src/pages/ClassicPage.tsx` |
 | The component gallery | `src/gallery/Gallery.tsx` |
@@ -131,8 +208,8 @@ organisation's menu and brand). The platform area, Proxima's view of every organ
 menu beside it under `/console/platform/`; the gallery has its own frame at `/console/gallery`.
 
 The components themselves are in `packages/ui/src/components/ui/` (button, input, field, card, alert, badge, table,
-dialog, sheet, dropdown menu, sidebar, empty, skeleton, spinner, checkbox, radio group, avatar, breadcrumb, tooltip,
-separator). A new one is added from shadcn's registry and then held to the same rules: tokens only, looks as variants.
+dialog, sheet, dropdown menu, sidebar, empty, skeleton, spinner, checkbox, radio group, switch, avatar, breadcrumb,
+tooltip, separator, toggle, toggle group). A new one is added from shadcn's registry and then held to the same rules: tokens only, looks as variants.
 
 ## Components and variants
 
@@ -141,24 +218,58 @@ width, grid, alignment), never its look; the catalogue test fails on a page that
 type, border, corner or shadow. A look a page needs becomes a variant here, and the gallery shows it.
 
 Variants added to shadcn's, each marked `m-ai-a:` in the code:
-- `Button`: `variant="quiet"` (a secondary link: muted and underlined), `size="inline"` (a link-style button inside
+- `Button`: the default is the theme's fill (its gradient, or flat) with its shadow, text in `button-foreground`;
+  `outline` is the secondary button, outlined in the primary on the card. `variant="quiet"` (a secondary link:
+  muted and underlined), `size="inline"` (a link-style button inside
   text, with no box), `wrap` (a long label wraps instead of running out of the button, its icon beside the first
-  word; the sign-in screens use it).
+  word; the button keeps the box of its size, as tall with an icon or a spinner as without; the sign-in screens use
+  it).
 - `Input`: `variant="otp"` (a one-time code: large, monospaced, spaced) and `variant="code"` (a recovery code).
 - `Label`: `variant="option"` (beside a checkbox or radio button: regular weight, may wrap).
 - `Empty`: `variant="outline"` (the dashed frame).
+- `Card`: `size="sm"` (less space inside, for a figure; as shadcn's newer card); `CardTitle variant="figure"` (a
+  large figure with digits of equal width) and `variant="figure-fit"` (a long figure, such as two numbers, kept on one
+  line: as large as its card's wrapper, `@container/figure`, allows, up to the figure's size).
+- `Toggle`, `ToggleGroup` (a choice of a few, such as the period of a page with figures): with `variant="outline"`
+  the group is a segmented choice, a groove (`track`) with rounded items; the chosen one is a raised card with its
+  text in the primary and a primary border, which stands at 3:1 and more against the groove (WCAG 1.4.11), so the
+  choice rests neither on the white fill (about 1.2:1) nor on the hue alone.
+- `Badge`: status labels `success`, `warning`, `attention`, `neutral` (text on its soft surface), with `BadgeDot`
+  before the text; `count`, a counter (a solid dot with its number).
+- `Switch`: 34 × 20 with a 16 knob; on, the main buttons' fill; off, the controls' border colour (3:1).
+- `AvatarFallback`: `variant="brand"` (the signed-in person: the button fill) and `variant="soft"` (others: the tint).
+- `Alert`: `destructive` is her error message, the error colour on `destructive-soft`, without a frame.
+- `CardTitle`, dialog, sheet and empty titles: the heading font and colour; `figure` in bold.
+- `Table`: headings as small upper-case labels; rows parted by the quiet `divider`.
+- `Sidebar`: section titles as small upper-case labels; the chosen entry on `--tint-fill` with its text and icon in
+  `sidebar-primary`; icons in `icon`; the counter as `count`; the person's block at the foot under a line.
+- `Input`: the field surface, the theme's control border, the `placeholder` colour.
 
 Other changes to shadcn's components, each marked `m-ai-a:` in the code:
 - Every fixed value moved to the tokens: the focus halo and ring widths, the checkbox and tooltip-arrow radii, the
   text colour of destructive buttons and badges (`destructive-foreground`), the overlay behind dialogs (`overlay`),
   the round ends of badges and avatars (`rounded-pill`), the side menu's widths, pixel nudges (now steps of
   `spacing`), and the dialog's distance from the screen's edge and the menus' least width (steps of `spacing` too).
-- `button.tsx`: `outline` sets its text colour, so it stays readable inside a coloured alert; a destructive button in
-  dark mode is 60 % at rest and 50 % under the pointer (shadcn's turns it 90 %, below 4.5:1). `xs` and `icon-xs` are
-  never smaller than `--target-min`, even at a compact density.
+- `button.tsx`: `outline` sets its text colour, so it stays readable inside a coloured alert; a destructive button is
+  solid in both schemes, `destructive-hover` under the pointer (shadcn's turns it 90 %, below 4.5:1, and 60 % in
+  dark). `xs` and `icon-xs` are never smaller than `--target-min`, even at a compact density.
 - `alert.tsx`: the title wraps instead of being cut to one line.
+- `dialog.tsx`: a dialog is never taller than the screen (less a margin); a taller one (a phone held sideways, large
+  text, 400 % zoom) scrolls inside, so its title, its close button and its actions can always be reached. On a screen
+  at least 18rem high (the kit's `tall` variant, `packages/ui/src/styles.css`) its footer (the actions) stays in view
+  at its foot while the rest scrolls, on the dialog's own background; below that the whole dialog scrolls, because
+  the footer (about 120 px with its buttons stacked) would leave almost nothing of a dialog at 400 % zoom on a 720 px
+  screen (180 px high). A media query reads rem at the person's text size, as the footer's height follows it: 18rem
+  is 288 px at 16 px text and 360 px at 125 %, so a phone held sideways (390 px) keeps the footer at both. While
+  more content is below the footer, a hairline on its top shows it goes on underneath (scroll-state queries, where
+  the browser has them); the dialog's scroll padding keeps a focused item above the footer (WCAG 2.4.11), and the
+  footer keeps clear of the focus ring of the control just above it. `DialogFooter` must be a direct child of
+  `DialogContent`: the scroll padding finds it with `has-[>[data-slot=dialog-footer]]`, and its margins assume the
+  dialog's `gap-4` and `p-6`. A footer inside a `<form>` would lose the scroll padding and overlap the last field:
+  keep it after the form and link its submit button with `form="…"`.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
+- `badge.tsx`: the default badge turns `primary-hover` under the pointer; a destructive one is solid in both schemes.
 - Menus, dialogs, drawers and tooltips open inside a `PortalContainer` when there is one (`packages/ui/src/lib/portal.ts`),
   so in the gallery they take their side's theme.
 - `sidebar.tsx` does not write its `sidebar_state` cookie: the console's only cookie is its session.

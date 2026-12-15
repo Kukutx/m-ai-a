@@ -307,7 +307,8 @@ function PasswordStep({
             </Button>
           </>
         ) : null}
-        <div className="border-t pt-4 text-center">
+        {/* A flex box, not a line of text: the button's top meets the padding instead of following the text's baseline. */}
+        <div className="flex flex-col items-center border-t pt-4">
           <Button wrap type="button" variant="quiet" size="sm" onClick={onKey}>
             <KeyRound aria-hidden="true" />
             {t("Sign in with the admin key")}

@@ -16,6 +16,7 @@ import { mcpServers } from "../views/mcp.js";
 import { models } from "../views/models.js";
 import { overview } from "../views/overview.js";
 import { playbooks } from "../views/playbooks.js";
+import { replies } from "../views/replies.js";
 import { settings } from "../views/settings.js";
 import { team } from "../views/team.js";
 import { webhooks } from "../views/webhooks.js";
@@ -49,4 +50,6 @@ export const VIEWS = {
   settings: { title: tx("Settings"), render: settings, perm: "security:manage" },
   // Not in the menu: opened from the account menu.
   account: { title: tx("My account"), render: account, perm: null },
+  // Not in the menu: opened from the Inbox, where quick replies are used.
+  replies: { title: tx("Quick replies"), render: replies, perm: "conversations:read" },
 };

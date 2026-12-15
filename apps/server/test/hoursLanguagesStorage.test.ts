@@ -63,14 +63,17 @@ describe("nothing changes while nothing new is set", () => {
     const search = " When the user asks which events there are, or how many, on a date or in a period, call it with `from` and `to` worked out from the current date: list only events whose dates fall in that period, and give how many there are from the count it returns, never one of your own or one no result states.";
     const dates = " An event's own days are event_start and event_end, with event_start_when and event_end_when.";
     const order = "by their event days, else a date";
+    // 1.0.51: source numbers as plain text, never as a link's text.
+    const plain = ", as plain text and never as a link's text";
     for (const [name, p] of promptCases(AnswerStyle.parse)) {
       if (p.system) {
         const prompt = buildSystemPrompt(p.system);
         expect(prompt.includes(search), name).toBe(Boolean(p.system.tools?.search));
         expect(prompt, name).toContain(dates);
         expect(prompt, name).toContain(order);
-        // Keep checking every byte outside the three additions for dated events.
-        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date"));
+        expect(prompt, name).toContain(plain);
+        // Keep checking every byte outside the three additions for dated events and the one on source numbers.
+        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, ""));
       } else now[name] = digest(buildUserTurn(p.user!));
     }
     expect(Object.keys(now).length).toBeGreaterThan(400);
@@ -98,15 +101,18 @@ describe("nothing changes while nothing new is set", () => {
     }
   });
 
-  it("gives every form of address the same server texts until a language has its own", () => {
+  it("gives every form of address the same server texts, but for those a language has in that form (1.0.51: the take-over greeting)", () => {
     for (const l of LANGUAGES)
       for (const address of ["default", "formal", "informal"] as const) {
-        expect(messages(l, address)).toBe(messages(l));
+        const forms = LANGUAGE_FILES[l].address as LanguageAddress;
+        const own = address === "default" || address === forms.default ? {} : (forms[address] ?? {});
+        expect(Object.keys(own)).toEqual(Object.keys(own).length ? ["takeoverGreeting"] : []);
+        expect(messages(l, address)).toEqual({ ...messages(l), ...own });
         expect(localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff", address)).toBe(localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff"));
         const assistant = { handoff: { message: LANGUAGE_FILES.en.messages.handoff }, style: { address } };
         expect(handoffMessage(assistant, { language: l, found: l })).toBe(handoffMessage({ handoff: assistant.handoff }, { language: l, found: l }));
       }
-    expect(addressLanguages()).toEqual({ formal: [], informal: [] });
+    expect(addressLanguages()).toEqual({ formal: ["it", "zh", "es", "pt"], informal: ["fr", "de", "ja", "sl", "ro", "sq", "uk"] });
   });
 });
 
@@ -360,7 +366,7 @@ describe.skipIf(!DB)("storage and the admin API (postgres)", () => {
   });
 
   it("lists in the defaults, per form of address, the languages whose texts change", async () => {
-    expect((await admin("GET", "/defaults")).address).toEqual({ formal: [], informal: [] });
+    expect((await admin("GET", "/defaults")).address).toEqual({ formal: ["it", "zh", "es", "pt"], informal: ["fr", "de", "ja", "sl", "ro", "sq", "uk"] });
   });
 
   it("stores operator hours per organization; an unreadable value is always open", async () => {

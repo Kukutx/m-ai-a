@@ -2,13 +2,13 @@
 
 For the people who answer visitors who asked to talk to a person. You need no technical knowledge, only a console account with the **Agent** role (owners and admins can answer too).
 
-Contents: [How it works](#how-it-works-in-one-minute) · [Before you start](#before-you-start) · [The Inbox](#the-inbox-screen) · [Step by step](#step-by-step) · [The AI draft](#the-ai-draft) · [What the visitor sees](#what-the-visitor-sees) · [Good practice](#good-practice-and-tone) · [What not to do](#what-not-to-do) · [Questions](#common-questions)
+Contents: [How it works](#how-it-works-in-one-minute) · [Before you start](#before-you-start) · [The Inbox](#the-inbox-screen) · [Step by step](#step-by-step) · [The AI draft](#the-ai-draft) · [Quick replies](#quick-replies) · [What the visitor sees](#what-the-visitor-sees) · [Good practice](#good-practice-and-tone) · [What not to do](#what-not-to-do) · [Questions](#common-questions)
 
 ## How it works in one minute
 
 1. In the chat, a visitor presses **Talk to a person** or asks for one in their own words ("I'd like to talk to an operator"), or the assistant suggests it because it cannot help. Unless your administrator turned it off, the chat first asks "Do you want to talk to a person?" with **Yes** and **No**: nothing reaches you before Yes, and in the conversation the assistant's turn reads "Asked the visitor whether they want to talk to a person." With the question turned off, a message that only asks for a person is passed on at once, and the assistant's turn reads "Handed off to a person".
 2. The visitor reads the message your administrator set (for example "I've passed your request to a member of staff. We'll get back to you as soon as possible.") and, above the input box, "Waiting for an operator" (after a minute with the minutes: "Waiting for an operator for 2 min") with "Meanwhile you can keep asking the assistant: a person's reply will appear here." under it, and **Cancel the request**.
-3. The request appears in the console under **Inbox**, tab **Waiting**. Until someone takes over, the assistant keeps answering the visitor's new messages. If nobody takes it within the assistant's **Maximum wait** (3 minutes unless your administrator changed it), the request closes: the visitor reads that all operators are busy and gets the office's contacts.
+3. The request appears in the console under **Inbox**, view **Waiting**. Until someone takes over, the assistant keeps answering the visitor's new messages. If nobody takes it within the assistant's **Maximum wait** (3 minutes unless your administrator changed it), the request closes: the visitor reads that all operators are busy and gets the office's contacts.
 4. You **take over** and write. The visitor sees your replies at once, with your name.
 5. When you are done you **resolve** the request, and the assistant answers again.
 
@@ -16,23 +16,26 @@ Contents: [How it works](#how-it-works-in-one-minute) · [Before you start](#bef
 
 - **Sign in with your own account** (e-mail and password, or single sign-on), not with a shared admin key: the audit log records who did what, and visitors see your name.
 - **Your role.** **Agent**, **Admin** or **Owner** can answer. **Editor** and **Analyst** can read the Inbox but not reply.
-- **Keep the console open.** The Inbox list updates about every 8 seconds and an open conversation every few seconds. On every page of the console, the number of visitors waiting shows on the **Inbox** menu item and in the browser tab's title, such as "(2) …" (checked about every 25 seconds). Under the Inbox tabs you can turn on **Sound when a visitor starts waiting** and **Browser notification when a visitor starts waiting**: both are off at first, apply only to this browser, and work only while the console is open in a tab (the browser asks for permission to show notifications the first time). There is no e-mail: if nobody looks, the visitor waits.
+- **Keep the console open.** The Inbox list updates about every 8 seconds and an open conversation every few seconds. On every page of the console, the number of visitors waiting shows on the **Inbox** menu item and in the browser tab's title, such as "(2) …" (checked about every 25 seconds). Under **Alerts**, at the bottom of the Inbox's left column, you can turn on **Sound when a visitor starts waiting** and **Browser notification when a visitor starts waiting**: both are off at first, apply only to this browser, and work only while the console is open in a tab (the browser asks for permission to show notifications the first time). There is no e-mail: if nobody looks, the visitor waits.
 - **The assistant must offer the handoff.** If no request ever arrives, ask your administrator whether **Talk to a person** is turned on.
 
 ## The Inbox screen
 
-At the top, four tabs:
+Three columns, as in other help desks: the views on the left, the list of the open view in the middle, the conversation on the right (on a phone, one at a time, with **← Requests** to go back).
 
-| Tab | Shows |
+| View | Shows |
 | --- | --- |
-| **Waiting** | Visitors who asked for a person; nobody has taken over yet |
-| **Active** | Conversations a person is handling; a green badge shows who |
+| **Waiting** | Visitors who asked for a person; nobody has taken over yet. The red number is how many |
+| **Unanswered** | Waiting longer than **Unanswered after** (24 hours unless changed): shown in amber, so they are not left for days. Nothing is closed by time |
 | **Mine** | The ones you are handling |
-| **Resolved** | Finished requests, also those that ended without a person: "Nobody joined in time" or "Cancelled by the visitor" |
+| **Active** | Conversations a person is handling; a green badge shows who |
+| **Resolved** | Finished requests of the last 30 days, also those that ended without a person: "Nobody joined in time" or "Cancelled by the visitor" |
 
-On the left, the list. Each item shows the title (usually the visitor's first question), the reason the visitor gave or who they are ("Anonymous visitor (a1b2c3)", or the id of a signed-in user), the name of whoever is handling it, and the time. In **Waiting**, the visitor who has waited longest comes first, and each item says how long they have waited ("waiting for 12 min"; after a hand-back, since the hand-back, or since they asked again). A visitor who asks again while waiting keeps their place and their first reason. In the other tabs, each item says how long the visitor waited ("waited 2 min"). At the top of an open conversation you read the same: in **Waiting**, how long so far and when the request ends if nobody joins ("waiting for 2 min · ends at 10:42 if nobody joins").
+Under the views, **Sites** lists each site with its waiting requests: one click shows only that site. If your administrator limited you to some sites, you see only theirs. **Filters**, above the list, narrows it by site and assistant; **Save as a view** keeps that choice under **My views** (in this browser). The search box looks in the titles, the reasons and the messages.
 
-On the right, the open conversation: the messages of the **Visitor**, the **Assistant** and the people of your team, any attached files, and the buttons **Take over**, **Hand back to assistant** and **Resolve**. Below: the field **Your name for visitors**, the reply box, **Send** and **Draft with AI**.
+In the list, each item shows the title (usually the visitor's first question), the reason the visitor gave or who they are ("Anonymous visitor (a1b2c3)", or the id of a signed-in user), a coloured dot with the site and the assistant, the name of whoever is handling it, and the time. Tick several items to take them over or resolve them together. In **Waiting**, the visitor who has waited longest comes first, and each item says how long they have waited ("waiting for 12 min"; after a hand-back, since the hand-back, or since they asked again). A visitor who asks again while waiting keeps their place and their first reason. In the other views, each item shows its last activity (the time today, else the day); a request that ended without a person also says how long the visitor waited ("waited 2 min"; for the others, point at the time). At the top of an open conversation you read the same: in **Waiting**, how long so far and when the request ends if nobody joins ("waiting for 2 min · ends at 10:42 if nobody joins").
+
+On the right, the open conversation: the messages of the **Visitor**, the **Assistant** and the people of your team, any attached files, and the buttons **Take over**, **Hand back to assistant** and **Resolve**. Below: the reply box, **Quick replies**, **Draft with AI** and **Send**.
 
 ## Step by step
 
@@ -42,17 +45,17 @@ In **Waiting**, open the first one: it has waited longest. **Read the whole conv
 
 ### 2. Check your name
 
-The field **Your name for visitors**, above the reply box, is the name the visitor will read ("… joined the conversation", "You're talking to …"). It starts with the name of your account and is remembered in this browser. You can write just your first name, or the name of your office. If you leave it empty, the visitor sees the name of your account. If your account has no name, or you answer without a personal account, the visitor sees the team name set by your administrator, or else "Support team" in the visitor's language. Your e-mail address is never shown.
+**My account** → **Answering visitors** → **Name visitors see** is the name the visitor will read ("… joined the conversation", "You're talking to …"). It is kept with your account, so it is the same on every computer and phone. You can write your first name with an initial, or the name of your office. If you leave it empty, the visitor sees only your first name, never your full name; next to **Take over** you see the name that will be used, with a link to change it. If your account has no name, or you answer without a personal account, the visitor sees the team name set by your administrator, or else "Support team" in the visitor's language. Your e-mail address is never shown.
 
 ### 3. Take over
 
-Press **Take over**. You can also simply send a reply: replying takes the conversation over automatically. From that moment the assistant stops answering this visitor (an answer it was still writing is stopped), and the conversation moves to **Active** and **Mine**.
+Press **Take over**. You can also simply send a reply: replying takes the conversation over automatically. From that moment the assistant stops answering this visitor (an answer it was still writing is stopped), and the conversation moves to **Active** and **Mine**. Unless your administrator turned it off, **Take over** also sends the visitor a greeting under your name, in their language, such as "Hi, I'm Marco from Registry office. How can I help you?" (not when you take over by replying, and not again if it was already yours).
 
 If the green badge already shows a colleague's name, leave it to them. If a colleague took it over a moment before you, the console tells you who when you press **Take over** or send a reply, and asks whether to take it over anyway: choose **Cancel** unless you agreed with them (your reply stays in the box). **Take over anyway** takes the conversation and sends your reply.
 
 ### 4. Reply
 
-Write in the box, or press **Draft with AI** (see [below](#the-ai-draft)). Send with **Send** or **Ctrl+Enter**. The visitor sees your reply at once (for a request that ended without a person, only if they still have the chat open: the box says so). Their answers appear in the conversation within a few seconds. A person writing from Telegram or WhatsApp gets your reply in their app; on WhatsApp only within 24 hours of their last message: above the box the conversation says until when, or that a reply now is not delivered and waits until they write again (**Withdraw reply** cancels it). If you open another request while the box still holds text (typed or drafted), the console asks before dropping it.
+Write in the box, pick one of the [quick replies](#quick-replies), or press **Draft with AI** (see [below](#the-ai-draft)). Send with **Send** or **Ctrl+Enter**. The visitor sees your reply at once (for a request that ended without a person, only if they still have the chat open: the box says so). Their answers appear in the conversation within a few seconds. A person writing from Telegram or WhatsApp gets your reply in their app; on WhatsApp only within 24 hours of their last message: above the box the conversation says until when, or that a reply now is not delivered and waits until they write again (**Withdraw reply** cancels it). If you open another request while the box still holds text (typed or drafted), the console asks before dropping it.
 
 ### 5. Finish
 
@@ -66,13 +69,19 @@ Write in the box, or press **Draft with AI** (see [below](#the-ai-draft)). Send 
 **Draft with AI** writes a reply for you to check, edit and send.
 
 - It answers the visitor's last message, using the whole conversation (including what you already wrote) and the same knowledge the assistant uses, with the visitor's access rights.
-- It writes in the visitor's language and in the assistant's tone.
+- It writes in the visitor's language, as you: a person of the team, never as the assistant or an AI, in a few short sentences. When the knowledge does not settle the question, it says you will check, or asks the visitor one question.
 - It goes into the reply box. **Nothing is sent and nothing is stored** until you press **Send**.
-- Where the knowledge does not settle something, it leaves a **placeholder in square brackets**, such as `[check: delivery date]` (in the visitor's language: an Italian draft says `[da verificare: …]`). Replace each placeholder with the right information, or delete the sentence. **Never send a reply that still contains square brackets.** If any are left when you press **Send**, it asks first (**Send anyway**) and selects the first one.
+- When a single fact must come from you, it leaves a **placeholder in square brackets**, such as `[check: delivery date]` (in the visitor's language: an Italian draft says `[da verificare: …]`). Replace each placeholder with the right information, or delete the sentence. **Never send a reply that still contains square brackets.** If any are left when you press **Send**, it asks first (**Send anyway**) and selects the first one.
 - Under the box, **From:** lists the documents it used: open them to check. "No matching knowledge was found" means it had nothing to rely on: check every statement.
 - If your team wrote last (for example "Let me check"), the visitor has nothing new to answer: it asks whether to draft the next message anyway (**Draft a follow-up**).
 - If you had already written something, it asks **Replace what you have written with a draft?**. If you keep typing while it works, the draft is dropped ("The draft was not used…") so your text is never overwritten.
 - It needs a language model. If none is connected you get an error: write the reply yourself and tell your administrator.
+
+## Quick replies
+
+Answers your team gives often, ready to insert. Press **Quick replies** under the reply box, or type `/` at the start of the reply, then type to search; arrows and **Enter** insert one, **Esc** closes. `{operator}` becomes your name for visitors; a part in square brackets is selected, so you type over it. Edit the text if needed, then send.
+
+**Manage**, in the list (or **Quick replies** at the bottom of the Inbox's left column), opens the page where you add, edit, order and delete them: the team's replies, which admins change, and your own, each for one language or for all. An empty page offers seven ready-made replies for a public office, in Italian, English or Chinese. At the bottom of the same page, admins set the greeting sent on **Take over**, or turn it off. By default it says «Ciao, sono Marco. Come posso aiutarti?», or «Buongiorno, sono Marco. Come posso aiutarla?» when the assistants address visitors formally (or do not all do it the same way: then the greeting and the ready-made replies are formal), once per person in a conversation, and only when you answer under your own name.
 
 ## What the visitor sees
 

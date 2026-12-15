@@ -328,10 +328,11 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 224.75 KB (2026-12-15, 1.0.50; measured 229,928 / 69,743 B gzip, rounded up to the next 256 B): with the above, the
 // draft of the conversation held behind the question kept out of sight until Continue brings it back, and Send waiting
 // while Continue loads.
-// App 225 KB (2026-12-15, 1.0.50; measured 230,190 / 69,791 B gzip, rounded up to the next 256 B): with the above, the interaction
-// review's fixes. 44 px dictation buttons and retry on phones, quick-reply hover only with a hovering pointer, and
-// "Upload failed." beside the retry in each language.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 225 * 1024, look: 21.25 * 1024 };
+// App 225.5 KB (2026-12-15, 1.0.50; measured 230,672 / 69,892 B gzip, rounded up to the next 256 B): with the above, the
+// interaction review's fixes (44 px dictation buttons and retry on phones, quick-reply hover only with a hovering pointer,
+// "Upload failed." beside the retry in each language), the message box, the tray and who answers out of sight while
+// an open decides whether to ask first, and the institutional preset's section titles in the primary colour.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 225.5 * 1024, look: 21.25 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

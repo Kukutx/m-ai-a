@@ -39,13 +39,19 @@ function AvatarImage({
 
 function AvatarFallback({
   className,
+  variant = "default",
   ...props
-}: React.ComponentProps<typeof AvatarPrimitive.Fallback>) {
+}: React.ComponentProps<typeof AvatarPrimitive.Fallback> & { variant?: "default" | "brand" | "soft" }) {
   return (
     <AvatarPrimitive.Fallback
       data-slot="avatar-fallback"
+      data-variant={variant}
       className={cn(
         "flex size-full items-center justify-center rounded-pill bg-muted text-sm text-muted-foreground group-data-[size=sm]/avatar:text-xs",
+        // m-ai-a: the signed-in person's initials on the main buttons' fill (readable at every point of it), and a
+        // visitor's or a colleague's initials on the quiet tint.
+        "data-[variant=brand]:bg-primary data-[variant=brand]:bg-(image:--button-fill) data-[variant=brand]:text-xs data-[variant=brand]:font-semibold data-[variant=brand]:text-button-foreground",
+        "data-[variant=soft]:bg-accent data-[variant=soft]:text-xs data-[variant=soft]:font-semibold data-[variant=soft]:text-primary",
         className
       )}
       {...props}
