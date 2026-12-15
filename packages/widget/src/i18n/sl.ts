@@ -7,6 +7,7 @@ export default {
   history: "Pogovori",
   resumeQuestion: "Želite nadaljevati prejšnji pogovor?",
   resumeContinue: "Nadaljuj",
+  resumeFirst: "Za pošiljanje najprej izberite »{continue}« ali »{new}«.",
   clearChat: "Izbriši pogovor",
   chatCleared: "Pogovor je izbrisan iz te naprave.",
   back: "Nazaj",

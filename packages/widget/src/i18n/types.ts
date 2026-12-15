@@ -8,6 +8,8 @@ export interface Strings {
   /** Asked when the chat opens again with a previous conversation (1.0.50); its buttons: this, and newChat. */
   resumeQuestion: string;
   resumeContinue: string;
+  /** Send or a picture while the question shows (files in the tray): choose first; {continue} and {new} are the buttons. */
+  resumeFirst: string;
   /** The menu item that deletes the conversation from this device (1.0.50), and what is read out after. */
   clearChat: string;
   chatCleared: string;

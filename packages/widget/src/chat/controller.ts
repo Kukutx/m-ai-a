@@ -283,6 +283,10 @@ export class ChatController {
   get isHeld(): boolean {
     return this.held !== null;
   }
+  /** Its id, while held. */
+  get heldId(): string | null {
+    return this.held;
+  }
 
   /**
    * The stored conversation out of sight until the visitor chooses (1.0.50, theme.resumeConversation "ask"): nothing of it
@@ -527,7 +531,11 @@ export class ChatController {
       let conv: string;
       try {
         await this.d.ready();
-        conv = await this.ensureConversation();
+        // Held behind the question whether to continue (a retry there): to that conversation, which Continue brings
+        // back; none is started behind the question. The session first, as for any other.
+        const held = this.held;
+        if (held) await client.canStart();
+        conv = held && this.held === held ? held : await this.ensureConversation();
       } catch {
         // No conversation now (paused, offline, signed out): the file waits and goes with the question, which says why.
         return {};

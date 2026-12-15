@@ -6,6 +6,7 @@ export default {
   newChat: "New chat",
   resumeQuestion: "Continue your previous conversation?",
   resumeContinue: "Continue",
+  resumeFirst: "To send, first choose “{continue}” or “{new}”.",
   clearChat: "Delete conversation",
   chatCleared: "Conversation deleted from this device.",
   history: "Conversations",

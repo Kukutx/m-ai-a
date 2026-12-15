@@ -865,6 +865,14 @@ class App {
       clearBanner: () => this.clearBanner(),
       labels: () => this.applyLabels(),
       isOpen: () => this.opened || !!ctx.options.inline,
+      chooseFirst: (focus) => {
+        const go = this.body.querySelector<HTMLElement>(".ga-resume .ga-btn-primary");
+        if (!go) return false;
+        const t = this.env.t;
+        this.showBanner(t.resumeFirst.replace("{continue}", t.resumeContinue).replace("{new}", t.newChat));
+        if (focus) go.focus();
+        return true;
+      },
     }));
     this.live = h("div", { class: "ga-sr", "aria-live": "polite", "aria-atomic": "true" });
     const tabBtn = (icon: string) => h("button", { class: "ga-tab", type: "button", html: icon }, h("span"));
@@ -1508,7 +1516,9 @@ class App {
   private renderChat() {
     this.nav.view = "chat";
     this.chrome();
-    this.list.render();
+    // Held behind the question whether to continue (1.0.50): the question, until the visitor chooses.
+    if (this.chat.isHeld) this.drawResume(false);
+    else this.list.render();
   }
 
   private showChat() {
@@ -1590,6 +1600,12 @@ class App {
     // This tab had the chat open on its last page, or the visitor chose to keep this conversation on the device (1.0.49,
     // where its notice says that anyone using this browser can open it): shown as before.
     const leftOpen = this.client.get("open", "session") === "1" || (!!id && this.client.keptUntil(id) !== null);
+    // Closed while it asked (or after a Continue that failed): asked again, as nothing was chosen.
+    if (chat.isHeld) {
+      this.resumed = true;
+      this.askResume(desktop);
+      return true;
+    }
     if (!id || chat.running || this.resumed || this.ctx.options.inline) {
       this.resumed = true;
       this.markActive();
@@ -1625,13 +1641,20 @@ class App {
   /** "Continue your previous conversation?" over the start screen; nothing of it shows (or is followed) until Continue. */
   private askResume(desktop: boolean) {
     const { chat, nav } = this;
-    const t = this.env.t;
-    const id = chat.putAside();
+    if (!chat.isHeld) chat.putAside();
     // The last answer read out stays in the live region's text: it goes too, also one about to be read out.
     clearTimeout(this.announcing);
     this.live.textContent = "";
     nav.view = "chat";
     this.chrome();
+    this.drawResume(desktop);
+  }
+
+  /** The question over the start screen, for the conversation held; `focus`: on Continue. */
+  private drawResume(focus: boolean) {
+    const { chat, nav } = this;
+    const t = this.env.t;
+    const id = chat.heldId;
     const go = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: t.resumeContinue });
     const fresh = h("button", { class: "ga-btn", type: "button", text: t.newChat });
     const card = h(
@@ -1644,6 +1667,8 @@ class App {
       card.remove();
       if (id)
         void chat.load(id, () => nav.view === "chat").then(() => {
+          // Not loaded (offline, a server error: the banner says why): the question again, to try once more.
+          if (chat.isHeld) return void (this.opened && nav.view === "chat" && this.drawResume(true));
           this.markActive(!this.opened);
           if (this.opened) this.composer.focus();
         });
@@ -1656,7 +1681,7 @@ class App {
     });
     this.body.replaceChildren(card, welcome(this.home));
     this.body.scrollTop = 0;
-    if (desktop) requestAnimationFrame(() => this.opened && card.isConnected && go.focus({ preventScroll: true }));
+    if (focus) requestAnimationFrame(() => this.opened && card.isConnected && go.focus({ preventScroll: true }));
   }
 
   private async requestHandoff() {

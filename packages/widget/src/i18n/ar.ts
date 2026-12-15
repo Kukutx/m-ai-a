@@ -7,6 +7,7 @@ export default {
   history: "المحادثات",
   resumeQuestion: "هل تريد متابعة المحادثة السابقة؟",
   resumeContinue: "متابعة",
+  resumeFirst: "للإرسال، اختر أولاً «{continue}» أو «{new}».",
   clearChat: "حذف المحادثة",
   chatCleared: "تم حذف المحادثة من هذا الجهاز.",
   back: "رجوع",

@@ -122,6 +122,11 @@ export interface ComposerDeps {
   labels(): void;
   /** The panel is open (or inline): dictation hands focus back to the input. */
   isOpen(): boolean;
+  /**
+   * While the question whether to continue is on screen (1.0.50): the visitor is told to choose first (the focus on
+   * Continue with `focus`), and true; otherwise false.
+   */
+  chooseFirst(focus: boolean): boolean;
 }
 
 export class Composer {
@@ -214,6 +219,8 @@ export class Composer {
         void this.addFiles(files);
         return;
       }
+      // A picture pasted while the question whether to continue shows: said so, not dropped without a word.
+      if (files.length && this.d.chooseFirst(false) && !e.clipboardData?.getData("text")) return e.preventDefault();
       // Longer than the box takes (the browser cuts it without a word): the visitor is told.
       const room = QUESTION_MAX_CHARS - input.value.length + (input.selectionEnd - input.selectionStart);
       if ((e.clipboardData?.getData("text") ?? "").length > room) this.cutNotice();
@@ -239,20 +246,22 @@ export class Composer {
 
   /** Files dropped anywhere on the panel. */
   dropZone(panel: HTMLElement) {
+    // Files dropped where none can be taken are not opened by the browser either (it would leave the page).
     panel.addEventListener("dragover", (e) => {
-      if (this.canAttach() && e.dataTransfer?.types.includes("Files")) {
-        e.preventDefault();
-        panel.classList.add("ga-drop");
-      }
+      if (!e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      if (this.canAttach()) panel.classList.add("ga-drop");
     });
     panel.addEventListener("dragleave", (e) => {
       if (e.target === panel || !panel.contains(e.relatedTarget as Node | null)) panel.classList.remove("ga-drop");
     });
     panel.addEventListener("drop", (e) => {
       panel.classList.remove("ga-drop");
-      if (!this.canAttach() || !e.dataTransfer?.files.length) return;
+      if (!e.dataTransfer?.files.length) return;
       e.preventDefault();
-      void this.addFiles([...e.dataTransfer.files]);
+      if (this.canAttach()) void this.addFiles([...e.dataTransfer.files]);
+      // Why not: choose first while the question whether to continue shows, else this chat takes no files.
+      else if (!this.d.chooseFirst(false) && this.d.nav.view === "chat") this.d.banner(this.d.env.t.filesUnavailable);
     });
   }
 
@@ -547,9 +556,9 @@ export class Composer {
   private submit() {
     const { chat, env } = this.d;
     if (chat.answering || chat.sendWaiting) return;
-    // Sent while the question whether to continue shows, it starts a new conversation (1.0.50): files kept for the one
-    // held that this one does not take leave first, each named, and nothing is sent by itself.
-    if (chat.isHeld && this.dropUntaken()) return;
+    // While the question whether to continue shows (1.0.50), files in the tray belong to the conversation held behind it:
+    // Send waits for the choice, files and words kept. A question alone starts a new conversation, as before.
+    if (this.pending.length && this.d.chooseFirst(true)) return;
     const images = this.pending;
     if (!this.input.value.trim() && !images.length) return;
     // Sent once every file is on the server (Send is off meanwhile): the tray shows their progress.
@@ -630,30 +639,22 @@ export class Composer {
     // Named by what this widget accepts: images only when the model can see them.
     label(this.attachBtn, f.images && f.files ? t.attachAny : f.files ? t.attachDocument : t.attachImage);
     this.attachHint.textContent = this.attachHintText();
-    // While the conversation is held behind the question whether to continue (1.0.50), its files stay as they were:
-    // Continue brings its mode back (then this decides), New conversation deletes them.
-    if (!this.d.chat.isHeld) this.dropUntaken();
-    this.syncHint();
-  }
-
-  /**
-   * Files this chat no longer takes (the person handed back to an assistant that cannot read them, or the reverse): out
-   * of the tray, each named, their uploads deleted. True when one went.
-   */
-  private dropUntaken(): boolean {
-    const f = this.kinds();
-    const t = this.d.env.t;
-    const gone = this.pending.filter((p) => this.filesOff || !(p.image ? f.images : f.files));
-    if (!gone.length) return false;
-    for (const p of gone) {
-      this.d.chat.unupload(p);
-      this.revoke(p);
-      this.rejected.push(`${p.name}: ${t.filesUnavailable}`);
+    // Files this chat no longer takes (the person handed back to an assistant that cannot read them, or the reverse):
+    // out of the tray, each named, their uploads deleted. Not while the conversation is held behind the question
+    // whether to continue (1.0.50): its files stay as they were; Continue brings its mode back, New conversation
+    // deletes them.
+    const gone = this.d.chat.isHeld ? [] : this.pending.filter((p) => this.filesOff || !(p.image ? f.images : f.files));
+    if (gone.length) {
+      for (const p of gone) {
+        this.d.chat.unupload(p);
+        this.revoke(p);
+        this.rejected.push(`${p.name}: ${t.filesUnavailable}`);
+      }
+      this.pending = this.pending.filter((p) => !gone.includes(p));
+      this.renderTray();
+      this.syncSendButton();
     }
-    this.pending = this.pending.filter((p) => !gone.includes(p));
-    this.renderTray();
-    this.syncSendButton();
-    return true;
+    this.syncHint();
   }
 
   /** The accepted formats show only when a file was refused (nothing to read before that). */

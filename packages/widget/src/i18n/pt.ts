@@ -6,6 +6,7 @@ export default {
   newChat: "Novo chat",
   resumeQuestion: "Quer continuar a conversa anterior?",
   resumeContinue: "Continuar",
+  resumeFirst: "Para enviar, escolha primeiro “{continue}” ou “{new}”.",
   clearChat: "Apagar conversa",
   chatCleared: "Conversa apagada deste dispositivo.",
   history: "Conversas",
