@@ -341,6 +341,8 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
         const raw = JSON.stringify(text(1234, "forged with the old secret"));
         expect((await req("POST", `/v1/channels/${id}/webhook`, { raw, headers: { "x-telegram-bot-api-secret-token": first } })).status).toBe(401);
         expect((await req("POST", `/v1/channels/${id}/webhook`, { raw, headers: { "x-telegram-bot-api-secret-token": second } })).status).toBe(200);
+        // Deleted once no pass is at work on its messages: one meeting the delete in the database answers 503 busy.
+        await s.channels!.idle();
         await admin("DELETE", `/widgets/${id}`, undefined, 204);
       } finally {
         other.close();
@@ -366,6 +368,8 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       await sleep(200);
       expect(telegramApi.calls.some((c) => c.path.endsWith("/deleteWebhook"))).toBe(false);
       expect(webhookSet).toBe(mine);
+      // Deleted once no pass is at work on its messages: one meeting the delete in the database answers 503 busy.
+      await s.channels!.idle();
       await admin("DELETE", `/widgets/${widgetId}`, undefined, 204);
       await waitFor(() => telegramApi.calls.some((c) => c.path === `/bot${BOT_TOKEN}/deleteWebhook`), 10_000, "deleteWebhook");
       expect(telegramApi.calls.find((c) => c.path.endsWith("/deleteWebhook"))!.body).toEqual({ drop_pending_updates: true });
@@ -388,6 +392,8 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       const second = { update_id: first.update_id, message: { ...first.message, message_id: first.message.message_id + 1, text: "Question to the second bot" } };
       expect((await post(second)).status).toBe(200);
       await waitFor(() => model.questions.includes("Question to the second bot"), 10_000, "the second bot's question, with the first bot's update_id");
+      // Deleted once no pass is at work on its messages: one meeting the delete in the database answers 503 busy.
+      await s.channels!.idle();
       await admin("DELETE", `/widgets/${id}`, undefined, 204);
     });
 
