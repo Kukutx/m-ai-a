@@ -5,6 +5,12 @@
 export interface Strings {
   closeChat: string;
   newChat: string;
+  /** Asked when the chat opens again with a previous conversation (1.0.50); its buttons: this, and newChat. */
+  resumeQuestion: string;
+  resumeContinue: string;
+  /** The menu item that deletes the conversation from this device (1.0.50), and what is read out after. */
+  clearChat: string;
+  chatCleared: string;
   history: string;
   back: string;
   placeholder: string;
@@ -67,15 +73,32 @@ export interface Strings {
   voiceStart: string;
   voiceStop: string;
   listening: string;
+  /** While listening (1.0.50): discard the dictated words, keep them, the last words on their way. */
+  voiceDiscard: string;
+  voiceKeep: string;
+  voiceFinishing: string;
+  /** Why dictation stopped: nothing heard, no microphone, permission refused (with how to allow it), no speech service, no connection to it. */
+  voiceNoSpeech: string;
+  voiceNoMic: string;
+  voiceDenied: string;
+  voiceUnavailable: string;
+  voiceNetwork: string;
+  /** Files picked are uploaded at once (1.0.50): "Uploading {name}", Send pressed while one is refused, an image that cannot be read. */
+  uploading: string;
+  filesNotReady: string;
+  imageUnreadable: string;
+  /** The server refused a picture whose file is damaged (1.0.50): nothing drawable is left once it is cut where it breaks. */
+  imageDamaged: string;
+  /** The picture viewer of the chat: its name, and closing it. */
+  imageViewer: string;
+  closeImage: string;
   attachImage: string;
   removeImage: string;
   attachedImage: string;
-  imageQuestion: string;
   imageUnsupported: string;
   tooManyImages: string;
   /** "+" button when files can be attached too. */
   removeFile: string;
-  fileQuestion: string;
   fileUnsupported: string;
   fileTooLarge: string;
   tooManyFiles: string;

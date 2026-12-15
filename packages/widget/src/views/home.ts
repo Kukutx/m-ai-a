@@ -1,6 +1,5 @@
 /** The start screen: notice, greeting, the way into the chat and the help search (Home tab), suggested questions, links. */
 import type { ChatController } from "../chat/controller.js";
-import { availability } from "../chat/human.js";
 import { I, LINK_ICONS, h, link, themeImage } from "../dom.js";
 import { webUrl } from "../links.js";
 import { plainText } from "../markdown.js";
@@ -21,13 +20,17 @@ export interface HomeDeps {
 /**
  * The start screen. With the help center tabs, Home (`home`) holds the notice, a way into
  * the conversation, the help search and the links; an empty chat then shows only the greeting.
+ * An empty chat (theme.welcomeStyle `bubble`, the default since 1.0.50) starts as a conversation: the greeting as the
+ * assistant's first message, theme.intro as a second one, the suggested questions as quick replies under them; `hero`
+ * keeps the picture, the greeting as a heading and the lists with their headings.
  */
 export function welcome(d: HomeDeps, home = false): HTMLElement {
   const { env } = d;
   const cfg = env.cfg;
   const theme = cfg?.theme;
   const t = env.t;
-  const box = h("div", { class: "ga-welcome" });
+  const chatStart = !home && theme?.welcomeStyle !== "hero";
+  const box = h("div", { class: chatStart ? "ga-welcome ga-start" : "ga-welcome" });
   const full = home || !tabsOn(env);
   const sections = env.vars!.sections;
   const quotes = quotesNow(env);
@@ -38,19 +41,19 @@ export function welcome(d: HomeDeps, home = false): HTMLElement {
   // An announcement (service status, holiday hours…) comes first, so nobody asks about it in vain.
   const notice = full ? noticeCard(env) : null;
   if (notice) box.appendChild(notice);
-  // Whether someone from the team answers now (operator hours, 1.0.49): the server's text, after a dot that only shows it.
-  const team = full ? availability(env) : null;
-  if (team)
-    box.appendChild(
-      h("div", { class: "ga-notice ga-avail", role: "note", "data-open": String(team.open) }, h("span", { class: "ga-dot", "aria-hidden": "true" }), h("span", { class: "ga-notice-text", text: team.text })),
-    );
-  // A picture above the greeting (1.0.49), decorative; one that cannot be loaded leaves nothing in its place.
-  const picture = themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 120, (img) => img.remove());
-  if (picture) box.appendChild(picture);
+  // Whether someone from the team answers now (operator hours) is the header's person button: its dot, and its name and
+  // tooltip with the text (1.0.50: no line here too, it repeated the button).
   const greeting = cfg?.assistant.greeting ?? "";
-  // Long greetings get a smaller size, so the suggestions stay in view.
-  box.appendChild(h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }));
-  if (theme?.intro?.trim()) box.appendChild(h("p", { class: "ga-intro", text: theme.intro.trim() }));
+  const intro = theme?.intro?.trim();
+  if (chatStart) box.appendChild(greetingMessage(d, greeting, intro));
+  else {
+    // A picture above the greeting (1.0.49), decorative; one that cannot be loaded leaves nothing in its place.
+    const picture = themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 96, (img) => img.remove());
+    if (picture) box.appendChild(picture);
+    // Long greetings get a smaller size, so the suggestions stay in view.
+    box.appendChild(h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }));
+    if (intro) box.appendChild(h("p", { class: "ga-intro", text: intro }));
+  }
   if (home) {
     const last = [...d.chat.messages].reverse().find((m) => m.role !== "notice" && m.content);
     const ask = h(
@@ -74,18 +77,44 @@ export function welcome(d: HomeDeps, home = false): HTMLElement {
   const ready = cfg?.assistant.suggestionsQuotesReady;
   const sugg = (cfg?.assistant.suggestions ?? []).filter((_, i) => !quotes || ready?.[i] === true);
   if (sugg.length) {
-    const list = h("div", { class: "ga-suggestions" });
+    const title = theme?.suggestionsTitle?.trim() || t.faqTitle;
+    // As a conversation: quick replies named as a group, without a heading on screen.
+    const list = h("div", chatStart ? { class: "ga-suggestions", role: "group", "aria-label": title } : { class: "ga-suggestions" });
     for (const s of sugg) {
       const b = h("button", { class: "ga-suggestion", type: "button" }, h("span", { text: s }));
-      b.insertAdjacentHTML("beforeend", I.arrow);
+      if (!chatStart) b.insertAdjacentHTML("beforeend", I.arrow);
       b.addEventListener("click", () => d.chat.send(s));
       list.appendChild(b);
     }
-    box.appendChild(section(theme?.suggestionsTitle?.trim() || t.faqTitle, list));
+    box.appendChild(chatStart ? list : section(title, list));
   }
   const links = full ? linkList(env) : null;
   if (links) box.appendChild(section(theme?.linksTitle?.trim() || t.servicesTitle, links));
   return box;
+}
+
+/**
+ * The greeting as the assistant's first message (1.0.50), drawn as its answers are, with the picture beside them
+ * (theme.messageIconUrl, unless theme.messageAvatar hides it); theme.intro as a second message. It stays above the
+ * conversation once a question is asked (ChatView.add). The greeting stays a heading, for screen readers.
+ */
+function greetingMessage(d: HomeDeps, greeting: string, intro: string | undefined): HTMLElement {
+  const theme = d.env.cfg?.theme;
+  const msg = h("div", { class: "ga-greet" });
+  if (greeting) msg.appendChild(h("div", { class: "ga-content" }, h("h2", { text: greeting })));
+  if (intro) msg.appendChild(h("div", { class: "ga-content" }, h("p", { class: "ga-intro", text: intro })));
+  const pic =
+    theme?.messageAvatar === "hide"
+      ? null
+      : themeImage(theme?.messageIconUrl, d.apiBase, "ga-msg-icon", 28, (img) => {
+          img.closest(".ga-greet")?.classList.remove("ga-with-icon");
+          img.remove();
+        });
+  if (pic && msg.firstChild) {
+    msg.classList.add("ga-with-icon");
+    msg.appendChild(pic);
+  }
+  return msg;
 }
 
 /** The widget's notice (theme.notice), a link when it has an address; null without one. */

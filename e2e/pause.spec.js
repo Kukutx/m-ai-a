@@ -1,4 +1,4 @@
-import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, openCategory, openPage, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
 
 // Pausing a widget from the console (1.0.45), as an administrator does during an incident, and what a
 // visitor meets meanwhile on a page that embeds it with the real loader.
@@ -318,7 +318,9 @@ test("the pause dialog promises what every visitor reads, names the languages th
     await expect(form.getByText(stays)).toBeVisible();
     await expect(box).toContainText("Visitors see only that the chat is paused: the widget has no notice or links.");
     expect((await own.paused(bareId))?.mode).toBe("notice");
-    // Paused with the chat hidden, "Add a notice" shows the notice instead, then leads to it.
+    // Paused with the chat hidden, "Add a notice" shows the notice instead, then leads to it. Pause is at the top of
+    // General; the notice is in Texts for visitors.
+    await openCategory(page, "General");
     await box.getByRole("button", { name: "Change what visitors see" }).click();
     dialog = page.getByRole("dialog", { name: "Change what visitors see" });
     await dialog.getByRole("radio", { name: /Hide the chat/ }).check();

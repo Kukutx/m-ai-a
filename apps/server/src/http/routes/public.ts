@@ -11,7 +11,7 @@ import {
   Session,
 } from "@m-ai-a/protocol";
 import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
-import { answerLanguagesOf, getAssistant, handoffOf, operatorOnline, pauseOf, styleOf, tenantOperatorHours, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
+import { answerLanguagesOf, getAssistant, handoffOf, operatorOnline, pauseOf, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
 import { availabilityText, hoursStatus, withPresence } from "../../runs/hours.js";
 import { messages } from "../../i18n/messages.js";
 import { publicTextsOf } from "../../i18n/versions.js";
@@ -49,8 +49,11 @@ const publicAck = (a: ReturnType<typeof privacyAckOf>): PublicWidgetConfig["priv
     ...(a.earlier ? { earlier: a.earlier } : {}),
   };
 
-/** The widget's stored features for the public config; the leave-a-contact form's is set apart (only when offered). */
-const featuresShown = ({ contactForm: _form, ...rest }: WidgetRow["features"]) => rest;
+/**
+ * The widget's stored features for the public config; the leave-a-contact form and files to a person (1.0.50) are set
+ * apart (only when on, so other configs stay as they were).
+ */
+const featuresShown = ({ contactForm: _form, attachmentsToPerson: _person, ...rest }: WidgetRow["features"]) => rest;
 
 export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache): void {
   /** Whether each widget's daily token budget was used up, as last checked (per process). */
@@ -67,7 +70,10 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
 
   /** The saved theme for visitors: `brand` becomes the address of the organization's logo, or the fallback icon without one. */
   async function publicTheme(widget: WidgetRow): Promise<PublicWidgetConfig["theme"]> {
-    const t = withoutFontDefaults(widget.theme);
+    // How an empty chat starts (themeOf): `bubble`, what the widget does without it, is left out, so a widget that does
+    // not set it serves the config it served before.
+    const { welcomeStyle, ...saved } = themeOf(widget);
+    const t = withoutFontDefaults(welcomeStyle === "hero" ? { ...saved, welcomeStyle } : saved);
     if (t.icon !== "brand") return { ...t, icon: t.icon };
     const logo = await cachedLogo(s.sql, widget.tenant_id);
     return { ...t, icon: BRAND_ICON_FALLBACK, iconUrl: logo ? widgetLogoUrl(s.cfg.PUBLIC_BASE_URL, widget.id, logo) : null };
@@ -150,6 +156,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           voice: widget.features.voice ?? false,
           attachments: widget.features.attachments === true && models.supportsVision(assistant.model_alias),
           files: widget.features.attachments === true && models.hasLanguageModel(assistant.model_alias),
+          // To a person of the team (1.0.50): absent while off (the default), so those configs are as before.
+          ...(widget.features.attachmentsToPerson === true ? { attachmentsToPerson: true } : {}),
           helpCenter: widget.features.helpCenter === true,
           // Visitors may keep a conversation on their device (1.0.49), for this many days; absent while off, and with
           // local storage (where it is stored but not offered, as the console shows it).

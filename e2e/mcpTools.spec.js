@@ -3,7 +3,7 @@
 // tests: its tool list is written to the test database as a refresh would store it.
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, openCategory, openPage, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const { cachedTools } = await import(pathToFileURL(join(import.meta.dirname, "..", "apps", "server", "dist", "mcp", "client.js")).href);
@@ -295,8 +295,8 @@ test("the assistant form counts the tools in use and those waiting for approval"
       if (go) await openPage(page, "assistants");
       await page.getByRole("button", { name: "Edit" }).first().click();
       const dialog = page.locator("dialog[open]");
-      await dialog.locator("summary", { hasText: "Advanced settings" }).click();
-      return dialog.locator("fieldset", { has: page.locator("legend", { hasText: /^MCP servers$/ }) }).locator("label", { hasText: name });
+      await openCategory(page, "Advanced settings");
+      return dialog.getByRole("group", { name: "MCP servers", exact: true }).locator("label", { hasText: name });
     };
     // None approved yet: the assistant can use none of them.
     let server = await form();

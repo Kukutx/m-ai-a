@@ -75,9 +75,9 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   as current as the website; the pages themselves are not stored, but an answer's citations are stored with it, as
   any answer's: each passage cited, with its title, address and a snippet of up to 240 characters.
 - **What the visitor sees.** The step «Checking official websites», then an answer that says, in the visitor's
-  language, that the information is not on the site and whose website it comes from, with the page's link (in Italian
-  always in these words: «Questa informazione non è presente nel sito: l'ho presa dal sito Ministero dell'Interno
-  (link).», `officialNotOnSite` in the server's texts), and cites the page: its citation carries the
+  language, that the information is not on the site and which website it comes from, named by its host without
+  `www.`, with the page's link (in Italian always in these words: «Questa informazione non è presente nel sito: l'ho
+  presa dal sito interno.gov.it (link).», `officialNotOnSite` in the server's texts), and cites the page: its citation carries the
   website (`official`, the host) and shows it after the title (`Carta d'identità elettronica ·
   www.cartaidentita.interno.gov.it`). A fee or deadline with a national and a local part (the identity card's state
   fee plus the municipality's own fees) is never given as one sum unless the organization's own sources state it. The
@@ -85,28 +85,57 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   to mention a difference.
 - **Limits.** `perConversation` (1–10, default 3) searches per conversation, counted when each is made (a cancelled
   answer's too); `perDay` (1–5,000, default 100) per assistant and UTC day, counted atomically across runs. Past a
-  limit the model is told so and answers from what it has. A failed search or a page that cannot be read is never an
-  error of the answer. Previews and evaluations search too, on a daily count of their own, so tests never use up the
+  limit the model is told so and answers from what it has. A failed search (a refusal of the provider's API, no
+  connection, its time limit) or a page that cannot be read is never an error of the answer: the model is told the
+  search failed, answers from its own sources and says that official websites could not be checked, and the model
+  stays available for answers. `ga_official_searches_total` counts the searches of visitors (not of previews and
+  evaluations) by `outcome`: `searched`, `no_results`, `failed`, `limit`. Previews and evaluations search too, on a daily count of their own, so tests never use up the
   visitors' searches.
 - **Which models.** Models with a web search (today Anthropic's, also when connected in the console); with none, the
   tool is not offered. Never for the `private` alias: the search words would reach a search engine. Its tokens count
   in the run's totals and the daily budget like a helper call's.
 - **Cost.** A search is one short call of the searching model plus the provider's search fee (Anthropic: 10 USD per
   1,000 searches at the time of writing), and the passages are read by the answer as tokens (about 2,500 at most).
-- **Domains.** Host names only, at most 40: a pasted address keeps its host without `www.` (`https://www.Inps.it/x`
-  is kept as `inps.it`, which covers `servizi2.inps.it` too), a name in another script its ASCII form. A platform
-  where anyone can have a site (`github.io`, `blogspot.com`, `wordpress.com`, `sites.google.com`, `netlify.app`,
-  `vercel.app`, `pages.dev`) is refused (`400`, `reason: official_domain_platform`), and so is an ending anyone can
-  register a name under (`co.uk`, `com.br`, `roma.it`: `reason: official_domain_public_suffix`); a government's own
-  ending stays allowed (`gov.it` covers the ministries; `gouv.fr`, `gob.es`). A site under a platform inside a listed
-  domain is never read (a Google Site when `google.com` is listed). An address in a
-  list of results that is not on one of them is never read. `PUBLIC_ADMINISTRATION_DOMAINS` in `@m-ai-a/protocol` is a
-  starter list for Italian public administration (Normattiva, Gazzetta Ufficiale, Governo, Ministero dell'Interno,
-  ANPR, Agenzia delle Entrate, INPS, INAIL, Ministero della Salute, MIT, Portale dell'Automobilista, Esteri, Polizia
-  di Stato, Ministero del Lavoro, Ministero dell'Istruzione e del Merito, AgID, Garante privacy); add the region's own
-  site. Normattiva addresses that search indexes rewrite (the URN cut at its `;`) are read as Normattiva serves them.
-- **Privacy.** The search words the model writes go to the model provider (as any tool call); the official websites
-  receive only the server's requests for their pages, with the server's user agent and nothing of the visitor.
+- **Domains.** Host names only, at most 40: a pasted address keeps its host without `www.` (`https://www.Inps.it/x` is
+  kept as `inps.it`, which covers `servizi2.inps.it` too), a name in another script its ASCII form. A platform where
+  anyone can have a site or publish pages (`github.io`, `blogspot.com` and Blogger's other endings such as
+  `blogspot.it`, `wordpress.com`, `sites.google.com`, `docs.google.com`, `drive.google.com`, `weebly.com`,
+  `weeblysite.com`, `medium.com`, `netlify.app`, `vercel.app`, `pages.dev`, or a site on one) is refused (`400`,
+  `reason: official_domain_platform`); so is a name that is not on a public ending (`intranet.local`,
+  `metadata.google.internal`, an IP address: `reason: official_domain_not_public`) and an ending names are registered
+  under (`co.uk`, `com.br`, `roma.it`, `go.it`: `reason: official_domain_public_suffix`). Whether an ending belongs to a
+  government cannot be told from its letters (`go.it` is Gorizia's, as `roma.it` is Rome's), so only the endings whose
+  registry lets public bodies alone register under them may be listed whole, and then cover every name under them:
+  `gov.it` (AgID: public administrations only), `gov.uk`, `gouv.fr`, `gob.es`, `govt.nz` and `go.jp`
+  (`GOVERNMENT_SUFFIXES` in the server, each with its registry's source; others, such as `gv.at`, are added once their
+  registry's rule is confirmed). Otherwise list each body's website (`interno.gov.it`). Addresses are matched with the
+  Public Suffix List, label by label: a listed website covers its subdomains within the same registered name, a page on
+  a platform is never read (a Google Site or Google Doc when `google.com` is listed), and a host the list does not know
+  is never read. An address in a list of results that is not on one of the listed websites is never read.
+  `PUBLIC_ADMINISTRATION_DOMAINS` in `@m-ai-a/protocol` is a starter list for Italian public administration (Normattiva,
+  Gazzetta Ufficiale, Governo, Ministero dell'Interno, ANPR, Agenzia delle Entrate, INPS, INAIL, Ministero della Salute,
+  MIT, Portale dell'Automobilista, Esteri, Polizia di Stato, Ministero del Lavoro, Ministero dell'Istruzione e del
+  Merito, AgID, Garante privacy); add the region's own site. Normattiva addresses that search indexes rewrite (the URN
+  cut at its `;`) are read as Normattiva serves them.
+- **Privacy.** The search words the model writes go to the model provider (as any tool call), which passes them to its
+  search engine. Before they leave the server, e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers
+  are taken out of them, whatever the assistant's masking setting, and so are a signed-in visitor's own e-mail address
+  and name, in the forms people write it, in any case, with or without accents: up to six parts, the full name or any
+  two or more of its parts next to each other, in any order (`Mario Rossi`, `ROSSI, Mario`, `Giuseppe Rossi` for Mario
+  Giuseppe Rossi, `Mario Rossi` for ROSSI Mario Giuseppe, since records often put the surname first; a longer name
+  whole, in the order given), a name in a script written without spaces wherever it appears (`王小明`), and a single word
+  that looks like a user name (`mrossi85`, `m.rossi`). Particles (`de`, `della`, `di`, `van`, `von`, `bin`, `al` …) do
+  not count as parts: a particle with one surname word is one surname and is not masked alone (`sentenza della Corte
+  costituzionale` stays for Francesco Della Corte), though the whole name always is. Two parts besides particles can
+  still match a place named like the visitor (a street or a hospital named after a person), and a Chinese or Japanese
+  name of two characters is removed inside a longer word too: accepted, since the words leave for an outside search
+  engine and this errs toward privacy. Left on purpose: a single part of the name or a one-word name (alone it says
+  little of who asks, and it is often an ordinary word of the question: a visitor named Maria Carta asking about the
+  `carta d'identità`, Paolo Conti about `conti correnti`, Rosa Roma about the `TARI Roma`), and an initial with a
+  surname (`M. Rossi`), too close to street and building names (`Via G. Garibaldi`). Names of other people are not
+  masked: there is no reliable way to recognise them; the model is told to keep personal data (names, tax codes,
+  addresses, case numbers) out of the search words. The official websites receive only the server's requests for their
+  pages, with the server's user agent and nothing of the visitor.
   See [privacy](privacy.md#where-data-goes).
 
 ## HTTP actions

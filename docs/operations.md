@@ -655,10 +655,12 @@ up to 30 string labels such as plan or region.
 **Attachment storage.** A visitor's uploads count against
 `UPLOAD_BYTES_PER_DAY_SUBJECT` only once accepted (an upload refused for
 storage, or a file that cannot be read, does not count). The per-tenant cap
-`UPLOAD_STORAGE_PER_TENANT` is off by default (`0`): with retention days at
-`0` (keep conversations forever) any cap fills up in normal use, and from
-then on every upload is refused with 429. Set retention days first; add a
-cap only as a safety net above what the retention keeps.
+`UPLOAD_STORAGE_PER_TENANT` is 5 GiB by default (since 1.0.50; `0` turns it
+off): a safety net so one site's visitors cannot fill the server's disk.
+With retention days at `0` (keep conversations forever) a cap fills up in
+the end, and from then on every upload is refused with 507; the capacity
+report warns at `CAPACITY_ALERT_STORAGE_PERCENT` (80%) first. Set retention
+days, and raise the cap where a site keeps many files.
 
 Keep the platform token out of tenant hands: it controls every tenant. Put
 the platform API behind your internal network if you can (it lives under
@@ -863,6 +865,7 @@ alerts keep working while you switch them to the `ga_` names. Useful alerts:
 | Guardrail classifier unavailable | `rate(ga_guardrail_checks_total{result="error"}[15m])` |
 | Spend | `increase(ga_model_tokens_total[1d])` by deployment |
 | Gemini answers cut short after their text began (thinking used most of the room) | `increase(ga_gemini_answers_cut_total[1d])` by `deployment` and `reason` |
+| Visitors' searches of official websites failing (a refusal of the provider's API, no connection, its time limit) or held by a limit; previews and evaluations are not counted | `increase(ga_official_searches_total{outcome="failed"}[1h])`, by `outcome` (`searched`, `no_results`, `failed`, `limit`) |
 
 Traces go to any OpenTelemetry backend ([configuration.md](configuration.md#tracing-opentelemetry)),
 and every log line is JSON with a request id that also appears in error

@@ -20,9 +20,12 @@ for (const colorScheme of ["light", "dark"]) {
     await expect(answer).toContainText(/script/i, { timeout: 15_000 });
     await expect(answer.locator(".ga-cite").first()).toBeVisible();
     await expectAccessible(page);
-    // Closing keeps the conversation for the next open.
+    // Closing keeps the conversation; the next open asks before showing it (resumeConversation "ask").
     await page.getByRole("button", { name: "Close chat" }).first().click();
     await page.getByRole("button", { name: "Virtual assistant" }).click();
+    await expect(page.getByRole("group", { name: "Continue your previous conversation?" })).toBeVisible();
+    await expect(page.locator(".ga-msg-assistant .ga-cite")).toHaveCount(0);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(page.locator(".ga-msg-assistant").last()).toContainText(/script/i);
   });
 }

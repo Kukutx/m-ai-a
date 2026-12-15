@@ -7,7 +7,8 @@
 /* The kit's own files are part of the app's build. */
 @source "./";
 
-/* dark: inside .dark, unless a nearer .light says otherwise (the gallery shows both side by side). */
+/* dark: inside .dark and outside every .light, so the gallery's light panel stays light on a dark page. A .dark
+   inside a .light is not dark: nothing nests them that way. */
 @custom-variant dark (&:where(.dark, .dark *):not(:where(.light, .light *)));
 
 @layer base {

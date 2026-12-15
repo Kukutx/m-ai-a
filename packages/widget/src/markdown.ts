@@ -488,6 +488,36 @@ export function plainText(md: string, { urls = false }: { urls?: boolean } = {})
     .trim();
 }
 
+/** A citation marker, not a link's text, with the spaces before it. */
+const MARKER = /[ \t]*\[(\d{1,2})\](?!\()/g;
+/** Markers right before the end of a clause or sentence, which they then follow ("sportello [1]." reads "sportello.[1]"). */
+const AFTER_STOP = /((?:\[\d{1,2}\])+)([.,;:!?]+)(?=\s|$)/g;
+
+/**
+ * Fewer citation markers (1.0.50): in each block (a paragraph, a whole list, a table), a source cited several times shows
+ * one marker, at its last place ("A [1], B [1] and C [1]." reads "A, B and C.[1]"), and every marker sits right after
+ * the word before it, or after the punctuation that ends its clause. Code is left as it is. Linear in the text's length.
+ */
+export function collapseCitations(md: string): string {
+  let fenced = false;
+  const blocks: string[][] = [[]];
+  for (const line of md.split("\n")) {
+    const fence = isFence(line);
+    if (!fenced && !fence && !line.trim() && blocks.at(-1)!.length) blocks.push([]);
+    if (fence) fenced = !fenced;
+    blocks.at(-1)!.push(line);
+  }
+  return blocks
+    .map((lines) => {
+      const text = lines.join("\n");
+      if (lines.some(isFence) || !text.includes("[")) return text;
+      const lastAt = new Map<string, number>();
+      for (const m of text.matchAll(MARKER)) lastAt.set(m[1]!, m.index);
+      return text.replace(MARKER, (all: string, n: string, at: number) => (lastAt.get(n) === at ? all.trimStart() : "")).replace(AFTER_STOP, "$2$1");
+    })
+    .join("\n");
+}
+
 /**
  * Display numbers for citation markers: 1, 2, 3... in order of first appearance, so an answer
  * that cites passages 4 and 6 shows [1] and [2]. Numbers stay stable while an answer streams.
