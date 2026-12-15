@@ -67,23 +67,23 @@ export function BrandMark({ logoUrl, className = "size-10" }: { logoUrl?: string
   return <img src={logoUrl} alt="" className={`${className} shrink-0 object-contain`} />;
 }
 
+/**
+ * The service and "Powered by" logos on a dark page: inverted, their hues kept, as the classic console does, until
+ * the installation can give a dark variant of each.
+ */
+const INVERT_IN_DARK = "dark:hue-rotate-180 dark:invert";
+
 /** An installation's image: one that does not load is left out (with what belongs to it, through `onMissing`). */
-function PageImage({ src, alt, className, ink = false, onMissing }: { src: string; alt: string; className?: string; ink?: boolean; onMissing?: () => void }) {
+function PageImage({ src, alt, className, onMissing }: { src: string; alt: string; className?: string; onMissing?: () => void }) {
   const [missing, setMissing] = React.useState(false);
-  const [dark, setDark] = React.useState(false);
-  React.useEffect(() => {
-    setMissing(false);
-    setDark(false);
-  }, [src]);
+  React.useEffect(() => setMissing(false), [src]);
   if (missing) return null;
   return (
     <img
       src={src}
       alt={alt}
       decoding="async"
-      // A logo drawn in dark ink for light pages turns light on a dark page, its colours kept (as the classic console).
-      className={cn(className, ink && dark && "dark:hue-rotate-180 dark:invert")}
-      onLoad={ink ? (e) => setDark(darkInk(e.currentTarget)) : undefined}
+      className={className}
       onError={() => {
         setMissing(true);
         onMissing?.();
@@ -92,36 +92,8 @@ function PageImage({ src, alt, className, ink = false, onMissing }: { src: strin
   );
 }
 
-/**
- * Whether a picture is drawn in dark ink: the mean lightness of its visible pixels, on a small copy. A logo in the
- * installation's colours or light ones stays as it is in the dark (the designer's marks measure 0.59 to 0.67; Digital
- * City's dark lettering 0.29). A picture from another site cannot be read and stays as it is.
- */
-function darkInk(img: HTMLImageElement): boolean {
-  try {
-    const n = 32;
-    const canvas = document.createElement("canvas");
-    canvas.width = n;
-    canvas.height = n;
-    const g = canvas.getContext("2d", { willReadFrequently: true });
-    if (!g) return false;
-    g.drawImage(img, 0, 0, n, n);
-    const d = g.getImageData(0, 0, n, n).data;
-    let sum = 0;
-    let seen = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      if (d[i + 3]! < 128) continue;
-      sum += (0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!) / 255;
-      seen++;
-    }
-    return seen > 0 && sum / seen < 0.4;
-  } catch {
-    return false;
-  }
-}
-
-/** A picture's address for a CSS variable, quotes and backslashes taken out (an address on this server). */
-const cssUrl = (src: string) => `url("${src.replace(/["\\\n]/g, "")}")`;
+/** A picture's address for a CSS variable, quotes, backslashes and control characters taken out (an address on this server). */
+const cssUrl = (src: string) => `url("${src.replace(/["\\\u0000-\u001f\u007f]/g, "")}")`;
 
 export interface StepHead {
   /** The step's heading, the page's h1. */
@@ -176,7 +148,7 @@ export function AuthLayout({ title, description, back, icon, tone = "brand", bub
   const mark =
     !own && page.logo && !logoMissing ? (
       <div className="flex items-center gap-3">
-        <PageImage src={page.logo} alt={page.logoName ? "" : name} className="h-8 w-auto max-w-50 md:h-10" ink onMissing={() => setLogoMissing(true)} />
+        <PageImage src={page.logo} alt={page.logoName ? "" : name} className="h-8 w-auto max-w-50 md:h-10" onMissing={() => setLogoMissing(true)} />
         {page.logoName ? <span className="font-heading text-2xl font-bold text-heading md:text-3xl">{page.logoName}</span> : null}
       </div>
     ) : (
@@ -218,7 +190,7 @@ export function AuthLayout({ title, description, back, icon, tone = "brand", bub
         </div>
         {page.serviceText || page.serviceLogo ? (
           <p className="hidden items-center gap-3.5 text-sm text-muted-foreground md:flex">
-            {page.serviceLogo ? <PageImage src={page.serviceLogo} alt={page.serviceText ? "" : (page.logoName ?? "")} className="h-6.5 w-auto max-w-40" ink /> : null}
+            {page.serviceLogo ? <PageImage src={page.serviceLogo} alt={page.serviceText ? "" : (page.logoName ?? "")} className={cn("h-6.5 w-auto max-w-40", INVERT_IN_DARK)} /> : null}
             {page.serviceText ? <span>{page.serviceText}</span> : null}
           </p>
         ) : null}
@@ -253,7 +225,7 @@ export function AuthLayout({ title, description, back, icon, tone = "brand", bub
               <p className="flex min-w-0 items-center gap-2 text-xs whitespace-nowrap text-muted-foreground">
                 {t("Powered by")}
                 {page.poweredByLogo && !poweredLogoMissing ? (
-                  <PageImage src={page.poweredByLogo} alt={page.poweredByName ?? ""} className="h-3.75 w-auto max-w-36 min-w-0 object-contain object-left" ink onMissing={() => setPoweredLogoMissing(true)} />
+                  <PageImage src={page.poweredByLogo} alt={page.poweredByName ?? ""} className={cn("h-3.75 w-auto max-w-36 min-w-0 object-contain object-left", INVERT_IN_DARK)} onMissing={() => setPoweredLogoMissing(true)} />
                 ) : (
                   <span>{page.poweredByName}</span>
                 )}

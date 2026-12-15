@@ -32,15 +32,19 @@ export function EmailInput(props: React.ComponentProps<typeof Input>) {
   );
 }
 
-/** A password field with a lock (or a key) before it and "Show" in it (pressed while the password shows). */
-export function PasswordInput({ icon = <Lock />, ...props }: Omit<React.ComponentProps<typeof Input>, "type"> & { icon?: React.ReactNode }) {
+/**
+ * A password field with a lock (or a key) before it and "Show" in it (pressed while the password shows). `showName`
+ * names the button after its field where a page has two ("Show password", "Show the key"); it starts with the
+ * visible "Show" (WCAG 2.5.3).
+ */
+export function PasswordInput({ icon = <Lock />, showName, ...props }: Omit<React.ComponentProps<typeof Input>, "type"> & { icon?: React.ReactNode; showName: string }) {
   const { t } = useI18n();
   const [shown, setShown] = React.useState(false);
   return (
     <InputGroup
       icon={icon}
       action={
-        <InputGroupButton aria-pressed={shown} aria-controls={props.id} onClick={() => setShown((v) => !v)}>
+        <InputGroupButton aria-pressed={shown} aria-controls={props.id} aria-label={showName} onClick={() => setShown((v) => !v)}>
           {t("Show")}
         </InputGroupButton>
       }
@@ -113,7 +117,8 @@ export function PasswordRules({ id, checks }: { id: string; checks: ReturnType<t
   return (
     <ul id={id} aria-label={t("Password rules")} aria-live="polite" className="mb-5 grid gap-1.75">
       {checks.map((c) => (
-        <li key={c.key} className={`flex items-center gap-2.25 text-sm ${c.met ? "text-success" : "text-muted-foreground"}`}>
+        // Read whole when it changes: the rule with whether it is met, not "(met)" alone.
+        <li key={c.key} aria-atomic="true" className={`flex items-center gap-2.25 text-sm ${c.met ? "text-success" : "text-muted-foreground"}`}>
           {c.met ? <CircleCheck aria-hidden="true" className="size-4.5 shrink-0" /> : <Circle aria-hidden="true" className="size-4.5 shrink-0 text-input" />}
           <span>{text[c.key]}</span>
           <span className="sr-only">{c.met ? t("(met)") : t("(not met yet)")}</span>

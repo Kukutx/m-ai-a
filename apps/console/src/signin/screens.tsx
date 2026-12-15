@@ -31,7 +31,7 @@ function KeyForm({ primary, error, busy, onSubmit }: { primary: boolean; error: 
         <FormError message={error} />
         <Field data-invalid={error ? true : undefined}>
           <FieldLabel variant="strong" htmlFor="signin-key">{t("Admin key")}</FieldLabel>
-          <PasswordInput id="signin-key" name="key" icon={<KeyRound />} autoComplete="off" required autoFocus={primary} aria-invalid={error ? true : undefined} aria-describedby="signin-key-hint" />
+          <PasswordInput id="signin-key" name="key" icon={<KeyRound />} showName={t("Show the key")} autoComplete="off" required autoFocus={primary} aria-invalid={error ? true : undefined} aria-describedby="signin-key-hint" />
           <FieldDescription id="signin-key-hint">{t("The key is sent to the server once and is not kept in this browser.")}</FieldDescription>
         </Field>
         <Button wrap type="submit" variant={primary ? "default" : "outline"} size="xl" className="w-full" disabled={busy}>
@@ -53,7 +53,7 @@ export function SignInStep({
   ended = false,
   error = null,
   keyError = null,
-  busy = false,
+  busy = null,
   askTenant = false,
   email = "",
   otherOpen = false,
@@ -68,7 +68,8 @@ export function SignInStep({
   ended?: boolean;
   error?: string | null;
   keyError?: string | null;
-  busy?: boolean;
+  /** Which form waits for the server: only its button spins. */
+  busy?: "password" | "key" | null;
   /** The account is in more than one organisation: which one. */
   askTenant?: boolean;
   /** The address typed before ("Change account" brings it back). */
@@ -102,7 +103,7 @@ export function SignInStep({
         </Field>
         <Field>
           <FieldLabel variant="strong" htmlFor="signin-password">{t("Password")}</FieldLabel>
-          <PasswordInput id="signin-password" name="password" autoComplete="current-password" required autoFocus={!keyPage && !!email} />
+          <PasswordInput id="signin-password" name="password" showName={t("Show password")} autoComplete="current-password" required autoFocus={!keyPage && !!email} />
           {ways.forgotPassword ? (
             <div className="flex justify-end">
               <Button wrap type="button" variant="link" size="inline" onClick={onForgot}>
@@ -118,8 +119,8 @@ export function SignInStep({
             <FieldDescription>{t("Your account is in more than one organization: write the one to sign in to.")}</FieldDescription>
           </Field>
         ) : null}
-        <Button wrap type="submit" size="xl" className="w-full" disabled={busy}>
-          {busy ? <Spinner /> : null}
+        <Button wrap type="submit" size="xl" className="w-full" disabled={busy === "password"}>
+          {busy === "password" ? <Spinner /> : null}
           {t("Sign in")}
         </Button>
       </FieldGroup>
@@ -158,7 +159,7 @@ export function SignInStep({
                 <AlertDescription>{t("No account has a password yet: sign in with the admin key. The installation guide says where to find it.")}</AlertDescription>
               </Alert>
             ) : null}
-            <KeyForm primary error={keyError} busy={busy} onSubmit={onKey} />
+            <KeyForm primary error={keyError} busy={busy === "key"} onSubmit={onKey} />
           </>
         ) : (
           <>
@@ -181,7 +182,7 @@ export function SignInStep({
         </OtherWays>
       ) : (
         <OtherWays open={otherOpen}>
-          <KeyForm key="key" primary={false} error={keyError} busy={busy} onSubmit={onKey} />
+          <KeyForm key="key" primary={false} error={keyError} busy={busy === "key"} onSubmit={onKey} />
         </OtherWays>
       )}
     </AuthLayout>
@@ -440,18 +441,33 @@ export function SetPasswordStep({
             <PasswordInput
               id="set-password-new"
               name="password"
+              showName={t("Show password")}
               autoComplete="new-password"
               autoFocus
               required
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setMismatch(false);
+              }}
               aria-describedby={`${rulesId}-hint ${rulesId}`}
             />
             <FieldDescription id={`${rulesId}-hint`}>{t("A sentence you remember works well.")}</FieldDescription>
           </Field>
           <Field>
             <FieldLabel variant="strong" htmlFor="set-password-again">{t("Repeat the password")}</FieldLabel>
-            <PasswordInput id="set-password-again" name="again" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)} />
+            <PasswordInput
+              id="set-password-again"
+              name="again"
+              showName={t("Show the repeated password")}
+              autoComplete="new-password"
+              required
+              value={again}
+              onChange={(e) => {
+                setAgain(e.target.value);
+                setMismatch(false);
+              }}
+            />
           </Field>
           <PasswordRules id={rulesId} checks={checks} />
           <Button wrap type="submit" size="xl" className="w-full" disabled={busy}>

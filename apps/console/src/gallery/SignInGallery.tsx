@@ -8,7 +8,8 @@
 import { useRouterState } from "@tanstack/react-router";
 import type { AuthMethods, ConsoleBrand } from "@m-ai-a/protocol";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { currentThemeName } from "@m-ai-a/ui/lib/theme";
+import { currentThemeName, setThemeName } from "@m-ai-a/ui/lib/theme";
+import * as React from "react";
 import { NotFoundPage } from "../pages/ClassicPage";
 import { AppShell } from "../shell/AppShell";
 import { useSession } from "../session/session";
@@ -42,8 +43,18 @@ type Screen = (typeof SCREENS)[number];
 
 const PAGE_FIELDS = ["title", "text", "logo", "logoName", "mascot", "background", "serviceText", "serviceLogo", "poweredByName", "poweredByLogo"] as const;
 const IMAGES = new Set(["logo", "mascot", "background", "serviceLogo", "poweredByLogo"]);
-/** An image only from this server (a path), never from elsewhere. */
-const localPath = (v: string) => v.startsWith("/") && !v.startsWith("//") && !v.includes("\\");
+/**
+ * An image only from this server: a path with no spaces or control characters (the URL parser drops tabs and line
+ * breaks, so "/\t/host" would reach another site), which resolves to this origin.
+ */
+export const localPath = (v: string, origin = location.origin) => {
+  if (!v.startsWith("/") || /[\u0000-\u0020\u007f\\]/.test(v)) return false;
+  try {
+    return new URL(v, origin).origin === origin;
+  } catch {
+    return false;
+  }
+};
 
 const EMAIL = "sara@example.com";
 const METHODS: AuthMethods = { password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false };
@@ -91,6 +102,9 @@ export function SignInGallery() {
 
 function Preview({ brand }: { brand: ConsoleBrand | null }) {
   const { t } = useI18n();
+  // The installation's theme, given back when the gallery closes (the steps set the one tried).
+  const [served] = React.useState(currentThemeName);
+  React.useEffect(() => () => setThemeName(served), [served]);
   const q = new URLSearchParams(useRouterState({ select: (s) => s.location.searchStr }));
   const asked = q.get("screen") ?? "signin";
   const screen: Screen = (SCREENS as readonly string[]).includes(asked) ? (asked as Screen) : "signin";
@@ -109,7 +123,7 @@ function Preview({ brand }: { brand: ConsoleBrand | null }) {
     accentColor: accent && /^#[0-9a-f]{6}$/i.test(accent) ? accent.toLowerCase() : (brand?.accentColor ?? null),
     supportContact: brand?.supportContact ?? null,
     // The installation's theme unless another is tried.
-    theme: q.get("theme") ?? currentThemeName(),
+    theme: q.get("theme") ?? served,
     page,
   };
   const organisation = q.get("org") ?? t("Example organization");

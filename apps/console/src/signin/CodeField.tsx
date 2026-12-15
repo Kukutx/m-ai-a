@@ -13,6 +13,12 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle } from "lucide-react";
 
+/** A recovery code's shape, as the server reads it: 12 Crockford letters and digits; spaces, dashes and case ignored, O read as 0 and I or L as 1. */
+export function isRecoveryCode(input: string): boolean {
+  const s = input.toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+  return /^[0-9A-HJKMNP-TV-Z]{12}$/.test(s);
+}
+
 export function CodeField({
   kind,
   busy,
@@ -39,22 +45,24 @@ export function CodeField({
   const totp = kind === "totp";
   const digits = value.replace(/\D/g, "");
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const message = short ? t("The code must have 6 digits.") : error;
+  const message = short ? (totp ? t("The code must have 6 digits.") : t("A recovery code has 12 letters and digits, as you saved it.")) : error;
 
-  // After a wrong code: select it, so the next one replaces it.
+  // After a wrong code: back in the field with it selected, so the next one replaces it.
   React.useEffect(() => {
-    if (error) inputRef.current?.select();
+    if (!error) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
   }, [error]);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    if (totp && digits.length !== 6) {
+    // A code of the wrong shape is said here: the server would count it as a try.
+    if (totp ? digits.length !== 6 : !isRecoveryCode(value)) {
       setShort(true);
       inputRef.current?.focus();
       return;
     }
-    if (!totp && !value.trim()) return inputRef.current?.focus();
     void onSubmit(totp ? digits : value.trim());
   };
 

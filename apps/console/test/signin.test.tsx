@@ -12,6 +12,7 @@ import { CodeField } from "../src/signin/CodeField";
 import { RecoveryCodesView } from "../src/signin/RecoveryCodes";
 import { OtherWays, passwordChecks } from "../src/signin/parts";
 import { SetPasswordStep, SignInStep } from "../src/signin/screens";
+import { localPath } from "../src/gallery/SignInGallery";
 import type { AuthMethods } from "@m-ai-a/protocol";
 import { supportHref } from "../src/shell/SupportLine";
 
@@ -58,6 +59,22 @@ describe("code field", () => {
     fireEvent.change(input, { target: { value: " abcd-efgh-ijkl " } });
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
     expect(onSubmit).toHaveBeenCalledWith("abcd-efgh-ijkl");
+  });
+
+  it("says a recovery code of the wrong shape instead of sending it (the server would count it as a try)", () => {
+    const onSubmit = vi.fn();
+    wrap(<CodeField kind="recovery" busy={false} error={null} onSubmit={onSubmit} submitLabel="Verify" />);
+    const input = screen.getByLabelText("Recovery code");
+    for (const wrong of ["abcd-efgh-ijk", "abcd-efgh-ijku", "abcd-efgh-ijkl-m"]) {
+      fireEvent.change(input, { target: { value: wrong } });
+      fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(screen.getByRole("alert").textContent).toContain("A recovery code has 12 letters and digits");
+    }
+    // Case, spaces and the letters read as digits do not matter, as on the server.
+    fireEvent.change(input, { target: { value: "7kq4 m2xd 9prt" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    expect(onSubmit).toHaveBeenCalledWith("7kq4 m2xd 9prt");
   });
 
   it("names the error and marks the field", () => {
@@ -127,6 +144,8 @@ describe("new password rules", () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByRole("alert").textContent).toContain("The two passwords are not the same.");
     fireEvent.change(screen.getByLabelText("Repeat the password"), { target: { value: "a long walk by the river" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Show the repeated password" }).getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: "Save the password" }));
     expect(onSubmit).toHaveBeenCalledWith("a long walk by the river");
   });
@@ -169,6 +188,13 @@ describe("sign-in page", () => {
     expect(screen.getByLabelText("Admin key").closest("details")).toBeNull();
     expect(screen.getByRole("status").textContent).toContain("No account has a password yet");
     expect(screen.queryByText("Other ways to sign in")).toBeNull();
+  });
+
+  it("tries images only from this server", () => {
+    const origin = "https://console.example.org";
+    expect(localPath("/console/__demo/logo.png", origin)).toBe(true);
+    for (const v of ["//evil.example/x.png", "/\t/evil.example/x.png", "/\n/evil.example/x.png", "/\\evil.example/x.png", "https://evil.example/x.png", "/a b.png", "javascript:alert(1)"])
+      expect(localPath(v, origin), JSON.stringify(v)).toBe(false);
   });
 
   it("shows no fold when there is nothing in it", () => {
