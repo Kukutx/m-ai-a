@@ -54,10 +54,14 @@ After changing a theme, run `pnpm --filter @m-ai-a/tokens generate` and `pnpm --
 
 ### Themes: which one, and adding one
 
-- **Which one:** the installation's `console-theme` setting (absent or unknown: `m-ai-a`). The server writes it on
-  `<html>` as `data-console-theme="<name>"` in the page it serves, and sends it as `brand.theme` with the sign-in
-  page and the signed-in person; the console calls `setThemeName()` (`packages/ui/src/lib/theme.ts`) when it
-  changes. The attribute is not `data-theme`: the classic console uses that for light and dark.
+- **Which one:** `m-ai-a` unless the installation picks another. `setThemeName()` (`packages/ui/src/lib/theme.ts`)
+  writes it on `<html>` as `data-console-theme="<name>"` (the default theme removes the attribute) and repaints the
+  organisation's colour by that theme's rules; the sign-in pages call it with `brand.theme` when the server sends
+  one. The server's side is still to come with the server and protocol change of the new look: an installation
+  setting (`console-theme`; absent or unknown: `m-ai-a`), written on `<html>` in the page the server sends and sent
+  as `brand.theme` with the sign-in page and the signed-in person. Until then every installation shows `m-ai-a`, and
+  the gallery switches themes to try them. The attribute is not `data-theme`: the classic console uses that for
+  light and dark.
 - **Adding one:** a new entry in `THEMES` with every colour light and dark (the test fails on a missing one), and its
   name in `ThemeName`. No component changes. The contrast test measures it at once, with organisation colours too.
 - **Turning things off:** `gradient: null` gives flat buttons, a flat chosen menu entry and no coloured shadow, and
@@ -88,7 +92,7 @@ reason. Her later accessible values (sign-in pages, 2026-12-15) replace her firs
 | Her value | Where | Kept or changed, and why |
 |---|---|---|
 | primary `#0B7F86` | `accent`; the main button's middle stop | as text on her page background `#F3F6F6` it is 4.40:1, so `primary` (links, the line above a title, outlined buttons) comes out `#0B7A81` (4.70) |
-| button `#0A6A71` → `#0B7F86` at 55 % → `#0E7F62`, 120° | `gradient.button`, `gradient.angle`, `gradient.via` | hers; white on every point of it at 4.78:1 or more (measured along the blend, not only at the stops) |
+| button `#0A6A71` → `#0B7F86` at 55 % → `#0E7F62`, 120° | `gradient.button`, `gradient.angle`, `gradient.via` | hers; white on every point of it at 4.78:1 or more (measured along the blend, not only at the stops). In dark her first stop is 2.6:1 on the card, so there it is lifted to `#1C747B` (3:1, same hue) |
 | her first gradient `#0B6F7A` → `#0E8F86` → `#22B27F` | `gradient.decor` | white on its end is 2.71:1, so it is decoration only (chart areas, shapes without text): never under text, a test makes sure |
 | text `#2B3F42`, titles `#12302F`, secondary `#5D7275` | `foreground`, `heading`, `muted-foreground` | hers |
 | pale labels `#8EA3A5` (menu sections, table headings) | `muted-foreground` | 2.65:1 on white: they use her secondary text colour, with her upper case and letter spacing (`tracking-label`) |
@@ -98,7 +102,7 @@ reason. Her later accessible values (sign-in pages, 2026-12-15) replace her firs
 | counter `#C8352A` (first `#EF5A4C`, 3.37:1) | `count` | hers |
 | chart line `#F0A43A` | `chart-2` | `#D48210`: hers is 2.08:1 on white as a line; the lighter tone can fill areas |
 | page `#F3F6F6`, cards white, borders `#DDE8E8` | `background`, `card`, `border` | hers |
-| chosen menu entry: tint of her gradient | `activeTint` → `--tint-fill` | a tint of the accent and of the gradient's end, opaque, so its text in `sidebar-primary` is measured at both ends (4.53 and more) |
+| chosen menu entry: tint of her gradient | `activeTint` → `--tint-fill` | a tint of the accent and of the gradient's end, opaque; its text in `sidebar-primary` (`#06747A`) is held to 4.6:1 at both ends and measured along the blend |
 | chosen segment: white raised item | `toggle.tsx` (outline) | with a primary border: the white item alone is about 1.2:1 against the groove, a choice needs 3:1 (WCAG 1.4.11) |
 | avatar circles in the gradient, with initials | `avatar.tsx` (`variant="brand"`) | the button fill, which carries text, not the decoration |
 | Poppins (text), Outfit (titles, figures) | `fonts`, `packages/tokens/fonts/` | hers, served from the console |
@@ -169,7 +173,9 @@ organisation if it works with any accent; the contrast test runs every pair with
 - **Any primary colour stays readable:** the organisation's colour and the theme's accent are darkened or lightened
   until they are readable as text, as a button and under the pointer (`primary-hover`, `button-hover-*`;
   `packages/tokens/src/accent.ts`, `themes.ts`), so a slightly different shade may come out than the one written.
-  Text on a gradient is held to 4.6:1 at its stops and measured at its worst point along the blend.
+  Text on a gradient is held to 4.6:1 at its stops and measured at its worst point along the blend. Each stop of the
+  main button also stands 3:1 apart from the card and the page (a switch that is on, a button's shape): a dark
+  organisation colour on a dark page is lifted as far as its white text allows.
 - **Keyboard focus you can see:** buttons, links, checkboxes and the like get a line in the `ring` colour around them
   (`consoleShape.focus`, 2 px today; `packages/ui/src/styles.css`), because shadcn's own ring, the ring colour at
   50 %, is about 2.3:1 on white. Text fields, text areas and selects show focus as shadcn draws it: their border turns
