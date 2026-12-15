@@ -106,6 +106,8 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/widgets/{id}/readiness",
   "GET /v1/admin/widgets/{id}/snippet",
   "POST /v1/admin/logout",
+  // The browser's console session (CONSOLE_PREVIEW): keeping it alive, for every role.
+  "POST /v1/admin/session/keep-alive",
 ];
 
 describe("roles", () => {
