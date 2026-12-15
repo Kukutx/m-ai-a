@@ -26,11 +26,10 @@ import {
   TooltipTrigger,
 } from "./tooltip"
 
-const SIDEBAR_WIDTH = "16rem"
-// m-ai-a: at most 85 % of the screen, so the drawer can be closed by tapping beside it even at 130 % text on a
-// 320 px phone (18rem is 374 px there).
-const SIDEBAR_WIDTH_MOBILE = "min(18rem, 85vw)"
-const SIDEBAR_WIDTH_ICON = "3rem"
+// m-ai-a: the widths are tokens (--sidebar-width, --sidebar-width-icon, --sidebar-width-mobile in
+// packages/tokens/src/console.ts). The phone drawer is at most 85 % of the screen, so it can be closed by tapping
+// beside it even at 130 % text on a 320 px phone.
+const SIDEBAR_WIDTH_MOBILE = "min(var(--sidebar-width-mobile), 85vw)"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
 type SidebarContextProps = {
@@ -131,13 +130,7 @@ function SidebarProvider({
       <TooltipProvider delayDuration={0}>
         <div
           data-slot="sidebar-wrapper"
-          style={
-            {
-              "--sidebar-width": SIDEBAR_WIDTH,
-              "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
-              ...style,
-            } as React.CSSProperties
-          }
+          style={style}
           className={cn(
             "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
             className

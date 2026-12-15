@@ -23,19 +23,22 @@ const buttonVariants = cva(
       },
       size: {
         default: "h-9 px-4 py-2 has-[>svg]:px-3",
-        xs: "h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
+        // m-ai-a: never below the smallest target (--target-min), even at a compact density.
+        xs: "h-6 min-h-(--target-min) gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
         sm: "h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5",
         lg: "h-10 rounded-md px-6 has-[>svg]:px-4",
         icon: "size-9",
-        "icon-xs": "size-6 rounded-md [&_svg:not([class*='size-'])]:size-3",
+        "icon-xs": "size-6 min-h-(--target-min) min-w-(--target-min) rounded-md [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-8",
         "icon-lg": "size-10",
         // m-ai-a: a link-style button inside text or a row of text, with no box around it.
         inline: "h-auto p-0 has-[>svg]:px-0",
       },
-      // m-ai-a: a long label wraps onto more lines instead of running out of the button (large text, phones).
+      // m-ai-a: a long label wraps onto more lines instead of running out of the button (large text, phones). The
+      // icon and the text flow as one line of text (Button wraps them in a span), so the icon stays beside the first
+      // word instead of at the edge of a wide button.
       wrap: {
-        true: "h-auto text-center whitespace-normal",
+        true: "h-auto text-center whitespace-normal [&>[data-slot=button-label]>svg]:me-2 [&>[data-slot=button-label]>svg]:inline-block [&>[data-slot=button-label]>svg]:align-middle",
         false: "",
       },
     },
@@ -59,6 +62,7 @@ function Button({
   size = "default",
   wrap = false,
   asChild = false,
+  children,
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
@@ -73,7 +77,9 @@ function Button({
       data-size={size}
       className={cn(buttonVariants({ variant, size, wrap, className }))}
       {...props}
-    />
+    >
+      {wrap && !asChild ? <span data-slot="button-label">{children}</span> : children}
+    </Comp>
   )
 }
 

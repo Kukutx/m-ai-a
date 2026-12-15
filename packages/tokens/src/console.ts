@@ -102,6 +102,8 @@ export const consoleDark: Readonly<Record<ConsoleColor, string>> = {
 export const consoleShape = {
   /** The base corner radius; rounded-xs, -sm, -md, -lg, -xl are 0.4, 0.6, 0.8, 1 and 1.4 times it (0: all square). */
   radius: "0.625rem",
+  /** The ends of badges and avatars (rounded-pill): round by default; "0rem" or a radius makes them square. */
+  radiusPill: "9999rem",
   /**
    * Density: every padding, gap, control height and icon size is a multiple of this one step (Tailwind's
    * --spacing; h-9 is 9 steps). 0.25rem is shadcn's; about 0.225rem is compact, 0.275rem roomy.
@@ -134,4 +136,8 @@ export const consoleShape = {
    * and the soft halo shadcn draws around a focused field (`halo`, the ring colour at 50 %).
    */
   focus: { width: "2px", offset: "2px", halo: "3px" },
+  /** The smallest a control can be, at any density: 24 CSS px at 100 % text (WCAG 2.5.8). */
+  targetMin: "1.5rem",
+  /** The side menu: open, folded to its icons, and as a drawer on phones (at most 85 % of the screen there). */
+  sidebar: { width: "16rem", widthIcon: "3rem", widthMobile: "18rem" },
 } as const;

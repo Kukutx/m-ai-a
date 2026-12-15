@@ -33,6 +33,10 @@ export function consoleCss(): string {
     `  --focus-width: ${focus.width};`,
     `  --focus-offset: ${focus.offset};`,
     `  --focus-halo: ${focus.halo};`,
+    `  --target-min: ${consoleShape.targetMin};`,
+    `  --sidebar-width: ${consoleShape.sidebar.width};`,
+    `  --sidebar-width-icon: ${consoleShape.sidebar.widthIcon};`,
+    `  --sidebar-width-mobile: ${consoleShape.sidebar.widthMobile};`,
     "}",
     "",
     ":root,",
@@ -69,6 +73,7 @@ export function consoleCss(): string {
     "  --radius-md: calc(var(--radius) * 0.8);",
     "  --radius-lg: var(--radius);",
     "  --radius-xl: calc(var(--radius) * 1.4);",
+    `  --radius-pill: ${consoleShape.radiusPill};`,
     "}",
     "",
   ].join("\n");
