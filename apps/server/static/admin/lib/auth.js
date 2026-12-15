@@ -293,10 +293,10 @@ function ended(key) {
   // A late answer to a request sent with an older key (before "Sign in again"): the session in use is fine.
   if (key !== getKey()) return true;
   if (!key) {
-    // The browser's console session ended (signed out in another tab, expired, unused too long). A late answer of one
-    // already handled: nothing more to do.
-    if (!cookieSession()) return true;
-    useSession(null);
+    // The browser's console session ended (signed out in another tab, expired, unused too long): the tab leaves it.
+    if (cookieSession()) useSession(null);
+    // With neither a key nor that session (after "Sign in again" was closed, say), a refused request asks again; while
+    // the dialog is open, a late answer changes nothing.
     if (!asking) signInAgain();
     return true;
   }

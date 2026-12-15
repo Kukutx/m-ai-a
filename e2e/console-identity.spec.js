@@ -1,7 +1,8 @@
 // Whoever signs in next sees nothing of the one before. An answer the console asked for while one organization was
 // signed in arrives after the next one signed in (Sign out then Sign in, or "Sign in again" with another organization's
 // key): it is dropped, and the next one's own answers show (lib/session.js changeIdentity). The late answer is the
-// Inbox count of visitors waiting, which the console asks for on its own after signing in.
+// Inbox count of visitors waiting, which the console asks for on its own after signing in. "Sign in again" closed with
+// Esc asks again at the next refused request, and what was typed stays until it is saved.
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { adminKeyForm, allowConsoleError, expect, seed, test, title, withTestDatabase } from "./helpers.js";
@@ -136,4 +137,43 @@ test("Go to the sign-in page from Sign in again cancels what the page still wait
   await dlg.getByRole("button", { name: "Go to the sign-in page" }).click();
   await expect(page.locator(".login")).toBeVisible();
   await cancelled;
+});
+
+test("Sign in again closed with Esc comes back at the next Create, and what was typed stays until it is saved", async ({ page, request }) => {
+  allowConsoleError(page, /status of 401/);
+  const seedKey = { authorization: `Bearer ${seed().adminKey}` };
+  const res = await request.post("/v1/admin/keys", { headers: seedKey, data: { name: "Revoked while a form is open" } });
+  expect(res.status(), await res.text()).toBe(201);
+  const a = await res.json();
+  await page.goto("/admin/");
+  await keySignIn(page, a.key);
+  await page.evaluate(() => (location.hash = "#/assistants"));
+  await expect(title(page)).toHaveText(/Assistants/);
+  await page.getByRole("button", { name: "New assistant" }).click();
+  const form = page.getByRole("dialog", { name: "New assistant" });
+  const typed = "Typed before the key was revoked";
+  await form.getByRole("textbox", { name: /^Name\b/ }).first().fill(typed);
+
+  // The key is revoked while the form is open: each Create asks to sign in again, also after the dialog was closed.
+  expect((await request.delete(`/v1/admin/keys/${a.apiKey.id}`, { headers: seedKey })).status()).toBe(204);
+  const again = page.getByRole("dialog", { name: "Sign in again" });
+  for (let i = 0; i < 2; i++) {
+    await form.getByRole("button", { name: "Create" }).click();
+    await expect(again, `Sign in again at Create ${i + 1}`).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(again).toHaveCount(0);
+    await expect(form.getByRole("textbox", { name: /^Name\b/ }).first()).toHaveValue(typed);
+  }
+
+  // Signed in again, the same form saves what was typed.
+  await form.getByRole("button", { name: "Create" }).click();
+  await again.locator('input[name="adminKey"]').fill(seed().adminKey);
+  await again.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(again).toHaveCount(0);
+  await form.getByRole("button", { name: "Create" }).click();
+  await expect(form).toHaveCount(0);
+  const saved = (await (await request.get("/v1/admin/assistants", { headers: seedKey })).json()).find((x) => x.name === typed);
+  expect(saved).toBeTruthy();
+  // The specs after this one expect the seeded assistant only.
+  expect((await request.delete(`/v1/admin/assistants/${saved.id}`, { headers: seedKey })).ok()).toBe(true);
 });

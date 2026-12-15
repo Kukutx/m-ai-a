@@ -2,7 +2,8 @@
 // the classic console hands its sign-in over ("Try the new console"), runs on the cookie (a read, a write, a call that
 // asks to confirm again), a copy of a tab whose sign-in moved goes on with the cookie, the remembered choice forwards a
 // new sign-in, and signing out clears the cookie. The page never holds the cookie's token. When someone else's session
-// is in the cookie, or it ended, a tab learns it when looked at again and keeps nothing of the one before.
+// is in the cookie, or it ended, a tab learns it when looked at again and keeps nothing of the one before. "Sign in
+// again" closed with Esc after the session ended asks again at the next refused request, and what was typed stays.
 import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, seed, test, title, withTestDatabase } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -213,4 +214,41 @@ test("a tab whose key ended and that finds someone else of the organization in t
   await expect(named(page)).toHaveText(email);
   await expect(page.getByRole("dialog", { name: "Sign in again" })).toHaveCount(0);
   expect(await page.evaluate((k) => sessionStorage.getItem(k), KEY)).toBeNull();
+});
+
+test("on the cookie, Sign in again closed with Esc comes back at the next Create, and what was typed stays until it is saved", async ({ page, request }) => {
+  allowConsoleError(page, /status of 401 .*\/v1\/admin\//);
+  const mine = await freshKey(request);
+  await keySignIn(page, mine.key);
+  await tryNewConsole(page);
+  await page.goto("/admin/#/assistants");
+  await expect(title(page)).toHaveText(/Assistants/);
+  await expect(named(page)).toHaveText(mine.apiKey.name);
+  await page.getByRole("button", { name: "New assistant" }).click();
+  const form = page.getByRole("dialog", { name: "New assistant" });
+  const typed = "Typed before the session expired";
+  await form.getByRole("textbox", { name: /^Name\b/ }).first().fill(typed);
+
+  // The session in the cookie expires while the form is open: each Create asks to sign in again, also after the dialog
+  // was closed.
+  await withTestDatabase((sql) => sql`UPDATE console_sessions SET expires_at = now() - interval '1 second' WHERE carrier = 'cookie' AND key_id = ${mine.apiKey.id}`, preview.database);
+  const again = page.getByRole("dialog", { name: "Sign in again" });
+  for (let i = 0; i < 2; i++) {
+    await form.getByRole("button", { name: "Create" }).click();
+    await expect(again, `Sign in again at Create ${i + 1}`).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(again).toHaveCount(0);
+    await expect(form.getByRole("textbox", { name: /^Name\b/ }).first()).toHaveValue(typed);
+  }
+
+  // Signed in again with the key, the same form saves what was typed.
+  await form.getByRole("button", { name: "Create" }).click();
+  await again.locator('input[name="adminKey"]').fill(mine.key);
+  await again.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(again).toHaveCount(0);
+  await form.getByRole("button", { name: "Create" }).click();
+  await expect(form).toHaveCount(0);
+  const saved = (await (await admin(request, "GET", "/assistants")).json()).find((x) => x.name === typed);
+  expect(saved).toBeTruthy();
+  expect((await admin(request, "DELETE", `/assistants/${saved.id}`)).ok()).toBe(true);
 });
