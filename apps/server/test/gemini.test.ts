@@ -11,7 +11,7 @@ import { GoogleAuth } from "google-auth-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GeminiChat, SKIP_SIGNATURE, THINKING_ROOM, toGeminiContents, vertexBaseUrl, type GeminiOptions } from "../src/models/gemini.js";
 import { googleCredentials, type GoogleCredentials } from "../src/models/googleAuth.js";
-import { ModelRegistry, readModelsFile, withTimeoutDefaults } from "../src/models/registry.js";
+import { ModelRegistry, readModelsFile, withTimeoutDefaults, withoutImages } from "../src/models/registry.js";
 import { defaultRegion, serviceName } from "../src/models/region.js";
 import { ModelError, type ChatChunk, type ChatModel, type ChatRequest, type ChatTurn } from "../src/models/types.js";
 import { maskSecrets } from "../src/lib/secrets.js";
@@ -162,13 +162,69 @@ describe("Gemini requests", () => {
     expect(chunks.find((c) => c.type === "text")).toEqual({ type: "text", text: "allowed" });
   });
 
-  it("sends images before the question, and a note for a GIF it cannot read", () => {
+  it("sends images before the question; the router leaves out a GIF, which Gemini cannot read, and says so", () => {
     const png = { mediaType: "image/png" as const, data: "iVBORw0KGgo=" };
     const gif = { mediaType: "image/gif" as const, data: "R0lGODlh" };
-    const [turn] = toGeminiContents([{ role: "user", content: "What is this?", images: [png, gif] }], { provider: "vertex", deployment: "d" });
-    expect(turn!.parts[0]).toEqual({ inlineData: { mimeType: "image/png", data: "iVBORw0KGgo=" } });
-    expect(turn!.parts).toHaveLength(2);
-    expect(turn!.parts[1]!.text).toMatch(/^What is this\?\n\n\[The user attached an image in a format you cannot see \(GIF\)/);
+    const [turn] = toGeminiContents([{ role: "user", content: "What is this?", images: [png] }], { provider: "vertex", deployment: "d" });
+    expect(turn!.parts).toEqual([{ inlineData: { mimeType: "image/png", data: "iVBORw0KGgo=" } }, { text: "What is this?" }]);
+    const sent = withoutImages(req({ messages: [{ role: "user", content: "What is this?", images: [png, gif] }] }), vertex({ fetch: recorder().f }));
+    expect(sent.messages[0]).toEqual({ role: "user", content: expect.stringMatching(/^What is this\?\n\n\[The user attached an image in a format you cannot see \(GIF\)/), images: [png] });
+  });
+});
+
+describe("Gemini after a deployment that rejected the request", () => {
+  /** Sees every image format, and rejects the request (an image it cannot process, say). */
+  class Rejecting implements ChatModel {
+    readonly provider = "fake";
+    readonly model = "fake";
+    readonly vision = true;
+    calls = 0;
+    constructor(readonly id: string) {}
+    available() {
+      return true;
+    }
+    async *stream(): AsyncIterable<ChatChunk> {
+      this.calls++;
+      throw new ModelError("upstream 400", false, 400);
+    }
+  }
+  const setup = () => {
+    const told: string[] = [];
+    const models = new ModelRegistry(
+      { deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } },
+      { circuit: { failures: 1, cooldownMs: 60_000 }, onFailover: (from) => told.push(`failover ${from}`), onRejected: (from) => told.push(`rejected ${from}`) },
+    );
+    const r = recorder(() => answer([text("A picture."), done()]));
+    models.register(vertex({ fetch: r.f }), ["standard"]);
+    const a = new Rejecting("a");
+    models.register(a, ["standard"]);
+    return { models, r, a, told };
+  };
+  const ask = async (models: ModelRegistry, images: ChatRequest["messages"]) => {
+    const out: string[] = [];
+    for await (const { deploymentId, chunk } of models.stream("standard", req({ messages: images }))) if (chunk.type === "text") out.push(`${deploymentId}:${chunk.text}`);
+    return out;
+  };
+
+  it("does not count it when Gemini got the question without the GIF it cannot read", async () => {
+    const { models, r, a, told } = setup();
+    const question = [{ role: "user" as const, content: "What is this?", images: [{ mediaType: "image/gif" as const, data: "R0lGODlhAQABAAAAACw=" }] }];
+    for (let i = 0; i < 3; i++) expect(await ask(models, question)).toEqual(["gemini-eu:A picture."]);
+    expect(JSON.stringify(r.calls[0]!.body.contents)).not.toContain("inlineData");
+    expect(JSON.stringify(r.calls[0]!.body.contents)).toContain("in a format you cannot see (GIF)");
+    expect(a.calls).toBe(3);
+    expect(told).toEqual(["rejected a", "rejected a", "rejected a"]);
+  });
+
+  it("counts it when Gemini got the same picture", async () => {
+    const { models, r, a, told } = setup();
+    const question = [{ role: "user" as const, content: "What is this?", images: [{ mediaType: "image/png" as const, data: "iVBORw0KGgo=" }] }];
+    expect(await ask(models, question)).toEqual(["gemini-eu:A picture."]);
+    expect(JSON.stringify(r.calls[0]!.body.contents)).toContain("inlineData");
+    // a is paused: the next question goes straight to Gemini.
+    expect(await ask(models, question)).toEqual(["gemini-eu:A picture."]);
+    expect(a.calls).toBe(1);
+    expect(told).toEqual(["failover a"]);
   });
 });
 

@@ -18,7 +18,7 @@ import { cappedFetch } from "./limits.js";
 import { blockedBy } from "../knowledge/safeFetch.js";
 import { atMost, dataLocation, privacyClass, worstClass, type Placed, type PrivacyClass } from "./location.js";
 import { regionOf } from "./region.js";
-import { PromptFiltered } from "./types.js";
+import { PromptFiltered, type ChatTurn, type ImageInput } from "./types.js";
 
 /** The alias whose assistants keep their data on this network, or with services trusted for it. */
 export const PRIVATE_ALIAS = "private";
@@ -1152,8 +1152,8 @@ export class ModelRegistry {
    * A request a provider rejects (400, 413, 422 not known as the account's) goes on to the next deployments too: the
    * request may be at fault, which every deployment repeats, or the account (a spend limit, a disabled organization,
    * which a provider can answer with a plain 400 whose wording changes). A deployment that rejected it counts as failing,
-   * and as a failover, only once another language model accepts the very request it got: one that got it without its
-   * images proves nothing about it. A call probing the deployment stays its probe until then. When no language model
+   * and as a failover, only once another language model accepts the very request it got: one that got it without an
+   * image it cannot read (ChatModel.vision, imageTypes; see withoutImages) proves nothing about it. A call probing the deployment stays its probe until then. When no language model
    * accepts it, the first rejection is the error, none counts and each is reported as a rejection (onRejected).
    * A content filter refusing the prompt (PromptFiltered) ends the call: no other deployment gets round it.
    */
@@ -1179,8 +1179,9 @@ export class ModelRegistry {
         else this.opts.onRejected?.(r.id, r.err, helper);
       }
     };
-    /** The request of every deployment that cannot see images: one object, so judge() can compare. */
-    let textOnly: ChatRequest | undefined;
+    /** Image formats the request carries, and the request each kind of deployment gets: one object per kind, so judge() can compare. */
+    const attached = [...new Set(req.messages.flatMap((m) => (m.role === "user" ? (m.images ?? []).map((i) => i.mediaType) : [])))].sort();
+    const calls = new Map<string, ChatRequest>();
     /** A deployment failed and the caller was not asked yet whether to go on (once per failure). */
     let failedOver = false;
     let tried = 0;
@@ -1197,7 +1198,10 @@ export class ModelRegistry {
         if (recheck) recheck.checking = true;
         root.inFlight.set(d.id, (root.inFlight.get(d.id) ?? 0) + 1);
         const model: FirstModel = { id: d.id, provider: d.provider, model: d.model, key: modelKey(d) };
-        const call = d.vision ? req : (textOnly ??= withoutImages(req));
+        // One kind: whether it sees images at all, and which of the attached formats it reads.
+        const kind = `${d.vision === true}:${attached.filter((t) => readsImage(d, t)).join()}`;
+        const call = calls.get(kind) ?? withoutImages(req, d);
+        calls.set(kind, call);
         let emitted = false;
         /** How this call went for the circuit: decided once, at the first token or the failure. */
         let settled = false;
@@ -1286,15 +1290,27 @@ export class ModelRegistry {
 /** Statuses of a request a provider rejected as such: the request, or an account the provider does not name, is at fault. */
 const REJECTED = new Set([400, 413, 422]);
 
-/** For models that cannot see images: drop them and say so, so the model does not pretend it saw them. */
-export function withoutImages(req: ChatRequest): ChatRequest {
-  if (!req.messages.some((m) => m.role === "user" && m.images?.length)) return req;
+/** Whether a deployment reads images of this format: with vision, every format unless it names those it reads. */
+const readsImage = (d: Pick<ChatModel, "vision" | "imageTypes">, type: ImageInput["mediaType"]): boolean => d.vision === true && (!d.imageTypes || d.imageTypes.has(type));
+
+/**
+ * The request as a deployment gets it: the images it cannot read (all of them without vision) dropped, and the turn
+ * says so, so the model does not pretend it saw them. The same request when it reads them all.
+ */
+export function withoutImages(req: ChatRequest, d: Pick<ChatModel, "vision" | "imageTypes">): ChatRequest {
+  const unread = (m: ChatTurn) => (m.role === "user" ? (m.images ?? []).filter((i) => !readsImage(d, i.mediaType)) : []);
+  if (!req.messages.some((m) => unread(m).length)) return req;
   return {
     ...req,
     messages: req.messages.map((m) => {
-      if (m.role !== "user" || !m.images?.length) return m;
-      const n = m.images.length;
-      return { role: "user", content: `${m.content}\n\n[The user attached ${n === 1 ? "an image" : `${n} images`}, but you cannot see images. If it matters, ask them to describe it in words.]` };
+      const dropped = unread(m);
+      if (m.role !== "user" || !dropped.length) return m;
+      const images = (m.images ?? []).filter((i) => readsImage(d, i.mediaType));
+      const what = dropped.length === 1 ? "an image" : `${dropped.length} images`;
+      const why = d.vision
+        ? ` in a format you cannot see (${[...new Set(dropped.map((i) => i.mediaType.slice("image/".length).toUpperCase()))].join(", ")})`
+        : ", but you cannot see images";
+      return { role: "user", content: `${m.content}\n\n[The user attached ${what}${why}. If it matters, ask them to describe it in words.]`, ...(images.length ? { images } : {}) };
     }),
   };
 }

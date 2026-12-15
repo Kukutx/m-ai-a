@@ -775,16 +775,25 @@ describe("model registry", () => {
 
   describe("a request a deployment rejects (400, 413, 422)", () => {
     // A provider can answer a spend limit or a disabled organization with a plain 400: the next deployments may accept.
-    /** A deployment whose answer can change: it rejects (400 or `status`), fails (529), or answers. */
+    /** A deployment whose answer can change: it rejects (400 or `status`), fails (529), waits until its caller stops, or answers. */
     class Switch extends FakeModel {
+      /** Called once it waits (mode "hang"). */
+      onHang?: () => void;
       constructor(
         id: string,
-        public mode: "reject" | "fail" | "ok",
+        public mode: "reject" | "fail" | "hang" | "ok",
         private readonly status = 400,
       ) {
         super(id, "ok");
       }
       override async *stream(r: ChatRequest): AsyncIterable<ChatChunk> {
+        if (this.mode === "hang") {
+          this.calls++;
+          await new Promise((_, reject) => {
+            r.signal.addEventListener("abort", () => reject(r.signal.reason));
+            this.onHang?.();
+          });
+        }
         if (this.mode === "reject") {
           this.calls++;
           throw new ModelError(`bad request at ${this.id}`, false, this.status);
@@ -881,6 +890,20 @@ describe("model registry", () => {
       expect(told).toEqual({ failovers: [], rejected: ["a", "a", "a"], opened: [] });
     });
 
+    it("counts one that sees images when another that sees them accepted the same request", async () => {
+      // Two keys of one provider, say: both get the image.
+      class SeeingSwitch extends Switch {
+        readonly vision = true;
+      }
+      class Seeing extends FakeModel {
+        readonly vision = true;
+      }
+      const { r, told } = setup([new SeeingSwitch("a", "reject"), new Seeing("b", "ok")]);
+      expect(await ask(r, { request: withImage() })).toEqual(["b:from b"]);
+      expect(failures(r, "a")).toBe(1);
+      expect(told.failovers).toEqual(["a"]);
+    });
+
     it("counts one that got the same request without images, as the one that accepted it", async () => {
       // Neither sees images: both get the question with a note instead, the same request.
       const { r, told } = setup([new Switch("a", "reject"), new FakeModel("b", "ok")]);
@@ -925,6 +948,22 @@ describe("model registry", () => {
       expect((await ask(r))[0]).toMatch(/^extractive:/);
       expect([a.calls, failures(r, "a")]).toEqual([3, 1]);
       expect(told).toEqual({ failovers: ["a"], rejected: ["a", "a"], opened: ["a:1"] });
+    });
+
+    it("a probe that rejected a request is released when the caller stops before another answers", async () => {
+      const a = new Switch("a", "fail");
+      const b = new Switch("b", "ok");
+      const { r } = setup([a, b], { failures: 1, cooldownMs: 0 });
+      await ask(r);
+      a.mode = "reject";
+      b.mode = "hang";
+      const stop = new AbortController();
+      b.onHang = () => stop.abort();
+      await expect(ask(r, { request: { ...req(), signal: stop.signal } })).rejects.toThrow();
+      b.mode = "ok";
+      // a is probed again, and counts now that b accepted the same request.
+      expect(await ask(r)).toEqual(["b:from b"]);
+      expect([a.calls, failures(r, "a")]).toEqual([3, 2]);
     });
 
     it("counts an account problem the provider names once, as before", async () => {

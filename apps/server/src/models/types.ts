@@ -129,6 +129,8 @@ export interface ChatModel {
   readonly model: string;
   /** Accepts images in user turns. The router strips them (with a note) for models that do not. */
   readonly vision?: boolean;
+  /** With vision, the image formats it reads, when not all: the router strips the others (with a note). */
+  readonly imageTypes?: ReadonlySet<ImageInput["mediaType"]>;
   /** Context window in tokens, when known to be small; long inputs (files) are cut to fit it. */
   readonly contextTokens?: number | undefined;
   /** API address, when not the provider's default (reports tell local servers from cloud ones). */
