@@ -439,6 +439,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       const body = document.createElement("button");
       body.type = "button";
       body.className = "ga-teaser-text";
+      // Its own words' direction (an Arabic hint on a left-to-right page); the hint keeps its place.
+      body.dir = "auto";
       body.textContent = text.trim().slice(0, 140);
       body.addEventListener("click", () => api.open());
       const close = document.createElement("button");

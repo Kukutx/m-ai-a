@@ -4,6 +4,7 @@
  * codes, so the build names a language missing there. The build writes each language but English to
  * `dist/i18n/<code>.json`, fetched only for the language in use; English is in the chat UI. No DOM: Node can import it.
  */
+import ar from "./ar.js";
 import de from "./de.js";
 import en from "./en.js";
 import es from "./es.js";
@@ -11,13 +12,17 @@ import fr from "./fr.js";
 import it from "./it.js";
 import ja from "./ja.js";
 import pt from "./pt.js";
+import ro from "./ro.js";
+import sl from "./sl.js";
+import sq from "./sq.js";
 import type { Strings } from "./types.js";
+import uk from "./uk.js";
 import zh from "./zh.js";
 
 export type { Strings } from "./types.js";
 
 /** Every interface language, by code (lowercase, no region). */
-export const STRINGS = { en, it, zh, es, fr, de, ja, pt } satisfies Record<string, Strings>;
+export const STRINGS = { en, it, zh, es, fr, de, ja, pt, sl, ro, sq, ar, uk } satisfies Record<string, Strings>;
 
 export type Locale = keyof typeof STRINGS;
 /** The codes of the languages the widget ships. */

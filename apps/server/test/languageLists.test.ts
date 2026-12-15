@@ -4,6 +4,7 @@
  * Adding a language is one file for the widget and one for the server, plus a line in each index; this test
  * names whatever was forgotten.
  */
+import { PRIVACY_ACK_TEXTS } from "@m-ai-a/protocol";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +20,23 @@ const files = (dir: string) =>
     .map((f) => f.slice(0, -3));
 
 describe("the languages of the widget, the loader, the server and the console", () => {
+  it("includes every required server text and placeholder, including nested messages", () => {
+    function check(reference: unknown, value: unknown, path: string) {
+      if (typeof reference === "string") {
+        expect(value, path).toEqual(expect.stringMatching(/\S/));
+        const marks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort();
+        expect(marks(String(value)), path).toEqual(marks(reference));
+      } else if (reference && typeof reference === "object") {
+        for (const [key, child] of Object.entries(reference))
+          check(child, (value as Record<string, unknown>)?.[key], path + "." + key);
+      }
+    }
+    for (const code of LANGUAGES) {
+      check(LANGUAGE_FILES.en, LANGUAGE_FILES[code], code);
+      expect(PRIVACY_ACK_TEXTS[code], code).toBe(STRINGS[code].privacyAckText);
+    }
+  });
+
   it("agree", () => {
     expect(sorted(LOCALES)).toEqual(sorted(LANGUAGES));
     expect(sorted(Object.keys(LAUNCHER_TEXTS))).toEqual(sorted(LANGUAGES));
