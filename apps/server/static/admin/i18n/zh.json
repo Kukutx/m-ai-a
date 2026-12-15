@@ -110,7 +110,7 @@
 "{0} sites": "{0} 个站点",
 "Choose at least one site, or every site.": "请至少选择一个站点，或选择全部站点。",
 "Sites of {0} saved.": "已保存 {0} 的站点。",
-"They see only the requests, conversations and insights of these sites. Erasing a visitor's data across every site is not available to them.": "此人只能看到这些站点的请求、对话和分析，不能删除访客在所有站点的数据。",
+"They see only the requests, conversations, insights and figures of these sites. Erasing a visitor's data across every site is not available to them.": "此人只能看到这些站点的请求、对话、分析和统计数据，不能删除访客在所有站点的数据。",
 "Every site": "所有站点",
 "Only these sites": "仅以下站点",
 "Sites of {0}": "{0} 的站点",

@@ -112,6 +112,7 @@ import { ApiPageError, ApiThrottled, openHeaders, previewApi, TEST_MAX_REQUESTS,
 import { ApiError, badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { randomToken } from "../../lib/ids.js";
 import { redactPii } from "../../lib/pii.js";
+import { inSiteConversations, inSites } from "../../lib/siteFilter.js";
 import { usageSince, utcDaysStart } from "../../lib/usageLedger.js";
 import { MAX_SUGGESTIONS, suggestionKey, textHash } from "../../suggestions/choose.js";
 import { FEED_MAX_SYNC_HOURS, FEED_PREVIEW_ITEMS, FEED_SYNC_HOURS, feedChanged, feedItems, readFeed } from "../../suggestions/feed.js";
@@ -972,21 +973,23 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     },
     async (c) => c.json(s.models.forTenant(tid(c)).describe(await hostingCountry(sql))));
 
-  route(app, { method: "get", path: "/v1/admin/usage", tag: A, summary: "Usage and quality summary", auth: "admin", query: UsageQuery, response: { status: 200, schema: UsageSummary } },
+  route(app, { method: "get", path: "/v1/admin/usage", tag: A, summary: "Usage and quality summary", description: "For a person limited to some sites (1.0.51), those sites' figures.", auth: "admin", query: UsageQuery, response: { status: 200, schema: UsageSummary } },
     async (c, { query }) => {
       const to = new Date();
       // Whole UTC days, today the last: answers and tokens come from the usage ledger, which counts per UTC day and
       // keeps those of deleted conversations. Failures, speed and feedback are those of the answers still stored.
       const from = utcDaysStart(query.days, to);
-      const used = await usageSince(sql, tid(c), from);
+      // A person limited to some sites (1.0.51) gets their sites' figures.
+      const sites = c.get("actor").widgetScope ?? null;
+      const used = await usageSince(sql, tid(c), from, sites);
       const [r] = await sql<{ failed: string; p50: number | null; p95: number | null }[]>`
         SELECT count(*) FILTER (WHERE status = 'failed') AS failed,
                percentile_cont(0.5) WITHIN GROUP (ORDER BY first_token_ms) AS p50,
                percentile_cont(0.95) WITHIN GROUP (ORDER BY first_token_ms) AS p95
-        FROM runs WHERE tenant_id = ${tid(c)} AND created_at >= ${from}`;
+        FROM runs WHERE tenant_id = ${tid(c)} AND created_at >= ${from}${inSites(sql, sites, sql`widget_id`)}`;
       const [f] = await sql<{ up: string; down: string }[]>`
         SELECT count(*) FILTER (WHERE feedback = 'up') AS up, count(*) FILTER (WHERE feedback = 'down') AS down
-        FROM messages WHERE tenant_id = ${tid(c)} AND created_at >= ${from}`;
+        FROM messages WHERE tenant_id = ${tid(c)} AND created_at >= ${from}${inSiteConversations(sql, tid(c), sites, sql`conversation_id`)}`;
       const body: UsageSummary = {
         from: from.toISOString(),
         to: to.toISOString(),
