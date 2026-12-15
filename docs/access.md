@@ -135,8 +135,36 @@ Each organization has its own switch: **Allow passwords in this organization** (
 
 **Single sign-on.** Authorization code flow with PKCE (S256), `state` and `nonce`. The ID token is verified against the provider's published keys (cached, refreshed when the provider rotates keys): signature (asymmetric algorithms only), issuer, audience, expiry and nonce. The first sign-in links the invitation by **verified** e-mail address; after that the person is recognised by issuer and subject, so a later e-mail change at the provider cannot take over another account. Requests to the provider use the same SSRF protection as crawling; for an identity provider on your internal network set `OUTBOUND_ALLOW_PRIVATE_NETWORKS=true`. After the provider redirects back, the console receives a one-time code (valid for 60 seconds) and exchanges it for a session.
 
-**Sessions.** Either way, the console gets a session token (`ga_cs_…`) that it keeps in tab storage and sends as a bearer token, like an API key. The admin API never reads cookies, so it is not exposed to cross-site request forgery ([ADR 0007](adr/0007-console-accounts.md)). Sessions last `CONSOLE_SESSION_HOURS` (default 12) and end on sign-out, when the person's role changes or they are disabled, when their password changes (their other sessions), and for password sessions when their organization turns passwords off. Each session records how it was opened (single sign-on or password, and the second factor used).
+**Sessions.** Either way, the console gets a session token (`ga_cs_…`) that it keeps in tab storage and sends as a bearer token, like an API key. The admin API reads no cookie for it, so it is not exposed to cross-site request forgery ([ADR 0007](adr/0007-console-accounts.md)); the new console's session in the browser, a preview, is the one exception ([below](#the-console-session-in-the-browser)). Sessions last `CONSOLE_SESSION_HOURS` (default 12) and end on sign-out, when the person's role changes or they are disabled, when their password changes (their other sessions), and for password sessions when their organization turns passwords off. Each session records how it was opened (single sign-on or password, and the second factor used).
 
 **Audit.** Sign-ins (with the method and factor), refused sign-ins (with the reason), held attempts, sign-outs, set-password links, password and factor changes, resets and unlocks are written to the [audit log](api.md#audit-log), along with every change people make. Passwords, codes and passkey answers are never recorded. Sign-in entries keep the person's IP address and browser for `AUDIT_RETENTION_DAYS` (400 days by default).
 
 With several tenants on one server, the sign-in page asks for the organization id (the tenant id) when more than one tenant has single sign-on, or when one e-mail and password work in several.
+
+## The console session in the browser
+
+A preview, off by default (`CONSOLE_PREVIEW`). With it off, the server neither sets nor reads a session cookie, the routes below answer `404`, and everything above works as it is. The design is [ADR 0008](adr/0008-console-session-cookie.md).
+
+**What it is.** The new console keeps the sign-in in a cookie its page cannot read (`HttpOnly; Secure; SameSite=Strict; Path=/`, host-only), named `__Host-ga_console` on https and `ga_console` on plain http. It holds a session token of its own kind (`ga_cc_…`), never shown to the page. One account per browser profile: two accounts at once need two profiles or a private window.
+
+**How a session starts (stage 1).**
+
+- **From the classic console** (*Try the new console*): `POST /auth/console-session/handover` with the classic credential in `Authorization`. A session token becomes a session in the cookie for the same person, with the same expiry, sign-in method and second factor; the classic session ends at that moment, so a copy left in a tab no longer works. Offered to password sign-ins with an authenticator app or with no second factor, and to admin keys; single sign-on and passkey-only sign-ins get it in a later version (`409 confirm_unavailable`, and the classic session stays).
+- **With an admin key**: `POST /auth/console-session/key` with `{ "key": "…" }`. The key becomes a key's session: it acts as the key does (owner, recorded as the key), lasts `CONSOLE_SESSION_HOURS`, and ends at once when the key is revoked or the organization is suspended. The browser keeps nothing of the key.
+- Both are `POST` with JSON only (`415 json_required`), from the console's own page (`Origin` equal to `PUBLIC_BASE_URL`'s, `403 origin`), limited per address, and end the session of any cookie the request came with. The answer holds who is signed in, never the token.
+
+**Every request with the cookie** goes to `/v1/admin` without an `Authorization` header (with one, the request is handled as before and the cookie is ignored) and must:
+
+1. come from the console's pages: the header `x-m-ai-a-console: 1`; `Sec-Fetch-Site`, when the browser sends it, `same-origin`; `Origin`, when sent, equal to `PUBLIC_BASE_URL`'s origin (else `403` with `reason` `console_header`, `fetch_site` or `origin`). So **`PUBLIC_BASE_URL` must be the address people type**, or nobody can use the new console; an admin key in `Authorization` still works;
+2. name its session: `x-m-ai-a-session` with the session's public id (`ses_…`, learned at sign-in or from `GET /auth/console-session`); another id or none is answered `409 session_changed` with who is signed in now;
+3. find the session alive, else `401 session_ended`.
+
+Answers carry `Cache-Control: no-store`. Two cookies of the name are refused (`400 cookie_ambiguous`). The cookie is read nowhere else: not on the widget's API, `/mcp`, `/v1/platform` or the other `/auth` calls.
+
+**When it ends.** Expiry is fixed at sign-in (`CONSOLE_SESSION_HOURS`). A session that no console page has used for `CONSOLE_IDLE_MINUTES` (60 by default; `0` turns the limit off) ends: each open console page sends `POST /v1/admin/session/keep-alive` every few minutes, so the limit runs from when the last console tab was closed or the computer went to sleep, not from when the person stopped typing. Sign out ends the session and clears the cookie. A role change, disabling the person, a password or factor change (their other sessions), turning passwords off (password sessions), revoking the key and suspending the organization end it as they end classic sessions.
+
+**In My account**, the session list marks sessions in a browser's cookie (`browser: true`) and shows each session's public id.
+
+**Audit.** A hand-over (`auth.console-handover`, with method and factor) and a key's session (`auth.key-session`, by the key) are recorded. A classic sign-in of a person who has a live session in a browser's cookie is marked (`browserSession: true` in its `auth.login` entry): until every sign-in ends in the cookie, a script on the console's address could start a classic sign-in, and this is where it shows.
+
+**Behind a proxy.** Nothing to set: the cookie is host-only and the checks compare with `PUBLIC_BASE_URL`, not with the `Host` header. A proxy must pass the `Cookie`, `Origin`, `Sec-Fetch-Site` and `x-m-ai-a-*` headers through unchanged, and must not cache `/v1/admin` or `/auth` answers.

@@ -116,8 +116,12 @@ export function secondFactorRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c) => {
       const a = await me(c);
-      const sessions = await sql<{ token_hash: Buffer; method: string; factor: string | null; created_at: Date; last_seen_at: Date; ip: string | null; user_agent: string | null }[]>`
-        SELECT token_hash, method, factor, created_at, last_seen_at, ip, user_agent FROM console_sessions WHERE user_id = ${a.id} AND expires_at > now() ORDER BY created_at DESC`;
+      const idle = s.cfg.CONSOLE_IDLE_MINUTES;
+      const sessions = await sql<{ token_hash: Buffer; method: string; factor: string | null; created_at: Date; last_seen_at: Date; ip: string | null; user_agent: string | null; public_id: string | null; carrier: string }[]>`
+        SELECT token_hash, method, factor, created_at, last_seen_at, ip, user_agent, public_id, carrier FROM console_sessions
+        WHERE user_id = ${a.id} AND expires_at > now()
+          AND (carrier = 'bearer' OR ${idle} = 0 OR last_seen_at > now() - make_interval(mins => ${idle}))
+        ORDER BY created_at DESC`;
       const current = c.get("consoleToken");
       const currentHash = current ? sha256(current) : null;
       const body: MySecurity = {
@@ -139,6 +143,8 @@ export function secondFactorRoutes(app: Hono<AppEnv>, s: Services): void {
           ip: x.ip,
           userAgent: x.user_agent,
           current: currentHash !== null && x.token_hash.equals(currentHash),
+          ...(x.public_id ? { id: x.public_id } : {}),
+          ...(x.carrier === "cookie" ? { browser: true } : {}),
         })),
       };
       return c.json(body);

@@ -31,6 +31,7 @@ import { searchRoutes } from "./routes/search.js";
 import { playbookRoutes } from "./routes/playbooks.js";
 import { opsRoutes } from "./routes/ops.js";
 import { publicRoutes } from "./routes/public.js";
+import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from "./routes/consoleSession.js";
 import { serveDir } from "./static.js";
 import { demoSitesPayload, findDemoGallery, galleryKey } from "../templates/gallery.js";
 
@@ -53,6 +54,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   signInRoutes(app, s);
   secondFactorRoutes(app, s);
   accountRoutes(app, s);
+  consoleSessionRoutes(app, s);
   inboxRoutes(app, s);
   evalRoutes(app, s);
   readinessRoutes(app, s);
@@ -76,7 +78,7 @@ export const CONSOLE_DIR = join(here, "..", "..", "static");
  * constructed stylesheets), and no page may frame it.
  */
 export const DEMO_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const tooLarge = (c: Context) => {
   const body: ErrorBody = { error: { code: ErrorCode.BadRequest, message: "request body too large" } };
@@ -189,6 +191,9 @@ export function createApp(s: Services): Hono<AppEnv> {
   }
   app.use("/v1/platform/*", bodyLimit({ maxSize: 64 * 1024, onError: tooLarge }));
   app.use("/v1/platform/*", platformAuth(s));
+  // The browser's console session: with CONSOLE_PREVIEW off its routes do not exist (before anything reads them).
+  const gate = consoleSessionGate(s);
+  for (const p of CONSOLE_SESSION_PATHS) app.use(p, gate);
   app.use("/v1/admin/*", adminAuth(s));
   app.use("/v1/admin/*", auditTrail(s));
 
@@ -214,7 +219,7 @@ export function createApp(s: Services): Hono<AppEnv> {
       cacheControl: () => "no-cache",
       headers: {
         "content-security-policy":
-          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'",
+          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
       },
     });
     const serveDemo = serveDir({ root: CONSOLE_DIR, cacheControl: () => "no-cache", headers: { "content-security-policy": DEMO_CSP } });

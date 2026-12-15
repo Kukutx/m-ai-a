@@ -3,6 +3,7 @@ import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import type { KeyRow, WidgetRow } from "../db/store.js";
 import type { SessionClaims, SessionSigner } from "../auth/session.js";
+import type { CookieSession } from "../auth/cookieSession.js";
 import type { Actor } from "../auth/permissions.js";
 import type { IngestDeps } from "../knowledge/ingest.js";
 import type { PasswordHasher } from "../auth/password.js";
@@ -48,8 +49,12 @@ export interface AppEnv {
     apiKey: KeyRow;
     /** Admin API caller (API key or console user). */
     actor: Actor;
-    /** Console session token of the caller, when signed in to the console. */
+    /** Console session token of the caller, when signed in to the console (in Authorization or in the cookie). */
     consoleToken: string;
+    /** The caller's session in the browser's cookie (CONSOLE_PREVIEW), when the request came with it. */
+    cookieSession: CookieSession;
+    /** This request used its proof of confirming again (one per request). */
+    confirmed: boolean;
     /**
      * What the audit log records as the change, in place of the request body: set by a route whose body does not
      * say exactly what changed (defaults left out, a long list). Stored as given: the route keeps secrets out of it.

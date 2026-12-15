@@ -55,10 +55,18 @@ import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { matchesEtag } from "../middleware.js";
 import { manageable } from "./accounts.js";
+import { clearSessionCookie } from "../consoleSession.js";
+import { hasLiveCookieSession } from "../../auth/cookieSession.js";
 import { signIns } from "./signIn.js";
 
+/**
+ * The signed sign-in state. On an https address (1.0.50) it is `__Host-ga_oidc` on path `/`: the browser accepts it only
+ * host-only and Secure, so another host name of the same domain cannot plant its own state and code and sign this
+ * browser in to another account. Over http it stays `ga_oidc` on /auth/oidc, without the prefix the browser would refuse.
+ */
 const STATE_COOKIE = "ga_oidc";
-/** A sign-in started before 1.0.45 carries the old cookie name: read and cleared too, until 1.0.48. */
+const HOST_STATE_COOKIE = "__Host-ga_oidc";
+/** A sign-in started before 1.0.45 carries the old cookie name: read and cleared too (http only), until 1.0.48. */
 const OLD_STATE_COOKIE = "ea_oidc"; // alias until 1.0.48
 const STATE_PATH = "/auth/oidc";
 
@@ -74,6 +82,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   const oldStateKey = new Uint8Array(oldSaltKey(stateKeys)!);
   const redirectUri = ssoRedirectUri(cfg.PUBLIC_BASE_URL);
   const secure = cfg.PUBLIC_BASE_URL.startsWith("https://");
+  const state = secure ? { name: HOST_STATE_COOKIE, path: "/" } : { name: STATE_COOKIE, path: STATE_PATH };
   const allowPrivate = cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS;
   const consoleUrl = (fragment: Record<string, string>) => `${cfg.PUBLIC_BASE_URL.replace(/\/+$/, "")}/admin/#/login?${new URLSearchParams(fragment)}`;
 
@@ -177,7 +186,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       const req = newAuthRequest();
       const pending: PendingLogin = { ...req, tenantId };
       const jwt = await new SignJWT({ ...pending }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("10m").sign(stateKey);
-      setCookie(c, STATE_COOKIE, jwt, { path: STATE_PATH, httpOnly: true, secure, sameSite: "Lax", maxAge: 600 });
+      setCookie(c, state.name, jwt, { path: state.path, httpOnly: true, secure, sameSite: "Lax", maxAge: 600 });
       const hint = c.req.query("login_hint");
       return c.redirect(authorizationUrl(meta, { clientId: sso.client_id, redirectUri, req, loginHint: hint && hint.length <= 320 ? hint : undefined }), 302);
     } catch (err) {
@@ -186,9 +195,13 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   });
 
   app.get("/auth/oidc/callback", async (c) => {
-    const raw = getCookie(c, STATE_COOKIE) ?? getCookie(c, OLD_STATE_COOKIE);
-    deleteCookie(c, STATE_COOKIE, { path: STATE_PATH, secure });
-    if (getCookie(c, OLD_STATE_COOKIE) !== undefined) deleteCookie(c, OLD_STATE_COOKIE, { path: STATE_PATH, secure });
+    // On https only the prefixed name: a state without the prefix may have been planted by another host name of the domain.
+    const raw = secure ? getCookie(c, HOST_STATE_COOKIE) : (getCookie(c, STATE_COOKIE) ?? getCookie(c, OLD_STATE_COOKIE));
+    deleteCookie(c, state.name, { path: state.path, secure });
+    // Leftovers of the names before (a sign-in started before the upgrade fails once: "try again").
+    for (const old of [STATE_COOKIE, OLD_STATE_COOKIE]) {
+      if (old !== state.name && getCookie(c, old) !== undefined) deleteCookie(c, old, { path: STATE_PATH, secure });
+    }
     const fail = (message: string) => c.redirect(consoleUrl({ error: message }), 302);
     let pending: PendingLogin;
     try {
@@ -220,7 +233,8 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         await audit(c, sso.tenant_id, "auth.login-denied", { id: null, name: identity.email ?? identity.subject }, { reason: result.reason });
         return fail(result.reason);
       }
-      await audit(c, sso.tenant_id, "auth.login", { id: result.user.id, name: result.user.email });
+      const browser = cfg.CONSOLE_PREVIEW && (await hasLiveCookieSession(sql, result.user.id));
+      await audit(c, sso.tenant_id, "auth.login", { id: result.user.id, name: result.user.email }, browser ? { browserSession: true } : null);
       if (result.user.role === "owner") await afterOwnerSignIn(c, sso.tenant_id, identity.issuer, sso.updated_at);
       return c.redirect(consoleUrl({ code: await createLoginCode(sql, result.user.id) }), 302);
     } catch (err) {
@@ -248,10 +262,15 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json({ type: a.type, id: a.id, name: a.name, email: a.email, role: a.role, permissions: permissionsOf(a.role), tenantId: a.tenantId, brand });
     });
 
-  route(app, { method: "post", path: "/v1/admin/logout", tag: A, summary: "End the console session", auth: "admin", response: { status: 204 } },
+  route(app, {
+      method: "post", path: "/v1/admin/logout", tag: A, summary: "End the console session",
+      description: "A session in the browser's cookie (CONSOLE_PREVIEW) ends and its cookie is cleared. An admin key in Authorization is not affected.",
+      auth: "admin", response: { status: 204 },
+    },
     async (c) => {
       const token = c.get("consoleToken");
       if (token) await endSession(sql, token);
+      if (c.get("cookieSession")) clearSessionCookie(c, cfg);
       return c.body(null, 204);
     });
 

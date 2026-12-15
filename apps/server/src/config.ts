@@ -225,6 +225,12 @@ const EnvSchema = z.object({
   /** A console sign-in (single sign-on or password) lasts this many hours. */
   CONSOLE_SESSION_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(12),
   /**
+   * A console session in the browser's cookie (CONSOLE_PREVIEW) ends after this many minutes without a request from a
+   * console page (the pages send one every few minutes while open): when the last console tab was closed, or the computer
+   * slept. 0 turns it off; CONSOLE_SESSION_HOURS still applies. Not for sessions in Authorization.
+   */
+  CONSOLE_IDLE_MINUTES: z.coerce.number().int().min(0).max(24 * 60).default(60),
+  /**
    * Mail server for console e-mails (set-password links, notices), e.g. smtps://user:password@mail.example.com:465.
    * A secret: keep it with SECRET_KEY. Set together with MAIL_FROM; unset, admins hand links over themselves.
    */
@@ -278,6 +284,10 @@ const EnvSchema = z.object({
   METRICS_TOKEN: z.string().min(16).optional(),
   /** Serve the built-in admin console at /admin and the demo page at /demo. */
   SERVE_CONSOLE: bool.default(true),
+  /** Serve the new console (React, preview) at /console/ as well. Off: the path does not exist. Needs SERVE_CONSOLE. */
+  CONSOLE_PREVIEW: bool.default(false),
+  /** Directory holding the new console's built files (default: apps/console/dist). */
+  CONSOLE_NEXT_DIST_DIR: z.string().optional(),
   /** Run the background job worker in this process. */
   RUN_WORKER: bool.default(true),
   /**

@@ -1,0 +1,178 @@
+/**
+ * The console's session in the browser (ADR 0008), only with CONSOLE_PREVIEW: off, every route here answers 404 and no
+ * cookie is set or read anywhere. The probe says who the cookie is; the hand-over moves a classic console's sign-in into
+ * the cookie; the key sign-in turns a typed admin key into a session (the browser keeps nothing); the keep-alive holds a
+ * session while a console page is open (CONSOLE_IDLE_MINUTES). Sign out is POST /v1/admin/logout.
+ */
+import type { Context, Hono, MiddlewareHandler } from "hono";
+import { z } from "zod";
+import { ConsoleKeySignIn, ConsoleSessionProbe, ConsoleSessionStarted, ErrorCode } from "@m-ai-a/protocol";
+import { ADMIN_KEY_PREFIX, hasKeyPrefix } from "../../auth/adminKey.js";
+import { CONSOLE_SESSION_PREFIX } from "../../auth/console.js";
+import {
+  createCookieSession,
+  endCookieSessions,
+  findCookieSession,
+  takeBearerSession,
+  usableAdminKey,
+  type CookieSession,
+  type NewCookieSession,
+} from "../../auth/cookieSession.js";
+import { PER_IP } from "../../auth/limits.js";
+import { requestMeta, type AccountRow, type RequestMeta } from "../../auth/signIn.js";
+import { recordAudit } from "../../lib/audit.js";
+import { ApiError, conflictBecause } from "../../lib/errors.js";
+import { activeTraceIds } from "../../lib/telemetry.js";
+import { confirmWith, cookieValues, fromConsolePage, noStore, publicOrigin, sessionCookie, sessionCookieName, sessionInfo, setSessionCookie, setsCookie } from "../consoleSession.js";
+import { route } from "../define.js";
+import type { AppEnv, Services } from "../env.js";
+import { bearer } from "../middleware.js";
+import { signIns } from "./signIn.js";
+
+const TAG = "Console sign-in";
+const PREVIEW = "Only with `CONSOLE_PREVIEW` on; otherwise `404`.";
+
+/** The same answer as an unknown route: with the preview off these routes do not exist. */
+const routeNotFound = () => new ApiError(ErrorCode.NotFound, "route not found");
+
+/** Paths of this file, closed with the preview off before anything reads them (registered before the admin API's middleware). */
+export const CONSOLE_SESSION_PATHS = ["/auth/console-session/*", "/v1/admin/session/*"];
+
+export function consoleSessionGate(s: Services): MiddlewareHandler<AppEnv> {
+  return async (_c, next) => {
+    if (!s.cfg.CONSOLE_PREVIEW) throw routeNotFound();
+    await next();
+  };
+}
+
+/** A bearer credential that cannot be handed over: unknown, ended, or neither a console session nor an admin key. */
+const credentialInvalid = () =>
+  new ApiError(ErrorCode.Unauthorized, "this sign-in has ended or the key is not valid: sign in again", { reason: "credential_invalid" });
+/** One answer for every key that cannot sign in. */
+const keyInvalid = () => new ApiError(ErrorCode.InvalidKey, "this key is not valid: check it, or ask for a new one");
+
+export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
+  const { sql, cfg } = s;
+  const accounts = signIns(s);
+  const origin = publicOrigin(cfg);
+  const account = (id: string) => accounts.account(id);
+
+  /** The cookie session just made, as the console describes it. */
+  const describe = (created: NewCookieSession, who: Omit<CookieSession, "tokenHash" | "publicId" | "expiresAt">, person: AccountRow | null) =>
+    sessionInfo(cfg, { ...who, tokenHash: Buffer.alloc(0), publicId: created.publicId, expiresAt: created.expiresAt }, person);
+
+  /** Every cookie of the session's name this request carried: the call ends their sessions (a replaced cookie leaves no live row). */
+  const carried = (c: Context<AppEnv>) => cookieValues(c.req.header("cookie"), sessionCookieName(cfg));
+
+  /** A key's session (the hand-over of a typed key, or the key sign-in). */
+  const keySession = async (c: Context<AppEnv>, key: string, via: "handover" | "key", meta: RequestMeta) => {
+    const out = await sql.begin(async (tx) => {
+      const k = await usableAdminKey(tx, key);
+      if (!k) return null;
+      // A revocation at this moment waits for this (or ends this session after it: endKeySessions).
+      await tx`SELECT 1 FROM admin_keys WHERE id = ${k.id} FOR SHARE`;
+      await endCookieSessions(tx, carried(c));
+      const created = await createCookieSession(tx, { keyId: k.id }, { method: "key", factor: null, hours: cfg.CONSOLE_SESSION_HOURS, ip: meta.ip, userAgent: meta.userAgent });
+      const ids = activeTraceIds();
+      await recordAudit(tx, {
+        tenant_id: k.tenant_id, actor_type: "api_key", actor_id: k.id, actor_name: k.name, action: "auth.key-session", method: meta.method, route: meta.route,
+        target_type: "keys", target_id: k.id, status: 200, ip: meta.ip, user_agent: meta.userAgent, request_id: meta.requestId,
+        trace_id: "trace_id" in ids ? ids.trace_id : null, changes: { via },
+      });
+      return { created, k };
+    });
+    if (!out) return null;
+    setSessionCookie(c, cfg, out.created.token);
+    const who = { method: "key" as const, factor: null, tenantId: out.k.tenant_id, userId: null, keyId: out.k.id, name: out.k.name, email: null, role: "owner" as const };
+    return describe(out.created, who, null);
+  };
+
+  route(app, {
+      method: "get", path: "/auth/console-session", tag: TAG, summary: "Who the browser's console session is",
+      description:
+        "The session held in the browser's cookie, or `session: null`. Send the console header (`x-m-ai-a-console: 1`). How a new tab, a " +
+        "reload or the classic console find the session; it counts as use (the idle limit). `403` (`reason` `console_header`, `fetch_site`, `origin`) for a " +
+        "request that does not come from the console's pages, `400 cookie_ambiguous` for two cookies of the name, `429` past the limit per address. " + PREVIEW,
+      auth: "none", response: { status: 200, schema: ConsoleSessionProbe },
+    },
+    async (c) => {
+      noStore(c);
+      fromConsolePage(c, origin);
+      await s.limiter.hit(`auth:console-probe:${requestMeta(c).ipKey}`, PER_IP.probe.limit, PER_IP.probe.seconds);
+      const token = sessionCookie(c, cfg);
+      // A console page that opens is a console open: the probe counts as use, like any request (ADR 0008).
+      const session = token ? await findCookieSession(sql, token, cfg.CONSOLE_IDLE_MINUTES) : null;
+      const body: ConsoleSessionProbe = { session: session ? sessionInfo(cfg, session, session.userId ? await account(session.userId) : null) : null };
+      return c.json(body);
+    });
+
+  route(app, {
+      method: "post", path: "/auth/console-session/handover", tag: TAG, summary: "Move a classic console sign-in into the browser's cookie",
+      description:
+        "With the classic console's credential in `Authorization`: a session token (`ga_cs_…`) becomes a session in the cookie for the same " +
+        "person, with the same expiry, sign-in method and second factor, and ends in the same transaction (a copy of it is dead); an admin key " +
+        "becomes a key's session, as POST /auth/console-session/key. Ends the session of any cookie the request came with. The token is only " +
+        "in `Set-Cookie`. POST, JSON (`415 json_required`), the console header and an `Origin` equal to the server's (`403 origin`). " +
+        "`401 credential_invalid` for a credential that cannot be handed over; `409 confirm_unavailable` for a sign-in that cannot confirm " +
+        "actions again in this version (single sign-on, or a person whose only second factor is a passkey): it stays as it was. " + PREVIEW,
+      auth: "none", body: z.object({}), bodyOptional: true, response: { status: 200, schema: ConsoleSessionStarted },
+    },
+    async (c) => {
+      setsCookie(c, origin);
+      const meta = requestMeta(c);
+      await s.limiter.hit(`auth:console-cookie:${meta.ipKey}`, PER_IP.cookieSignIn.limit, PER_IP.cookieSignIn.seconds);
+      const credential = bearer(c);
+      if (!credential) throw credentialInvalid();
+      if (hasKeyPrefix(credential, ADMIN_KEY_PREFIX)) {
+        const info = await keySession(c, credential, "handover", meta);
+        if (!info) throw credentialInvalid();
+        return c.json({ session: info } satisfies ConsoleSessionStarted);
+      }
+      if (!hasKeyPrefix(credential, CONSOLE_SESSION_PREFIX)) throw credentialInvalid();
+      const out = await sql.begin(async (tx) => {
+        const taken = await takeBearerSession(tx, credential);
+        if (!taken) throw credentialInvalid();
+        const person = (await accounts.account(taken.userId, tx))!;
+        // Stage 1: only sessions that can confirm actions again here (a code, or the password without a second factor).
+        if (!confirmWith({ method: taken.method }, person).length) {
+          throw conflictBecause("this sign-in cannot confirm changes in the new console yet: keep using the classic console", "confirm_unavailable");
+        }
+        await endCookieSessions(tx, carried(c));
+        const created = await createCookieSession(tx, { userId: taken.userId }, { method: taken.method, factor: taken.factor, expiresAt: taken.expiresAt, ip: meta.ip, userAgent: meta.userAgent });
+        await accounts.audit(tx, person, "auth.console-handover", { method: taken.method, factor: taken.factor }, meta);
+        return { created, person, taken };
+      });
+      setSessionCookie(c, cfg, out.created.token);
+      const p = out.person;
+      const who = { method: out.taken.method, factor: out.taken.factor, tenantId: p.tenant_id, userId: p.id, keyId: null, name: p.name, email: p.email, role: p.role };
+      return c.json({ session: describe(out.created, who, p) } satisfies ConsoleSessionStarted);
+    });
+
+  route(app, {
+      method: "post", path: "/auth/console-session/key", tag: TAG, summary: "Sign in to the console with an admin key, into the browser's cookie",
+      description:
+        "The key is sent once and becomes a key's session in the cookie: it acts as the key (owner), lasts `CONSOLE_SESSION_HOURS` and ends " +
+        "at once when the key is revoked or the organization suspended. The browser keeps no key. Ends the session of any cookie the request " +
+        "came with. Every failure is `401 invalid_key`. Same rules as the hand-over (POST, JSON, console header, `Origin`); `429` past the " +
+        "limit per address. " + PREVIEW,
+      auth: "none", body: ConsoleKeySignIn, response: { status: 200, schema: ConsoleSessionStarted },
+    },
+    async (c, { body }) => {
+      setsCookie(c, origin);
+      const meta = requestMeta(c);
+      await s.limiter.hit(`auth:console-cookie:${meta.ipKey}`, PER_IP.cookieSignIn.limit, PER_IP.cookieSignIn.seconds);
+      const info = await keySession(c, body.key, "key", meta);
+      if (!info) throw keyInvalid();
+      return c.json({ session: info } satisfies ConsoleSessionStarted);
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/session/keep-alive", tag: "Admin: my account", summary: "Keep the browser's console session alive",
+      description:
+        "The console sends it every few minutes while one of its pages is open, so a session in the cookie ends `CONSOLE_IDLE_MINUTES` after " +
+        "the last console page is closed, not while someone types. Nothing else changes; the overall expiry stays. " + PREVIEW,
+      auth: "admin", response: { status: 204 },
+    },
+    // The request itself is the use: the cookie's lookup writes it (at most once a minute).
+    async (c) => c.body(null, 204));
+}

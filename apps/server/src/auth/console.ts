@@ -8,6 +8,7 @@ import { OidcError } from "./oidc.js";
 import { newId, randomToken } from "../lib/ids.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import { HOLD_KEEP_DAYS, SECOND_FACTOR_GRACE_DAYS } from "./limits.js";
+import { newPublicId } from "./cookieSession.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -357,22 +358,23 @@ export async function createSession(
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = CONSOLE_SESSION_PREFIX + randomToken(32);
   const [s] = await tx<{ expires_at: Date }[]>`
-    INSERT INTO console_sessions (token_hash, user_id, expires_at, ip, user_agent, method, factor)
-    VALUES (${sha256(token)}, ${userId}, now() + make_interval(hours => ${hours}), ${meta.ip}, ${meta.userAgent?.slice(0, 300) ?? null}, ${method}, ${factor})
+    INSERT INTO console_sessions (token_hash, user_id, public_id, expires_at, ip, user_agent, method, factor)
+    VALUES (${sha256(token)}, ${userId}, ${newPublicId()}, now() + make_interval(hours => ${hours}), ${meta.ip}, ${meta.userAgent?.slice(0, 300) ?? null}, ${method}, ${factor})
     RETURNING expires_at`;
   return { token, expiresAt: s!.expires_at };
 }
 
 /**
- * The active, enabled user behind a console session token. A password session counts only while the
- * organization allows passwords (also one opened by a sign-in that finished as they were turned off).
+ * The active, enabled user behind a console session token sent in Authorization. A password session counts only while
+ * the organization allows passwords (also one opened by a sign-in that finished as they were turned off). A session held
+ * in the browser's cookie is never found here (auth/cookieSession.ts).
  */
 export async function findSessionUser(sql: Tx, token: string): Promise<UserRow | null> {
   const hash = sha256(token);
   const [r] = await sql<(UserRow & { last_seen_at: Date })[]>`
     SELECT u.*, s.last_seen_at FROM console_sessions s JOIN console_users u ON u.id = s.user_id
       JOIN tenants t ON t.id = u.tenant_id
-    WHERE s.token_hash = ${hash} AND s.expires_at > now() AND NOT u.disabled AND t.status = 'active'
+    WHERE s.token_hash = ${hash} AND s.carrier = 'bearer' AND s.expires_at > now() AND NOT u.disabled AND t.status = 'active'
       AND (s.method = 'sso' OR t.local_passwords)`;
   if (r && Date.now() - r.last_seen_at.getTime() > 60_000) {
     await sql`UPDATE console_sessions SET last_seen_at = now() WHERE token_hash = ${hash}`;
@@ -384,8 +386,11 @@ export async function endSession(sql: Tx, token: string): Promise<void> {
   await sql`DELETE FROM console_sessions WHERE token_hash = ${sha256(token)}`;
 }
 
-export async function purgeSessions(sql: Tx): Promise<void> {
+/** `idleMinutes`: cookie sessions unused this long are past the "no console open" limit (CONSOLE_IDLE_MINUTES; 0: none). */
+export async function purgeSessions(sql: Tx, idleMinutes = 0): Promise<void> {
   await sql`DELETE FROM console_sessions WHERE expires_at < now()`;
+  if (idleMinutes > 0) await sql`DELETE FROM console_sessions WHERE carrier = 'cookie' AND last_seen_at < now() - make_interval(mins => ${idleMinutes})`;
+  await sql`DELETE FROM console_session_proofs WHERE expires_at < now()`;
   await sql`DELETE FROM console_login_codes WHERE expires_at < now()`;
   await sql`DELETE FROM console_password_links WHERE expires_at < now() OR used_at IS NOT NULL`;
   await sql`DELETE FROM console_pending_sign_ins WHERE expires_at < now()`;

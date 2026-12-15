@@ -310,6 +310,58 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     expect((await call(adm, "GET", "/me")).status).toBe(401);
   });
 
+  it("keeps the sign-in state in a __Host- cookie on an https address, and reads no other name there", async () => {
+    // The same organization and provider, the server on https; the console preview is off (the default): this changes anyway.
+    const cfg = loadConfig({
+      SECRET_KEY: "test-secret-key-0123456789abcdefghijkl",
+      DATABASE_URL: DB,
+      LOG_LEVEL: "silent",
+      SERVE_WIDGET: "false",
+      SERVE_CONSOLE: "false",
+      OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true",
+      PUBLIC_BASE_URL: "https://console.example.com",
+    });
+    expect(cfg.CONSOLE_PREVIEW).toBe(false);
+    const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    const secure = createServices(cfg, { sql, log: createLogger("silent"), models });
+    try {
+      const web = createApp(secure);
+      const start = await web.request("/auth/oidc/start");
+      expect(start.status).toBe(302);
+      const set = start.headers.get("set-cookie")!;
+      expect(set).toMatch(/^__Host-ga_oidc=[\w.-]+; Max-Age=600; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
+      const value = set.split(";")[0]!.slice("__Host-ga_oidc=".length);
+      const loc = new URL(start.headers.get("location")!);
+      expect(loc.searchParams.get("redirect_uri")).toBe("https://console.example.com/auth/oidc/callback");
+      let n = 0;
+      const callback = (cookie: string) => {
+        const code = `https-code-${++n}`;
+        codes.set(code, { nonce: loc.searchParams.get("nonce")!, challenge: loc.searchParams.get("code_challenge")!, claims: { sub: "u1", email: "ed@acme.test", email_verified: true } });
+        return web.request(`/auth/oidc/callback?code=${code}&state=${encodeURIComponent(loc.searchParams.get("state")!)}`, { headers: { cookie } });
+      };
+      // The http names carry no state on https (a sibling host could have set them).
+      for (const cookie of [`ga_oidc=${value}`, `ea_oidc=${value}`]) {
+        const cb = await callback(cookie);
+        expect(new URL(cb.headers.get("location")!).hash, cookie.slice(0, 7)).toMatch(/error=/);
+      }
+      const cb = await callback(`__Host-ga_oidc=${value}`);
+      expect(cb.status).toBe(302);
+      expect(cb.headers.get("set-cookie")).toMatch(/^__Host-ga_oidc=; Max-Age=0; Path=\/; Secure/);
+      const back = new URL(cb.headers.get("location")!);
+      expect(back.pathname).toBe("/admin/");
+      const r = Object.fromEntries(new URLSearchParams(back.hash.split("?")[1]));
+      expect(r.error, r.error).toBeUndefined();
+      const res = await web.request("/auth/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: r.code }) });
+      expect(res.status).toBe(200);
+      expect((await res.json()).token).toMatch(/^ga_cs_/);
+      // A sign-in in flight across the upgrade (a state cookie under the old path): the callback clears it.
+      const left = await callback(`__Host-ga_oidc=${value}; ga_oidc=${value}`);
+      expect(left.headers.get("set-cookie")).toMatch(/ga_oidc=; Max-Age=0; Path=\/auth\/oidc; Secure/);
+    } finally {
+      await secure.executor.shutdown(1000);
+    }
+  });
+
   it("rejects tampered sign-ins", async () => {
     expect((await signIn({ sub: "ad1", email: "adm@acme.test" }, { state: "forged" })).error).toMatch(/state mismatch/);
     nextToken = (c) => ({ ...c, nonce: "replayed" });

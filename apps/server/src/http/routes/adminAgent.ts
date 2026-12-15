@@ -36,6 +36,7 @@ import {
 } from "@m-ai-a/protocol";
 import { callAction, createAction, deleteAction, getAction, listActions, toAction, updateAction } from "../../actions/actions.js";
 import { generateAdminKey } from "../../auth/adminKey.js";
+import { endKeySessions } from "../../auth/cookieSession.js";
 import { getAssistant, insertAdminKey, proposalMark, type KeyRow } from "../../db/store.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
@@ -320,7 +321,12 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c) => {
       if (param(c, "id") === c.get("actor").id) throw badRequest("you cannot revoke the key you are using");
       keyCeiling(c, await keyScopes(c));
-      const rows = await sql`UPDATE admin_keys SET revoked_at = now() WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} AND revoked_at IS NULL RETURNING id`;
+      const rows = await sql.begin(async (tx) => {
+        const r = await tx<{ id: string }[]>`UPDATE admin_keys SET revoked_at = now() WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} AND revoked_at IS NULL RETURNING id`;
+        // Its sessions in a browser's cookie end with it.
+        if (r.length) await endKeySessions(tx, r[0]!.id);
+        return r;
+      });
       if (!rows.length) throw notFound("key");
       return c.body(null, 204);
     });

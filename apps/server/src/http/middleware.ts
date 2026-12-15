@@ -11,6 +11,8 @@ import { metrics } from "../lib/metrics.js";
 import type { Sql } from "../db/pool.js";
 import { isIP } from "node:net";
 import { isPrivateAddress } from "../knowledge/safeFetch.js";
+import { cookieAdminAuth, sessionCookie } from "./consoleSession.js";
+import { signIns } from "./routes/signIn.js";
 
 const isLoopback = (ip: string) => /^(127\.|::1$)/.test(ip);
 import type { AppEnv, Services } from "./env.js";
@@ -248,6 +250,12 @@ export function sessionAuth(s: Services, widgets: WidgetCache): MiddlewareHandle
 
 export function adminAuth(s: Services): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
+    // The console's session in the browser (CONSOLE_PREVIEW only): read only without an Authorization header, which
+    // is handled exactly as before whatever cookie comes with it.
+    if (s.cfg.CONSOLE_PREVIEW && c.req.header("authorization") === undefined) {
+      const cookie = sessionCookie(c, s.cfg);
+      if (cookie !== null) return cookieAdminAuth(c, s, cookie, next, (id) => signIns(s).account(id));
+    }
     const token = bearer(c);
     if (token && hasKeyPrefix(token, CONSOLE_SESSION_PREFIX)) {
       const user = await findSessionUser(s.sql, token);
