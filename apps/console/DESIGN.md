@@ -169,7 +169,8 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   never smaller than `--target-min`, even at a compact density.
 - `alert.tsx`: the title wraps instead of being cut to one line.
 - `dialog.tsx`: a dialog is never taller than the screen (less a margin); a taller one (a phone held sideways, large
-  text, 400 % zoom) scrolls inside, so its title, its close button and its actions can always be reached.
+  text, 400 % zoom) scrolls inside, so its title, its close button and its actions can always be reached. Its footer
+  (the actions) stays in view at its foot while the rest scrolls, on the dialog's own background.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
 - Menus, dialogs, drawers and tooltips open inside a `PortalContainer` when there is one (`packages/ui/src/lib/portal.ts`),
