@@ -51,7 +51,9 @@ function movePrefix(from: string, to: string): void {
     }
 }
 
-(() => {
+// Kept as window.__mAiABoot: after destroy(), the React package starts the widget again with it (with that script tag
+// and the MAiAConfig of then), so a remount does not load this file twice.
+(window.__mAiABoot = (current: unknown = document.currentScript) => {
   const w = window as unknown as Record<string, unknown>;
   const own = (o: unknown, k: string): unknown => (o && Object.prototype.hasOwnProperty.call(o, k) ? (o as Record<string, unknown>)[k] : undefined);
   // Page objects count only as plain objects: <a id="MAiAConfig" name="apiBase" href="…"> (DOM clobbering)
@@ -63,7 +65,7 @@ function movePrefix(from: string, to: string): void {
     // Loaded twice. An element with id="MAiA" or a frame named so is not an installed API.
     if (names.some((n) => typeof own(w[n], "open") === "function" && typeof own(w[n], "version") === "string")) {
       // One widget per page: a second tag for another widget is ignored, and the site's developer is told.
-      const tag = (document.currentScript ?? [...document.querySelectorAll("script[data-widget-id]")].pop()) as HTMLScriptElement | undefined;
+      const tag = (current ?? [...document.querySelectorAll("script[data-widget-id]")].pop()) as HTMLScriptElement | undefined;
       const id = tag?.dataset?.widgetId;
       if (id && id !== document.querySelector("[data-m-ai-a]")?.getAttribute("data-m-ai-a")) console.warn(`[m-ai-a] ${id} ignored: one widget per page`);
       return;
@@ -76,7 +78,6 @@ function movePrefix(from: string, to: string): void {
 
   // Only a real script element: <img name="currentScript" src="https://evil/…"> must not choose where code is loaded from.
   const isScript = (s: unknown): s is HTMLScriptElement => s instanceof HTMLScriptElement;
-  const current = document.currentScript;
   const found = isScript(current) ? current : document.querySelector("script[src*='/widget/loader.js']");
   const script = isScript(found) ? found : null;
   const ds = script?.dataset;
@@ -301,7 +302,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
   function loadApp(): Promise<void> {
     const l = lang;
     loading ??= Promise.all([
-      window.__mAiAMount || addScript(__APP_FILE__),
+      // A function, not an element of the page with that id (DOM clobbering).
+      typeof window.__mAiAMount == "function" || addScript(__APP_FILE__),
       // The texts of the language in use, beside the chat UI (which holds English), so it opens in that language.
       // A request still running after 3 seconds is stopped by a timer (browsers without AbortSignal.timeout too), so
       // it does not hold the chat up: English then, and the chat UI asks again.
@@ -310,7 +312,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       .then(([, t]) => {
         // Refused while the chat UI was on its way: it is not started (no open, no history entry).
         if (refused) return drop(refused);
-        if (app || !window.__mAiAMount) return;
+        if (app || typeof window.__mAiAMount != "function") return;
         app = window.__mAiAMount({ options, root, host, launcher, emit, initial, tools, strings: [l, t] });
         const queued = pending;
         pending = [];
@@ -384,9 +386,14 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
     },
     unregisterTool: (name) => void tools.delete(name),
     destroy: () => {
+      // Gone: a config or chat UI still on its way starts nothing, and this API no longer reaches the chat.
+      refused = Error("destroyed");
       hideTeaser(false);
       app?.destroy();
+      app = null;
       host.remove();
+      // Nothing more reaches the page's listeners (a config that fails after this, for one).
+      listeners.clear();
       delete window.MAiA;
       delete window.EmbedAssistant; // alias until 1.0.48
     },
@@ -451,6 +458,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
 
   // ---------------------------------------------------------------- boot
   const boot = () => {
+    // Destroyed before the page was ready: no host, no request.
+    if (refused) return;
     (container ?? document.body).appendChild(host);
     // Prefetch public config (HTTP-cached) to theme the launcher and confirm the site is allowed.
     fetch(`${options.apiBase}/v1/widgets/${encodeURIComponent(options.widgetId)}/config`, { credentials: "omit" })
@@ -468,6 +477,7 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
           features?: { storage?: string };
           paused?: { mode?: string } | null;
         };
+        if (refused) return; // destroyed meanwhile
         // The chat UI reads the storage from the options when it starts (the page's choice wins).
         if (cfg.features?.storage === "session") options.storage ??= "session";
         setLanguage(cfg);
@@ -485,11 +495,13 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
         emit("ready");
         // Paused, also with the button, or opened by the page at load: no hint (it would invite a question nothing
         // answers, or show while the chat is coming).
+        // Destroyed meanwhile: no hint (it would be counted as seen for the widget started next).
         const teaser = () =>
-          cfg.paused || options.open || options.inline || scheduleTeaser(options.teaser ?? theme.teaser ?? "", options.teaserDelay ?? theme.teaserDelay ?? 8);
+          refused || cfg.paused || options.open || options.inline || scheduleTeaser(options.teaser ?? theme.teaser ?? "", options.teaserDelay ?? theme.teaserDelay ?? 8);
         if (look)
-          addScript(__LOOK_FILE__, 3e3)
-            .then(() => window.__mAiALook!(launcher!, options, cfg, api, teaser))
+          // A widget started again (the React package) uses the file already loaded.
+          (typeof window.__mAiALook == "function" ? Promise.resolve() : addScript(__LOOK_FILE__, 3e3))
+            .then(() => refused || window.__mAiALook!(launcher!, options, cfg, api, teaser))
             // Not loaded within 3 seconds: the button as without the styles (a file that comes later is ignored).
             .catch(teaser)
             .finally(() => hide || (launcher!.hidden = false));

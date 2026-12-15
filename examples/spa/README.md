@@ -6,6 +6,8 @@ Load the script once (for example in your root component) and use the global API
 
 ## React
 
+For React there is also the `@m-ai-a/react` package ([docs/react.md](../../docs/react.md)), which does this for you, also under StrictMode and server rendering, and can show the chat inline in a side panel. Without a package:
+
 ```tsx
 import { useEffect } from "react";
 
