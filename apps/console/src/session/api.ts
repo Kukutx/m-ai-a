@@ -102,13 +102,14 @@ export function abortDownloads(): void {
   downloads.clear();
 }
 
-/** A file the server makes (a CSV export), saved by the browser under the server's name for it, else `fallbackName`. */
-export async function download(path: string, fallbackName: string, opts: CallOptions = {}): Promise<void> {
+/**
+ * A file the server makes (a CSV export), saved by the browser under the server's name for it, else `fallbackName`.
+ * It is stopped only when the person changes (`abortDownloads`).
+ */
+export async function download(path: string, fallbackName: string, opts: Omit<CallOptions, "signal"> = {}): Promise<void> {
   const own = new AbortController();
   downloads.add(own);
   const { signal } = own;
-  if (opts.signal?.aborted) own.abort(opts.signal.reason);
-  opts.signal?.addEventListener("abort", () => own.abort(opts.signal?.reason), { once: true });
   try {
     const res = await request(path, { ...opts, signal }, "*/*");
     const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;

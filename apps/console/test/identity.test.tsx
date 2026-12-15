@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-quer
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, bridgeSignOut, download } from "../src/session/api";
+import { api, bridgeSignedIn, bridgeSignOut, download } from "../src/session/api";
 import { SessionProvider, useQueryKey, useSession } from "../src/session/session";
 
 interface Held {
@@ -31,7 +31,7 @@ type Who = keyof typeof ME;
  * organisation, when released if held; /usage/export answers when the test releases it, and does not stop for an
  * abort (the whole answer can be on its way before the abort reaches it).
  */
-function server(held: { org?: Partial<Record<Who, Held>>; file?: Held } = {}) {
+function server(held: { org?: Partial<Record<Who, Held>>; file?: Held; late?: Held } = {}) {
   const seen = { refused: new Set<string>(), org: {} as Partial<Record<Who, AbortSignal | null>>, file: null as AbortSignal | null };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const path = String(input);
@@ -46,6 +46,10 @@ function server(held: { org?: Partial<Record<Who, Held>>; file?: Held } = {}) {
       const body = h ? await h.promise : { name: `Organisation ${who}` };
       init?.signal?.throwIfAborted();
       return json(body);
+    }
+    if (path === "/v1/admin/late" && held.late) {
+      await held.late.promise;
+      return json({ error: { code: "unauthenticated", message: "Sign in again." } }, 401);
     }
     if (path.startsWith("/v1/admin/usage/export") && held.file) {
       seen.file = init?.signal ?? null;
@@ -207,8 +211,37 @@ describe("between two people on one tab", () => {
     await act(() => expect(session.signedIn("a mistyped key")).rejects.toMatchObject({ status: 401 }));
     await settle();
     expect(session.state).toEqual({ status: "signed-out", ended: false });
+    expect(bridgeSignedIn()).toBe(false);
     // The sign-in screen keeps what it loaded, so it stays on the key and its error, without a reload.
     expect(client.getQueryData(["auth", "methods"])).toEqual({ keyFirst: true });
+  });
+
+  it("lets a refusal for an earlier sign-in end nothing, even when the same key is signed in again", async () => {
+    const late = hold();
+    server({ late });
+    start();
+    await act(() => session.signedIn("A"));
+    await screen.findByText("Organisation A");
+    const refused = api("/v1/admin/late").catch((err: { status: number }) => err.status);
+    await act(() => session.signOut());
+    await act(() => session.signedIn("A"));
+    await act(async () => late.resolve(null));
+    expect(await refused).toBe(401);
+    await settle();
+    expect(session.state).toMatchObject({ status: "signed-in", me: { tenantId: "tenant-a" } });
+    expect(bridgeSignedIn()).toBe(true);
+  });
+
+  it("takes a refused password or second-factor code as a failed sign-in, not as an ended session", async () => {
+    server({});
+    const { client } = start();
+    client.setQueryData(["auth", "methods"], { keyFirst: false });
+    // The server answers a wrong password or code with 401 sign_in_failed, to someone not signed in.
+    for (const path of ["/auth/password", "/auth/second-factor"])
+      await act(() => expect(api(path, { method: "POST", body: { password: "wrong" } })).rejects.toMatchObject({ status: 401 }));
+    await settle();
+    expect(session.state).toEqual({ status: "signed-out", ended: false });
+    expect(client.getQueryData(["auth", "methods"])).toEqual({ keyFirst: false });
   });
 
   it("keys every answer by the organisation and the person", async () => {
