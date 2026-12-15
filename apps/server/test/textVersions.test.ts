@@ -9,8 +9,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHash } from "node:crypto";
-import { DEFAULT_SUPPORT_MESSAGE, MAX_TEXT_LANGUAGES, PRIVACY_ACK_TEXTS } from "@m-ai-a/protocol";
+import { DEFAULT_SUPPORT_MESSAGE, MAX_TEXT_LANGUAGES } from "@m-ai-a/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { rowAtVersion } from "../src/assistants/versions.js";
 import { generateAdminKey } from "../src/auth/adminKey.js";
@@ -138,18 +137,18 @@ describe("the privacy acknowledgement with a notice per language", () => {
   const widget = (texts: Record<string, object>, locale: string | null = "it") =>
     ({ id: "wgt_1", default_locale: locale, theme: { privacyUrl: NOTICE, privacyAck: { enabled: true, texts: {}, reaskDays: null } }, texts }) as unknown as Parameters<typeof privacyAckOf>[0];
 
-  it("links the version's address for its language, and asks again when one changes", () => {
+  it("links the version's address for its language, and asks again only that language's visitors when it changes", () => {
     const plain = privacyAckOf(widget({}))!;
-    // Without addresses per language the version is computed as without them: nobody is asked again by the upgrade.
-    const before = createHash("sha256")
-      .update(JSON.stringify([NOTICE, [], Object.keys(PRIVACY_ACK_TEXTS).sort().map((k) => [k, PRIVACY_ACK_TEXTS[k]])]))
-      .digest("base64url")
-      .slice(0, 16);
-    expect(plain.version).toBe(before);
-    expect(privacyAckOf(widget({ en: { subtitle: "Help" }, de: { privacyUrl: NOTICE } }))!.version).toBe(before);
+    const version = (ack: NonNullable<ReturnType<typeof privacyAckOf>>, locale: string) => ackNotice(ack, locale, "it").version;
+    // A version without an address, or with the main one: nobody is asked again.
+    const same = privacyAckOf(widget({ en: { subtitle: "Help" }, de: { privacyUrl: NOTICE } }))!;
+    for (const l of ["it", "en-GB", "de"]) expect(version(same, l), l).toBe(version(plain, l));
+    // An English address of its own (1.0.50): English visitors are asked again, nobody else.
     const english = privacyAckOf(widget({ en: { privacyUrl: `${NOTICE}-en` } }))!;
-    expect(english.version).not.toBe(before);
-    expect(privacyAckOf(widget({ en: { privacyUrl: `${NOTICE}-en-2` } }))!.version).not.toBe(english.version);
+    expect(version(english, "en-GB")).not.toBe(version(plain, "en-GB"));
+    for (const l of ["it", "de", "sl"]) expect(version(english, l), l).toBe(version(plain, l));
+    expect([english.version, english.versions.en]).toEqual([plain.version, version(english, "en-GB")]);
+    expect(version(privacyAckOf(widget({ en: { privacyUrl: `${NOTICE}-en-2` } }))!, "en-GB")).not.toBe(version(english, "en-GB"));
     expect(ackNotice(english, "en-GB", "it")).toMatchObject({ url: `${NOTICE}-en`, links: [{ url: `${NOTICE}-en` }] });
     expect(ackNotice(english, "it", "it")).toMatchObject({ url: NOTICE, links: [{ url: NOTICE }] });
   });
@@ -199,15 +198,16 @@ describe("the installation's default language", () => {
     const base = { SECRET_KEY: "x".repeat(32) };
     expect(loadConfig(base).DEFAULT_LANGUAGE).toBe("en");
     expect(loadConfig({ ...base, DEFAULT_LANGUAGE: "it" }).DEFAULT_LANGUAGE).toBe("it");
+    for (const code of LANGUAGES) expect(loadConfig({ ...base, DEFAULT_LANGUAGE: code }).DEFAULT_LANGUAGE).toBe(code);
     for (const wrong of ["xx", "it-IT", "Italian", "IT"]) {
-      expect(() => loadConfig({ ...base, DEFAULT_LANGUAGE: wrong }), wrong).toThrow(/^Invalid configuration:\n {2}DEFAULT_LANGUAGE: must be one of en, it, zh, es, fr, de, ja, pt$/);
+      expect(() => loadConfig({ ...base, DEFAULT_LANGUAGE: wrong }), wrong).toThrow(/^Invalid configuration:\n {2}DEFAULT_LANGUAGE: must be one of en, it, zh, es, fr, de, ja, pt, sl, ro, sq, ar, uk$/);
     }
   });
 });
 
 describe("the server's language files", () => {
-  it("are the eight the widget speaks, Japanese and Portuguese included, each complete", () => {
-    expect(LANGUAGES).toEqual(["en", "it", "zh", "es", "fr", "de", "ja", "pt"]);
+  it("cover all widget languages, each complete", () => {
+    expect(LANGUAGES).toEqual(["en", "it", "zh", "es", "fr", "de", "ja", "pt", "sl", "ro", "sq", "ar", "uk"]);
     const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Object.values(v as object).flatMap(strings));
     for (const l of LANGUAGES) {
       const f = LANGUAGE_FILES[l];
@@ -254,7 +254,7 @@ describe("seed language", () => {
     });
     // Not LANG, which the operating system sets.
     expect(readSeedOptions([], { LANG: "it_IT.UTF-8" }).language).toBe("en");
-    expect(() => readSeedOptions(["--lang", "xx"], {})).toThrow(/--lang must be one of en, it, zh, es, fr, de, ja, pt/);
+    expect(() => readSeedOptions(["--lang", "xx"], {})).toThrow(/--lang must be one of en, it, zh, es, fr, de, ja, pt, sl, ro, sq, ar, uk/);
   });
 });
 
@@ -560,15 +560,15 @@ describe.skipIf(!DB)("texts per language in the admin API and the public config 
       teaser: line(140), privacyUrl: url(2), signInMessage: line(200), signInUrl: url(3),
       links: Array.from({ length: 6 }, (_, i) => ({ label: line(60), url: url(10 + i), description: line(140) })),
     };
-    // 30 languages each, the most allowed: only the seven the widget ships besides the main one travel.
-    const codes = [...LANGUAGES, ...Array.from({ length: 22 }, (_, i) => `q${String.fromCharCode(97 + i)}`)];
-    expect(codes).toHaveLength(30);
+    // 30 languages each, the most allowed: only supported versions besides the main one travel.
+    const codes = [...LANGUAGES, ...Array.from({ length: MAX_TEXT_LANGUAGES - LANGUAGES.length }, (_, i) => `q${String.fromCharCode(97 + i)}`)];
+    expect(codes).toHaveLength(MAX_TEXT_LANGUAGES);
     const a = await admin("POST", "/assistants", { name: line(100), greeting: line(500), suggestions: Array.from({ length: 6 }, () => line(120)), placeholder: line(120), disclaimer: line(300), mainLanguage: "en", texts: Object.fromEntries(codes.map((c) => [c, assistantVersion])) }, 201);
     const w = await widget(a.id, { defaultLocale: "it", texts: Object.fromEntries(codes.map((c) => [c, widgetVersion])) });
     const res = await req("GET", `/v1/widgets/${w.id}/config`, undefined, false);
     const body = await res.text();
-    expect(Object.keys(JSON.parse(body).texts)).toHaveLength(7);
+    expect(Object.keys(JSON.parse(body).texts)).toHaveLength(LANGUAGES.length - 1);
     // About 25 KB a language at the limits (mostly web addresses): a field added later cannot grow it unseen.
-    expect(body.length).toBeLessThan(200_000);
+    expect(body.length).toBeLessThan(25_000 * LANGUAGES.length);
   });
 });

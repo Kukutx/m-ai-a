@@ -6,6 +6,7 @@ import type { SessionClaims, SessionSigner } from "../auth/session.js";
 import type { CookieSession } from "../auth/cookieSession.js";
 import type { Actor } from "../auth/permissions.js";
 import type { IngestDeps } from "../knowledge/ingest.js";
+import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import type { PasswordHasher } from "../auth/password.js";
 import type { Mailer } from "../lib/mail.js";
 import type { RateLimiter } from "../lib/rateLimit.js";
@@ -34,6 +35,8 @@ export interface Services {
   /** Console e-mails; `configured` is false without SMTP_URL. */
   mailer: Mailer;
   ingest: IngestDeps;
+  /** Reads a page of an official website for answers that search them (tests replace it); unset = readOfficialPage. */
+  officialReader?: OfficialPageReader;
 }
 
 export interface AppEnv {
