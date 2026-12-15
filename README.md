@@ -7,7 +7,7 @@ A self-hostable AI assistant you can add to **any** website or web app with one 
 It is built to be generic and boring to operate:
 
 - **Any site, any stack.** One `<script>` tag (or `window.MAiAConfig`). The UI lives in a Shadow DOM, so it never clashes with your CSS or framework. No adapters to maintain.
-- **Any model.** Claude via the official Anthropic SDK, any OpenAI-compatible endpoint (OpenAI, Azure OpenAI, vLLM, LiteLLM, LM Studio, Ollama…), and a built-in offline mode that answers by quoting your docs. Assistants use *aliases* with automatic failover, so you can switch vendors without touching anything else.
+- **Any model.** Claude via the official Anthropic SDK, Gemini on Google Vertex AI (in the region you choose, the EU multi-region included) or on the Gemini API, any OpenAI-compatible endpoint (OpenAI, Azure OpenAI, vLLM, LiteLLM, LM Studio, Ollama…), and a built-in offline mode that answers by quoting your docs. Assistants use *aliases* with automatic failover, so you can switch vendors without touching anything else.
 - **Grounded answers with citations.** Crawl a website or sitemap, or push documents from any system over HTTP. Hybrid search (multilingual keyword search, plus vectors when you configure embeddings, plus an optional reranker). **Verified answers** written by your team take precedence, and a wrong answer can be corrected from the conversation it appeared in.
 - **Knows who is asking, safely.** Your backend signs a short JWT; the assistant only searches knowledge that user may read. Filtering happens in SQL before the model sees anything.
 - **One dependency.** Besides the Node.js server, only Postgres (with pgvector). No Redis, no queue service. Multi-instance safe.
@@ -80,7 +80,7 @@ Add your site's origin (for example `https://www.example.com`) to the widget's *
 | Attribute | Meaning |
 |---|---|
 | `data-widget-id` | Required. |
-| `data-locale` | UI language (`en`, `zh`, `it`, `es`, `fr`, `de`, `ja`, `pt` built in; any other with your own `strings`, below). Defaults to the widget's default language, then the page's `<html lang>`, then the visitor's browser. Answers always follow the user's language. Right-to-left languages (Arabic, Hebrew, Persian, Urdu...) mirror the panel. |
+| `data-locale` | UI language (`en`, `zh`, `it`, `es`, `fr`, `de`, `ja`, `pt`, `sl`, `ro`, `sq`, `ar`, `uk` built in; any other with your own `strings`, below). Defaults to the widget's default language, then the page's `<html lang>`, then the visitor's browser. Answers always follow the user's language. Right-to-left languages (Arabic, Hebrew, Persian, Urdu...) mirror the panel. |
 | `data-position` | `bottom-right` or `bottom-left`. |
 | `data-accent-color` | Hex color, e.g. `#0f766e`, or `auto` to use the site's own brand colour (`--ga-brand`, `--bs-primary`, `--primary`, a `.btn-primary` button, `<meta name="theme-color">`). |
 | `data-accent-probe` | Element read for the brand colour, as `tag.class.class` (default `.btn.btn-primary`; empty = none). |

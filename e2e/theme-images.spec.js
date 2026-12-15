@@ -65,8 +65,12 @@ test("the console saves the three pictures and previews where each goes; the wid
   const icon = page.locator(".ga-msg-assistant.ga-with-icon > img.ga-msg-icon").first();
   await expect(icon).toHaveAttribute("src", MARK);
   await expect.poll(() => loaded(".ga-msg-icon")).toBe(true);
-  // The answer starts after the picture, which sits at its top.
-  const [pic, text] = await Promise.all([icon.boundingBox(), page.locator(".ga-msg-assistant .ga-content").first().boundingBox()]);
+  // The answer starts after the picture, which sits at its top. Measured once the answer is complete (its row of actions
+  // is there), both in one step: while an answer comes in, each part draws the message again with a new text box, so a
+  // box found a moment earlier can be gone by the time it is measured.
+  await expect(page.locator(".ga-msg-assistant.ga-with-icon > .ga-actions").first()).toBeVisible();
+  const boxes = (m) => [m.querySelector(":scope > .ga-msg-icon"), m.querySelector(":scope > .ga-content")].map((el) => el.getBoundingClientRect().toJSON());
+  const [pic, text] = await page.locator(".ga-msg-assistant.ga-with-icon").first().evaluate(boxes);
   expect(pic.width).toBe(28);
   expect(text.x).toBeGreaterThanOrEqual(pic.x + pic.width);
 

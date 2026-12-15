@@ -15,6 +15,11 @@ export const AI_TERMS: Readonly<Record<string, readonly string[]>> = {
   fr: ["intelligence artificielle", "assistant virtuel", "assistante virtuelle", "assistants virtuels", "agent conversationnel", "chatbot", "chatbots", "chat bot", "modèle de langage", "modèles de langage"],
   de: ["künstliche intelligenz", "künstlicher intelligenz", "künstlichen intelligenz", "virtueller assistent", "virtuelle assistentin", "virtuellen assistenten", "chatbot", "chatbots", "sprachmodell", "sprachmodelle"],
   pt: ["inteligência artificial", "assistente virtual", "assistentes virtuais", "chatbot", "chatbots", "modelo de linguagem", "modelos de linguagem"],
+  sl: ["umetna inteligenca", "umetni inteligenci", "umetno inteligenco", "virtualni pomočnik", "jezikovni model"],
+  ro: ["inteligență artificială", "inteligența artificială", "asistent virtual", "model lingvistic"],
+  sq: ["inteligjencë artificiale", "inteligjenca artificiale", "inteligjencën artificiale", "asistent virtual", "model gjuhësor"],
+  ar: ["الذكاء الاصطناعي", "ذكاء اصطناعي", "مساعد افتراضي", "نموذج لغوي"],
+  uk: ["штучний інтелект", "штучного інтелекту", "штучним інтелектом", "віртуальний асистент", "мовна модель"],
   zh: ["人工智能", "人工智慧", "智能助手", "虚拟助手", "聊天机器人", "智能客服", "语言模型", "大模型"],
   ja: ["人工知能", "チャットボット", "バーチャルアシスタント", "言語モデル"],
 };

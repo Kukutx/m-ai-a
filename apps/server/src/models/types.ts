@@ -50,6 +50,11 @@ export interface SourcePassage {
   /** The chunk it comes from, when it comes from the index (a follow-up search leaves it out). */
   chunkId?: string | undefined;
   documentId: string;
+  /**
+   * The knowledge source its document is in, when known (retrieval sets it): documents of one source with different
+   * titles that share an address are different items linking to one page, not one page (PageNumbers in runs/prompt.ts).
+   */
+  sourceId?: string | undefined;
   title: string;
   url: string | null;
   heading: string | null;
@@ -62,6 +67,11 @@ export interface SourcePassage {
   eventEnd?: string | null | undefined;
   /** A verified answer the team wrote (from an `answers` source). */
   verified?: boolean | undefined;
+  /**
+   * From an official website outside the organisation's own sources (1.0.50, the official-sites search): its host.
+   * Not in the index: read when the question was asked.
+   */
+  official?: string | undefined;
   /** Cosine similarity (0-1) to the question, when the vector search found the passage. */
   similarity?: number | undefined;
   /**
@@ -70,6 +80,27 @@ export interface SourcePassage {
    * one fits the question and this one does not.
    */
   copies?: SourcePassage[] | undefined;
+}
+
+/** One page a web search found (1.0.50, the official-sites search): its address and title as the search gave them. */
+export interface WebResult {
+  url: string;
+  title: string;
+  /** How old the search says the page is, as it wrote it ("2 weeks ago", a date), when it says. */
+  age?: string | null;
+}
+
+/** A web search limited to some sites (1.0.50). */
+export interface WebSearchRequest {
+  /** What to search for, as a person would type it. */
+  query: string;
+  /** Host names; a domain covers its subdomains. Never empty. */
+  domains: string[];
+  /** At most this many results are wanted. */
+  maxResults: number;
+  signal: AbortSignal;
+  /** ISO 3166-1 country the results should favour ("IT"), when known. */
+  country?: string | undefined;
 }
 
 export interface ChatRequest {
@@ -124,6 +155,8 @@ export interface ChatModel {
   readonly model: string;
   /** Accepts images in user turns. The router strips them (with a note) for models that do not. */
   readonly vision?: boolean;
+  /** With vision, the image formats it reads, when not all: the router strips the others (with a note). */
+  readonly imageTypes?: ReadonlySet<ImageInput["mediaType"]>;
   /** Context window in tokens, when known to be small; long inputs (files) are cut to fit it. */
   readonly contextTokens?: number | undefined;
   /** API address, when not the provider's default (reports tell local servers from cloud ones). */
@@ -142,6 +175,11 @@ export interface ChatModel {
   /** False when credentials are missing; the router skips it. */
   available(): boolean;
   stream(req: ChatRequest): AsyncIterable<ChatChunk>;
+  /**
+   * The provider's own web search, limited to some sites (1.0.50): only providers that have one. Reports the call's
+   * tokens through `onUsage` (results the provider loads count as input); throws ModelError like stream().
+   */
+  webSearch?(req: WebSearchRequest, onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void): Promise<WebResult[]>;
 }
 
 export interface EmbeddingModel {
@@ -173,6 +211,17 @@ export class ModelError extends Error {
   }
 }
 
+/**
+ * The web search itself failed (its engine busy or unavailable, a query it refused, or the model stopped before
+ * searching), not the model's API (1.0.50): it does not count against the deployment's answers.
+ */
+export class WebSearchFailed extends ModelError {
+  constructor(message: string) {
+    super(message, false);
+    this.name = "WebSearchFailed";
+  }
+}
+
 export const isRetryableStatus = (status: number): boolean => status === 408 || status === 409 || status === 429 || status >= 500;
 
 /**
@@ -182,4 +231,16 @@ export const isRetryableStatus = (status: number): boolean => status === 408 || 
 export function failsOver(status: number, message = ""): boolean {
   if (isRetryableStatus(status) || [401, 402, 403, 404].includes(status)) return true;
   return status === 400 && /credit balance|billing|quota|insufficient (funds|credit)|no models? (is |are )?loaded|model .{0,80}not (found|loaded)|model_not_found/i.test(message);
+}
+
+/**
+ * A provider's content filter refused the prompt with an error rather than with a refusal in the answer (see
+ * promptFiltered in openaiCompatible.ts): the request is at fault, and another deployment must not get round a filter
+ * the operator chose, so the router ends the call with it (no failover, nothing counted against the deployment).
+ */
+export class PromptFiltered extends ModelError {
+  constructor(status: number, detail: string) {
+    super(`upstream ${status}`, false, status, detail);
+    this.name = "PromptFiltered";
+  }
 }

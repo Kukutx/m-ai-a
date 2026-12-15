@@ -21,9 +21,17 @@ const OLD = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "loade
  */
 const SCALED = ["font-size: calc(15px * var(--ga-text-scale,var(--ea-text-scale,1)));", "font-size: calc(14px * var(--ga-text-scale,var(--ea-text-scale,1)));"];
 const withoutSizes = (s: string) => SCALED.reduce((t, x) => t.replace(`${x} `, ""), s).replace(/font-size: 1[45]px; /g, "");
+/**
+ * And (1.0.50) the hint's text and the button's label read in their own words' direction (dir="auto"): the same for
+ * left-to-right words, so both sides are compared without it, and it is checked on its own.
+ */
+const withoutAuto = (s: string) => {
+  for (const x of ["ga-launcher-label", "ga-teaser-text"]) if (s.includes(`class="${x}"`)) expect(s).toContain(`class="${x}" dir="auto"`);
+  return s.replaceAll(' dir="auto"', "");
+};
 const sameAs146 = (now: string, old: string) => {
   for (const x of SCALED) expect(now).toContain(x);
-  expect(withoutSizes(now)).toBe(withoutSizes(old));
+  expect(withoutSizes(withoutAuto(now))).toBe(withoutSizes(old));
 };
 const realTimeout = globalThis.setTimeout.bind(globalThis);
 /** Lets the config request, the styles' file and the promises after them run (real time, also with fake timers). */
@@ -789,31 +797,41 @@ describe("after the review of 1.0.47", () => {
     expect(hint()!.querySelectorAll(".ga-line")).toHaveLength(3);
   });
 
-  it("beside the picture with text, the hint shows above the button as with every style: its bubble stays", async () => {
+  it("beside the picture with text, the hint takes the text's place: one prompt at a time, never a second one above", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const app = recordingApp();
     await load({ ...capsule, teaser: "Ciao!", teaserDelay: 1 });
-    // No rule of its own for the hint, nothing hides the bubble (on a narrow screen the picture is alone, hint or not).
-    const rules = host()
-      .shadowRoot!.adoptedStyleSheets.filter((s) => (s as CSSStyleSheet & { gaName?: string }).gaName === "launcher-look")
-      .flatMap((s) => [...s.cssRules].map((r) => withoutOldTokens(r.cssText)));
-    const isNarrow = (css: string) => css.startsWith("@media (max-width:575px)") || css.startsWith("@media (max-width: 575px)");
-    expect(rules.filter(isNarrow)).toHaveLength(1);
-    const wide = rules.filter((css) => !isNarrow(css)).join("");
-    expect(wide).not.toMatch(/\.ga-teaser[\s,{]|~ ?\.ga-teaser|ga-hint-on/);
-    expect(wide).not.toMatch(/\.ga-l-capsule[^{}]*ga-launcher-label[^{}]*\{[^}]*(visibility: ?hidden|display: ?none)/);
+    // The text and the hint are one pill tucked under the picture, with the site's colour as a line under the text.
+    const sheet = lookSheet();
+    expect(sheet).toMatch(/\.ga-l-capsule \.ga-launcher-label[^{}]*\{[^}]*margin-right: ?calc\(/);
+    expect(sheet).toMatch(/\.ga-teaser\.ga-teaser-side[^{}]*\{[^}]*right: ?calc\(var\(--ga-offset-x, ?20px\) \+ var\(--ga-launcher-size, ?56px\) ?\/ ?2\)/);
+    expect(sheet).toMatch(/\.ga-l-side-hint[^{}]*\.ga-launcher-label[^{}]*\{[^}]*display: ?none/);
     await vi.advanceTimersByTimeAsync(999);
     expect(hint()).toBeNull();
+    expect(launcher().classList.contains("ga-l-side-hint")).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    // The loader's hint, once: one line, a status message.
+    // The hint, beside the picture in the text's place: the text is hidden while it shows.
     expect(hintText()).toBe("Ciao!");
-    expect(hint()!.querySelector(".ga-lines")).toBeNull();
+    expect(hint()!.classList.contains("ga-teaser-side")).toBe(true);
+    expect(launcher().classList.contains("ga-l-side-hint")).toBe(true);
+    expect(host().shadowRoot!.querySelectorAll(".ga-teaser")).toHaveLength(1);
     expect(hint()!.getAttribute("role")).toBe("status");
     expect(sessionStorage.getItem(KEY)).toBe("1");
     hint()!.querySelector<HTMLButtonElement>(".ga-teaser-text")!.click();
     await settle();
     expect(app.opened()).toBe(1);
     expect(hint()).toBeNull();
+    expect(launcher().classList.contains("ga-l-side-hint")).toBe(false);
+  });
+
+  it("a button with its text inside it (pill) shows its hint beside it too, never above it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    recordingApp();
+    await load({ ...capsule, launcherStyle: "pill", teaser: "Ciao!", teaserDelay: 0 });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(hintText()).toBe("Ciao!");
+    expect(hint()!.classList.contains("ga-teaser-side")).toBe(true);
+    expect(launcher().classList.contains("ga-l-side-hint")).toBe(true);
   });
 
   it("the text beside the picture has a × of its own: pressed, the text and the hint go for the tab", async () => {
@@ -826,7 +844,7 @@ describe("after the review of 1.0.47", () => {
     expect(x()!.type).toBe("button");
     expect(x()!.getAttribute("aria-label")).toBe("Dismiss: Chiedi a noi");
     expect(launcher().classList.contains("ga-l-x")).toBe(true);
-    expect(lookSheet()).toMatch(/\.ga-l-capsule\.ga-l-x \.ga-launcher-label[^{}]*\{[^}]*padding-right: ?40px/);
+    expect(lookSheet()).toMatch(/\.ga-l-capsule\.ga-l-x \.ga-launcher-label[^{}]*\{[^}]*padding-right: ?calc\(var\(--ga-launcher-size, ?56px\) ?\/ ?2 \+ 42px\)/);
     // From the keyboard (no pointer: detail 0) the focus goes to the button; the text goes, the button stays.
     x()!.click();
     expect(x()).toBeNull();
@@ -1123,5 +1141,138 @@ describe("after the review of 1.0.47", () => {
       expect(img.style.getPropertyValue("--ga-fit") || null, `${w}x${h}`).toBe(fitted);
       api().destroy();
     }
+  });
+});
+
+describe("one prompt on the button with text: what a press does (1.0.50)", () => {
+  const capsule = { launcherStyle: "avatar-capsule", launcherLabel: "Chiedi a noi", iconUrl: STILL };
+  const pill = { launcherStyle: "pill", launcherLabel: "Chiedi a noi" };
+  /** What a press at the pointer's place reaches: the hint's text when it shows (it lies over the button's text), else the button. */
+  const pressHere = () => (hint()?.querySelector<HTMLButtonElement>(".ga-teaser-text") ?? launcher()).click();
+
+  it("hovering the text never turns it into a question: a press there opens the chat and asks nothing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    for (const style of [capsule, pill]) {
+      sessionStorage.clear();
+      const app = recordingApp();
+      // Rotating questions without a greeting, the rotation still to come.
+      await load({ ...style, teaserMode: "rotate", teaserDelay: 20 });
+      pointer(launcher(), "pointerenter");
+      await vi.advanceTimersByTimeAsync(300);
+      expect(hint(), style.launcherStyle).toBeNull();
+      expect(launcher().classList.contains("ga-l-side-hint"), style.launcherStyle).toBe(false);
+      pressHere();
+      await settle();
+      expect(app.asked, style.launcherStyle).toEqual([]);
+      api().destroy();
+    }
+  });
+
+  it("without the console's «hint on hover» (teaserOnHover) the pointer changes neither the text nor the shape", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    for (const style of [capsule, pill]) {
+      sessionStorage.clear();
+      recordingApp();
+      await load({ ...style, teaser: "Ciao!", teaserDelay: 120 });
+      pointer(launcher(), "pointerenter");
+      await vi.advanceTimersByTimeAsync(300);
+      expect(hint(), style.launcherStyle).toBeNull();
+      expect(launcher().classList.contains("ga-l-side-hint"), style.launcherStyle).toBe(false);
+      pointer(launcher(), "pointerleave");
+      api().destroy();
+      // With it, the greeting shows in the text's place.
+      sessionStorage.clear();
+      await load({ ...style, teaser: "Ciao!", teaserDelay: 120, teaserOnHover: true });
+      pointer(launcher(), "pointerenter");
+      expect(hintText(), style.launcherStyle).toBe("Ciao!");
+      api().destroy();
+    }
+  });
+
+  it("a rotating question never comes in the text's place under a resting pointer: it waits until the pointer has left", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const app = recordingApp();
+    await load({ ...capsule, teaserMode: "rotate", teaserDelay: 1 });
+    pointer(launcher(), "pointerenter");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(hint()).toBeNull();
+    pressHere();
+    await settle();
+    expect(app.asked).toEqual([]);
+    api().destroy();
+    // Left: the rotation goes on, a line's time later.
+    sessionStorage.clear();
+    recordingApp();
+    await load({ ...capsule, teaserMode: "rotate", teaserDelay: 1 });
+    pointer(launcher(), "pointerenter");
+    await vi.advanceTimersByTimeAsync(3000);
+    pointer(launcher(), "pointerleave");
+    expect(hint()).toBeNull();
+    await vi.advanceTimersByTimeAsync(LINE_MS);
+    expect(hintText()).toBe("Orari?");
+    api().destroy();
+    // A single question (rotate with one question and no greeting) waits too.
+    sessionStorage.clear();
+    recordingApp();
+    await load({ ...capsule, teaserMode: "rotate", teaserDelay: 1 }, { assistant: { name: "A", greeting: "", placeholder: "", disclaimer: "", suggestions: ["Orari?"] } });
+    pointer(launcher(), "pointerenter");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(hint()).toBeNull();
+    pointer(launcher(), "pointerleave");
+    await vi.advanceTimersByTimeAsync(600);
+    expect(hintText()).toBe("Orari?");
+  });
+
+  it("after the hint's × at the same spot, a second press there leaves the button's text; once the pointer has left, the text's × works", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    recordingApp();
+    const x = () => host().shadowRoot!.querySelector<HTMLButtonElement>(".ga-l-label-close");
+    const press = (el: Element) => el.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true, composed: true }));
+    await load({ ...capsule, teaser: "Ciao!", teaserDelay: 1 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(hintText()).toBe("Ciao!");
+    pointer(hint()!, "pointerenter");
+    press(hint()!.querySelector(".ga-teaser-close")!);
+    expect(hint()).toBeNull();
+    // The text's × now lies under the pointer: hidden, and a press on it closes nothing more.
+    expect(launcher().classList.contains("ga-l-veto")).toBe(true);
+    expect(lookSheet()).toMatch(/\.ga-l-veto ?~ ?\.ga-l-label-close ?\{[^}]*opacity: ?0/);
+    press(x()!);
+    expect(launcher().classList.contains("ga-l-label-off")).toBe(false);
+    expect(sessionStorage.getItem(LABEL_OFF)).toBeNull();
+    // Moving on the × keeps it so; the pointer elsewhere ends it.
+    x()!.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, composed: true }));
+    press(x()!);
+    expect(launcher().classList.contains("ga-l-label-off")).toBe(false);
+    document.body.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, composed: true }));
+    expect(launcher().classList.contains("ga-l-veto")).toBe(false);
+    press(x()!);
+    expect(launcher().classList.contains("ga-l-label-off")).toBe(true);
+  });
+
+  it("the pill's colour is a background-color of its own: a browser without color-mix() keeps the pill, without the line", async () => {
+    // The test DOM drops what it cannot read (color-mix(), as Safari < 16.2): the colour must stand alone. The line's
+    // place under the text is measured in a real browser (e2e).
+    recordingApp();
+    await load({ ...capsule, teaser: "Ciao!", teaserDelay: 120 });
+    const sheet = lookSheet();
+    for (const rule of [/\.ga-l-capsule \.ga-launcher-label[^{}]*\{([^}]*)\}/, /\.ga-teaser\.ga-teaser-side ?\{([^}]*)\}/]) {
+      const body = sheet.match(rule)![1]!;
+      expect(body).not.toMatch(/(^|;) ?background: ?/);
+      expect(body).toMatch(/background-color: ?var\(--ga-bg, ?#fff\)/);
+      expect(body).toMatch(/background-size: ?calc\(100% - 20px\) 2px/);
+    }
+    expect(sheet).toMatch(/\.ga-teaser\.ga-teaser-side ?\{[^}]*padding-block: ?8px calc\(6px \+ 5px ?\* ?var\(--ga-text-scale, ?1\)\)/);
+  });
+
+  it("in dark mode the hint in the text's place keeps the accent line, on the dark surface", async () => {
+    // The loader's dark teaser rule sets the whole background and is more specific than the pill's own rule: the
+    // pill's dark rule must bring the line back, then the dark colour.
+    recordingApp();
+    await load({ ...capsule, teaser: "Ciao!", teaserDelay: 120 });
+    const body = lookSheet().match(/\[data-ga-scheme="?dark"?\]\) \.ga-teaser\.ga-teaser-side ?\{([^}]*)\}/)![1]!;
+    expect(body).toMatch(/background-size: ?calc\(100% - 20px\) 2px/);
+    expect(body).toMatch(/background-repeat: ?no-repeat/);
+    expect(body).toMatch(/background-color: ?var\(--ga-surface, ?#25272c\)/);
   });
 });

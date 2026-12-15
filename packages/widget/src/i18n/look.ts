@@ -14,4 +14,9 @@ export const ASK_TEXTS = {
   de: "Sendet die Frage an den virtuellen Assistenten",
   ja: "質問をバーチャルアシスタントに送信します",
   pt: "Envia a pergunta ao assistente virtual",
+  sl: "Pošlje vprašanje virtualnemu pomočniku",
+  ro: "Trimite întrebarea asistentului virtual",
+  sq: "Dërgon pyetjen te asistenti virtual",
+  ar: "يرسل السؤال إلى المساعد الافتراضي",
+  uk: "Надсилає запитання віртуальному помічнику",
 } satisfies Record<Locale, string>;

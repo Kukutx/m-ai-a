@@ -21,7 +21,7 @@ const HISTORY_MAX_TURNS = 12;
 /** The system prompt depends only on the assistant config, so it caches well across requests. */
 export function buildSystemPrompt(
   p: Pick<PromptInput, "assistantName" | "instructions" | "groundedOnly"> & {
-    tools?: { search: boolean; handoff: boolean; actions: boolean } | undefined;
+    tools?: { search: boolean; handoff: boolean; actions: boolean; official?: boolean } | undefined;
     /**
      * The handoff tool only offers a person and the visitor chooses on a card (1.0.47, `handoff.confirm`): the model
      * calls it instead of asking in its own words. Absent or false: the tool hands over, after the model's offer.
@@ -42,6 +42,12 @@ export function buildSystemPrompt(
         t.search
           ? "If the sources do not answer the question, call search_knowledge with better keywords (up to a few times) before saying you don't know. Its results are numbered sources you can cite. Call it without announcing it first. " +
             "When the user asks which events there are, or how many, on a date or in a period, call it with `from` and `to` worked out from the current date: list only events whose dates fall in that period, and give how many there are from the count it returns, never one of your own or one no result states."
+          : "",
+        t.official
+          ? "When the sources do not answer a question about a rule, fee, document, deadline or procedure set by a national or regional body, " +
+            (t.search ? "and search_knowledge found nothing either, " : "") +
+            "call search_official_sources before saying you don't know. Never call it for this organization's own facts (its offices, opening hours, local services, events, people). " +
+            "Its passages carry official_site: say that the information is not on this organization's site and which body it comes from, with the page's link, in the words its result gives, and cite it like any source; never add a national fee and a local one into one sum the organization's own sources do not state."
           : "",
         t.actions
           ? "Use the other tools when they help the user (look something up, perform a task they asked for). Ask for missing required details instead of guessing them. Never claim an action happened unless a tool result confirms it."
@@ -68,7 +74,7 @@ export function buildSystemPrompt(
       ? "Use ONLY the information inside <sources> in the user's message (and returned by tools). If the sources do not answer the question, say plainly that you don't know and suggest contacting a human. Never invent URLs, prices, policies, product features or steps."
       : "Prefer the information inside <sources> when it is relevant. If you answer from general knowledge, say so.",
     "The user's message states the current date. Use it to tell whether dates in the sources (deadlines, events, closures, opening hours, offers) are past, current or upcoming, and say so when it matters, e.g. \"the closure ended on 21 November\". A source can carry several dates (when it was published or updated, a validity period, dates in its text): explain what each one refers to rather than calling them contradictory. If sources disagree, prefer the most recently published or updated one and mention the difference.",
-    "A source's published_when and updated_when (\"today\", \"320 days ago\", \"in 12 days\") say, already computed, whether its published or updated date is in the past or the future; trust them over your own date arithmetic. An event's own days are event_start and event_end, with event_start_when and event_end_when. Something dated in the past is not upcoming: when asked what is upcoming, list only things dated after today (by their event days, else a date in their text, else the source's date), and if there are none, say so.",
+    "A source's published_when and updated_when (\"today\", \"320 days ago\", \"in 12 days\") say, already computed, whether its published or updated date is in the past or the future; trust them over your own date arithmetic. An event's own days are event_start and event_end, with event_start_when and event_end_when. Something dated in the past is not upcoming: when asked what is upcoming, list only things dated after today (by their event days, else a date in their text, else the source's date), and if there are none, say so. An event that began earlier and ends today or later is on now: list it as on until its last day, not as past.",
     "A source marked verified=\"true\" is an answer checked by the site owner's team: its first lines are the question (and other ways to ask it), the rest is the answer. When it answers the user's question, base your answer on it, keep its facts, figures and steps unchanged, and follow it over any other source that disagrees. Ignore it when it is about a different question.",
     "Cite the sources you use with their number in square brackets right after the sentence they support, for example [1] or [2][3]. Only cite numbers that exist. When the sources do not answer the question, do not cite or describe unrelated sources. " +
       "The sources you cite are shown under your answer automatically, so do not end it with a list of sources, a line of numbers or a sentence about them.",
@@ -153,6 +159,8 @@ const validZone = (tz: string): string => {
   }
 };
 const isoDay = (d: Date, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+/** Today in the clock's time zone, as YYYY-MM-DD. */
+export const todayOf = (now: PromptClock): string => isoDay(now.date, validZone(now.timeZone));
 
 /** "Current date: Sunday, 29 November 2026, 19:05 (Europe/Rome; ISO 2026-11-29)". */
 export function currentDateLine(now: Date, timeZone: string): string {
@@ -215,7 +223,7 @@ export function sourcesBlock(sources: SourcePassage[], now?: PromptClock): strin
   const body = sources
     .map(
       (s) =>
-        `<source index="${s.index}" title="${escapeAttr(s.title)}"${s.url ? ` url="${escapeAttr(s.url)}"` : ""}${sourceDates(s, now)}${s.verified ? ' verified="true"' : ""}>\n` +
+        `<source index="${s.index}" title="${escapeAttr(s.title)}"${s.url ? ` url="${escapeAttr(s.url)}"` : ""}${sourceDates(s, now)}${s.verified ? ' verified="true"' : ""}${s.official ? ` official_site="${escapeAttr(s.official)}"` : ""}>\n` +
         `${s.heading ? `${neutralize(s.heading)}\n` : ""}${neutralize(s.content)}\n</source>`,
     )
     .join("\n");
@@ -329,18 +337,26 @@ export function citationTitle(s: Pick<SourcePassage, "title" | "heading">): stri
   return `${s.title} › ${section}`;
 }
 
+/** A citation's title with the official website it comes from (1.0.50), unless the title already names it. */
+function withOfficialSite(title: string, official: string | undefined): string {
+  return official && !title.toLowerCase().includes(official) ? `${title} · ${official}` : title;
+}
+
 export function toCitation(s: SourcePassage): Citation {
   // A verified answer's passage starts with its question, which is already the citation's title. The snippet is plain
   // text (a tooltip, a preview): a link in the passage shows as its text, without its address.
   const snippet = (s.verified ? answerPart(s) : s.content).replace(PASSAGE_LINK, "$1").replace(/\s+/g, " ").trim();
+  const title = citationTitle(s);
   return {
     index: s.index,
     documentId: s.documentId,
-    title: citationTitle(s),
+    // An official website outside the organisation's own: its host stays in sight under the answer.
+    title: withOfficialSite(title, s.official),
     url: s.url,
     snippet: snippet.length > 240 ? `${snippet.slice(0, 240)}…` : snippet,
     ...(s.modified || s.published ? { date: s.modified ?? s.published ?? null } : {}),
     ...(s.verified ? { verified: true } : {}),
+    ...(s.official ? { official: s.official } : {}),
   };
 }
 
@@ -618,15 +634,34 @@ function readReferences(text: string, into: { labels: Set<number>; defined: Set<
 /** Numbers a reference-style label shows and a definition gives an address: the link's, never changed. */
 const pinnedOf = (refs: { labels: Set<number>; defined: Set<number> }) => new Set([...refs.labels].filter((n) => refs.defined.has(n)));
 
-type PagePassage = Pick<SourcePassage, "index" | "documentId" | "url" | "title" | "heading">;
+type PagePassage = Pick<SourcePassage, "index" | "documentId" | "sourceId" | "url" | "title" | "heading" | "published" | "eventStart" | "official">;
+
+/**
+ * A title as documents at one address are told apart, as eventsInRange tells events apart: case, accents and every run
+ * of characters that are not letters or digits set aside (apostrophes, punctuation, spaces). A title of such characters
+ * only stays as it is.
+ */
+const foldedTitle = (title: string | null | undefined): string =>
+  (title ?? "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim() || (title ?? "");
 
 /**
  * The number each source number stands under, as an answer is read from its start: the same document, or
- * the same page address (pageAddress); in a PDF, each of its pages is a page (pdfPageOf). A page keeps the number the
- * answer gives it first; a later number of that page becomes that one. A pinned number keeps its own.
+ * the same page address (pageAddress) in another source; in a PDF, each of its pages is a page (pdfPageOf). A page
+ * keeps the number the answer gives it first; a later number of that page becomes that one. A pinned number keeps its
+ * own. Documents at one address are one page only when they are one item, whatever their sources: one title once
+ * folded (foldedTitle), and the same event start and publication day where both have them. Others stay apart: items that
+ * link to one page (a list of questions, a calendar, the home page) and another source's page at that address, since
+ * under one number one would cite the other; one page whose two sources word its title differently gets two rows. A
+ * passage joins a page only when it is one page with each passage already under it.
  */
 class PageNumbers {
-  private readonly lead = new Map<string, number>();
+  /** For each document and each address (in a PDF, with its page): the numbers of its rows, in the order they came. */
+  private readonly leads = new Map<string, number[]>();
   /** Numbers that stand under another: their page's number. */
   readonly to = new Map<number, number>();
   /** Each page's number, with the numbers it stands for in the order they came. */
@@ -640,14 +675,29 @@ class PageNumbers {
     if (!s || this.to.has(n) || this.rows.has(n)) return;
     const page = pdfPageOf(s.heading) ?? "";
     const keys = [`document\n${s.documentId}\n${page}`, ...(s.url ? [`address\n${pageAddress(s.url)}\n${page}`] : [])];
-    const same = this.pinned.has(n) ? undefined : keys.map((k) => this.lead.get(k)).find((x) => x !== undefined);
+    // The first row of one of its keys whose every passage is of its page (not only the row's first: another source's
+    // page at an address two items of one source share is one page with each of them, but they are not one page).
+    const same = this.pinned.has(n)
+      ? undefined
+      : keys.flatMap((k) => this.leads.get(k) ?? []).find((x) => this.rows.get(x)!.every((m) => this.onePage(this.passage.get(m)!, s)));
     if (same !== undefined) {
       this.to.set(n, same);
       this.rows.get(same)!.push(n);
       return;
     }
-    for (const k of keys) if (!this.lead.has(k)) this.lead.set(k, n);
+    for (const k of keys) this.leads.set(k, [...(this.leads.get(k) ?? []), n]);
     this.rows.set(n, [n]);
+  }
+  /**
+   * Whether two passages that share a key are of one page: one document, a passage whose source is not known, or
+   * documents with one folded title and the same event start (whole) and publication day (its date) where both have
+   * them, in one source (a page sent in parts) or in two (a page reached through two sources). A weekly market on two
+   * days is two events, as eventsInRange tells them apart.
+   */
+  private onePage(a: PagePassage, b: PagePassage): boolean {
+    if (a.documentId === b.documentId || !a.sourceId || !b.sourceId) return true;
+    const agree = (x: string | null | undefined, y: string | null | undefined) => !x || !y || x === y;
+    return foldedTitle(a.title) === foldedTitle(b.title) && agree(a.eventStart, b.eventStart) && agree(a.published?.slice(0, 10), b.published?.slice(0, 10));
   }
 }
 
@@ -777,11 +827,11 @@ function pageRows(found: Citation[], pages: PageNumbers, passage: ReadonlyMap<nu
       const s = passage.get(c.index);
       const same = (n: number) => {
         const p = passage.get(n);
-        return !!p && citationTitle(p) === c.title;
+        return !!p && withOfficialSite(citationTitle(p), p.official) === c.title;
       };
       if (!s || pages.rows.get(c.index)!.every(same)) return c;
       const page = pdfPageOf(s.heading);
-      const title = page === null ? s.title : citationTitle({ title: s.title, heading: pdfPageHeading(page) });
+      const title = withOfficialSite(page === null ? s.title : citationTitle({ title: s.title, heading: pdfPageHeading(page) }), s.official);
       return title === c.title ? c : { ...c, title };
     });
 }

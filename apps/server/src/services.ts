@@ -23,6 +23,7 @@ import { noteFailover, noteHelperUsage } from "./runs/timings.js";
 import { usageMeter } from "./insights/usageMeter.js";
 import { maskSecrets } from "./lib/secrets.js";
 import { setFetchUserAgent } from "./knowledge/safeFetch.js";
+import type { OfficialPageReader } from "./knowledge/officialSources.js";
 import { setResponseLimits } from "./models/limits.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -48,7 +49,7 @@ export async function closeDatabase(s: Pick<Services, "bus" | "sql">): Promise<v
 /** Wire every dependency from configuration. Tests pass their own sql/models. */
 export function createServices(
   cfg: Config,
-  overrides: { sql?: Sql; log?: Logger; models?: ModelRegistry; mailer?: Mailer; passwords?: PasswordHasher; announcer?: () => Sql } = {},
+  overrides: { sql?: Sql; log?: Logger; models?: ModelRegistry; mailer?: Mailer; passwords?: PasswordHasher; announcer?: () => Sql; officialReader?: OfficialPageReader } = {},
 ): Services {
   const log = overrides.log ?? createLogger(cfg.LOG_LEVEL);
   const sql = overrides.sql ?? createSql(cfg.DATABASE_URL, cfg.DATABASE_POOL_MAX);
@@ -77,6 +78,10 @@ export function createServices(
       onCircuitOpen: (deployment, failures) => {
         metrics.circuitOpen.inc({ deployment });
         log.warn({ deployment, failures, cooldownMs: cfg.MODEL_CIRCUIT_COOLDOWN_MS }, "model deployment paused after repeated failures");
+      },
+      // A request no language model accepted as it was (a visitor's, most likely): no failover, nothing to alert on.
+      onRejected: (from, err, helper) => {
+        log.info({ deployment: from, status: err.status, detail: err.detail, helper }, "model rejected the request");
       },
       circuit: { failures: cfg.MODEL_CIRCUIT_FAILURES, cooldownMs: cfg.MODEL_CIRCUIT_COOLDOWN_MS },
       minSimilarity: cfg.RETRIEVAL_MIN_SIMILARITY,
@@ -114,6 +119,7 @@ export function createServices(
       maxConcurrent: cfg.MAX_CONCURRENT_RUNS,
       queueMax: cfg.RUN_QUEUE_MAX,
       perIpMax: cfg.MAX_ACTIVE_RUNS_PER_IP,
+      ...(overrides.officialReader ? { officialReader: overrides.officialReader } : {}),
     }),
     limiter: new RateLimiter(sql, deriveKey(cfg.SECRET_KEY, "rate-limit-keys")),
     sessions: new SessionSigner(
@@ -126,5 +132,6 @@ export function createServices(
     passwords: overrides.passwords ?? new PasswordHasher(),
     mailer: overrides.mailer ?? createMailer(cfg),
     ingest: { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS, secretsKey, apiPageDelayMs: cfg.API_SOURCE_PAGE_DELAY_MS },
+    ...(overrides.officialReader ? { officialReader: overrides.officialReader } : {}),
   };
 }

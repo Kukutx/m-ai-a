@@ -1,0 +1,3 @@
+/* The kit's stylesheet (Tailwind and the token theme) and the app's own files for Tailwind to read. */
+@import "@m-ai-a/ui/styles.css";
+@source "./";

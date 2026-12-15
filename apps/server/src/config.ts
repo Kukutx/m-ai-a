@@ -278,6 +278,10 @@ const EnvSchema = z.object({
   METRICS_TOKEN: z.string().min(16).optional(),
   /** Serve the built-in admin console at /admin and the demo page at /demo. */
   SERVE_CONSOLE: bool.default(true),
+  /** Serve the new console (React, preview) at /console/ as well. Off: the path does not exist. Needs SERVE_CONSOLE. */
+  CONSOLE_PREVIEW: bool.default(false),
+  /** Directory holding the new console's built files (default: apps/console/dist). */
+  CONSOLE_NEXT_DIST_DIR: z.string().optional(),
   /** Run the background job worker in this process. */
   RUN_WORKER: bool.default(true),
   /**

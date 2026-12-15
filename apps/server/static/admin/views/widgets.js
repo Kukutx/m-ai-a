@@ -514,7 +514,7 @@ function privacyAckEditor(initial) {
       checkWithHint(
         enabled,
         tx("Ask visitors to confirm they have read the privacy notice"),
-        tx("Before their first question or file, and before they ask for or write to a person, visitors see a short text with the link to the privacy notice and an \"I have read\" button. It is an acknowledgement, not a consent. Asked once per visitor and widget, and again from every visitor when the notice address or any text, in any language, changes. Each conversation records when it started with the acknowledgement; the moment a visitor first gives it in their browser is not stored on the server. The AI notice stays visible under the input box. Needs the privacy notice address."),
+        tx("Before their first question or file, and before they ask for or write to a person, visitors see a short text with the link to the privacy notice and an \"I have read\" button. It is an acknowledgement, not a consent. Asked once per visitor and widget, and again when the notice address or the text that visitor reads changes (a text in another language asks only that language's visitors). Each conversation records when it started with the acknowledgement; the moment a visitor first gives it in their browser is not stored on the server. The AI notice stays visible under the input box. Needs the privacy notice address."),
       ),
       details,
     ),
@@ -796,7 +796,7 @@ function widgetLook(f, t, assistantsList) {
     labelModeField.hidden = style !== "pill" && style !== "avatar-capsule";
     labelHelp.textContent =
       style === "avatar-capsule"
-        ? tx("Shown in a bubble beside the picture, e.g. \"Ask us\". On a narrow screen it can take two lines.")
+        ? tx("Shown beside the picture, on one line, e.g. \"Ask us\". On a narrow screen only the picture shows.")
         : f.launcherStyle.value === "icon" || style === "avatar"
           ? tx("Not shown on a round button or a picture: it names the button for screen readers, e.g. \"Ask us\".")
           : tx("Shown next to the icon, e.g. \"Ask us\". Makes the button easier to notice.");
@@ -1124,9 +1124,22 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
         ? tx("Appears next to the button once per visit, and while the pointer is on the button or it has the keyboard focus, e.g. \"Questions about your bill? Ask me.\" Closing it or opening the chat hides it.")
         : tx("Appears next to the button once per visit, e.g. \"Questions about your bill? Ask me.\" Closing it or opening the chat hides it.");
   };
-  f.teaserMode.addEventListener("change", helpTeaser);
-  f.teaserOnHover.addEventListener("change", helpTeaser);
-  helpTeaser();
+  // A button with text (a pill, the picture with text) shows every hint in its text's place: the hint position is for a
+  // round button only.
+  const placementHelp = h("span");
+  const textButton = () => ["pill", "avatar-capsule"].includes(f.launcherStyle.value || (f.launcherLabel.value.trim() ? "pill" : "icon"));
+  const helpHint = () => {
+    helpTeaser();
+    const text = textButton();
+    if (text) teaserHelp.textContent += ` ${tx("On a button with text it shows in the text's place; the text comes back when it ends.")}`;
+    f.teaserPlacement.disabled = text;
+    placementHelp.textContent = text ? tx("A button with text always shows the hint in the text's place.") : tx("Beside the button: shows in the side bubble in place of the button text, so two boxes never stack.");
+  };
+  f.teaserMode.addEventListener("change", helpHint);
+  f.teaserOnHover.addEventListener("change", helpHint);
+  f.launcherStyle.addEventListener("change", helpHint);
+  f.launcherLabel.addEventListener("input", helpHint);
+  helpHint();
   // The sign-in page and message matter only when the assistant is for signed-in people.
   const signIn = h(
     "div",
@@ -1207,7 +1220,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const msg = h("div");
   // Pause and Resume, at the top of General (they act at once, apart from Save): drawn once showNotice exists.
   const pauseSlot = h("div");
-  const cats = widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, teaserHelp, pauseSlot, section });
+  const cats = widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, teaserHelp, placementHelp, pauseSlot, section });
   const form = h(
     "form",
     {
@@ -1363,7 +1376,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
  * The widget's settings in categories (lib/sections.js), as mature consoles group them: general, appearance, the button
  * and its hint, images, texts, messages, privacy choices, the code to embed. `section`: the category to show first.
  */
-function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, teaserHelp, pauseSlot, section }) {
+function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, teaserHelp, placementHelp, pauseSlot, section }) {
   const two = (...kids) => h("div", { class: "two" }, ...kids);
   const toTexts = h("button", { type: "button", class: "btn small", text: tx("Open Texts for visitors"), onclick: () => cats.select("texts", true) });
   const embed = h("div", { class: "sf-embed" });
@@ -1463,7 +1476,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
                 f.teaserMode,
                 tx("With the suggested questions: the hint message, then the assistant's suggested questions in the visitor's language, 4 seconds each, at most three rounds, on the first page of the visit only. A click on a question asks it. Closing the hint or opening the chat stops it; for visitors who reduce motion, only the hint message shows."),
               ),
-              field(tx("Hint position"), f.teaserPlacement, tx("Beside the button: shows in the side bubble in place of the button text, so two boxes never stack.")),
+              field(tx("Hint position"), f.teaserPlacement, placementHelp),
             ),
             checkWithHint(f.teaserOnHover, tx("Show the hint message on hover"), tx("When the pointer is on the button, and when it has the keyboard focus. It goes a second after the pointer leaves, or with Esc.")),
             checkWithHint(f.teaserClosable, tx("Show close button on hint"), tx("Rotating hints always have a close button. With focus on the widget, Esc dismisses the hint.")),

@@ -5,8 +5,8 @@ import { pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base } from "@playwright/test";
 
-/** What e2e/start-server.mjs seeded: the admin key and the demo widget. */
-export const seed = () => JSON.parse(readFileSync(join(import.meta.dirname, ".seed.json"), "utf8"));
+/** What e2e/start-server.mjs seeded: the admin key and the demo widget (of the preview server with "preview"). */
+export const seed = (state) => JSON.parse(readFileSync(join(import.meta.dirname, state ? `.seed-${state}.json` : ".seed.json"), "utf8"));
 const adminKey = () => seed().adminKey;
 
 /**
@@ -27,10 +27,10 @@ export async function storeUnreadableSecret(table, column, id) {
 }
 
 /** Runs `fn` with a connection to the test database that e2e/start-server.mjs created (for state the API cannot set up). */
-export async function withTestDatabase(fn) {
+export async function withTestDatabase(fn, database = process.env.E2E_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/m_ai_a_e2e") {
   const server = join(import.meta.dirname, "..", "apps", "server");
   const postgres = (await import(pathToFileURL(createRequire(join(server, "package.json")).resolve("postgres")).href)).default;
-  const sql = postgres(process.env.E2E_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/m_ai_a_e2e", { max: 1, onnotice: () => {} });
+  const sql = postgres(database, { max: 1, onnotice: () => {} });
   try {
     return await fn(sql);
   } finally {
@@ -43,8 +43,8 @@ export async function withTestDatabase(fn) {
  * sign-in of the run comes from one address, so a spec that signs in with a password starts each test with them unused;
  * the limits on each account are left as they are.
  */
-export const clearSignInLimits = () =>
-  withTestDatabase((sql) => sql`DELETE FROM rate_limits WHERE key LIKE 'auth:password:%' OR key LIKE 'auth:codes:%'`);
+export const clearSignInLimits = (database) =>
+  withTestDatabase((sql) => sql`DELETE FROM rate_limits WHERE key LIKE 'auth:password:%' OR key LIKE 'auth:codes:%'`, database);
 
 /**
  * A page that fails the test on any uncaught script error or console error, so a broken module
