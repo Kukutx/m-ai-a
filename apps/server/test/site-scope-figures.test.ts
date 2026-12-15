@@ -45,6 +45,11 @@ describe.skipIf(!DB)("figures of a person limited to some sites (postgres)", () 
     return JSON.parse(text);
   };
   const get = (token: string, path: string) => call(token, path, 200);
+  /** Any method, any body (the export is NDJSON): the status and the text. */
+  const raw = async (token: string, method: string, path: string) => {
+    const r = await app.request(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${token}` } });
+    return { status: r.status, text: await r.text() };
+  };
   const session = async (userId: string) => (await redeemLoginCode(sql, await createLoginCode(sql, userId), 1, { ip: null, userAgent: "test" })).token;
 
   /**
@@ -197,11 +202,31 @@ describe.skipIf(!DB)("figures of a person limited to some sites (postgres)", () 
     const from = new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10);
     expect((await get(nowhere, `/usage/export?format=json&bucket=month&by=widget&from=${from}`)).items).toEqual([]);
     expect((await get(nowhere, "/readiness")).items).toEqual([]);
+    // Beyond the figures: an empty list is no site, never every site (the review's RV2), next to the whole organization.
+    const [b] = await sql<{ id: string }[]>`SELECT id FROM conversations WHERE widget_id = ${siteB} AND handoff_at IS NOT NULL`;
+    expect([(await get(nowhere, "/insights?days=30")).conversations, (await get(whole, "/insights?days=30")).conversations]).toEqual([0, 5]);
+    expect((await get(nowhere, "/conversations?handoff=any")).items).toEqual([]);
+    expect((await get(whole, "/conversations?handoff=any")).items.map((c: { id: string }) => c.id)).toEqual([b!.id]);
+    const counts = await get(nowhere, "/conversations/counts");
+    expect([counts.waiting, counts.unanswered, counts.active, counts.resolved, counts.waitingBySite]).toEqual([0, 0, 0, 0, {}]);
+    expect((await get(whole, "/conversations/counts")).waitingBySite).toEqual({ [siteB]: 1 });
+    expect(await raw(nowhere, "GET", "/conversations/export?days=30")).toEqual({ status: 200, text: "" });
+    expect((await raw(whole, "GET", "/conversations/export?days=30")).text.trim().split("\n")).toHaveLength(5);
+    expect(await get(nowhere, "/widgets")).toEqual([]);
+    expect((await get(whole, "/widgets")).map((w: { id: string }) => w.id).sort()).toEqual([siteA, siteB].sort());
+    expect((await raw(nowhere, "GET", `/widgets/${siteA}`)).status).toBe(404);
+    expect((await raw(nowhere, "GET", `/conversations/${b!.id}`)).status).toBe(404);
+    expect((await raw(nowhere, "GET", `/conversations/${b!.id}/messages`)).status).toBe(404);
+    expect((await raw(whole, "GET", `/conversations/${b!.id}/messages`)).status).toBe(200);
+    expect(JSON.parse((await raw(nowhere, "GET", "/insights/topics")).text).error.details).toMatchObject({ reason: "site_scope" });
+    const erase = await raw(nowhere, "DELETE", "/subjects/anon:x");
+    expect([erase.status, JSON.parse(erase.text).error.details]).toEqual([403, expect.objectContaining({ reason: "site_scope" })]);
   });
 
   it("neither shows nor starts topic analyses, which cover every site, for someone limited to some sites", async () => {
+    const report = newId("top");
     await sql`INSERT INTO topic_reports ${sql({
-      id: newId("top"), tenant_id: tenantId, assistant_id: null, days: 30, period_from: new Date(Date.now() - 30 * 86400_000), period_to: new Date(),
+      id: report, tenant_id: tenantId, assistant_id: null, days: 30, period_from: new Date(Date.now() - 30 * 86400_000), period_to: new Date(),
       status: "completed", trigger: "schedule", method: "model", question_count: 4, topics: sql.json([]),
       summary: sql.json({ conversations: 4, questions: 4, resolutionRate: 0.5, satisfaction: null, handoffs: 1 }), completed_at: new Date(),
     })}`;
@@ -209,6 +234,9 @@ describe.skipIf(!DB)("figures of a person limited to some sites (postgres)", () 
     expect((await call(editorA, "/insights/topics", 403, { days: 30 })).error.details).toMatchObject({ reason: "site_scope" });
     expect((await sql`SELECT count(*)::int AS n FROM topic_reports WHERE tenant_id = ${tenantId}`)[0]!.n).toBe(1);
     expect((await get(whole, "/insights/topics")).items[0].summary).toMatchObject({ conversations: 4, handoffs: 1 });
+    // One report by its id: the same (the review's U2).
+    expect((await call(limited, `/insights/topics/${report}`, 403)).error.details).toMatchObject({ reason: "site_scope" });
+    expect((await get(whole, `/insights/topics/${report}`)).summary).toMatchObject({ conversations: 4, handoffs: 1 });
   });
 
   it("leaves the organization's file cap and its searches by words only out of their Health", async () => {

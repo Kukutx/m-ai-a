@@ -55,8 +55,10 @@ export async function insights(main) {
       stat(tx("Satisfaction"), rate(ins.satisfaction)),
       stat(tx("Ratings"), `${fmtNumber(ins.feedbackUp)} 👍 · ${fmtNumber(ins.feedbackDown)} 👎`),
     ),
-    // Topic analyses cover every site's questions: not for people limited to some sites.
-    me?.widgetScope ? null : await topicsCard(days),
+    // Topic analyses cover every site's questions: not for people limited to some sites, who are told why.
+    me?.widgetScope
+      ? h("p", { class: "muted", text: tx("The topics of the questions cover every site: people with access to every site see them.") })
+      : await topicsCard(days),
     ins.resolution?.engaged
       ? h("p", {
           class: "muted small",
