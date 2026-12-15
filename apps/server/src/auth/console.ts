@@ -8,6 +8,7 @@ import { OidcError } from "./oidc.js";
 import { newId, randomToken } from "../lib/ids.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import { HOLD_KEEP_DAYS, SECOND_FACTOR_GRACE_DAYS } from "./limits.js";
+import { scopable } from "./permissions.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -73,7 +74,8 @@ export const toConsoleUser = (r: UserRow): ConsoleUser => ({
   secondFactors: secondFactors(r),
   secondFactorDueAt: isoOrNull(r.second_factor_due_at),
   ...(r.held !== undefined ? { signInHeld: r.held } : {}),
-  widgetScope: r.widget_scope ?? null,
+  // The limit that applies: none for owners and admins, whose stored one comes back if they become limitable again.
+  widgetScope: scopable(r.role) ? (r.widget_scope ?? null) : null,
 });
 
 export async function listUsers(sql: Tx, tenantId: string): Promise<UserRow[]> {

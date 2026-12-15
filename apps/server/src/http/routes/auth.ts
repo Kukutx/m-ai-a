@@ -12,7 +12,7 @@ import type { Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
-import { ConsoleLogin, ConsoleUser, ConsoleUserInput, ConsoleUserPatch, Me, SignInBrand, SsoConfig, SsoConfigInput } from "@m-ai-a/protocol";
+import { ConsoleLogin, ConsoleUser, ConsoleUserInput, ConsoleUserPatch, Me, PublicNameInput, SignInBrand, SsoConfig, SsoConfigInput } from "@m-ai-a/protocol";
 import {
   createLoginCode,
   createUser,
@@ -51,6 +51,7 @@ import { deriveKey, oldSaltKey } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
 import { defaultLanguage } from "../../i18n/messages.js";
+import { visitorNameOf } from "../../runs/handoff.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { matchesEtag } from "../middleware.js";
@@ -244,11 +245,31 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, { method: "get", path: "/v1/admin/me", tag: A, summary: "The caller: API key or console user, role, permissions and the console brand", auth: "admin", response: { status: 200, schema: Me } },
     async (c) => {
       const a = c.get("actor");
-      const [brand, [t]] = await Promise.all([readBrand(sql, a.tenantId), sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${a.tenantId}`]);
+      const [brand, [t], [u]] = await Promise.all([
+        readBrand(sql, a.tenantId),
+        sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${a.tenantId}`,
+        a.type === "user" ? sql<{ public_name: string | null; name: string | null }[]>`SELECT public_name, name FROM console_users WHERE tenant_id = ${a.tenantId} AND id = ${a.id}` : [],
+      ]);
       return c.json({
         type: a.type, id: a.id, name: a.name, email: a.email, role: a.role, permissions: permissionsOf(a.role), tenantId: a.tenantId,
-        tenantName: t?.name ?? "", widgetScope: a.widgetScope ?? null, brand,
+        tenantName: t?.name ?? "", widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null, brand,
       });
+    });
+
+  route(app, {
+      method: "put", path: "/v1/admin/me/public-name", tag: A, summary: "Set the name visitors see when I answer",
+      description:
+        "1.0.51. Stored with the account, so it follows the person to every device. null: their first name. Visitors never see the whole " +
+        "account name unless it is set here, nor the e-mail address. An admin key has no account: `400`, `reason: not_a_user`.",
+      auth: "admin", body: PublicNameInput, response: { status: 200, schema: Me.pick({ publicName: true, visitorName: true }) },
+    },
+    async (c, { body }) => {
+      const a = c.get("actor");
+      if (a.type !== "user") throw badRequest("an admin key has no account of its own: sign in to the console as a person", { reason: "not_a_user" });
+      const [u] = await sql<{ public_name: string | null; name: string | null }[]>`
+        UPDATE console_users SET public_name = ${body.publicName} WHERE tenant_id = ${a.tenantId} AND id = ${a.id} RETURNING public_name, name`;
+      if (!u) throw notFound("user");
+      return c.json({ publicName: u.public_name, visitorName: visitorNameOf(u) });
     });
 
   route(app, { method: "post", path: "/v1/admin/logout", tag: A, summary: "End the console session", auth: "admin", response: { status: 204 } },
@@ -316,12 +337,12 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         // The role read before the lock may have changed meanwhile (promoted to owner).
         if (!canManageRole(c.get("actor").role, now.role)) throw forbidden("only owners can manage owners");
         const next = { role: body.role ?? now.role, disabled: body.disabled ?? now.disabled };
-        // A site limit only for roles that change no settings; a role that does drops the one it had.
+        // A site limit only for roles that change no settings. One already stored stays, unused while the role reaches
+        // every site anyway: a person made admin for a while and then agent again keeps their sites, not every site.
         if (body.widgetScope && !scopable(next.role)) throw scopeRefused(next.role);
-        const scope = !scopable(next.role) && now.widget_scope ? null : widgetScope;
         if (await wouldRemoveLastOwner(tx, now, next)) throw conflictBecause(LAST_OWNER, "last_owner");
         if (await wouldLeaveNoSsoOwner(tx, tenantId, now.id, next)) throw lastSsoOwnerRefusal();
-        return updateUser(tx, tenantId, u.id, { ...body, ...(body.role === now.role ? { role: undefined } : {}), widgetScope: scope });
+        return updateUser(tx, tenantId, u.id, { ...body, ...(body.role === now.role ? { role: undefined } : {}), widgetScope });
       });
       return c.json(toConsoleUser(updated!));
     });

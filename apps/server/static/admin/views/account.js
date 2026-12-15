@@ -5,7 +5,7 @@ import { tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { browserName, loadWebAuthn, passkeyCancelText, passkeyNameForm, passkeysAvailable, recoveryCodesPanel, signInErrorText, totpSetupPanel } from "../lib/signin.js";
 import { ApiError, announce, api, busySubmit, errorNotice, field, fmtDate, h, headRow, modal, notice, safely } from "../lib/ui.js";
-import { rememberName, visitorName } from "./inbox.js";
+import { adoptBrowserName } from "./inbox.js";
 
 /** An error in words: the sign-in reasons first, then the console's usual texts. */
 const errorBox = (err, form) => {
@@ -20,7 +20,7 @@ export async function account(main) {
     main.append(h("div", { class: "card" }, notice(tx("You are signed in with an admin key: it has no account of its own."))));
     return;
   }
-  const sec = await api("GET", "/me/security");
+  const [sec] = await Promise.all([api("GET", "/me/security"), adoptBrowserName()]);
   main.append(visitorNameCard());
   if (sec.password && sec.localPasswords) {
     main.append(passwordCard(), factorCard(sec));
@@ -66,24 +66,39 @@ function withStepUp(sec, title, action) {
   return dlg;
 }
 
-/** The name visitors see when this person answers in the Inbox (1.0.51: here, no longer beside every reply). */
+/**
+ * The name visitors see when this person answers in the Inbox (1.0.51: here, no longer beside every reply). Kept with
+ * the account, so the same on every device; empty: the first name, never the whole name nor the e-mail address.
+ */
 function visitorNameCard() {
-  const input = h("input", { name: "visitor-name", maxlength: 80, autocomplete: "off", value: visitorName(), placeholder: me?.name ?? "" });
+  const first = () => (me.publicName ? "" : (me.visitorName ?? ""));
+  const input = h("input", { name: "visitor-name", maxlength: 80, autocomplete: "off", value: me.publicName ?? "", placeholder: first() });
+  const out = h("div");
+  const hint = () => (first() ? tx("When you answer in the Inbox, on every device. Empty: your first name, {0}.", first()) : tx("When you answer in the Inbox, on every device."));
+  const help = h("span", { text: hint() });
   const form = h(
     "form",
     {
       class: "row",
       style: "align-items:flex-end",
-      onsubmit: (e) => {
-        e.preventDefault();
-        rememberName(input.value.trim());
-        announce(tx("Saved."));
-      },
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          out.replaceChildren();
+          try {
+            Object.assign(me, await api("PUT", "/me/public-name", { publicName: input.value.trim() || null }));
+            input.value = me.publicName ?? "";
+            input.placeholder = first();
+            help.textContent = hint();
+            announce(tx("Saved."));
+          } catch (err) {
+            out.replaceChildren(errorNotice(err, form));
+          }
+        }),
     },
-    h("div", { style: "flex:1 1 260px;max-width:420px" }, field(tx("Name visitors see"), input, tx("When you answer in the Inbox. Empty: the name of your account. Kept in this browser."))),
+    h("div", { style: "flex:1 1 260px;max-width:420px" }, field(tx("Name visitors see"), input, help)),
     h("button", { class: "btn", type: "submit", text: tx("Save") }),
   );
-  return h("div", { class: "card" }, h("h2", { text: tx("Answering visitors") }), form);
+  return h("div", { class: "card" }, h("h2", { text: tx("Answering visitors") }), form, out);
 }
 
 function passwordCard() {

@@ -30,6 +30,8 @@ describe("the voice of a draft", () => {
     "我是AI客服机器人。",
     "Guten Tag, ich bin der virtuelle Assistent der Gemeinde.",
     "Bonjour, je suis l'assistant virtuel de la mairie.",
+    "Sono un'IA e non posso prenotare.",
+    "Ich bin eine KI.",
   ];
   const PERSON = [
     "Buongiorno, per il cambio di residenza serve un documento d'identità valido.",
@@ -38,6 +40,21 @@ describe("the voice of a draft", () => {
     "Hello, you can book the appointment at https://example.com/book.",
     "您好，办理居住变更需要带身份证到一楼窗口。",
     "Il servizio è gestito dall'ufficio tributi: le serve il codice fiscale?",
+    // «ai» is a preposition, not the AI; «bot» only as a word of its own.
+    "Gli sportelli sono ai piani terra e primo.",
+    "Proceda come ai punti 1 e 2 del modulo.",
+    "Le tariffe sono ai sensi della delibera n. 12.",
+    "Qui è ai margini del centro, vicino alla stazione.",
+    "Il tasto funziona come bottone di invio.",
+    "Lavoro come assistente amministrativa all'ufficio anagrafe.",
+    "作为纳税人，您可以使用智能客服查询。",
+    // Facts about documents, not about the search.
+    "No documents are needed for the renewal.",
+    "Non ci sono altri documenti da presentare.",
+    "Non risultano a sistema informazioni sulla sua pratica.",
+    "Sie brauchen keine Dokumente.",
+    "No hay documentos que presentar.",
+    "Não há documentos a apresentar.",
   ];
 
   it("finds a draft that speaks as the AI, in every language the console serves", () => {
@@ -48,17 +65,30 @@ describe("the voice of a draft", () => {
   it("finds the assistant's own name and talk about sources", () => {
     expect(voiceProblems("Ciao, sono Aurora e ti aiuto volentieri.", "Aurora")).toContain("speaks_as_ai");
     expect(voiceProblems("Ciao, sono Aurora dell'ufficio anagrafe.", "Marta")).toEqual([]);
-    for (const text of ["Mi scusi, non ci sono fonti che indichino gli orari.", "Non ho trovato informazioni nei documenti.", "There are no sources about this.", "没有找到相关资料。"]) {
+    for (const text of [
+      "Mi scusi, non ci sono fonti che indichino gli orari.",
+      "Non ho trovato informazioni nei documenti.",
+      "Nelle fonti a mia disposizione non c'è l'orario.",
+      "There are no sources about this.",
+      "I couldn't find it in the documentation.",
+      "没有找到相关资料。",
+      "Je n'ai trouvé aucun document à ce sujet.",
+    ]) {
       expect(voiceProblems(text, null), text).toContain("mentions_sources");
     }
   });
 
   it("keeps the rest of a draft and drops only the wrong sentences", () => {
-    expect(withoutWrongVoice("Buongiorno, sono l'assistente virtuale del Comune. Per il cambio serve un documento d'identità.\nLo trova su https://example.com.", "X")).toBe(
-      "Per il cambio serve un documento d'identità.\nLo trova su https://example.com.",
-    );
-    expect(withoutWrongVoice("您好，我是智能助手。请带身份证到一楼窗口。", null)).toBe("请带身份证到一楼窗口。");
-    expect(withoutWrongVoice("I am an AI assistant.", null)).toBe("");
+    expect(withoutWrongVoice("Buongiorno, sono l'assistente virtuale del Comune. Per il cambio serve un documento d'identità.\nLo trova su https://example.com.", "X")).toEqual({
+      text: "Per il cambio serve un documento d'identità.\nLo trova su https://example.com.",
+      removed: 1,
+    });
+    expect(withoutWrongVoice("您好，我是智能助手。请带身份证到一楼窗口。", null)).toEqual({ text: "请带身份证到一楼窗口。", removed: 1 });
+    expect(withoutWrongVoice("I am an AI assistant.", null)).toEqual({ text: "", removed: 1 });
+    expect(withoutWrongVoice("Per il rinnovo non ci sono altri documenti da presentare. Basta la tessera.", null)).toEqual({
+      text: "Per il rinnovo non ci sono altri documenti da presentare. Basta la tessera.",
+      removed: 0,
+    });
   });
 });
 
@@ -153,6 +183,7 @@ describe.skipIf(!DB)("drafts for a person of the team (postgres)", () => {
     expect(d.draft).toBe("Sì, può farlo online con SPID su https://example.com/residenza.");
     expect(model.requests.length - asked).toBe(2);
     expect(model.requests.at(-1)!.system).toContain("Your previous draft spoke as the AI assistant");
+    expect(d).not.toHaveProperty("removed");
 
     // Wrong twice: the sentences that say it go, the rest stays.
     for (const [first, second, kept] of [
@@ -164,6 +195,8 @@ describe.skipIf(!DB)("drafts for a person of the team (postgres)", () => {
       model.outputs = [first!, second!];
       d = await admin("POST", `/conversations/${await conversation("Orari?")}/draft`);
       expect(d.draft).toBe(kept);
+      // The person is told sentences were left out, to check nothing needed went with them.
+      expect(d.removed).toBe(1);
       expect(voiceProblems(d.draft, "Aurora")).toEqual([]);
       expect(model.requests.length - asked).toBe(2);
     }

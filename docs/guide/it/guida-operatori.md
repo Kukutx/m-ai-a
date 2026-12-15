@@ -45,7 +45,7 @@ Nella vista **In attesa** apri la prima: è quella che aspetta da più tempo. **
 
 ### 2. Controlla il tuo nome
 
-**Il mio account** → **Risposte ai visitatori** → **Nome visto dai visitatori** contiene il nome che il visitatore leggerà («Ti risponde …»). All'inizio riporta il nome del tuo account e viene ricordato in questo browser. Puoi scrivere solo il nome, senza cognome, oppure il nome del tuo ufficio. Se lo lasci vuoto, il visitatore vede il nome del tuo account. Se il tuo account non ha un nome, o rispondi senza un account personale, il visitatore vede il nome del team impostato dall'amministratore, oppure «Operatore». Il tuo indirizzo e-mail non viene mai mostrato.
+**Il mio account** → **Risposte ai visitatori** → **Nome visto dai visitatori** contiene il nome che il visitatore leggerà («Ti risponde …»). Resta legato al tuo account, quindi è lo stesso su ogni computer e telefono. Puoi scrivere il nome con l'iniziale del cognome, oppure il nome del tuo ufficio. Se lo lasci vuoto, il visitatore vede solo il tuo nome, mai nome e cognome; accanto a **Prendi in carico** vedi il nome che sarà usato, con il link per cambiarlo. Se il tuo account non ha un nome, o rispondi senza un account personale, il visitatore vede il nome del team impostato dall'amministratore, oppure «Operatore». Il tuo indirizzo e-mail non viene mai mostrato.
 
 ### 3. Prendi in carico
 
@@ -79,9 +79,9 @@ Anche **Restituisci all'assistente** fa tornare a rispondere l'assistente (il vi
 
 ## Risposte rapide
 
-Le risposte che l'ufficio dà spesso, pronte da inserire. Premi **Risposte rapide** sotto il campo di risposta, oppure scrivi `/` all'inizio della risposta, poi scrivi per cercare; con le frecce e **Invio** ne inserisci una, **Esc** chiude. `{operator}` diventa il tuo nome per i visitatori e `{site}` il nome del sito; una parte tra parentesi quadre viene selezionata, così la sostituisci scrivendo. Modifica il testo se serve, poi invia.
+Le risposte che l'ufficio dà spesso, pronte da inserire. Premi **Risposte rapide** sotto il campo di risposta, oppure scrivi `/` all'inizio della risposta, poi scrivi per cercare; con le frecce e **Invio** ne inserisci una, **Esc** chiude. `{operator}` diventa il tuo nome per i visitatori; una parte tra parentesi quadre viene selezionata, così la sostituisci scrivendo. Modifica il testo se serve, poi invia.
 
-**Gestisci**, nell'elenco (oppure **Risposte rapide** in fondo alla colonna di sinistra delle richieste), apre la pagina dove le aggiungi, modifichi, ordini ed elimini: quelle dell'ufficio, che cambiano gli amministratori, e le tue, ognuna per una lingua o per tutte. Una pagina vuota propone sette risposte pronte per un ufficio pubblico, in italiano, inglese o cinese. In fondo alla stessa pagina gli amministratori impostano il saluto mandato con **Prendi in carico**, o lo disattivano.
+**Gestisci**, nell'elenco (oppure **Risposte rapide** in fondo alla colonna di sinistra delle richieste), apre la pagina dove le aggiungi, modifichi, ordini ed elimini: quelle dell'ufficio, che cambiano gli amministratori, e le tue, ognuna per una lingua o per tutte. Una pagina vuota propone sette risposte pronte per un ufficio pubblico, in italiano, inglese o cinese. In fondo alla stessa pagina gli amministratori impostano il saluto mandato con **Prendi in carico**, o lo disattivano. Di base dice «Ciao, sono Marco. Come posso aiutarti?», oppure «Buongiorno, sono Marco. Come posso aiutarla?» se gli assistenti danno del Lei ai visitatori, una volta per persona nella stessa conversazione, e solo quando rispondi con il tuo nome.
 
 ## Che cosa vede il visitatore
 

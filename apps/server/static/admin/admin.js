@@ -1,7 +1,7 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules, no build step; talks only to /v1/admin/*. Pages live in views/, shared code in lib/.
 import { allowed, finishSso, loginView, me, signedIn, signOut } from "./lib/auth.js";
-import { knownOrganizations, setPasswordView, signInTo } from "./lib/signin.js";
+import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
@@ -247,7 +247,9 @@ function render(error) {
  * sign-in page with the e-mail and that organization chosen. Nothing shows with only one.
  */
 function organizations() {
-  const others = me.type === "user" ? knownOrganizations(me.email ?? "").filter((o) => o.id !== me.tenantId) : [];
+  if (me.type === "user") learnOrganizationName(me.email ?? "", me.tenantId, me.tenantName);
+  const all = me.type === "user" ? knownOrganizations(me.email ?? "") : [];
+  const others = all.filter((o) => o.id !== me.tenantId);
   if (!others.length) return null;
   return h(
     "div",
@@ -258,8 +260,8 @@ function organizations() {
         class: "btn ghost",
         type: "button",
         dir: "auto",
-        text: o.name || o.id,
-        title: tx("Sign out and sign in to {0}", o.name || o.id),
+        text: organizationName(o, all),
+        title: tx("Sign out and sign in to {0}", organizationName(o, all)),
         onclick: () => {
           signInTo(me.email ?? "", { id: o.id, name: o.name });
           signOut();

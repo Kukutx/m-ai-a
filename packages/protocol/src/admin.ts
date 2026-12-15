@@ -2180,8 +2180,9 @@ export const InboxCounts = z.object({
 export type InboxCounts = z.infer<typeof InboxCounts>;
 export const AssignRequest = z.object({
   /**
-   * Name shown to the visitor. Default: a console user's own name, else the assistant's
-   * `handoff.agentName`, else a localized "Support team". An API key's label is never shown.
+   * Name shown to the visitor. Default: a console user's name for visitors (`Me.visitorName`: the one set in My account,
+   * else their first name, 1.0.51), else the assistant's `handoff.agentName`, else a localized "Support team". An API
+   * key's label is never shown.
    */
   displayName: VisibleLine().min(1).max(80).optional(),
   /** Take over from another person. */
@@ -2194,6 +2195,11 @@ export const AgentDraft = z.object({
   sources: z.array(z.object({ title: z.string(), url: z.string().nullable() })),
   /** Parts in square brackets the person still has to fill in or remove: "[check: …]" notes, masked data such as "[email]". */
   toFill: z.array(z.string()),
+  /**
+   * Sentences left out because they spoke as the AI assistant or about the search (1.0.51), for the person to check
+   * nothing needed went with them; absent when none.
+   */
+  removed: z.number().int().positive().optional(),
 });
 export type AgentDraft = z.infer<typeof AgentDraft>;
 export const DraftQuery = z.object({
@@ -3367,21 +3373,35 @@ export const SavedReplyExamples = z.object({ language: z.enum(["it", "en", "zh"]
 
 /** At most this long, a greeting sent on taking a request over. */
 export const MAX_TAKEOVER_GREETING = 500;
+/** A greeting's only variable: `{operator}`; any other `{…}` would reach visitors as written. */
+const GREETING_VARIABLES = /\{(?!operator\})[^{}\n]*\}/;
 /**
  * What a person says to the visitor by themselves on taking a request over (1.0.51), as that person: one text per
- * language (`it`, `en`…), each with `{operator}` (the name visitors see) and `{site}` (the widget's name); a language
+ * language (`it`, `en`…), with `{operator}` for the name visitors see (else 400 `greeting_variable`); a language
  * without one gets the built-in text (`defaults`). Off: nothing is sent.
  */
 export const TakeoverGreetingInput = z.object({
   enabled: z.boolean(),
-  texts: z.record(z.string().regex(/^[a-z]{2,3}$/), z.string().trim().min(1).max(MAX_TAKEOVER_GREETING)).default({}),
+  texts: z
+    .record(
+      z.string().regex(/^[a-z]{2,3}$/),
+      z.string().trim().min(1).max(MAX_TAKEOVER_GREETING).refine((t) => !GREETING_VARIABLES.test(t), because("no variable but {operator}", "greeting_variable")),
+    )
+    .default({}),
 });
 export const TakeoverGreeting = TakeoverGreetingInput.extend({
-  /** The built-in text of each language the server speaks. */
+  /**
+   * The built-in text of each language the server speaks, in the form of address (tu or Lei) of the organization's
+   * assistants when they all use one, else in each language's usual form. Each take-over uses its own assistant's.
+   */
   defaults: z.record(z.string(), z.string()),
 });
 export type TakeoverGreeting = z.infer<typeof TakeoverGreeting>;
 
+
+/** `PUT /v1/admin/me/public-name` (1.0.51): the name visitors see when this person answers; null: their first name. */
+export const PublicNameInput = z.object({ publicName: VisibleLine().min(1).max(80).nullable() });
+export type PublicNameInput = z.infer<typeof PublicNameInput>;
 
 /** Who is calling the admin API. */
 export const Me = z.object({
@@ -3396,6 +3416,13 @@ export const Me = z.object({
   tenantName: z.string().optional(),
   /** See `ConsoleUser.widgetScope` (1.0.51); null or absent: every site. Always null for an API key. */
   widgetScope: z.array(Id).nullable().optional(),
+  /** The name visitors see when this person answers, as they set it in My account (1.0.51); null: none set. Null for an API key. */
+  publicName: z.string().nullable().optional(),
+  /**
+   * The name visitors see when this person answers (1.0.51): `publicName`, else the first word of `name`; null when
+   * neither gives one (and for an API key): the assistant's team name is shown then.
+   */
+  visitorName: z.string().nullable().optional(),
   /** How the console looks for the caller's organization (every role sees it). */
   brand: ConsoleBrand,
 });

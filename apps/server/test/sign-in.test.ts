@@ -539,6 +539,12 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
       expect(again.body.error.details.organizations.map((o: { id: string }) => o.id).sort()).toEqual([t.tenantId, beta].sort());
       expect(JSON.stringify((await signIn(email, "no password of theirs at all 42")).body)).not.toContain("Beta");
       expect((await signIn(email, PW, ip(), beta)).body).toMatchObject({ next: "done", user: { id: b.id } });
+      // Where the account has a second factor, the password alone does not name the organization: once signed in there.
+      await t.sql`UPDATE console_users SET totp_secret_enc = 'v1.x.y.z' WHERE id = ${b.id}`;
+      const guarded = await signIn(email, PW);
+      expect(guarded.body.error.details.organizations).toEqual(expect.arrayContaining([{ id: beta, name: null }, { id: t.tenantId, name: "Acme" }]));
+      expect(JSON.stringify(guarded.body)).not.toContain("Beta");
+      expect((await signIn(email, PW, ip(), beta)).body).toMatchObject({ next: "second-factor" });
     });
 
     it("writes the sign-in's audit entry with the session: no entry, no session", async () => {

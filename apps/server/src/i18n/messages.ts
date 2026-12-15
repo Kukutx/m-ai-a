@@ -10,6 +10,7 @@
 import { type AddressForm, type AnswerStyle, type AssistantTextVersion, baseLanguage, type HandoffConfig, inLanguage, textInLanguage } from "@m-ai-a/protocol";
 import { templateTexts } from "../templates/assistants.js";
 import { isLanguage, LANGUAGE_FILES, LANGUAGES, type Language, type Messages } from "./languages/index.js";
+import type { LanguageAddress } from "./languages/types.js";
 
 export { LANGUAGES, isLanguage, type FailureCode, type Language, type Messages } from "./languages/index.js";
 
@@ -134,12 +135,21 @@ export function preferredLanguage(header: string | null | undefined): Language |
   return null;
 }
 
+/** Each language's texts in its other form of address, where it has some (the take-over greeting, 1.0.51). */
+const ADDRESSED = new Map<string, Messages>();
+
 /**
  * The server's texts in a locale's language, else in the installation's default language. `address`: the assistant's
- * form of address (1.0.47; not used yet: every form gets the language's texts).
+ * form of address (1.0.47): a language's texts in that form where it has its own (LanguageAddress), else its usual ones.
  */
 export function messages(language: string | null | undefined, address?: AddressForm): Messages {
-  return MESSAGES[languageOf(language) ?? fallback];
+  const l = languageOf(language) ?? fallback;
+  const forms: LanguageAddress = LANGUAGE_FILES[l].address;
+  if (!address || address === "default" || address === forms.default || !forms[address]) return MESSAGES[l];
+  const key = `${l}:${address}`;
+  let texts = ADDRESSED.get(key);
+  if (!texts) ADDRESSED.set(key, (texts = { ...MESSAGES[l], ...forms[address] }));
+  return texts;
 }
 
 /** The supported language of a locale tag (`it-IT` -> `it`, `zh-Hans-CN` -> `zh`), or null. */

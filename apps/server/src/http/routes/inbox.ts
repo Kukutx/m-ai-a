@@ -51,11 +51,13 @@ export function handledBy(conv: ConversationRow, actor: Pick<Actor, "type" | "id
   return conv.assignee_name === name || conv.assignee_name === actor.name;
 }
 
-/** The name the current handler shows, when `actor` is that handler (by id): kept when no new name is sent. */
+/**
+ * The name an API key handling the conversation shows (by id): kept when no new name is sent. A console user's is
+ * always the one of their account (operatorName, 1.0.51), so a name they change shows from their next message.
+ */
 function ownStoredName(conv: ConversationRow, actor: Pick<Actor, "type" | "id">): string | null {
-  if (conv.mode !== "human") return null;
-  const same = actor.type === "user" ? conv.assignee_id === actor.id : conv.assignee_id === null && assigneeKeyId(conv) === actor.id;
-  return same ? conv.assignee_name : null;
+  if (conv.mode !== "human" || actor.type === "user") return null;
+  return conv.assignee_id === null && assigneeKeyId(conv) === actor.id ? conv.assignee_name : null;
 }
 
 const busy = (conv: ConversationRow) =>
@@ -131,11 +133,15 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { body }) => {
       const actor = c.get("actor");
       const { before, row, greeting } = await locked(c, async (tx, conv) => {
-        const name = await operatorName(tx, conv, actor, body.displayName ?? ownStoredName(conv, actor));
+        const { name, own } = await operatorName(tx, conv, actor, body.displayName ?? ownStoredName(conv, actor));
         const fresh = !(conv.mode === "human" && handledBy(conv, actor, name));
+        // Whoever already wrote to the visitor under this name (a greeting, a reply) does not say hello again, also after
+        // handing the request back and taking it once more.
+        const known = fresh && (await tx`SELECT 1 FROM messages WHERE conversation_id = ${conv.id} AND role = 'assistant' AND author_name = ${name} LIMIT 1`).length > 0;
         const row = await takeOver(tx, actor, conv, name, body.force);
-        // A new person on the conversation says hello as themselves; taking it over again changes nothing for the visitor.
-        const text = fresh ? await greetingFor(tx, row, name) : null;
+        // A new person on the conversation says hello as themselves (never under the team's name: "I'm Support team"
+        // says nothing); taking it over again changes nothing for the visitor.
+        const text = fresh && own && !known ? await greetingFor(tx, row, name) : null;
         const greeting = text ? await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: text, status: "complete", authorName: name }) : null;
         return { before: conv, row, greeting };
       });
@@ -158,10 +164,10 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         // A key's own label stored as the name by older releases: taken over again under the right name.
         const bridged = conv.mode === "human" && conv.assignee_id === null && conv.assignee_name !== null;
         const label = bridged && actor.type === "api_key" && !assigneeKeyId(conv) && conv.assignee_name === actor.name;
-        // Without a displayName only the handler itself (by id) keeps the stored name. Take-overs stored by
+        // Without a displayName a key handling it (by id) keeps the stored name; a person answers under the name of their account. Take-overs stored by
         // older releases have no key id: there every key, the one that took over too, must send the same
         // displayName, else 409.
-        const name = await operatorName(tx, conv, actor, body.displayName ?? ownStoredName(conv, actor));
+        const { name } = await operatorName(tx, conv, actor, body.displayName ?? ownStoredName(conv, actor));
         let row = conv;
         if (conv.mode !== "human" || label) row = await takeOver(tx, actor, conv, name, label);
         else if (!handledBy(conv, actor, name)) throw busy(conv);

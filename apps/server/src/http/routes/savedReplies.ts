@@ -8,9 +8,9 @@ import { z } from "zod";
 import { SavedReply, SavedReplyExamples, SavedReplyInput, SavedReplyOrder, SavedReplyPatch, TakeoverGreeting, TakeoverGreetingInput } from "@m-ai-a/protocol";
 import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
-import { readGreeting } from "../../inbox/greeting.js";
-import { SAVED_REPLY_EXAMPLES } from "../../inbox/savedReplyExamples.js";
-import { voiceProblems } from "../../runs/draftVoice.js";
+import { organizationAddress, readGreeting } from "../../inbox/greeting.js";
+import { examplesFor } from "../../inbox/savedReplyExamples.js";
+import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
 import { badRequest, forbidden, notFound } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
 import { iso } from "../../lib/time.js";
@@ -63,7 +63,7 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
     return r;
   }
 
-  /** Checks a new reply's owner and the organization's limit; the next position at the end. */
+  /** Checks a new reply's owner and its limit (the team's, or this person's own); the next position at the end. */
   async function place(c: Context<AppEnv>, tx: Sql | import("postgres").TransactionSql<{}>, personal: boolean, adding: number): Promise<{ owner: string | null; position: number }> {
     const actor = c.get("actor");
     const owner = personal ? ownerOf(actor) : null;
@@ -71,8 +71,10 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
     if (!personal && !can(actor.role, "config:write")) throw forbidden("only people who set up the console add team quick replies", { reason: "team_reply" });
     // One at a time per organization, so the limit holds.
     await tx`SELECT pg_advisory_xact_lock(hashtext(${`saved_replies:${tid(c)}`}))`;
-    const [n] = await tx<{ n: string; last: number | null }[]>`SELECT count(*) AS n, max(position) AS last FROM saved_replies WHERE tenant_id = ${tid(c)}`;
-    if (Number(n?.n ?? 0) + adding > MAX_SAVED_REPLIES) throw badRequest(`at most ${MAX_SAVED_REPLIES} quick replies`, { reason: "too_many" });
+    // Each person's own count apart from the team's: one person's replies never keep the team from adding its own.
+    const [n] = await tx<{ n: string; last: number | null }[]>`
+      SELECT count(*) FILTER (WHERE ${owner ? tx`owner_id = ${owner}` : tx`owner_id IS NULL`}) AS n, max(position) AS last FROM saved_replies WHERE tenant_id = ${tid(c)}`;
+    if (Number(n?.n ?? 0) + adding > MAX_SAVED_REPLIES) throw badRequest(`at most ${MAX_SAVED_REPLIES} ${owner ? "quick replies of one's own" : "team quick replies"}`, { reason: "too_many" });
     return { owner, position: (n?.last ?? -1) + 1 };
   }
 
@@ -104,38 +106,42 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "get", path: "/v1/admin/saved-replies/greeting", tag: A, summary: "The greeting sent on taking a request over",
-      description: "1.0.51. What a person says to the visitor by themselves on taking a request over, as that person: on by default with `defaults`.",
+      description:
+        "1.0.51. What a person says to the visitor by themselves on taking a request over, as that person: on by default with `defaults`, " +
+        "in the form of address (tu or Lei) of the organization's assistants when they all use one; each take-over uses its assistant's.",
       auth: "admin", response: { status: 200, schema: TakeoverGreeting },
     },
     async (c) => {
       const [t] = await sql<{ g: unknown }[]>`SELECT takeover_greeting AS g FROM tenants WHERE id = ${tid(c)}`;
-      return c.json(readGreeting(t?.g));
+      return c.json(readGreeting(t?.g, await organizationAddress(sql, tid(c))));
     });
 
   route(app, {
       method: "put", path: "/v1/admin/saved-replies/greeting", tag: A, summary: "Change the greeting sent on taking a request over",
       description:
-        "1.0.51. `enabled` false: nothing is sent. `texts`: the organization's own text per language (`{operator}`, `{site}`); a language without " +
-        "one gets the built-in text. Needs `config:write`. A text that speaks as the AI assistant is refused (`400`, `reason: speaks_as_ai`).",
+        "1.0.51. `enabled` false: nothing is sent. `texts`: the organization's own text per language, with `{operator}` for the name visitors see (another variable: `400`, " +
+        "`reason: greeting_variable`); a language without one gets the built-in text. Needs `config:write`. A text that speaks as the AI assistant is refused (`400`, `reason: speaks_as_ai`).",
       auth: "admin", body: TakeoverGreetingInput, response: { status: 200, schema: TakeoverGreeting },
     },
     async (c, { body }) => {
       if (!can(c.get("actor").role, "config:write")) throw forbidden("only people who set up the console change the take-over greeting", { reason: "team_reply" });
       for (const [language, text] of Object.entries(body.texts)) {
-        if (voiceProblems(text, null).includes("speaks_as_ai")) throw badRequest(`the ${language} greeting speaks as the AI assistant: a person sends it`, { reason: "speaks_as_ai", language });
+        if (mentionsAi(text) || voiceProblems(text, null).includes("speaks_as_ai")) throw badRequest(`the ${language} greeting speaks as the AI assistant: a person sends it`, { reason: "speaks_as_ai", language });
       }
       const value = { enabled: body.enabled, texts: body.texts };
       await sql`UPDATE tenants SET takeover_greeting = ${sql.json(value)} WHERE id = ${tid(c)}`;
-      return c.json(readGreeting(value));
+      return c.json(readGreeting(value, await organizationAddress(sql, tid(c))));
     });
 
   route(app, {
       method: "post", path: "/v1/admin/saved-replies/examples", tag: A, summary: "Add the ready-made quick replies for a public office",
-      description: "1.0.51. Seven short replies in Italian, English or Chinese (checking, a detail needed, online service, appointment, no personal data in chat, still there?, closing).",
+      description:
+        "1.0.51. Seven short replies in Italian, English or Chinese (checking, a detail needed, online service, appointment, no personal data in chat, still there?, closing), " +
+        "in the form of address (tu or Lei) of the organization's assistants when they all use one, else in the language's usual one.",
       auth: "admin", body: SavedReplyExamples, response: { status: 201, schema: z.array(SavedReply) },
     },
     async (c, { body }) => {
-      const list = SAVED_REPLY_EXAMPLES[body.language];
+      const list = examplesFor(body.language, await organizationAddress(sql, tid(c)));
       const rows = await sql.begin(async (tx) => {
         const { owner, position } = await place(c, tx, body.personal, list.length);
         const out: Row[] = [];

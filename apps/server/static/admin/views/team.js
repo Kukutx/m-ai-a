@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, copyButton, csv, errorNotice, field, fmtDate, guardUnsaved, h, headRow, modal, notice, ownerNote, readOnly, roleName, safely, showError } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, copyButton, csv, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, notice, ownerNote, readOnly, roleName, safely, showError } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 
 const ROLES = [
@@ -173,7 +173,7 @@ export async function team(main) {
           (widgets.length > 1 && SCOPED_ROLES.has(u.role)) || u.widgetScope
             ? h("div", {}, locked || !SCOPED_ROLES.has(u.role)
                 ? h("span", { class: "small muted", text: scopeText(u) })
-                : h("button", { class: "btn ghost small", style: "padding:2px 6px;margin-top:4px", type: "button", "aria-label": tx("Sites of {0}: {1}", who, scopeText(u)), text: scopeText(u), onclick: () => scopeDialog(u, widgets) }))
+                : h("button", { class: "btn small tm-scope", type: "button", "aria-label": tx("Sites of {0}: {1}", who, scopeText(u)), onclick: () => scopeDialog(u, widgets) }, icon("widgets"), h("span", { text: scopeText(u) })))
             : null,
         ),
         h(

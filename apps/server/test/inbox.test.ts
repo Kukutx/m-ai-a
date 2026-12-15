@@ -303,7 +303,7 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     await admin("PATCH", `/assistants/${assistantId}`, handoff({ agentName: null }));
   });
 
-  it("shows a console user's own name, never their e-mail address", async () => {
+  it("shows a console user's name for visitors (1.0.51: their first name unless they chose one), never their e-mail address", async () => {
     const signIn = async (email: string, name: string | null) => {
       const user = await createUser(sql, tenantId, { email, name, role: "agent" });
       const session = await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null });
@@ -311,7 +311,7 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     };
     const giulia = await signIn("giulia.bianchi@shop.example", "Giulia Bianchi");
     const a = await fresh("Where is my parcel?");
-    expect((await json(req("POST", `/v1/admin/conversations/${a}/assign`, { token: giulia.token, body: {} }), 200)).assignee).toEqual({ id: giulia.id, name: "Giulia Bianchi" });
+    expect((await json(req("POST", `/v1/admin/conversations/${a}/assign`, { token: giulia.token, body: {} }), 200)).assignee).toEqual({ id: giulia.id, name: "Giulia" });
     // An account without a name: the team name (here the default), not part of the e-mail address.
     const luca = await signIn("luca@shop.example", null);
     const b = await fresh("Where is my parcel?");
@@ -321,12 +321,12 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     const d = await fresh("Where is my parcel?");
     expect((await json(req("POST", `/v1/admin/conversations/${d}/assign`, { token: luca.token, body: {} }), 200)).assignee).toEqual({ id: luca.id, name: "Customer service" });
     await admin("PATCH", `/assistants/${assistantId}`, handoff({ agentName: null }));
-    // A name typed in the console wins over the account's.
+    // A name sent with the request wins over the account's.
     const c = await fresh("Where is my parcel?");
-    expect((await json(req("POST", `/v1/admin/conversations/${c}/assign`, { token: giulia.token, body: { displayName: "Giulia" } }), 200)).assignee.name).toBe("Giulia");
+    expect((await json(req("POST", `/v1/admin/conversations/${c}/assign`, { token: giulia.token, body: { displayName: "Giulia B." } }), 200)).assignee.name).toBe("Giulia B.");
     // Another person, in plain words.
     const busy = await json(req("POST", `/v1/admin/conversations/${c}/assign`, { token: luca.token, body: {} }), 409);
-    expect(busy.error.message).toBe("Giulia is already handling this conversation");
+    expect(busy.error.message).toBe("Giulia B. is already handling this conversation");
   });
 
   it("tells API keys apart by key, not by the name visitors see", async () => {

@@ -23,7 +23,7 @@ export default {
     guardrailRefusal: DEFAULT_REFUSAL_MESSAGE,
     guardrailSupport: DEFAULT_SUPPORT_MESSAGE,
     draftPlaceholder: "[check: delivery date]",
-    takeoverGreeting: "Hi, I'm {operator} from {site}. How can I help you?",
+    takeoverGreeting: "Hi, I'm {operator}. How can I help you?",
     draftNeedsModel: "Drafting needs a language model: connect one under AI models (or in the server configuration).",
     draftNoVisitor: "The visitor has not written anything yet.",
     draftNothingNew: "The visitor has not written since the team's last reply.",

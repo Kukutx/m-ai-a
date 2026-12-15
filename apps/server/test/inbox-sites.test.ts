@@ -12,6 +12,10 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { MAX_SAVED_REPLIES } from "../src/http/routes/savedReplies.js";
+import { LANGUAGES } from "../src/i18n/languages/index.js";
+import { messages } from "../src/i18n/messages.js";
+import { fillGreeting } from "../src/inbox/greeting.js";
+import { firstName } from "../src/runs/handoff.js";
 import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -173,6 +177,22 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     expect(JSON.stringify(tributi.topQuestions)).not.toContain("Cambio di residenza");
   });
 
+  it("exports to a limited person only the conversations of their sites, also when asked by visitor", async () => {
+    const text = async (token: string, query: string) => {
+      const r = await req("GET", `/v1/admin/conversations/export?${query}`, token);
+      expect(r.status).toBe(200);
+      return r.text();
+    };
+    const mine = await text(analystA, "days=30");
+    expect(mine).toContain(ids.oldA);
+    expect(mine).not.toContain(ids.oldB);
+    expect(mine).not.toContain("TARI");
+    const theirs = await text(analystA, `subjectId=${encodeURIComponent("anon:oldB-visitor")}`);
+    expect(theirs).not.toContain(ids.oldB);
+    // Everyone else's export keeps every site.
+    expect(await text(analystAll, "days=30")).toContain(ids.oldB);
+  });
+
   it("lets admins limit a person to some sites, and back to all", async () => {
     const admin = as(adminKey);
     await admin("PATCH", `/users/${agentAId}`, { widgetScope: ["wgt_unknown"] }, 400);
@@ -196,11 +216,16 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     }
     const ed = await admin("POST", "/users", { email: "admin-all@comune.example", role: "admin" });
     expect((await admin("PATCH", `/users/${ed.id}`, { widgetScope: [siteA] }, 400)).error.details.reason).toBe("scope_role");
-    // A limited person made an admin loses the limit with it; an editor (knowledge only) can be limited.
+    // A limited person made an admin reaches every site while an admin, and gets their sites back with a limitable role,
+    // not every site; an editor (knowledge only) can be limited.
     const fabio = await admin("POST", "/users", { email: "fabio@comune.example", role: "analyst", widgetScope: [siteA] });
     expect(fabio.widgetScope).toEqual([siteA]);
     expect((await admin("PATCH", `/users/${fabio.id}`, { role: "editor" })).widgetScope).toEqual([siteA]);
     expect((await admin("PATCH", `/users/${fabio.id}`, { role: "admin" })).widgetScope).toBeNull();
+    expect(await listIds(await session(fabio.id), "handoff=waiting")).toHaveLength(4);
+    expect((await admin("PATCH", `/users/${fabio.id}`, { role: "agent" })).widgetScope).toEqual([siteA]);
+    expect(await listIds(await session(fabio.id), "handoff=waiting")).toEqual([ids.newA, ids.oldA].sort());
+    expect((await admin("PATCH", `/users/${fabio.id}`, { role: "agent", widgetScope: null })).widgetScope).toBeNull();
     // A limit left in the database on such a role (before 1.0.51's check) is not applied.
     await sql`UPDATE console_users SET widget_scope = ${[siteA]} WHERE id = ${ed.id}`;
     const edToken = await session(ed.id);
@@ -242,11 +267,18 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     expect(JSON.stringify(examples)).not.toMatch(/assistente virtuale|intelligenza artificiale/i);
     expect((await anna("GET", "/saved-replies?language=en")).every((r: { language: string | null }) => r.language === null)).toBe(true);
     await anna("DELETE", `/saved-replies/${own.id}`, undefined, 204);
-    // A limit per organization.
+    // A limit for the team's and one for each person's own: one person's never keep the team from adding.
     await sql`INSERT INTO saved_replies (id, tenant_id, owner_id, title, body, position)
-      SELECT 'rep_fill' || g, ${tenantId}, NULL, 'Fill ' || g, 'x', 100 + g FROM generate_series(1, ${MAX_SAVED_REPLIES} - (SELECT count(*)::int FROM saved_replies WHERE tenant_id = ${tenantId})) g`;
+      SELECT 'rep_own' || g, ${tenantId}, ${agentAId}, 'Mine ' || g, 'x', 100 + g FROM generate_series(1, ${MAX_SAVED_REPLIES}) g`;
+    expect((await anna("POST", "/saved-replies", { title: "One more of mine", body: "x", personal: true }, 400)).error.details).toEqual({ reason: "too_many" });
+    const room = await admin("POST", "/saved-replies", { title: "Still room for the team", body: "x", personal: false });
+    await admin("DELETE", `/saved-replies/${room.id}`, undefined, 204);
+    await sql`DELETE FROM saved_replies WHERE id LIKE 'rep_own%'`;
+    await sql`INSERT INTO saved_replies (id, tenant_id, owner_id, title, body, position)
+      SELECT 'rep_fill' || g, ${tenantId}, NULL, 'Fill ' || g, 'x', 100 + g FROM generate_series(1, ${MAX_SAVED_REPLIES} - (SELECT count(*)::int FROM saved_replies WHERE tenant_id = ${tenantId} AND owner_id IS NULL)) g`;
     const full = await admin("POST", "/saved-replies", { title: "One more", body: "x", personal: false }, 400);
     expect(full.error.details).toEqual({ reason: "too_many" });
+    await anna("DELETE", `/saved-replies/${(await anna("POST", "/saved-replies", { title: "Mine still", body: "x", personal: true })).id}`, undefined, 204);
   });
 
   it("lists no organizations by e-mail alone", async () => {
@@ -300,6 +332,9 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     expect(exported).toContain(ids.oldA);
     expect(exported).not.toContain(c2);
     expect((await as(analystAll)("GET", `/insights?days=30&widgetId=${w2}`)).conversations).toBe(0);
+    // Its site is no site of ours to limit a person to.
+    expect((await as(adminKey)("PATCH", `/users/${agentAId}`, { widgetScope: [w2] }, 400)).error.details).toMatchObject({ reason: "unknown_widget", widgets: [w2] });
+    expect((await as(adminKey)("POST", "/users", { email: "elsewhere@comune.example", role: "agent", widgetScope: [siteA, w2] }, 400)).error.details.reason).toBe("unknown_widget");
     // And the other way round.
     await other("GET", `/conversations/${ids.oldA}`, undefined, 404);
     expect(await listIds(k2.key, "handoff=any")).toEqual([c2]);
@@ -314,29 +349,46 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: it1, role: "user", content: "Buongiorno, vorrei sapere quali documenti servono per cambiare la residenza.", status: "complete" })}`;
     // On by default: as the person, with the built-in text.
     await admin("POST", `/conversations/${it1}/assign`, { displayName: "Marco" }, 200);
-    expect(await lastMessage(it1)).toMatchObject({ role: "assistant", author: { type: "human", name: "Marco" }, content: "Ciao, sono Marco di Servizi demografici. Come posso aiutarti?" });
+    expect(await lastMessage(it1)).toMatchObject({ role: "assistant", author: { type: "human", name: "Marco" }, content: "Ciao, sono Marco. Come posso aiutarti?" });
     // Taking it over again changes nothing for the visitor; someone else taking it greets again, as themselves.
     const n = await count(it1);
     await admin("POST", `/conversations/${it1}/assign`, { displayName: "Marco" }, 200);
     expect(await count(it1)).toBe(n);
     await as(agentAll)("POST", `/conversations/${it1}/assign`, { force: true }, 200);
-    expect(await lastMessage(it1)).toMatchObject({ author: { name: "Bruno" }, content: "Ciao, sono Bruno di Servizi demografici. Come posso aiutarti?" });
+    expect(await lastMessage(it1)).toMatchObject({ author: { name: "Bruno" }, content: "Ciao, sono Bruno. Come posso aiutarti?" });
 
     // The organization's own text, for its language; the others keep theirs.
     const g = await admin("GET", "/saved-replies/greeting");
-    expect(g).toMatchObject({ enabled: true, texts: {}, defaults: { it: "Ciao, sono {operator} di {site}. Come posso aiutarti?" } });
+    expect(g).toMatchObject({ enabled: true, texts: {}, defaults: { it: "Ciao, sono {operator}. Come posso aiutarti?" } });
     await as(agentA)("PUT", "/saved-replies/greeting", { enabled: false }, 403);
     const bad = await admin("PUT", "/saved-replies/greeting", { enabled: true, texts: { it: "Buongiorno, sono l'assistente virtuale del Comune." } }, 400);
     expect(bad.error.details).toMatchObject({ reason: "speaks_as_ai", language: "it" });
-    await admin("PUT", "/saved-replies/greeting", { enabled: true, texts: { it: "Buongiorno, sono {operator} dell'ufficio {site}. Mi dica pure." } });
+    // Any wording for an AI assistant, wherever it stands: a person sends this text as themselves.
+    for (const [language, text] of [
+      ["it", "Ciao, sono Aria, l'assistente virtuale del Comune."],
+      ["it", "Salve! Assistente virtuale del Comune: come posso aiutarla?"],
+      ["en", "Hi, this is the AI assistant of the town hall."],
+      ["de", "Hallo, hier spricht der virtuelle Assistent."],
+      ["es", "Hola, le habla el asistente virtual."],
+      ["zh", "您好，这里是AI客服。"],
+      ["ja", "AIアシスタントです。"],
+    ]) {
+      expect((await admin("PUT", "/saved-replies/greeting", { enabled: true, texts: { [language!]: text } }, 400)).error.details, text).toMatchObject({ reason: "speaks_as_ai" });
+    }
+    // «ai» is an Italian word, not the AI.
+    await admin("PUT", "/saved-replies/greeting", { enabled: true, texts: { it: "Ciao, sono {operator}: rispondo io ai tuoi messaggi." } });
+    // Only {operator}: the widget's name is internal, and any other variable would reach visitors as written.
+    const site = await admin("PUT", "/saved-replies/greeting", { enabled: true, texts: { it: "Buongiorno, sono {operator} dell'ufficio {site}." } }, 400);
+    expect(site.error.details[0]).toMatchObject({ path: "texts.it", reason: "greeting_variable" });
+    await admin("PUT", "/saved-replies/greeting", { enabled: true, texts: { it: "Buongiorno, sono {operator} dell'ufficio tributi. Mi dica pure." } });
     const it2 = await handed("greetIt2", siteB, assistantB, 20 * 60_000, "TARI");
     await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: it2, role: "user", content: "Buongiorno, posso pagare la tassa dei rifiuti a rate?", status: "complete" })}`;
     await admin("POST", `/conversations/${it2}/assign`, { displayName: "Marco" }, 200);
-    expect((await lastMessage(it2)).content).toBe("Buongiorno, sono Marco dell'ufficio Tributi. Mi dica pure.");
+    expect((await lastMessage(it2)).content).toBe("Buongiorno, sono Marco dell'ufficio tributi. Mi dica pure.");
     const en = await handed("greetEn", siteB, assistantB, 10 * 60_000, "Tax");
     await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: en, role: "user", content: "Hello, can I pay the waste tax in instalments please?", status: "complete" })}`;
     await admin("POST", `/conversations/${en}/assign`, { displayName: "Marco" }, 200);
-    expect((await lastMessage(en)).content).toBe("Hi, I'm Marco from Tributi. How can I help you?");
+    expect((await lastMessage(en)).content).toBe("Hi, I'm Marco. How can I help you?");
 
     // A first reply that takes the request over is the person's own greeting: nothing is added.
     const direct = await handed("greetReply", siteA, assistantA, 5 * 60_000, "Diretto");
@@ -350,5 +402,87 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     await admin("POST", `/conversations/${off}/assign`, { displayName: "Marco" }, 200);
     expect(await count(off)).toBe(was);
     expect((await admin("GET", "/saved-replies/greeting")).enabled).toBe(false);
+  });
+
+  it("greets under the name the person chose, else their first name, in the assistant's form of address", async () => {
+    const admin = as(adminKey);
+    await admin("PUT", "/saved-replies/greeting", { enabled: true, texts: {} });
+    const asked = async (key: string, text: string) => {
+      const id = await handed(key, siteA, assistantA, 5 * 60_000, key);
+      await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: id, role: "user", content: text, status: "complete" })}`;
+      return id;
+    };
+    const greeting = async (id: string) => (await admin("GET", `/conversations/${id}/messages`)).items.filter((m: { author?: { type: string } }) => m.author?.type === "human");
+    const ITALIAN = "Buongiorno, vorrei sapere come si rinnova la carta d'identità.";
+    const carlaId = (await createUser(sql, tenantId, { email: "carla.bianchi@comune.example", name: "Carla Bianchi", role: "agent" })).id;
+    const laptop = await session(carlaId);
+    const phone = await session(carlaId);
+
+    // None set: the first name only, never the whole account name nor the e-mail address.
+    expect(await as(laptop)("GET", "/me")).toMatchObject({ publicName: null, visitorName: "Carla" });
+    const c1 = await asked("nameFirst", ITALIAN);
+    expect((await as(laptop)("POST", `/conversations/${c1}/assign`, {}, 200)).assignee.name).toBe("Carla");
+    const [hello] = await greeting(c1);
+    expect(hello).toMatchObject({ author: { name: "Carla" }, content: "Ciao, sono Carla. Come posso aiutarti?" });
+    expect(JSON.stringify(await admin("GET", `/conversations/${c1}/messages`))).not.toContain("Bianchi");
+
+    // Set in My account on one device, it follows the person to another; their next reply already uses it.
+    expect(await as(laptop)("PUT", "/me/public-name", { publicName: "Carla B." })).toEqual({ publicName: "Carla B.", visitorName: "Carla B." });
+    expect(await as(phone)("GET", "/me")).toMatchObject({ publicName: "Carla B.", visitorName: "Carla B." });
+    expect((await as(phone)("POST", `/conversations/${c1}/reply`, { content: "Le serve il vecchio documento." }, 201)).author.name).toBe("Carla B.");
+    const c2 = await asked("nameSet", ITALIAN);
+    await as(phone)("POST", `/conversations/${c2}/assign`, {}, 200);
+    expect((await greeting(c2))[0].content).toBe("Ciao, sono Carla B. Come posso aiutarti?");
+    await as(phone)("PUT", "/me/public-name", { publicName: null });
+    expect(await as(laptop)("GET", "/me")).toMatchObject({ publicName: null, visitorName: "Carla" });
+    // Handed back and taken again by the same person: the visitor met them already, no second hello.
+    const greeted = (await greeting(c1)).length;
+    await as(laptop)("POST", `/conversations/${c1}/release`, { resolve: false }, 200);
+    await as(laptop)("POST", `/conversations/${c1}/assign`, {}, 200);
+    expect(await greeting(c1)).toHaveLength(greeted);
+    expect((await admin("PUT", "/me/public-name", { publicName: "Desk" }, 400)).error.details.reason).toBe("not_a_user");
+
+    // No name to give (only an e-mail address as the account's name): no greeting, rather than one under the team's name.
+    const mailOnly = await session((await createUser(sql, tenantId, { email: "x@comune.example", name: "x@comune.example", role: "agent" })).id);
+    expect(await as(mailOnly)("GET", "/me")).toMatchObject({ visitorName: null });
+    const c3 = await asked("nameNone", ITALIAN);
+    await as(mailOnly)("POST", `/conversations/${c3}/assign`, {}, 200);
+    expect(await greeting(c3)).toEqual([]);
+
+    // The assistant's form of address: Lei when it is formal, in the greeting and in the examples; tu, Italian's usual
+    // form, while the organization's assistants do not agree on one.
+    await sql`DELETE FROM saved_replies WHERE tenant_id = ${tenantId}`; // the quick-reply test above left the most there can be
+    await admin("PATCH", `/assistants/${assistantA}`, { style: { tone: "neutral", address: "formal" } });
+    const c4 = await asked("formal", ITALIAN);
+    await as(laptop)("POST", `/conversations/${c4}/assign`, {}, 200);
+    expect((await greeting(c4))[0].content).toBe("Buongiorno, sono Carla. Come posso aiutarla?");
+    expect((await admin("GET", "/saved-replies/greeting")).defaults.it).toBe("Ciao, sono {operator}. Come posso aiutarti?");
+    const tu = await as(laptop)("POST", "/saved-replies/examples", { language: "it", personal: true });
+    expect(tu.map((r: { title: string }) => r.title)).toContain("Sei ancora in linea?");
+    await admin("PATCH", `/assistants/${assistantB}`, { style: { tone: "neutral", address: "formal" } });
+    expect((await admin("GET", "/saved-replies/greeting")).defaults).toMatchObject({ it: "Buongiorno, sono {operator}. Come posso aiutarla?", zh: "您好，我是{operator}，请问有什么可以帮您？" });
+    const lei = await as(phone)("POST", "/saved-replies/examples", { language: "it", personal: true });
+    expect(lei.map((r: { body: string }) => r.body)).toContain("È ancora in linea? Se ha bisogno, sono qui.");
+    expect(lei.map((r: { body: string }) => r.body).join(" ")).not.toMatch(/\b(ti|tuo|tua|puoi|hai|scrivi)\b/);
+  });
+
+  it("has the greeting in each language and form of address, with the person's name and nothing internal", () => {
+    for (const l of LANGUAGES)
+      for (const address of ["formal", "informal"] as const) {
+        const text = messages(l, address).takeoverGreeting;
+        expect([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]), `${l} ${address}`).toEqual(["operator"]);
+        expect(fillGreeting(text, "Marco"), `${l} ${address}`).toContain("Marco");
+      }
+    expect([messages("it", "informal").takeoverGreeting, messages("it", "formal").takeoverGreeting, messages("it").takeoverGreeting]).toEqual([
+      "Ciao, sono {operator}. Come posso aiutarti?",
+      "Buongiorno, sono {operator}. Come posso aiutarla?",
+      "Ciao, sono {operator}. Come posso aiutarti?",
+    ]);
+    expect(messages("de", "informal").takeoverGreeting).toContain("dir");
+    expect(messages("de").takeoverGreeting).toContain("Ihnen");
+    expect(fillGreeting("Ciao, sono {operator}. Come posso aiutarti?", "Carla B.")).toBe("Ciao, sono Carla B. Come posso aiutarti?");
+    expect(firstName("Anna Maria Rossi")).toBe("Anna");
+    expect(firstName("  ")).toBeNull();
+    expect(firstName("anna.rossi@comune.example")).toBeNull();
   });
 });

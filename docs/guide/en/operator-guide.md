@@ -45,7 +45,7 @@ In **Waiting**, open the first one: it has waited longest. **Read the whole conv
 
 ### 2. Check your name
 
-**My account** → **Answering visitors** → **Name visitors see** is the name the visitor will read ("… joined the conversation", "You're talking to …"). It starts with the name of your account and is remembered in this browser. You can write just your first name, or the name of your office. If you leave it empty, the visitor sees the name of your account. If your account has no name, or you answer without a personal account, the visitor sees the team name set by your administrator, or else "Support team" in the visitor's language. Your e-mail address is never shown.
+**My account** → **Answering visitors** → **Name visitors see** is the name the visitor will read ("… joined the conversation", "You're talking to …"). It is kept with your account, so it is the same on every computer and phone. You can write your first name with an initial, or the name of your office. If you leave it empty, the visitor sees only your first name, never your full name; next to **Take over** you see the name that will be used, with a link to change it. If your account has no name, or you answer without a personal account, the visitor sees the team name set by your administrator, or else "Support team" in the visitor's language. Your e-mail address is never shown.
 
 ### 3. Take over
 
@@ -79,9 +79,9 @@ Write in the box, pick one of the [quick replies](#quick-replies), or press **Dr
 
 ## Quick replies
 
-Answers your team gives often, ready to insert. Press **Quick replies** under the reply box, or type `/` at the start of the reply, then type to search; arrows and **Enter** insert one, **Esc** closes. `{operator}` becomes your name for visitors and `{site}` the site's name; a part in square brackets is selected, so you type over it. Edit the text if needed, then send.
+Answers your team gives often, ready to insert. Press **Quick replies** under the reply box, or type `/` at the start of the reply, then type to search; arrows and **Enter** insert one, **Esc** closes. `{operator}` becomes your name for visitors; a part in square brackets is selected, so you type over it. Edit the text if needed, then send.
 
-**Manage**, in the list (or **Quick replies** at the bottom of the Inbox's left column), opens the page where you add, edit, order and delete them: the team's replies, which admins change, and your own, each for one language or for all. An empty page offers seven ready-made replies for a public office, in Italian, English or Chinese. At the bottom of the same page, admins set the greeting sent on **Take over**, or turn it off.
+**Manage**, in the list (or **Quick replies** at the bottom of the Inbox's left column), opens the page where you add, edit, order and delete them: the team's replies, which admins change, and your own, each for one language or for all. An empty page offers seven ready-made replies for a public office, in Italian, English or Chinese. At the bottom of the same page, admins set the greeting sent on **Take over**, or turn it off. By default it says «Ciao, sono Marco. Come posso aiutarti?», or «Buongiorno, sono Marco. Come posso aiutarla?» when the assistants address visitors formally, once per person in a conversation, and only when you answer under your own name.
 
 ## What the visitor sees
 

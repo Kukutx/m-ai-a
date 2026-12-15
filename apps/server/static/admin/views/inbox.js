@@ -4,7 +4,7 @@
 // Filters (site, assistant, search) and saved views for teams with many sites; everything else stays behind a click.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, busy, busySubmit, confirmAction, errorText, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
+import { announce, api, busy, busySubmit, confirmAction, errorText, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
 import { correctButton } from "./answers.js";
@@ -59,17 +59,26 @@ function contactLine(k) {
 /** Who asked: an anonymous visitor gets a readable label with a short id hint. */
 const subjectText = (c) => (c.subjectKind === "anonymous" ? tx("Anonymous visitor ({0})", c.subjectId.replace(/^anon:/, "").slice(0, 6)) : c.subjectId.slice(0, 40));
 
-// The name visitors see, remembered per account in this browser (set in My account). Never prefilled with an API key's label.
-const nameKey = () => `m-ai-a-admin-visitor-name:${me?.id ?? ""}`;
-export function visitorName() {
+/** The name visitors see when this person answers: set in My account and kept with the account, else the first name. */
+export const visitorName = () => me?.visitorName ?? "";
+/**
+ * Before 1.0.51 a name for visitors was kept in each browser: one chosen there moves to the account, once (unless the
+ * account has one), and leaves the browser.
+ */
+export async function adoptBrowserName() {
+  const key = `m-ai-a-admin-visitor-name:${me?.id ?? ""}`;
+  let saved = null;
   try {
-    const saved = localStorage.getItem(nameKey());
-    if (saved !== null) return saved;
+    saved = localStorage.getItem(key);
   } catch {}
-  return me?.type === "user" ? (me.name ?? "") : "";
-}
-export function rememberName(value) {
-  try { localStorage.setItem(nameKey(), value); } catch {}
+  if (me?.type !== "user" || saved === null) return;
+  try {
+    if (saved.trim() && me.publicName == null) Object.assign(me, await api("PUT", "/me/public-name", { publicName: saved.trim().slice(0, 80) }));
+  } catch {
+    // Not a name the server takes: the account keeps the first name.
+  } finally {
+    try { localStorage.removeItem(key); } catch {}
+  }
 }
 
 // Saved views: a name and its filters, per person, in this browser.
@@ -162,6 +171,7 @@ function staleBody(hours) {
 }
 
 export async function inbox(main) {
+  await adoptBrowserName();
   const params = new URLSearchParams(location.hash.split("?")[1] ?? "");
   const tab = params.get("tab") ?? "waiting";
   const openId = params.get("c");
@@ -244,11 +254,11 @@ export async function inbox(main) {
     "nav",
     { class: "ib-rail", "aria-label": tx("Inbox views") },
     h("div", { class: "ib-views" }, views.map((v) => viewLink(v))),
-    sites.length > 1 ? h("div", { class: "ib-rail-group" }, h("div", { class: "ib-rail-label", text: tx("Sites") }), h("div", { class: "ib-views" }, sites.slice(0, SHOWN_SITES).map(siteLink)), moreSites) : null,
+    sites.length > 1 ? h("div", { class: "ib-rail-group ib-sites" }, h("div", { class: "ib-rail-label", text: tx("Sites") }), h("div", { class: "ib-views" }, sites.slice(0, SHOWN_SITES).map(siteLink)), moreSites) : null,
     mine.length
       ? h(
           "div",
-          { class: "ib-rail-group" },
+          { class: "ib-rail-group ib-mine" },
           h("div", { class: "ib-rail-label", text: tx("My views") }),
           h(
             "div",
@@ -311,7 +321,7 @@ export async function inbox(main) {
             class: "btn",
             type: "button",
             text: tx("Take over"),
-            onclick: (e) => each(e.currentTarget, (id) => api("POST", `/conversations/${encodeURIComponent(id)}/assign`, named()), (n) => tx("{0} taken over.", fmtNumber(n))),
+            onclick: (e) => each(e.currentTarget, (id) => api("POST", `/conversations/${encodeURIComponent(id)}/assign`, {}), (n) => tx("{0} taken over.", fmtNumber(n))),
           })
         : null,
       canReply && view.id !== "resolved"
@@ -497,12 +507,24 @@ export async function inbox(main) {
         "div",
         { class: "ib-none" },
         h("p", { text: items.length ? tx("Choose a request on the left.") : tx("No request to handle here.") }),
-        canReply && !visitorName() ? h("p", { class: "small muted" }, tx("Visitors see the name of your account when you answer."), " ", h("a", { href: "#/account", text: tx("Set the name visitors see") })) : null,
       ),
     );
   } else {
-    conv = await api("GET", `/conversations/${encodeURIComponent(openId)}`);
-    await conversationPane(pane, openId, conv, canReply, { src, siteName, back: () => go({ c: null }), follow: (next) => go({ tab: next ?? view.id }) });
+    conv = await api("GET", `/conversations/${encodeURIComponent(openId)}`).catch((err) => {
+      if (err?.status !== 404) throw err;
+      return null;
+    });
+    // Not one this person can open (another site's, or deleted): said where it would be, with the list kept.
+    if (conv) await conversationPane(pane, openId, conv, canReply, { src, siteName, back: () => go({ c: null }), follow: (next) => go({ tab: next ?? view.id }) });
+    else
+      pane.append(
+        h(
+          "div",
+          { class: "ib-none", role: "status" },
+          h("p", { text: tx("This conversation is not here: it may be on a site you do not work on, or it was deleted.") }),
+          h("p", {}, h("a", { class: "btn", href: "#", onclick: (e) => (e.preventDefault(), go({ c: null })), text: tx("Back to the requests") })),
+        ),
+      );
   }
 
   // Refresh the queue and the counts while the page is open, without redrawing what someone is using.
@@ -553,12 +575,6 @@ export async function inbox(main) {
     refreshLater(tick, 8000);
   };
   refreshLater(tick, 8000);
-}
-
-/** Adds the name visitors see to a body sent with take-over or reply; empty lets the server choose (account name, team name). */
-function named(body = {}) {
-  const displayName = visitorName().trim();
-  return displayName ? { ...body, displayName } : body;
 }
 
 /** A day line between messages of different days; times alone otherwise. */
@@ -625,12 +641,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     // Older servers give no reason: read who has it.
     if (!who && !reason) who = (await api("GET", `/conversations/${id}`)).assignee?.name ?? null;
     if (!(await confirmAction(tx("{0} is already handling this conversation. Take it over anyway?", who || tx("Someone else")), tx("Take over anyway"), { danger: false }))) return false;
-    await api("POST", `/conversations/${id}/assign`, named({ force: true }));
+    await api("POST", `/conversations/${id}/assign`, { force: true });
     return true;
   };
   const takeOver = async () => {
     try {
-      await api("POST", `/conversations/${id}/assign`, named());
+      await api("POST", `/conversations/${id}/assign`, {});
     } catch (err) {
       return takeFromOther(err);
     }
@@ -648,6 +664,16 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       ? h(
           "div",
           { class: "ib-actions" },
+          // Who the visitor will meet, before taking over: the name of My account, where it can be changed.
+          human || me?.type !== "user"
+            ? null
+            : h(
+                "span",
+                { class: "ib-as" },
+                visitorName() ? tx("Visitors see you as {0}", visitorName()) : tx("Visitors see the team's name"),
+                " · ",
+                h("a", { href: "#/account", text: visitorName() ? tx("Change") : tx("Set your name") }),
+              ),
           human ? null : h("button", { class: "btn primary", type: "button", text: tx("Take over"), onclick: (e) => busy(e.currentTarget, () => act(takeOver, "mine")) }),
           human
             ? h("button", {
@@ -680,9 +706,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   let toFill = [];
   // The AI writes a reply into the box, as the person; the person reads, edits and sends it. Nothing is sent here.
   const draftButton = h("button", {
-    class: "btn ghost",
+    class: "btn ghost ib-tool",
     type: "button",
-    text: tx("Draft with AI"),
+    "aria-label": tx("Draft with AI"),
     onclick: async () => {
       if (input.value.trim() && !(await confirmAction(tx("Replace what you have written with a draft?"), tx("Replace"), { danger: false }))) return;
       draftButton.disabled = true;
@@ -710,6 +736,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         input.focus();
         draftNote.replaceChildren(
           toFill.length ? tx("Draft: fill in the parts in square brackets before sending.") : tx("Draft: read it and change what you want before sending."),
+          // Sentences left out for speaking as the assistant or about the search: said, so nothing needed goes unseen.
+          ...(r.removed
+            ? [" ", plural(r.removed, tx("One sentence that spoke as the assistant or about the search was left out: check nothing is missing."), tx("{0} sentences that spoke as the assistant or about the search were left out: check nothing is missing.", fmtNumber(r.removed)))]
+            : []),
           ...(r.sources.length
             ? [" ", tx("From:"), " ", ...r.sources.slice(0, 3).flatMap((x, i) => [i ? ", " : "", x.url ? h("a", { href: x.url, target: "_blank", rel: "noopener", text: x.title }) : x.title])]
             : []),
@@ -720,11 +750,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         draftButton.disabled = false;
       }
     },
-  });
+  }, icon("assistants"), h("span", { class: "ib-tool-text", text: tx("Draft with AI") }));
   const replies = canReply
     ? quickReplies(input, {
-        operator: () => visitorName() || me?.name || "",
-        site: () => ctx.siteName.get(state.widgetId) ?? "",
+        operator: () => visitorName(),
       })
     : null;
   const form = canReply
@@ -754,12 +783,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
             const routeAtSend = pane.closest(".page")?.dataset.route;
             try {
               try {
-                await api("POST", `/conversations/${id}/reply`, named({ content }));
+                await api("POST", `/conversations/${id}/reply`, { content });
               } catch (err) {
                 // Someone else is handling it: take it over if the person agrees, then send.
                 if (err.status !== 409) throw err;
                 if (!(await takeFromOther(err))) throw Object.assign(new Error(""), { declined: true });
-                await api("POST", `/conversations/${id}/reply`, named({ content }));
+                await api("POST", `/conversations/${id}/reply`, { content });
                 checkWaitingNow();
                 ctx.follow("mine");
                 return route();

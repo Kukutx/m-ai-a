@@ -1,8 +1,15 @@
 /**
  * Ready-made quick replies for a public office (1.0.51), added on request from the console. Short, in the first
- * person of someone on the team, never as the AI assistant; `{operator}` is the name the visitor sees.
+ * person of someone on the team, never as the AI assistant. In each form of address (tu or Lei, 你 or 您): the one
+ * of the organization's assistants (see examplesFor).
  */
-export const SAVED_REPLY_EXAMPLES: Record<"it" | "en" | "zh", { title: string; body: string }[]> = {
+import type { AddressForm } from "@m-ai-a/protocol";
+import { LANGUAGE_FILES } from "../i18n/languages/index.js";
+import type { LanguageAddress } from "../i18n/languages/types.js";
+
+type Example = { title: string; body: string };
+
+const FORMAL: Record<"it" | "en" | "zh", Example[]> = {
   it: [
     { title: "Verifico e rispondo", body: "Grazie, verifico subito e le rispondo a breve." },
     { title: "Serve un dettaglio", body: "Per aiutarla mi serve un dettaglio in più: per quale servizio o pratica mi scrive?" },
@@ -31,3 +38,31 @@ export const SAVED_REPLY_EXAMPLES: Record<"it" | "en" | "zh", { title: string; b
     { title: "结束语", body: "感谢您的来信。如有其他问题，随时在这里联系我们。祝您愉快！" },
   ],
 };
+
+const INFORMAL: Record<"it" | "zh", Example[]> = {
+  it: [
+    { title: "Verifico e rispondo", body: "Grazie, verifico subito e ti rispondo a breve." },
+    { title: "Serve un dettaglio", body: "Per aiutarti mi serve un dettaglio in più: per quale servizio o pratica mi scrivi?" },
+    { title: "Servizio online", body: "Puoi fare la richiesta online dal sito, nella pagina del servizio: lì trovi i passaggi e puoi allegare i documenti in modo sicuro." },
+    { title: "Appuntamento", body: "Per questa pratica serve un appuntamento con l'ufficio: puoi prenotarlo dal sito. Se non trovi una data utile, scrivimelo." },
+    { title: "Niente dati personali in chat", body: "Per la tua sicurezza non scrivere qui dati personali o documenti: inviali tramite il servizio online o all'ufficio." },
+    { title: "Sei ancora in linea?", body: "Sei ancora in linea? Se hai bisogno, sono qui." },
+    { title: "Chiusura", body: "Grazie per averci scritto. Se hai altre domande, ci trovi qui. Buona giornata!" },
+  ],
+  zh: [
+    { title: "正在核实", body: "谢谢，我马上核实，稍后回复你。" },
+    { title: "需要更多信息", body: "为了帮到你，还需要一点信息：你咨询的是哪项服务或哪件事务？" },
+    { title: "在线办理", body: "你可以在网站上该服务的页面在线申请，页面上有办理步骤，也可以安全地上传材料。" },
+    { title: "预约", body: "这项事务需要先预约办理，可以在网站上预约。如果没有合适的时间，请告诉我。" },
+    { title: "请勿在聊天中发送个人信息", body: "为了你的安全，请不要在这里发送个人信息或证件，请通过在线服务或到窗口提交。" },
+    { title: "还在吗", body: "你还在吗？如有需要，我在这里。" },
+    { title: "结束语", body: "感谢你的来信。如有其他问题，随时在这里联系我们。祝你愉快！" },
+  ],
+};
+
+/** The examples in `language`, in the form of address `address` (`default`: the language's usual one). */
+export function examplesFor(language: "it" | "en" | "zh", address: AddressForm): Example[] {
+  const usual = (LANGUAGE_FILES[language].address as LanguageAddress).default;
+  const form = address === "default" ? usual : address;
+  return language !== "en" && form === "informal" ? INFORMAL[language] : FORMAL[language];
+}

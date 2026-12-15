@@ -126,9 +126,11 @@ export async function draftReply(
     ).catch(() => null);
     if (again) out = again;
   }
-  // What still says it goes, sentence by sentence; nothing left is a failed draft, never one in the wrong voice.
-  if (out && voiceProblems(out, a.name).length) out = withoutWrongVoice(out, a.name) || null;
+  // What still says it goes, sentence by sentence, and the person is told; nothing left is a failed draft, never one in
+  // the wrong voice.
+  let removed = 0;
+  if (out && voiceProblems(out, a.name).length) ({ text: out, removed } = withoutWrongVoice(out, a.name));
   if (!out) throw new DraftUnavailable(operator.draftFailed, "draft_failed", true);
   const draft = out.trim();
-  return { draft, sources: passages.map((d) => ({ title: d.title, url: d.url })), toFill: partsToFill(draft) };
+  return { draft, sources: passages.map((d) => ({ title: d.title, url: d.url })), toFill: partsToFill(draft), ...(removed ? { removed } : {}) };
 }

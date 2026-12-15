@@ -1,17 +1,14 @@
 // ------------------------------------------------------------------ quick replies (1.0.51)
 // Texts the team sends often, as in mature help desks (macros, templates): the team's and each person's own, per
-// language. In the Inbox they open with a button or by typing "/" at the start of the reply; {operator} and {site}
-// are filled in when inserted. This page creates, edits, orders and deletes them.
+// language. In the Inbox they open with a button or by typing "/" at the start of the reply; {operator} is filled in
+// when inserted. This page creates, edits, orders and deletes them.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, LANGS, tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
-import { announce, api, busy, busySubmit, confirmAction, errorNotice, field, h, modal, notice, present, safely } from "../lib/ui.js";
+import { announce, api, busy, busySubmit, confirmAction, errorNotice, field, h, icon, modal, notice, present, safely } from "../lib/ui.js";
 
-/** The variables a reply may hold, and what they become. */
-export const VARIABLES = () => [
-  ["{operator}", tx("your name, as visitors see it")],
-  ["{site}", tx("the name of the site the visitor writes from")],
-];
+/** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
+export const VARIABLES = () => [["{operator}", tx("your name, as visitors see it")]];
 
 // The list, read once and kept a minute: the picker opens at once, a change on the page shows at the next opening.
 let cache = null;
@@ -26,7 +23,7 @@ const ordered = (list) => [...list].sort((a, b) => Number(!(a.language === null 
 
 /** Fills in the variables; an unknown one is left as written, for the person to see. */
 export function fill(text, vars) {
-  return text.replace(/\{(operator|site)\}/g, (all, name) => {
+  return text.replace(/\{(operator)\}/g, (all, name) => {
     const v = vars[name]?.();
     return v ? v : all;
   });
@@ -52,7 +49,8 @@ export function quickReplies(input, vars) {
     list,
     h("div", { class: "qr-foot" }, h("span", { class: "qr-keys", text: tx("↑↓ to choose, Enter to insert, Esc to close") }), h("a", { href: "#/replies", text: tx("Manage") })),
   );
-  const button = h("button", { class: "btn ghost", type: "button", text: tx("Quick replies"), "aria-haspopup": "listbox", "aria-expanded": "false", title: tx("Or type / at the start of the reply") });
+  // On a narrow reply box only the icon shows, so the actions and Send fit on one row.
+  const button = h("button", { class: "btn ghost ib-tool", type: "button", "aria-label": tx("Quick replies"), "aria-haspopup": "listbox", "aria-expanded": "false", title: tx("Or type / at the start of the reply") }, icon("actions"), h("span", { class: "ib-tool-text", text: tx("Quick replies") }));
 
   const select = (i) => {
     at = Math.max(0, Math.min(shown.length - 1, i));
@@ -236,7 +234,7 @@ function greetingCard(g) {
   const enabled = h("input", { type: "checkbox", checked: g.enabled, disabled: !canEdit });
   const texts = Object.fromEntries(langs.map((code) => [code, h("textarea", { rows: 2, maxlength: 500, dir: "auto", placeholder: g.defaults[code] ?? "", disabled: !canEdit })]));
   for (const code of langs) texts[code].value = g.texts[code] ?? "";
-  const shown = (g.texts[LANG] ?? g.defaults[LANG] ?? "").replace("{operator}", "Marco").replace("{site}", tx("Registry office"));
+  const shown = (g.texts[LANG] ?? g.defaults[LANG] ?? "").replace("{operator}", "Marco");
   const out = h("div");
   const form = h(
     "form",

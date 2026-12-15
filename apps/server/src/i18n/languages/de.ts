@@ -4,7 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Deutsch",
   englishName: "German",
-  address: { default: "formal" },
+  address: { default: "formal", informal: { takeoverGreeting: "Hallo, ich bin {operator}. Wie kann ich dir helfen?" } },
   messages: {
     extractiveIntro: "Das habe ich in der Dokumentation gefunden:",
     extractiveNothing:
@@ -23,7 +23,7 @@ export default {
     guardrailSupport:
       "Es klingt, als gingen Sie gerade durch eine schwere Zeit. Sie müssen das nicht allein bewältigen: Sprechen Sie mit einer Person, der Sie vertrauen, oder wenden Sie sich an eine Krisenhotline oder den Notruf, wenn Sie in Gefahr sind.",
     draftPlaceholder: "[prüfen: Lieferdatum]",
-    takeoverGreeting: "Hallo, ich bin {operator} von {site}. Wie kann ich Ihnen helfen?",
+    takeoverGreeting: "Guten Tag, ich bin {operator}. Wie kann ich Ihnen helfen?",
     draftNeedsModel: "Für einen Entwurf wird ein Sprachmodell benötigt: Verbinden Sie eines unter KI-Modelle (oder in der Serverkonfiguration).",
     draftNoVisitor: "Der Besucher hat noch nichts geschrieben.",
     draftNothingNew: "Der Besucher hat seit der letzten Antwort des Teams nichts geschrieben.",

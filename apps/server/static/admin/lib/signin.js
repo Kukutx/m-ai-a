@@ -148,6 +148,21 @@ function rememberOrganizations(email, orgs) {
     // Storage refused: the menu offers no switch.
   }
 }
+/**
+ * An organization's name to show, or a stand-in: the server names one whose account has a second factor only once
+ * signed in there (then learnOrganizationName keeps it).
+ */
+export function organizationName(o, orgs = [o]) {
+  if (o.name) return o.name;
+  const unnamed = orgs.filter((x) => !x.name);
+  return unnamed.length > 1 ? tx("Organization {0} with two-step verification", unnamed.indexOf(o) + 1) : tx("Organization with two-step verification");
+}
+/** Keeps the name of the organization signed in to, for the switch menu. */
+export function learnOrganizationName(email, id, name) {
+  const orgs = knownOrganizations(email);
+  if (!name || !orgs.some((o) => o.id === id && o.name !== name)) return;
+  rememberOrganizations(email, orgs.map((o) => (o.id === id ? { ...o, name } : o)));
+}
 /** The organizations remembered for this e-mail at sign-in, or none. */
 export function knownOrganizations(email) {
   try {
@@ -579,7 +594,7 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
   const offer = (orgs, current = null) => {
     choice.replaceChildren(
       h("legend", { text: tx("Organization") }),
-      ...orgs.map((o) => h("label", { class: "check" }, h("input", { type: "radio", name: "organization", value: o.id, checked: o.id === current }), h("span", { dir: "auto", text: o.name || o.id }))),
+      ...orgs.map((o) => h("label", { class: "check" }, h("input", { type: "radio", name: "organization", value: o.id, checked: o.id === current }), h("span", { dir: "auto", text: organizationName(o, orgs) }))),
     );
     choice.hidden = false;
     tenantField.hidden = true;
@@ -617,7 +632,8 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
               password.select();
               password.focus();
             }
-            msg.replaceChildren(failure(err));
+            // Choosing is the next step, not a mistake: said plainly, not as an error.
+            msg.replaceChildren(reason(err) === "tenant_required" ? notice(signInErrorText(err)) : failure(err));
           }
         }),
     },

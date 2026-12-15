@@ -228,28 +228,44 @@ async function storedConversationLanguage(sql: Tx, conv: Pick<ConversationRow, "
   return conversationLanguage(sql, conv.tenant_id, conv.id, [where?.locale, where?.default_locale]);
 }
 
-/**
- * The operator's own name for visitors: the one sent with the request, else a console user's name.
- * Never their e-mail address; API keys have none (their label is never shown to visitors).
- */
-export function ownName(requested: string | null | undefined, actor: Pick<Actor, "type" | "name">): string | null {
-  const own = actor.type === "user" ? actor.name?.trim() : null;
-  return requested?.trim() || own || null;
+/** The first word of a person's name (1.0.51), never an e-mail address. */
+export function firstName(name: string | null | undefined): string | null {
+  const first = name?.trim().split(/\s+/)[0];
+  return first && !first.includes("@") ? first : null;
 }
 
 /**
- * The name visitors see for a person on the team: their own, else the assistant's team name (its version in the
- * language the visitor writes in, else the main one), else the default in the visitor's language.
+ * The name visitors see for a console user (1.0.51): the one they set in My account, else their first name. Never
+ * their whole account name unless they chose it, never their e-mail address; null without either.
+ */
+export const visitorNameOf = (u: { public_name: string | null; name: string | null }): string | null => u.public_name?.trim() || firstName(u.name);
+
+/**
+ * The operator's own name for visitors: the one sent with the request, else a console user's name for visitors
+ * (visitorNameOf, read now: it follows them to every device). API keys have none (their label is never shown).
+ */
+export async function ownName(sql: Tx, requested: string | null | undefined, actor: Pick<Actor, "type" | "id" | "tenantId">): Promise<string | null> {
+  if (requested?.trim()) return requested.trim();
+  if (actor.type !== "user") return null;
+  const [u] = await sql<{ public_name: string | null; name: string | null }[]>`
+    SELECT public_name, name FROM console_users WHERE tenant_id = ${actor.tenantId} AND id = ${actor.id}`;
+  return u ? visitorNameOf(u) : null;
+}
+
+/**
+ * The name visitors see for a person on the team, and whether it is their own (`own`): theirs (ownName), else the
+ * assistant's team name (its version in the language the visitor writes in, else the main one), else the default in
+ * the visitor's language.
  */
 export async function operatorName(
   sql: Tx,
   conv: Pick<ConversationRow, "tenant_id" | "id" | "widget_id" | "assistant_id">,
-  actor: Pick<Actor, "type" | "name">,
+  actor: Pick<Actor, "type" | "id" | "tenantId">,
   requested?: string | null,
-): Promise<string> {
-  const own = ownName(requested, actor);
-  if (own) return own;
+): Promise<{ name: string; own: boolean }> {
+  const own = await ownName(sql, requested, actor);
+  if (own) return { name: own, own: true };
   const assistant = await getAssistant(sql, conv.tenant_id, conv.assistant_id);
   const visitor = await storedConversationLanguage(sql, conv);
-  return (assistant && ownVersion(assistant, "teamName", visitor)) || assistant?.handoff.agentName?.trim() || texts(visitor.language).teamName;
+  return { name: (assistant && ownVersion(assistant, "teamName", visitor)) || assistant?.handoff.agentName?.trim() || texts(visitor.language).teamName, own: false };
 }
