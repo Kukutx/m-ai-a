@@ -338,10 +338,17 @@ input[type=color]{width:44px;height:34px;padding:2px;cursor:pointer}
 .wl-launcher.avatar.img,.wl-launcher.img .wl-disc{background:var(--wl-accent);color:#16181d}
 .wl-launcher.avatar img,.wl-disc img{box-sizing:border-box;width:100%;height:auto;aspect-ratio:1;border-radius:50%;object-fit:cover;background:var(--wl-accent)}
 .wl-launcher.avatar img.fit,.wl-disc img.fit{object-fit:contain;border:0;border-radius:0;background:none;padding:calc((var(--wl-size,56px) - var(--wl-fit)*(var(--wl-size,56px) - 8px))/2)}
-.wl-launcher.avatar-capsule{width:auto;max-width:100%;background:none;box-shadow:none;display:flex;flex-direction:row-reverse;align-items:center;gap:12px;font-weight:600;font-size:15px}
+/* The picture with text as the widget draws it: the text in a pill tucked under the picture, a thin accent line under the text. */
+.wl-launcher.avatar-capsule{width:auto;max-width:100%;background:none;box-shadow:none;display:flex;flex-direction:row-reverse;align-items:center;gap:0;font-weight:600;font-size:14.5px}
 .wl-launcher.avatar-capsule.left{flex-direction:row}
+.wl-launcher.avatar-capsule .wl-disc{position:relative;z-index:1}
 .wl-disc{width:var(--wl-size,56px);height:var(--wl-size,56px);border-radius:50%;background:var(--wl-accent);color:var(--wl-text);display:grid;place-items:center;flex:none}
-.wl-launcher.avatar-capsule .wl-words{padding:11px 16px;border-radius:26px;background:#fff;color:#16181d;box-shadow:0 8px 28px rgba(16,24,40,.18),0 1px 4px rgba(16,24,40,.1)}
+.wl-launcher.avatar-capsule .wl-words{box-sizing:border-box;min-width:0;height:max(calc(var(--wl-size,56px)*.72),37.2px);line-height:calc(max(calc(var(--wl-size,56px)*.72),37.2px) - 6px);
+margin-right:calc(var(--wl-size,56px)/-2);padding:0 calc(var(--wl-size,56px)/2 + 16px) 4px 20px;border:1px solid color-mix(in srgb,var(--wl-accent) 16%,transparent);border-radius:999px;
+background:#fff linear-gradient(to right,color-mix(in srgb,var(--wl-accent) 18%,transparent),var(--wl-accent)) left 20px bottom 4px/calc(100% - 20px) 2px no-repeat;color:#16181d;
+box-shadow:0 4px 18px rgba(16,24,40,.12),0 1px 3px rgba(16,24,40,.08)}
+.wl-launcher.avatar-capsule.left .wl-words{margin:0 0 0 calc(var(--wl-size,56px)/-2);padding:0 20px 4px calc(var(--wl-size,56px)/2 + 16px);
+background:#fff linear-gradient(to left,color-mix(in srgb,var(--wl-accent) 18%,transparent),var(--wl-accent)) right 20px bottom 4px/calc(100% - 20px) 2px no-repeat}
 .wl-launcher>span:last-child:not(.wl-icon){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wl img{display:block;object-fit:contain;border-radius:6px}
 .wl-icon{display:grid;place-items:center}

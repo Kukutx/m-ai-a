@@ -22,6 +22,18 @@ const DB = process.env.TEST_DATABASE_URL;
 const SITE = "https://www.example.org";
 /** Public configs before the button settings (a2bcff7) for the widgets of launcherCases.ts. */
 const BEFORE = JSON.parse(readFileSync(new URL("./fixtures/launcher-before.json", import.meta.url), "utf8")) as Record<string, string>;
+/**
+ * The public config as before the button settings: byte for byte, except that a button with text and a hint is marked
+ * for the styles' file (1.0.50: the hint takes the text's place), which adds that one field.
+ */
+function asBefore(text: string, name: string): boolean {
+  const theme = (LAUNCHER_CASES[name]!.theme ?? {}) as Record<string, unknown>;
+  if (!(theme.launcherLabel && theme.teaser)) return text === BEFORE[name];
+  const now = JSON.parse(text) as Record<string, unknown>;
+  if (now.launcherLook !== true) return false;
+  delete now.launcherLook;
+  return JSON.stringify(now) === JSON.stringify(JSON.parse(BEFORE[name]!));
+}
 const NEW = ["launcherStyle", "launcherSize", "teaserMode", "teaserOnHover", "iconUrlAnimated"];
 
 describe.skipIf(!DB)("button styles and moving hints in the public config (postgres)", () => {
@@ -103,7 +115,7 @@ describe.skipIf(!DB)("button styles and moving hints in the public config (postg
     for (const [name, extra] of Object.entries(LAUNCHER_CASES)) {
       const w = await widget(extra);
       for (const k of NEW) expect(w.theme, name).not.toHaveProperty(k);
-      expect((await configText(w.id)).replaceAll(w.id, "WIDGET"), name).toBe(BEFORE[name]);
+      expect(asBefore((await configText(w.id)).replaceAll(w.id, "WIDGET"), name), name).toBe(true);
     }
   });
 
@@ -122,9 +134,7 @@ describe.skipIf(!DB)("button styles and moving hints in the public config (postg
         const w = await widget({ ...extra, theme: { ...theme, ...quiet, launcherStyle: labelled ? "pill" : "icon" } });
         // Stored as saved (the console shows them so).
         expect(w.theme, name).toMatchObject(quiet);
-        const text = (await configText(w.id)).replaceAll(w.id, "WIDGET");
-        expect(JSON.parse(text), name).not.toHaveProperty("launcherLook");
-        expect(text, name).toBe(BEFORE[name]);
+        expect(asBefore((await configText(w.id)).replaceAll(w.id, "WIDGET"), name), name).toBe(true);
       }
     for (const [what, extra] of [
       ["a moving image without a still one", { theme: { iconUrlAnimated: "https://cdn.example.org/moving.webp" } }],
@@ -132,7 +142,7 @@ describe.skipIf(!DB)("button styles and moving hints in the public config (postg
       ["a rotating hint without a question", { theme: { teaserMode: "rotate", teaser: "Ciao!" } }],
       ["a rotating hint whose questions no quote answers yet", { assistantId: asking, theme: { teaserMode: "rotate", teaser: "Ciao!" } }],
       // A language version without its own button text shows the main one: the pill has a text in every language.
-      ["the pill with a main text and a version without its own", { defaultLocale: "it", theme: { launcherStyle: "pill", launcherLabel: "Chiedi a noi" }, texts: { en: { teaser: "Hello!" } } }],
+      ["the pill with a main text and a version without its own", { defaultLocale: "it", theme: { launcherStyle: "pill", launcherLabel: "Chiedi a noi" }, texts: { en: { subtitle: "Hello!" } } }],
     ] as const) {
       const w = await widget(extra);
       const cfg = JSON.parse(await configText(w.id));
@@ -161,6 +171,9 @@ describe.skipIf(!DB)("button styles and moving hints in the public config (postg
 
   it("marks a widget whose settings change something, for the loader to fetch the styles' file", async () => {
     for (const [what, extra] of [
+      // A button with text and a hint: the hint takes the text's place (1.0.50), never a second prompt above it.
+      ["a button text with a hint", { theme: { launcherLabel: "Chiedi a noi", teaser: "Ciao!" } }],
+      ["a button text with a hint in a language", { defaultLocale: "it", theme: { launcherLabel: "Chiedi a noi" }, texts: { en: { teaser: "Hello!" } } }],
       ["size 64", { theme: { launcherSize: 64 } }],
       ["rotation", { assistantId: asking, theme: { teaserMode: "rotate" } }],
       ["rotation with a question in a language", { assistantId: askingEn, defaultLocale: "it", theme: { teaserMode: "rotate" } }],
@@ -209,12 +222,15 @@ describe.skipIf(!DB)("button styles and moving hints in the public config (postg
     expect(served.launcherLook).toBe(true);
     const { theme: plain } = await json(req("PATCH", `/v1/admin/widgets/${w.id}`, { theme: { launcherLabel: "Chiedi a noi", teaser: "Domande?", iconUrl: set.iconUrl } }), 200);
     const again = JSON.parse(await configText(w.id));
-    expect(again).not.toHaveProperty("launcherLook");
+    // Still a button text with a hint: the styles' file places the hint in the text's place (1.0.50).
+    expect(again.launcherLook).toBe(true);
     const read = again.theme;
     for (const k of NEW) {
       expect(plain).not.toHaveProperty(k);
       expect(read).not.toHaveProperty(k);
     }
+    await json(req("PATCH", `/v1/admin/widgets/${w.id}`, { theme: { launcherLabel: "Chiedi a noi", iconUrl: set.iconUrl } }), 200);
+    expect(JSON.parse(await configText(w.id))).not.toHaveProperty("launcherLook");
   });
 
   it("refuses values that are not one of them", async () => {
