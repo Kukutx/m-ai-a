@@ -51,6 +51,7 @@ import { deriveKey, oldSaltKey } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
 import { defaultLanguage } from "../../i18n/messages.js";
+import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
 import { visitorNameOf } from "../../runs/handoff.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -260,12 +261,17 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "put", path: "/v1/admin/me/public-name", tag: A, summary: "Set the name visitors see when I answer",
       description:
         "1.0.51. Stored with the account, so it follows the person to every device. null: their first name. Visitors never see the whole " +
-        "account name unless it is set here, nor the e-mail address. An admin key has no account: `400`, `reason: not_a_user`.",
+        "account name unless it is set here, nor the e-mail address. An admin key has no account: `400`, `reason: not_a_user`. A person answers " +
+        "under it, so a name for an AI assistant or a bot is refused (`400`, `details[0].reason: speaks_as_ai`), and so is an e-mail address (`name_is_email`).",
       auth: "admin", body: PublicNameInput, response: { status: 200, schema: Me.pick({ publicName: true, visitorName: true }) },
     },
     async (c, { body }) => {
       const a = c.get("actor");
       if (a.type !== "user") throw badRequest("an admin key has no account of its own: sign in to the console as a person", { reason: "not_a_user" });
+      const name = body.publicName;
+      if (name !== null && (mentionsAi(name) || voiceProblems(`Sono ${name}.`, null).includes("speaks_as_ai")))
+        throw badRequest("visitors are answered by a person under this name: not a name for the AI assistant", [{ code: "custom", path: "publicName", reason: "speaks_as_ai", message: "names an AI assistant" }]);
+      if (name?.includes("@")) throw badRequest("visitors would see this e-mail address: use a name", [{ code: "custom", path: "publicName", reason: "name_is_email", message: "an e-mail address" }]);
       const [u] = await sql<{ public_name: string | null; name: string | null }[]>`
         UPDATE console_users SET public_name = ${body.publicName} WHERE tenant_id = ${a.tenantId} AND id = ${a.id} RETURNING public_name, name`;
       if (!u) throw notFound("user");

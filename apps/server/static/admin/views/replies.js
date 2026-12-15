@@ -4,6 +4,7 @@
 // when inserted. This page creates, edits, orders and deletes them.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, LANGS, tx } from "../lib/i18n.js";
+import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
 import { announce, api, busy, busySubmit, confirmAction, errorNotice, field, h, icon, modal, notice, present, safely } from "../lib/ui.js";
 
@@ -230,9 +231,10 @@ function replyForm(r, onSaved) {
  */
 function greetingCard(g) {
   const canEdit = allowed("config:write");
-  const langs = Object.keys(LANGS).sort((a, b) => Number(b === LANG) - Number(a === LANG));
+  // Every language the server greets in (and any with a text of its own), the console's first: saving sends them all.
+  const langs = [...new Set([...Object.keys(g.defaults), ...Object.keys(g.texts)])].sort((a, b) => Number(b === LANG) - Number(a === LANG));
   const enabled = h("input", { type: "checkbox", checked: g.enabled, disabled: !canEdit });
-  const texts = Object.fromEntries(langs.map((code) => [code, h("textarea", { rows: 2, maxlength: 500, dir: "auto", placeholder: g.defaults[code] ?? "", disabled: !canEdit })]));
+  const texts = Object.fromEntries(langs.map((code) => [code, h("textarea", { rows: 2, maxlength: 500, dir: "auto", lang: code, placeholder: g.defaults[code] ?? "", disabled: !canEdit })]));
   for (const code of langs) texts[code].value = g.texts[code] ?? "";
   const shown = (g.texts[LANG] ?? g.defaults[LANG] ?? "").replace("{operator}", "Marco");
   const out = h("div");
@@ -263,7 +265,7 @@ function greetingCard(g) {
         "div",
         { class: "form", style: "margin-top:8px" },
         h("span", { class: "hint" }, tx("Variables:"), " ", ...VARIABLES().flatMap(([v, what], i) => [i ? "; " : "", h("code", { text: v }), ` ${what}`]), ". ", tx("Empty: the text shown in grey. Other languages get the built-in text.")),
-        langs.map((code) => field(LANGS[code], texts[code])),
+        langs.map((code) => field(ownName(code), texts[code])),
       ),
     ),
     out,
@@ -273,7 +275,8 @@ function greetingCard(g) {
 }
 
 export async function replies(main) {
-  const [list, greeting] = await Promise.all([api("GET", "/saved-replies"), api("GET", "/saved-replies/greeting").catch(() => null)]);
+  // installation(): each language under its own name in the greeting's texts.
+  const [list, greeting] = await Promise.all([api("GET", "/saved-replies"), api("GET", "/saved-replies/greeting").catch(() => null), installation()]);
   const teamAllowed = allowed("config:write");
   const mayChange = (r) => r.personal || teamAllowed;
   const open = (r) => {

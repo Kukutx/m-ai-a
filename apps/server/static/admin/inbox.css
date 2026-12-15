@@ -74,7 +74,8 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-x{opacity:1;width:44px;height:44px}
   .ib-bulk .btn,.ib-tools .btn,.ib-actions .btn,.rp-tools .btn,.tm-scope{min-height:44px}
   .ib-bulk .ib-bulk-x,.rp-tools .btn{min-width:44px;justify-content:center}
-  .org-choice label.check{min-height:44px}
+  .org-choice label.check,.tm-scope-form label.check{min-height:44px}
+  .ib-filters-btn,.ib-back{min-height:44px}
 }
 .ib-open{flex:1;min-width:0;display:grid;gap:3px;color:var(--fg);text-decoration:none}
 .ib-open::after{content:"";position:absolute;inset:0;border-radius:8px}

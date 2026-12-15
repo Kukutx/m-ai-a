@@ -1,8 +1,8 @@
 {
+"{0}: a person answers under this name: not a name for the AI assistant or a bot.": "{0}：以这个名字回复的是真人，不能用 AI 助手或机器人的名字。",
+"{0}: visitors would see this e-mail address: write a name.": "{0}：访客会看到这个邮箱地址，请填写名字。",
 "One sentence that spoke as the assistant or about the search was left out: check nothing is missing.": "删掉了一句以助手口吻或谈论检索的话：请检查没有遗漏。",
 "{0} sentences that spoke as the assistant or about the search were left out: check nothing is missing.": "删掉了 {0} 句以助手口吻或谈论检索的话：请检查没有遗漏。",
-"Organization with two-step verification": "已开启两步验证的组织",
-"Organization {0} with two-step verification": "已开启两步验证的组织 {0}",
 "Export the last 30 days:": "导出最近 30 天：",
 "Visitors see you as {0}": "访客看到你的名字：{0}",
 "Visitors see the team's name": "访客看到的是团队名称",

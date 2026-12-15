@@ -72,7 +72,7 @@ function withStepUp(sec, title, action) {
  */
 function visitorNameCard() {
   const first = () => (me.publicName ? "" : (me.visitorName ?? ""));
-  const input = h("input", { name: "visitor-name", maxlength: 80, autocomplete: "off", value: me.publicName ?? "", placeholder: first() });
+  const input = h("input", { name: "publicName", "data-label": tx("Name visitors see"), maxlength: 80, autocomplete: "off", value: me.publicName ?? "", placeholder: first() });
   const out = h("div");
   const hint = () => (first() ? tx("When you answer in the Inbox, on every device. Empty: your first name, {0}.", first()) : tx("When you answer in the Inbox, on every device."));
   const help = h("span", { text: hint() });

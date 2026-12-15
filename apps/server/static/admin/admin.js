@@ -260,8 +260,8 @@ function organizations() {
         class: "btn ghost",
         type: "button",
         dir: "auto",
-        text: organizationName(o, all),
-        title: tx("Sign out and sign in to {0}", organizationName(o, all)),
+        text: organizationName(o),
+        title: tx("Sign out and sign in to {0}", organizationName(o)),
         onclick: () => {
           signInTo(me.email ?? "", { id: o.id, name: o.name });
           signOut();

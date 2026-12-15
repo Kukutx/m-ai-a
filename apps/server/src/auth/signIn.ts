@@ -373,10 +373,11 @@ export class SignIns {
     }
     this.recordAttempt(all, attempt, meta, "password", null);
     if (accepted.length > 1) {
-      // Only to someone who knows the password of each: the organizations it opens, to choose from (1.0.51). The name of
-      // one whose account has a second factor waits for that factor (shown once signed in there): a password alone, say
-      // a leaked one, names only what it opens by itself.
-      const organizations = accepted.map((a) => ({ id: a.tenant_id, name: secondFactors(a).length ? null : a.tenant_name }));
+      // Only to someone who knows the password of each, and only when it opens each by itself: the organizations, to
+      // choose from (1.0.51). While one of the accounts asks for a second factor, nothing about them is said, neither
+      // ids nor how many: a password alone, say a leaked one, learns nothing more, and the person enters the id.
+      if (accepted.some((a) => secondFactors(a).length)) throw conflictBecause("this e-mail and password work in more than one organization: enter the organization id", "tenant_required");
+      const organizations = accepted.map((a) => ({ id: a.tenant_id, name: a.tenant_name }));
       throw conflictBecause("this e-mail and password work in more than one organization: choose one", "tenant_required", { organizations });
     }
     const account = accepted[0]!;

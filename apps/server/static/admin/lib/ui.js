@@ -311,6 +311,8 @@ const REASONS = {
   hours_date: (f) => tx("{0}: not a day of the calendar.", f),
   hours_duplicate_date: (f) => tx("{0}: this day is already in the list.", f),
   hours_never_open: () => tx("Add at least one range, on a week day or a special day. To stop requests for a person altogether, turn off human handoff in the assistant."),
+  speaks_as_ai: (f) => tx("{0}: a person answers under this name: not a name for the AI assistant or a bot.", f),
+  name_is_email: (f) => tx("{0}: visitors would see this e-mail address: write a name.", f),
   range_too_long: (f, d) => tx("This period is too long for these figures: at most {0} days. Choose a longer step (a day or a month) or a shorter period.", fmtNumber(d.maximum)),
 };
 

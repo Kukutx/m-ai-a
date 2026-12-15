@@ -539,11 +539,13 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
       expect(again.body.error.details.organizations.map((o: { id: string }) => o.id).sort()).toEqual([t.tenantId, beta].sort());
       expect(JSON.stringify((await signIn(email, "no password of theirs at all 42")).body)).not.toContain("Beta");
       expect((await signIn(email, PW, ip(), beta)).body).toMatchObject({ next: "done", user: { id: b.id } });
-      // Where the account has a second factor, the password alone does not name the organization: once signed in there.
+      // Where one of the accounts has a second factor, the password alone learns nothing about the organizations, not
+      // even how many or their ids: the person enters the id.
       await t.sql`UPDATE console_users SET totp_secret_enc = 'v1.x.y.z' WHERE id = ${b.id}`;
       const guarded = await signIn(email, PW);
-      expect(guarded.body.error.details.organizations).toEqual(expect.arrayContaining([{ id: beta, name: null }, { id: t.tenantId, name: "Acme" }]));
-      expect(JSON.stringify(guarded.body)).not.toContain("Beta");
+      expect(guarded.status).toBe(409);
+      expect(guarded.body.error.details).toEqual({ reason: "tenant_required" });
+      for (const word of ["Beta", "Acme", beta, t.tenantId]) expect(JSON.stringify(guarded.body)).not.toContain(word);
       expect((await signIn(email, PW, ip(), beta)).body).toMatchObject({ next: "second-factor" });
     });
 

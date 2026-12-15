@@ -32,6 +32,10 @@ describe("the voice of a draft", () => {
     "Bonjour, je suis l'assistant virtuel de la mairie.",
     "Sono un'IA e non posso prenotare.",
     "Ich bin eine KI.",
+    // In capitals too, where the article or the end of the clause tells the AI from «ai».
+    "SONO UN'IA E NON POSSO PRENOTARE.",
+    "I AM AN AI ASSISTANT.",
+    "ICH BIN KI.",
   ];
   const PERSON = [
     "Buongiorno, per il cambio di residenza serve un documento d'identità valido.",
@@ -42,6 +46,8 @@ describe("the voice of a draft", () => {
     "Il servizio è gestito dall'ufficio tributi: le serve il codice fiscale?",
     // «ai» is a preposition, not the AI; «bot» only as a word of its own.
     "Gli sportelli sono ai piani terra e primo.",
+    "SONO AI PIANI TERRA E PRIMO.",
+    "Buongiorno. GLI SPORTELLI SONO AI PIANI TERRA E PRIMO.",
     "Proceda come ai punti 1 e 2 del modulo.",
     "Le tariffe sono ai sensi della delibera n. 12.",
     "Qui è ai margini del centro, vicino alla stazione.",
@@ -73,8 +79,29 @@ describe("the voice of a draft", () => {
       "I couldn't find it in the documentation.",
       "没有找到相关资料。",
       "Je n'ai trouvé aucun document à ce sujet.",
+      "Nelle fonti non ci sono indicazioni sugli orari.",
+      "Non ho trovato nulla nelle fonti di cui dispongo.",
+      "I have no sources about the opening hours.",
+      "En las fuentes no aparece el horario.",
     ]) {
       expect(voiceProblems(text, null), text).toContain("mentions_sources");
+    }
+  });
+
+  it("keeps statements of fact that use the same words: sources of income, official sources, the office's documents", () => {
+    for (const text of [
+      "Tra le fonti di reddito rientrano anche le pensioni estere.",
+      "Dalle fonti ufficiali risulta che la scadenza è il 30 giugno.",
+      "Any sources of income must be declared in the ISEE.",
+      "No sources of income are needed for this request.",
+      "Non ho trovato la sua pratica nei documenti dell'ufficio: mi manda il numero?",
+      "Nell'ISEE vanno indicate tutte le fonti di reddito del nucleo.",
+      "Se non ha nessuna fonte di reddito, può chiedere l'esenzione.",
+      "Keine Quellen von Einkommen? Dann füllen Sie Teil B aus.",
+      "En las fuentes de ingresos se cuentan también las pensiones.",
+    ]) {
+      expect(voiceProblems(text, null), text).toEqual([]);
+      expect(withoutWrongVoice(text, null), text).toEqual({ text, removed: 0 });
     }
   });
 

@@ -8,13 +8,13 @@ import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/consol
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createTenant, insertAdminKey, listOwnedConversations } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { MAX_SAVED_REPLIES } from "../src/http/routes/savedReplies.js";
 import { LANGUAGES } from "../src/i18n/languages/index.js";
 import { messages } from "../src/i18n/messages.js";
-import { fillGreeting } from "../src/inbox/greeting.js";
+import { fillGreeting, teamForm } from "../src/inbox/greeting.js";
 import { firstName } from "../src/runs/handoff.js";
 import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
@@ -28,6 +28,15 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
   let sql: Sql;
   let s: Services;
   let app: ReturnType<typeof createApp>;
+  /** The statements the server ran, as written in its code (values as $), for what no answer can show. */
+  const statements: string[] = [];
+  const watched = (db: Sql): Sql =>
+    new Proxy(db, {
+      apply(target, self, args: unknown[]) {
+        if (Array.isArray(args[0]) && "raw" in (args[0] as object)) statements.push((args[0] as string[]).join("$"));
+        return Reflect.apply(target as unknown as (...a: unknown[]) => unknown, self, args);
+      },
+    });
   let tenantId: string;
   let adminKey: string;
   let siteA: string;
@@ -72,7 +81,7 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
     const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
-    s = createServices(cfg, { sql, log: createLogger("silent"), models: new ModelRegistry({ deployments: [], aliases: { standard: [] } }) });
+    s = createServices(cfg, { sql: watched(sql), log: createLogger("silent"), models: new ModelRegistry({ deployments: [], aliases: { standard: [] } }) });
     app = createApp(s);
     tenantId = await createTenant(sql, "Comune di Prova");
     const k = generateAdminKey();
@@ -339,6 +348,11 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     await other("GET", `/conversations/${ids.oldA}`, undefined, 404);
     expect(await listIds(k2.key, "handoff=any")).toEqual([c2]);
     expect((await sql`SELECT 1 FROM conversations WHERE id = ${c2}`).length).toBe(1);
+    // A visitor's own list, paged from another organization's conversation (newer than theirs): nothing, rather than
+    // a page that starts where that conversation stands.
+    const visitor = { tenantId, widgetId: siteA, subjectId: "anon:oldA-visitor" };
+    expect((await listOwnedConversations(sql, visitor, 10, null)).map((r) => r.id)).toEqual([ids.oldA]);
+    expect(await listOwnedConversations(sql, visitor, 10, c2)).toEqual([]);
   });
 
   it("greets the visitor as the person who takes the request over, in the visitor's language", async () => {
@@ -404,11 +418,11 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     expect((await admin("GET", "/saved-replies/greeting")).enabled).toBe(false);
   });
 
-  it("greets under the name the person chose, else their first name, in the assistant's form of address", async () => {
+  it("greets once per person, under the name they chose, else their first name, in the team's form of address", async () => {
     const admin = as(adminKey);
     await admin("PUT", "/saved-replies/greeting", { enabled: true, texts: {} });
-    const asked = async (key: string, text: string) => {
-      const id = await handed(key, siteA, assistantA, 5 * 60_000, key);
+    const asked = async (key: string, text: string, site = siteA, assistant = assistantA) => {
+      const id = await handed(key, site, assistant, 5 * 60_000, key);
       await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: id, role: "user", content: text, status: "complete" })}`;
       return id;
     };
@@ -426,6 +440,23 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     expect(hello).toMatchObject({ author: { name: "Carla" }, content: "Ciao, sono Carla. Come posso aiutarti?" });
     expect(JSON.stringify(await admin("GET", `/conversations/${c1}/messages`))).not.toContain("Bianchi");
 
+    // A person answers under this name: never one for the AI assistant or a bot, never an e-mail address.
+    for (const [name, reason] of [
+      ["Assistente virtuale del Comune", "speaks_as_ai"],
+      ["Chatbot Tributi", "speaks_as_ai"],
+      ["Aria AI", "speaks_as_ai"],
+      ["Assistente", "speaks_as_ai"],
+      ["paola.neri@comune.example.it", "name_is_email"],
+    ]) {
+      expect((await as(laptop)("PUT", "/me/public-name", { publicName: name }, 400)).error.details, name).toEqual([expect.objectContaining({ path: "publicName", reason })]);
+    }
+    expect(await as(laptop)("GET", "/me")).toMatchObject({ publicName: null, visitorName: "Carla" });
+    expect(await as(laptop)("PUT", "/me/public-name", { publicName: "Assistente sociale Carla" })).toMatchObject({ visitorName: "Assistente sociale Carla" });
+    // Only the person's own row, in their own organization: ids are unique, so only the statement shows it.
+    statements.length = 0;
+    await as(laptop)("PUT", "/me/public-name", { publicName: null });
+    expect(statements.filter((q) => q.includes("UPDATE console_users SET public_name"))).toEqual([expect.stringMatching(/WHERE tenant_id = \$ AND id = \$ /)]);
+
     // Set in My account on one device, it follows the person to another; their next reply already uses it.
     expect(await as(laptop)("PUT", "/me/public-name", { publicName: "Carla B." })).toEqual({ publicName: "Carla B.", visitorName: "Carla B." });
     expect(await as(phone)("GET", "/me")).toMatchObject({ publicName: "Carla B.", visitorName: "Carla B." });
@@ -440,6 +471,31 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     await as(laptop)("POST", `/conversations/${c1}/release`, { resolve: false }, 200);
     await as(laptop)("POST", `/conversations/${c1}/assign`, {}, 200);
     expect(await greeting(c1)).toHaveLength(greeted);
+    // Also under another name since: the greeting goes by the person, not by the name (c2 met «Carla B.»).
+    await as(phone)("POST", `/conversations/${c2}/release`, { resolve: false }, 200);
+    await as(phone)("POST", `/conversations/${c2}/assign`, {}, 200);
+    expect((await greeting(c2)).map((m: { content: string }) => m.content)).toEqual(["Ciao, sono Carla B. Come posso aiutarti?"]);
+    // The same for someone who took the request over by replying, then changed their name.
+    const c5 = await asked("replied", ITALIAN);
+    await as(laptop)("POST", `/conversations/${c5}/reply`, { content: "Buongiorno, verifico subito." }, 201);
+    await as(laptop)("PUT", "/me/public-name", { publicName: "Carla Bianchi" });
+    await as(laptop)("POST", `/conversations/${c5}/release`, { resolve: false }, 200);
+    await as(laptop)("POST", `/conversations/${c5}/assign`, {}, 200);
+    expect((await greeting(c5)).map((m: { content: string }) => m.content)).toEqual(["Buongiorno, verifico subito."]);
+    await as(laptop)("PUT", "/me/public-name", { publicName: null });
+    // Two colleagues with one first name are two people: the second greets too.
+    const marcoRossi = await session((await createUser(sql, tenantId, { email: "marco.rossi@comune.example", name: "Marco Rossi", role: "agent" })).id);
+    const marcoVerdi = await session((await createUser(sql, tenantId, { email: "marco.verdi@comune.example", name: "Marco Verdi", role: "agent" })).id);
+    const c6 = await asked("twoMarcos", ITALIAN);
+    await as(marcoRossi)("POST", `/conversations/${c6}/assign`, {}, 200);
+    await as(marcoRossi)("POST", `/conversations/${c6}/release`, { resolve: false }, 200);
+    await as(marcoVerdi)("POST", `/conversations/${c6}/assign`, {}, 200);
+    expect((await greeting(c6)).map((m: { content: string }) => m.content)).toEqual(["Ciao, sono Marco. Come posso aiutarti?", "Ciao, sono Marco. Come posso aiutarti?"]);
+    // A reply from before 1.0.51 carries only the name: under that name, no hello either.
+    const c7 = await asked("olderReply", ITALIAN);
+    await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: c7, role: "assistant", content: "Buongiorno, la aiuto io.", status: "complete", author_name: "Carla" })}`;
+    await as(laptop)("POST", `/conversations/${c7}/assign`, {}, 200);
+    expect((await greeting(c7)).map((m: { content: string }) => m.content)).toEqual(["Buongiorno, la aiuto io."]);
     expect((await admin("PUT", "/me/public-name", { publicName: "Desk" }, 400)).error.details.reason).toBe("not_a_user");
 
     // No name to give (only an e-mail address as the account's name): no greeting, rather than one under the team's name.
@@ -449,21 +505,31 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     await as(mailOnly)("POST", `/conversations/${c3}/assign`, {}, 200);
     expect(await greeting(c3)).toEqual([]);
 
-    // The assistant's form of address: Lei when it is formal, in the greeting and in the examples; tu, Italian's usual
-    // form, while the organization's assistants do not agree on one.
+    // One form of address for all the team says, in every conversation: the assistants' while they agree (tu, Italian's
+    // usual form, so far), Lei as soon as they do not, in the greeting, the examples and the texts shown in the console.
     await sql`DELETE FROM saved_replies WHERE tenant_id = ${tenantId}`; // the quick-reply test above left the most there can be
+    const tu = await as(laptop)("POST", "/saved-replies/examples", { language: "it", personal: true });
+    expect(tu.map((r: { title: string }) => r.title)).toContain("Sei ancora in linea?");
     await admin("PATCH", `/assistants/${assistantA}`, { style: { tone: "neutral", address: "formal" } });
     const c4 = await asked("formal", ITALIAN);
     await as(laptop)("POST", `/conversations/${c4}/assign`, {}, 200);
     expect((await greeting(c4))[0].content).toBe("Buongiorno, sono Carla. Come posso aiutarla?");
-    expect((await admin("GET", "/saved-replies/greeting")).defaults.it).toBe("Ciao, sono {operator}. Come posso aiutarti?");
-    const tu = await as(laptop)("POST", "/saved-replies/examples", { language: "it", personal: true });
-    expect(tu.map((r: { title: string }) => r.title)).toContain("Sei ancora in linea?");
+    // Tributi's assistant still says tu: its visitor is greeted in Lei as well, as the examples are.
+    const c8 = await asked("mixedTu", ITALIAN, siteB, assistantB);
+    await as(laptop)("POST", `/conversations/${c8}/assign`, {}, 200);
+    expect((await greeting(c8))[0].content).toBe("Buongiorno, sono Carla. Come posso aiutarla?");
+    expect((await admin("GET", "/saved-replies/greeting")).defaults).toMatchObject({ it: "Buongiorno, sono {operator}. Come posso aiutarla?", zh: "您好，我是{operator}，请问有什么可以帮您？" });
+    const mixed = await as(laptop)("POST", "/saved-replies/examples", { language: "it", personal: true });
+    expect(mixed.map((r: { body: string }) => r.body)).toContain("È ancora in linea? Se ha bisogno, sono qui.");
     await admin("PATCH", `/assistants/${assistantB}`, { style: { tone: "neutral", address: "formal" } });
     expect((await admin("GET", "/saved-replies/greeting")).defaults).toMatchObject({ it: "Buongiorno, sono {operator}. Come posso aiutarla?", zh: "您好，我是{operator}，请问有什么可以帮您？" });
     const lei = await as(phone)("POST", "/saved-replies/examples", { language: "it", personal: true });
     expect(lei.map((r: { body: string }) => r.body)).toContain("È ancora in linea? Se ha bisogno, sono qui.");
     expect(lei.map((r: { body: string }) => r.body).join(" ")).not.toMatch(/\b(ti|tuo|tua|puoi|hai|scrivi)\b/);
+    // Every language the server greets in is there to change, the newer ones too.
+    expect(Object.keys((await admin("GET", "/saved-replies/greeting")).defaults)).toEqual(expect.arrayContaining(["ar", "ro", "sl", "sq", "uk"]));
+    for (const a of [assistantA, assistantB]) await admin("PATCH", `/assistants/${a}`, { style: { tone: "neutral", address: "default" } });
+    expect((await admin("GET", "/saved-replies/greeting")).defaults.it).toBe("Ciao, sono {operator}. Come posso aiutarti?");
   });
 
   it("has the greeting in each language and form of address, with the person's name and nothing internal", () => {
@@ -479,9 +545,25 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
       "Ciao, sono {operator}. Come posso aiutarti?",
     ]);
     expect(messages("de", "informal").takeoverGreeting).toContain("dir");
+    // The team's form: the assistants' where they agree in that language, else formal.
+    expect(teamForm([], "it")).toBe("default");
+    expect(teamForm(["default", "informal"], "it")).toBe("informal");
+    expect(teamForm(["default", "informal"], "fr")).toBe("formal");
+    expect(teamForm(["formal", "default"], "it")).toBe("formal");
+    expect(teamForm(["informal"], "de")).toBe("informal");
+    expect(teamForm(["formal", "informal"], "ar")).toBe("formal");
     expect(messages("de").takeoverGreeting).toContain("Ihnen");
     expect(fillGreeting("Ciao, sono {operator}. Come posso aiutarti?", "Carla B.")).toBe("Ciao, sono Carla B. Come posso aiutarti?");
-    expect(firstName("Anna Maria Rossi")).toBe("Anna");
+    expect(firstName("Anna Maria Rossi")).toBe("Anna Maria");
+    expect(firstName("Maria Grazia Rossi")).toBe("Maria Grazia");
+    expect(firstName("Gian Luca Bianchi")).toBe("Gian Luca");
+    expect(firstName("Pier Paolo")).toBe("Pier Paolo");
+    expect(firstName("Gian Marco De Luca")).toBe("Gian Marco");
+    // A second word that may be the surname stays out.
+    expect(firstName("Carla Rosa")).toBe("Carla");
+    expect(firstName("Gian Rossi")).toBe("Gian");
+    expect(firstName("Maria De Luca")).toBe("Maria");
+    expect(firstName("Anna Rossi Bianchi")).toBe("Anna");
     expect(firstName("  ")).toBeNull();
     expect(firstName("anna.rossi@comune.example")).toBeNull();
   });

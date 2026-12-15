@@ -228,10 +228,27 @@ async function storedConversationLanguage(sql: Tx, conv: Pick<ConversationRow, "
   return conversationLanguage(sql, conv.tenant_id, conv.id, [where?.locale, where?.default_locale]);
 }
 
-/** The first word of a person's name (1.0.51), never an e-mail address. */
+/** Second words of compound first names («Maria Grazia», «Anna Maria», «Juan Carlos»), lower case. */
+const SECOND_NAMES = new Set([
+  "maria", "grazia", "luisa", "teresa", "rosa", "pia", "rita", "paola", "elena", "chiara", "giovanna", "cristina", "vittoria",
+  "luca", "paolo", "luigi", "carlo", "angelo", "antonio", "giuseppe", "francesco", "alberto", "andrea", "giorgio", "domenico", "michele",
+  "carlos", "luis", "josé",
+]);
+/** First words that are hardly ever a name by themselves: «Gian Luca», «Pier Paolo». */
+const NAME_PREFIXES = new Set(["gian", "pier"]);
+
+/**
+ * A person's first name (1.0.51), never an e-mail address: the first word, or the first two of a compound name
+ * («Maria Grazia Rossi», «Gian Luca Bianchi»). Two words are taken only where a surname still follows, or after «Gian» or
+ * «Pier», so «Carla Rosa» stays «Carla». The person sees it before visitors do and can set their own.
+ */
 export function firstName(name: string | null | undefined): string | null {
-  const first = name?.trim().split(/\s+/)[0];
-  return first && !first.includes("@") ? first : null;
+  const [first, second, ...rest] = name?.trim().split(/\s+/) ?? [];
+  if (!first || first.includes("@")) return null;
+  if (!second || second.includes("@")) return first;
+  const known = SECOND_NAMES.has(second.toLowerCase());
+  const prefix = NAME_PREFIXES.has(first.toLowerCase());
+  return (rest.length > 0 && (known || prefix)) || (prefix && known) ? `${first} ${second}` : first;
 }
 
 /**

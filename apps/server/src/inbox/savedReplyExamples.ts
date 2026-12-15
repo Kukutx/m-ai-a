@@ -1,7 +1,7 @@
 /**
  * Ready-made quick replies for a public office (1.0.51), added on request from the console. Short, in the first
  * person of someone on the team, never as the AI assistant. In each form of address (tu or Lei, 你 or 您): the one
- * of the organization's assistants (see examplesFor).
+ * the team uses everywhere (teamForm in greeting.ts).
  */
 import type { AddressForm } from "@m-ai-a/protocol";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
