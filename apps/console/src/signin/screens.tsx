@@ -11,7 +11,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from 
 import { Input } from "@m-ai-a/ui/components/input";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Info, KeyRound, Lock, LockKeyhole, MailCheck, ShieldCheck, Smartphone, TriangleAlert, Unlink, UserRound } from "lucide-react";
+import { Clock, Info, KeyRound, Lock, LockKeyhole, MailCheck, ShieldCheck, Smartphone, TriangleAlert, Unlink, UserRound } from "lucide-react";
 import { AuthLayout } from "./AuthLayout";
 import { CodeField } from "./CodeField";
 import { AccountChip, EmailInput, FormError, OtherWays, PasswordInput, PasswordRules, passwordChecks } from "./parts";
@@ -27,7 +27,7 @@ function KeyForm({ primary, error, busy, onSubmit }: { primary: boolean; error: 
   };
   return (
     <form onSubmit={submit}>
-      <FieldGroup>
+      <FieldGroup spacing="tight">
         <FormError message={error} />
         <Field data-invalid={error ? true : undefined}>
           <FieldLabel variant="strong" htmlFor="signin-key">{t("Admin key")}</FieldLabel>
@@ -95,7 +95,7 @@ export function SignInStep({
   };
   const password = ways.password ? (
     <form key="password" onSubmit={submit}>
-      <FieldGroup>
+      <FieldGroup spacing="tight">
         <FormError message={error} />
         <Field>
           <FieldLabel variant="strong" htmlFor="signin-email">{t("E-mail")}</FieldLabel>
@@ -128,7 +128,7 @@ export function SignInStep({
   ) : null;
   const sso = ways.sso ? (
     <form key="sso" onSubmit={ssoSubmit}>
-      <FieldGroup>
+      <FieldGroup spacing="tight">
         {ways.ssoTenant ? (
           <Field>
             <FieldLabel variant="strong" htmlFor="signin-sso-tenant">{t("Organization")}</FieldLabel>
@@ -147,7 +147,7 @@ export function SignInStep({
       <div className="flex flex-col gap-5">
         {ended ? (
           <Alert variant="warning" role="status">
-            <TriangleAlert aria-hidden="true" />
+            <Clock aria-hidden="true" />
             <AlertDescription>{t("Your session ended. Sign in again to go on.")}</AlertDescription>
           </Alert>
         ) : null}
@@ -308,7 +308,7 @@ export function ForgotStep({ email = "", error = null, busy = false, onSubmit, o
       bubble={t("Let me help")}
     >
       <form onSubmit={submit}>
-        <FieldGroup>
+        <FieldGroup spacing="tight">
           <FormError message={error} />
           <Field>
             <FieldLabel variant="strong" htmlFor="forgot-email">{t("E-mail")}</FieldLabel>
@@ -425,7 +425,7 @@ export function SetPasswordStep({
       bubble={invite ? t("Hello!") : t("Almost done")}
     >
       <form onSubmit={submit} noValidate>
-        <FieldGroup>
+        <FieldGroup spacing="tight">
           <FormError message={mismatch ? t("The two passwords are not the same.") : error} />
           {/* The browser's password manager saves the new password under this address. */}
           {invite ? (

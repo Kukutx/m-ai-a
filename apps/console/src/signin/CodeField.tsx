@@ -68,7 +68,7 @@ export function CodeField({
 
   return (
     <form onSubmit={submit} noValidate>
-      <FieldGroup>
+      <FieldGroup spacing="tight">
         {message ? (
           <Alert variant="destructive" role="alert">
             <AlertCircle aria-hidden="true" />

@@ -115,7 +115,7 @@ export function PasswordRules({ id, checks }: { id: string; checks: ReturnType<t
     same: t("The two passwords are the same"),
   };
   return (
-    <ul id={id} aria-label={t("Password rules")} aria-live="polite" className="mb-5 grid gap-1.75">
+    <ul id={id} aria-label={t("Password rules")} aria-live="polite" className="grid gap-1.75">
       {checks.map((c) => (
         // Read whole when it changes: the rule with whether it is met, not "(met)" alone.
         <li key={c.key} aria-atomic="true" className={`flex items-center gap-2.25 text-sm ${c.met ? "text-success" : "text-muted-foreground"}`}>
@@ -138,7 +138,7 @@ export function OtherWays({ open, children }: { open?: boolean; children: React.
   if (!items.length) return null;
   return (
     <details open={open} className="group mt-5">
-      <summary className="flex min-h-(--target-min) cursor-pointer list-none items-center gap-2.5 rounded-md text-sm font-medium text-foreground outline-none focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+      <summary className="-mx-1 flex min-h-(--target-min) cursor-pointer px-1 list-none items-center gap-2.5 rounded-md text-sm font-medium text-foreground outline-none focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
         <IconTile size="sm">
           <KeyRound />
         </IconTile>

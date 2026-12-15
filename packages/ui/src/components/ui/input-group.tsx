@@ -39,14 +39,14 @@ function InputGroup({
   )
 }
 
-/** A small text button inside a field ("Show"), in the primary colour, as tall as the target needs. */
+/** A small text button inside a field ("Show"), in the primary colour, as tall as the target needs; tinted while pressed. */
 function InputGroupButton({ className, type = "button", ...props }: React.ComponentProps<"button">) {
   return (
     <button
       type={type}
       data-slot="input-group-button"
       className={cn(
-        "inline-flex h-9.5 min-w-(--target-min) items-center justify-center rounded-md px-2.5 text-sm font-semibold text-primary outline-none hover:bg-accent focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50",
+        "inline-flex h-9.5 min-w-(--target-min) items-center justify-center rounded-md px-2.5 text-sm font-semibold text-primary outline-none hover:bg-accent focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 aria-pressed:bg-accent",
         className
       )}
       {...props}

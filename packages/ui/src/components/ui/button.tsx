@@ -40,7 +40,9 @@ const buttonVariants = cva(
         "icon-sm": "size-8",
         "icon-lg": "size-10",
         // m-ai-a: a link-style button inside text or a row of text, with no box around it.
-        inline: "h-auto p-0 has-[>svg]:px-0",
+        // Underlined (a link among text is not told by its colour alone), with a little room so the focus ring
+        // does not touch the letters, taken back by negative margins so the text stays in line.
+        inline: "-mx-1 -my-0.5 h-auto rounded-sm px-1 py-0.5 underline underline-offset-4 has-[>svg]:px-1",
       },
       // m-ai-a: a long label wraps onto more lines instead of running out of the button (large text, phones). The
       // icon and the text flow as one line of text (Button wraps them in a span), so the icon stays beside the first

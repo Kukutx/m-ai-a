@@ -185,7 +185,7 @@ export function AuthLayout({ title, description, back, icon, tone = "brand", bub
             {/* A long line wraps inside the label (phones, large text) instead of running past it. */}
             <span className="whitespace-normal">{brand?.subtitle ?? t("Admin console")}</span>
           </Badge>
-          <p className="mt-2.5 font-heading text-2xl font-bold text-heading md:mt-4.5 md:text-4xl">{page.title ?? t("Manage your digital assistant")}</p>
+          <p className="mt-2.5 font-heading text-xl font-bold text-heading max-md:leading-tight md:mt-4.5 md:text-4xl">{page.title ?? t("Manage your digital assistant")}</p>
           <p className="mt-3 hidden text-lg text-foreground md:block">{page.text ?? t("Sign in to set up the assistant and follow its work.")}</p>
         </div>
         {page.serviceText || page.serviceLogo ? (
