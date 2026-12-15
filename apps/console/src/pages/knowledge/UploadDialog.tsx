@@ -88,7 +88,7 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
                         {r.name}
                       </span>
                       {r.error ? (
-                        <Badge variant="destructive">
+                        <Badge variant="attention">
                           <BadgeDot />
                           {t("not added")}
                         </Badge>

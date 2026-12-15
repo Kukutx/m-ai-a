@@ -222,9 +222,7 @@ function AnswerList({
           : isOne(lang, items.length)
             ? t("{0} answer", num(items.length))
             : t("{0} answers", num(items.length))}
-      </p>
-      <p role="status" className="text-sm">
-        {saved ? t("Saved.") : ""}
+        {saved ? <span className="ms-2 font-medium text-foreground">{t("Saved.")}</span> : null}
       </p>
       {shown.length ? (
         <ul className="flex flex-col divide-y rounded-lg border" aria-label={t("Verified answers")}>

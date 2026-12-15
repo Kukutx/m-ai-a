@@ -45,11 +45,28 @@ export const readInPart = (s: Pick<KnowledgeSource, "syncNotes">): boolean => (s
 export const busy = (s: Pick<KnowledgeSource, "status">): boolean => s.status === "queued" || s.status === "running";
 
 /** The badge of a source: its state, or amber when a sync kept what it did not reach (the line under it says why). */
-export function statusBadge(t: I18n["t"], s: KnowledgeSource): { text: string; tone: "success" | "warning" | "destructive" | "neutral" } {
+export function statusBadge(t: I18n["t"], s: KnowledgeSource): { text: string; tone: "success" | "warning" | "attention" | "neutral" } {
   if (s.status === "succeeded" && s.shorterList) return { text: t("list to accept"), tone: "warning" };
   if (s.status === "succeeded" && readInPart(s)) return { text: t("updated in part"), tone: "warning" };
-  const tone = s.status === "succeeded" ? "success" : s.status === "failed" ? "destructive" : s.status === "idle" ? "neutral" : "warning";
+  // A failed sync needs a person: the kit's status for that (design: success, warning, attention, neutral).
+  const tone = s.status === "succeeded" ? "success" : s.status === "failed" ? "attention" : s.status === "idle" ? "neutral" : "warning";
   return { text: t(STATUS[s.status]), tone };
+}
+
+/**
+ * When a source was last read, as her screen says it: "today, 09:44", "yesterday, 18:02", else the day ("11/12/2026").
+ * A dash for never.
+ */
+export function shortWhen(lang: string, iso: string | null | undefined, now = new Date()): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  const dayOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((dayOf(now) - dayOf(d)) / 86_400_000);
+  if (days === 0 || days === 1) {
+    const day = new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(-days, "day");
+    return `${day}, ${d.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })}`;
+  }
+  return d.toLocaleDateString(lang, { year: "numeric", month: "numeric", day: "numeric" });
 }
 
 /** The choices of "Keep in sync" (C07: in words, never "every 168 hours"). */

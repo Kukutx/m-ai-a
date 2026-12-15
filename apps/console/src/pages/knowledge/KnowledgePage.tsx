@@ -32,7 +32,7 @@ import { useKnowledgeRights } from "./rights";
 import { SearchDialog } from "./SearchDialog";
 import { SourceDialog } from "./SourceDialog";
 import { UploadDialog } from "./UploadDialog";
-import { accessChoice, accessText, busy, isFeed, isPushed, readsWithHeaders, statusBadge, syncInterval, syncProblem, typeLabel } from "./sourceWords";
+import { accessChoice, accessText, busy, isFeed, isPushed, readsWithHeaders, shortWhen, statusBadge, syncInterval, syncProblem, typeLabel } from "./sourceWords";
 
 /** How often a list with a sync under way is read again (the classic page's 3 seconds). */
 const POLL_MS = 3000;
@@ -159,18 +159,21 @@ function Figures({ sources }: { sources: KnowledgeSource[] }) {
   const sync =
     crawled.length === 0 ? t("Manual") : intervals.length === 1 ? syncInterval({ t, lang }, intervals[0]) : t("Varies by source");
   const last = sources.map((s) => s.lastIngestedAt).filter((x): x is string => Boolean(x)).sort().at(-1) ?? null;
+  const lastText = shortWhen(lang, last);
   const items: { icon: typeof BookOpen; value: string; label: string }[] = [
     { icon: BookOpen, value: f.num(sources.length), label: plural(sources.length, "source", "sources") },
     { icon: FileText, value: f.num(documents), label: plural(documents, "document", "documents") },
     { icon: RefreshCw, value: sync, label: t("automatic update") },
-    { icon: Check, value: last ? dateTime(lang, last) : "—", label: t("last update") },
+    // A figure starts with a capital, as in her screen ("Oggi, 09:45").
+    { icon: Check, value: lastText.charAt(0).toLocaleUpperCase(lang) + lastText.slice(1), label: t("last update") },
   ];
   return (
-    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label={t("Summary")}>
+    // Two by two up to a wide screen, so a phone shows the four figures without a long scroll.
+    <ul className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label={t("Summary")}>
       {items.map((it) => (
         <li key={it.label} className="@container/figure">
           <Card size="sm" className="h-full">
-            <div className="flex items-center gap-3 px-4.5">
+            <div className="flex flex-col gap-3 px-4 sm:flex-row sm:items-center sm:px-4.5">
               <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
                 <it.icon className="size-5" />
               </span>
@@ -235,7 +238,7 @@ function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show 
             <TableRow>
               <TableHead>{t("Source")}</TableHead>
               <TableHead>{t("Status")}</TableHead>
-              <TableHead className="text-right">{t("Documents")}</TableHead>
+              <TableHead>{t("Documents")}</TableHead>
               <TableHead>{t("Last update")}</TableHead>
               <TableHead>{t("Frequency")}</TableHead>
               <TableHead>
@@ -252,7 +255,7 @@ function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show 
                 <TableCell className="max-w-96">
                   <StatusCell source={s} show={show} />
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell>
                   <DocumentCount source={s} />
                 </TableCell>
                 <TableCell>
@@ -304,7 +307,7 @@ function SourceName({ source: s }: { source: KnowledgeSource }) {
 function DocumentCount({ source: s }: { source: KnowledgeSource }) {
   const { t, lang } = useI18n();
   return (
-    <span className="tabular-nums">
+    <span className="font-semibold text-heading tabular-nums">
       {formats(lang).num(s.documentCount)}
       {isFeed(s.type) ? <span className="block text-sm text-muted-foreground">{t("suggested questions")}</span> : null}
     </span>
@@ -313,7 +316,7 @@ function DocumentCount({ source: s }: { source: KnowledgeSource }) {
 
 function LastUpdate({ source: s }: { source: KnowledgeSource }) {
   const { t, lang } = useI18n();
-  return <>{busy(s) ? t("under way") : dateTime(lang, s.lastIngestedAt)}</>;
+  return <span className="whitespace-nowrap" title={s.lastIngestedAt ? dateTime(lang, s.lastIngestedAt) : undefined}>{busy(s) ? t("under way") : shortWhen(lang, s.lastIngestedAt)}</span>;
 }
 
 function Frequency({ source: s }: { source: KnowledgeSource }) {

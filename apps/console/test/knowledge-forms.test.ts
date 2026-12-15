@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { KnowledgeSource } from "@m-ai-a/protocol";
 import { answerFor, firstQuestion, mergeLines, rowPlace, skipReason, withoutCitations } from "../src/knowledge/answers";
 import { createBody, keepMyChanges, newSourceForm, parseHeaders, patchBody, revisionOf, sourceFormOf, withType } from "../src/pages/knowledge/sourceForm";
-import { accessChoice, accessText, nameFromAddress, statusBadge, syncChoices, syncInterval, syncProblem } from "../src/pages/knowledge/sourceWords";
+import { accessChoice, accessText, nameFromAddress, shortWhen, statusBadge, syncChoices, syncInterval, syncProblem } from "../src/pages/knowledge/sourceWords";
 
 const t = (key: string, ...args: unknown[]) => key.replace(/\{(\d+)\}/g, (_, i: string) => String(args[Number(i)]));
 const w = { t, lang: "en" as const };
@@ -43,6 +43,14 @@ describe("sources in words", () => {
     expect(syncInterval(w, 1)).toBe("Every hour");
   });
 
+  it("says when a source was read as her screen does: today, yesterday, else the day", () => {
+    const now = new Date(2026, 11, 15, 18, 0);
+    expect(shortWhen("en-GB", new Date(2026, 11, 15, 9, 44).toISOString(), now)).toBe("today, 09:44");
+    expect(shortWhen("it", new Date(2026, 11, 14, 23, 5).toISOString(), now)).toBe("ieri, 23:05");
+    expect(shortWhen("it", new Date(2026, 11, 11, 10, 0).toISOString(), now)).toBe("11/12/2026");
+    expect(shortWhen("it", null, now)).toBe("—");
+  });
+
   it("offers a feed no weekly read, and keeps an interval set elsewhere among the choices", () => {
     expect(syncChoices(w, 24, true).map(([v]) => v)).toEqual([0, 6, 24]);
     expect(syncChoices(w, 24, false).map(([v]) => v)).toEqual([0, 6, 24, 168]);
@@ -70,7 +78,7 @@ describe("sources in words", () => {
     expect(statusBadge(t, source({ syncNotes: [{ code: "page_limit", params: {} }] as KnowledgeSource["syncNotes"] })).text).toBe("updated in part");
     // Pages found gone and removed are not a partial read.
     expect(statusBadge(t, source({ syncNotes: [{ code: "gone_removed", params: {} }] as KnowledgeSource["syncNotes"] })).tone).toBe("success");
-    expect(statusBadge(t, source({ status: "failed" })).tone).toBe("destructive");
+    expect(statusBadge(t, source({ status: "failed" })).tone).toBe("attention");
     expect(statusBadge(t, source({ status: "running" })).tone).toBe("warning");
   });
 
