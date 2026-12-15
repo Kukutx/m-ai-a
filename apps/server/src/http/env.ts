@@ -35,7 +35,7 @@ export interface Services {
   /** Console e-mails; `configured` is false without SMTP_URL. */
   mailer: Mailer;
   ingest: IngestDeps;
-  /** Channels beyond the widget (messaging services, 1.0.51): their webhooks and their worker (started by main.ts). */
+  /** Channels beyond the widget (messaging services, 1.0.52): their webhooks and their worker (started by main.ts). */
   channels?: ChannelService;
   /** Reads a page of an official website for answers that search them (tests replace it); unset = readOfficialPage. */
   officialReader?: OfficialPageReader;

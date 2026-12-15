@@ -178,7 +178,7 @@ export async function contexts(
   const [checks, items] = await Promise.all([loadChecksOf(sql, tenantId, used.map((a) => a.id)), loadItemsOf(sql, used)]);
   const suggested = new Map(used.map((a) => [a.id, { checks: checks.get(a.id)!, items: items.get(a.id)! }]));
   const now = Date.now();
-  // Channel widgets' connections (1.0.51), read once for all.
+  // Channel widgets' connections (1.0.52), read once for all.
   const channelRows = widgets.some((w) => w.kind === "channel") ? await sql<ConnectionRow[]>`SELECT * FROM channel_connections WHERE tenant_id = ${tenantId}` : [];
   const channelOf = (w: WidgetRow): ReadinessChannel | null => {
     const row = channelRows.find((r) => r.widget_id === w.id);

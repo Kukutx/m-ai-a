@@ -1,5 +1,5 @@
 /**
- * Where calls to a messaging provider may go (1.0.51). A provider's token travels with every call, so in production
+ * Where calls to a messaging provider may go (1.0.52). A provider's token travels with every call, so in production
  * only https:// on the default port to the provider's own hosts (each adapter's url fields list them) and to those the
  * server's operator lists (CHANNEL_PROVIDER_HOSTS: a partner gateway, an own Bot API server; `host:port` for another
  * port). OUTBOUND_ALLOW_PRIVATE_NETWORKS does not change this: it opens private networks, not other providers. Outside

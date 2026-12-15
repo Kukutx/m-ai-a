@@ -203,7 +203,7 @@ export function guardrailsOf(r: Pick<AssistantRow, "guardrails">): GuardrailConf
 export interface WidgetRow {
   id: string;
   tenant_id: string;
-  /** 062: `website` or `channel` (1.0.51); absent on rows built by older code paths = website. */
+  /** 062: `website` or `channel` (1.0.52); absent on rows built by older code paths = website. */
   kind?: "website" | "channel";
   assistant_id: string;
   name: string;
@@ -934,7 +934,7 @@ export async function getWidget(sql: Tx, tenantId: string, id: string): Promise<
 }
 
 /**
- * A channel widget (1.0.51) starts paused, by `by`: its pause is the channel's switch, and a channel is off until
+ * A channel widget (1.0.52) starts paused, by `by`: its pause is the channel's switch, and a channel is off until
  * someone switches it on (resume) once it is connected.
  */
 export async function createWidget(
@@ -1216,7 +1216,7 @@ export async function touchConversation(sql: Tx, tenantId: string, id: string, t
 // Admin views
 // ---------------------------------------------------------------------------
 
-/** The subject of a channel thread's conversations (1.0.51): never the person's address. */
+/** The subject of a channel thread's conversations (1.0.52): never the person's address. */
 export const channelSubject = (threadId: string) => `channel:${threadId}`;
 /** The thread of a channel subject; null for a website visitor (`anon:`, `user:`). */
 export const threadOfSubject = (subjectId: string) => (subjectId.startsWith("channel:") ? subjectId.slice("channel:".length) : null);

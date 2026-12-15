@@ -238,7 +238,7 @@ The names are neutral on purpose: when a widget becomes one kind of channel conn
 
 ### Channels
 
-A widget of `kind` `channel` (1.0.51) answers on a messaging service (Telegram, WhatsApp) instead of a website: `paused` is its on/off switch, and its connection, the provider's webhook and the people writing to it have endpoints of their own. See [Channels](channels.md#api).
+A widget of `kind` `channel` (1.0.52) answers on a messaging service (Telegram, WhatsApp) instead of a website: `paused` is its on/off switch, and its connection, the provider's webhook and the people writing to it have endpoints of their own. See [Channels](channels.md#api).
 
 ### Audit log
 

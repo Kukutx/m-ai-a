@@ -165,7 +165,7 @@ export interface ReadinessSuggestions {
 export interface ReadinessContext {
   widget: {
     id: string;
-    /** A website widget, or a channel on a messaging service (1.0.51; absent = website). */
+    /** A website widget, or a channel on a messaging service (1.0.52; absent = website). */
     kind?: "website" | "channel";
     /** A channel widget's connection, as saved: its adapter, on or off, required fields missing, secrets unreadable. */
     channel?: ReadinessChannel | null;
@@ -468,7 +468,7 @@ export const CHECKS: CheckDef[] = [
       return ok(null, { count: origins.length });
     },
   },
-  // A channel widget (1.0.51): connected to its provider, with every field it needs, reachable at a public address, on.
+  // A channel widget (1.0.52): connected to its provider, with every field it needs, reachable at a public address, on.
   {
     id: "channel",
     severity: "blocking",

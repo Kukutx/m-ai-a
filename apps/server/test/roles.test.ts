@@ -54,7 +54,7 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/assistants/{id}/suggestions",
   "GET /v1/admin/assistants/{id}/versions/{version}",
   "GET /v1/admin/capacity",
-  // Channels (1.0.51): the adapters' manifests, and each connection's settings, which secrets are set and its figures; no
+  // Channels (1.0.52): the adapters' manifests, and each connection's settings, which secrets are set and its figures; no
   // visitor text and no person's address. Generated values (a verify token, a signing secret) only with config:write.
   "GET /v1/admin/channels",
   "GET /v1/admin/channels/adapters",

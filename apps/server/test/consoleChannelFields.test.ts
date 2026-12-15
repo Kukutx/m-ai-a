@@ -1,5 +1,5 @@
 /**
- * Console, Channels (1.0.51): the connection form's settings, drawn from an adapter's real field list. A required
+ * Console, Channels (1.0.52): the connection form's settings, drawn from an adapter's real field list. A required
  * setting shows "*" after its name, and an error about it names the field without the marker («Provider address: …»,
  * not «Provider address *: …»); a field folded under «Advanced settings» is opened and focused. The console modules run
  * on a small stand-in for the browser's DOM, in English.

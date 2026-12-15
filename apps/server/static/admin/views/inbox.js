@@ -45,7 +45,7 @@ const DRAFT_PROBLEMS = () => ({
 
 /** What the visitor left with the leave-a-contact form (1.0.49): e-mail and phone as links, then their message. */
 function contactLine(k, channel = null) {
-  // Left on a channel (1.0.51): no e-mail or phone, the chat is the way back.
+  // Left on a channel (1.0.52): no e-mail or phone, the chat is the way back.
   if (channel && !k.email && !k.phone) return h("div", { class: "small", dir: "auto", text: tx("Request left on {0}: reply in this chat.", channelName(channel.provider)) });
   const parts = [
     k.email ? h("a", { href: `mailto:${k.email}`, dir: "ltr", text: k.email }) : null,
@@ -411,7 +411,7 @@ export async function inbox(main) {
           // The visitor left an e-mail or a phone (1.0.49): the team gets back to them. The most useful badge, shown first.
           c.handoffContact ? h("span", { class: "badge warn", text: c.channel && !c.handoffContact.email && !c.handoffContact.phone ? tx("Request left") : tx("Contact left") }) : null,
           c.handoffOutsideHours ? h("span", { class: "badge", text: tx("Left outside hours") }) : null,
-          // A person on a channel (1.0.51), when the line above shows their request instead: replies go to them there.
+          // A person on a channel (1.0.52), when the line above shows their request instead: replies go to them there.
           c.channel && c.handoffReason ? h("span", { class: "badge", text: channelName(c.channel.provider) }) : null,
         ),
       );
@@ -603,7 +603,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const thread = h("div", { class: "ib-thread", "aria-live": "off" });
   const state = conv;
   let lastCount = -1;
-  // A channel conversation (1.0.51): the person's address, the provider's reply window (WhatsApp: 24 hours after
+  // A channel conversation (1.0.52): the person's address, the provider's reply window (WhatsApp: 24 hours after
   // their last message) and what became of each text sent, so a reply's fate shows before and after it is written.
   const provider = state?.channel?.provider ?? null;
   let chan = null;

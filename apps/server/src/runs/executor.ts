@@ -72,7 +72,7 @@ export interface RunJob {
   /** The request that asked the question, for the log line written when the run ends. */
   requestId?: string | undefined;
   /**
-   * The asker shows text only (a channel, 1.0.51): an action that asks for a confirmation, or a tool of the page, is
+   * The asker shows text only (a channel, 1.0.52): an action that asks for a confirmation, or a tool of the page, is
    * declined at once instead of waiting for an answer that cannot come; the stored answer's tool list marks it `declined`.
    */
   textOnly?: boolean | undefined;

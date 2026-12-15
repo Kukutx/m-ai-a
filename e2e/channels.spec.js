@@ -1,6 +1,6 @@
 import { expect, expectAccessible, openPage, seed, signIn, test } from "./helpers.js";
 
-// Channels (1.0.51) in the console, with the simulator: no outside account and no model (extractive answers).
+// Channels (1.0.52) in the console, with the simulator: no outside account and no model (extractive answers).
 // A channel starts off, is switched on from its form, answers what is written in Try it with its sources, and a
 // request for a person reaches the Inbox marked with the channel.
 

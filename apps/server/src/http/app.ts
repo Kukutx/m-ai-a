@@ -198,7 +198,7 @@ export function createApp(s: Services): Hono<AppEnv> {
     maxSize: attachmentMax + 1024,
     onError: (c) => c.json({ error: { code: ErrorCode.FileTooLarge, message: "file too large", details: { limit: attachmentMax } } } satisfies ErrorBody, 413),
   });
-  // A messaging provider may send several messages in one call (channels, 1.0.51).
+  // A messaging provider may send several messages in one call (channels, 1.0.52).
   const channelLimit = bodyLimit({ maxSize: 1024 * 1024, onError: tooLarge });
   app.use("/v1/*", async (c, next) => {
     if (c.req.path.startsWith("/v1/admin/") || c.req.path.startsWith("/v1/platform/")) return next();

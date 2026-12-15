@@ -261,7 +261,7 @@ const EnvSchema = z.object({
   /** Allow actions, webhooks and MCP servers on private/loopback addresses (self-hosted intranets). */
   OUTBOUND_ALLOW_PRIVATE_NETWORKS: bool.default(false),
   /**
-   * Channels (1.0.51): hosts a channel's provider address may use in production besides the providers' own
+   * Channels (1.0.52): hosts a channel's provider address may use in production besides the providers' own
    * (api.telegram.org, graph.facebook.com), comma-separated: a partner gateway, your own Bot API server; `host:port` for
    * a port other than 443 (`host:443` is the host alone). Empty: only the providers' own. OUTBOUND_ALLOW_PRIVATE_NETWORKS
    * does not widen this list. Not needed outside production, where any host is taken.

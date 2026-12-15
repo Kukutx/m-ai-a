@@ -509,7 +509,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "delete", path: "/v1/admin/subjects/{subjectId}", tag: A, summary: "Erase all data of one visitor or user",
       description:
         "Right to erasure: deletes every conversation of the subject (e.g. `user:123` or `anon:...`) across all widgets, and what assistants remember about them. " +
-        "A person on a channel (`channel:<thread id>`, found with GET /v1/admin/channels/threads, 1.0.51) loses their address and the channel's rows too.",
+        "A person on a channel (`channel:<thread id>`, found with GET /v1/admin/channels/threads, 1.0.52) loses their address and the channel's rows too.",
       auth: "admin", response: { status: 200, schema: z.object({ deletedConversations: z.number().int(), deletedMemories: z.number().int(), deletedChannelThreads: z.number().int().optional() }) },
     },
     async (c) => {

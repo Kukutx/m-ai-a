@@ -77,7 +77,7 @@ export interface Messages {
   /** Under an answer citing a passage in another language: `{language}`, its name in this language; `{refs}`, the citation markers ([1], [2]). */
   officialIn: string;
   /**
-   * Lines a channel (a chat app such as Telegram or WhatsApp; 1.0.51, see channels/) sends besides answers, in the
+   * Lines a channel (a chat app such as Telegram or WhatsApp; 1.0.52, see channels/) sends besides answers, in the
    * person's language. The AI notice that opens each conversation is the assistant's disclaimer, else
    * `newAssistant.disclaimer`; the card offering a person is `handoffCard`, as in the widget.
    */

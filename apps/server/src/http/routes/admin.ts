@@ -438,7 +438,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     badRequest("invalid body", [{ path: "access", message: "a channel widget is used by everyone: nobody signs in on a messaging service", code: "custom", reason: "channel_access" }]);
   route(app, {
       method: "get", path: "/v1/admin/widgets", tag: A, summary: "List widgets",
-      description: "`?kind=website` or `?kind=channel` lists one kind (1.0.51); without it, every widget.",
+      description: "`?kind=website` or `?kind=channel` lists one kind (1.0.52); without it, every widget.",
       auth: "admin", query: WidgetListQuery, response: { status: 200, schema: z.array(Widget) },
     },
     async (c, { query }) => {
@@ -451,7 +451,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       method: "post", path: "/v1/admin/widgets", tag: A, summary: "Create a widget",
       description:
         "Returns the identity secret ONCE. Keep it on your backend; it signs user tokens. " +
-        "`kind: \"channel\"` (1.0.51) makes a widget for a messaging service, connected with PUT /v1/admin/widgets/{id}/channel: it starts " +
+        "`kind: \"channel\"` (1.0.52) makes a widget for a messaging service, connected with PUT /v1/admin/widgets/{id}/channel: it starts " +
         "paused (the channel is off until POST …/resume), is used by everyone (`access: \"signed-in\"` is refused) and runs on no site.",
       auth: "admin", body: WidgetInput, response: { status: 201, schema: CreatedWidget },
     },
@@ -535,7 +535,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         "Questions, new conversations, searches and help-center reads are taken again at once on every server instance (a pause an instance still " +
         "holds in its copy of the widget is confirmed on the database first); pages loaded from now on show the chat as before (within a minute). " +
         "Nothing to do when it runs. Recorded in the audit log (`widgets.resume`). " +
-        "A channel widget (1.0.51) is switched on: it needs its connection with every required field (409 `not_connected`, `missing_fields` " +
+        "A channel widget (1.0.52) is switched on: it needs its connection with every required field (409 `not_connected`, `missing_fields` " +
         "with `fields`, or `secret_unreadable`).",
       auth: "admin", response: { status: 200, schema: Widget },
     },

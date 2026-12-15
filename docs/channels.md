@@ -2,7 +2,7 @@
 
 A **channel** puts the assistant on a messaging service: people write to your organization's Telegram bot or WhatsApp number, the assistant answers there from the same knowledge, and a request for a person reaches the same **Inbox** as the website's. A channel is a widget of kind `channel`: its assistant, language, daily budget, retention, privacy notice and readiness check work as for a website widget, and its conversations are ordinary conversations.
 
-Nothing more is installed: the adapters are part of the server (1.0.51), and every channel is **off** until someone switches it on. The server needs its public HTTPS address (`PUBLIC_BASE_URL`, with a certificate from a public authority) and outgoing HTTPS to the provider.
+Nothing more is installed: the adapters are part of the server (1.0.52), and every channel is **off** until someone switches it on. The server needs its public HTTPS address (`PUBLIC_BASE_URL`, with a certificate from a public authority) and outgoing HTTPS to the provider.
 
 - [Set up Telegram](#telegram)
 - [Set up WhatsApp with Meta's test number](#whatsapp)
@@ -163,7 +163,7 @@ Each feature of the website chat, as a text-only client shows it:
 
 ## What was tried, and how
 
-Every adapter declares, for each capability, how it was tried (`evidence` in `GET /v1/admin/channels/adapters`): `real_account`, `simulator` (through the whole core), `unit_test` (the provider's documented formats and a local stand-in of its API) or `blocked` (not tried, with the reason). In 1.0.51 **no capability has been tried with a real account yet**: Telegram with a real bot and WhatsApp with Meta's test number come next, and their entries change to `real_account` once done.
+Every adapter declares, for each capability, how it was tried (`evidence` in `GET /v1/admin/channels/adapters`): `real_account`, `simulator` (through the whole core), `unit_test` (the provider's documented formats and a local stand-in of its API) or `blocked` (not tried, with the reason). In 1.0.52 **no capability has been tried with a real account yet**: Telegram with a real bot and WhatsApp with Meta's test number come next, and their entries change to `real_account` once done.
 
 | Capability | Telegram | WhatsApp | Simulator |
 | --- | --- | --- | --- |

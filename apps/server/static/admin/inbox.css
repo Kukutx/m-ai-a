@@ -125,7 +125,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-msg.ai .ib-msg-body{background:var(--panel);border:1px solid var(--border)}
 .ib-msg-body .body{white-space:pre-wrap;overflow-wrap:anywhere}
 .ib-msg-body .thumbs:empty{display:none}
-/* A channel conversation (1.0.51): under each reply, whether it reached the person. */
+/* A channel conversation (1.0.52): under each reply, whether it reached the person. */
 .ib-slot:empty{display:none}
 
 /* ------------------------------------------------------------ composer */

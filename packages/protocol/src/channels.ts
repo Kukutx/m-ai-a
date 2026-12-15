@@ -1,5 +1,5 @@
 /**
- * Channels beyond the widget (1.0.51): a widget of kind `channel` answers on a messaging service (a chat app such as
+ * Channels beyond the widget (1.0.52): a widget of kind `channel` answers on a messaging service (a chat app such as
  * Telegram or WhatsApp) through an adapter. These are the admin API's shapes; nothing here names a provider: each
  * adapter describes its own connection fields (ChannelField), so a console draws one form for every adapter. A channel
  * is switched on and off with the widget's pause (POST /v1/admin/widgets/{id}/resume and …/pause): a new channel

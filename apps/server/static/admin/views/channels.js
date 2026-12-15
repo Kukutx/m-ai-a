@@ -1,5 +1,5 @@
 // ------------------------------------------------------------------ channels
-// Channel widgets (1.0.51): the assistant on a messaging service (Telegram, WhatsApp…). A thin page over the admin API
+// Channel widgets (1.0.52): the assistant on a messaging service (Telegram, WhatsApp…). A thin page over the admin API
 // (/channels, /widgets/{id}/channel and its actions; the widget's pause and resume are the switch). The connection form
 // is drawn from each adapter's field list (GET /channels/adapters), so a new adapter needs no code here: its English
 // labels show until translations are added below.

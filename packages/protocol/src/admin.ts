@@ -1206,8 +1206,8 @@ export const Widget = z.object({
   assistantId: Id,
   name: z.string(),
   /**
-   * `website` (the chat on a site) or `channel` (a messaging service, connected in `/widgets/{id}/channel`; 1.0.51).
-   * Absent before 1.0.51 (= website).
+   * `website` (the chat on a site) or `channel` (a messaging service, connected in `/widgets/{id}/channel`; 1.0.52).
+   * Absent before 1.0.52 (= website).
    */
   kind: WidgetKind.default("website"),
   allowedOrigins: z.array(z.string()),
@@ -1380,7 +1380,7 @@ const WidgetFields = {
 
 export const WidgetInput = z.object({
   /**
-   * Set once, at creation (1.0.51): a channel widget answers on a messaging service and has no page of its own (no
+   * Set once, at creation (1.0.52): a channel widget answers on a messaging service and has no page of its own (no
    * public config or sessions); it starts paused (off) and is switched on with POST /v1/admin/widgets/{id}/resume.
    */
   kind: WidgetKind.default("website"),
@@ -2287,7 +2287,7 @@ export const AdminConversation = z.object({
   assignee: z.object({ id: Id.nullable(), name: z.string() }).nullable().optional(),
   /** When the visitor acknowledged the widget's privacy notice here (1.0.43); null = not asked or not given. */
   privacyAcknowledgedAt: Timestamp.nullable().optional(),
-  /** The channel the conversation came from (1.0.51); null for a website widget. Its details: GET /v1/admin/conversations/{id}/channel. */
+  /** The channel the conversation came from (1.0.52); null for a website widget. Its details: GET /v1/admin/conversations/{id}/channel. */
   channel: ChannelMark.nullable().optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
