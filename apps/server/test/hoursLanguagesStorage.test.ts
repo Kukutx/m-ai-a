@@ -40,7 +40,10 @@ import { PUBLIC_CASES, promptCases } from "./fixtures/p047Cases.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const SITE = "https://www.example.org";
-/** Outputs of 1.0.46 (2f171a1) for the inputs of p047Cases.ts; system prompts with the citation rule's new sentence of 1.0.47. */
+/**
+ * Outputs of 1.0.46 (2f171a1) for the inputs of p047Cases.ts; system prompts with the citation rule's new sentence of
+ * 1.0.47 and the sentence of 1.0.50 on events that began earlier and are still on.
+ */
 const BEFORE = JSON.parse(readFileSync(new URL("./fixtures/p047-1.0.46.json", import.meta.url), "utf8")) as { publicConfig: Record<string, string>; prompts: Record<string, string> };
 
 /** Stored values that could not be read, as the server would log them. */
