@@ -142,6 +142,8 @@ class App {
   private titleSub!: HTMLDivElement;
   private aiDesc!: HTMLSpanElement;
   private subtitle!: HTMLParagraphElement;
+  /** This open hides the conversation until it has decided whether to ask first (decide). */
+  private veiled = false;
   private avatar!: HTMLDivElement;
   private backBtn!: HTMLButtonElement;
   private handoffBtn!: HTMLButtonElement;
@@ -1316,9 +1318,11 @@ class App {
     const t = env.t;
     const v = this.nav.view;
     const main = v === "chat" || v === "home" || v === "signin" || v === "paused";
-    // Waiting: said once, by the strip where it shows.
-    const status =
-      human.mode === "human" && human.agentName
+    // Waiting: said once, by the strip where it shows. Nothing of a conversation the open may ask about (decide), as
+    // nothing of one held behind the question.
+    const status = this.veiled
+      ? null
+      : human.mode === "human" && human.agentName
         ? t.handoffWith.replace("{name}", human.agentName)
         : (human.pending || human.mode === "human") && this.waitShown() === null
           ? t.handoffWaiting
@@ -1560,14 +1564,22 @@ class App {
   }
 
   /**
-   * Until this open has decided whether to ask first (resumeGate, 1.0.50): the conversation out of sight (`veil`), the
-   * message box out of reach, no answer to other tabs, and a question or a request for a person sent meanwhile waits.
-   * The open's number.
+   * Until this open has decided whether to ask first (resumeGate, 1.0.50): the conversation out of sight (`veil`), its
+   * draft too (the words in the box, the files in the tray, what was last read out: the question may put them away for
+   * whoever opens the chat next), the message box out of reach, no answer to other tabs, and a question or a request for
+   * a person sent meanwhile waits. The open's number.
    */
   private decide(veil: boolean): number {
     if (!this.deciding) this.decision = new Promise((r) => (this.decisionMade = r));
+    this.veiled = veil || (this.deciding && this.veiled);
     this.deciding = true;
-    if (veil) this.body.style.visibility = "hidden";
+    if (this.built) this.syncSubtitle();
+    if (veil) {
+      this.body.style.visibility = "hidden";
+      this.composer.footer.style.visibility = "hidden";
+      // What was last read out goes too (one about to be read out now still is).
+      this.live.textContent = "";
+    }
     this.body.setAttribute("aria-busy", "true");
     this.composer.footer.inert = true;
     return ++this.gateSeq;
@@ -1577,7 +1589,10 @@ class App {
   private decided(seq?: number) {
     if (seq !== undefined && seq !== this.gateSeq) return;
     this.deciding = false;
+    this.veiled = false;
+    if (this.built) this.syncSubtitle();
     this.body.style.visibility = "";
+    this.composer.footer.style.visibility = "";
     this.body.removeAttribute("aria-busy");
     this.composer.footer.inert = false;
     this.decisionMade();

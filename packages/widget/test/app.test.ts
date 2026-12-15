@@ -4444,16 +4444,24 @@ describe("files picked (1.0.50)", () => {
   /**
    * A person handles conv_1 (this tab had it open, so the first open shows it); a picture picked for them and words in
    * the box; the chat closed and opened again: the question shows. `pictures`: the assistant's model sees pictures too.
-   * `route` answers first; `upload` answers the picture's upload (default: stored as att_8).
+   * `route` answers first; `upload` answers the picture's upload (default: stored as att_8); `settings` go into the
+   * settings, whose answer waits for what `settingsWait` returns; `closing` runs before the close, `reopened` as the chat
+   * is opened again.
    */
-  const heldWithPicture = async (opts: { pictures?: boolean; route?: Route; upload?: () => Response } = {}) => {
+  const heldWithPicture = async (
+    opts: { pictures?: boolean; route?: Route; upload?: () => Response; settings?: Json; settingsWait?: () => Promise<void> | null; reopened?: (w: ReturnType<typeof mount>) => Promise<void>; closing?: (w: ReturnType<typeof mount>) => void } = {},
+  ) => {
     sessionStorage.clear();
     sessionStorage.setItem("m-ai-a:wgt_1:open", "1");
     vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
     const w = mount(undefined, { resumeConversation: "ask" }, (path, method, body, init) => {
       const own = opts.route?.(path, method, body, init);
       if (own) return own;
-      if (path.endsWith("/config")) return json({ ...config({ resumeConversation: "ask" }), mainLocale: "it", texts: { en: { name: "Town office", greeting: "Good morning", suggestions: [], links: [] } }, languages: { it: { name: "Italiano" }, en: { name: "English" } }, features: { ...(config().features as Json), attachments: !!opts.pictures, files: false, attachmentsToPerson: true } });
+      if (path.endsWith("/config")) {
+        const settings = json({ ...config({ resumeConversation: "ask" }), mainLocale: "it", texts: { en: { name: "Town office", greeting: "Good morning", suggestions: [], links: [] } }, languages: { it: { name: "Italiano" }, en: { name: "English" } }, features: { ...(config().features as Json), attachments: !!opts.pictures, files: false, attachmentsToPerson: true }, ...opts.settings });
+        const wait = opts.settingsWait?.();
+        return wait ? wait.then(() => settings) : settings;
+      }
       if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
       if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode: "human", agentName: "Maria Rossi" });
       if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return opts.upload?.() ?? stored("att_8", "foto.png");
@@ -4471,8 +4479,10 @@ describe("files picked (1.0.50)", () => {
     const input = w.$<HTMLTextAreaElement>(".ga-input")!;
     input.value = "Ecco la foto";
     input.dispatchEvent(new Event("input"));
+    opts.closing?.(w);
     w.handle.close();
     w.handle.open();
+    await opts.reopened?.(w);
     await until(() => w.$(".ga-resume"));
     await tick();
     const choose = (text: string) => (w.$$(".ga-resume .ga-btn").find((b) => b.textContent === text) as HTMLButtonElement).click();
@@ -4490,6 +4500,54 @@ describe("files picked (1.0.50)", () => {
     expect(w.root.textContent, label).not.toContain("Ecco la foto");
     expect(w.$$("img").filter((i) => i.getAttribute("src")?.startsWith("blob:")), label).toEqual([]);
   };
+
+  it("opened again after a close: nothing of the draft or of who answers shows or is read out while the chat decides whether to ask, also while the settings are read again", async () => {
+    for (const slow of [false, true]) {
+      // What of the draft a visitor sees or hears at each moment from the open to the question.
+      const seen: string[][] = [];
+      let reads = 0;
+      let release = () => {};
+      const waiting = new Promise<void>((r) => (release = r));
+      const shown = (el: Element | null) => {
+        for (let e = el as HTMLElement | null; e; e = e.parentElement) if (e.hidden || e.style.visibility === "hidden" || e.style.display === "none") return false;
+        return !!el;
+      };
+      const draftShown = (w: ReturnType<typeof mount>) => {
+        const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+        return [
+          ...(shown(input) && input.value ? [`words: ${input.value}`] : []),
+          ...w.$$(".ga-tray-item").filter(shown).map(() => "picture"),
+          ...(/foto|Ecco/.test(w.$(".ga-sr[aria-live]")?.textContent ?? "") ? ["read out"] : []),
+          // Who answers in it: the conversation's, as nothing of it shows until Continue.
+          ...(shown(w.$(".ga-subtitle")) && w.$(".ga-subtitle")!.textContent!.includes("Maria Rossi") ? ["subtitle"] : []),
+        ];
+      };
+      const { w } = await heldWithPicture({
+        // Operator hours whose closing time has passed: the settings are read again at each open, here slowly after the close.
+        settings: slow ? { handoff: { enabled: true, url: null, label: null, availability: { open: true, closesAt: OLD } } } : {},
+        settingsWait: () => (slow && ++reads > 1 ? waiting : null),
+        // The person's last message, read out as it came (the live region keeps it).
+        closing: (v) => void (v.$(".ga-sr[aria-live]")!.textContent = "Maria Rossi: Mi mandi la foto del contatore?"),
+        reopened: async (v) => {
+          seen.push(draftShown(v));
+          for (let i = 0; i < 30 && !v.$(".ga-resume"); i++) {
+            await tick(10);
+            if (!v.$(".ga-resume")) seen.push(draftShown(v));
+            if (i === 10) release();
+          }
+          release();
+        },
+      });
+      const label = slow ? "settings read again" : "settings as read";
+      expect(seen.length, label).toBeGreaterThan(1);
+      expect(seen.filter((s) => s.length), label).toEqual([]);
+      if (slow) expect(reads, label).toBeGreaterThan(1);
+      // Then the question, the draft put away behind it, the box in sight again.
+      expect(shown(w.$(".ga-input")), label).toBe(true);
+      expect(draftShown(w), label).toEqual([]);
+      w.handle.destroy();
+    }
+  });
 
   it("closed with a picture picked for the person and asked whether to continue: out of sight until Continue brings it back; New conversation deletes it", async () => {
     for (const [choice, pictures] of [
