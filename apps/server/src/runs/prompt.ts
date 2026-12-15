@@ -632,15 +632,34 @@ function readReferences(text: string, into: { labels: Set<number>; defined: Set<
 /** Numbers a reference-style label shows and a definition gives an address: the link's, never changed. */
 const pinnedOf = (refs: { labels: Set<number>; defined: Set<number> }) => new Set([...refs.labels].filter((n) => refs.defined.has(n)));
 
-type PagePassage = Pick<SourcePassage, "index" | "documentId" | "url" | "title" | "heading" | "official">;
+type PagePassage = Pick<SourcePassage, "index" | "documentId" | "sourceId" | "url" | "title" | "heading" | "published" | "eventStart" | "official">;
+
+/**
+ * A title as documents at one address are told apart, as eventsInRange tells events apart: case, accents and every run
+ * of characters that are not letters or digits set aside (apostrophes, punctuation, spaces). A title of such characters
+ * only stays as it is.
+ */
+const foldedTitle = (title: string | null | undefined): string =>
+  (title ?? "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim() || (title ?? "");
 
 /**
  * The number each source number stands under, as an answer is read from its start: the same document, or
- * the same page address (pageAddress); in a PDF, each of its pages is a page (pdfPageOf). A page keeps the number the
- * answer gives it first; a later number of that page becomes that one. A pinned number keeps its own.
+ * the same page address (pageAddress) in another source; in a PDF, each of its pages is a page (pdfPageOf). A page
+ * keeps the number the answer gives it first; a later number of that page becomes that one. A pinned number keeps its
+ * own. Documents at one address are one page only when they are one item, whatever their sources: one title once
+ * folded (foldedTitle), and the same event start and publication day where both have them. Others stay apart: items that
+ * link to one page (a list of questions, a calendar, the home page) and another source's page at that address, since
+ * under one number one would cite the other; one page whose two sources word its title differently gets two rows. A
+ * passage joins a page only when it is one page with each passage already under it.
  */
 class PageNumbers {
-  private readonly lead = new Map<string, number>();
+  /** For each document and each address (in a PDF, with its page): the numbers of its rows, in the order they came. */
+  private readonly leads = new Map<string, number[]>();
   /** Numbers that stand under another: their page's number. */
   readonly to = new Map<number, number>();
   /** Each page's number, with the numbers it stands for in the order they came. */
@@ -654,14 +673,29 @@ class PageNumbers {
     if (!s || this.to.has(n) || this.rows.has(n)) return;
     const page = pdfPageOf(s.heading) ?? "";
     const keys = [`document\n${s.documentId}\n${page}`, ...(s.url ? [`address\n${pageAddress(s.url)}\n${page}`] : [])];
-    const same = this.pinned.has(n) ? undefined : keys.map((k) => this.lead.get(k)).find((x) => x !== undefined);
+    // The first row of one of its keys whose every passage is of its page (not only the row's first: another source's
+    // page at an address two items of one source share is one page with each of them, but they are not one page).
+    const same = this.pinned.has(n)
+      ? undefined
+      : keys.flatMap((k) => this.leads.get(k) ?? []).find((x) => this.rows.get(x)!.every((m) => this.onePage(this.passage.get(m)!, s)));
     if (same !== undefined) {
       this.to.set(n, same);
       this.rows.get(same)!.push(n);
       return;
     }
-    for (const k of keys) if (!this.lead.has(k)) this.lead.set(k, n);
+    for (const k of keys) this.leads.set(k, [...(this.leads.get(k) ?? []), n]);
     this.rows.set(n, [n]);
+  }
+  /**
+   * Whether two passages that share a key are of one page: one document, a passage whose source is not known, or
+   * documents with one folded title and the same event start (whole) and publication day (its date) where both have
+   * them, in one source (a page sent in parts) or in two (a page reached through two sources). A weekly market on two
+   * days is two events, as eventsInRange tells them apart.
+   */
+  private onePage(a: PagePassage, b: PagePassage): boolean {
+    if (a.documentId === b.documentId || !a.sourceId || !b.sourceId) return true;
+    const agree = (x: string | null | undefined, y: string | null | undefined) => !x || !y || x === y;
+    return foldedTitle(a.title) === foldedTitle(b.title) && agree(a.eventStart, b.eventStart) && agree(a.published?.slice(0, 10), b.published?.slice(0, 10));
   }
 }
 
