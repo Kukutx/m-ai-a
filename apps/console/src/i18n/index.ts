@@ -8,6 +8,7 @@ import itCommon from "./it/common.json";
 import itGallery from "./it/gallery.json";
 import itShell from "./it/shell.json";
 import itSettings from "./it/settings.json";
+import itShared from "./it/shared.json";
 import itSignin from "./it/signin.json";
 import itUsage from "./it/usage.json";
 import itWidgets from "./it/widgets.json";
@@ -18,11 +19,12 @@ export const FILES: Record<string, Catalog> = {
   "it/gallery.json": itGallery,
   "it/shell.json": itShell,
   "it/settings.json": itSettings,
+  "it/shared.json": itShared,
   "it/signin.json": itSignin,
   "it/usage.json": itUsage,
   "it/widgets.json": itWidgets,
 };
 
 export const CATALOGS: Partial<Record<Lang, Catalog>> = {
-  it: { ...kitIt, ...itCommon, ...itShell, ...itSettings, ...itSignin, ...itUsage, ...itWidgets, ...itGallery },
+  it: { ...kitIt, ...itCommon, ...itShell, ...itSettings, ...itShared, ...itSignin, ...itUsage, ...itWidgets, ...itGallery },
 };
