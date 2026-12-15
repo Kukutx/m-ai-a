@@ -96,7 +96,7 @@ describe.skipIf(!DB)("theme pictures in the admin API and the public config (pos
     expect(after.theme).not.toHaveProperty("welcomeImageUrl");
   });
 
-  it("how an empty chat starts (1.0.50): as saved; not saved, the start screen with its picture for a widget with one, else a conversation, in the admin API and the public config", async () => {
+  it("how an empty chat starts (1.0.50): as saved; not saved, the start screen with its picture for a widget with one, else a conversation; in the admin API, and hero in the public config", async () => {
     const cases: [Record<string, unknown>, "bubble" | "hero"][] = [
       // As a widget saved before 1.0.50: a picture and no welcomeStyle keeps the start screen it had.
       [{ welcomeImageUrl: SET.welcomeImageUrl }, "hero"],
@@ -112,7 +112,8 @@ describe.skipIf(!DB)("theme pictures in the admin API and the public config (pos
       expect(row!.theme.welcomeStyle, what).toBe(theme.welcomeStyle);
       expect(w.theme.welcomeStyle, what).toBe(style);
       expect((await json(req("GET", `/v1/admin/widgets/${w.id}`), 200)).theme.welcomeStyle, what).toBe(style);
-      expect((await config(w.id)).theme.welcomeStyle, what).toBe(style);
+      // Visitors get `hero` only: without it the widget starts as a conversation, so the config stays as it was.
+      expect((await config(w.id)).theme.welcomeStyle, what).toBe(style === "hero" ? "hero" : undefined);
     }
   });
 
