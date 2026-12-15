@@ -85,6 +85,11 @@ export const GROUPS: readonly Group[] = [
 
 export const ACCOUNT_PAGE: Page = { id: "account", title: msg("My account"), icon: Activity, perm: null, built: false };
 
+/** The page id of an address inside the console ("/console/widgets" or the router's "/widgets"). */
+export function currentPageId(pathname: string): string {
+  return pathname.replace(/^\/(console(\/|$))?/, "").split("/")[0] ?? "";
+}
+
 export function findPage(id: string): { page: Page; group: Group | null } | null {
   for (const group of GROUPS) {
     const page = group.pages.find((p) => p.id === id);

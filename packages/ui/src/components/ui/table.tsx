@@ -56,7 +56,8 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted",
+        // m-ai-a: rows parted by the quiet inner line; the header's own line is the card's border colour.
+        "border-b border-divider transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted [thead_&]:border-border [thead_&]:hover:bg-transparent",
         className
       )}
       {...props}
@@ -70,7 +71,8 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
       data-slot="table-head"
       className={cn(
         // m-ai-a: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
-        "h-10 px-2 text-left align-middle font-medium text-foreground first:pl-4 last:pr-4 [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
+        // m-ai-a: headings as small upper-case labels (the designer's 10.5 px, here the theme's smallest text).
+        "h-10 px-3 text-left align-middle text-2xs font-semibold tracking-label text-muted-foreground uppercase first:pl-4.5 last:pr-4.5 [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
         className
       )}
       {...props}
@@ -83,7 +85,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "p-2 align-middle first:pl-4 last:pr-4 [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
+        "px-3 py-2.75 align-middle first:pl-4.5 last:pr-4.5 [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
         className
       )}
       {...props}

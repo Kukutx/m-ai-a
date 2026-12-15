@@ -1,20 +1,30 @@
-/** A page's title and one line about it; the title takes focus when the page opens (design §6.3). */
+/**
+ * A page's title, the line above it that says where the page is (its group in the menu, or the console), and one
+ * line about it; the title takes focus when the page opens (design §6.3).
+ */
 import * as React from "react";
+import { useRouterState } from "@tanstack/react-router";
+import { useI18n } from "@m-ai-a/ui/i18n";
+import { currentPageId, findPage } from "./nav";
 
 export function PageHeading({ title, description, actions }: { title: string; description?: string; actions?: React.ReactNode }) {
+  const { t } = useI18n();
   const ref = React.useRef<HTMLHeadingElement>(null);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const group = findPage(currentPageId(pathname))?.group?.label;
   React.useEffect(() => {
     document.title = title;
     // Focus moves to the new page's title only after a navigation, not on first load.
     if (document.activeElement && document.activeElement !== document.body) ref.current?.focus({ preventScroll: true });
   }, [title]);
   return (
-    <div className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-end sm:justify-between">
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <h1 ref={ref} tabIndex={-1} className="text-2xl font-semibold tracking-tight outline-none">
+    <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="text-2xs font-semibold tracking-label text-primary uppercase">{group ? t(group) : t("Admin console")}</p>
+        <h1 ref={ref} tabIndex={-1} className="font-heading text-2xl font-bold text-heading outline-none">
           {title}
         </h1>
-        {description ? <p className="max-w-prose text-muted-foreground">{description}</p> : null}
+        {description ? <p className="mt-1 max-w-prose text-muted-foreground">{description}</p> : null}
       </div>
       {actions ? <div className="flex shrink-0 gap-2">{actions}</div> : null}
     </div>

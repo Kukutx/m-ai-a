@@ -1,9 +1,10 @@
 /**
- * Light, dark or the system's choice (the person's), and the organisation's accent colour on top of the token theme
- * (design §4.5 rule 2: defaults, profile, the organisation's brand, the person's light or dark).
+ * The installation's theme (data-console-theme on <html>), light, dark or the system's choice (the person's), and
+ * the organisation's accent colour on top (design §4.5 rule 2: defaults, profile, the organisation's brand, the
+ * person's light or dark).
  */
 import * as React from "react"
-import { BRAND_VARS, brandVars } from "@m-ai-a/tokens"
+import { BRAND_VARS, brandVars, DEFAULT_THEME, THEME_ATTRIBUTE, themeOf, type ThemeName } from "@m-ai-a/tokens"
 
 export type ThemeChoice = "light" | "dark" | "system"
 const KEY = "m-ai-a-console-theme"
@@ -24,11 +25,33 @@ export function isDark(choice: ThemeChoice): boolean {
 
 let brandAccent: string | null = null
 
-/** The organisation's accent, made readable as text, button and hovered button on the current scheme's surfaces. */
+/** The theme named on <html> (the server writes it into the page; setThemeName changes it). */
+export function currentThemeName(): ThemeName {
+  return themeOf(document.documentElement.getAttribute(THEME_ATTRIBUTE))
+}
+
+/**
+ * The organisation's accent, worked out by the current theme's rules (its gradient, its tints) and made readable
+ * on the current scheme's surfaces.
+ */
 function paintBrand(dark: boolean) {
   const style = document.documentElement.style
   for (const v of BRAND_VARS) style.removeProperty(v)
-  for (const [k, v] of Object.entries(brandVars(brandAccent, dark ? "dark" : "light"))) style.setProperty(k, v)
+  for (const [k, v] of Object.entries(brandVars(brandAccent, dark ? "dark" : "light", currentThemeName()))) style.setProperty(k, v)
+}
+
+/**
+ * Sets the installation's theme as the server names it (an unknown name is the default, which needs no attribute)
+ * and repaints the organisation's colour by its rules. `undefined`: the server did not say; the page keeps the theme
+ * it was served with.
+ */
+export function setThemeName(name: string | null | undefined): void {
+  if (name === undefined) return
+  const theme = themeOf(name)
+  const root = document.documentElement
+  if (theme === DEFAULT_THEME) root.removeAttribute(THEME_ATTRIBUTE)
+  else root.setAttribute(THEME_ATTRIBUTE, theme)
+  paintBrand(root.classList.contains("dark"))
 }
 
 export function applyTheme(choice: ThemeChoice): void {

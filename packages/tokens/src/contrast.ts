@@ -6,7 +6,7 @@
  */
 import { HOVER_ALPHA } from "./accent.ts";
 import { contrast, mix, toHex } from "./color.ts";
-import { consoleDark, consoleLight } from "./console.ts";
+import { THEME_NAMES, THEMES, themeColors, worstOnGradient, type ThemeName } from "./themes.ts";
 import { widgetDark, widgetLight, widgetProfiles, type ProfileName } from "./widget.ts";
 
 export interface Pair {
@@ -22,43 +22,100 @@ export interface Pair {
 
 const text = (fg: string, bg: string): Pair => ({ fg, bg, min: 4.5 });
 const ui = (fg: string, bg: string): Pair => ({ fg, bg, min: 3 });
-const hover = (fg: string, bg: string, over: string): Pair => ({ fg, bg, min: 4.5, over });
-const onAlpha = (fg: string, bg: string, over: string, alpha: number, scheme: "light" | "dark"): Pair => ({ fg, bg, min: 4.5, over, alpha, scheme });
 
 export const consolePairs: readonly Pair[] = [
   text("foreground", "background"),
+  text("foreground", "card"),
   text("card-foreground", "card"),
   text("popover-foreground", "popover"),
+  text("heading", "background"),
+  text("heading", "card"),
   text("primary-foreground", "primary"),
-  // A main button under the pointer (`hover:bg-primary/90`).
-  hover("primary-foreground", "primary", "background"),
-  hover("primary-foreground", "primary", "card"),
+  // A control filled with the primary under the pointer (a chosen option, a checkbox): `hover:bg-primary-hover`.
+  text("primary-foreground", "primary-hover"),
+  // The main button's text on each stop of its fill, at rest and under the pointer (the whole gradient: gradientPairs).
+  text("button-foreground", "button-from"),
+  text("button-foreground", "button-via"),
+  text("button-foreground", "button-to"),
+  text("button-foreground", "button-hover-from"),
+  text("button-foreground", "button-hover-via"),
+  text("button-foreground", "button-hover-to"),
+  // The main button and a switch that is on stand apart from the card and the page they sit on.
+  ui("button-from", "card"),
+  ui("button-via", "card"),
+  ui("button-to", "card"),
+  ui("button-from", "background"),
+  ui("button-via", "background"),
+  ui("button-to", "background"),
   text("secondary-foreground", "secondary"),
   text("muted-foreground", "background"),
   text("muted-foreground", "card"),
   text("muted-foreground", "muted"),
   text("muted-foreground", "sidebar"),
+  // Hints inside a field, and the placeholder of an empty one.
+  text("muted-foreground", "field"),
+  text("placeholder", "field"),
+  text("foreground", "field"),
   text("accent-foreground", "accent"),
   text("primary", "background"),
   text("primary", "card"),
+  // Links and icons in the primary on a tinted well (an assistant's message, an icon's circle).
+  text("primary", "accent"),
   text("destructive", "background"),
   text("destructive", "card"),
-  // The destructive button: solid in light (90 % under the pointer), 60 % in dark (50 % under the pointer).
-  { ...text("destructive-foreground", "destructive"), scheme: "light" },
-  { ...hover("destructive-foreground", "destructive", "background"), scheme: "light" },
-  { ...hover("destructive-foreground", "destructive", "card"), scheme: "light" },
-  onAlpha("destructive-foreground", "destructive", "background", 0.6, "dark"),
-  onAlpha("destructive-foreground", "destructive", "card", 0.6, "dark"),
-  onAlpha("destructive-foreground", "destructive", "background", 0.5, "dark"),
-  onAlpha("destructive-foreground", "destructive", "card", 0.5, "dark"),
+  // A destructive button or badge: solid, and under the pointer.
+  text("destructive-foreground", "destructive"),
+  text("destructive-foreground", "destructive-hover"),
+  // An error's message on its soft surface (an alert).
+  text("destructive", "destructive-soft"),
+  // State colours as text on the page and on cards (a delta, a note), besides their own soft surfaces below.
+  text("success", "card"),
+  text("success", "background"),
+  text("warning", "card"),
+  text("warning", "background"),
+  text("attention", "card"),
+  text("attention", "background"),
   text("sidebar-foreground", "sidebar"),
   text("sidebar-accent-foreground", "sidebar-accent"),
   text("sidebar-primary-foreground", "sidebar-primary"),
+  // The chosen menu entry: its text in the primary on both ends of its tint, and a hovered entry.
+  text("sidebar-primary", "tint-from"),
+  text("sidebar-primary", "tint-to"),
+  text("sidebar-primary", "sidebar-accent"),
+  text("sidebar-primary", "sidebar"),
+  // Status labels on their soft surface; a neutral one is muted-foreground on muted.
+  text("success", "success-soft"),
+  text("warning", "warning-soft"),
+  text("attention", "attention-soft"),
+  text("count-foreground", "count"),
+  // A chosen segment is a card with a primary border on the track; the others are text on the track.
+  text("foreground", "track"),
+  ui("primary", "track"),
   ui("input", "background"),
   ui("input", "card"),
+  ui("input", "field"),
   ui("ring", "background"),
   ui("ring", "card"),
   ui("sidebar-ring", "sidebar"),
+  // Chart lines and segments, and the parts of a chart that carry meaning (WCAG 1.4.11).
+  ui("chart-1", "card"),
+  ui("chart-2", "card"),
+  ui("chart-3", "card"),
+];
+
+/** Text on a gradient, measured at its worst point (themes.ts, worstOnGradient). */
+export interface GradientPair {
+  fg: string;
+  stops: readonly [string, string, string];
+  /** Where the middle stop sits, in percent; the theme's when not given (0: a two-stop gradient, from the first). */
+  via?: number;
+}
+
+export const gradientPairs: readonly GradientPair[] = [
+  { fg: "button-foreground", stops: ["button-from", "button-via", "button-to"] },
+  { fg: "button-foreground", stops: ["button-hover-from", "button-hover-via", "button-hover-to"] },
+  // The chosen menu entry's text on its tint (--tint-fill: from one stop to the other).
+  { fg: "sidebar-primary", stops: ["tint-from", "tint-from", "tint-to"], via: 0 },
 ];
 
 export const widgetPairs: readonly Pair[] = [
@@ -126,11 +183,25 @@ function measure(prefix: string, map: Readonly<Record<string, string>>, pairs: r
   return out;
 }
 
-/** Every pair of every surface, profile and scheme, measured. */
+/** Text on each gradient of a theme's colours (worked out from `accent` when given), at its worst point. */
+export function measureGradients(prefix: string, map: Readonly<Record<string, string>>, viaAt: number): Measured[] {
+  return gradientPairs.map((g) => {
+    const [a, b, c] = g.stops.map((s) => map[s]!) as [string, string, string];
+    return { fg: g.fg, bg: g.stops.join(">"), min: 4.5, key: `${prefix} ${g.fg}|${g.stops.join(">")}`, ratio: round2(worstOnGradient(map[g.fg]!, a, b, c, g.via ?? viaAt)) };
+  });
+}
+
+/** Every console pair of one theme and scheme, with an organisation's colour in the accent's place when given. */
+export function measureTheme(name: ThemeName, scheme: "light" | "dark", accent?: string): Measured[] {
+  const prefix = `console/${name}/${scheme}${accent ? `/${accent}` : ""}`;
+  const map = themeColors(name, scheme, accent);
+  return [...measure(prefix, map, consolePairs), ...measureGradients(prefix, map, THEMES[name].gradient?.via ?? 50)];
+}
+
+/** Every pair of every surface, theme, profile and scheme, measured. */
 export function measureAll(): Measured[] {
   const out: Measured[] = [];
-  out.push(...measure("console/default/light", consoleLight, consolePairs));
-  out.push(...measure("console/default/dark", consoleDark, consolePairs));
+  for (const name of THEME_NAMES) for (const scheme of ["light", "dark"] as const) out.push(...measureTheme(name, scheme));
   for (const name of Object.keys(widgetProfiles) as ProfileName[]) {
     const p = widgetProfiles[name];
     const light = { ...widgetLight, ...p.light };
