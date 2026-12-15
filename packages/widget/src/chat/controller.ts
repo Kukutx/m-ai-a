@@ -268,10 +268,10 @@ export class ChatController {
     if (!this.running && !this.messages.length && !this.held) this.conversationId = this.d.client.get("conversation");
   }
 
-  /** The conversation put out of sight by putAside(), until the visitor chooses. */
-  private held = false;
+  /** The conversation put out of sight by putAside(), until the visitor chooses: its id. */
+  private held: string | null = null;
   get isHeld(): boolean {
-    return this.held;
+    return this.held !== null;
   }
 
   /**
@@ -286,7 +286,7 @@ export class ChatController {
     this.human.reset();
     this.conversationId = null;
     this.messages = [];
-    this.held = !!id;
+    this.held = id;
     return id;
   }
 
@@ -350,7 +350,7 @@ export class ChatController {
   }
 
   setConversation(id: string | null) {
-    this.held = false;
+    this.held = null;
     if (id !== this.conversationId) {
       for (const u of this.imageUrls.values()) void u.then((x) => x && URL.revokeObjectURL(x));
       this.imageUrls.clear();
@@ -513,7 +513,8 @@ export class ChatController {
     // A question asked while the conversation is still loading waits for it, so it shows after
     // the history it continues; anything loading after that is then out of date.
     if (this.pendingLoad) {
-      const conversation = this.conversationId;
+      // Held behind the question: Continue loads that one, the same conversation.
+      const conversation = this.conversationId ?? this.held;
       const resets = this.resets;
       this.sendWaiting = true;
       try {

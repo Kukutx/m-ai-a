@@ -451,6 +451,8 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-search-input:focus-visible{outline:none}
 /* Phones zoom into fields under 16px: at least 16px on touch and small screens. After the rules above, which reset the font. */
 @media (pointer:coarse),(max-width:640px){.ga-input,.ga-search-input{font-size:max(16px,1em)}}
+/* the answers to "Continue your previous conversation?" on phones and touch screens: 44 px targets */
+@media (pointer:coarse),(max-width:640px){.ga-resume .ga-btn{min-height:44px}}
 .ga-help{display:flex;flex-direction:column;gap:10px}
 .ga-help-list{display:flex;flex-direction:column}
 .ga-help-row{display:flex;align-items:center;gap:10px;width:100%;text-align:start;font:inherit;color:var(--ga-fg);background:none;border:0;

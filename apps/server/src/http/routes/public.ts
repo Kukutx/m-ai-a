@@ -11,7 +11,7 @@ import {
   Session,
 } from "@m-ai-a/protocol";
 import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
-import { answerLanguagesOf, getAssistant, handoffOf, operatorOnline, pauseOf, styleOf, tenantOperatorHours, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
+import { answerLanguagesOf, getAssistant, handoffOf, operatorOnline, pauseOf, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
 import { availabilityText, hoursStatus, withPresence } from "../../runs/hours.js";
 import { messages } from "../../i18n/messages.js";
 import { publicTextsOf } from "../../i18n/versions.js";
@@ -67,7 +67,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
 
   /** The saved theme for visitors: `brand` becomes the address of the organization's logo, or the fallback icon without one. */
   async function publicTheme(widget: WidgetRow): Promise<PublicWidgetConfig["theme"]> {
-    const t = withoutFontDefaults(widget.theme);
+    const t = withoutFontDefaults(themeOf(widget));
     if (t.icon !== "brand") return { ...t, icon: t.icon };
     const logo = await cachedLogo(s.sql, widget.tenant_id);
     return { ...t, icon: BRAND_ICON_FALLBACK, iconUrl: logo ? widgetLogoUrl(s.cfg.PUBLIC_BASE_URL, widget.id, logo) : null };

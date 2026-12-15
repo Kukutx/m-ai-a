@@ -3629,6 +3629,23 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     expect(w.$$(".ga-msg").length).toBe(2);
   });
 
+  it("Continue, then a question at once: it waits for the conversation and goes on in it, not back into the box", async () => {
+    device();
+    const w = mount(undefined, ASK, stored);
+    w.handle.open();
+    await until(() => w.$(".ga-resume"));
+    button(w, "Continua").click();
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    input.value = "E il sabato?";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await until(() => w.sent.some((r) => r.path === "/v1/conversations/conv_1/runs"));
+    await until(() => w.$(".ga-msg-assistant .ga-actions") && w.$$(".ga-msg").length === 4);
+    expect(w.sent.filter((r) => r.path === "/v1/conversations" && r.method === "POST")).toHaveLength(0);
+    expect(w.$$(".ga-msg-user").map((m) => m.textContent)).toEqual([expect.stringContaining(SECRET), expect.stringContaining("E il sabato?")]);
+    expect(input.value).toBe("");
+  });
+
   it("New conversation: the old one goes from this device; a question instead of an answer starts a new one too", async () => {
     for (const how of ["button", "question"] as const) {
       device();
@@ -3775,6 +3792,34 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     a.handle.open();
     b.handle.open();
     await until(() => (a.$(".ga-resume") || shows(a)) && (b.$(".ga-resume") || shows(b)));
+    await tick();
+    expect([!!a.$(".ga-resume"), !!b.$(".ga-resume")]).toEqual([true, true]);
+    expect([shows(a), shows(b)]).toEqual([false, false]);
+    sessionStorage.clear();
+  });
+
+  it("two tabs that showed the conversation, closed, opening again at the same moment: both ask; a tab still deciding does not answer", async () => {
+    device();
+    const a = mount(undefined, ASK, stored);
+    const b = mount(undefined, ASK, stored);
+    // Both show it (the second is not asked: the first has it on screen), then both close: its messages stay in memory.
+    a.handle.open();
+    await until(() => a.$(".ga-resume"));
+    button(a, "Continua").click();
+    await until(() => shows(a));
+    b.handle.open();
+    await until(() => decided(b) && (b.$(".ga-resume") || shows(b)));
+    if (b.$(".ga-resume")) button(b, "Continua").click();
+    await until(() => shows(b));
+    // The focus on the page first: happy-dom cannot read one widget's focus while it is in the other's shadow root.
+    document.body.appendChild(document.createElement("button")).focus();
+    a.handle.close();
+    b.handle.close();
+    expect(sessionStorage.getItem("m-ai-a:wgt_1:open")).toBeNull();
+    // Opened again within one probe: each asks the other, which is deciding too and has the messages in memory.
+    a.handle.open();
+    b.handle.open();
+    await until(() => decided(a) && decided(b) && (a.$(".ga-resume") || shows(a)) && (b.$(".ga-resume") || shows(b)));
     await tick();
     expect([!!a.$(".ga-resume"), !!b.$(".ga-resume")]).toEqual([true, true]);
     expect([shows(a), shows(b)]).toEqual([false, false]);

@@ -1120,9 +1120,11 @@ const ThemeExtras = {
   /** A picture above the greeting on the start screen (https, 1.0.49), decorative, with `welcomeStyle: hero`; absent = none. */
   welcomeImageUrl: HttpsImageUrl(),
   /**
-   * How an empty chat starts (1.0.50). `bubble` (absent): as a conversation, the greeting as the assistant's first
-   * message, `intro` as a second one, the suggested questions as quick replies under them. `hero`: the start screen
-   * of 1.0.49, `welcomeImageUrl` above the greeting as a heading, the suggested questions and links under headings.
+   * How an empty chat starts (1.0.50). `bubble`: as a conversation, the greeting as the assistant's first message,
+   * `intro` as a second one, the suggested questions as quick replies under them. `hero`: the start screen of 1.0.49,
+   * `welcomeImageUrl` above the greeting as a heading, the suggested questions and links under headings. Not saved
+   * (widgets saved before 1.0.50): `hero` with a `welcomeImageUrl`, else `bubble`; the admin API and the public config
+   * return that value.
    */
   welcomeStyle: z.enum(["bubble", "hero"]).optional(),
   /** The chat's typeface (1.0.49): FONT_CHOICES; absent = `preset`. */

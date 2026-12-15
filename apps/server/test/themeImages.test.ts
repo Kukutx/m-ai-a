@@ -1,7 +1,7 @@
 /**
  * The theme's pictures (1.0.49: headerIconUrl, messageIconUrl, welcomeImageUrl): stored and served as saved, in the
  * admin API and the public config; refused unless https; dropped by a save without them; and a widget without them
- * serves the config it served before.
+ * serves the config it served before. How an empty chat starts (welcomeStyle, 1.0.50) when a widget has not saved it.
  * Needs TEST_DATABASE_URL (the schema is dropped and recreated); skipped otherwise.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -94,6 +94,26 @@ describe.skipIf(!DB)("theme pictures in the admin API and the public config (pos
     expect(after.theme.headerIconUrl).toBe(SET.headerIconUrl);
     expect(after.theme).not.toHaveProperty("messageIconUrl");
     expect(after.theme).not.toHaveProperty("welcomeImageUrl");
+  });
+
+  it("how an empty chat starts (1.0.50): as saved; not saved, the start screen with its picture for a widget with one, else a conversation, in the admin API and the public config", async () => {
+    const cases: [Record<string, unknown>, "bubble" | "hero"][] = [
+      // As a widget saved before 1.0.50: a picture and no welcomeStyle keeps the start screen it had.
+      [{ welcomeImageUrl: SET.welcomeImageUrl }, "hero"],
+      [{ headerIconUrl: SET.headerIconUrl, messageIconUrl: SET.messageIconUrl }, "bubble"],
+      [{ welcomeImageUrl: SET.welcomeImageUrl, welcomeStyle: "bubble" }, "bubble"],
+      [{ welcomeStyle: "hero" }, "hero"],
+    ];
+    for (const [theme, style] of cases) {
+      const w = await widget(theme);
+      const what = JSON.stringify(theme);
+      // Stored as saved: the style is worked out when it is read.
+      const [row] = await sql<{ theme: Record<string, unknown> }[]>`SELECT theme FROM widgets WHERE id = ${w.id}`;
+      expect(row!.theme.welcomeStyle, what).toBe(theme.welcomeStyle);
+      expect(w.theme.welcomeStyle, what).toBe(style);
+      expect((await json(req("GET", `/v1/admin/widgets/${w.id}`), 200)).theme.welcomeStyle, what).toBe(style);
+      expect((await config(w.id)).theme.welcomeStyle, what).toBe(style);
+    }
   });
 
   it("refuses an address that is not https, naming the field", async () => {
