@@ -52,7 +52,7 @@ Se l'etichetta verde riporta già il nome di un collega, lascia la conversazione
 
 ### 4. Rispondi
 
-Scrivi nel campo di risposta oppure premi **Bozza con l'IA** (vedi [più avanti](#la-bozza-con-lia)). Invia con **Invia** o con **Ctrl+Invio**. Il visitatore vede subito la tua risposta (per una richiesta conclusa senza un operatore, solo se ha ancora la chat aperta: il campo lo ricorda); le sue repliche compaiono nella conversazione entro pochi secondi. Se apri un'altra richiesta mentre il campo contiene ancora del testo (scritto da te o dalla bozza), la console ti chiede conferma prima di perderlo.
+Scrivi nel campo di risposta oppure premi **Bozza con l'IA** (vedi [più avanti](#la-bozza-con-lia)). Invia con **Invia** o con **Ctrl+Invio**. Il visitatore vede subito la tua risposta (per una richiesta conclusa senza un operatore, solo se ha ancora la chat aperta: il campo lo ricorda); le sue repliche compaiono nella conversazione entro pochi secondi. Chi scrive da Telegram o WhatsApp riceve la risposta nella sua app; su WhatsApp solo entro 24 ore dal suo ultimo messaggio: sopra il campo la conversazione dice fino a quando, oppure che una risposta ora non viene consegnata e aspetta che la persona scriva di nuovo (**Ritira la risposta** la annulla). Se apri un'altra richiesta mentre il campo contiene ancora del testo (scritto da te o dalla bozza), la console ti chiede conferma prima di perderlo.
 
 ### 5. Concludi
 

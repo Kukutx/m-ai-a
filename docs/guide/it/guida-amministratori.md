@@ -283,7 +283,7 @@ Un canale **Simulatore** mostra **Prova** nella sua riga: scrivi come da un tele
 
 ### Nelle richieste all'operatore
 
-Le richieste da un canale mostrano il canale (per esempio **Telegram**) e, per chi può rispondere, il numero o l'ID chat della persona. **Richiesta lasciata** indica una richiesta lasciata in un canale: rispondi nella conversazione, la persona riceve la risposta nella sua app. Su WhatsApp una risposta dopo 24 ore dall'ultimo messaggio della persona aspetta che la persona scriva di nuovo, e la richiesta lo dice.
+Le richieste da un canale mostrano il canale (per esempio **Telegram**) e, per chi può rispondere, il numero o l'ID chat della persona. **Richiesta lasciata** indica una richiesta lasciata in un canale: rispondi nella conversazione, la persona riceve la risposta nella sua app. Su WhatsApp una risposta inviata più di 24 ore dopo l'ultimo messaggio della persona non viene consegnata: sopra il campo di risposta la conversazione dice fino a quando una risposta arriva alla persona, oppure che la finestra è chiusa. Sotto una risposta scritta dopo compare **Non consegnato**, con il motivo; parte se la persona scrive di nuovo entro 7 giorni (`CHANNEL_KEPT_DAYS` del server), e **Ritira la risposta** la annulla.
 
 **Trova una persona** (in fondo a **Canali**) cerca per numero o ID chat; **Cancella i dati di questa persona** elimina le sue conversazioni e il suo numero. **Non si può annullare.**
 

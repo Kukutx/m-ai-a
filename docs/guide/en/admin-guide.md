@@ -283,7 +283,7 @@ A **Simulator** channel shows **Try it** in its row: write as from a phone and r
 
 ### In the Inbox
 
-Requests from a channel show the channel (for example **Telegram**) and, to those who may reply, the person's number or chat id. **Request left** marks a request left on a channel: reply in the conversation, the person gets it in their app. On WhatsApp, a reply more than 24 hours after the person's last message waits until they write again, and the request says so.
+Requests from a channel show the channel (for example **Telegram**) and, to those who may reply, the person's number or chat id. **Request left** marks a request left on a channel: reply in the conversation, the person gets it in their app. On WhatsApp, a reply more than 24 hours after the person's last message is not delivered: above the reply box the conversation says until when a reply reaches the person, or that the window has closed. A reply written after it is marked **Not delivered** under it, with why; it is sent if the person writes again within 7 days (the server's `CHANNEL_KEPT_DAYS`), and **Withdraw reply** cancels it.
 
 **Find a person** (at the bottom of **Channels**) searches by number or chat id; **Erase this person's data** deletes their conversations and their number. **Cannot be undone.**
 

@@ -52,7 +52,7 @@ If the green badge already shows a colleague's name, leave it to them. If a coll
 
 ### 4. Reply
 
-Write in the box, or press **Draft with AI** (see [below](#the-ai-draft)). Send with **Send** or **Ctrl+Enter**. The visitor sees your reply at once (for a request that ended without a person, only if they still have the chat open: the box says so). Their answers appear in the conversation within a few seconds. If you open another request while the box still holds text (typed or drafted), the console asks before dropping it.
+Write in the box, or press **Draft with AI** (see [below](#the-ai-draft)). Send with **Send** or **Ctrl+Enter**. The visitor sees your reply at once (for a request that ended without a person, only if they still have the chat open: the box says so). Their answers appear in the conversation within a few seconds. A person writing from Telegram or WhatsApp gets your reply in their app; on WhatsApp only within 24 hours of their last message: above the box the conversation says until when, or that a reply now is not delivered and waits until they write again (**Withdraw reply** cancels it). If you open another request while the box still holds text (typed or drafted), the console asks before dropping it.
 
 ### 5. Finish
 
