@@ -41,6 +41,8 @@ export function routePermission(method: string, path: string): Permission | null
     if (segs[1] === "export") return "conversations:export";
     if (read) return "conversations:read";
     if (segs[2] === "reply" || segs[2] === "draft" || segs[2] === "assign" || segs[2] === "release" || segs[2] === "resolve") return "conversations:reply";
+    // Withdrawing a reply kept for a person on a channel (1.0.51) is part of replying.
+    if (segs[2] === "channel") return "conversations:reply";
     return "conversations:delete";
   }
   if (first === "subjects") return read ? "conversations:read" : "conversations:delete";

@@ -38,6 +38,17 @@ export const ChannelField = z.object({
   helpUrl: z.string().nullable().optional(),
   /** Rarely changed (a gateway's address, an API version): a console may fold it under advanced settings. */
   advanced: z.boolean().optional(),
+  /**
+   * For `secret` and `generated`: the `url` fields whose address the value is sent to. Moving one of them to another
+   * origin clears the saved value unless it is sent again in the same change (a generated one is made again). Absent:
+   * every `url` field of the adapter; empty: never sent (it checks the provider's calls).
+   */
+  sentTo: z.array(z.string()).optional(),
+  /**
+   * For `url`: the provider's own hosts. In production (NODE_ENV=production) another host needs CHANNEL_PROVIDER_HOSTS,
+   * or OUTBOUND_ALLOW_PRIVATE_NETWORKS=true; there the address must be https:// too.
+   */
+  hosts: z.array(z.string()).optional(),
 });
 export type ChannelField = z.infer<typeof ChannelField>;
 
@@ -185,7 +196,11 @@ export type ChannelThread = z.infer<typeof ChannelThread>;
 export const ChannelThreadList = z.object({ items: z.array(ChannelThread) });
 export const ChannelThreadQuery = z.object({ address: z.string().trim().min(3).max(64) });
 
-export const ChannelOutgoingState = z.enum(["waiting", "sent", "failed", "kept"]);
+/**
+ * `kept`: written after the reply window closed, it waits for the person to write again (until it expires: `failed`
+ * with error `expired`). `cancelled`: a person of the team withdrew it while it was kept.
+ */
+export const ChannelOutgoingState = z.enum(["waiting", "sent", "failed", "kept", "cancelled"]);
 /** One outgoing text of a conversation and how it went. */
 export const ChannelOutgoing = z.object({
   id: Id,
@@ -199,17 +214,39 @@ export const ChannelOutgoing = z.object({
   choices: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
   state: ChannelOutgoingState,
   attempts: z.number().int(),
+  /** Why it was not delivered: the provider's words, or `expired` (kept too long), `opted_out`. */
   error: z.string().nullable(),
+  /** The conversation's message it carries (an answer, a person's reply); null for the server's own lines. */
+  messageId: z.string().nullable(),
   createdAt: Timestamp,
   sentAt: Timestamp.nullable(),
+  /** A kept text: when it expires unless the person writes before; null when kept texts do not expire. */
+  expiresAt: Timestamp.nullable(),
 });
 export type ChannelOutgoing = z.infer<typeof ChannelOutgoing>;
+/**
+ * The provider's reply window (WhatsApp: 24 hours after the person's last message): replies written after it closes
+ * are kept until the person writes again. Null on a channel without one (Telegram).
+ */
+export const ChannelReplyWindow = z.object({
+  hours: z.number(),
+  /** The person's last message plus `hours`; null when they never wrote. */
+  closesAt: Timestamp.nullable(),
+  /** Whether a reply sent now is delivered (at the time of the answer). */
+  open: z.boolean(),
+});
+export type ChannelReplyWindow = z.infer<typeof ChannelReplyWindow>;
+
 /** GET /v1/admin/conversations/{id}/channel: the person, counts, and a page of the outgoing texts (oldest first). */
 export const ConversationChannel = z.object({
   thread: ChannelThread,
+  window: ChannelReplyWindow.nullable(),
   /** True when replies wait for the person to write again (the provider's reply window closed). */
   waitingForContact: z.boolean(),
-  /** Outgoing texts of the conversation that could not be delivered. */
+  /** Outgoing texts of the conversation kept for the person's next message (`waitingForContact`), and those being sent. */
+  kept: z.number().int(),
+  waiting: z.number().int(),
+  /** Outgoing texts of the conversation that could not be delivered (withdrawn ones not counted). */
   failed: z.number().int(),
   items: z.array(ChannelOutgoing),
   /** Pass as `cursor` for the next page; null on the last. */

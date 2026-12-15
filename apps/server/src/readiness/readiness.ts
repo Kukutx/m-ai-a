@@ -37,6 +37,7 @@ import { chosenLists, itemsIn, loadChecksOf, loadItemsOf, type Checks, type Item
 import { listWebhooks } from "../webhooks/webhooks.js";
 import { adapterOf } from "../channels/adapters/index.js";
 import { missingFields, secretsOf, settingsOf, type ConnectionRow } from "../channels/store.js";
+import { originOf } from "../lib/storedSecrets.js";
 import {
   applies,
   assess,
@@ -178,10 +179,13 @@ async function contexts(
     const adapter = row ? adapterOf(row.provider) : null;
     if (!row || !adapter) return null;
     const secrets = d.secretsKey ? secretsOf(d.secretsKey, row) : {};
+    const settings = settingsOf(adapter, row.settings ?? {});
+    const origins = adapter.fields.filter((f) => f.kind === "url").map((f) => originOf(typeof settings[f.name] === "string" ? (settings[f.name] as string) : null)).filter((o): o is string => !!o);
     return {
       provider: row.provider,
+      origins: [...new Set(origins)].sort(),
       enabled: !w.paused_at,
-      missing: missingFields(adapter, settingsOf(adapter, row.settings ?? {}), secrets),
+      missing: missingFields(adapter, settings, secrets),
       unreadable: secrets === null,
       publicHttps: adapter.local === true || /^https:\/\//i.test(d.publicBaseUrl ?? "https://"),
     };

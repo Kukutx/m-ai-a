@@ -215,6 +215,14 @@ describe("confirmations hold for what they covered", () => {
       expect(Object.keys(PRIVACY_REVIEW_COVERS).sort()).toEqual(Object.keys(changes).sort());
     });
 
+    it("a channel: its provider address moved to another gateway opens it again; switching it on or off does not", () => {
+      const meta = { provider: "whatsapp", origins: ["https://graph.facebook.com"], enabled: true, missing: [], unreadable: false, publicHttps: true };
+      const onMeta = confirmedOn(withWidget({ kind: "channel", channel: meta }), "privacy_review");
+      expect(itemIn(withWidget({ kind: "channel", channel: { ...meta, enabled: false } }), "privacy_review", onMeta).state).toBe("confirmed");
+      // Another sub-processor receives every message: a partner gateway instead of Meta.
+      expect(itemIn(withWidget({ kind: "channel", channel: { ...meta, origins: ["https://waba.gateway.example"] } }), "privacy_review", onMeta)).toMatchObject({ state: "todo", confirmation: { outdated: true } });
+    });
+
     it.each(Object.entries(changes))("opens again when %s changes", (_field, changed) => {
       expect(itemIn(ctx, "privacy_review", c).state).toBe("confirmed");
       for (const x of changed) expect(itemIn(x, "privacy_review", c)).toMatchObject({ state: "todo", confirmation: { by: "Anna", outdated: true } });

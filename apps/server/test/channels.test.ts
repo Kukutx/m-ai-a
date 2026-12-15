@@ -9,6 +9,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
+import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
 import { simulatorLog } from "../src/channels/adapters/simulator.js";
 import { ChannelService } from "../src/channels/core.js";
 import { loadConfig, type Config } from "../src/config.js";
@@ -313,6 +314,17 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     await waitFor(() => sentTo("+390041", w.id).length >= 1 && sentTo("+390042", w.id).length >= 1, 10_000, "answers");
   });
 
+  it("drops a provider's repeated call before counting the limit: its retries are not the person's messages", async () => {
+    const w = await channelWidget("Retries", {}, assistantId);
+    const once = msg("+390043", "Sent once, delivered 40 times");
+    for (let i = 0; i < 40; i++) expect((await play([once], { widget: w.id, secret: w.secret })).status).toBe(200);
+    // The person's own next message is still stored and answered.
+    await play([msg("+390043", "A second question")], { widget: w.id, secret: w.secret });
+    expect(await sql`SELECT 1 FROM channel_inbound WHERE widget_id = ${w.id}`).toHaveLength(2);
+    // Both asked and answered before the next test counts questions.
+    await waitFor(() => sentTo("+390043", w.id).some((x) => x.includes("A second question")), 10_000, "the answer to both");
+  });
+
   it("asks three messages written within two seconds as one question", async () => {
     // The design's quiet time: a slow test machine must not split the three messages.
     await s.channels!.stop();
@@ -565,19 +577,75 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     await play([msg("+390007", "Question one")]);
     await waitFor(() => sentTo("+390007").length === 1);
     const t = await threadOf("+390007");
+    const open = await admin("GET", `/conversations/${t!.conversation_id}/channel`, undefined, 200);
+    expect(open.window).toMatchObject({ hours: 24, open: true });
+    expect(Date.parse(open.window.closesAt) - Date.parse(open.thread.lastInAt)).toBe(24 * 3600_000);
     await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t!.id}`;
-    await admin("POST", `/conversations/${t!.conversation_id}/reply`, { content: "Your document is ready.", displayName: "Marco" }, 201);
+    // Before anyone replies: the window is closed, and a reply would wait.
+    expect((await admin("GET", `/conversations/${t!.conversation_id}/channel`, undefined, 200)).window).toMatchObject({ hours: 24, open: false });
+    const reply = await admin("POST", `/conversations/${t!.conversation_id}/reply`, { content: "Your document is ready.", displayName: "Marco" }, 201);
     const kept = await waitFor(async () => {
       const c = await admin("GET", `/conversations/${t!.conversation_id}/channel`, undefined, 200);
       return c.waitingForContact && c;
     });
-    expect(kept.items.at(-1)).toMatchObject({ kind: "reply", state: "kept" });
+    // The reply is tied to its message, and says until when it waits.
+    expect(kept.items.at(-1)).toMatchObject({ kind: "reply", state: "kept", messageId: reply.id });
+    expect(Date.parse(kept.items.at(-1).expiresAt) - Date.parse(kept.items.at(-1).createdAt)).toBe(7 * 86_400_000);
+    expect(kept).toMatchObject({ kept: 2, waiting: 0, window: { open: false } });
     expect(sentTo("+390007")).toHaveLength(1);
     // Releasing the conversation: the next message goes to the assistant again.
     await admin("POST", `/conversations/${t!.conversation_id}/release`, { resolve: true }, 200);
     await play([msg("+390007", "Hello again")]);
     const sent = await waitFor(() => sentTo("+390007").length >= 5 && sentTo("+390007"));
     expect(sent.slice(1)).toEqual([T.joined.replace("{name}", "Marco"), "Marco: Your document is ready.", T.closed, "Answer to: Hello again"]);
+  });
+
+  it("withdraws a kept reply on request, lets one kept past CHANNEL_KEPT_DAYS expire, and sends neither", async () => {
+    await play([msg("+390027", "Question")]);
+    await waitFor(() => sentTo("+390027").length === 1);
+    const t = await threadOf("+390027");
+    const conv = t!.conversation_id!;
+    await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t!.id}`;
+    const withdrawn = await admin("POST", `/conversations/${conv}/reply`, { content: "Sorry, wrong person.", displayName: "Marco" }, 201);
+    const late = await admin("POST", `/conversations/${conv}/reply`, { content: "Old news.", displayName: "Marco" }, 201);
+    const items = await waitFor(async () => {
+      const c = await admin("GET", `/conversations/${conv}/channel`, undefined, 200);
+      return c.items.filter((i: { messageId: string | null; state: string }) => i.messageId && i.state === "kept").length === 2 && c.items;
+    });
+    const out = (id: string) => items.find((i: { messageId: string | null }) => i.messageId === id);
+    expect((await admin("POST", `/conversations/${conv}/channel/outgoing/${out(withdrawn.id).id}/cancel`, undefined, 200)).state).toBe("cancelled");
+    // Only a kept text can be withdrawn; another conversation's is not found.
+    expect((await admin("POST", `/conversations/${conv}/channel/outgoing/${out(withdrawn.id).id}/cancel`, undefined, 409)).error.details.reason).toBe("not_kept");
+    const other = (await threadOf("+390007"))!.conversation_id!;
+    expect((await admin("POST", `/conversations/${other}/channel/outgoing/${out(late.id).id}/cancel`, undefined, 404)).error).toBeTruthy();
+    await sql`UPDATE channel_outbound SET created_at = now() - interval '8 days' WHERE id = ${out(late.id).id}`;
+    await admin("POST", `/conversations/${conv}/release`, { resolve: true }, 200);
+    await play([msg("+390027", "Back again")]);
+    const sent = await waitFor(() => sentTo("+390027").length >= 4 && sentTo("+390027"));
+    expect(sent.slice(1)).toEqual([T.joined.replace("{name}", "Marco"), T.closed, "Answer to: Back again"]);
+    const after = await admin("GET", `/conversations/${conv}/channel`, undefined, 200);
+    const state = (id: string) => after.items.find((i: { messageId: string | null }) => i.messageId === id);
+    expect(state(withdrawn.id)).toMatchObject({ state: "cancelled" });
+    expect(state(late.id)).toMatchObject({ state: "failed", error: "expired", expiresAt: null });
+    // Withdrawn is not "not delivered"; expired is.
+    expect(after.failed).toBe(1);
+  });
+
+  it("shows a person's number and name only to roles that may reply (agent), not to analyst or editor", async () => {
+    await play([msg("+39333444", "Hello", { name: "Maria Rossi" })]);
+    await waitFor(() => sentTo("+39333444").length === 1, 10_000, "the answer");
+    const t = await threadOf("+39333444");
+    const as = async (role: "analyst" | "editor" | "agent") => {
+      const user = await createUser(sql, tenantId, { email: `${role}-channel@example.com`, name: role, role });
+      const token = (await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null }))!.token;
+      return admin("GET", `/conversations/${t!.conversation_id}/channel`, undefined, 200, token);
+    };
+    for (const role of ["analyst", "editor"] as const) {
+      const c = await as(role);
+      expect(c.thread, role).toMatchObject({ address: null, displayName: null });
+      expect(JSON.stringify(c), role).not.toMatch(/333444|Maria Rossi/);
+    }
+    expect((await as("agent")).thread).toMatchObject({ address: "+39333444", displayName: "Maria Rossi" });
   });
 
   it("stores a message that arrives after its window and does not answer it", async () => {

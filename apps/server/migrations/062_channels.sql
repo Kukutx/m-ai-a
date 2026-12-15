@@ -92,7 +92,8 @@ CREATE INDEX IF NOT EXISTS channel_inbound_waiting ON channel_inbound (thread_id
 CREATE INDEX IF NOT EXISTS channel_inbound_created ON channel_inbound (created_at);
 
 -- Every outgoing text, in order within its thread (seq). `source` names what produced it, once per thread, so two
--- workers or a repeated pass never queue the same text twice. Kept texts wait for the person to write again.
+-- workers or a repeated pass never queue the same text twice. Kept texts wait for the person to write again
+-- (CHANNEL_KEPT_DAYS, then failed with error 'expired'), unless a person of the team withdraws them (cancelled).
 CREATE TABLE IF NOT EXISTS channel_outbound (
   id                  text PRIMARY KEY,
   seq                 bigserial,
@@ -105,7 +106,7 @@ CREATE TABLE IF NOT EXISTS channel_outbound (
   text                text NOT NULL,
   -- Options sent with the text: [{id, label, action}] (buttons, or numbered lines on a channel without them).
   choices             jsonb,
-  state               text NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'sent', 'failed', 'kept')),
+  state               text NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'sent', 'failed', 'kept', 'cancelled')),
   attempts            integer NOT NULL DEFAULT 0,
   next_attempt_at     timestamptz NOT NULL DEFAULT now(),
   provider_message_id text,

@@ -23,7 +23,7 @@ import type { Connection } from "../../channels/adapter.js";
 import { adapterInfo, adapterOf, ADAPTERS } from "../../channels/adapters/index.js";
 import { hmacSha256Hex } from "../../channels/adapters/http.js";
 import { SIMULATOR_SIGNATURE } from "../../channels/adapters/simulator.js";
-import { getConnection, noteConnection, resolveConnection, saveConnection, saveLearned, toChannelConnection, type ConnectionRow } from "../../channels/store.js";
+import { connectionDeps, getConnection, noteConnection, resolveConnection, saveConnection, saveLearned, toChannelConnection, type ConnectionRow } from "../../channels/store.js";
 import { channelSubject, getWidget, listWidgets, toWidget, type WidgetRow } from "../../db/store.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { iso, isoOrNull } from "../../lib/time.js";
@@ -41,12 +41,13 @@ interface ThreadRowLite {
   last_in_at: Date | null;
   opted_out_at: Date | null;
   provider: string;
+  settings?: ConnectionRow["settings"] | null;
 }
 
 export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql } = s;
   const tid = (c: Context<AppEnv>) => c.get("tenantId");
-  const deps = () => ({ key: s.secretsKey, publicBaseUrl: s.cfg.PUBLIC_BASE_URL, allowPrivate: s.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS, log: s.log });
+  const deps = () => connectionDeps(s);
   /** Only people who may reply to visitors see a person's address (a phone number). */
   const mayReply = (c: Context<AppEnv>) => can(c.get("actor").role, "conversations:reply");
   /** Only people who may change a connection see its generated values (a verify token, a signing secret). */
@@ -150,16 +151,19 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Creates or changes the connection: the adapter (`provider`), settings and secrets (write-only: a value replaces, null clears, one left " +
         "out is kept; never returned, logged or written to the audit log). Generated values (a verify token, a webhook secret) are made on " +
-        "creation and when the provider changes; one shown to copy (`generated`) may be replaced with a value of yours. A saved secret is not " +
-        "sent to an address moved to another origin unless it is sent again (400 `secret_origin_changed`). The switch is the widget's pause: " +
-        "POST /v1/admin/widgets/{id}/resume switches the channel on once no required field is missing (`missing`), …/pause off.",
+        "creation and when the provider changes; one shown to copy (`generated`) may be replaced with a value of yours. A saved secret is only " +
+        "sent to the address it was saved for: changing an address field (`url`) to another origin clears each secret sent there (the field's " +
+        "`sentTo` in GET /v1/admin/channels/adapters) that the same request does not send again, and a generated one is made again; `secrets` " +
+        "and `missing` in the answer show what to enter. In production (NODE_ENV=production) an address must be https:// to the provider's own " +
+        "host (`hosts`) or one listed in CHANNEL_PROVIDER_HOSTS, unless OUTBOUND_ALLOW_PRIVATE_NETWORKS=true (400 `channel_host`). The switch " +
+        "is the widget's pause: POST /v1/admin/widgets/{id}/resume switches the channel on once no required field is missing (`missing`), …/pause off.",
       auth: "admin", body: ChannelConnectionInput, response: { status: 200, schema: ChannelConnection },
     },
     async (c, { body }) => {
       const widget = await channelWidget(c);
       const adapter = adapterOf(body.provider);
       if (!adapter) throw badRequest("invalid body", [{ path: "provider", message: `one of ${ADAPTERS.map((a) => a.id).join(", ")}`, code: "custom", reason: "channel_provider" }]);
-      const row = await sql.begin((tx) => saveConnection(tx, s.secretsKey, widget, adapter, body, s.log));
+      const row = await sql.begin((tx) => saveConnection(tx, s.secretsKey, widget, adapter, body, deps().policy, s.log));
       return c.json(await toChannelConnection(sql, row, adapter, widget, deps(), mayWrite(c)));
     });
 
@@ -197,10 +201,12 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/widgets/{id}/channel/test", tag: A, summary: "Send a test message",
-      description: "Sends one text to `to` now, outside any conversation. Where the provider has a reply window, the person must have written in it first (`window_closed`).",
+      description: "Sends one text to `to` now, outside any conversation. Where the provider has a reply window, the person must have written in it first (`window_closed`). The audit log keeps the text, not `to`.",
       auth: "admin", body: ChannelTestRequest, response: { status: 200, schema: ChannelActionResult },
     },
     async (c, { body }) => {
+      // The audit log records the test, not the person's number or chat id.
+      c.set("auditChanges", { to: "[redacted]", ...(body.text ? { text: body.text } : {}) });
       const { widget, conn, adapter } = await connectionOf(c);
       const r = await channelsOf(s).test(widget, adapter, conn, body.to, body.text ?? "Test message from the assistant's console.");
       return c.json(r.ok ? { ok: true, code: null, detail: null } : { ok: false, code: r.windowClosed ? "window_closed" : r.optedOut ? "opted_out" : r.retry ? "unreachable" : "refused", detail: r.error });
@@ -240,31 +246,49 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json({ items: rows.map((r) => toThread(r, true)) });
     });
 
+  /** A conversation's person on a channel, with the connection's provider and settings; 404 when it is not a channel's. */
+  async function channelThreadOf(c: Context<AppEnv>): Promise<ThreadRowLite> {
+    const [t] = await sql<ThreadRowLite[]>`
+      SELECT t.id, t.widget_id, t.address, t.display_name, t.conversation_id, t.last_in_at, t.opted_out_at, cc.provider, cc.settings
+      FROM conversations cv JOIN channel_threads t ON cv.subject_id = ${channelSubject("")} || t.id AND t.tenant_id = cv.tenant_id
+        JOIN channel_connections cc ON cc.widget_id = t.widget_id
+      WHERE cv.tenant_id = ${tid(c)} AND cv.id = ${param(c, "id")}`;
+    if (!t) throw notFound("channel conversation");
+    return t;
+  }
+
   route(app, {
       method: "get", path: "/v1/admin/conversations/{id}/channel", tag: A, summary: "A conversation's channel: the person and each outgoing text",
       description:
-        "The state of each text sent to the person (`waiting`, `sent`, `failed`, `kept` until they write again), oldest first, a page at a time " +
-        "(`limit`, `cursor` from `nextCursor`); `waitingForContact` and `failed` count the whole conversation. The address and display name only for those who may reply.",
+        "The state of each text sent to the person (`waiting`, `sent`, `failed`, `kept` until they write again, `cancelled`), oldest first, a page " +
+        "at a time (`limit`, `cursor` from `nextCursor`), with the conversation's message it carries (`messageId`) and, for a kept one, when it " +
+        "expires (CHANNEL_KEPT_DAYS); `waitingForContact` and the counts cover the whole conversation. `window`: the provider's reply window from " +
+        "the person's last message (null on a channel without one), so a reply's fate is known before it is written. The address and display " +
+        "name only for those who may reply.",
       auth: "admin", query: ConversationChannelQuery, response: { status: 200, schema: ConversationChannel },
     },
     async (c, { query }) => {
-      const [t] = await sql<ThreadRowLite[]>`
-        SELECT t.id, t.widget_id, t.address, t.display_name, t.conversation_id, t.last_in_at, t.opted_out_at, cc.provider
-        FROM conversations cv JOIN channel_threads t ON cv.subject_id = ${channelSubject("")} || t.id AND t.tenant_id = cv.tenant_id
-          JOIN channel_connections cc ON cc.widget_id = t.widget_id
-        WHERE cv.tenant_id = ${tid(c)} AND cv.id = ${param(c, "id")}`;
-      if (!t) throw notFound("channel conversation");
-      const [counts] = await sql<{ kept: string; failed: string }[]>`
-        SELECT count(*) FILTER (WHERE state = 'kept') AS kept, count(*) FILTER (WHERE state = 'failed') AS failed
+      const t = await channelThreadOf(c);
+      const [counts] = await sql<{ kept: string; waiting: string; failed: string }[]>`
+        SELECT count(*) FILTER (WHERE state = 'kept') AS kept, count(*) FILTER (WHERE state = 'waiting') AS waiting, count(*) FILTER (WHERE state = 'failed') AS failed
         FROM channel_outbound WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")}`;
-      const out = await sql<{ id: string; seq: string; kind: string; text: string; choices: { id: string; label: string }[] | null; state: "waiting" | "sent" | "failed" | "kept"; attempts: number; error: string | null; created_at: Date; sent_at: Date | null }[]>`
-        SELECT id, seq, kind, text, choices, state, attempts, error, created_at, sent_at FROM channel_outbound
+      const out = await sql<{ id: string; seq: string; kind: string; text: string; choices: { id: string; label: string }[] | null; state: "waiting" | "sent" | "failed" | "kept" | "cancelled"; attempts: number; error: string | null; message_id: string | null; created_at: Date; sent_at: Date | null }[]>`
+        SELECT id, seq, kind, text, choices, state, attempts, error, created_at, sent_at,
+          CASE WHEN source LIKE 'msg:%' THEN split_part(substr(source, 5), '#', 1) END AS message_id
+        FROM channel_outbound
         WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")} ${query.cursor ? sql`AND seq > ${query.cursor}` : sql``}
         ORDER BY seq LIMIT ${query.limit + 1}`;
       const page = out.slice(0, query.limit);
+      const adapter = adapterOf(t.provider);
+      const hours = adapter?.capabilities({ settings: Object.fromEntries(adapter.fields.map((f) => [f.name, t.settings?.[f.name] ?? f.default])) }).replyWindowHours ?? null;
+      const closesAt = hours !== null && t.last_in_at ? new Date(t.last_in_at.getTime() + hours * 3600_000) : null;
+      const keptDays = s.cfg.CHANNEL_KEPT_DAYS;
       return c.json({
         thread: toThread(t, mayReply(c)),
+        window: hours === null ? null : { hours, closesAt: isoOrNull(closesAt), open: !!closesAt && closesAt.getTime() > Date.now() },
         waitingForContact: Number(counts?.kept ?? 0) > 0,
+        kept: Number(counts?.kept ?? 0),
+        waiting: Number(counts?.waiting ?? 0),
         failed: Number(counts?.failed ?? 0),
         items: page.map((o) => ({
           id: o.id,
@@ -274,11 +298,33 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
           state: o.state,
           attempts: o.attempts,
           error: o.error,
+          messageId: o.message_id || null,
           createdAt: iso(o.created_at),
           sentAt: isoOrNull(o.sent_at),
+          expiresAt: o.state === "kept" && keptDays ? iso(new Date(o.created_at.getTime() + keptDays * 86_400_000)) : null,
         })),
         nextCursor: out.length > query.limit ? String(page.at(-1)!.seq) : null,
       });
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/conversations/{id}/channel/outgoing/{outId}/cancel", tag: A, summary: "Withdraw a text kept for the person's next message",
+      description:
+        "A text written after the reply window closed waits for the person to write again (`kept`); this withdraws it (`cancelled`) so it is " +
+        "never sent. Needs `conversations:reply`. 409 `not_kept` for a text that is not kept (sent, failed, or being sent).",
+      auth: "admin", response: { status: 200, schema: z.object({ state: z.literal("cancelled") }) },
+    },
+    async (c) => {
+      const t = await channelThreadOf(c);
+      const [row] = await sql<{ id: string }[]>`
+        UPDATE channel_outbound SET state = 'cancelled' WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")} AND thread_id = ${t.id}
+          AND id = ${param(c, "outId")} AND state = 'kept' RETURNING id`;
+      if (!row) {
+        const [exists] = await sql`SELECT 1 FROM channel_outbound WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")} AND id = ${param(c, "outId")}`;
+        if (!exists) throw notFound("outgoing text");
+        throw conflictBecause("only a text kept for the person's next message can be withdrawn", "not_kept");
+      }
+      return c.json({ state: "cancelled" as const });
     });
 
   route(app, {

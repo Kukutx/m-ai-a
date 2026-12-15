@@ -47,7 +47,7 @@ import { cancelRequest, endWait } from "../runs/handoffWaits.js";
 import { availabilityText, hoursStatus, withPresence } from "../runs/hours.js";
 import type { ChannelAdapter, Choice, Connection, InboundMessage, InboundRequest, SendResult, UnreadKind } from "./adapter.js";
 import { adapterOf } from "./adapters/index.js";
-import { connectionForCall, noteConnection, resolveConnection, type ConnectionRow } from "./store.js";
+import { connectionDeps, connectionForCall, noteConnection, resolveConnection, type ConnectionRow } from "./store.js";
 import { composeForChannel, plainForMarkup, sourceLines, toChannelText, type Markup, type Part } from "./text.js";
 import { DEFAULT_TIMING, retryDelayMs, type ChannelTiming } from "./timing.js";
 
@@ -142,6 +142,8 @@ const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /** Incoming messages a person may send in a minute; more are not stored (the provider still gets its 200). */
 const INBOUND_PER_MINUTE = 30;
+/** A refused call (a wrong signature or token) is logged once a minute per channel: a misconfigured provider retries all day. */
+const REFUSED_LOG_MS = 60_000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const choiceId = () => `c_${randomBytes(9).toString("base64url")}`;
@@ -185,6 +187,8 @@ export class ChannelService {
   private unsubscribe: (() => void) | null = null;
   /** When each connection and each chat may send next (provider limits; per process). */
   private readonly nextSend = new Map<string, number>();
+  /** When a refused call was last logged, per channel widget (per process). */
+  private readonly refusedLogged = new Map<string, number>();
   private abort = new AbortController();
 
   constructor(private readonly s: Services) {}
@@ -278,6 +282,7 @@ export class ChannelService {
    * texts (an answer still being written, say), or a request for a person or a person's conversation (its end is told).
    */
   async sweep(): Promise<void> {
+    await this.expireKept();
     const rows = await this.s.sql<{ id: string }[]>`
       SELECT t.id FROM channel_threads t JOIN widgets w ON w.id = t.widget_id AND w.kind = 'channel'
       WHERE t.handoff_open
@@ -287,6 +292,18 @@ export class ChannelService {
                      AND (t.out_cursor_at IS NULL OR m.created_at > t.out_cursor_at))
         OR EXISTS (SELECT 1 FROM conversations c WHERE c.id = t.conversation_id AND (c.mode = 'human' OR (c.handoff_at IS NOT NULL AND c.handoff_resolved_at IS NULL)))`;
     for (const r of rows) this.wake(r.id);
+  }
+
+  /**
+   * Texts kept for the person's next message longer than CHANNEL_KEPT_DAYS are not sent any more: an answer or a reply
+   * days late would be out of date. They count as not delivered, with the error `expired`.
+   */
+  async expireKept(threadId?: string): Promise<void> {
+    const days = this.s.cfg.CHANNEL_KEPT_DAYS;
+    if (!days) return;
+    await this.s.sql`
+      UPDATE channel_outbound SET state = 'failed', error = 'expired'
+      WHERE state = 'kept' AND created_at < now() - make_interval(days => ${days}) ${threadId ? this.s.sql`AND thread_id = ${threadId}` : this.s.sql``}`;
   }
 
   /** Wait until no pass is running in this process (tests). */
@@ -330,7 +347,7 @@ export class ChannelService {
     const found = await connectionForCall(this.s.sql, widgetId);
     const adapter = found ? adapterOf(found.conn.provider) : null;
     if (!found || !adapter) return text(404, "not found");
-    const conn = resolveConnection(adapter, found.conn, { key: this.s.secretsKey, publicBaseUrl: this.s.cfg.PUBLIC_BASE_URL, allowPrivate: this.s.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS, log: this.log });
+    const conn = resolveConnection(adapter, found.conn, connectionDeps(this.s));
     // Secrets saved under another SECRET_KEY: nothing can be checked. The provider tries again later.
     if (!conn) return text(503, "unavailable");
     if (req.method === "GET") {
@@ -338,7 +355,12 @@ export class ChannelService {
       return h ? text(h.status, h.body) : text(404, "not found");
     }
     if (!adapter.verify(req, conn)) {
-      this.log.warn({ widgetId, provider: adapter.id }, "channel call refused: its signature or token does not match");
+      const now = Date.now();
+      if (now - (this.refusedLogged.get(widgetId) ?? 0) >= REFUSED_LOG_MS) {
+        if (this.refusedLogged.size >= 10_000) for (const [k, at] of this.refusedLogged) if (now - at >= REFUSED_LOG_MS) this.refusedLogged.delete(k);
+        this.refusedLogged.set(widgetId, now);
+        this.log.warn({ widgetId, provider: adapter.id }, "channel call refused: its signature or token does not match (logged once a minute per channel)");
+      }
       return text(401, "unauthorized");
     }
     const parsed = adapter.parse(req, conn);
@@ -353,6 +375,9 @@ export class ChannelService {
   async storeIncoming(widget: Pick<WidgetRow, "id" | "tenant_id">, msgs: InboundMessage[]): Promise<string[]> {
     const touched = new Set<string>();
     for (const m of msgs) {
+      // A provider's repeated call is dropped before the limit is counted: its retries are not the person's messages.
+      const [known] = await this.s.sql`SELECT 1 FROM channel_inbound WHERE widget_id = ${widget.id} AND provider_message_id = ${m.id.slice(0, 300)}`;
+      if (known) continue;
       // A person who floods the channel: what is over the limit is not stored (nor answered).
       const limited = await this.s.limiter
         .hit(`channel:in:${widget.id}:${m.address}`, INBOUND_PER_MINUTE, 60)
@@ -417,7 +442,7 @@ export class ChannelService {
     const { c, ...widget } = w;
     const adapter = adapterOf(c.provider);
     if (!adapter) return null;
-    const conn = resolveConnection(adapter, { ...c, settings: c.settings ?? {} } as ConnectionRow, { key: this.s.secretsKey, publicBaseUrl: this.s.cfg.PUBLIC_BASE_URL, allowPrivate: this.s.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS, log: this.log });
+    const conn = resolveConnection(adapter, { ...c, settings: c.settings ?? {} } as ConnectionRow, connectionDeps(this.s));
     if (!conn) return null;
     const assistant = await getAssistant(sql, t.tenant_id, widget.assistant_id);
     if (!assistant) return null;
@@ -561,8 +586,9 @@ export class ChannelService {
     if (!rows.length) return;
     const now = Date.now();
     const late = (r: InboundRow) => ctx.windowMs !== null && now - r.sent_at.getTime() > ctx.windowMs;
-    // The person wrote: replies kept since the window closed go out now, before anything else.
+    // The person wrote: replies kept since the window closed go out now, before anything else (those kept too long not).
     if (rows.some((r) => !late(r))) {
+      await this.expireKept(ctx.t.id);
       await sql`UPDATE channel_outbound SET state = 'waiting', next_attempt_at = now() WHERE thread_id = ${ctx.t.id} AND state = 'kept'`;
     }
     const conv = await this.currentConversation(ctx);
@@ -1016,8 +1042,8 @@ export class ChannelService {
    */
   private async collect(ctx: Ctx): Promise<void> {
     const { sql } = this.s;
-    const conv = ctx.conv;
-    if (!conv) return;
+    const read = ctx.conv;
+    if (!read) return;
     const t = ctx.t;
     // Messages stored a moment before the last one turned into texts are looked at again (a slow transaction
     // commits a message with an earlier time); each text is queued once by its source.
@@ -1042,8 +1068,12 @@ export class ChannelService {
         (SELECT json_build_object('id', r.id, 'status', r.status, 'assistant_message_id', r.assistant_message_id)
          FROM runs r WHERE r.user_message_id = m.id LIMIT 1) AS question_run
       FROM messages m
-      WHERE m.tenant_id = ${conv.tenant_id} AND m.conversation_id = ${conv.id} ${since ? sql`AND m.created_at > ${since}` : sql``}
+      WHERE m.tenant_id = ${read.tenant_id} AND m.conversation_id = ${read.id} ${since ? sql`AND m.created_at > ${since}` : sql``}
       ORDER BY m.created_at, m.id LIMIT 200`;
+    // The conversation as it is now, read after its messages: a person who joined and wrote since the pass began is
+    // seen as joined (their name goes before their first reply), since taking it over commits before the reply does.
+    const conv = (await this.conversation(read.tenant_id, read.id)) ?? read;
+    ctx.conv = conv;
     let cursor: { at: Date; id: string } | null = null;
     const seen = rows.length
       ? new Set(

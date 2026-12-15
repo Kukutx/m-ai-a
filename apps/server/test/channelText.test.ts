@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { EVIDENCE_TOPICS, type Connection, type InboundRequest } from "../src/channels/adapter.js";
 import { ADAPTERS, adapterInfo } from "../src/channels/adapters/index.js";
 import { simulator } from "../src/channels/adapters/simulator.js";
-import { telegram, TELEGRAM_SECRET_HEADER } from "../src/channels/adapters/telegram.js";
+import { htmlToPlain, telegram, TELEGRAM_SECRET_HEADER } from "../src/channels/adapters/telegram.js";
 import { whatsapp } from "../src/channels/adapters/whatsapp.js";
 import { isStopWord } from "../src/channels/core.js";
 import { composeForChannel, plainForMarkup, sourceLines, toChannelText } from "../src/channels/text.js";
@@ -57,6 +57,24 @@ describe("channel text", () => {
   it("keeps underscores and stars inside addresses and words", () => {
     expect(toChannelText("See https://example.com/a_b_c and snake_case_name, 2*3*4.", "stars")).toBe("See https://example.com/a_b_c and snake_case_name, 2*3*4.");
     expect(toChannelText("A link to [mail](mailto:x@example.com) keeps its words.", "html")).toBe("A link to mail keeps its words.");
+    // An address with parentheses is read whole: nothing of it is left after the words.
+    expect(toChannelText("Use [this](javascript:alert(1)) now.", "html")).toBe("Use this now.");
+    expect(toChannelText("See [Foo](https://en.wikipedia.org/wiki/Foo_(bar)).", "stars")).toBe("See Foo (https://en.wikipedia.org/wiki/Foo_(bar)).");
+  });
+
+  it("nests crossed bold and italic as Telegram's HTML needs, and reads HTML back as plain text", () => {
+    expect(toChannelText("**bold _both** italic_", "html")).toBe("<b>bold <i>both</i></b><i> italic</i>");
+    expect(toChannelText("_a **b_ c**", "html")).toBe("<i>a <b>b</b></i><b> c</b>");
+    const nests = (html: string) => {
+      const open: string[] = [];
+      for (const m of html.matchAll(/<(\/?)([a-z]+)[^>]*>/g)) {
+        if (!m[1]) open.push(m[2]!);
+        else if (open.pop() !== m[2]) return false;
+      }
+      return open.length === 0;
+    };
+    for (const md of ["**a _b ~~c** d_ e~~", "_x **y_ z** and **q**", "~~s **t~~ u**"]) expect(nests(toChannelText(md, "html")), md).toBe(true);
+    expect(htmlToPlain('<b>A</b> &amp; <i>b</i> &lt;c&gt; <a href="https://example.com/?a=1&amp;b=2">page</a>')).toBe("A & b <c> page (https://example.com/?a=1&b=2)");
   });
 
   it("turns tables into lines", () => {
@@ -182,12 +200,14 @@ describe("Telegram adapter", () => {
   it("parses updates by update_id: text, /start, a voice note, a button (answered in the webhook's own answer)", () => {
     const parse = (f: string, cc = c) => telegram.parse(post(fixture(f), {}), cc);
     expect(parse("telegram-text.json").messages).toEqual([
-      { id: "849571001", address: "1111111111", name: "Ada Rossi", kind: "text", text: "Quali sono gli orari dell'anagrafe?", sentAt: new Date(1765190400_000), locale: "it" },
+      { id: "123456:849571001", address: "1111111111", name: "Ada Rossi", kind: "text", text: "Quali sono gli orari dell'anagrafe?", sentAt: new Date(1765190400_000), locale: "it" },
     ]);
     expect(parse("telegram-start.json").messages.map((m) => [m.kind, m.text])).toEqual([["start", null]]);
     expect(parse("telegram-voice.json").messages.map((m) => m.kind)).toEqual(["audio"]);
     const cb = parse("telegram-callback.json");
-    expect(cb.messages.map((m) => [m.id, m.kind, m.text, m.address])).toEqual([["849571003", "choice", "c_opaque-choice-id", "1111111111"]]);
+    expect(cb.messages.map((m) => [m.id, m.kind, m.text, m.address])).toEqual([["123456:849571003", "choice", "c_opaque-choice-id", "1111111111"]]);
+    // Each bot counts its own update_ids: another bot's update with the same number is another message.
+    expect(parse("telegram-text.json", conn(c.settings, { ...c.secrets, botToken: "654321:XYZ" })).messages[0]!.id).toBe("654321:849571001");
     expect(JSON.parse(cb.response!.body)).toEqual({ method: "answerCallbackQuery", callback_query_id: "4382bfdwdsb323b2d9" });
   });
 
@@ -232,6 +252,9 @@ describe("adapter manifests", () => {
         if (f.kind === "choice") expect(f.options?.length, `${a.id}.${f.name}`).toBeGreaterThan(0);
         if (f.kind === "secret") expect(f.default, `${a.id}.${f.name}`).toBeNull();
         if (f.helpUrl) expect(f.helpUrl).toMatch(/^https:\/\//);
+        // Where a secret travels names url fields; only url fields name their provider's hosts.
+        for (const u of f.sentTo ?? []) expect(info.fields.find((x) => x.name === u)?.kind, `${a.id}.${f.name}`).toBe("url");
+        if (f.hosts) expect(f.kind, `${a.id}.${f.name}`).toBe("url");
       }
       // "typing…" only where the adapter can send it.
       if (info.capabilities.typing) expect(typeof a.typing, a.id).toBe("function");

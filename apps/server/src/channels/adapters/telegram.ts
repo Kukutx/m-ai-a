@@ -52,7 +52,7 @@ export const telegram: ChannelAdapter = {
   fields: [
     { name: "botToken", kind: "secret", label: "Bot token", required: true, default: null, help: "From @BotFather (/newbot). Paste it here only, never in chat or mail.", helpUrl: "https://core.telegram.org/bots/features#botfather" },
     { name: "webhookSecret", kind: "generated", label: "Webhook secret", required: true, default: null, shown: false, help: "Sent by Telegram with every call; set by Register." },
-    { name: "apiBaseUrl", advanced: true, kind: "url", label: "Bot API address", required: true, default: "https://api.telegram.org", help: "Telegram's, or your own Bot API server." },
+    { name: "apiBaseUrl", advanced: true, kind: "url", label: "Bot API address", required: true, default: "https://api.telegram.org", hosts: ["api.telegram.org"], help: "Telegram's, or your own Bot API server." },
     { name: "groups", kind: "boolean", label: "Answer in groups", required: false, default: false, help: "Off: private chats only. On: in groups the bot answers only when mentioned or replied to (keep its privacy mode on)." },
     { name: "typing", kind: "boolean", label: "Show \"typing…\"", required: false, default: true, help: "While an answer is written the person sees \"typing…\" (sendChatAction)." },
     { name: "botUsername", kind: "readonly", label: "Bot user name", required: false, default: null, help: "Read from Telegram when the channel is switched on." },
@@ -72,15 +72,15 @@ export const telegram: ChannelAdapter = {
   // The test record: automated tests only so far (a test bot comes next); "real_account" once tried on one.
   evidence: [
     { capability: "verify", kind: "unit_test", note: "secret_token of setWebhook, compared in constant time; a wrong, partial or missing one is refused" },
-    { capability: "receive", kind: "unit_test", note: "update_id as the message id (a repeat is dropped); text, /start, voice note, button; groups off by default" },
+    { capability: "receive", kind: "unit_test", note: "the bot's id and update_id as the message id (a repeat is dropped); text, /start, voice note, button; groups off by default" },
     { capability: "send", kind: "unit_test", note: "sendMessage with HTML and link previews off, against a local stand-in of the Bot API" },
-    { capability: "markup", kind: "unit_test", note: "the Bot API's HTML subset; everything else escaped" },
+    { capability: "markup", kind: "unit_test", note: "the Bot API's HTML subset; everything else escaped; a text Telegram cannot parse goes again as plain text" },
     { capability: "split", kind: "unit_test", note: "at 4,096 characters between paragraphs, every piece's HTML whole" },
     { capability: "choices", kind: "unit_test", note: "inline keyboard with opaque callback_data; the press answered in the webhook's own answer" },
     { capability: "retry", kind: "unit_test", note: "a 429 waits its retry_after" },
     { capability: "opt_out", kind: "unit_test", note: "a 403 (the bot blocked) stops sending to that person" },
     { capability: "reply_window", kind: "unit_test", note: "Telegram has no reply window" },
-    { capability: "register", kind: "unit_test", note: "getMe, then setWebhook with a secret_token and only message and callback_query updates" },
+    { capability: "register", kind: "unit_test", note: "getMe, then setWebhook with a secret_token and only message and callback_query updates; deleteWebhook when the channel is deleted" },
     { capability: "check", kind: "unit_test", note: "getMe with the saved token" },
     { capability: "typing", kind: "unit_test", note: "sendChatAction typing while the answer is written" },
   ],
@@ -94,8 +94,10 @@ export const telegram: ChannelAdapter = {
     }
     const updateId = Number(update.update_id);
     if (!Number.isSafeInteger(updateId)) return { messages: [] };
-    // Repeats of a call carry the same update_id: it is the message's id for the core.
-    const id = String(updateId);
+    // Repeats of a call carry the same update_id: with the bot's id (the token's first part) it is the message's id for
+    // the core. Each bot counts its update_ids on its own: another bot on this channel starts its own sequence.
+    const bot = str(conn.secrets.botToken).split(":")[0] || str(conn.settings.botId);
+    const id = bot ? `${bot}:${updateId}` : String(updateId);
     const groups = conn.settings.groups === true;
     const username = str(conn.settings.botUsername).toLowerCase();
     const botId = str(conn.settings.botId);
@@ -151,17 +153,16 @@ export const telegram: ChannelAdapter = {
     const token = conn.secrets.botToken;
     if (!token) return { ok: false, retry: false, error: "no bot token" };
     const keyboard = (msg.choices ?? []).filter((c) => Buffer.byteLength(c.id) <= CALLBACK_DATA_MAX).map((c) => [{ text: c.label.slice(0, 64), callback_data: c.id }]);
-    let res;
-    try {
-      res = await callProvider(
+    const sendMessage = (text: string, html: boolean) =>
+      callProvider(
         conn,
         apiUrl(conn.settings, token, "sendMessage"),
         {
           method: "POST",
           json: {
             chat_id: chatOf(msg.address),
-            text: msg.text,
-            parse_mode: "HTML",
+            text,
+            ...(html ? { parse_mode: "HTML" } : {}),
             // The text is the assistant's: an address in it must not make Telegram fetch a third party's page.
             link_preview_options: { is_disabled: true },
             ...(keyboard.length ? { reply_markup: { inline_keyboard: keyboard } } : {}),
@@ -169,6 +170,11 @@ export const telegram: ChannelAdapter = {
         },
         signal,
       );
+    let res;
+    try {
+      res = await sendMessage(msg.text, true);
+      // Markup Telegram cannot read ("can't parse entities"): the same words as plain text, rather than no answer.
+      if (res.status === 400 && /can't parse entities/i.test(str(obj(res.json).description))) res = await sendMessage(htmlToPlain(msg.text), false);
     } catch (err) {
       return networkFailure(err, conn.allowPrivate);
     }
@@ -221,6 +227,24 @@ export const telegram: ChannelAdapter = {
       return { ok: false, code: "unreachable", detail: f.ok ? null : f.error };
     }
   },
+  unregister: async (conn, signal) => {
+    const token = conn.secrets.botToken;
+    if (!token) return { ok: false, code: "missing_fields", detail: "botToken" };
+    try {
+      // Only this channel's address: the same bot may have been set to another server since (or never to this one).
+      const info = await callProvider(conn, apiUrl(conn.settings, token, "getWebhookInfo"), { method: "GET" }, signal);
+      const url = str(obj(obj(info.json).result).url);
+      if (info.status !== 200 || obj(info.json).ok !== true) return { ok: false, code: "refused", detail: `HTTP ${info.status}: ${providerText(obj(info.json).description ?? "")}` };
+      if (url !== conn.webhookUrl) return { ok: true, code: null, detail: "the bot's address is not this channel's: left as it is" };
+      // Pending updates go too: nobody reads them any more.
+      const res = await callProvider(conn, apiUrl(conn.settings, token, "deleteWebhook"), { method: "POST", json: { drop_pending_updates: true } }, signal);
+      if (res.status === 200 && obj(res.json).ok === true) return { ok: true, code: null, detail: null };
+      return { ok: false, code: "refused", detail: `HTTP ${res.status}: ${providerText(obj(res.json).description ?? "")}` };
+    } catch (err) {
+      const f = networkFailure(err, conn.allowPrivate);
+      return { ok: false, code: "unreachable", detail: f.ok ? null : f.error };
+    }
+  },
   check: async (conn, signal) => {
     const token = conn.secrets.botToken;
     if (!token) return { ok: false, code: "missing_fields", detail: "botToken" };
@@ -234,6 +258,16 @@ export const telegram: ChannelAdapter = {
     }
   },
 };
+
+/** Telegram's HTML subset as plain text: the tags dropped, the entities read back. */
+export const htmlToPlain = (html: string) =>
+  html
+    .replace(/<a\s+href="([^"]*)"\s*>([\s\S]*?)<\/a>/gi, (_, href: string, label: string) => (label === href ? label : `${label} (${href})`))
+    .replace(/<\/?[a-z][^>]*>/gi, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&");
 
 /** The language of the person's Telegram app (an IETF tag such as "it" or "pt-br"), when Telegram says it. */
 function localeOf(from: Obj): string | null {

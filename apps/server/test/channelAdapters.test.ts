@@ -7,6 +7,7 @@
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
@@ -23,13 +24,14 @@ import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
+const ENV = { SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", PUBLIC_BASE_URL: "https://assistant.example.com" };
 const T = messages("en").channel;
 const BOT_TOKEN = "123456789:AAHtest-token-abcdefghijklmnopqrstu";
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/channels/${name}`, import.meta.url), "utf8")) as Record<string, unknown>;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** Local stand-ins of the providers' APIs (a free range of ports, never the real services). */
-const TELEGRAM_PORT = 41_000 + Math.floor(Math.random() * 3000);
-const GRAPH_PORT = TELEGRAM_PORT + 3500;
+/** Local stand-ins of the providers' APIs (ports the system picks, never the real services). */
+let TELEGRAM_PORT = 0;
+let GRAPH_PORT = 0;
 
 async function waitFor<T>(fn: () => Promise<T | null | undefined | false> | T | null | undefined | false, ms = 10_000, what = "condition"): Promise<T> {
   const deadline = Date.now() + ms;
@@ -65,7 +67,7 @@ interface Call {
 }
 
 /** A provider stand-in: records each call; `script` answers the next calls of a path instead of the default. */
-function provider(port: number, answer: (c: Call) => { status: number; body: unknown }) {
+function provider(answer: (c: Call) => { status: number; body: unknown }) {
   const calls: Call[] = [];
   const script: { match: (c: Call) => boolean; reply: { status: number; body: unknown } }[] = [];
   const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -82,7 +84,8 @@ function provider(port: number, answer: (c: Call) => { status: number; body: unk
   return {
     calls,
     script,
-    start: () => new Promise<void>((ok) => server.listen(port, "127.0.0.1", ok)),
+    /** Listens on a free port, which it returns. */
+    start: () => new Promise<number>((ok) => server.listen(0, "127.0.0.1", () => ok((server.address() as AddressInfo).port))),
     close: () => server.close(),
   };
 }
@@ -95,14 +98,24 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
   let assistantId: string;
   const model = new EchoModel();
   let messageId = 5000;
-  const telegramApi = provider(TELEGRAM_PORT, (c) => {
+  /** The address the Telegram stand-in was last given with setWebhook (what getWebhookInfo answers). */
+  let webhookSet = "";
+  const telegramApi = provider((c) => {
     if (c.path.endsWith("/getMe")) return { status: 200, body: { ok: true, result: { id: 7000000001, is_bot: true, first_name: "Example desk", username: "comune_example_bot" } } };
     if (c.path.endsWith("/sendChatAction")) return { status: 200, body: { ok: true, result: true } };
-    if (c.path.endsWith("/setWebhook")) return { status: 200, body: { ok: true, result: true, description: "Webhook was set" } };
+    if (c.path.endsWith("/setWebhook")) {
+      webhookSet = String(c.body?.url ?? "");
+      return { status: 200, body: { ok: true, result: true, description: "Webhook was set" } };
+    }
+    if (c.path.endsWith("/getWebhookInfo")) return { status: 200, body: { ok: true, result: { url: webhookSet, pending_update_count: 0 } } };
+    if (c.path.endsWith("/deleteWebhook")) {
+      webhookSet = "";
+      return { status: 200, body: { ok: true, result: true, description: "Webhook was deleted" } };
+    }
     if (c.path.endsWith("/sendMessage")) return { status: 200, body: { ok: true, result: { message_id: ++messageId, date: 0, chat: { id: c.body?.chat_id, type: "private" }, text: c.body?.text } } };
     return { status: 404, body: { ok: false, error_code: 404, description: "Not Found" } };
   });
-  const graphApi = provider(GRAPH_PORT, (c) => {
+  const graphApi = provider((c) => {
     if (c.method === "POST" && /\/v24\.0\/106540352242922\/messages$/.test(c.path)) {
       return { status: 200, body: { messaging_product: "whatsapp", contacts: [{ input: c.body?.to, wa_id: c.body?.to }], messages: [{ id: `wamid.out${++messageId}` }] } };
     }
@@ -127,14 +140,17 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
     }
   };
   const admin = (method: string, path: string, body?: unknown, status?: number) => json(req(method, `/v1/admin${path}`, { token: adminKey, body }), status);
+  /** The admin API of another server on the same database (production settings, say). */
+  const adminOn = (other: ReturnType<typeof createApp>) => (method: string, path: string, body?: unknown, status?: number) =>
+    json(other.request(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${adminKey}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined }), status);
 
   beforeAll(async () => {
-    await telegramApi.start();
-    await graphApi.start();
+    TELEGRAM_PORT = await telegramApi.start();
+    GRAPH_PORT = await graphApi.start();
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true", PUBLIC_BASE_URL: "https://assistant.example.com" });
+    const cfg = loadConfig({ ...ENV, OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true" });
     const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
     models.register(model, ["standard"]);
     s = createServices(cfg, { sql, log: createLogger("silent"), models });
@@ -279,6 +295,82 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       expect(conn.status.lastError).toContain("blocked");
       expect(conn.status.lastError).not.toContain(BOT_TOKEN);
     });
+
+    it("sends a text Telegram cannot parse again as plain text, rather than losing it", async () => {
+      telegramApi.script.push({
+        match: (c) => c.path.endsWith("/sendMessage") && c.body?.chat_id === "7777" && c.body?.parse_mode === "HTML",
+        reply: { status: 400, body: { ok: false, error_code: 400, description: "Bad Request: can't parse entities: Can't find end tag corresponding to start tag \"b\"" } },
+      });
+      try {
+        model.answer = () => "**Bold** & <done>";
+        await update(text(7777, "parse me"));
+        const tries = await waitFor(() => {
+          const t = sends().filter((c) => c.body?.chat_id === "7777");
+          return t.length === 2 && t;
+        }, 10_000, "the plain-text send");
+        expect(tries[1]!.body!.parse_mode).toBeUndefined();
+        expect(String(tries[1]!.body!.text).split("\n\n").at(-1)).toBe("Bold & <done>");
+        await sleep(300);
+        expect(sends().filter((c) => c.body?.chat_id === "7777")).toHaveLength(2);
+      } finally {
+        model.answer = null;
+      }
+    });
+
+    it("makes a new webhook secret when the Bot API address moves, so the old one no longer passes", async () => {
+      const other = provider((c) =>
+        c.path.endsWith("/getMe") ? { status: 200, body: { ok: true, result: { id: 7000000002, is_bot: true, username: "other_bot" } } } : { status: 200, body: { ok: true, result: true } },
+      );
+      const otherPort = await other.start();
+      try {
+        const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name: "Telegram moved", defaultLocale: "it" }, 201);
+        const id = w.widget.id;
+        await admin("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: { apiBaseUrl: `http://127.0.0.1:${TELEGRAM_PORT}` }, secrets: { botToken: BOT_TOKEN } }, 200);
+        await admin("POST", `/widgets/${id}/channel/register`, undefined, 200);
+        const first = String(telegramApi.calls.filter((c) => c.path.endsWith("/setWebhook")).at(-1)!.body!.secret_token);
+        // Moved without the token typed again: the token is cleared, nothing can be registered there.
+        const moved = await admin("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: { apiBaseUrl: `http://127.0.0.1:${otherPort}` } }, 200);
+        expect(moved.secrets).toEqual({ botToken: false });
+        expect(await admin("POST", `/widgets/${id}/channel/register`, undefined, 200)).toMatchObject({ ok: false, code: "missing_fields" });
+        expect(other.calls).toEqual([]);
+        // With a token typed: registered there with a new secret token; the old one is refused.
+        await admin("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: {}, secrets: { botToken: "999999:AAH-other-token-abcdefghijklmnopq" } }, 200);
+        await admin("POST", `/widgets/${id}/channel/register`, undefined, 200);
+        const second = String(other.calls.find((c) => c.path.endsWith("/setWebhook"))!.body!.secret_token);
+        expect(second).not.toBe(first);
+        const raw = JSON.stringify(text(1234, "forged with the old secret"));
+        expect((await req("POST", `/v1/channels/${id}/webhook`, { raw, headers: { "x-telegram-bot-api-secret-token": first } })).status).toBe(401);
+        expect((await req("POST", `/v1/channels/${id}/webhook`, { raw, headers: { "x-telegram-bot-api-secret-token": second } })).status).toBe(200);
+        await admin("DELETE", `/widgets/${id}`, undefined, 204);
+      } finally {
+        other.close();
+      }
+    });
+
+    it("keeps the test message's number out of the audit log, and takes its own address off Telegram when deleted", async () => {
+      expect(await admin("POST", `/widgets/${widgetId}/channel/test`, { to: "8888", text: "Test from the console" }, 200)).toMatchObject({ ok: true });
+      expect(sends().at(-1)!.body).toMatchObject({ chat_id: "8888" });
+      const audit = await admin("GET", "/audit-log?action=channels", undefined, 200);
+      const entry = audit.items.find((e: { action: string }) => e.action === "channels.test");
+      expect(entry.changes).toEqual({ to: "[redacted]", text: "Test from the console" });
+      expect(JSON.stringify(entry)).not.toContain("8888");
+      // The bot's address is this channel's again (the test before set the same bot to another channel).
+      await admin("POST", `/widgets/${widgetId}/channel/register`, undefined, 200);
+      const mine = `https://assistant.example.com/v1/channels/${widgetId}/webhook`;
+      expect(webhookSet).toBe(mine);
+      // Another channel on the same bot, never registered: deleting it leaves the bot's address (this one's) alone.
+      const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name: "Same bot", defaultLocale: "it" }, 201);
+      await admin("PUT", `/widgets/${w.widget.id}/channel`, { provider: "telegram", settings: { apiBaseUrl: `http://127.0.0.1:${TELEGRAM_PORT}` }, secrets: { botToken: BOT_TOKEN } }, 200);
+      await admin("DELETE", `/widgets/${w.widget.id}`, undefined, 204);
+      await waitFor(() => telegramApi.calls.filter((c) => c.path.endsWith("/getWebhookInfo")).length === 1);
+      await sleep(200);
+      expect(telegramApi.calls.some((c) => c.path.endsWith("/deleteWebhook"))).toBe(false);
+      expect(webhookSet).toBe(mine);
+      await admin("DELETE", `/widgets/${widgetId}`, undefined, 204);
+      await waitFor(() => telegramApi.calls.some((c) => c.path === `/bot${BOT_TOKEN}/deleteWebhook`), 10_000, "deleteWebhook");
+      expect(telegramApi.calls.find((c) => c.path.endsWith("/deleteWebhook"))!.body).toEqual({ drop_pending_updates: true });
+      expect(webhookSet).toBe("");
+    });
   });
 
   describe("WhatsApp", () => {
@@ -369,6 +461,41 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       expect(t).toBeTruthy();
     });
 
+    it("sends a saved token only to the address it was saved for: an address moved clears each secret not typed again", async () => {
+      const other = provider(() => ({ status: 200, body: { verified_name: "Somebody else", messages: [{ id: "wamid.other" }] } }));
+      const otherPort = await other.start();
+      try {
+        const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name: "WhatsApp moved", defaultLocale: "en" }, 201);
+        const id = w.widget.id;
+        const saved = await admin("PUT", `/widgets/${id}/channel`, {
+          provider: "whatsapp",
+          settings: { phoneNumberId: "106540352242922", apiBaseUrl: `http://127.0.0.1:${GRAPH_PORT}` },
+          secrets: { accessToken: "TOKEN-A-of-the-organisation", appSecret: "app-secret-1" },
+        }, 200);
+        // The review's attack (P1): another address, and only the app secret typed (it is never sent anywhere).
+        const moved = await admin("PUT", `/widgets/${id}/channel`, { provider: "whatsapp", settings: { apiBaseUrl: `http://127.0.0.1:${otherPort}` }, secrets: { appSecret: "attacker-chosen" } }, 200);
+        expect(moved.secrets).toEqual({ accessToken: false, appSecret: true });
+        expect(moved.missing).toContain("accessToken");
+        // The verify token checks Meta's calls to this server and is never sent to the provider: it stays.
+        expect(moved.generated.verifyToken).toBe(saved.generated.verifyToken);
+        await admin("POST", `/widgets/${id}/channel/check`, undefined, 200);
+        await admin("POST", `/widgets/${id}/channel/test`, { to: "16505550009", text: "x" }, 200);
+        expect(other.calls.length).toBe(2);
+        expect(JSON.stringify(other.calls.map((c) => c.headers))).not.toContain("TOKEN-A");
+        // A token typed with the move goes there; another path on the same origin keeps it.
+        await admin("PUT", `/widgets/${id}/channel`, { provider: "whatsapp", settings: {}, secrets: { accessToken: "TOKEN-B" } }, 200);
+        expect((await admin("PUT", `/widgets/${id}/channel`, { provider: "whatsapp", settings: { apiVersion: "v25.0" } }, 200)).secrets.accessToken).toBe(true);
+        const back = await admin("PUT", `/widgets/${id}/channel`, { provider: "whatsapp", settings: { apiBaseUrl: `http://127.0.0.1:${GRAPH_PORT}`, apiVersion: "v24.0" }, secrets: { accessToken: "TOKEN-C" } }, 200);
+        expect(back.secrets.accessToken).toBe(true);
+        expect(await admin("POST", `/widgets/${id}/channel/check`, undefined, 200)).toMatchObject({ ok: true });
+        expect(graphApi.calls.at(-1)!.headers.authorization).toBe("Bearer TOKEN-C");
+        // Moved again with nothing typed: cleared again.
+        expect((await admin("PUT", `/widgets/${id}/channel`, { provider: "whatsapp", settings: { apiBaseUrl: `http://127.0.0.1:${otherPort}` } }, 200)).secrets.accessToken).toBe(false);
+      } finally {
+        other.close();
+      }
+    });
+
     it("drops reactions and status updates without answering", async () => {
       const before = sends().length;
       await signed(fixture("whatsapp-status.json"));
@@ -378,5 +505,29 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       await sleep(500);
       expect(sends().length).toBe(before);
     });
+  });
+
+  it("in production takes only https:// addresses of the provider's own host or of hosts the operator listed, and calls no other", async () => {
+    const server = (extra: Record<string, string> = {}) => createApp(createServices(loadConfig({ ...ENV, NODE_ENV: "production", ...extra }), { sql, log: createLogger("silent"), models: s.models }));
+    const prod = adminOn(server());
+    const listed = adminOn(server({ CHANNEL_PROVIDER_HOSTS: "bot-api.example.com, waba.gateway.example" }));
+    const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name: "Production", defaultLocale: "en" }, 201);
+    const id = w.widget.id;
+    const put = (api: typeof prod, apiBaseUrl: string | undefined, status: number) =>
+      api("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: apiBaseUrl ? { apiBaseUrl } : {}, secrets: { botToken: BOT_TOKEN } }, status);
+    expect((await put(prod, undefined, 200)).settings.apiBaseUrl).toBe("https://api.telegram.org");
+    for (const bad of ["http://api.telegram.org", "https://bot-api.example.com", `http://127.0.0.1:${TELEGRAM_PORT}`, "https://api.telegram.org.example.com"]) {
+      expect((await put(prod, bad, 400)).error.details[0], bad).toMatchObject({ path: "settings.apiBaseUrl", reason: "channel_host" });
+    }
+    expect((await put(listed, "https://bot-api.example.com", 200)).settings.apiBaseUrl).toBe("https://bot-api.example.com");
+    expect((await put(listed, "http://bot-api.example.com", 400)).error.details[0].reason).toBe("channel_host");
+    // Saved where the server's settings allowed it (a test server): a production server does not call it.
+    await put(admin, `http://127.0.0.1:${TELEGRAM_PORT}`, 200);
+    const before = telegramApi.calls.length;
+    const r = await prod("POST", `/widgets/${id}/channel/check`, undefined, 200);
+    expect(r).toMatchObject({ ok: false, code: "unreachable" });
+    expect(r.detail).toContain("CHANNEL_PROVIDER_HOSTS");
+    expect(telegramApi.calls.length).toBe(before);
+    await admin("DELETE", `/widgets/${id}`, undefined, 204);
   });
 });

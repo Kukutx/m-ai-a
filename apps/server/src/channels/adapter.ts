@@ -26,6 +26,11 @@ export interface Connection {
   webhookUrl: string;
   /** Whether the server may call addresses on private networks (OUTBOUND_ALLOW_PRIVATE_NETWORKS: tests, self-hosted gateways). */
   allowPrivate: boolean;
+  /**
+   * The hosts calls to the provider may reach, https:// only (in production: the provider's own and CHANNEL_PROVIDER_HOSTS);
+   * null or absent: any (development, or private networks allowed).
+   */
+  hosts?: readonly string[] | null;
 }
 
 /** Kinds of message the first version does not read: each gets one polite line per conversation. */
@@ -111,6 +116,8 @@ export interface ChannelAdapter {
   register?(conn: Connection, signal: AbortSignal): Promise<ActionResult>;
   /** Whether the provider can be reached with these settings. */
   check?(conn: Connection, signal: AbortSignal): Promise<ActionResult>;
+  /** Remove this server's address at the provider (the channel is deleted); best effort. */
+  unregister?(conn: Connection, signal: AbortSignal): Promise<ActionResult>;
   /** Show the person that an answer is being written (where `capabilities().typing`); failures are ignored. */
   typing?(conn: Connection, address: string, signal: AbortSignal): Promise<void>;
   /** The adapter's test record: one entry for each of EVIDENCE_TOPICS (channelText.test.ts checks it). */

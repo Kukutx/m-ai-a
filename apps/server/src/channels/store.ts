@@ -6,14 +6,18 @@
 import { randomBytes } from "node:crypto";
 import type { ChannelConnection, ChannelConnectionInput, ChannelField } from "@m-ai-a/protocol";
 import type { Logger } from "pino";
+import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import type { WidgetRow } from "../db/store.js";
 import { encrypt } from "../lib/crypto.js";
 import { badRequest, conflictBecause } from "../lib/errors.js";
-import { isUnreadable, readSecret, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
+import { isUnreadable, readSecret, secretMoves } from "../lib/storedSecrets.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import type { ChannelAdapter, Connection } from "./adapter.js";
 import { adapterOf } from "./adapters/index.js";
+import { hostAllowed, providerHosts, providerPolicyOf, type ProviderPolicy } from "./hosts.js";
+
+export { hostAllowed, providerHosts, providerPolicyOf, type ProviderPolicy } from "./hosts.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -36,6 +40,18 @@ export const webhookUrlOf = (publicBaseUrl: string, widgetId: string) => `${publ
 
 /** Fields kept with the secrets: typed in once (secret) or made by the server and possibly replaced (generated). */
 const isSecretField = (f: ChannelField) => f.kind === "secret" || f.kind === "generated";
+
+/** Whether a secret or generated field's value is sent to the address of the url field `url` (absent `sentTo`: to every one). */
+export const sentTo = (f: ChannelField, url: string) => (f.sentTo ? f.sentTo.includes(url) : true);
+
+/** What reading and saving connections needs from the server's settings. */
+export const connectionDeps = (s: { secretsKey: Buffer; cfg: Config; log?: Logger }) => ({
+  key: s.secretsKey,
+  publicBaseUrl: s.cfg.PUBLIC_BASE_URL,
+  allowPrivate: s.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS,
+  policy: providerPolicyOf(s.cfg),
+  ...(s.log ? { log: s.log } : {}),
+});
 
 export async function getConnection(sql: Tx, tenantId: string, widgetId: string): Promise<ConnectionRow | null> {
   const [row] = await sql<ConnectionRow[]>`SELECT * FROM channel_connections WHERE tenant_id = ${tenantId} AND widget_id = ${widgetId}`;
@@ -88,7 +104,7 @@ export function settingsOf(adapter: ChannelAdapter, saved: ConnectionRow["settin
 export function resolveConnection(
   adapter: ChannelAdapter,
   row: ConnectionRow,
-  deps: { key: Buffer; publicBaseUrl: string; allowPrivate: boolean; log?: Logger },
+  deps: { key: Buffer; publicBaseUrl: string; allowPrivate: boolean; policy: ProviderPolicy; log?: Logger | undefined },
 ): Connection | null {
   const secrets = secretsOf(deps.key, row, deps.log);
   if (secrets === null) return null;
@@ -99,6 +115,7 @@ export function resolveConnection(
     secrets,
     webhookUrl: webhookUrlOf(deps.publicBaseUrl, row.widget_id),
     allowPrivate: deps.allowPrivate,
+    hosts: providerHosts(adapter, deps.policy),
   };
 }
 
@@ -116,9 +133,9 @@ export function missingFields(adapter: ChannelAdapter, settings: Connection["set
     .map((f) => f.name);
 }
 
-function checkValue(f: ChannelField, v: string | number | boolean | null): string | number | boolean | null {
+function checkValue(f: ChannelField, v: string | number | boolean | null, hosts: readonly string[] | null): string | number | boolean | null {
   if (v === null) return null;
-  const bad = (why: string) => badRequest("invalid settings", [{ path: `settings.${f.name}`, message: why, code: "custom", reason: "channel_setting" }]);
+  const bad = (why: string, reason = "channel_setting") => badRequest("invalid settings", [{ path: `settings.${f.name}`, message: why, code: "custom", reason }]);
   switch (f.kind) {
     case "number":
       if (typeof v !== "number" || !Number.isFinite(v) || v < 0) throw bad("a number of 0 or more");
@@ -131,6 +148,13 @@ function checkValue(f: ChannelField, v: string | number | boolean | null): strin
       return v;
     case "url":
       if (typeof v !== "string" || !/^https?:\/\/[^\s/]+\S*$/.test(v)) throw bad("an http:// or https:// address");
+      // In production: https:// to the provider's own host, or one the server's operator listed (CHANNEL_PROVIDER_HOSTS).
+      if (!hostAllowed(v, hosts)) {
+        throw bad(
+          `an https:// address of ${[...new Set([...(f.hosts ?? []), ...(hosts ?? [])])].join(", ") || "a host listed in CHANNEL_PROVIDER_HOSTS"}; another host needs the server's CHANNEL_PROVIDER_HOSTS`,
+          "channel_host",
+        );
+      }
       return v.replace(/\/+$/, "");
     default:
       if (typeof v !== "string") throw bad("text");
@@ -141,8 +165,10 @@ function checkValue(f: ChannelField, v: string | number | boolean | null): strin
 /**
  * Create or change a widget's connection. A secret sent replaces the saved one (null or "" clears it); one left out is
  * kept. Generated fields are made when missing (or when the provider changes) and may be replaced with a value of the
- * person's (a verify token already typed at the provider). A saved secret never follows an address field to another
- * origin unless it is sent again (400 `secret_origin_changed`, as for models and actions).
+ * person's (a verify token already typed at the provider). A saved secret is only sent where it was saved for: an
+ * address field moved to another origin clears every secret sent to it (the field's `sentTo`) that this change does not
+ * send again, each on its own (a generated one is made again). In production an address must be https:// to the
+ * provider's own host or one of CHANNEL_PROVIDER_HOSTS (400 `channel_host`).
  */
 export async function saveConnection(
   sql: Tx,
@@ -150,8 +176,10 @@ export async function saveConnection(
   widget: Pick<WidgetRow, "id" | "tenant_id">,
   adapter: ChannelAdapter,
   input: ChannelConnectionInput,
+  policy: ProviderPolicy,
   log?: Logger,
 ): Promise<ConnectionRow> {
+  const hosts = providerHosts(adapter, policy);
   const before = await getConnection(sql, widget.tenant_id, widget.id);
   const sameProvider = before?.provider === input.provider;
   const savedSettings = sameProvider ? (before?.settings ?? {}) : {};
@@ -170,7 +198,7 @@ export async function saveConnection(
       continue;
     }
     const sent = input.settings[f.name];
-    if (sent !== undefined) settings[f.name] = checkValue(f, sent);
+    if (sent !== undefined) settings[f.name] = checkValue(f, sent, hosts);
     else if (savedSettings[f.name] !== undefined) settings[f.name] = savedSettings[f.name]!;
   }
   for (const [name, value] of Object.entries(input.secrets)) {
@@ -179,14 +207,16 @@ export async function saveConnection(
     if (value === null || value === "") delete secrets[name];
     else secrets[name] = value;
   }
-  // A saved secret goes only where it was saved for: an address moved to another origin needs the secrets again.
-  const resent = Object.keys(input.secrets).some((n) => adapter.fields.find((f) => f.name === n)?.kind === "secret" && input.secrets[n]);
-  if (sameProvider && !resent && Object.keys(secrets).length) {
-    for (const f of adapter.fields) {
-      if (f.kind !== "url") continue;
-      const was = (savedSettings[f.name] ?? f.default) as string | null;
-      const now = (settings[f.name] ?? f.default) as string | null;
-      if (secretMoves(was, now)) throw secretOriginChanged(`settings.${f.name}`, "secrets", was);
+  // A saved secret goes only where it was saved for. Each secret on its own: one sent to an address moved to another
+  // origin is cleared unless this change sends it again (sending another secret, say the app secret, does not keep it).
+  if (sameProvider) {
+    const sentNow = new Set(Object.entries(input.secrets).filter(([, v]) => v).map(([n]) => n));
+    for (const u of adapter.fields) {
+      if (u.kind !== "url") continue;
+      const was = (savedSettings[u.name] ?? u.default) as string | null;
+      const now = (settings[u.name] ?? u.default) as string | null;
+      if (!secretMoves(was, now)) continue;
+      for (const f of adapter.fields) if (isSecretField(f) && sentTo(f, u.name) && !sentNow.has(f.name)) delete secrets[f.name];
     }
   }
   for (const f of adapter.fields) if (f.kind === "generated" && !secrets[f.name]) secrets[f.name] = randomBytes(24).toString("base64url");
@@ -214,6 +244,36 @@ export async function assertChannelReady(sql: Tx, key: Buffer, widget: Pick<Widg
   if (secrets === null) throw conflictBecause("the connection's secrets were saved under another SECRET_KEY: enter them again", "secret_unreadable");
   const missing = missingFields(adapter, settingsOf(adapter, row.settings ?? {}), secrets);
   if (missing.length) throw conflictBecause(`fill in ${missing.join(", ")} before switching the channel on`, "missing_fields", { fields: missing });
+}
+
+/**
+ * Before channel widgets are deleted (one widget, or an assistant's): their connections whose adapter can take this
+ * server's address off the provider, to do so once they are gone.
+ */
+export async function connectionsToUnregister(
+  sql: Tx,
+  tenantId: string,
+  where: { widgetId: string } | { assistantId: string },
+  deps: Parameters<typeof resolveConnection>[2],
+): Promise<{ adapter: ChannelAdapter; conn: Connection }[]> {
+  const rows = await sql<ConnectionRow[]>`
+    SELECT cc.* FROM channel_connections cc JOIN widgets w ON w.id = cc.widget_id
+    WHERE cc.tenant_id = ${tenantId} AND ${"widgetId" in where ? sql`w.id = ${where.widgetId}` : sql`w.assistant_id = ${where.assistantId}`}`;
+  return rows.flatMap((row) => {
+    const adapter = adapterOf(row.provider);
+    const conn = adapter?.unregister ? resolveConnection(adapter, row, deps) : null;
+    return adapter && conn ? [{ adapter, conn }] : [];
+  });
+}
+
+/** Take deleted channels' addresses off their providers (Telegram's deleteWebhook), best effort: failures are logged only. */
+export async function unregisterAll(list: { adapter: ChannelAdapter; conn: Connection }[], log?: Logger): Promise<void> {
+  await Promise.all(
+    list.map(async ({ adapter, conn }) => {
+      const r = await adapter.unregister!(conn, AbortSignal.timeout(15_000)).catch(() => null);
+      if (!r?.ok) log?.warn({ widgetId: conn.widgetId, provider: adapter.id, code: r?.code ?? "failed" }, "a deleted channel's address could not be removed at its provider");
+    }),
+  );
 }
 
 /** Read-only settings an adapter learned at the provider (a bot's user name), saved with the connection. */

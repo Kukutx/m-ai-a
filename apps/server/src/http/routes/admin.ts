@@ -119,7 +119,7 @@ import type { AppEnv, Services } from "../env.js";
 import type { WidgetCache } from "../middleware.js";
 import { publicSuffixWildcard } from "../../auth/origin.js";
 import { secretOriginChanged } from "../../lib/storedSecrets.js";
-import { assertChannelReady } from "../../channels/store.js";
+import { assertChannelReady, connectionDeps, connectionsToUnregister, unregisterAll } from "../../channels/store.js";
 import { hostingCountry } from "../../lib/vendor.js";
 
 /** Control characters no text file has (tabs and line breaks are fine): a binary file read as text. */
@@ -420,7 +420,10 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
 
   route(app, { method: "delete", path: "/v1/admin/assistants/{id}", tag: A, summary: "Delete an assistant (and its widgets and evaluation suites)", auth: "admin", owner: "assistants.delete", response: { status: 204 } },
     async (c) => {
+      // Its channel widgets go too: their addresses come off the providers afterwards (Telegram's webhook).
+      const registered = await connectionsToUnregister(sql, tid(c), { assistantId: param(c, "id") }, connectionDeps(s));
       if (!(await deleteAssistant(sql, tid(c), param(c, "id")))) throw notFound("assistant");
+      void unregisterAll(registered, s.log);
       return c.body(null, 204);
     });
 
@@ -538,8 +541,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
 
   route(app, { method: "delete", path: "/v1/admin/widgets/{id}", tag: A, summary: "Delete a widget (and its conversations)", auth: "admin", owner: "widgets.delete", response: { status: 204 } },
     async (c) => {
+      // A channel widget's address comes off its provider afterwards (Telegram's webhook), best effort.
+      const registered = await connectionsToUnregister(sql, tid(c), { widgetId: param(c, "id") }, connectionDeps(s));
       if (!(await deleteWidget(sql, tid(c), param(c, "id")))) throw notFound("widget");
       widgets.invalidate(param(c, "id"));
+      void unregisterAll(registered, s.log);
       return c.body(null, 204);
     });
 

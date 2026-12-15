@@ -257,6 +257,18 @@ const EnvSchema = z.object({
   SOURCE_TEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(60_000).default(10_000),
   /** Allow actions, webhooks and MCP servers on private/loopback addresses (self-hosted intranets). */
   OUTBOUND_ALLOW_PRIVATE_NETWORKS: bool.default(false),
+  /**
+   * Channels (1.0.51): hosts a channel's provider address may use in production besides the providers' own
+   * (api.telegram.org, graph.facebook.com), comma-separated: a partner gateway, your own Bot API server. Empty: only
+   * the providers' own. Not needed in development or with OUTBOUND_ALLOW_PRIVATE_NETWORKS=true, where any host is taken.
+   */
+  CHANNEL_PROVIDER_HOSTS: z
+    .string()
+    .default("")
+    .transform((v) => v.split(",").map((h) => h.trim().toLowerCase()).filter(Boolean))
+    .pipe(z.array(z.string().regex(/^[a-z0-9.-]+(?::\d{1,5})?$/, "host names, comma-separated (e.g. waba.example-gateway.com)"))),
+  /** Days a channel's reply written after the provider's reply window closed waits for the person to write again; 0 = until they do. */
+  CHANNEL_KEPT_DAYS: z.coerce.number().int().min(0).max(365).default(7),
   /** Default retention for conversations in days (0 = keep forever); tenants can override it. */
   DEFAULT_RETENTION_DAYS: z.coerce.number().int().min(0).max(3650).default(0),
   /** Keep audit log entries this many days (0 = forever). */

@@ -4,6 +4,7 @@ import { safeEqual } from "../../lib/crypto.js";
 import { outboundProblem } from "../../lib/outbound.js";
 import { safeFetch } from "../../knowledge/safeFetch.js";
 import type { Connection, SendResult } from "../adapter.js";
+import { hostAllowed } from "../hosts.js";
 
 export const PROVIDER_TIMEOUT_MS = 15_000;
 
@@ -27,13 +28,22 @@ export interface ProviderAnswer {
   headers: Record<string, string>;
 }
 
+/** A provider address this server does not call (production: not https://, or another host than the provider's own). */
+export class ProviderAddressRefused extends Error {
+  constructor() {
+    super("the provider address is not one this server calls: https:// to the provider's own host, or one listed in CHANNEL_PROVIDER_HOSTS");
+  }
+}
+
 /** One call to the provider. Throws on a network failure (the caller turns it into a retry). */
 export async function callProvider(
-  conn: Pick<Connection, "allowPrivate">,
+  conn: Pick<Connection, "allowPrivate" | "hosts">,
   url: string,
   init: { method: "GET" | "POST"; headers?: Record<string, string>; json?: unknown },
   signal?: AbortSignal,
 ): Promise<ProviderAnswer> {
+  // Checked again at each call: the server's settings may have changed since the address was saved.
+  if (!hostAllowed(url, conn.hosts ?? null)) throw new ProviderAddressRefused();
   const res = await safeFetch(url, {
     allowPrivate: conn.allowPrivate,
     method: init.method,
@@ -56,6 +66,7 @@ export async function callProvider(
 
 /** A network failure as a send result: worth trying again; the message names the kind of failure, never a secret. */
 export function networkFailure(err: unknown, allowPrivate: boolean): SendResult {
+  if (err instanceof ProviderAddressRefused) return { ok: false, retry: false, error: err.message };
   const p = outboundProblem(err, allowPrivate);
   return { ok: false, retry: p.code !== "blocked_address", error: p.message };
 }

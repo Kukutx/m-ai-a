@@ -92,6 +92,8 @@ export interface ReadinessDataFlows {
 /** A channel widget's connection (channels/store.ts), as the readiness check reads it. */
 export interface ReadinessChannel {
   provider: string;
+  /** Where its calls go: the origins of the connection's provider addresses (Meta, a partner gateway), sorted. */
+  origins?: string[];
   /** On: the widget is not paused (the channel's switch). */
   enabled: boolean;
   missing: string[];
@@ -354,8 +356,11 @@ export const PRIVACY_REVIEW_COVERS: Readonly<Record<string, (ctx: ReadinessConte
   assistant: (ctx) => ctx.assistant.id,
   /** The sites the chat runs on (another site is another context for the data). */
   allowedOrigins: (ctx) => [...ctx.widget.allowedOrigins].sort(),
-  /** The messaging provider of a channel widget (a sub-processor of every message); absent for a website widget. */
-  channel: (ctx) => ctx.widget.channel?.provider,
+  /**
+   * The messaging provider of a channel widget and where its calls go (each a sub-processor of every message: Meta, or
+   * a partner gateway at another address); absent for a website widget.
+   */
+  channel: (ctx) => (ctx.widget.channel ? { provider: ctx.widget.channel.provider, origins: ctx.widget.channel.origins ?? [] } : undefined),
   /** Sub-processors: the models (provider, address, model) that may receive visitors' text. */
   models: (ctx) => [...ctx.dataFlows.models].sort(),
   /** Masking of personal data before it reaches a model. */

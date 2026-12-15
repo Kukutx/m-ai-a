@@ -22,8 +22,9 @@ function inline(line: string, markup: Markup): string {
   let t = line.replace(new RegExp(HOLD, "g"), "");
   // Code spans first: nothing inside them is markup.
   t = t.replace(/`([^`\n]+)`/g, (_, code: string) => hold(markup === "html" ? `<code>${escapeHtml(code)}</code>` : markup === "stars" ? `\`${code}\`` : code));
-  // Links: [text](https://…). A link to anything else keeps its words only.
-  t = t.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_, label: string, url: string) => {
+  // Links: [text](https://…), the address with balanced parentheses as Markdown reads it. A link to anything else
+  // (javascript:alert(1)) keeps its words only.
+  t = t.replace(/\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_, label: string, url: string) => {
     if (!webUrl(url)) return label;
     if (markup === "html") return hold(`<a href="${escapeAttr(url)}">${escapeHtml(label)}</a>`);
     return label === url ? hold(url) : `${label} (${hold(url)})`;
@@ -43,9 +44,22 @@ function inline(line: string, markup: Markup): string {
     t = t.replace(new RegExp(mark, "g"), () => ((on = !on) ? open : close));
   };
   if (markup === "html") {
-    pair(B, "<b>", "</b>");
-    pair(I, "<i>", "</i>");
-    pair(S, "<s>", "</s>");
+    // Tags nest: one closed while others opened after it is still open closes those first and opens them again after
+    // (Telegram refuses crossed tags such as <b>a <i>b</b> c</i>, and the whole text with them).
+    const tag: Record<string, string> = { [B]: "b", [I]: "i", [S]: "s" };
+    const open: string[] = [];
+    t = t.replace(new RegExp(`[${B}${I}${S}]`, "g"), (m) => {
+      const name = tag[m]!;
+      const at = open.lastIndexOf(name);
+      if (at < 0) {
+        open.push(name);
+        return `<${name}>`;
+      }
+      const above = open.splice(at).slice(1);
+      open.push(...above);
+      return `${[...above].reverse().map((x) => `</${x}>`).join("")}</${name}>${above.map((x) => `<${x}>`).join("")}`;
+    });
+    t += [...open].reverse().map((x) => `</${x}>`).join("");
   } else if (markup === "stars") {
     pair(B, "*", "*");
     pair(I, "_", "_");
