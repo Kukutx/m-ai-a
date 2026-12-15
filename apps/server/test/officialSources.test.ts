@@ -377,7 +377,8 @@ describe("the search words that leave the server", () => {
     expect(searchWords("Li Wei carta d'identità", { name: "Li Wei" })).toBe("carta d'identità");
     // A word that only contains the name stays, and so does a name with special characters.
     expect(searchWords("Nicolò Rossini", visitor)).toBe("Nicolò Rossini");
-    expect(searchWords("Nicolò De Rossini", visitor)).toBe("Rossini");
+    // A first name with a particle is one part besides the particle: it stays.
+    expect(searchWords("Nicolò De Rossini", visitor)).toBe("Nicolò De Rossini");
     expect(searchWords("costo (CIE)", { name: "A.B. (C+D) [x]", email: null })).toBe("costo (CIE)");
   });
 
@@ -412,6 +413,23 @@ describe("the search words that leave the server", () => {
     expect(searchWords("residenza Giuseppe Mario Rossi", surnameFirst)).toBe("residenza");
     // One part alone, or two parts apart, stay.
     expect(searchWords("residenza Rossi via Mario", surnameFirst)).toBe("residenza Rossi via Mario");
+    // Each part once: a surname written twice is not the name.
+    expect(searchWords("Rossi Rossi residenza", { name: "Mario Rossi" })).toBe("Rossi Rossi residenza");
+    // Only spaces, dashes, commas or apostrophes between the parts of a name.
+    expect(searchWords("residenza Rossi/Mario", { name: "Mario Rossi" })).toBe("residenza Rossi/Mario");
+    expect(searchWords("Rossi; Mario", { name: "Mario Rossi" })).toBe("Rossi; Mario");
+    // A particle with one surname word is one surname: never masked alone, as no single part is.
+    const corte = { name: "Francesco Della Corte" };
+    expect(searchWords("sentenza della Corte costituzionale 2024", corte)).toBe("sentenza della Corte costituzionale 2024");
+    expect(searchWords("residenza Francesco Della Corte", corte)).toBe("residenza");
+    expect(searchWords("residenza Della Corte Francesco", corte)).toBe("residenza");
+    expect(searchWords("residenza Francesco Corte", corte)).toBe("residenza");
+    expect(searchWords("Regione autonoma della Valle d'Aosta", { name: "Anna Della Valle" })).toBe("Regione autonoma della Valle d'Aosta");
+    expect(searchWords("certificato di Stato civile", { name: "Paolo Di Stato" })).toBe("certificato di Stato civile");
+    expect(searchWords("residenza Paolo di Stato", { name: "Paolo Di Stato" })).toBe("residenza");
+    // The whole name always counts, also where a surname is spelt like a particle (Li, Le, Do).
+    expect(searchWords("residenza Le Van Thanh", { name: "Le Van Thanh" })).toBe("residenza");
+    expect(searchWords("residenza Thanh Le", { name: "Le Van Thanh" })).toBe("residenza Thanh Le");
     // A name in a script written without spaces, wherever it is.
     expect(searchWords("王小明的护照 续签", { name: "王小明" })).toBe("的护照 续签");
     expect(searchWords("山田太郎 在留カード", { name: "山田 太郎" })).toBe("在留カード");

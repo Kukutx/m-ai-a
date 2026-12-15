@@ -124,15 +124,18 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   two or more of its parts next to each other, in any order (`Mario Rossi`, `ROSSI, Mario`, `Giuseppe Rossi` for Mario
   Giuseppe Rossi, `Mario Rossi` for ROSSI Mario Giuseppe, since records often put the surname first; a longer name
   whole, in the order given), a name in a script written without spaces wherever it appears (`王小明`), and a single word
-  that looks like a user name (`mrossi85`, `m.rossi`). This also removes a place named like the visitor (a street or a
-  hospital named after a person), and a Chinese or Japanese name of two characters inside a longer word: accepted,
-  since the words leave for an outside search engine and this errs toward privacy. Left on purpose: a single part of
-  the name or a one-word name (alone it says little of who asks, and it is often an ordinary word of the question: a
-  visitor named Maria Carta asking about the `carta d'identità`, Paolo Conti about `conti correnti`, Rosa Roma about
-  the `TARI Roma`), and an initial with a surname (`M. Rossi`), too close to street and building names (`Via G.
-  Garibaldi`). Names of other people are not masked: there is no reliable way to recognise them; the model is told to
-  keep personal data (names, tax codes, addresses, case numbers) out of the search words. The official websites
-  receive only the server's requests for their pages, with the server's user agent and nothing of the visitor.
+  that looks like a user name (`mrossi85`, `m.rossi`). Particles (`de`, `della`, `di`, `van`, `von`, `bin`, `al` …) do
+  not count as parts: a particle with one surname word is one surname and is not masked alone (`sentenza della Corte
+  costituzionale` stays for Francesco Della Corte), though the whole name always is. Two parts besides particles can
+  still match a place named like the visitor (a street or a hospital named after a person), and a Chinese or Japanese
+  name of two characters is removed inside a longer word too: accepted, since the words leave for an outside search
+  engine and this errs toward privacy. Left on purpose: a single part of the name or a one-word name (alone it says
+  little of who asks, and it is often an ordinary word of the question: a visitor named Maria Carta asking about the
+  `carta d'identità`, Paolo Conti about `conti correnti`, Rosa Roma about the `TARI Roma`), and an initial with a
+  surname (`M. Rossi`), too close to street and building names (`Via G. Garibaldi`). Names of other people are not
+  masked: there is no reliable way to recognise them; the model is told to keep personal data (names, tax codes,
+  addresses, case numbers) out of the search words. The official websites receive only the server's requests for their
+  pages, with the server's user agent and nothing of the visitor.
   See [privacy](privacy.md#where-data-goes).
 
 ## HTTP actions

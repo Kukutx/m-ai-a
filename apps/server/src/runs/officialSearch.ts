@@ -59,6 +59,17 @@ const NAME_GAP = /^[\s\p{Pd},'’]+$/u;
 /** The parts of a name up to which any order counts as the name; a longer one only in the order given. */
 const ANY_ORDER_PARTS = 6;
 
+/**
+ * Particles of names (Italian, French, Spanish, Portuguese, German, Dutch, and the Arabic forms), as names are
+ * compared (d' is d). With one surname word they make one surname (Della Corte, Van Dyck, Al Masri), so a run of a
+ * name's parts is masked only when it holds two parts besides them, or is the whole name: «della Corte», «di Stato»,
+ * «della Valle» stay in «sentenza della Corte costituzionale», «certificato di Stato civile», «Valle d'Aosta».
+ */
+const NAME_PARTICLES: ReadonlySet<string> = new Set([
+  "de", "del", "della", "dei", "degli", "delle", "dello", "di", "da", "dal", "dalla", "dalle", "dai", "d", "la", "lo", "le", "li",
+  "van", "von", "der", "den", "du", "des", "dos", "das", "do", "y", "e", "bin", "ibn", "al", "el",
+]);
+
 /** Scripts written without spaces between words: a name in them is found inside the words around it. */
 const UNSPACED_NAME = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー・]{2,}$/u;
 
@@ -92,20 +103,24 @@ function withoutName(text: string, name: string): string {
     return true;
   };
   const anyOrder = parts.length <= ANY_ORDER_PARTS;
-  // From word i: up to six parts, the longest run of two or more of the name's parts, each once, in any order
+  // From word i: up to six parts, the longest run of the name's parts with two besides particles, each once, in any order
   // (Mario Rossi, Rossi Mario, Giuseppe Rossi for Mario Giuseppe Rossi or ROSSI Mario Giuseppe); a longer name, whole
   // and in the order given. The number of words it takes, or 0.
   const nameAt = (i: number): number => {
     if (!anyOrder) return i + parts.length <= words.length && joinedAt(i, parts.length) && parts.every((p, j) => words[i + j]!.key === p) ? parts.length : 0;
     const rest = [...parts];
     let n = 0;
+    // The parts of the run that are not particles: two are needed (Francesco Corte, not Della Corte).
+    let named = 0;
     while (i + n < words.length && (n === 0 || joinedAt(i + n - 1, 2))) {
       const j = rest.indexOf(words[i + n]!.key);
       if (j < 0) break;
       rest.splice(j, 1);
+      if (!NAME_PARTICLES.has(words[i + n]!.key)) named++;
       n++;
     }
-    return n >= 2 ? n : 0;
+    // The whole name always counts: Li, Le and Do are also Chinese and Vietnamese surnames (Li Wei, Le Van Thanh).
+    return named >= 2 || n === parts.length ? n : 0;
   };
   const cut: [number, number][] = [];
   for (let i = 0; i < words.length; ) {
