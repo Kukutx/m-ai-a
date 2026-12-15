@@ -29,9 +29,10 @@ export function readinessRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "get", path: "/v1/admin/readiness", tag: A, summary: "Readiness of every widget (or of one assistant's widgets)",
-      description: describeChecks, auth: "admin", query: ReadinessQuery, response: { status: 200, schema: ReadinessList },
+      description: `${describeChecks} For a person limited to some sites (1.0.51), only those sites.`, auth: "admin", query: ReadinessQuery, response: { status: 200, schema: ReadinessList },
     },
-    async (c, { query }) => c.json({ items: await widgetReadiness(deps(query.tz), tid(c), query.assistantId ? { assistantId: query.assistantId } : {}) }));
+    async (c, { query }) =>
+      c.json({ items: await widgetReadiness(deps(query.tz), tid(c), { ...(query.assistantId ? { assistantId: query.assistantId } : {}), sites: c.get("actor").widgetScope ?? null }) }));
 
   route(app, {
       method: "get", path: "/v1/admin/widgets/{id}/readiness", tag: A, summary: "Readiness of a widget",
