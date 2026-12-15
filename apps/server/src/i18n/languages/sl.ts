@@ -17,6 +17,7 @@ export default {
       executor_lost: "Odgovor je bil prekinjen. Poskusite znova.",
     },
     paused: "Pomočnik je trenutno začasno ustavljen. Poskusite znova pozneje.",
+    filesOnly: "Pošiljam te datoteke brez vprašanja. Na kratko povej, o čem govorijo, in vprašaj, kako mi lahko pomagaš.",
     handoff: "Vaša zahteva je bila posredovana operaterju. Odgovorili vam bomo v najkrajšem možnem času.",
     handoffOriginal: "Vaša zahteva je bila posredovana osebju. Tukaj je njihovo sporočilo v izvirnem jeziku:",
     guardrailRefusal: "Žal vam pri tej zahtevi ne morem pomagati. Vam lahko pomagam kako drugače?",

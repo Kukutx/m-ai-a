@@ -1,0 +1,25 @@
+{
+  "name": "m-ai-a-example-react-admin",
+  "private": true,
+  "description": "An example back office (Vite + React) with the m-ai-a assistant in a side panel, through @m-ai-a/react.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "typecheck": "tsc -p tsconfig.json",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@m-ai-a/react": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.2"
+  }
+}

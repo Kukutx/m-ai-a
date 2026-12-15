@@ -16,6 +16,9 @@ updates:
       # Types follow the oldest supported Node.js (engines), not the newest.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # Patched (pnpm-workspace.yaml, patches/): a new version leaves the patch unused and the update cannot resolve.
+      # Updated by hand, with the patch moved to the new version or dropped where upstream has the fix.
+      - dependency-name: "node-html-parser"
   # The workflows pin every action to a commit SHA; this keeps the pins current in one PR.
   - package-ecosystem: github-actions
     directory: /

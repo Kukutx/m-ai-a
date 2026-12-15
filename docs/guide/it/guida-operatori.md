@@ -134,7 +134,7 @@ Sul registro: molte amministrazioni e aziende usano il «Lei» con il pubblico; 
 
 **«Bozza con l'IA» dà errore.** Non c'è un modello linguistico disponibile, oppure non ha risposto. Scrivi tu la risposta e avvisa l'amministratore.
 
-**Il visitatore ha inviato un file.** Lo vedi nella conversazione: fai clic per aprire un'immagine o scaricare un file. Trattalo come riservato.
+**Il visitatore ha inviato un file.** Lo vedi nella conversazione: fai clic per aprire un'immagine o scaricare un file. Mentre segui tu la conversazione, il visitatore può inviare file anche a te, se il widget consente i file agli operatori. Trattali come riservati.
 
 **Posso vedere le conversazioni precedenti dello stesso visitatore?** Sì, in **Conversazioni**, se il tuo ruolo lo consente, cercando l'identificativo che compare nella richiesta.
 

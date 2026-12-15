@@ -11,6 +11,7 @@ COPY patches patches
 RUN npm install -g "pnpm@$(node -p "require('./package.json').packageManager.split('@')[1].split('+')[0]")"
 COPY packages/protocol/package.json packages/protocol/
 COPY packages/widget/package.json packages/widget/
+COPY packages/react/package.json packages/react/
 COPY apps/server/package.json apps/server/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 COPY tsconfig.base.json ./
@@ -22,12 +23,14 @@ COPY scripts/copy-patched.mjs scripts/copy-patched.mjs
 # `pnpm deploy` copies packages from the store without the fixes pnpm applied at install (patches/): each
 # package of patchedDependencies is copied (scripts/copy-patched.mjs) from the install above onto the one the
 # server resolves in /out, and the build stops if the HTML parser is not the fixed one.
+# The React package of this version is served next to the widget, at /widget/m-ai-a-react.tgz (docs/react.md).
 RUN pnpm -r build \
  && pnpm --filter ./apps/server deploy --prod --legacy /out \
  && node scripts/copy-patched.mjs /src/apps/server /out \
  && node -e "const { parse } = require('/out/node_modules/node-html-parser'); const r = parse('<div><main><section><div><span>x</div><p>y</p></section></main></div>', { closeAllByClosing: true }); if (!r.querySelector('main p')) { console.error('node-html-parser is not patched: see patches/'); process.exit(1); } console.log('patched parser OK');" \
  && find /out -type l -exec sh -c 'case "$(readlink -f "$1")" in /out/*) ;; *) rm "$1" ;; esac' _ {} \; \
- && cp -r packages/widget/dist /out/widget
+ && cp -r packages/widget/dist /out/widget \
+ && pnpm --filter @m-ai-a/react pack --out /out/widget/m-ai-a-react.tgz
 
 FROM node:26-bookworm-slim
 LABEL org.opencontainers.image.source="https://github.com/Kukutx/m-ai-a" \

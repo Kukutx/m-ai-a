@@ -138,8 +138,9 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         // Whoever already wrote to the visitor (a greeting, a reply) does not say hello again, also after handing the
         // request back and taking it once more under another name. Rows from before 1.0.51 carry only the name.
         const known = fresh && (await tx`
-          SELECT 1 FROM messages WHERE conversation_id = ${conv.id} AND role = 'assistant'
-            AND (author_id = ${actor.id} OR (author_id IS NULL AND author_name = ${name})) LIMIT 1`).length > 0;
+          SELECT 1 FROM messages m LEFT JOIN message_authors a ON a.message_id = m.id
+          WHERE m.conversation_id = ${conv.id} AND m.role = 'assistant'
+            AND (a.author_id = ${actor.id} OR (a.message_id IS NULL AND m.author_name = ${name})) LIMIT 1`).length > 0;
         const row = await takeOver(tx, actor, conv, name, body.force);
         // A new person on the conversation says hello as themselves (never under the team's name: "I'm Support team"
         // says nothing); taking it over again changes nothing for the visitor.

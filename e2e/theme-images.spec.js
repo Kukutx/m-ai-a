@@ -43,22 +43,37 @@ test("the console saves the three pictures and previews where each goes; the wid
   await form.getByRole("button", { name: "Save" }).click();
   await expect.poll(theme).toMatchObject({ headerIconUrl: MARK, messageIconUrl: MARK, welcomeImageUrl: MASCOT });
 
-  // The widget: the header's image, the picture above the greeting and the one beside the answer, each loaded.
+  // Saved without welcomeStyle, as before 1.0.50, with a welcome picture: hero, the start screen of 1.0.49 with the
+  // header's image and the picture above the greeting.
+  const older = await theme();
+  delete older.welcomeStyle;
+  expect((await request.patch(`/v1/admin/widgets/${w.id}`, { headers, data: { theme: older } })).status()).toBe(200);
+  expect((await theme()).welcomeStyle).toBe("hero");
   await pictures(page);
   await page.goto(`/demo?widget=${w.id}`);
   await page.locator(".ga-launcher").click();
-  const loaded = (sel) => page.locator(sel).evaluate((img) => img.complete && img.naturalWidth > 0);
+  const loaded = (sel) => page.locator(sel).first().evaluate((img) => img.complete && img.naturalWidth > 0);
   await expect(page.locator(".ga-avatar.ga-avatar-own img")).toHaveAttribute("src", MARK);
   await expect(page.locator(".ga-welcome > img.ga-welcome-img")).toHaveAttribute("src", MASCOT);
+  await expect(page.locator(".ga-greet")).toHaveCount(0);
   await expect.poll(() => loaded(".ga-welcome-img")).toBe(true);
-  // Wait for the panel's open scale transition (160ms) to finish before measuring rendered height: 120px where there is
-  // room, 14% of a shorter window's height, never under 64px.
-  const wanted = await page.evaluate(() => Math.min(120, Math.max(64, innerHeight * 0.14)));
+  // After the panel's open scale transition (160ms): 96px where there is room, 11% of a shorter window's height, never
+  // under 56px (1.0.50).
+  const wanted = await page.evaluate(() => Math.min(96, Math.max(56, innerHeight * 0.11)));
   await expect.poll(async () => Math.abs((await page.locator(".ga-welcome-img").evaluate((img) => img.getBoundingClientRect().height)) - wanted)).toBeLessThan(0.5);
+
+  // welcomeStyle bubble (1.0.50), an empty chat as a conversation: the image beside the greeting, no picture above it;
+  // the one beside the answer.
+  expect((await request.patch(`/v1/admin/widgets/${w.id}`, { headers, data: { theme: { ...(await theme()), welcomeStyle: "bubble" } } })).status()).toBe(200);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/demo?widget=${w.id}`);
+  await page.locator(".ga-launcher").click();
+  await expect(page.locator(".ga-greet.ga-with-icon > img.ga-msg-icon")).toHaveAttribute("src", MARK);
+  await expect(page.locator(".ga-welcome-img")).toHaveCount(0);
   await page.locator(".ga-suggestion").first().click();
   const icon = page.locator(".ga-msg-assistant.ga-with-icon > img.ga-msg-icon").first();
   await expect(icon).toHaveAttribute("src", MARK);
-  await expect.poll(() => loaded(".ga-msg-icon")).toBe(true);
+  await expect.poll(() => loaded(".ga-msg-assistant .ga-msg-icon")).toBe(true);
   // The answer starts after the picture, which sits at its top. Measured once the answer is complete (its row of actions
   // is there), both in one step: while an answer comes in, each part draws the message again with a new text box, so a
   // box found a moment earlier can be gone by the time it is measured.

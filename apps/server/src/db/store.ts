@@ -48,6 +48,7 @@ import {
   WidgetTextVersion as WidgetTextVersionSchema,
 } from "@m-ai-a/protocol";
 import { storedText } from "../i18n/messages.js";
+import { storedName } from "../attachments/names.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import { newId } from "../lib/ids.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
@@ -207,7 +208,13 @@ export interface WidgetRow {
   allowed_origins: string[];
   theme: Widget["theme"];
   default_locale: string | null;
-  features: Omit<Widget["features"], "voice" | "attachments" | "helpCenter" | "contactForm"> & { voice?: boolean; attachments?: boolean; helpCenter?: boolean; contactForm?: boolean };
+  features: Omit<Widget["features"], "voice" | "attachments" | "attachmentsToPerson" | "helpCenter" | "contactForm"> & {
+    voice?: boolean;
+    attachments?: boolean;
+    attachmentsToPerson?: boolean;
+    helpCenter?: boolean;
+    contactForm?: boolean;
+  };
   daily_token_budget: number | null;
   identity_secret: string;
   access: Widget["access"];
@@ -311,7 +318,6 @@ export interface MessageRow {
   tool_calls: { name: string; isError: boolean }[];
   author_name: string | null;
   /** Who wrote a person's message: the console user or API key (1.0.51; null on older rows). Never shown. */
-  author_id?: string | null;
   attachments: Attachment[];
   /** The run that writes the answer (1.0.42; null on older rows and on replies by a person). */
   run_id?: string | null;
@@ -407,15 +413,32 @@ export function pausedOf(r: WidgetRow): Widget["paused"] {
   return p && { ...p, at: iso(p.at) };
 }
 
+/**
+ * The saved theme with how an empty chat starts (1.0.50): `welcomeStyle` as saved; absent (saved before 1.0.50, or
+ * without it), `hero` for a widget with a welcome picture, so it keeps the start screen with its picture, else `bubble`,
+ * the new default. The one place for it: the admin API (the console) and the public config (the widget) both serve it.
+ */
+export function themeOf(r: Pick<WidgetRow, "theme">): Widget["theme"] {
+  const t = r.theme;
+  return t.welcomeStyle ? t : { ...t, welcomeStyle: t.welcomeImageUrl ? "hero" : "bubble" };
+}
+
 /** `key` reads the identity secret, to say when it cannot be read. */
 export const toWidget = (r: WidgetRow, key: Buffer): Widget => ({
   id: r.id,
   assistantId: r.assistant_id,
   name: r.name,
   allowedOrigins: r.allowed_origins,
-  theme: r.theme,
+  theme: themeOf(r),
   defaultLocale: widgetLocaleOf(r),
-  features: { ...r.features, voice: r.features.voice ?? false, attachments: r.features.attachments ?? false, helpCenter: r.features.helpCenter ?? false, contactForm: r.features.contactForm === true },
+  features: {
+    ...r.features,
+    voice: r.features.voice ?? false,
+    attachments: r.features.attachments ?? false,
+    attachmentsToPerson: r.features.attachmentsToPerson === true,
+    helpCenter: r.features.helpCenter ?? false,
+    contactForm: r.features.contactForm === true,
+  },
   dailyTokenBudget: r.daily_token_budget,
   access: r.access,
   signInUrl: r.sign_in_url,
@@ -551,7 +574,8 @@ export const toMessage = (r: MessageRow): Message => ({
   status: r.status,
   feedback: r.feedback,
   ...(r.role === "assistant" ? { suggestions: r.suggestions ?? [], author: r.author_name ? { type: "human" as const, name: r.author_name } : null } : {}),
-  ...(r.role === "user" && r.attachments?.length ? { attachments: r.attachments } : {}),
+  // Names as served (1.0.50), also for files stored before: no direction marks, the extension of the stored type.
+  ...(r.role === "user" && r.attachments?.length ? { attachments: r.attachments.map((a) => ({ ...a, name: storedName(a.name, a.mediaType) })) } : {}),
   ...(r.role === "assistant" && r.answer_mode ? { mode: r.answer_mode } : {}),
   ...(r.role === "assistant" && r.handoff_proposed ? { handoffProposed: true as const } : {}),
   ...(r.role === "assistant" && r.run_id ? { runId: r.run_id } : {}),
@@ -1101,9 +1125,13 @@ export async function insertMessage(
 ): Promise<MessageRow> {
   const id = newId("msg");
   const rows = await sql<MessageRow[]>`
-    INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, author_name, author_id, run_id)
-    VALUES (${id}, ${m.tenantId}, ${m.conversationId}, ${m.role}, ${m.content}, ${m.status}, ${m.authorName ?? null}, ${m.authorId ?? null}, ${m.runId ?? null})
+    INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, author_name, run_id)
+    VALUES (${id}, ${m.tenantId}, ${m.conversationId}, ${m.role}, ${m.content}, ${m.status}, ${m.authorName ?? null}, ${m.runId ?? null})
     RETURNING *`;
+  // Who wrote it, in a table of its own (061): messages keeps its row type for the servers of the previous version.
+  if (m.authorId) {
+    await sql`INSERT INTO message_authors (message_id, conversation_id, tenant_id, author_id) VALUES (${id}, ${m.conversationId}, ${m.tenantId}, ${m.authorId})`;
+  }
   return rows[0]!;
 }
 

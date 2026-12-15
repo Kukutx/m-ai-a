@@ -16,7 +16,7 @@ Guidelines:
 
 ## Releasing
 
-1. Raise the version in every `package.json` (root, `apps/server`, `packages/protocol`, `packages/widget`) and in `deploy/helm/m-ai-a/Chart.yaml` (`version` and `appVersion`), and add a section to `CHANGELOG.md`.
+1. Raise the version in every `package.json` (root, `apps/server`, `packages/protocol`, `packages/widget`, `packages/react`) and in `deploy/helm/m-ai-a/Chart.yaml` (`version` and `appVersion`), and add a section to `CHANGELOG.md`.
 2. Push to `main` and wait for CI.
 3. Run the **Release** workflow by hand on `main` (Actions → Release → Run workflow), or push a tag `v<version>`. It publishes `ghcr.io/kukutx/m-ai-a:<version>` and `:latest` and creates the GitHub release.
 4. Servers installed with `deploy/single-server/install.sh` upgrade with `sudo /opt/m-ai-a/upgrade.sh latest` (or a version). It pulls the server's image only; a plain `docker compose pull` would also move the database image ([operations](docs/operations.md#the-database-image)).
