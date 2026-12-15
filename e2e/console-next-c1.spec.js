@@ -10,7 +10,6 @@ import { expect, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const key = () => seed(preview.state).adminKey;
-const admin = (request, method, path, data) => request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${key()}` }, data });
 
 /** A visitor of the demo widget asks a question (answered from the built-in knowledge) and, with `person`, asks for a person. */
 async function visitor(request, baseURL, question, { person = false } = {}) {
