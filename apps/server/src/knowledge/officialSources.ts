@@ -52,8 +52,9 @@ export const PLATFORM_HOSTS: readonly string[] = [
  * an official website covers every name registered under them. Any other public suffix is refused (refusedDomains),
  * since which names under an ending belong to a government cannot be told from its letters (go.it is Gorizia's
  * geographic ending, as roma.it is Rome's). Add one only with its registry's source.
- * - gov.it: AgID (Determinazioni 36/2018 and 130/2022), reserved to the public administrations of the list of
- *   L. 196/2009 art. 1 c. 3 (https://www.agid.gov.it/it/piattaforme/registrazione-al-dominio-govit).
+ * - gov.it: AgID's rules (Determinazioni 36/2018 and 130/2022), with the registry run for AgID by IIT-CNR (nic.it)
+ *   since July 2022: the public administrations of the list of L. 196/2009 art. 1 c. 3, and since 130/2022 some other
+ *   public bodies; public bodies only (https://www.agid.gov.it/it/piattaforme/registrazione-al-dominio-govit).
  * - gov.uk: Cabinet Office, only listed public sector bodies
  *   (https://www.gov.uk/guidance/check-if-your-organisation-can-get-a-govuk-domain-name).
  * - gouv.fr: Afnic naming charter art. 2.5, reserved to the French government

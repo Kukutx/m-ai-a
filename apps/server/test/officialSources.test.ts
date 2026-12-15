@@ -376,7 +376,8 @@ describe("the search words that leave the server", () => {
     expect(searchWords("scrivere a n.derossi@example.it", visitor)).toBe("scrivere a");
     expect(searchWords("Li Wei carta d'identità", { name: "Li Wei" })).toBe("carta d'identità");
     // A word that only contains the name stays, and so does a name with special characters.
-    expect(searchWords("Nicolò De Rossini", visitor)).toBe("Nicolò De Rossini");
+    expect(searchWords("Nicolò Rossini", visitor)).toBe("Nicolò Rossini");
+    expect(searchWords("Nicolò De Rossini", visitor)).toBe("Rossini");
     expect(searchWords("costo (CIE)", { name: "A.B. (C+D) [x]", email: null })).toBe("costo (CIE)");
   });
 
@@ -402,7 +403,15 @@ describe("the search words that leave the server", () => {
     expect(searchWords("residenza Mario Rossi", middle)).toBe("residenza");
     expect(searchWords("Rossi, Mario residenza", middle)).toBe("residenza");
     expect(searchWords("residenza Mario Giuseppe Rossi", middle)).toBe("residenza");
-    expect(searchWords("residenza Giuseppe Rossi", middle)).toBe("residenza Giuseppe Rossi");
+    // Any two parts next to each other: a middle name with the surname too.
+    expect(searchWords("residenza Giuseppe Rossi", middle)).toBe("residenza");
+    // Records often put the surname first: the name as given is no guide to which part is which.
+    const surnameFirst = { name: "ROSSI Mario Giuseppe" };
+    expect(searchWords("residenza Mario Rossi", surnameFirst)).toBe("residenza");
+    expect(searchWords("Rossi Mario residenza", surnameFirst)).toBe("residenza");
+    expect(searchWords("residenza Giuseppe Mario Rossi", surnameFirst)).toBe("residenza");
+    // One part alone, or two parts apart, stay.
+    expect(searchWords("residenza Rossi via Mario", surnameFirst)).toBe("residenza Rossi via Mario");
     // A name in a script written without spaces, wherever it is.
     expect(searchWords("王小明的护照 续签", { name: "王小明" })).toBe("的护照 续签");
     expect(searchWords("山田太郎 在留カード", { name: "山田 太郎" })).toBe("在留カード");

@@ -64,10 +64,12 @@ const UNSPACED_NAME = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{
 
 /**
  * The visitor's name taken out of `text`, in the forms people write it, compared word by word in one pass:
- * - the full name, in any order up to six parts («Mario Rossi», «ROSSI, Mario»), a longer one only in the order
- *   given; with middle names, also the first name and the last word alone (Mario Giuseppe Rossi: «Mario Rossi»,
- *   «Rossi Mario»); in any case, with or without accents, apart by spaces, dashes, commas or apostrophes;
- * - a name in a script without spaces (王小明, ≥2 characters) wherever it appears;
+ * - up to six parts, the full name or any two or more of its parts next to each other, in any order («Mario Rossi»,
+ *   «ROSSI, Mario», «Giuseppe Rossi» for Mario Giuseppe Rossi; «Mario Rossi» for ROSSI Mario Giuseppe, as records
+ *   often put the surname first); a longer name only whole and in the order given; in any case, with or without
+ *   accents, apart by spaces, dashes, commas or apostrophes. A place named like the visitor (a street or a hospital
+ *   named after a person) goes too: the name leaves for an outside search engine, so this errs toward privacy;
+ * - a name in a script without spaces (王小明, ≥2 characters) wherever it appears, also inside a longer word;
  * - a single word that looks like a user name (a digit, «_» or «.»: mrossi85, m.rossi) as a whole word.
  * Left on purpose: a single ordinary word (Roma), one part of a longer name (Carta, Conti, Casa, Del), since alone it
  * says little of who asks and is often a word of the question, and an initial with a surname («M. Rossi»), too close
@@ -89,20 +91,25 @@ function withoutName(text: string, name: string): string {
     for (let j = i; j < i + n - 1; j++) if (!NAME_GAP.test(text.slice(words[j]!.end, words[j + 1]!.start))) return false;
     return true;
   };
-  // The same words in any order: compared sorted.
-  const sorted = (keys: readonly string[]) => [...keys].sort().join(" ");
   const anyOrder = parts.length <= ANY_ORDER_PARTS;
-  const full = sorted(parts);
-  const short = anyOrder && parts.length > 2 ? sorted([parts[0]!, parts.at(-1)!]) : null;
-  const isName = (i: number, n: number): boolean => {
-    if (i + n > words.length || !joinedAt(i, n)) return false;
-    const keys = words.slice(i, i + n).map((w) => w.key);
-    if (n === parts.length) return anyOrder ? sorted(keys) === full : keys.every((k, j) => k === parts[j]);
-    return short !== null && sorted(keys) === short;
+  // From word i: up to six parts, the longest run of two or more of the name's parts, each once, in any order
+  // (Mario Rossi, Rossi Mario, Giuseppe Rossi for Mario Giuseppe Rossi or ROSSI Mario Giuseppe); a longer name, whole
+  // and in the order given. The number of words it takes, or 0.
+  const nameAt = (i: number): number => {
+    if (!anyOrder) return i + parts.length <= words.length && joinedAt(i, parts.length) && parts.every((p, j) => words[i + j]!.key === p) ? parts.length : 0;
+    const rest = [...parts];
+    let n = 0;
+    while (i + n < words.length && (n === 0 || joinedAt(i + n - 1, 2))) {
+      const j = rest.indexOf(words[i + n]!.key);
+      if (j < 0) break;
+      rest.splice(j, 1);
+      n++;
+    }
+    return n >= 2 ? n : 0;
   };
   const cut: [number, number][] = [];
   for (let i = 0; i < words.length; ) {
-    const n = isName(i, parts.length) ? parts.length : isName(i, 2) && short ? 2 : 0;
+    const n = nameAt(i);
     if (n) cut.push([words[i]!.start, words[i + n - 1]!.end]);
     i += n || 1;
   }
