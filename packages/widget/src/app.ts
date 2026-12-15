@@ -356,6 +356,11 @@ class App {
         // paused view, at once (as the settings last said; read again for the notice).
         this.syncPaused();
       },
+      unheld: (continued) => {
+        if (!this.built) return;
+        this.composer.unhold(continued);
+        this.composer.syncAttachButton();
+      },
       signIn: () => this.showSignIn(),
       paused: (keep) => this.pausedByServer(keep),
       // Unreadable now: as the settings last said. The view follows what they say.
@@ -862,6 +867,13 @@ class App {
       clearBanner: () => this.clearBanner(),
       labels: () => this.applyLabels(),
       isOpen: () => this.opened || !!ctx.options.inline,
+      chooseFirst: () => {
+        if (!this.body.querySelector(".ga-resume")) return false;
+        const t = this.env.t;
+        // Guidance, not an error.
+        this.showBanner(t.resumeFirst.replace("{continue}", t.resumeContinue).replace("{new}", t.newChat), true);
+        return true;
+      },
     }));
     this.live = h("div", { class: "ga-sr", "aria-live": "polite", "aria-atomic": "true" });
     const tabBtn = (icon: string) => h("button", { class: "ga-tab", type: "button", html: icon }, h("span"));
@@ -1505,7 +1517,9 @@ class App {
   private renderChat() {
     this.nav.view = "chat";
     this.chrome();
-    this.list.render();
+    // Held behind the question whether to continue (1.0.50): the question, until the visitor chooses.
+    if (this.chat.isHeld) this.drawResume(false);
+    else this.list.render();
   }
 
   private showChat() {
@@ -1587,6 +1601,12 @@ class App {
     // This tab had the chat open on its last page, or the visitor chose to keep this conversation on the device (1.0.49,
     // where its notice says that anyone using this browser can open it): shown as before.
     const leftOpen = this.client.get("open", "session") === "1" || (!!id && this.client.keptUntil(id) !== null);
+    // Closed while it asked (or after a Continue that failed): asked again, as nothing was chosen.
+    if (chat.isHeld) {
+      this.resumed = true;
+      this.askResume(desktop);
+      return true;
+    }
     if (!id || chat.running || this.resumed || this.ctx.options.inline) {
       this.resumed = true;
       this.markActive();
@@ -1622,13 +1642,20 @@ class App {
   /** "Continue your previous conversation?" over the start screen; nothing of it shows (or is followed) until Continue. */
   private askResume(desktop: boolean) {
     const { chat, nav } = this;
-    const t = this.env.t;
-    const id = chat.putAside();
+    if (!chat.isHeld) chat.putAside();
     // The last answer read out stays in the live region's text: it goes too, also one about to be read out.
     clearTimeout(this.announcing);
     this.live.textContent = "";
     nav.view = "chat";
     this.chrome();
+    this.drawResume(desktop);
+  }
+
+  /** The question over the start screen, for the conversation held; `focus`: on Continue. */
+  private drawResume(focus: boolean) {
+    const { chat, nav } = this;
+    const t = this.env.t;
+    const id = chat.heldId;
     const go = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: t.resumeContinue });
     const fresh = h("button", { class: "ga-btn", type: "button", text: t.newChat });
     const card = h(
@@ -1638,12 +1665,19 @@ class App {
       h("div", { class: "ga-confirm-row" }, go, fresh),
     );
     go.addEventListener("click", () => {
-      card.remove();
-      if (id)
-        void chat.load(id, () => nav.view === "chat").then(() => {
-          this.markActive(!this.opened);
-          if (this.opened) this.composer.focus();
-        });
+      if (!id || go.getAttribute("aria-busy") === "true") return;
+      // Busy while it loads; Send waits too (Composer.submit): the draft comes back on screen before anything is sent.
+      go.setAttribute("aria-busy", "true");
+      go.setAttribute("aria-disabled", "true");
+      const loading = chat.load(id, () => nav.view === "chat");
+      this.composer.syncSendButton();
+      void loading.then(() => {
+        this.composer.syncSendButton();
+        // Not loaded (offline, a server error: the banner says why): the question again, to try once more.
+        if (chat.isHeld) return void (this.opened && nav.view === "chat" && this.drawResume(true));
+        this.markActive(!this.opened);
+        if (this.opened) this.composer.focus();
+      });
     });
     // As the menu's New chat: a conversation kept on this device stays in History (Delete conversation removes it).
     fresh.addEventListener("click", () => {
@@ -1653,7 +1687,9 @@ class App {
     });
     this.body.replaceChildren(card, welcome(this.home));
     this.body.scrollTop = 0;
-    if (desktop) requestAnimationFrame(() => this.opened && card.isConnected && go.focus({ preventScroll: true }));
+    // Nothing of the conversation shows until Continue, its draft neither (a shared computer).
+    this.composer.hold();
+    if (focus) requestAnimationFrame(() => this.opened && card.isConnected && go.focus({ preventScroll: true }));
   }
 
   private async requestHandoff() {
@@ -1737,7 +1773,10 @@ class App {
     if (info) this.announce(text);
     close.addEventListener("click", () => {
       banner.remove();
-      if (this.nav.view === "chat") this.composer.input.focus();
+      // To the choice while the question whether to continue shows (the box would raise a phone's keyboard).
+      const go = this.body.querySelector<HTMLElement>(".ga-resume .ga-btn-primary");
+      if (go) go.focus();
+      else if (this.nav.view === "chat") this.composer.input.focus();
     });
     this.bannerMoves = this.nav.moves;
     this.bannerSlot.replaceChildren(banner);
