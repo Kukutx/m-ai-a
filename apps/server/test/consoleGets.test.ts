@@ -137,6 +137,8 @@ describe.skipIf(!DB)("every GET of the console (postgres)", () => {
     given["GET /v1/admin/sources/{id}/answers"] = `/v1/admin/sources/${answers.id}/answers`;
     const evalRun = await made(`/evals/${sites[0]!.suiteId}/runs`, {});
     given["GET /v1/admin/eval-runs/{id}"] = `/v1/admin/eval-runs/${evalRun.id}`;
+    // The brand fonts' stylesheet (1.0.51): the folder itself is not listed.
+    given["GET /admin/fonts/*"] = "/admin/fonts/fonts.css";
     // Nothing still running writes while the GETs are walked (no worker takes queued jobs in this test).
     for (const path of [`/eval-runs/${evalRun.id}`, `/insights/topics/${firstOfList((await t.call(token, "GET", "/insights/topics")).body)}`]) {
       for (let i = 0; ; i++) {

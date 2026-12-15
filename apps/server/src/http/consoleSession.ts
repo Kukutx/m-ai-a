@@ -158,7 +158,15 @@ export async function cookieAdminAuth(c: Context<AppEnv>, s: Services, token: st
     throw new ApiError(ErrorCode.Conflict, "this browser is signed in to another session now", { reason: "session_changed", session: info });
   }
   c.set("tenantId", session.tenantId);
-  c.set("actor", { type: session.keyId ? "api_key" : "user", id: (session.keyId ?? session.userId)!, name: session.name, email: session.email, role: session.role, tenantId: session.tenantId });
+  c.set("actor", {
+    type: session.keyId ? "api_key" : "user",
+    id: (session.keyId ?? session.userId)!,
+    name: session.name,
+    email: session.email,
+    role: session.role,
+    tenantId: session.tenantId,
+    widgetScope: session.widgetScope ?? null,
+  });
   c.set("consoleToken", token);
   c.set("cookieSession", session);
   c.set("confirm", (action, tx) => requireConfirmation(c, s, action, account, tx));

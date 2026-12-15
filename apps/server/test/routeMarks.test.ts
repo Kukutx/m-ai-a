@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { loadConfig } from "../src/config.js";
-import { CONSOLE_DIR, createApp, DEMO_CSP, resolveWidgetDir } from "../src/http/app.js";
+import { CONSOLE_DIR, createApp, DEMO_CSP, resolveFontsDir, resolveWidgetDir } from "../src/http/app.js";
 import { route, routeRegistry, SANDBOX_CSP, type RouteSpec } from "../src/http/define.js";
 import type { AppEnv } from "../src/http/env.js";
 import { resolveNewConsoleDir } from "../src/http/newConsole.js";
@@ -47,6 +47,8 @@ const EXEMPT: Record<string, string> = {
   "PATCH /v1/platform/tenants/{id}": "an organisation's name, reference or status: no credential",
   "DELETE /v1/platform/tenants/{id}": "deletes an organisation: takes ways in away",
   "PATCH /v1/platform/vendor": "the vendor's details: no credential",
+  "PATCH /v1/platform/sign-in-page": "the sign-in page's texts, images and provider: no credential",
+  "PATCH /v1/platform/console-theme": "the consoles' theme: no credential",
 };
 
 /** The handlers registered outside route(), each with what it answers. None reads the console's cookie. */
@@ -59,6 +61,7 @@ const OUTSIDE: Record<string, "redirect" | "product file" | "json" | "mcp"> = {
   "GET /auth/oidc/callback": "redirect",
   "GET /admin/*": "product file",
   "GET /admin/vendor/webauthn.js": "product file",
+  "GET /admin/fonts/*": "product file",
   "GET /console/*": "product file",
   "GET /widget/*": "product file",
   "GET /demo": "product file",
@@ -85,6 +88,7 @@ const SERVED: Record<string, { dir?: string; prefix?: string; urls: string[] }> 
   "GET /demo": { urls: ["/demo"] },
   "GET /demo/demo.js": { urls: ["/demo/demo.js"] },
   "GET /admin/vendor/webauthn.js": { urls: ["/admin/vendor/webauthn.js"] },
+  "GET /admin/fonts/*": { dir: resolveFontsDir() ?? undefined, prefix: "/admin/fonts/", urls: [] },
 };
 
 /** Pages meant to be framed, with the reason. None: such a page belongs on another host than the console's. */

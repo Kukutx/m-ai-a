@@ -14,7 +14,7 @@ import { createCookieSession, findCookieSession } from "../src/auth/cookieSessio
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { backgroundIdle } from "../src/lib/background.js";
 import { sha256 } from "../src/lib/crypto.js";
-import { randomToken } from "../src/lib/ids.js";
+import { newId, randomToken } from "../src/lib/ids.js";
 import { registerTracing } from "../src/lib/telemetry.js";
 import { consoleApp, ORIGIN, type ConsoleApp } from "./fixtures/consoleApp.js";
 
@@ -436,6 +436,34 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
       // An empty Authorization is the classic answer, not the cookie.
       const empty = await page(t, m.cookie, "GET", "/v1/admin/me", { id: m.sid, h: { authorization: "Bearer" } });
       expect(empty.status).toBe(400);
+    });
+
+    it("a person limited to some sites sees only those, as in Authorization (1.0.51)", async () => {
+      const assistantId = (await t.admin("POST", "/assistants", { name: "Scope" })).body.id as string;
+      const site = async (name: string) => (await t.admin("POST", "/widgets", { assistantId, name })).body.widget.id as string;
+      const mine = await site("Scope, own site");
+      const other = await site("Scope, other site");
+      const conversation = async (widgetId: string) => {
+        const id = newId("conv");
+        await t.sql`INSERT INTO conversations ${t.sql({ id, tenant_id: t.tenantId, assistant_id: assistantId, widget_id: widgetId, subject_id: "anon:scope", subject_kind: "anonymous", title: "Scope" })}`;
+        return id;
+      };
+      const seen = await conversation(mine);
+      const hidden = await conversation(other);
+      const u = await t.user("agent");
+      await t.sql`UPDATE console_users SET widget_scope = ${[mine]} WHERE id = ${u.id}`;
+      const c = await createCookieSession(t.sql, { userId: u.id }, { method: "sso", factor: null, hours: 2, ip: null, userAgent: null });
+      const ours = (r: Res) => (r.body.items as { id: string }[]).map((x) => x.id).filter((id) => id === seen || id === hidden);
+
+      expect((await admin(c.token, c.publicId, "GET", "/me")).body.widgetScope).toEqual([mine]);
+      const list = await admin(c.token, c.publicId, "GET", "/conversations?limit=100");
+      expect(list.status).toBe(200);
+      expect(ours(list)).toEqual([seen]);
+      expect((await admin(c.token, c.publicId, "GET", `/conversations/${seen}`)).status).toBe(200);
+      expect((await admin(c.token, c.publicId, "GET", `/conversations/${hidden}`)).status).toBe(404);
+      // The same person in Authorization: the same answers.
+      expect(ours(await t.call(u.token, "GET", "/conversations?limit=100"))).toEqual([seen]);
+      expect((await t.call(u.token, "GET", `/conversations/${hidden}`)).status).toBe(404);
     });
 
     it("carries a session one way only: a cookie token in Authorization, a bearer token in the cookie, are refused", async () => {

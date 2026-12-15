@@ -16,6 +16,7 @@ import { sha256 } from "../lib/crypto.js";
 import { randomToken } from "../lib/ids.js";
 import { ADMIN_KEY_PREFIX, hasKeyPrefix, hashAdminKey } from "./adminKey.js";
 import type { SecondFactor, SignInMethod } from "./console.js";
+import { scopable } from "./permissions.js";
 import type { Role } from "@m-ai-a/protocol";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -44,6 +45,8 @@ export interface CookieSession {
   name: string | null;
   email: string | null;
   role: Role;
+  /** The sites a person is limited to, as in Authorization (1.0.51); null or absent: every site (a key: always). */
+  widgetScope?: string[] | null;
 }
 
 /** A new public id: random, not the token; the console names its tab's session with it. */
@@ -62,6 +65,7 @@ interface Row {
   user_name: string | null;
   user_email: string | null;
   user_role: Role | null;
+  user_scope: string[] | null;
   key_name: string | null;
 }
 
@@ -75,7 +79,7 @@ export async function findCookieSession(sql: Tx, token: string, idleMinutes: num
   const hash = sha256(token);
   const [r] = await sql<Row[]>`
     SELECT s.token_hash, s.public_id, s.method, s.factor, s.expires_at, s.last_seen_at, s.user_id, s.key_id,
-      t.id AS tenant_id, u.name AS user_name, u.email AS user_email, u.role AS user_role, k.name AS key_name
+      t.id AS tenant_id, u.name AS user_name, u.email AS user_email, u.role AS user_role, u.widget_scope AS user_scope, k.name AS key_name
     FROM console_sessions s
       LEFT JOIN console_users u ON u.id = s.user_id
       LEFT JOIN admin_keys k ON k.id = s.key_id
@@ -101,6 +105,7 @@ export async function findCookieSession(sql: Tx, token: string, idleMinutes: num
     email: r.key_id ? null : r.user_email,
     // An admin key holds every permission, like an owner (as in Authorization).
     role: r.key_id ? "owner" : r.user_role!,
+    widgetScope: r.key_id ? null : scopable(r.user_role!) ? (r.user_scope ?? null) : null,
   };
 }
 
