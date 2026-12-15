@@ -6,7 +6,7 @@
  */
 import { HOVER_ALPHA } from "./accent.ts";
 import { contrast, mix, toHex } from "./color.ts";
-import { consoleDark, consoleLight } from "./console.ts";
+import { THEME_NAMES, THEMES, themeColors, worstOnGradient } from "./themes.ts";
 import { widgetDark, widgetLight, widgetProfiles, type ProfileName } from "./widget.ts";
 
 export interface Pair {
@@ -27,20 +27,34 @@ const onAlpha = (fg: string, bg: string, over: string, alpha: number, scheme: "l
 
 export const consolePairs: readonly Pair[] = [
   text("foreground", "background"),
+  text("foreground", "card"),
   text("card-foreground", "card"),
   text("popover-foreground", "popover"),
+  text("heading", "background"),
+  text("heading", "card"),
   text("primary-foreground", "primary"),
-  // A main button under the pointer (`hover:bg-primary/90`).
-  hover("primary-foreground", "primary", "background"),
-  hover("primary-foreground", "primary", "card"),
+  // A control filled with the primary under the pointer (a chosen option, a checkbox): `hover:bg-primary-hover`.
+  text("primary-foreground", "primary-hover"),
+  // The main button's text on each stop of its fill, at rest and under the pointer (the whole gradient: gradientPairs).
+  text("button-foreground", "button-from"),
+  text("button-foreground", "button-via"),
+  text("button-foreground", "button-to"),
+  text("button-foreground", "button-hover-from"),
+  text("button-foreground", "button-hover-via"),
+  text("button-foreground", "button-hover-to"),
   text("secondary-foreground", "secondary"),
   text("muted-foreground", "background"),
   text("muted-foreground", "card"),
   text("muted-foreground", "muted"),
   text("muted-foreground", "sidebar"),
+  // Placeholders and hints inside a field.
+  text("muted-foreground", "field"),
+  text("foreground", "field"),
   text("accent-foreground", "accent"),
   text("primary", "background"),
   text("primary", "card"),
+  // Links and icons in the primary on a tinted well (an assistant's message, an icon's circle).
+  text("primary", "accent"),
   text("destructive", "background"),
   text("destructive", "card"),
   // The destructive button: solid in light (90 % under the pointer), 60 % in dark (50 % under the pointer).
@@ -54,11 +68,39 @@ export const consolePairs: readonly Pair[] = [
   text("sidebar-foreground", "sidebar"),
   text("sidebar-accent-foreground", "sidebar-accent"),
   text("sidebar-primary-foreground", "sidebar-primary"),
+  // The chosen menu entry: its text in the primary on both ends of its tint, and a hovered entry.
+  text("sidebar-primary", "tint-from"),
+  text("sidebar-primary", "tint-to"),
+  text("sidebar-primary", "sidebar-accent"),
+  text("sidebar-primary", "sidebar"),
+  // Status labels on their soft surface; a neutral one is muted-foreground on muted.
+  text("success", "success-soft"),
+  text("warning", "warning-soft"),
+  text("attention", "attention-soft"),
+  text("count-foreground", "count"),
+  // A chosen segment is a card on the track; the others are text on the track.
+  text("foreground", "track"),
   ui("input", "background"),
   ui("input", "card"),
+  ui("input", "field"),
   ui("ring", "background"),
   ui("ring", "card"),
   ui("sidebar-ring", "sidebar"),
+  // Chart lines and segments, and the parts of a chart that carry meaning (WCAG 1.4.11).
+  ui("chart-1", "card"),
+  ui("chart-2", "card"),
+  ui("chart-3", "card"),
+];
+
+/** Text on a gradient, measured at its worst point (themes.ts, worstOnGradient). */
+export interface GradientPair {
+  fg: string;
+  stops: readonly [string, string, string];
+}
+
+export const gradientPairs: readonly GradientPair[] = [
+  { fg: "button-foreground", stops: ["button-from", "button-via", "button-to"] },
+  { fg: "button-foreground", stops: ["button-hover-from", "button-hover-via", "button-hover-to"] },
 ];
 
 export const widgetPairs: readonly Pair[] = [
@@ -126,11 +168,23 @@ function measure(prefix: string, map: Readonly<Record<string, string>>, pairs: r
   return out;
 }
 
-/** Every pair of every surface, profile and scheme, measured. */
+/** Text on each gradient of a theme's colours (worked out from `accent` when given), at its worst point. */
+export function measureGradients(prefix: string, map: Readonly<Record<string, string>>, viaAt: number): Measured[] {
+  return gradientPairs.map((g) => {
+    const [a, b, c] = g.stops.map((s) => map[s]!) as [string, string, string];
+    return { fg: g.fg, bg: g.stops.join(">"), min: 4.5, key: `${prefix} ${g.fg}|${g.stops.join(">")}`, ratio: round2(worstOnGradient(map[g.fg]!, a, b, c, viaAt)) };
+  });
+}
+
+/** Every pair of every surface, theme, profile and scheme, measured. */
 export function measureAll(): Measured[] {
   const out: Measured[] = [];
-  out.push(...measure("console/default/light", consoleLight, consolePairs));
-  out.push(...measure("console/default/dark", consoleDark, consolePairs));
+  for (const name of THEME_NAMES)
+    for (const scheme of ["light", "dark"] as const) {
+      const map = themeColors(name, scheme);
+      out.push(...measure(`console/${name}/${scheme}`, map, consolePairs));
+      out.push(...measureGradients(`console/${name}/${scheme}`, map, THEMES[name].gradient?.via ?? 50));
+    }
   for (const name of Object.keys(widgetProfiles) as ProfileName[]) {
     const p = widgetProfiles[name];
     const light = { ...widgetLight, ...p.light };

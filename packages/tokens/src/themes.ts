@@ -1,0 +1,456 @@
+/**
+ * The consoles' themes as data. A theme is a full set of values: its fixed colours (neutrals, states, charts) light
+ * and dark, an accent colour from which the primary colour, the gradients and the tints are worked out, whether the
+ * gradient is on, its shape (radius, density), its fonts and its text sizes. Components and pages never hold any of
+ * these; they read the CSS variables generated from here (generate.ts), so an installation changes its whole look by
+ * choosing another theme (the `console-theme` setting, written on <html> as `data-console-theme`), and a new theme is
+ * new data here, not a change to a component.
+ *
+ * "m-ai-a" is the product's own look (the designer's console of 2026-12-15, with the contrast fixes); "institutional"
+ * is a neutral public-administration look: blue, the platform's fonts, flat buttons, small corners.
+ * An organisation's colour replaces the accent on top of either theme (brand.ts), following that theme's rules.
+ */
+import { consoleAccent } from "./accent.ts";
+import { contrast, luminance, mix, toHex } from "./color.ts";
+import { HEADING_FONT, TEXT_FONT } from "./fonts.ts";
+import { applyStep, stepBetween, type OklchStep } from "./oklch.ts";
+import { MONO_FONT, SYSTEM_FONT } from "./roles.ts";
+
+export type ThemeName = "m-ai-a" | "institutional";
+export type Scheme = "light" | "dark";
+
+/** The theme on :root, which every installation gets unless it chooses another. */
+export const DEFAULT_THEME: ThemeName = "m-ai-a";
+
+/** The attribute on <html> that names the installation's theme (absent: the default). */
+export const THEME_ATTRIBUTE = "data-console-theme";
+
+/** Colours a theme writes itself. The shadcn names first (shadcn's naming: `accent` is a quiet hover surface). */
+export type ThemeColor =
+  | "background" | "foreground"
+  | "card" | "card-foreground"
+  | "popover" | "popover-foreground"
+  | "secondary" | "secondary-foreground"
+  | "muted" | "muted-foreground"
+  | "accent" | "accent-foreground"
+  | "destructive" | "destructive-foreground"
+  | "border" | "input"
+  | "overlay"
+  | "sidebar" | "sidebar-foreground"
+  | "sidebar-accent" | "sidebar-accent-foreground"
+  | "sidebar-border"
+  /** Titles and figures. */
+  | "heading"
+  /** Icons beside a text that says the same (menu entries): decoration, never the only cue. */
+  | "icon"
+  /** The inside of a text field. */
+  | "field"
+  /** The groove of segmented choices, switches when off, progress bars and rings. */
+  | "track"
+  /** Lines between rows inside a card (the card's own edge is `border`). */
+  | "divider"
+  /** Status labels, text on its soft surface: done or fine; waiting; needs a person; (neutral: muted). */
+  | "success" | "success-soft"
+  | "warning" | "warning-soft"
+  | "attention" | "attention-soft"
+  /** Counters (unread, waiting): a solid dot with a number. */
+  | "count" | "count-foreground"
+  /** Chart series after the first (which is the primary): a person took over; no answer; the grid. */
+  | "chart-2" | "chart-3" | "chart-grid";
+
+/** Colours worked out from the accent (the theme's, or the organisation's in its place). */
+export type AccentColor =
+  | "primary" | "primary-foreground" | "ring"
+  /** A control filled with the primary under the pointer: darker under light text, lighter under dark text. */
+  | "primary-hover"
+  /** The quiet tinted surface (shadcn's `accent`) when the theme tints it from the accent. */
+  | "accent"
+  | "sidebar-primary" | "sidebar-primary-foreground" | "sidebar-ring"
+  | "chart-1"
+  /** The main button's fill, text-safe under primary-foreground at every stop, and under the pointer. */
+  | "button-foreground" | "button-from" | "button-via" | "button-to"
+  | "button-hover-from" | "button-hover-via" | "button-hover-to"
+  /** The decoration gradient: chart areas and decorative shapes only, never under text. */
+  | "decor-from" | "decor-via" | "decor-to"
+  /** The chosen menu entry's surface (opaque, so its text can be measured). */
+  | "tint-from" | "tint-to";
+
+export type ConsoleColor = ThemeColor | AccentColor;
+
+export type TextStep = "2xs" | "xs" | "sm" | "base" | "lg" | "xl" | "2xl" | "3xl";
+export type ShadowStep = "2xs" | "xs" | "sm" | "md" | "lg";
+
+export interface Gradient {
+  /** Direction, in degrees (CSS linear-gradient). */
+  angle: number;
+  /** Where the middle stop sits, in percent. */
+  via: number;
+  /** The three stops as steps from the accent in OKLCH, so any accent gets the same kind of gradient. */
+  steps: readonly [OklchStep, OklchStep, OklchStep];
+}
+
+export interface ConsoleTheme {
+  /** The colour the primary, the gradients and the tints are worked out from; an organisation's colour replaces it. */
+  accent: string;
+  /** Text on the primary colour (a checkbox, a chosen option), per scheme. */
+  onAccent: Readonly<Record<Scheme, string>>;
+  /** Text on main buttons, per scheme: every stop of their fill is made readable under it. */
+  buttonText: Readonly<Record<Scheme, string>>;
+  /** null: off. Main buttons, chart areas and the chosen menu entry are then flat. */
+  gradient: Gradient | null;
+  /**
+   * The share of the accent in quiet tinted surfaces (`accent`: hover, icon wells): per scheme, or null to keep
+   * the theme's own neutral `accent`.
+   */
+  tint: Readonly<Record<Scheme, number>> | null;
+  /** The share of the accent (and of the gradient's end) in the chosen menu entry; null: `sidebar-accent`. */
+  activeTint: Readonly<Record<Scheme, readonly [number, number]>> | null;
+  light: Readonly<Record<ThemeColor, string>>;
+  dark: Readonly<Record<ThemeColor, string>>;
+  /** The base corner radius (the others are in proportion), the ends of pills, one step of space. */
+  radius: string;
+  radiusPill: string;
+  spacing: string;
+  fonts: { text: string; heading: string; mono: string };
+  /** Text sizes and line heights, in rem (nothing under 0.6875rem, 11 px at the default size). */
+  text: Readonly<Record<TextStep, { size: string; leading: string }>>;
+  /** Letter spacing of small upper-case labels (menu sections, the line above a page title, table headings). */
+  trackingLabel: string;
+  /** Depth: cards (sm), a raised choice (md), floating panels (lg). The main button's shadow follows the gradient. */
+  shadow: Readonly<Record<ShadowStep, string>>;
+}
+
+/** The designer's gradient (120°, #0B6F7A → #0E8F86 at 55 % → #22B27F) as steps from her primary #0B7F86. */
+const MAIA_ACCENT = "#0b7f86";
+const maiaGradient: Gradient = {
+  angle: 120,
+  via: 55,
+  steps: [stepBetween(MAIA_ACCENT, "#0b6f7a"), stepBetween(MAIA_ACCENT, "#0e8f86"), stepBetween(MAIA_ACCENT, "#22b27f")],
+};
+
+export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
+  "m-ai-a": {
+    accent: MAIA_ACCENT,
+    onAccent: { light: "#ffffff", dark: "#03191a" },
+    // Her buttons keep white text on the gradient in dark mode too, as saturated brand buttons usually do.
+    buttonText: { light: "#ffffff", dark: "#ffffff" },
+    gradient: maiaGradient,
+    tint: { light: 0.09, dark: 0.2 },
+    activeTint: { light: [0.14, 0.11], dark: [0.24, 0.16] },
+    light: {
+      background: "#f3f6f6",
+      foreground: "#2b3f42",
+      card: "#ffffff",
+      "card-foreground": "#2b3f42",
+      popover: "#ffffff",
+      "popover-foreground": "#2b3f42",
+      secondary: "#eef3f3",
+      "secondary-foreground": "#12302f",
+      muted: "#eef3f3",
+      "muted-foreground": "#5d7275", // her secondary text; also her pale labels (#8ea3a5, 2.65:1) and placeholders
+      accent: "#eaf6f4",
+      "accent-foreground": "#12302f",
+      destructive: "#b5443a", // her red #ef5a4c as text: 3.37:1; this one also under white at 90 % (hover)
+      "destructive-foreground": "#ffffff",
+      border: "#dde8e8",
+      input: "#809092", // her field border #dde8e8: about 1.3:1, a control's border needs 3:1
+      overlay: "rgba(18,48,47,.45)",
+      sidebar: "#ffffff",
+      "sidebar-foreground": "#2b3f42",
+      "sidebar-accent": "#f3f6f6",
+      "sidebar-accent-foreground": "#12302f",
+      "sidebar-border": "#dde8e8",
+      heading: "#12302f",
+      icon: "#7c9396",
+      field: "#f7fafa",
+      track: "#e5eded",
+      divider: "#edf3f3",
+      success: "#13795b",
+      "success-soft": "#e1f5ec",
+      warning: "#9a5a00",
+      "warning-soft": "#fff1da",
+      attention: "#b4441c",
+      "attention-soft": "#fdebe4",
+      count: "#cb4c41", // her #ef5a4c under white: 3.37:1
+      "count-foreground": "#ffffff",
+      "chart-2": "#d48210", // her #f0a43a as a line: 2.08:1
+      "chart-3": "#ef5a4c",
+      "chart-grid": "#e7efef",
+    },
+    dark: {
+      background: "#0e1718",
+      foreground: "#d5e3e3",
+      card: "#152122",
+      "card-foreground": "#d5e3e3",
+      popover: "#1a2829",
+      "popover-foreground": "#d5e3e3",
+      secondary: "#1f2f30",
+      "secondary-foreground": "#e6f0f0",
+      muted: "#1f2f30",
+      "muted-foreground": "#9ab0b2",
+      accent: "#173331",
+      "accent-foreground": "#f0f7f7",
+      destructive: "#f27a6e",
+      "destructive-foreground": "#ffffff",
+      border: "#263a3b",
+      input: "#6a8587",
+      overlay: "rgba(0,0,0,.6)",
+      sidebar: "#121d1e",
+      "sidebar-foreground": "#d5e3e3",
+      "sidebar-accent": "#1c2b2c",
+      "sidebar-accent-foreground": "#f0f7f7",
+      "sidebar-border": "#263a3b",
+      heading: "#f0f7f7",
+      icon: "#7f9799",
+      field: "#111c1d",
+      track: "#213334",
+      divider: "#1d2e2f",
+      success: "#5fd3a6",
+      "success-soft": "#11342a",
+      warning: "#f0b45c",
+      "warning-soft": "#352812",
+      attention: "#f79a7a",
+      "attention-soft": "#3b2119",
+      count: "#c8473b",
+      "count-foreground": "#ffffff",
+      "chart-2": "#f0a43a",
+      "chart-3": "#ff7a6e",
+      "chart-grid": "#22393a",
+    },
+    radius: "0.625rem",
+    radiusPill: "9999rem",
+    spacing: "0.25rem",
+    fonts: { text: TEXT_FONT, heading: HEADING_FONT, mono: MONO_FONT },
+    text: {
+      "2xs": { size: "0.6875rem", leading: "1rem" },
+      xs: { size: "0.75rem", leading: "1rem" },
+      sm: { size: "0.84375rem", leading: "1.25rem" },
+      base: { size: "1rem", leading: "1.5rem" },
+      lg: { size: "1.0625rem", leading: "1.5rem" },
+      xl: { size: "1.25rem", leading: "1.75rem" },
+      "2xl": { size: "1.75rem", leading: "2.25rem" },
+      "3xl": { size: "2rem", leading: "2.5rem" },
+    },
+    trackingLabel: "0.13em",
+    // Her soft shadows, tinted with her darkest teal: cards 0 1px 2px at 4 %, a chosen segment 0 1px 3px at 14 %,
+    // floating panels 0 8px 20px at 14 %.
+    shadow: {
+      "2xs": "0 1px rgb(18 48 47 / 0.04)",
+      xs: "0 1px 2px 0 rgb(18 48 47 / 0.05)",
+      sm: "0 1px 2px 0 rgb(18 48 47 / 0.04)",
+      md: "0 1px 3px 0 rgb(18 48 47 / 0.14)",
+      lg: "0 8px 20px 0 rgb(4 60 66 / 0.14)",
+    },
+  },
+  institutional: {
+    accent: "#0066cc",
+    onAccent: { light: "#ffffff", dark: "#0b1530" },
+    buttonText: { light: "#ffffff", dark: "#0b1530" },
+    gradient: null,
+    tint: null,
+    activeTint: null,
+    light: {
+      background: "#ffffff",
+      foreground: "#0a0a0a",
+      card: "#ffffff",
+      "card-foreground": "#0a0a0a",
+      popover: "#ffffff",
+      "popover-foreground": "#0a0a0a",
+      secondary: "#f5f5f5",
+      "secondary-foreground": "#171717",
+      muted: "#f5f5f5",
+      "muted-foreground": "#5c6f82",
+      accent: "#f2f4f6",
+      "accent-foreground": "#171717",
+      destructive: "#c6314b",
+      "destructive-foreground": "#ffffff",
+      border: "#e5e5e5",
+      input: "#8a8a8a",
+      overlay: "rgba(0,0,0,.5)",
+      sidebar: "#fafafa",
+      "sidebar-foreground": "#0a0a0a",
+      "sidebar-accent": "#eef0f2",
+      "sidebar-accent-foreground": "#171717",
+      "sidebar-border": "#e5e5e5",
+      heading: "#17324d",
+      icon: "#5c6f82",
+      field: "#ffffff",
+      track: "#eef0f2",
+      divider: "#ececec",
+      success: "#00704a",
+      "success-soft": "#e3f4ec",
+      warning: "#8a5300",
+      "warning-soft": "#fff3dc",
+      attention: "#b3261e",
+      "attention-soft": "#fdecea",
+      count: "#c42a3d",
+      "count-foreground": "#ffffff",
+      "chart-2": "#b86e00",
+      "chart-3": "#d9364f",
+      "chart-grid": "#e5e5e5",
+    },
+    dark: {
+      background: "#0a0a0a",
+      foreground: "#fafafa",
+      card: "#171717",
+      "card-foreground": "#fafafa",
+      popover: "#171717",
+      "popover-foreground": "#fafafa",
+      secondary: "#262626",
+      "secondary-foreground": "#fafafa",
+      muted: "#262626",
+      "muted-foreground": "#a1a1a1",
+      accent: "#262626",
+      "accent-foreground": "#fafafa",
+      destructive: "#ff6467",
+      "destructive-foreground": "#ffffff",
+      border: "#2e2e2e",
+      input: "#6b6b6b",
+      overlay: "rgba(0,0,0,.6)",
+      sidebar: "#171717",
+      "sidebar-foreground": "#fafafa",
+      "sidebar-accent": "#262626",
+      "sidebar-accent-foreground": "#fafafa",
+      "sidebar-border": "#2e2e2e",
+      heading: "#ffffff",
+      icon: "#a1a1a1",
+      field: "#1c1c1c",
+      track: "#2a2a2a",
+      divider: "#242424",
+      success: "#4cc38a",
+      "success-soft": "#10301f",
+      warning: "#f2b45a",
+      "warning-soft": "#33260f",
+      attention: "#ff8a80",
+      "attention-soft": "#3a1a18",
+      count: "#c42a3d",
+      "count-foreground": "#ffffff",
+      "chart-2": "#f2a33a",
+      "chart-3": "#ff7a85",
+      "chart-grid": "#2e2e2e",
+    },
+    radius: "0.25rem",
+    radiusPill: "9999rem",
+    spacing: "0.25rem",
+    fonts: { text: SYSTEM_FONT, heading: SYSTEM_FONT, mono: MONO_FONT },
+    text: {
+      "2xs": { size: "0.6875rem", leading: "1rem" },
+      xs: { size: "0.75rem", leading: "1rem" },
+      sm: { size: "0.875rem", leading: "1.25rem" },
+      base: { size: "1rem", leading: "1.5rem" },
+      lg: { size: "1.125rem", leading: "1.75rem" },
+      xl: { size: "1.25rem", leading: "1.75rem" },
+      "2xl": { size: "1.5rem", leading: "2rem" },
+      "3xl": { size: "1.875rem", leading: "2.25rem" },
+    },
+    trackingLabel: "0.06em",
+    // Tailwind's neutral shadows.
+    shadow: {
+      "2xs": "0 1px rgb(0 0 0 / 0.05)",
+      xs: "0 1px 2px 0 rgb(0 0 0 / 0.05)",
+      sm: "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
+      md: "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)",
+      lg: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
+    },
+  },
+};
+
+export const THEME_NAMES = Object.keys(THEMES) as ThemeName[];
+
+/** The theme of a name as sent by the server; an unknown or missing name is the default. */
+export function themeOf(name: string | null | undefined): ThemeName {
+  return name && Object.hasOwn(THEMES, name) ? (name as ThemeName) : DEFAULT_THEME;
+}
+
+/** `color` moved towards black or white until `text` reads on it at `min` (it stays itself when it already does). */
+function under(color: string, text: string, min = 4.5): string {
+  const towards = luminance(text) > 0.5 ? "#000000" : "#ffffff";
+  for (let w = 1; w >= 0; w -= 0.01) {
+    const c = mix(color, towards, w);
+    if (contrast(text, c) >= min) return c;
+  }
+  return towards;
+}
+
+/**
+ * Text on a gradient is held to a little more than 4.5:1 at its stops, so that no point between them, as the
+ * browser rounds and dithers the blend, falls under 4.5 (contrast.ts measures the whole gradient).
+ */
+const ON_GRADIENT = 4.6;
+
+/** The colours a three-stop gradient passes through (sRGB, as CSS blends them), `steps` + 1 of them. */
+export function gradientSamples(from: string, via: string, to: string, viaAt: number, steps = 100): string[] {
+  const out: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const p = (i / steps) * 100;
+    out.push(p <= viaAt ? mix(via, from, viaAt ? p / viaAt : 1) : mix(to, via, (p - viaAt) / (100 - viaAt)));
+  }
+  return out;
+}
+
+/** The lowest contrast of `text` anywhere on a three-stop gradient. */
+export function worstOnGradient(text: string, from: string, via: string, to: string, viaAt: number): number {
+  return Math.min(...gradientSamples(from, via, to, viaAt).map((c) => contrast(text, c)));
+}
+
+/** How far a control moves away from its text under the pointer (towards black under light text). */
+const HOVER_SHIFT = 0.9;
+
+/**
+ * Every colour of a theme in one scheme, with the accent-based ones worked out from `accent` (the theme's own
+ * when not given; an organisation's colour otherwise, brand.ts). Each one that carries text is made readable here;
+ * contrast.ts measures the result.
+ */
+export function themeColors(name: ThemeName, scheme: Scheme, accent?: string | null): Record<ConsoleColor, string> {
+  const theme = THEMES[name];
+  const fixed = theme[scheme];
+  const base = toHex(accent) ?? theme.accent;
+  const g = theme.gradient;
+  const decorBase = g ? g.steps.map((s) => applyStep(base, s)) : [base, base, base];
+  const tint = theme.tint ? mix(decorBase[1]!, fixed.card, theme.tint[scheme]) : fixed.accent;
+  const { primary, foreground } = consoleAccent(base, [fixed.background, fixed.card, tint], theme.onAccent[scheme], null);
+  const away = (text: string) => (luminance(text) > 0.5 ? "#000000" : "#ffffff");
+  const decor = g ? decorBase : [primary, primary, primary];
+  const buttonText = theme.buttonText[scheme];
+  const button = decor.map((c) => under(c, buttonText, g ? ON_GRADIENT : 4.5));
+  const hover = button.map((c) => mix(c, away(buttonText), HOVER_SHIFT));
+  const [tintFrom, tintTo] = theme.activeTint
+    ? [mix(base, fixed.sidebar, theme.activeTint[scheme][0]), mix(decorBase[2]!, fixed.sidebar, theme.activeTint[scheme][g ? 1 : 0])]
+    : [fixed["sidebar-accent"], fixed["sidebar-accent"]];
+  const side = consoleAccent(base, [fixed.sidebar, tintFrom, tintTo, fixed["sidebar-accent"]], theme.onAccent[scheme], null);
+  return {
+    ...fixed,
+    accent: tint,
+    primary,
+    "primary-foreground": foreground,
+    "primary-hover": mix(primary, away(foreground), HOVER_SHIFT),
+    ring: primary,
+    "sidebar-primary": side.primary,
+    "sidebar-primary-foreground": side.foreground,
+    "sidebar-ring": side.primary,
+    "chart-1": primary,
+    "button-foreground": buttonText,
+    "button-from": button[0]!,
+    "button-via": button[1]!,
+    "button-to": button[2]!,
+    "button-hover-from": hover[0]!,
+    "button-hover-via": hover[1]!,
+    "button-hover-to": hover[2]!,
+    "decor-from": decor[0]!,
+    "decor-via": decor[1]!,
+    "decor-to": decor[2]!,
+    "tint-from": tintFrom,
+    "tint-to": tintTo,
+  };
+}
+
+/** The colours an organisation's accent changes (brand.ts sets them on top of the theme). */
+export const ACCENT_COLORS: readonly AccentColor[] = [
+  "primary", "primary-foreground", "primary-hover", "ring", "accent",
+  "sidebar-primary", "sidebar-primary-foreground", "sidebar-ring",
+  "chart-1",
+  "button-foreground", "button-from", "button-via", "button-to",
+  "button-hover-from", "button-hover-via", "button-hover-to",
+  "decor-from", "decor-via", "decor-to",
+  "tint-from", "tint-to",
+];

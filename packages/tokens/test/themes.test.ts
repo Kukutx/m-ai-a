@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { consoleCss } from "../src/generate.ts";
+import {
+  BRAND_FONT_FILES,
+  DEFAULT_THEME,
+  measureAll,
+  THEME_ATTRIBUTE,
+  THEME_NAMES,
+  THEMES,
+  themeColors,
+  themeOf,
+  worstOnGradient,
+} from "../src/index.ts";
+
+const remOf = (v: string) => Number(/^(\d*\.?\d+)rem$/.exec(v)?.[1] ?? NaN);
+
+describe("the themes", () => {
+  it("are complete: the same colours light and dark in every theme, each a colour", () => {
+    const names = Object.keys(themeColors(DEFAULT_THEME, "light")).sort();
+    for (const t of THEME_NAMES)
+      for (const s of ["light", "dark"] as const) {
+        const c = themeColors(t, s);
+        expect(Object.keys(c).sort(), `${t} ${s}`).toEqual(names);
+        expect(Object.entries(c).filter(([, v]) => !/^#[0-9a-f]{6}$|^rgba\(/.test(v)), `${t} ${s}`).toEqual([]);
+      }
+  });
+
+  it("size text in rem, nothing under 11 px at the default size", () => {
+    for (const t of THEME_NAMES)
+      for (const [step, v] of Object.entries(THEMES[t].text)) {
+        expect(remOf(v.size), `${t} ${step}`).toBeGreaterThanOrEqual(0.6875);
+        expect(remOf(v.leading), `${t} ${step}`).toBeGreaterThanOrEqual(remOf(v.size));
+      }
+  });
+
+  it("name an unknown or missing theme the default", () => {
+    expect(themeOf(undefined)).toBe(DEFAULT_THEME);
+    expect(themeOf("")).toBe(DEFAULT_THEME);
+    expect(themeOf("toString")).toBe(DEFAULT_THEME);
+    expect(themeOf("institutional")).toBe("institutional");
+  });
+
+  it("are written into the CSS: the default on :root, every other under its attribute, light and dark", () => {
+    const css = consoleCss();
+    for (const t of THEME_NAMES.filter((n) => n !== DEFAULT_THEME)) {
+      const sel = `[${THEME_ATTRIBUTE}="${t}"]`;
+      expect(css).toContain(`${sel} {`);
+      expect(css).toContain(`${sel},\n${sel} .light {`);
+      expect(css).toContain(`${sel}.dark,\n${sel} .dark {`);
+      expect(css).toContain(`--primary: ${themeColors(t, "light").primary};`);
+      expect(css).toContain(`--primary: ${themeColors(t, "dark").primary};`);
+    }
+    expect(css).not.toContain(`[${THEME_ATTRIBUTE}="${DEFAULT_THEME}"]`);
+  });
+});
+
+describe("the gradient", () => {
+  it("is the designer's on the default theme: 120°, #0B6F7A → #0E8F86 at 55 % → #22B27F", () => {
+    const c = themeColors("m-ai-a", "light");
+    expect([c["decor-from"], c["decor-via"], c["decor-to"]]).toEqual(["#0b6f7a", "#0e8f86", "#22b27f"]);
+    expect(THEMES["m-ai-a"].gradient).toMatchObject({ angle: 120, via: 55 });
+  });
+
+  it("carries the main button's text at 4.5:1 at every point, at rest and under the pointer, in every theme", () => {
+    const worst = measureAll().filter((m) => m.bg.includes(">"));
+    expect(worst.length).toBe(THEME_NAMES.length * 2 * 2);
+    expect(worst.filter((m) => m.ratio < 4.5).map((m) => `${m.key}: ${m.ratio}`)).toEqual([]);
+  });
+
+  it("is derived from the accent, so another accent gives its own, as readable", () => {
+    const red = themeColors("m-ai-a", "light", "#b71c1c");
+    const teal = themeColors("m-ai-a", "light");
+    expect(red["decor-via"]).not.toBe(teal["decor-via"]);
+    expect(worstOnGradient(red["button-foreground"], red["button-from"], red["button-via"], red["button-to"], 55)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("is off on a flat theme: buttons, decoration and the chosen menu entry are one colour", () => {
+    for (const s of ["light", "dark"] as const) {
+      const c = themeColors("institutional", s);
+      expect(THEMES.institutional.gradient).toBeNull();
+      expect(new Set([c["button-from"], c["button-via"], c["button-to"], c.primary]).size).toBe(1);
+      expect(new Set([c["decor-from"], c["decor-via"], c["decor-to"]]).size).toBe(1);
+      expect(c["tint-from"]).toBe(c["tint-to"]);
+    }
+    expect(consoleCss()).toMatch(/\[data-console-theme="institutional"\] \{[^}]*--button-shadow: none;/);
+  });
+});
+
+describe("the institutional theme", () => {
+  it("uses the platform's fonts, so no font file is downloaded, and smaller corners", () => {
+    const fonts = Object.values(THEMES.institutional.fonts).join(",");
+    for (const family of new Set(BRAND_FONT_FILES.map((f) => f.family))) expect(fonts).not.toContain(family);
+    expect(remOf(THEMES.institutional.radius)).toBeLessThan(remOf(THEMES["m-ai-a"].radius));
+  });
+});

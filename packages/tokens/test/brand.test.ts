@@ -1,10 +1,9 @@
-// An organisation's colour (brandVars): every 12-bit colour stays readable in both schemes, and a value that is not
+// An organisation's colour (brandVars): every 12-bit colour stays readable in both schemes of every theme, and a value that is not
 // a colour never reaches a CSS variable (only a computed #rrggbb does). From the review of #165.
 import { describe, expect, it } from "vitest";
-import { HOVER_ALPHA } from "../src/accent.ts";
 import { brandVars, BRAND_VARS } from "../src/brand.ts";
-import { contrast, mix } from "../src/color.ts";
-import { consoleDark, consoleLight } from "../src/console.ts";
+import { contrast } from "../src/color.ts";
+import { THEME_NAMES, THEMES, themeColors, worstOnGradient } from "../src/themes.ts";
 
 const HEX6 = /^#[0-9a-f]{6}$/;
 const NAMED = ["#ffeb3b", "#111111", "#808080", "#777777", "#767676", "#0f766e", "#ffffff", "#000000", "#ff0000", "#00ff00", "#0000ff", "#c8a2c8"];
@@ -12,29 +11,47 @@ const NAMED = ["#ffeb3b", "#111111", "#808080", "#777777", "#767676", "#0f766e",
 const SWEEP = Array.from({ length: 4096 }, (_, i) => `#${[...i.toString(16).padStart(3, "0")].map((c) => c + c).join("")}`);
 
 describe("an organisation's colour", () => {
-  for (const scheme of ["light", "dark"] as const) {
-    it(`reads on every surface in ${scheme}, whatever the colour`, () => {
-      const t = scheme === "dark" ? consoleDark : consoleLight;
-      const fails: string[] = [];
-      for (const c of [...NAMED, ...SWEEP]) {
-        const v = brandVars(c, scheme);
-        const p = v["--primary"]!;
-        const fg = v["--primary-foreground"]!;
-        if (!HEX6.test(p) || !HEX6.test(fg)) {
-          fails.push(`${c}: not a hex colour ${p} ${fg}`);
-          continue;
+  for (const theme of THEME_NAMES)
+    for (const scheme of ["light", "dark"] as const) {
+      it(`reads on every surface in ${theme}, ${scheme}, whatever the colour`, () => {
+        const t = themeColors(theme, scheme);
+        const via = THEMES[theme].gradient?.via ?? 50;
+        const fails: string[] = [];
+        const need = (c: string, what: string, ratio: number, min = 4.5) => {
+          if (ratio < min) fails.push(`${c}: ${what} ${ratio.toFixed(2)}`);
+        };
+        for (const c of [...NAMED, ...SWEEP]) {
+          const v = brandVars(c, scheme, theme);
+          const bad = Object.entries(v).filter(([, x]) => !HEX6.test(x));
+          if (bad.length) {
+            fails.push(`${c}: not a hex colour ${bad.map(([k, x]) => `${k}=${x}`).join(" ")}`);
+            continue;
+          }
+          const x = (k: string) => v[`--${k}`]!;
+          need(c, "text on primary", contrast(x("primary-foreground"), x("primary")));
+          need(c, "text on primary under the pointer", contrast(x("primary-foreground"), x("primary-hover")));
+          for (const s of [t.background, t.card, x("accent")]) need(c, `primary on ${s}`, contrast(x("primary"), s));
+          need(c, "button", worstOnGradient(x("button-foreground"), x("button-from"), x("button-via"), x("button-to"), via));
+          need(c, "button under the pointer", worstOnGradient(x("button-foreground"), x("button-hover-from"), x("button-hover-via"), x("button-hover-to"), via));
+          for (const s of [t.sidebar, t["sidebar-accent"], x("tint-from"), x("tint-to")]) need(c, `menu entry on ${s}`, contrast(x("sidebar-primary"), s));
+          need(c, "sidebar ring", contrast(x("sidebar-ring"), t.sidebar), 3);
+          need(c, "chart line", contrast(x("chart-1"), t.card), 3);
         }
-        if (contrast(fg, p) < 4.5) fails.push(`${c}: text on primary ${contrast(fg, p).toFixed(2)}`);
-        for (const s of [t.background, t.card]) {
-          if (contrast(p, s) < 4.5) fails.push(`${c}: primary on ${s} ${contrast(p, s).toFixed(2)}`);
-          const hovered = mix(p, s, HOVER_ALPHA);
-          if (contrast(fg, hovered) < 4.5) fails.push(`${c}: hovered on ${s} ${contrast(fg, hovered).toFixed(2)}`);
-        }
-        if (contrast(v["--sidebar-ring"]!, t.sidebar) < 3) fails.push(`${c}: sidebar ring ${contrast(v["--sidebar-ring"]!, t.sidebar).toFixed(2)}`);
-      }
-      expect(fails.slice(0, 20)).toEqual([]);
-    });
+        expect(fails.slice(0, 20)).toEqual([]);
+      });
+    }
 
+  it("follows the theme's rules: a flat theme stays flat, a gradient theme gets a gradient of the colour", () => {
+    const flat = brandVars("#b71c1c", "light", "institutional");
+    expect(new Set([flat["--button-from"], flat["--button-via"], flat["--button-to"]]).size).toBe(1);
+    expect(flat["--button-from"]).toBe(flat["--primary"]);
+    const grad = brandVars("#b71c1c", "light", "m-ai-a");
+    expect(new Set([grad["--decor-from"], grad["--decor-via"], grad["--decor-to"]]).size).toBe(3);
+    // Red stays red: every stop keeps a red hue, none of the theme's own teal.
+    for (const k of ["--button-from", "--button-via", "--button-to", "--tint-from", "--accent"]) expect(grad[k], k).not.toBe(themeColors("m-ai-a", "light")[k.slice(2) as "accent"]);
+  });
+
+  for (const scheme of ["light", "dark"] as const) {
     it(`sets nothing for a value that is not a colour (${scheme})`, () => {
       const hostile = [
         "",
