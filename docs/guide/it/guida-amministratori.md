@@ -201,6 +201,12 @@ Scegli la seconda opzione per gli assistenti che trattano dati personali o servi
 
 **Che cosa dovresti vedere.** Ogni widget pubblicato ha almeno un sito autorizzato; **Prova** mostra la chat con l'aspetto scelto e risposte corredate di fonti.
 
+### Pannelli di amministrazione in React
+
+Per un'applicazione interna fatta con React (un pannello di amministrazione, un gestionale) gli sviluppatori possono usare il pacchetto `@m-ai-a/react` al posto della riga di codice: la chat compare in un riquadro laterale della pagina, sempre aperta, oppure come pulsante, e l'assistente può aprire le schede dell'applicazione. Nella console non cambia niente: serve un widget come per un sito, con l'indirizzo del pannello tra i **Siti autorizzati** (ad esempio `https://gestione.example.com`), e valgono le sue impostazioni di aspetto e funzioni. Se il pannello riconosce chi lo usa, consegna agli sviluppatori il segreto di identità del widget (mostrato alla creazione), come per un sito con accesso.
+
+Il pacchetto si scarica dal server dell'assistente, all'indirizzo `/widget/m-ai-a-react.tgz` (ad esempio `https://assistant.example.com/widget/m-ai-a-react.tgz`), ed è sempre quello della versione installata; ogni versione è anche tra i file della sua release su GitHub. Le istruzioni tecniche sono in [React](../../react.md).
+
 ### Sospendere la chat
 
 Per fermare subito la chat, per esempio durante un problema, mentre una fonte della base di conoscenza dà risposte sbagliate o finché non è risolto un problema di un modello di IA, premi **Sospendi** nella riga del widget (o in cima a **Modifica**). Solo un **Proprietario** o un **Amministratore** può sospendere e riprendere. La sospensione ferma solo questo widget: gli altri widget dello stesso assistente, e gli strumenti di IA che usano una chiave **Contenuti per strumenti di IA (MCP)**, continuano a ricevere risposte, quindi sospendi ogni widget che deve fermarsi. Scegli che cosa vedono i visitatori:

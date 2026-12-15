@@ -667,6 +667,23 @@ it("a widget removed stops listening to the page", () => {
   expect(signal.aborted).toBe(true);
 });
 
+it("a widget removed leaves no listeners on the colour scheme or the screen size (started again by the React package)", () => {
+  const listening = new Map<string, Set<unknown>>();
+  vi.stubGlobal("matchMedia", (q: string) => ({
+    matches: false,
+    media: q,
+    addEventListener: (_: string, fn: unknown) => (listening.get(q) ?? listening.set(q, new Set()).get(q)!).add(fn),
+    removeEventListener: (_: string, fn: unknown) => listening.get(q)?.delete(fn),
+    addListener() {},
+    removeListener() {},
+  }));
+  const w = mount(undefined);
+  w.handle.open();
+  expect([...listening.values()].some((fns) => fns.size > 0)).toBe(true);
+  w.handle.destroy();
+  expect([...listening].filter(([, fns]) => fns.size > 0).map(([q]) => q)).toEqual([]);
+});
+
 describe("signed-in users only", () => {
   it("anonymous visitors see the sign-in screen, with no input and no session request", async () => {
     const w = mount(undefined, {}, signedIn());

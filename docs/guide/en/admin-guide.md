@@ -201,6 +201,12 @@ Choose the second option for assistants that deal with personal data or reserved
 
 **What you should see.** Every live widget has at least one allowed website; **Try** shows the chat with your look and answers with sources.
 
+### Admin panels built with React
+
+For an internal app built with React (an admin panel, a back office) developers can use the `@m-ai-a/react` package instead of the line of code: the chat shows in a side panel of the page, always open, or as the button, and the assistant can open the app's records. Nothing changes in the console: the app needs a widget as a site does, with the panel's address under **Allowed websites** (for example `https://admin.example.com`), and the widget's look and features apply. If the panel knows who is signed in, give the developers the widget's identity secret (shown when it was created), as for a site with sign-in.
+
+The package is downloaded from the assistant server at `/widget/m-ai-a-react.tgz` (for example `https://assistant.example.com/widget/m-ai-a-react.tgz`), always the installed version; each version is also among the files of its GitHub release. Technical instructions: [React](../../react.md).
+
 ### Pause the chat
 
 To stop the chat at once, for example during an incident, while a knowledge source gives wrong answers, or until a problem with an AI model is fixed, press **Pause** in the widget's row (or at the top of **Edit**). Only an **Owner** or an **Admin** can pause and resume. The pause stops this widget only: other widgets of the same assistant, and AI tools that use a **Knowledge for AI tools (MCP)** key, keep getting answers, so pause each widget that should stop. Choose what visitors see:

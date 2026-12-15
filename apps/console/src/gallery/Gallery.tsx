@@ -63,7 +63,7 @@ const RADII = ["0rem", "0.375rem", consoleShape.radius, "1rem"] as const;
 
 // Written out so Tailwind finds the class names.
 const TEXT = ["text-xs", "text-sm", "text-base", "text-lg", "text-xl", "text-2xl", "text-3xl"];
-const ROUNDED = ["rounded-xs", "rounded-sm", "rounded-md", "rounded-lg", "rounded-xl"];
+const ROUNDED = ["rounded-xs", "rounded-sm", "rounded-md", "rounded-lg", "rounded-xl", "rounded-pill"];
 const SHADOW = ["shadow-2xs", "shadow-xs", "shadow-sm", "shadow-md", "shadow-lg"];
 
 export function Gallery() {
@@ -87,12 +87,14 @@ function GalleryPage() {
     document.title = t("Components");
   }, [t]);
 
+  // Only what an organisation can save (#rrggbb, ConsoleBrand.accentColor), so the tryout shows what it would get.
+  const brand = /^#[0-9a-fA-F]{6}$/.test(primary.trim()) ? primary.trim() : null;
   const vars = (scheme: Scheme) =>
     ({
       "--spacing": DENSITY[density],
       "--radius": radius,
       // The organisation's colour as the console would paint it; the theme's own when none is tried.
-      ...brandVars(primary || null, scheme),
+      ...brandVars(brand, scheme),
     }) as React.CSSProperties;
 
   return (
@@ -126,6 +128,7 @@ function GalleryPage() {
                   spellCheck={false}
                   autoComplete="off"
                   aria-describedby="gallery-primary-hint"
+                  aria-invalid={primary.trim() !== "" && !brand}
                 />
                 <FieldDescription id="gallery-primary-hint">{t("A color in hex, six digits after the hash. Empty: the theme's own.")}</FieldDescription>
               </Field>
@@ -207,7 +210,7 @@ function Tokens() {
         <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {Object.keys(consoleLight).map((n) => (
             <li key={n} className="flex min-w-0 items-center gap-2">
-              <span aria-hidden="true" className="size-6 shrink-0 rounded-sm border" style={{ background: `var(--${n})` }} />
+              <span aria-hidden="true" className="size-6 shrink-0 rounded-sm border bg-(--swatch)" style={{ "--swatch": `var(--${n})` } as React.CSSProperties} />
               <code className="truncate font-mono text-xs">{n}</code>
             </li>
           ))}
@@ -265,6 +268,9 @@ function Components({ scheme }: { scheme: Scheme }) {
           <Button size="sm">sm</Button>
           <Button>default</Button>
           <Button size="lg">lg</Button>
+          <Button size="icon-xs" aria-label={t("Add")}>
+            <Plus aria-hidden="true" />
+          </Button>
           <Button size="icon-sm" aria-label={t("Add")}>
             <Plus aria-hidden="true" />
           </Button>
