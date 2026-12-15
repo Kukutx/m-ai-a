@@ -9,12 +9,27 @@ import { adminKeyForm, allowConsoleError, expect, seed, test, title, withTestDat
 const WAITING = /\/v1\/admin\/conversations\?handoff=waiting/;
 const count = (page) => page.locator('.nav [data-view="inbox"] .nav-count [aria-hidden="true"]');
 
+const tenants = () => import(pathToFileURL(join(import.meta.dirname, "..", "apps", "server", "dist", "platform", "tenants.js")).href);
+/** The organizations a test made, deleted after it: the specs after this one expect one organization. */
+const made = [];
+
 /** A second organization with its own admin key, as the platform API makes one. */
 async function otherOrganization() {
-  const { createTenantWithKey } = await import(pathToFileURL(join(import.meta.dirname, "..", "apps", "server", "dist", "platform", "tenants.js")).href);
+  const { createTenantWithKey } = await tenants();
   const { tenant, key } = await withTestDatabase((sql) => createTenantWithKey(sql, { name: "Second organization", externalId: null, metadata: {}, adminKeyName: "e2e" }));
+  made.push(tenant.id);
   return { tenantId: tenant.id, key };
 }
+
+test.afterEach(async () => {
+  const { deleteTenant } = await tenants();
+  await withTestDatabase(async (sql) => {
+    for (const id of made.splice(0)) {
+      await sql`UPDATE tenants SET status = 'suspended' WHERE id = ${id}`;
+      expect(await deleteTenant(sql, id)).toBe("deleted");
+    }
+  });
+});
 
 /**
  * Holds the waiting check of the first key (A) until the test answers it, with one visitor of A's waiting; the other
