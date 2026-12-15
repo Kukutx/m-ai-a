@@ -1,5 +1,6 @@
 import { allowed, isOwner } from "../lib/auth.js";
-import { contrast, currentBrand } from "../lib/brand.js";
+import { currentBrand, shadeForWhite } from "../lib/brand.js";
+import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { address, api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readOnly, safely, savedMeanwhile, showError, THEMES } from "../lib/ui.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
@@ -673,14 +674,18 @@ function widgetLook(f, t, assistantsList) {
   const logo = currentBrand().logo;
   const ratio = (n) => new Intl.NumberFormat(LANG, { maximumFractionDigits: 1 }).format(n);
   const id = () => `widget-hint-${++hintIds}`;
-  // Short notes beside the colour (the chat stays readable by itself): what the chat does, with a darker shade in one click.
+  // Short notes beside the colour (the chat stays readable by itself): what the chat does, with a darker shade in one
+  // click that carries white text. Every style writes dark text on a colour white text does not reach 4.5:1 on.
   const textText = h("span");
   const darker = h("button", {
     type: "button",
     class: "btn small",
     text: tx("Use a darker shade"),
+    // The focus stays in the colour field while the button is pressed: leaving it folds the field's help to one line,
+    // which moved the button up under the pointer, and the press never became a click.
+    onmousedown: (e) => e.preventDefault(),
     onclick: () => {
-      f.accent.value = shade(f.accent.value);
+      f.accent.value = shadeForWhite(f.accent.value);
       // As if typed: the preview, the notes and the unsaved mark follow.
       f.accent.dispatchEvent(new Event("input", { bubbles: true }));
       f.accent.focus();
@@ -688,16 +693,6 @@ function widgetLook(f, t, assistantsList) {
   });
   const textWarn = h("div", { class: "accent-note warn", id: id() }, textText, darker);
   const darkWarn = h("p", { class: "accent-note", id: id() });
-  /** The closest darker shade of the same hue that carries white text (4.5:1), as the Institutional style draws it. */
-  const shade = (hex) => {
-    if (look?.accessibleAccent) return look.accessibleAccent(hex);
-    const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-    for (let k = 1; k >= 0; k -= 0.02) {
-      const c = `#${rgb.map((v) => Math.round(v * k).toString(16).padStart(2, "0")).join("")}`;
-      if (contrast(c, "#ffffff") >= 4.5) return c;
-    }
-    return "#000000";
-  };
   const brandNote = h("p", { id: id() });
   const urlField = field(tx("Image address"), f.iconUrl, tx("A square image at an https:// address. If it cannot be loaded (for example, the website blocks images from other addresses), the widget shows the built-in icon."));
   const movingField = field(
@@ -736,7 +731,7 @@ function widgetLook(f, t, assistantsList) {
     const accent = f.accent.value;
     const preset = f.preset.value;
     const mode = f.mode.value;
-    // The colours the widget will use: the Institutional style darkens the accent for white text.
+    // The colours the widget will use: the Institutional style darkens the accent only where neither white nor dark text reaches 4.5:1.
     const used = preset === "institutional" && look ? look.accessibleAccent(accent) : accent;
     const text = look ? look.contrastText(used) : contrast(used, "#ffffff") >= 4.5 ? "#ffffff" : "#000000";
 

@@ -5,10 +5,10 @@
  */
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
-import { brandVars, consoleLight, consoleShape, DEFAULT_ACCENT } from "@m-ai-a/tokens";
+import { brandVars, consoleLight, THEME_NAMES, THEMES, type ThemeName } from "@m-ai-a/tokens";
 import { Alert, AlertDescription, AlertTitle } from "@m-ai-a/ui/components/alert";
 import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
-import { Badge } from "@m-ai-a/ui/components/badge";
+import { Badge, BadgeDot } from "@m-ai-a/ui/components/badge";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@m-ai-a/ui/components/breadcrumb";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
@@ -39,17 +39,22 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
 } from "@m-ai-a/ui/components/sidebar";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
+import { Switch } from "@m-ai-a/ui/components/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
+import { Toggle } from "@m-ai-a/ui/components/toggle";
+import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@m-ai-a/ui/components/tooltip";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { PortalContainer } from "@m-ai-a/ui/lib/portal";
-import { AlertCircle, ArrowLeft, Bot, Inbox, LayoutGrid, Plus, Settings, SquareMousePointer } from "lucide-react";
+import { currentThemeName, setThemeName } from "@m-ai-a/ui/lib/theme";
+import { AlertCircle, ArrowLeft, Bold, Bot, Inbox, LayoutGrid, Plus, Settings, SquareMousePointer } from "lucide-react";
 import { useSession } from "../session/session";
 import { AppShell } from "../shell/AppShell";
 import { PrefsMenu } from "../shell/PrefsMenu";
@@ -57,14 +62,23 @@ import { NotFoundPage } from "../pages/ClassicPage";
 
 type Scheme = "light" | "dark";
 
-const DENSITY = { compact: "0.225rem", normal: consoleShape.spacing, roomy: "0.275rem" } as const;
+// Normal is the theme's own density; the others are tried against it.
+const DENSITY = { compact: "0.225rem", normal: null, roomy: "0.275rem" } as const;
 const DENSITY_LABEL = { compact: msg("Compact"), normal: msg("Normal"), roomy: msg("Roomy") } as const;
-const RADII = ["0rem", "0.375rem", consoleShape.radius, "1rem"] as const;
+// Square, each theme's own and round.
+const RADII = [...new Set(["0rem", ...THEME_NAMES.map((n) => THEMES[n].radius), "1rem"])].sort((a, b) => parseFloat(a) - parseFloat(b));
 
 // Written out so Tailwind finds the class names.
-const TEXT = ["text-xs", "text-sm", "text-base", "text-lg", "text-xl", "text-2xl", "text-3xl"];
+const TEXT = ["text-2xs", "text-xs", "text-sm", "text-base", "text-lg", "text-xl", "text-2xl", "text-3xl"];
 const ROUNDED = ["rounded-xs", "rounded-sm", "rounded-md", "rounded-lg", "rounded-xl", "rounded-pill"];
 const SHADOW = ["shadow-2xs", "shadow-xs", "shadow-sm", "shadow-md", "shadow-lg"];
+// The theme's fills: the buttons' (text on it at 4.5:1 everywhere) and the decorations' (never under text).
+const FILLS = [
+  ["button-fill", "bg-primary bg-(image:--button-fill)"],
+  ["button-fill-hover", "bg-primary-hover bg-(image:--button-fill-hover)"],
+  ["decor-fill", "bg-primary bg-(image:--decor-fill)"],
+  ["tint-fill", "bg-accent bg-(image:--tint-fill)"],
+] as const;
 
 export function Gallery() {
   const { state } = useSession();
@@ -82,19 +96,30 @@ function GalleryPage() {
   const { t } = useI18n();
   const [primary, setPrimary] = React.useState("");
   const [density, setDensity] = React.useState<keyof typeof DENSITY>("normal");
-  const [radius, setRadius] = React.useState<string>(consoleShape.radius);
+  const [theme, setTheme] = React.useState<ThemeName>(currentThemeName);
+  const [radius, setRadius] = React.useState<string>(() => THEMES[currentThemeName()].radius);
   React.useEffect(() => {
     document.title = t("Components");
   }, [t]);
+  // The installation's theme is tried on the whole page, and given back when the gallery closes.
+  React.useEffect(() => {
+    const served = currentThemeName();
+    return () => setThemeName(served);
+  }, []);
+  const chooseTheme = (name: ThemeName) => {
+    setTheme(name);
+    setThemeName(name);
+    setRadius(THEMES[name].radius);
+  };
 
   // Only what an organisation can save (#rrggbb, ConsoleBrand.accentColor), so the tryout shows what it would get.
   const brand = /^#[0-9a-fA-F]{6}$/.test(primary.trim()) ? primary.trim() : null;
   const vars = (scheme: Scheme) =>
     ({
-      "--spacing": DENSITY[density],
+      ...(DENSITY[density] ? { "--spacing": DENSITY[density] } : {}),
       "--radius": radius,
-      // The organisation's colour as the console would paint it; the theme's own when none is tried.
-      ...brandVars(brand, scheme),
+      // The organisation's colour as the console would paint it, by the theme's rules; the theme's own when none is tried.
+      ...brandVars(brand, scheme, theme),
     }) as React.CSSProperties;
 
   return (
@@ -111,19 +136,32 @@ function GalleryPage() {
             <PrefsMenu />
           </div>
           <div className="flex flex-col gap-1.5">
-            <h1 className="text-2xl font-semibold tracking-tight">{t("Components")}</h1>
+            <h1 className="font-heading text-2xl font-bold text-heading">{t("Components")}</h1>
             <p className="max-w-prose text-muted-foreground">
-              {t("Every component in every variant, light and dark. The values come from packages/tokens/src/console.ts; what you try here is not saved.")}
+              {t("Every component in every variant, light and dark. The values come from packages/tokens/src/themes.ts; what you try here is not saved.")}
             </p>
           </div>
           <FieldGroup>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Field>
+                <FieldLabel id="gallery-theme">{t("Console theme")}</FieldLabel>
+                <RadioGroup aria-labelledby="gallery-theme" value={theme} onValueChange={(v) => chooseTheme(v as ThemeName)}>
+                  {THEME_NAMES.map((n) => (
+                    <div key={n} className="flex items-center gap-2">
+                      <RadioGroupItem id={`gallery-theme-${n}`} value={n} />
+                      <Label htmlFor={`gallery-theme-${n}`} variant="option">
+                        {n}
+                      </Label>
+                    </div>
+                  ))}
+                </RadioGroup>
+              </Field>
               <Field>
                 <FieldLabel htmlFor="gallery-primary">{t("Organization's color")}</FieldLabel>
                 <Input
                   id="gallery-primary"
                   value={primary}
-                  placeholder={DEFAULT_ACCENT}
+                  placeholder={THEMES[theme].accent}
                   onChange={(e) => setPrimary(e.target.value)}
                   spellCheck={false}
                   autoComplete="off"
@@ -139,7 +177,7 @@ function GalleryPage() {
                     <div key={d} className="flex items-center gap-2">
                       <RadioGroupItem id={`gallery-density-${d}`} value={d} />
                       <Label htmlFor={`gallery-density-${d}`} variant="option">
-                        {t(DENSITY_LABEL[d])} ({DENSITY[d]})
+                        {t(DENSITY_LABEL[d])} ({DENSITY[d] ?? THEMES[theme].spacing})
                       </Label>
                     </div>
                   ))}
@@ -211,6 +249,16 @@ function Tokens() {
           {Object.keys(consoleLight).map((n) => (
             <li key={n} className="flex min-w-0 items-center gap-2">
               <span aria-hidden="true" className="size-6 shrink-0 rounded-sm border bg-(--swatch)" style={{ "--swatch": `var(--${n})` } as React.CSSProperties} />
+              <code className="truncate font-mono text-xs">{n}</code>
+            </li>
+          ))}
+        </ul>
+      </Group>
+      <Group title={t("Fills")}>
+        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {FILLS.map(([n, c]) => (
+            <li key={n} className="flex min-w-0 flex-col gap-1">
+              <span aria-hidden="true" className={`h-8 rounded-md border ${c}`} />
               <code className="truncate font-mono text-xs">{n}</code>
             </li>
           ))}
@@ -312,6 +360,16 @@ function Components({ scheme }: { scheme: Scheme }) {
           <Badge variant="ghost">ghost</Badge>
           <Badge variant="link">link</Badge>
         </Row>
+        <Row>
+          {(["success", "warning", "attention", "neutral"] as const).map((v) => (
+            <Badge key={v} variant={v}>
+              <BadgeDot />
+              {v}
+            </Badge>
+          ))}
+          <Badge variant="count">3</Badge>
+          <Badge variant="count">128</Badge>
+        </Row>
       </Group>
       <Group title="Field · Input · Label">
         <FieldGroup>
@@ -341,7 +399,7 @@ function Components({ scheme }: { scheme: Scheme }) {
           </div>
         </FieldGroup>
       </Group>
-      <Group title="Checkbox · RadioGroup · Label option">
+      <Group title="Checkbox · Switch · RadioGroup · Label option">
         <Row>
           <div className="flex items-center gap-2">
             <Checkbox id={id("check")} checked={checked} onCheckedChange={(v) => setChecked(v === true)} />
@@ -361,6 +419,20 @@ function Components({ scheme }: { scheme: Scheme }) {
               disabled
             </Label>
           </div>
+        </Row>
+        <Row>
+          {([
+            ["switch-on", true, false],
+            ["switch-off", false, false],
+            ["switch-disabled", true, true],
+          ] as const).map(([s, on, disabled]) => (
+            <div key={s} className="flex items-center gap-2">
+              <Switch id={id(s)} defaultChecked={on} disabled={disabled} />
+              <Label htmlFor={id(s)} variant="option">
+                {s.slice(7)}
+              </Label>
+            </div>
+          ))}
         </Row>
         <RadioGroup defaultValue="a" aria-label="RadioGroup">
           {(["a", "b"] as const).map((v) => (
@@ -390,7 +462,60 @@ function Components({ scheme }: { scheme: Scheme }) {
           </AlertDescription>
         </Alert>
       </Group>
+      <Group title="Toggle · ToggleGroup">
+        <Row>
+          <ToggleGroup type="single" variant="outline" defaultValue="30" aria-label={t("Period")}>
+            {[7, 30, 90].map((d) => (
+              <ToggleGroupItem key={d} value={String(d)}>
+                {t("{0} days", d)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <ToggleGroup type="single" defaultValue="7" aria-label="ToggleGroup default">
+            {[7, 30, 90].map((d) => (
+              <ToggleGroupItem key={d} value={String(d)}>
+                {t("{0} days", d)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <ToggleGroup type="single" variant="outline" size="sm" defaultValue="7" aria-label="ToggleGroup sm">
+            {[7, 30].map((d) => (
+              <ToggleGroupItem key={d} value={String(d)}>
+                {t("{0} days", d)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <Toggle aria-label="Toggle" defaultPressed>
+            <Bold aria-hidden="true" />
+          </Toggle>
+          <Toggle variant="outline" aria-label="Toggle outline">
+            <Bold aria-hidden="true" />
+          </Toggle>
+          <Toggle disabled aria-label="Toggle disabled">
+            <Bold aria-hidden="true" />
+          </Toggle>
+        </Row>
+      </Group>
       <Group title="Card">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>{t("Answers (deleted ones too)")}</CardDescription>
+              <CardTitle variant="figure">1.284</CardTitle>
+            </CardHeader>
+            <CardFooter>
+              <p className="text-sm text-muted-foreground">{t("Failed: {0} ({1})", 12, "1%")}</p>
+            </CardFooter>
+          </Card>
+          <div className="@container/figure">
+            <Card size="sm" className="h-full">
+              <CardHeader>
+                <CardDescription>{t("Tokens in / out")}</CardDescription>
+                <CardTitle variant="figure-fit">98.765.432 / 12.345.678</CardTitle>
+              </CardHeader>
+            </Card>
+          </div>
+        </div>
         <Card>
           <CardHeader>
             <CardTitle>{t("Widgets")}</CardTitle>
@@ -455,6 +580,12 @@ function Components({ scheme }: { scheme: Scheme }) {
           </Avatar>
           <Avatar size="lg">
             <AvatarFallback>AR</AvatarFallback>
+          </Avatar>
+          <Avatar>
+            <AvatarFallback variant="brand">AR</AvatarFallback>
+          </Avatar>
+          <Avatar>
+            <AvatarFallback variant="soft">MB</AvatarFallback>
           </Avatar>
           <Spinner />
           <Skeleton className="h-4 w-32" />
@@ -533,6 +664,7 @@ function Components({ scheme }: { scheme: Scheme }) {
                           <Inbox aria-hidden="true" />
                           <span>default</span>
                         </SidebarMenuButton>
+                        <SidebarMenuBadge>3</SidebarMenuBadge>
                       </SidebarMenuItem>
                       <SidebarMenuItem>
                         <SidebarMenuButton variant="outline">

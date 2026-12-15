@@ -47,7 +47,7 @@ test("account screens fit a phone and pass the accessibility check", async ({ pa
   await check(page);
   await page.locator('input[name="password"]').fill(PW);
   await page.locator('input[name="again"]').fill(PW);
-  await page.getByRole("button", { name: "Save password" }).click();
+  await page.getByRole("button", { name: "Activate the account" }).click();
   await expect(page.getByRole("button", { name: "Authenticator app" })).toBeVisible();
   await check(page);
   await page.getByRole("button", { name: "Authenticator app" }).click();

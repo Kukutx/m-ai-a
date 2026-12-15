@@ -6,6 +6,7 @@ import { route } from "../lib/nav.js";
 import { browserName, loadWebAuthn, passkeyCancelText, passkeyNameForm, passkeysAvailable, recoveryCodesPanel, signInErrorText, totpSetupPanel } from "../lib/signin.js";
 import { cookieSession } from "../lib/session.js";
 import { ApiError, announce, api, busySubmit, errorNotice, field, fmtDate, h, headRow, modal, notice, safely } from "../lib/ui.js";
+import { adoptBrowserName } from "./inbox.js";
 
 /** On the browser's console session, a person with an authenticator app confirms with a code: the password alone is not enough. */
 const codeOnly = (sec) => !!sec.totp && !!cookieSession();
@@ -23,7 +24,8 @@ export async function account(main) {
     main.append(h("div", { class: "card" }, notice(tx("You are signed in with an admin key: it has no account of its own."))));
     return;
   }
-  const sec = await api("GET", "/me/security");
+  const [sec] = await Promise.all([api("GET", "/me/security"), adoptBrowserName()]);
+  main.append(visitorNameCard());
   if (sec.password && sec.localPasswords) {
     main.append(passwordCard(sec), factorCard(sec));
   } else {
@@ -68,6 +70,41 @@ function withStepUp(sec, title, action) {
   dlg.classList.add("narrow");
   (strict ? code : current).focus();
   return dlg;
+}
+
+/**
+ * The name visitors see when this person answers in the Inbox (1.0.51: here, no longer beside every reply). Kept with
+ * the account, so the same on every device; empty: the first name, never the whole name nor the e-mail address.
+ */
+function visitorNameCard() {
+  const first = () => (me.publicName ? "" : (me.visitorName ?? ""));
+  const input = h("input", { name: "publicName", "data-label": tx("Name visitors see"), maxlength: 80, autocomplete: "off", value: me.publicName ?? "", placeholder: first() });
+  const out = h("div");
+  const hint = () => (first() ? tx("When you answer in the Inbox, on every device. Empty: your first name, {0}.", first()) : tx("When you answer in the Inbox, on every device."));
+  const help = h("span", { text: hint() });
+  const form = h(
+    "form",
+    {
+      class: "row",
+      style: "align-items:flex-end",
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          out.replaceChildren();
+          try {
+            Object.assign(me, await api("PUT", "/me/public-name", { publicName: input.value.trim() || null }));
+            input.value = me.publicName ?? "";
+            input.placeholder = first();
+            help.textContent = hint();
+            announce(tx("Saved."));
+          } catch (err) {
+            out.replaceChildren(errorNotice(err, form));
+          }
+        }),
+    },
+    h("div", { style: "flex:1 1 260px;max-width:420px" }, field(tx("Name visitors see"), input, help)),
+    h("button", { class: "btn", type: "submit", text: tx("Save") }),
+  );
+  return h("div", { class: "card" }, h("h2", { text: tx("Answering visitors") }), form, out);
 }
 
 function passwordCard(sec) {

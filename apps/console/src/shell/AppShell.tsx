@@ -1,12 +1,12 @@
 /**
- * The frame of every page: the menu by category (a side bar on a computer, a drawer on a phone), the page's place
- * in the header, the account menu. Built from shadcn's Sidebar as it comes.
+ * The frame of every page: the menu by category (a side bar on a computer, a drawer on a phone, opened from a bar
+ * at the top), the organisation's mark, the account menu at the foot. Built from shadcn's Sidebar. Each page says
+ * where it is above its own title (PageHeading).
  */
 import * as React from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import type { Me } from "@m-ai-a/protocol";
 import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
-import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@m-ai-a/ui/components/breadcrumb";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,14 +33,14 @@ import {
   useSidebar,
 } from "@m-ai-a/ui/components/sidebar";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { setBrandAccent } from "@m-ai-a/ui/lib/theme";
+import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
 import { ChevronsUpDown, KeyRound, LogOut, UserRound } from "lucide-react";
 import { useThemeChoice } from "../prefs";
 import { useSession } from "../session/session";
 import { BrandMark } from "../signin/AuthLayout";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
-import { GROUPS, findPage } from "./nav";
+import { GROUPS, currentPageId } from "./nav";
 
 const ROLE: Record<Me["role"], string> = {
   owner: msg("Owner"),
@@ -60,6 +60,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [theme] = useThemeChoice();
   const me = state.status === "signed-in" ? state.me : null;
   const accent = me?.brand.accentColor ?? null;
+  // The installation's theme as the server names it now (Settings may have changed it since the page loaded).
+  const themeName = (me?.brand as { theme?: string | null } | undefined)?.theme;
+  React.useEffect(() => setThemeName(themeName), [themeName]);
   React.useEffect(() => setBrandAccent(accent, theme), [accent, theme]);
   if (!me) return null;
 
@@ -73,8 +76,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </a>
       <AppSidebar me={me} />
       <SidebarInset>
-        <PageHeader />
-        <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8 md:py-8">
+        <PhoneBar me={me} />
+        <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
           <div className="mx-auto w-full max-w-6xl">{children}</div>
         </main>
       </SidebarInset>
@@ -82,34 +85,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function currentPageId(pathname: string): string {
-  // The router's paths are without its base path ("/widgets").
-  return pathname.replace(/^\/(console(\/|$))?/, "").split("/")[0] ?? "";
+/** The organisation's mark and name; with no logo, the name alone. */
+function Brand({ me }: { me: Me }) {
+  const { t } = useI18n();
+  const name = me.brand.name ?? "m-ai-a";
+  return (
+    <div className="flex min-w-0 items-center gap-2.75">
+      <BrandMark logoUrl={me.brand.logo} className="size-8.5" />
+      <div className="grid min-w-0 leading-tight">
+        <span className="truncate font-heading text-lg font-bold text-heading">{name}</span>
+        <span className="truncate text-xs text-muted-foreground">{me.brand.subtitle ?? t("Admin console")}</span>
+      </div>
+    </div>
+  );
 }
 
-function PageHeader() {
+/** On phones and narrow windows: the bar that opens the menu, with the organisation's mark. */
+function PhoneBar({ me }: { me: Me }) {
   const { t } = useI18n();
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const found = findPage(currentPageId(pathname));
   return (
-    <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:px-6 md:px-8">
-      <SidebarTrigger className="-ml-1 md:hidden" aria-label={t("Open the menu")} />
-      <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4 md:hidden" />
-      {found ? (
-        <Breadcrumb>
-          <BreadcrumbList>
-            {found.group?.label ? (
-              <>
-                <BreadcrumbItem className="hidden sm:inline-flex">{t(found.group.label)}</BreadcrumbItem>
-                <BreadcrumbSeparator className="hidden sm:inline-flex" />
-              </>
-            ) : null}
-            <BreadcrumbItem>
-              <BreadcrumbPage>{t(found.page.title)}</BreadcrumbPage>
-            </BreadcrumbItem>
-          </BreadcrumbList>
-        </Breadcrumb>
-      ) : null}
+    // Opaque: the page scrolls under it, and text behind a see-through bar shows as smears.
+    <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 sm:px-6 md:hidden">
+      <SidebarTrigger className="-ml-1" aria-label={t("Open the menu")} />
+      <Separator orientation="vertical" className="data-[orientation=vertical]:h-5" />
+      <Brand me={me} />
     </header>
   );
 }
@@ -120,17 +119,12 @@ function AppSidebar({ me }: { me: Me }) {
   const { setOpenMobile } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const current = currentPageId(pathname);
-  const name = me.brand.name ?? "m-ai-a";
 
   return (
     <Sidebar aria-label={t("Main menu")}>
       <SidebarHeader>
-        <div className="flex items-center gap-3 px-2 py-1.5">
-          <BrandMark name={name} logoUrl={me.brand.logo} className="size-8" />
-          <div className="grid min-w-0 leading-tight">
-            <span className="truncate text-sm font-semibold">{name}</span>
-            <span className="truncate text-xs text-muted-foreground">{me.brand.subtitle ?? t("Admin console")}</span>
-          </div>
+        <div className="px-2 pb-2">
+          <Brand me={me} />
         </div>
       </SidebarHeader>
       <SidebarContent>
@@ -185,13 +179,13 @@ function AccountMenu({ me }: { me: Me }) {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton size="lg">
-              <Avatar aria-hidden="true">
-                <AvatarFallback>
+              <Avatar aria-hidden="true" className="size-8.5">
+                <AvatarFallback variant="brand">
                   {key ? <KeyRound className="size-4" aria-hidden="true" /> : (label.trim().charAt(0).toUpperCase() || <UserRound className="size-4" />)}
                 </AvatarFallback>
               </Avatar>
               <div className="grid min-w-0 flex-1 text-left leading-tight">
-                <span className="truncate text-sm font-medium" title={label}>
+                <span className="truncate text-sm font-semibold text-heading" title={label}>
                   {label}
                 </span>
                 <span className="truncate text-xs text-muted-foreground">{t(ROLE[me.role])}</span>

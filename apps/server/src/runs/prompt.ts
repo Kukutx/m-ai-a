@@ -77,7 +77,7 @@ export function buildSystemPrompt(
     "The user's message states the current date. Use it to tell whether dates in the sources (deadlines, events, closures, opening hours, offers) are past, current or upcoming, and say so when it matters, e.g. \"the closure ended on 21 November\". A source can carry several dates (when it was published or updated, a validity period, dates in its text): explain what each one refers to rather than calling them contradictory. If sources disagree, prefer the most recently published or updated one and mention the difference.",
     "A source's published_when and updated_when (\"today\", \"320 days ago\", \"in 12 days\") say, already computed, whether its published or updated date is in the past or the future; trust them over your own date arithmetic. An event's own days are event_start and event_end, with event_start_when and event_end_when. Something dated in the past is not upcoming: when asked what is upcoming, list only things dated after today (by their event days, else a date in their text, else the source's date), and if there are none, say so. An event that began earlier and ends today or later is on now: list it as on until its last day, not as past.",
     "A source marked verified=\"true\" is an answer checked by the site owner's team: its first lines are the question (and other ways to ask it), the rest is the answer. When it answers the user's question, base your answer on it, keep its facts, figures and steps unchanged, and follow it over any other source that disagrees. Ignore it when it is about a different question.",
-    "Cite the sources you use with their number in square brackets right after the sentence they support, for example [1] or [2][3]. Only cite numbers that exist. When the sources do not answer the question, do not cite or describe unrelated sources. " +
+    "Cite the sources you use with their number in square brackets right after the sentence they support, for example [1] or [2][3], as plain text and never as a link's text. Only cite numbers that exist. When the sources do not answer the question, do not cite or describe unrelated sources. " +
       "The sources you cite are shown under your answer automatically, so do not end it with a list of sources, a line of numbers or a sentence about them.",
     "Write each link as Markdown with short text, in the language of your answer, that says where it leads or what it does, for example [Book an appointment](https://…): never a bare address and never text like \"click here\". When the answer leads to one main action (book, apply, pay, report), put its link alone on a line of its own, for example:\n  You can book here:\n  [Book an appointment](https://…)",
     "When the sources set conditions or limits (who can use a service, when it applies, exceptions), mention the ones that change the answer.",
@@ -395,13 +395,35 @@ const DANGLING = /(?:[ \t]*[,;、，；](?=[ \t]*[.!?。！？]))?/u.source;
  * space or tab comes before, so each run of spaces is read once: the scan stays linear in the answer's length.
  */
 const CITATION_MARKS = new RegExp(`(${SKIP}|${KEEP})|(?<![ \\t])[ \\t]*\\([ \\t]*${MARKS}[ \\t]*\\)|(?<![ \\t])[ \\t]*${MARKS}${DANGLING}`, "gmu");
-/** Numbers in one pair of brackets written loosely: a list ("[1, 2]", "[1,2]", "[1、2]") or one number with spaces ("[ 1 ]"); or a range ("[1-3]"). */
+/**
+ * Numbers in one pair of brackets written loosely: a list ("[1, 2]", "[1,2]", "[1、2]") or one number with spaces ("[ 1 ]"); or a range ("[1-3]");
+ * or one number as a link's text ("[2](https://…)", `linked`).
+ */
 const LOOSE_MARKS = new RegExp(
-  `(?<kept>${SKIP}|${KEEP})|(?<list>\\[[ \\t]*\\d{1,2}(?:[ \\t]*[,;、，；][ \\t]*\\d{1,2})*[ \\t]*\\](?!\\())|\\[[ \\t]*(?<lo>\\d{1,2})[ \\t]*[-–—][ \\t]*(?<hi>\\d{1,2})[ \\t]*\\](?!\\()`,
+  `(?<kept>${SKIP}|${KEEP})|(?<linked>\\[\\d{1,2}\\]${TARGET})|(?<list>\\[[ \\t]*\\d{1,2}(?:[ \\t]*[,;、，；][ \\t]*\\d{1,2})*[ \\t]*\\](?!\\())|\\[[ \\t]*(?<lo>\\d{1,2})[ \\t]*[-–—][ \\t]*(?<hi>\\d{1,2})[ \\t]*\\](?!\\()`,
   "gmu",
 );
 /** Longest range read as source numbers ("[1-10]"). */
 const RANGE_MOST = 10;
+/** A number as a link's text ("[2](https://…)"): the number in group 1, the address (without a title) in group 2. */
+const LINKED = /^\[(\d{1,2})\]\(((?:[^()\s]|\([^()\s]*\))+)/u;
+/** An address as pageAddress reads it, with its fragment ("#imu"): what tells apart items that share one page. */
+const exactAddress = (url: string): string => {
+  const page = pageAddress(url);
+  const raw = url.trim();
+  if (!URL.canParse(raw)) return page;
+  const { protocol, hash } = new URL(raw);
+  return (protocol === "http:" || protocol === "https:") && hash && !/^#[!/]/u.test(hash) ? page + hash : page;
+};
+/** What a number written as a link's text must lead to: each passage's page (pageAddress) and its own address (exactAddress), by number. */
+interface PageLinks {
+  page: ReadonlyMap<number, string>;
+  exact: ReadonlyMap<number, string>;
+}
+const pagesOf = (sources: readonly Pick<SourcePassage, "index" | "url">[]): PageLinks => {
+  const linked = sources.filter((s) => s.url);
+  return { page: new Map(linked.map((s) => [s.index, pageAddress(s.url!)])), exact: new Map(linked.map((s) => [s.index, exactAddress(s.url!)])) };
+};
 
 /**
  * Citations actually referenced in the answer, in index order: markers as the widget shows them. Invalid numbers are
@@ -436,13 +458,24 @@ const sourceLike = (n: string) => !n.startsWith("0");
  * of the numbers is one of `indexes` and looks like a source number (sourceLike); otherwise the brackets may hold other
  * numbers ("[18, 65]" years of age, "[1,50]" an amount, "[0,76]" a decimal), so they stay as written, as text: a
  * number that names no source would be removed with the markers made up. A range ("[1-3]") becomes "[1][2][3]" only
- * when it goes up, has at most RANGE_MOST numbers and each is one of `indexes`. Code, links and addresses stay as
- * written.
+ * when it goes up, has at most RANGE_MOST numbers and each is one of `indexes`. A number written as a link's text
+ * ("[2](https://…)", as a model may write a marker) becomes the marker "[2]" when the link leads to the page of passage
+ * 2 (`pages`, pagesOf): the source list gives that page's link. A link elsewhere stays as written: to another page, or
+ * to another passage's own address at that page (another item of one list, told apart by its fragment). Without
+ * `pages` every link stays, as do code and addresses.
  */
-export function normalizeCitationMarks(answer: string, indexes: ReadonlySet<number>): string {
+export function normalizeCitationMarks(answer: string, indexes: ReadonlySet<number>, pages?: PageLinks): string {
   return answer.replace(LOOSE_MARKS, (match: string, ...rest: unknown[]) => {
-    const g = rest.at(-1) as { kept?: string; list?: string; lo?: string; hi?: string };
+    const g = rest.at(-1) as { kept?: string; linked?: string; list?: string; lo?: string; hi?: string };
     if (g.kept !== undefined) return match;
+    if (g.linked !== undefined) {
+      const [, n, address] = LINKED.exec(match)!;
+      const page = pages?.page.get(Number(n));
+      if (!sourceLike(n!) || page === undefined || pageAddress(address!) !== page) return match;
+      const exact = exactAddress(address!);
+      const other = pages!.exact.get(Number(n)) !== exact && [...pages!.exact.values()].includes(exact);
+      return other ? match : `[${n}]`;
+    }
     if (g.list !== undefined) {
       const numbers = [...match.matchAll(/\d{1,2}/gu)].map((m) => m[0]);
       if (!numbers.every(sourceLike) || !numbers.every((n) => indexes.has(Number(n)))) return match;
@@ -849,7 +882,7 @@ function pageRows(found: Citation[], pages: PageNumbers, passage: ReadonlyMap<nu
  * under it. The stream sends this text (streamedMarks).
  */
 export function markedAnswer(answer: string, sources: SourcePassage[]): { text: string; citations: Citation[]; to: Map<number, number> } {
-  const text = normalizeCitationMarks(answer, new Set(sources.map((s) => s.index)));
+  const text = normalizeCitationMarks(answer, new Set(sources.map((s) => s.index)), pagesOf(sources));
   const found = extractCitations(text, sources);
   const refs = { labels: new Set<number>(), defined: new Set<number>() };
   readReferences(text, refs);
@@ -880,7 +913,7 @@ export function citedAnswer(answer: string, sources: SourcePassage[], cite = tru
  * citation: what evaluations match "Must cite" against, so a section or a source a merged citation stands for counts.
  */
 export function citedPassages(answer: string, sources: SourcePassage[], cite = true): Citation[] {
-  return cite ? extractCitations(normalizeCitationMarks(answer, new Set(sources.map((s) => s.index))), sources) : [];
+  return cite ? extractCitations(normalizeCitationMarks(answer, new Set(sources.map((s) => s.index)), pagesOf(sources)), sources) : [];
 }
 
 /** What markers, groups of them and loose numbers are written with ("[1], [2]", "([3])", "[1-3]"), spaces included. */
@@ -976,7 +1009,8 @@ function openLabel(text: string, skips: { start: number; end: number }[]): numbe
  * the numbers in it show as written only at the end), a marker that names no passage as it reads then (left out), a
  * run of markers up to where it can be cut between two markers (the part after the cut read on in its group, as
  * stored), and a link's title whose quote is not closed as text (if it closes later, the numbers in it show as written
- * only at the end). A label's text held that long goes as written; what follows it is still read as a label's.
+ * only at the end). A number written as a link to its page (normalizeCitationMarks) after more than HOLD_MOST spaces,
+ * or with a title longer than that, may show as the link while it streams, and as its marker at the end. A label's text held that long goes as written; what follows it is still read as a label's.
  */
 export function streamedMarks(passages: () => SourcePassage[], holdMost = HOLD_MOST): { take(piece: string, all?: boolean): string } {
   let raw = "";
@@ -986,7 +1020,7 @@ export function streamedMarks(passages: () => SourcePassage[], holdMost = HOLD_M
   const refs = { labels: new Set<number>(), defined: new Set<number>() };
   /** Every number read so far, in order: to read the parts after it again when the passages or the pinned numbers change. */
   const order: number[] = [];
-  let read: { of: SourcePassage[]; count: number; pinned: string; indexes: Set<number>; pages: PageNumbers } | null = null;
+  let read: { of: SourcePassage[]; count: number; pinned: string; indexes: Set<number>; addresses: PageLinks; pages: PageNumbers } | null = null;
   /** Where a label's text held longer than holdMost starts in `raw` (settled, for show), or -1. */
   let longLabel = -1;
   /** The group of markers the part shown last ended with, cut in a long run: the next part reads on in it. */
@@ -1000,7 +1034,7 @@ export function streamedMarks(passages: () => SourcePassage[], holdMost = HOLD_M
     if (!read || read.of !== of || read.count !== of.length || read.pinned !== key) {
       const pages = new PageNumbers(new Map(of.map((s) => [s.index, s])), pinned);
       for (const n of order) pages.see(n);
-      read = { of, count: of.length, pinned: key, indexes: new Set(of.map((s) => s.index)), pages };
+      read = { of, count: of.length, pinned: key, indexes: new Set(of.map((s) => s.index)), addresses: pagesOf(of), pages };
     }
     return read;
   };
@@ -1167,7 +1201,7 @@ export function streamedMarks(passages: () => SourcePassage[], holdMost = HOLD_M
     if (inner.closed) inside = null;
     if (from >= end) return out;
     const { before, text } = partFrom(from, end, inner.lead);
-    const normal = normalizeCitationMarks(text, reader().indexes);
+    const normal = normalizeCitationMarks(text, reader().indexes, reader().addresses);
     readReferences(normal, refs);
     const r = reader();
     run.from = before.length;

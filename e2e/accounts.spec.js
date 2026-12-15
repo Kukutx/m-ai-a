@@ -75,11 +75,11 @@ test.describe.serial("an invited admin", () => {
     // A short password is refused, with the rule it breaks.
     await page.locator('input[name="password"]').fill("too short");
     await page.locator('input[name="again"]').fill("too short");
-    await page.getByRole("button", { name: "Save password" }).click();
+    await page.getByRole("button", { name: "Activate the account" }).click();
     await expect(page.locator(".notice.error, [aria-invalid=true]").first()).toBeVisible();
     await page.locator('input[name="password"]').fill(PW);
     await page.locator('input[name="again"]').fill(PW);
-    await page.getByRole("button", { name: "Save password" }).click();
+    await page.getByRole("button", { name: "Activate the account" }).click();
 
     // Owners and admins set up a second factor at once.
     await expect(page.getByRole("button", { name: "Authenticator app" })).toBeVisible();
@@ -163,12 +163,12 @@ test("forgot password: the link in the e-mail sets a new one", async ({ page, re
   await page.goto("/admin/");
   await page.getByRole("button", { name: "Forgot password?" }).or(page.getByRole("link", { name: "Forgot password?" })).click();
   await page.locator('.login input[type="email"]').last().fill(u.email);
-  await page.getByRole("button", { name: "Send link" }).click();
+  await page.getByRole("button", { name: "Send the link" }).click();
   await expect(page.locator(".login .notice")).toBeVisible();
   await page.goto(await linkIn(u.email));
   await page.locator('input[name="password"]').fill(NEW_PW);
   await page.locator('input[name="again"]').fill(NEW_PW);
-  await page.getByRole("button", { name: "Save password" }).click();
+  await page.getByRole("button", { name: "Save the password" }).click();
   await expect(title(page)).toBeVisible();
   await page.evaluate(() => sessionStorage.clear());
   await passwordSignIn(page, u.email, PW);

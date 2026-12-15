@@ -72,6 +72,8 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/me/security",
   // Each person's own sign-in (password, second factor, sessions): every role, viewers included.
   "PUT /v1/admin/me/password",
+  // The name visitors see when the person answers (1.0.51).
+  "PUT /v1/admin/me/public-name",
   "POST /v1/admin/me/totp",
   "POST /v1/admin/me/totp/confirm",
   "DELETE /v1/admin/me/totp",

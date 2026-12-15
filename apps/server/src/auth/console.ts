@@ -8,6 +8,7 @@ import { OidcError } from "./oidc.js";
 import { newId, randomToken } from "../lib/ids.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import { HOLD_KEEP_DAYS, SECOND_FACTOR_GRACE_DAYS } from "./limits.js";
+import { scopable } from "./permissions.js";
 import { newPublicId } from "./cookieSession.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -26,6 +27,8 @@ export interface UserRow {
   created_at: Date;
   updated_at: Date;
   last_login_at: Date | null;
+  /** The sites (widget ids) this person works on (1.0.51); null: every site. */
+  widget_scope?: string[] | null;
   /** argon2id PHC string; null: no password (single sign-on only, or an invitation not taken up). */
   password_hash: string | null;
   password_changed_at: Date | null;
@@ -72,6 +75,8 @@ export const toConsoleUser = (r: UserRow): ConsoleUser => ({
   secondFactors: secondFactors(r),
   secondFactorDueAt: isoOrNull(r.second_factor_due_at),
   ...(r.held !== undefined ? { signInHeld: r.held } : {}),
+  // The limit that applies: none for owners and admins, whose stored one comes back if they become limitable again.
+  widgetScope: scopable(r.role) ? (r.widget_scope ?? null) : null,
 });
 
 export async function listUsers(sql: Tx, tenantId: string): Promise<UserRow[]> {
@@ -84,9 +89,14 @@ export async function getUser(sql: Tx, tenantId: string, id: string): Promise<Us
 }
 
 /** Returns null when the e-mail is already taken in this tenant. */
-export async function createUser(sql: Tx, tenantId: string, u: { email: string; name: string | null; role: Role }): Promise<UserRow | null> {
+export async function createUser(
+  sql: Tx,
+  tenantId: string,
+  u: { email: string; name: string | null; role: Role; widgetScope?: string[] | null },
+): Promise<UserRow | null> {
   const [r] = await sql<UserRow[]>`
-    INSERT INTO console_users (id, tenant_id, email, name, role) VALUES (${newId("usr")}, ${tenantId}, ${u.email}, ${u.name}, ${u.role})
+    INSERT INTO console_users (id, tenant_id, email, name, role, widget_scope)
+    VALUES (${newId("usr")}, ${tenantId}, ${u.email}, ${u.name}, ${u.role}, ${u.widgetScope ?? null})
     ON CONFLICT DO NOTHING RETURNING *`;
   return r ?? null;
 }
@@ -94,7 +104,12 @@ export async function createUser(sql: Tx, tenantId: string, u: { email: string; 
 /** Owners and admins: what a link from someone else may not hand over. */
 const privileged = (role: Role | undefined) => role === "owner" || role === "admin";
 
-export async function updateUser(sql: Tx, tenantId: string, id: string, p: { name?: string | null; role?: Role; disabled?: boolean }): Promise<UserRow | null> {
+export async function updateUser(
+  sql: Tx,
+  tenantId: string,
+  id: string,
+  p: { name?: string | null; role?: Role; disabled?: boolean; widgetScope?: string[] | null },
+): Promise<UserRow | null> {
   // Under the person's row lock: a set-password link being used at the same moment is seen whole (it locks the row first too).
   const [before] = await sql<{ role: Role; password_from: string | null }[]>`
     SELECT role, password_from FROM console_users WHERE tenant_id = ${tenantId} AND id = ${id} FOR NO KEY UPDATE`;
@@ -103,6 +118,7 @@ export async function updateUser(sql: Tx, tenantId: string, id: string, p: { nam
       name = ${p.name !== undefined ? p.name : sql`name`},
       role = ${p.role ?? sql`role`},
       disabled = ${p.disabled ?? sql`disabled`},
+      widget_scope = ${p.widgetScope !== undefined ? p.widgetScope : sql`widget_scope`},
       second_factor_due_at = ${
         p.role === "owner" || p.role === "admin"
           ? sql`CASE WHEN role NOT IN ('owner', 'admin') AND totp_secret_enc IS NULL

@@ -41,6 +41,12 @@ export interface ChatView {
   syncHandoff(): void;
   /** Assistant or person answering: placeholder, handoff button, attachments. */
   modeChanged(): void;
+  /**
+   * The conversation held behind the question whether to continue (putAside) is held no longer: `continued` (loaded
+   * again), else left (a new chat, a question that started a new one, another visitor). A loaded conversation's mode
+   * comes after this, and the files in the tray wait for it.
+   */
+  unheld(continued: boolean): void;
   /** The conversation was left; `focus` puts the visitor in the input box. */
   cleared(focus: boolean): void;
   /** The assistant is for signed-in users only and the page identifies nobody: the sign-in screen. */
@@ -277,6 +283,14 @@ export class ChatController {
   get isHeld(): boolean {
     return this.held !== null;
   }
+  /** Its id, while held. */
+  get heldId(): string | null {
+    return this.held;
+  }
+  /** Continue was chosen and its conversation is loading: nothing is sent meanwhile. */
+  get continuing(): boolean {
+    return this.held !== null && this.pendingLoad !== null;
+  }
 
   /**
    * The stored conversation out of sight until the visitor chooses (1.0.50, theme.resumeConversation "ask"): nothing of it
@@ -287,10 +301,11 @@ export class ChatController {
     this.loadSeq++;
     this.resets++;
     this.disconnect();
+    // Held first: the assistant's mode that comes now changes nothing in the tray (see Composer.syncAttach).
+    this.held = id;
     this.human.reset();
     this.conversationId = null;
     this.messages = [];
-    this.held = id;
     return id;
   }
 
@@ -354,6 +369,7 @@ export class ChatController {
   }
 
   setConversation(id: string | null) {
+    const held = this.held;
     this.held = null;
     if (id !== this.conversationId) {
       for (const u of this.imageUrls.values()) void u.then((x) => x && URL.revokeObjectURL(x));
@@ -363,6 +379,7 @@ export class ChatController {
     this.d.client.set("conversation", id);
     // Loaded or created here: followed while the visitor looks at it.
     if (id && this.human.looking) this.human.follow(id);
+    if (held !== null) this.d.view.unheld(id === held);
   }
 
   /**
@@ -518,7 +535,11 @@ export class ChatController {
       let conv: string;
       try {
         await this.d.ready();
-        conv = await this.ensureConversation();
+        // Held behind the question whether to continue (a retry there): to that conversation, which Continue brings
+        // back; none is started behind the question. The session first, as for any other.
+        const held = this.held;
+        if (held) await client.canStart();
+        conv = held && this.held === held ? held : await this.ensureConversation();
       } catch {
         // No conversation now (paused, offline, signed out): the file waits and goes with the question, which says why.
         return {};
@@ -625,11 +646,12 @@ export class ChatController {
         this.sendWaiting = false;
       }
       if (this.answering) return;
-      if (this.resets !== resets || (this.conversationId !== conversation && this.conversationId)) {
+      if (this.resets !== resets || this.held || (this.conversationId !== conversation && this.conversationId)) {
         // The visitor left that conversation meanwhile (a new chat, another one, another identity from the
-        // page): the question goes nowhere else; it is put back in the box to send again. A conversation found
-        // to be someone else's (see forget) is left for a new one, with the question.
-        if (!retried) view.restore(text);
+        // page), or it is still held (Continue failed to load it): the question goes nowhere else; it is put back,
+        // with its files, to send again. A conversation found to be someone else's (see forget) is left for a new
+        // one, with the question.
+        if (!retried) void (files.length ? view.filesBack(files, text, false) : view.restore(text));
         return;
       }
       view.showChat();

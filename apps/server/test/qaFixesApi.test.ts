@@ -333,8 +333,8 @@ describe.skipIf(!DB)("QA fixes (postgres)", () => {
         ]);
         const after = await admin("GET", `/conversations/${c.id}`);
         if (after.mode === "assistant") {
-          // The hand-back came last: it saw the reply.
-          expect(released.messageCount).toBe(2);
+          // The hand-back came last: it saw the reply (after the question and the take-over greeting, 1.0.51).
+          expect(released.messageCount).toBe(3);
         } else {
           // The reply came last: it took the conversation over again.
           expect(after.assignee.name).toBe("Desk A");
@@ -367,6 +367,8 @@ describe.skipIf(!DB)("QA fixes (postgres)", () => {
       expect(line.messages.map((m: { role: string; author: unknown }) => [m.role, m.author])).toEqual([
         ["user", null],
         ["assistant", null],
+        // The greeting sent on taking over (1.0.51), then the reply: both under the person's name.
+        ["assistant", { type: "human", name: "Maria" }],
         ["assistant", { type: "human", name: "Maria" }],
       ]);
     });

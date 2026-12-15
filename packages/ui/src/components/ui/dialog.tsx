@@ -60,10 +60,15 @@ function DialogContent({
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
+      {/* m-ai-a: never taller than the screen; a dialog that is (phone held sideways, large text, zoom) scrolls inside.
+          On a tall screen its footer stays in view (DialogFooter): the scroll padding keeps a focused item above it (the
+          footer's height, a button + pb-6 + its top padding and hairline, about 19 steps, 30 with the buttons stacked,
+          and 2 steps of air), and the dialog is a scroll-state container, so the footer can show that more content is
+          below it. */}
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
+          "fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-(--spacing(8)))] w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 overflow-y-auto overscroll-contain [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
           className
         )}
         {...props}
@@ -102,10 +107,19 @@ function DialogFooter({
   showCloseButton?: boolean
 }) {
   return (
+    // m-ai-a: in a dialog that scrolls inside, on a screen tall enough (the kit's "tall" variant), the actions stay
+    // in view at its foot, on the dialog's background; on a shorter one (400 % zoom) the whole dialog scrolls, so
+    // the footer does not take most of it. The negative margins take the footer to the dialog's edges (its padding,
+    // 6) and over the gap above it (4) less the focus ring (its width and offset), so a focused control just above
+    // keeps its whole ring; the top padding is the same, so the buttons stay 4 steps below the content. A sticky box
+    // keeps off its scroller's padding, so -bottom-6 lets it reach the edge. Its top hairline is always there and
+    // transparent; while more content is below the footer it takes the border colour (where the browser has
+    // scroll-state queries), so nothing moves. It stays above a focused item scrolled under it (toggle-group items
+    // rise to z-10 on focus). It must be a direct child of DialogContent (DESIGN.md).
     <div
       data-slot="dialog-footer"
       className={cn(
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        "-bottom-6 z-10 -mx-6 -mt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] -mb-6 flex flex-col-reverse gap-2 border-t border-transparent bg-background px-6 pt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] pb-6 tall:sticky tall:[@container_scroll-state(scrollable:bottom)]:border-border sm:flex-row sm:justify-end",
         className
       )}
       {...props}
@@ -127,7 +141,7 @@ function DialogTitle({
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-lg leading-none font-semibold", className)}
+      className={cn("font-heading text-lg leading-tight font-semibold text-heading", className)}
       {...props}
     />
   )

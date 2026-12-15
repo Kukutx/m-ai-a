@@ -4,19 +4,26 @@ import { cn } from "../../lib/utils"
 import { Slot } from "radix-ui"
 
 const badgeVariants = cva(
-  "inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-pill border border-transparent px-2 py-0.5 text-xs font-medium whitespace-nowrap transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3",
+  "inline-flex min-h-5.5 w-fit shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-pill border border-transparent px-2.25 py-0.5 text-2xs font-semibold whitespace-nowrap transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground [a&]:hover:bg-primary/90",
+        default: "bg-primary text-primary-foreground [a&]:hover:bg-primary-hover",
         secondary:
           "bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90",
         destructive:
-          "bg-destructive text-destructive-foreground focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40 [a&]:hover:bg-destructive/90 dark:[a&]:hover:bg-destructive/50",
+          "bg-destructive text-destructive-foreground focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 [a&]:hover:bg-destructive-hover",
         outline:
           "border-border text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
         ghost: "[a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
         link: "text-primary underline-offset-4 [a&]:hover:underline",
+        // m-ai-a: status labels, text on its soft surface: done or fine; waiting; needs a person; closed or neutral.
+        success: "bg-success-soft text-success",
+        warning: "bg-warning-soft text-warning",
+        attention: "bg-attention-soft text-attention",
+        neutral: "bg-muted text-muted-foreground",
+        // m-ai-a: a counter (people waiting, unread): a solid dot with its number, as wide as the number needs.
+        count: "min-h-5 min-w-5 px-1.5 bg-count text-count-foreground tabular-nums",
       },
     },
     defaultVariants: {
@@ -44,4 +51,9 @@ function Badge({
   )
 }
 
-export { Badge, badgeVariants }
+/** m-ai-a: the dot before a status label's text, in the label's colour (decoration: the text says the state). */
+function BadgeDot({ className, ...props }: React.ComponentProps<"span">) {
+  return <span aria-hidden="true" data-slot="badge-dot" className={cn("size-2 shrink-0 rounded-full bg-current", className)} {...props} />
+}
+
+export { Badge, BadgeDot, badgeVariants }

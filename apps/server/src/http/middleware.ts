@@ -4,6 +4,7 @@ import { ErrorCode } from "@m-ai-a/protocol";
 import { hashAdminKey, hasKeyPrefix, ADMIN_KEY_PREFIX } from "../auth/adminKey.js";
 import { CONSOLE_SESSION_PREFIX, findSessionUser } from "../auth/console.js";
 import { isOriginAllowed } from "../auth/origin.js";
+import { scopable } from "../auth/permissions.js";
 import { findAdminKey, getWidgetById, type WidgetRow } from "../db/store.js";
 import { ApiError, badRequest, forbidden, signInRequired, unauthorized } from "../lib/errors.js";
 import { ulid } from "../lib/ids.js";
@@ -261,7 +262,7 @@ export function adminAuth(s: Services): MiddlewareHandler<AppEnv> {
       const user = await findSessionUser(s.sql, token);
       if (!user) throw unauthorized("your console session has expired; sign in again");
       c.set("tenantId", user.tenant_id);
-      c.set("actor", { type: "user", id: user.id, name: user.name, email: user.email, role: user.role, tenantId: user.tenant_id });
+      c.set("actor", { type: "user", id: user.id, name: user.name, email: user.email, role: user.role, tenantId: user.tenant_id, widgetScope: scopable(user.role) ? (user.widget_scope ?? null) : null });
       c.set("consoleToken", token);
       return next();
     }

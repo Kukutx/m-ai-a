@@ -23,6 +23,10 @@ import {
   TenantSettingsPatch,
   UsageExport,
   UsageExportQuery,
+  ConsoleThemePatch,
+  ConsoleThemeView,
+  SignInPagePatch,
+  SignInPageView,
   VendorSettingsPatch,
   VendorSettingsView,
   TopicReport,
@@ -37,7 +41,7 @@ import {
 import { callAction, createAction, deleteAction, getAction, listActions, toAction, updateAction } from "../../actions/actions.js";
 import { generateAdminKey } from "../../auth/adminKey.js";
 import { endKeySessions } from "../../auth/cookieSession.js";
-import { getAssistant, insertAdminKey, proposalMark, type KeyRow } from "../../db/store.js";
+import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, proposalMark, type KeyRow } from "../../db/store.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { setLocalPasswords } from "../../auth/localPasswords.js";
@@ -53,6 +57,8 @@ import { capacity } from "../../insights/capacity.js";
 import { usageCsv, usageExport } from "../../insights/usageExport.js";
 import { countedRun, unansweredRun } from "../../insights/unanswered.js";
 import { readVendor, tenantMayChangeVendor, vendorView, writeVendor } from "../../lib/vendor.js";
+import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signInPage.js";
+import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleTheme } from "../../lib/consoleTheme.js";
 import {
   createWebhook,
   deleteWebhook,
@@ -74,6 +80,11 @@ import type { AppEnv, Services } from "../env.js";
 
 const tid = (c: Context<AppEnv>) => c.get("tenantId");
 const Days = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) });
+/** Insights of one site or assistant (1.0.51); people limited to some sites always get only theirs. */
+const InsightsQuery = Days.extend({
+  widgetId: z.string().max(64).optional().describe("Only conversations of this site (widget)."),
+  assistantId: z.string().max(64).optional().describe("Only conversations of this assistant."),
+});
 const OverviewQuery = z.object({
   days: z.coerce.number().int().min(1).max(365).default(7),
   tz: z.string().max(64).refine(isTimeZone, { message: TIME_ZONE_HINT, params: { reason: "time_zone" } }).default("UTC"),
@@ -333,8 +344,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
 
   // ------------------------------------------------------------------ settings
   const readSettings = async (tenantId: string): Promise<TenantSettings> => {
-    const [t] = await sql<{ retention_days: number | null; daily_token_budget: number | null; weekly_digest: boolean; console_brand: unknown; local_passwords: boolean }[]>`
-      SELECT retention_days, daily_token_budget, weekly_digest, console_brand, local_passwords FROM tenants WHERE id = ${tenantId}`;
+    const [t] = await sql<{ retention_days: number | null; daily_token_budget: number | null; weekly_digest: boolean; console_brand: unknown; local_passwords: boolean; inbox_stale_hours: number | null }[]>`
+      SELECT retention_days, daily_token_budget, weekly_digest, console_brand, local_passwords, inbox_stale_hours FROM tenants WHERE id = ${tenantId}`;
     return {
       retentionDays: t?.retention_days ?? null,
       dailyTokenBudget: t?.daily_token_budget ?? null,
@@ -343,6 +354,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       serverDefaults: { retentionDays: s.cfg.DEFAULT_RETENTION_DAYS || null, dailyTokenBudget: s.cfg.DEFAULT_DAILY_TOKEN_BUDGET || null },
       brand: toBrand(t?.console_brand),
       localPasswords: t?.local_passwords ?? true,
+      inboxStaleHours: t?.inbox_stale_hours ?? DEFAULT_STALE_HOURS,
     };
   };
   route(app, { method: "get", path: "/v1/admin/settings", tag: A, summary: "Tenant settings", auth: "admin", response: { status: 200, schema: TenantSettings } },
@@ -362,6 +374,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       if (body.retentionDays !== undefined) set.retention_days = body.retentionDays;
       if (body.dailyTokenBudget !== undefined) set.daily_token_budget = body.dailyTokenBudget;
       if (body.weeklyDigest !== undefined) set.weekly_digest = body.weeklyDigest;
+      if (body.inboxStaleHours !== undefined) set.inbox_stale_hours = body.inboxStaleHours;
       const brand = body.brand;
       await sql.begin(async (tx) => {
         if (body.retentionDays !== undefined) {
@@ -421,6 +434,57 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json(vendorView(saved, true, tid(c)));
     });
 
+  // The console's sign-in page: one for the installation, with the same rules as the vendor details above.
+  route(app, {
+      method: "get", path: "/v1/admin/settings/sign-in-page", tag: A, summary: "The console's sign-in page",
+      description:
+        "The texts beside the sign-in form, its images (addresses on this server) and the lines about who provides the service, for the whole " +
+        "installation (1.0.51). null = not shown, or the product's own text. `editable` is false when the platform API is on or the installation " +
+        "has more than one tenant: then the operator sets it (PATCH /v1/platform/sign-in-page). `updatedBy` is null when a person of another tenant saved it.",
+      auth: "admin", response: { status: 200, schema: SignInPageView },
+    },
+    async (c) => c.json(signInPageView(await readSignInPage(sql), await tenantMayChangeVendor(sql, platformApi), tid(c))));
+
+  route(app, {
+      method: "patch", path: "/v1/admin/settings/sign-in-page", tag: A, summary: "Update the console's sign-in page",
+      description:
+        "Fields left out stay as they are; `null` clears one. Images are addresses on this server that start with `/` (the console shows no " +
+        "image from another site). 403 with `reason: \"platform_operator\"` when the platform API is on, and with `reason: \"shared_installation\"` " +
+        "when the installation has more than one tenant: its operator sets the page then.",
+      auth: "admin", body: SignInPagePatch, response: { status: 200, schema: SignInPageView },
+    },
+    async (c, { body }) => {
+      if (platformApi) throw forbidden("the platform operator manages the sign-in page of this installation", { reason: "platform_operator" });
+      const saved = await writeSignInPage(sql, body, { name: actorName(c), tenantId: tid(c) });
+      if (!saved) throw forbidden("the sign-in page is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
+      return c.json(signInPageView(saved, true, tid(c)));
+    });
+
+  // The look of both consoles: one of the product's themes, for the whole installation (same rules again).
+  route(app, {
+      method: "get", path: "/v1/admin/settings/console-theme", tag: A, summary: "The consoles' theme",
+      description:
+        "The theme both consoles use on this installation (1.0.51), and the themes to choose from (`themes`, the default first). An organization's " +
+        "accent colour applies on top of any theme. `editable` as for the sign-in page.",
+      auth: "admin", response: { status: 200, schema: ConsoleThemeView },
+    },
+    async (c) => c.json(consoleThemeView(await readConsoleTheme(sql), await tenantMayChangeVendor(sql, platformApi), tid(c))));
+
+  route(app, {
+      method: "patch", path: "/v1/admin/settings/console-theme", tag: A, summary: "Change the consoles' theme",
+      description:
+        "`name`: one of `themes` (400 with `reason: \"theme_unknown\"` otherwise); `null` goes back to the default. Pages opened afterwards use it. " +
+        "403 with `reason: \"platform_operator\"` or `\"shared_installation\"` as for the sign-in page.",
+      auth: "admin", body: ConsoleThemePatch, response: { status: 200, schema: ConsoleThemeView },
+    },
+    async (c, { body }) => {
+      if (platformApi) throw forbidden("the platform operator manages the theme of this installation", { reason: "platform_operator" });
+      const saved = await writeConsoleTheme(sql, body, { name: actorName(c), tenantId: tid(c) });
+      if (!saved) throw forbidden("the theme is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
+      forgetConsoleTheme();
+      return c.json(consoleThemeView(saved, true, tid(c)));
+    });
+
   // ----------------------------------------------------------------- audit log
   const AuditQuery = z.object({
     limit: z.coerce.number().int().min(1).max(500).default(100),
@@ -475,6 +539,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { query }) => {
       const tenantId = tid(c);
+      // A person limited to some sites (1.0.51) exports only theirs.
+      const scope = c.get("actor").widgetScope ?? null;
       const since = new Date(Date.now() - query.days * 86400_000);
       const encoder = new TextEncoder();
       const stream = new ReadableStream<Uint8Array>({
@@ -484,6 +550,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
               SELECT id, widget_id, assistant_id, subject_id, subject_kind, title, handoff_at, handoff_contact, privacy_ack_at, privacy_ack_version, created_at, updated_at
               FROM conversations WHERE tenant_id = ${tenantId}
                 ${query.subjectId ? sql`AND subject_id = ${query.subjectId}` : sql`AND updated_at >= ${since}`}
+                ${scope ? sql`AND widget_id IN ${scope.length ? sql(scope) : sql`(NULL)`}` : sql``}
               ORDER BY updated_at DESC`.cursor(50);
             for await (const batch of cursor) {
               const ids = batch.map((b) => b.id);
@@ -554,7 +621,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
    */
   const topicReportFor = (c: Context<AppEnv>, r: Parameters<typeof toTopicReport>[0]): TopicReport => {
     const report = toTopicReport(r);
-    if (canReadQuotes(c.get("actor").role)) return report;
+    if (canReadQuotes(c.get("actor").role, c.get("actor").widgetScope)) return report;
     const topics = report.topics.map((t) => ({ ...t, examples: [], ...(t.namedBy === "model" ? {} : { name: "", suggestion: null }) }));
     return { ...report, topics, error: null, quotesWithheld: true };
   };
@@ -587,20 +654,24 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Conversations, resolved by the assistant, handoffs, unanswered questions and ratings for the last `days` calendar days " +
         "(today included) in time zone `tz` (an IANA name such as Europe/Rome; default UTC; 400 for a UTC offset), the same counts for the period before, " +
-        "a daily series and what needs a person.",
+        "a daily series and what needs a person. " +
+        "For a person limited to some sites (1.0.51), those sites' figures and paused sites; failed sources, tools and ending models are shared and stay.",
       auth: "admin", query: OverviewQuery, response: { status: 200, schema: Overview },
     },
-    async (c, { query }) => c.json(await overview(sql, tid(c), query.days, await checkedTimeZone(query.tz), s.cfg.MODEL_EXPIRY_WARNING_DAYS)));
+    async (c, { query }) =>
+      c.json(await overview(sql, tid(c), query.days, await checkedTimeZone(query.tz), s.cfg.MODEL_EXPIRY_WARNING_DAYS, c.get("actor").widgetScope ?? null)));
 
   route(app, {
       method: "get", path: "/v1/admin/capacity", tag: A, summary: "Health and forecast",
       description:
         "For the last `days` calendar days in time zone `tz` and the period before: answers, failures, tokens, which models answered " +
         "(cloud, local or quotes-only) and how often one failed over, time to the first word, each widget's daily token budget with a " +
-        "projection, storage, an estimated cost when connected models have prices, and alerts as stable codes with parameters.",
+        "projection, storage, an estimated cost when connected models have prices, and alerts as stable codes with parameters. " +
+        "For a person limited to some sites (1.0.51), those sites' answers, budgets and files; the knowledge base, models and settings stay whole.",
       auth: "admin", query: OverviewQuery, response: { status: 200, schema: CapacityReport },
     },
-    async (c, { query }) => c.json(await capacity({ sql, models: s.models, cfg: s.cfg, key: s.secretsKey }, tid(c), query.days, await checkedTimeZone(query.tz))));
+    async (c, { query }) =>
+      c.json(await capacity({ sql, models: s.models, cfg: s.cfg, key: s.secretsKey }, tid(c), query.days, await checkedTimeZone(query.tz), new Date(), c.get("actor").widgetScope ?? null)));
 
   route(app, {
       method: "get", path: "/v1/admin/usage/export", tag: A, summary: "Usage per hour, day or month (CSV or JSON)",
@@ -612,13 +683,14 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "without a price answered). `from` (included) and `to` (left out, default now) are days, read as midnight in `tz`, or moments with their offset. " +
         "At most 31 days with `bucket=hour`, 366 otherwise (400 `range_too_long`); 400 `range_empty` when `to` is not after `from`. Buckets and groups " +
         "without activity are left out. `format=csv` gives a spreadsheet file (UTF-8 with a byte order mark; `separator=semicolon` for spreadsheets " +
-        "that expect `;` and decimal commas); text cells that start like a formula get a leading apostrophe.",
+        "that expect `;` and decimal commas); text cells that start like a formula get a leading apostrophe. " +
+        "For a person limited to some sites (1.0.51), those sites' runs and conversations only, without model calls outside runs.",
       auth: "admin", query: UsageExportQuery,
       response: { status: 200, schema: UsageExport, also: [{ contentType: "text/csv" }] },
     },
     async (c, { query }) => {
       const tz = await checkedTimeZone(query.tz);
-      const data = await usageExport({ sql, models: s.models, cfg: s.cfg }, tid(c), { from: query.from, to: query.to, bucket: query.bucket, by: query.by, tz });
+      const data = await usageExport({ sql, models: s.models, cfg: s.cfg }, tid(c), { from: query.from, to: query.to, bucket: query.bucket, by: query.by, tz, sites: c.get("actor").widgetScope ?? null });
       if (query.format === "json") return c.json(data);
       const name = `usage-${data.from.slice(0, 10)}-${data.to.slice(0, 10)}-${query.bucket}-${query.by}.csv`;
       return c.body(usageCsv(data, query.separator), 200, {
@@ -633,8 +705,9 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "get", path: "/v1/admin/insights", tag: A, summary: "Answer quality and knowledge gaps",
       description:
         "What visitors ask, what the knowledge base could not answer, handoffs, satisfaction and tool usage. " +
-        "Without `conversations:read`, the lists that quote visitors are empty and `quotesWithheld` is true; counts are complete.",
-      auth: "admin", query: Days, response: { status: 200, schema: Insights },
+        "Without `conversations:read`, the lists that quote visitors are empty and `quotesWithheld` is true; counts are complete. " +
+        "`widgetId` and `assistantId` limit everything to one site or assistant; for people limited to some sites, to theirs.",
+      auth: "admin", query: InsightsQuery, response: { status: 200, schema: Insights },
     },
     async (c, { query }) => {
       const tenantId = tid(c);
@@ -642,42 +715,53 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const from = new Date(to.getTime() - query.days * 86400_000);
       const norm = sql`lower(regexp_replace(btrim(m.content), '\\s+', ' ', 'g'))`;
       const searchNorm = sql`lower(regexp_replace(btrim(x.query), '\s+', ' ', 'g'))`;
-      // Visitors' own words only for roles that may read conversations: the other lists are not even read.
+      // One site or assistant, and never more than the person's sites: every count and list below goes through these.
+      const scope = c.get("actor").widgetScope ?? null;
+      const sites = query.widgetId ? (scope && !scope.includes(query.widgetId) ? [] : [query.widgetId]) : scope;
+      const assistantId = query.assistantId ?? null;
+      const narrowed = sites !== null || assistantId !== null;
+      const siteIn = (col: ReturnType<typeof sql>) => (sites ? sql` AND ${col} IN ${sql(sites.length ? sites : [""])}` : sql``);
+      const assistantIs = (col: ReturnType<typeof sql>) => (assistantId ? sql` AND ${col} = ${assistantId}` : sql``);
+      /** Rows of a conversation of the chosen site and assistant; nothing to add when the whole organization is asked. */
+      const ofConv = (col: ReturnType<typeof sql>) =>
+        narrowed ? sql` AND ${col} IN (SELECT id FROM conversations WHERE tenant_id = ${tenantId}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)})` : sql``;
+      // Visitors' own words only for roles that may read conversations: the other lists are not even read. The lists
+      // are limited to the person's sites like the counts, so people limited to some sites may read them too.
       const quotes = canReadQuotes(c.get("actor").role);
       const none = async (): Promise<never[]> => [];
       // A few at a time: the console shares the connection pool with visitors.
       const [counts, top, gaps, down, tools, guards, resolution, searchCounts, searchGaps] = await fewAtATime(REPORT_QUERY_WIDTH, [
         () => sql<{ conversations: string; questions: string; unanswered: string; handoffs: string; up: string; down: string }[]>`
           SELECT
-            (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND created_at >= ${from}) AS conversations,
-            (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${countedRun(sql)}) AS questions,
-            (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}) AS unanswered,
-            (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND handoff_at >= ${from}) AS handoffs,
-            (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'up') AS up,
-            (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'down') AS down`,
+            (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND created_at >= ${from}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}) AS conversations,
+            (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${countedRun(sql)}${ofConv(sql`r.conversation_id`)}) AS questions,
+            (SELECT count(*) FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}) AS unanswered,
+            (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND handoff_at >= ${from}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}) AS handoffs,
+            (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'up'${ofConv(sql`conversation_id`)}) AS up,
+            (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'down'${ofConv(sql`conversation_id`)}) AS down`,
         !quotes ? none : () => sql<{ question: string; count: string; last: Date }[]>`
           SELECT min(m.content) AS question, count(*) AS count, max(m.created_at) AS last
-          FROM messages m WHERE m.tenant_id = ${tenantId} AND m.role = 'user' AND m.created_at >= ${from}
+          FROM messages m WHERE m.tenant_id = ${tenantId} AND m.role = 'user' AND m.created_at >= ${from}${ofConv(sql`m.conversation_id`)}
           GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT 20`,
         !quotes ? none : () => sql<{ question: string; count: string; last: Date }[]>`
           SELECT min(m.content) AS question, count(*) AS count, max(m.created_at) AS last
           FROM runs r JOIN messages m ON m.id = r.user_message_id
-          WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}
+          WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${ofConv(sql`r.conversation_id`)}
           GROUP BY ${norm} ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT 20`,
         !quotes ? none : () => sql<{ conversation_id: string; id: string; answer: string; comment: string | null; created_at: Date; question: string | null }[]>`
           SELECT a.conversation_id, a.id, a.content AS answer, a.feedback_comment AS comment, a.created_at,
             (SELECT q.content FROM messages q WHERE q.conversation_id = a.conversation_id AND q.role = 'user'
                AND (q.created_at, q.id) < (a.created_at, a.id) ORDER BY q.created_at DESC, q.id DESC LIMIT 1) AS question
-          FROM messages a WHERE a.tenant_id = ${tenantId} AND a.feedback = 'down' AND a.created_at >= ${from}
+          FROM messages a WHERE a.tenant_id = ${tenantId} AND a.feedback = 'down' AND a.created_at >= ${from}${ofConv(sql`a.conversation_id`)}
           ORDER BY a.created_at DESC LIMIT 20`,
         () => sql<{ name: string; calls: string; errors: string }[]>`
           SELECT t->>'name' AS name, count(*) AS calls, count(*) FILTER (WHERE (t->>'isError')::boolean) AS errors
           FROM messages m, jsonb_array_elements(m.tool_calls) t
-          WHERE m.tenant_id = ${tenantId} AND m.created_at >= ${from} AND jsonb_array_length(m.tool_calls) > 0
+          WHERE m.tenant_id = ${tenantId} AND m.created_at >= ${from} AND jsonb_array_length(m.tool_calls) > 0${ofConv(sql`m.conversation_id`)}
           GROUP BY 1 ORDER BY 2 DESC LIMIT 50`,
         () => sql<{ kind: GuardrailKind; count: string }[]>`
           SELECT guardrail AS kind, count(*) AS count FROM runs
-          WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND guardrail IS NOT NULL
+          WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND guardrail IS NOT NULL${ofConv(sql`conversation_id`)}
           GROUP BY 1 ORDER BY 2 DESC`,
         () => sql<{ engaged: number; resolved: number; handed_off: number; downvoted: number; no_knowledge: number }[]>`
           WITH c AS (
@@ -686,7 +770,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
               coalesce((SELECT ${unansweredRun(sql)} FROM runs r
                         WHERE r.conversation_id = cv.id AND r.status = 'completed' AND ${countedRun(sql)} ORDER BY r.created_at DESC LIMIT 1), false) AS gap
             FROM conversations cv
-            WHERE cv.tenant_id = ${tenantId} AND cv.created_at >= ${from}
+            WHERE cv.tenant_id = ${tenantId} AND cv.created_at >= ${from}${siteIn(sql`cv.widget_id`)}${assistantIs(sql`cv.assistant_id`)}
               AND EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = cv.id AND r.status = 'completed' AND ${countedRun(sql)}))
           SELECT count(*)::int AS engaged,
             count(*) FILTER (WHERE NOT handed AND NOT down AND NOT gap)::int AS resolved,
@@ -696,10 +780,10 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           FROM c`,
         () => sql<{ count: number; empty: number }[]>`
           SELECT count(*)::int AS count, count(*) FILTER (WHERE result_count = 0)::int AS empty
-          FROM searches WHERE tenant_id = ${tenantId} AND created_at >= ${from}`,
+          FROM searches WHERE tenant_id = ${tenantId} AND created_at >= ${from}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)}`,
         !quotes ? none : () => sql<{ question: string; count: string; last: Date }[]>`
           SELECT min(x.query) AS question, count(*) AS count, max(x.created_at) AS last
-          FROM searches x WHERE x.tenant_id = ${tenantId} AND x.created_at >= ${from} AND x.result_count = 0
+          FROM searches x WHERE x.tenant_id = ${tenantId} AND x.created_at >= ${from} AND x.result_count = 0${siteIn(sql`x.widget_id`)}${assistantIs(sql`x.assistant_id`)}
           GROUP BY ${searchNorm} ORDER BY count(*) DESC, max(x.created_at) DESC LIMIT 20`,
       ]);
       const k = counts[0]!;

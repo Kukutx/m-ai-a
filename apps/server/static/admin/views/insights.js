@@ -1,15 +1,26 @@
 // ------------------------------------------------------------------ insights
-import { allowed } from "../lib/auth.js";
+import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
 import { api, busySubmit, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely } from "../lib/ui.js";
 import { verifyAnswerDialog, withoutCitations } from "./answers.js";
 import { addToSuite } from "./evals.js";
 import { topicsCard } from "./knowledge.js";
+import { sourceSelects, sources, urlFilters } from "../lib/sites.js";
 
 export async function insights(main) {
   const days = Number(hashParam("days") ?? 30);
-  const ins = await api("GET", `/insights?days=${days}`);
+  // One site or assistant (1.0.51), kept in the URL with the period.
+  const f = urlFilters();
+  const go = (change) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries({ days, site: f.site, assistant: f.assistant, ...change })) if (v) p.set(k, v);
+    location.hash = `#/insights?${p}`;
+  };
+  const narrow = new URLSearchParams();
+  if (f.site) narrow.set("widgetId", f.site);
+  if (f.assistant) narrow.set("assistantId", f.assistant);
+  const [ins, src] = await Promise.all([api("GET", `/insights?days=${days}${narrow.size ? `&${narrow}` : ""}`), sources()]);
   const stat = (k, v) => h("div", { class: "card stat" }, h("div", { class: "v", text: String(v) }), h("div", { class: "k", text: k }));
   const percent = new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 });
   const rate = (r) => (r === null || r === undefined ? "—" : percent.format(r));
@@ -27,7 +38,12 @@ export async function insights(main) {
       rows.length ? h("table", { class: "stacked" }, h("tbody", {}, rows)) : h("p", { class: "muted", text: empty }),
     );
   main.append(...present(
-    h("div", { class: "row", style: "margin-bottom:12px" }, ...[7, 30, 90].map((d) => h("button", { class: `btn${d === days ? " primary" : ""}`, text: tx("{0} days", d), onclick: () => (location.hash = `#/insights?days=${d}`) }))),
+    h(
+      "div",
+      { class: "row", style: "margin-bottom:12px" },
+      ...[7, 30, 90].map((d) => h("button", { class: `btn${d === days ? " primary" : ""}`, text: tx("{0} days", d), onclick: () => go({ days: d }) })),
+      ...sourceSelects(src, f, go),
+    ),
     h(
       "div",
       { class: "grid", style: "margin-bottom:16px" },
@@ -39,7 +55,10 @@ export async function insights(main) {
       stat(tx("Satisfaction"), rate(ins.satisfaction)),
       stat(tx("Ratings"), `${fmtNumber(ins.feedbackUp)} 👍 · ${fmtNumber(ins.feedbackDown)} 👎`),
     ),
-    await topicsCard(days),
+    // Topic analyses cover every site's questions: not for people limited to some sites, who are told why.
+    me?.widgetScope
+      ? h("p", { class: "muted", text: tx("The topics of the questions cover every site: people with access to every site see them.") })
+      : await topicsCard(days),
     ins.resolution?.engaged
       ? h("p", {
           class: "muted small",

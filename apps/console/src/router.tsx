@@ -14,7 +14,10 @@ import { AppShell } from "./shell/AppShell";
 import { homePage, findPage } from "./shell/nav";
 import { useSession } from "./session/session";
 import { ClassicPage, NotFoundPage } from "./pages/ClassicPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { UsagePage } from "./pages/UsagePage";
 import { WidgetsPage } from "./pages/WidgetsPage";
+import { pageSearch } from "./period";
 
 const rootRoute = createRootRoute({
   component: Outlet,
@@ -45,7 +48,7 @@ function Home() {
 const indexRoute = createRoute({ getParentRoute: () => tenantRoute, path: "/", component: Home });
 
 /** Built pages by id; every other known page says it is still in the classic console. */
-const BUILT: Record<string, ComponentType> = { widgets: WidgetsPage };
+const BUILT: Record<string, ComponentType> = { settings: SettingsPage, usage: UsagePage, widgets: WidgetsPage };
 
 function PageById() {
   const { pageId } = pageRoute.useParams();
@@ -56,7 +59,7 @@ function PageById() {
   return Built ? <Built /> : <ClassicPage page={found.page} />;
 }
 
-const pageRoute = createRoute({ getParentRoute: () => tenantRoute, path: "$pageId", component: PageById });
+const pageRoute = createRoute({ getParentRoute: () => tenantRoute, path: "$pageId", validateSearch: pageSearch, component: PageById });
 
 /** Every component in every variant, light and dark: its own frame, loaded only when opened. */
 const galleryRoute = createRoute({

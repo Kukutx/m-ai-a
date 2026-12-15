@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, Globe, Lock, SquareMousePointer, Users } from "lucide-react";
 import { api } from "../session/api";
+import { useQueryKey } from "../session/session";
 import { PageHeading } from "../shell/PageHeading";
 import { ClassicConsoleLink } from "./ClassicPage";
 
@@ -19,8 +20,9 @@ const host = (origin: string) => origin.replace(/^https?:\/\//, "").replace(/\/$
 
 export function WidgetsPage() {
   const { t } = useI18n();
-  const widgets = useQuery({ queryKey: ["widgets"], queryFn: () => api<Widget[]>("/v1/admin/widgets") });
-  const assistants = useQuery({ queryKey: ["assistants"], queryFn: () => api<Assistant[]>("/v1/admin/assistants") });
+  const key = useQueryKey();
+  const widgets = useQuery({ queryKey: key("widgets"), queryFn: ({ signal }) => api<Widget[]>("/v1/admin/widgets", { signal }) });
+  const assistants = useQuery({ queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }) });
   const assistantName = (id: string) => assistants.data?.find((a) => a.id === id)?.name ?? "—";
 
   return (

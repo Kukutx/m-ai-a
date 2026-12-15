@@ -17,7 +17,18 @@ export interface Actor {
   email: string | null;
   role: Role;
   tenantId: string;
+  /** The sites (widget ids) a console user works on (1.0.51); null or absent: every site. API keys: every site. */
+  widgetScope?: string[] | null;
 }
+
+/**
+ * Whether a role can be limited to some sites (1.0.51): only those who change no settings or people. Those who can
+ * (owners, admins) reach every site through webhooks, users and settings, so a limit on them would only seem one.
+ */
+export const scopable = (role: Role): boolean => !can(role, "config:write") && !can(role, "security:manage");
+
+/** Whether `actor` may see the conversations of `widgetId` (1.0.51: a person limited to some sites sees only theirs). */
+export const seesSite = (actor: Pick<Actor, "widgetScope">, widgetId: string): boolean => !actor.widgetScope || actor.widgetScope.includes(widgetId);
 
 const SECURITY = new Set(["keys", "settings", "users", "sso", "audit-log"]);
 const ANALYTICS = new Set(["insights", "usage", "overview", "capacity"]);
@@ -44,6 +55,9 @@ export function routePermission(method: string, path: string): Permission | null
     return "conversations:delete";
   }
   if (first === "subjects") return read ? "conversations:read" : "conversations:delete";
+  // Quick replies (1.0.51): read by those who read conversations, written by those who answer (the team's also need
+  // config:write, checked by the route).
+  if (first === "saved-replies") return read ? "conversations:read" : "conversations:reply";
   if (read) return "config:read";
   // Testing api or feed settings sends request headers (credentials) to an API: like actions, config:write.
   if (first === "sources" && (segs[1] === "test-api" || segs[1] === "test-feed")) return "config:write";
@@ -87,5 +101,8 @@ export function requireOwner(role: Role, action: OwnerAction): void {
   if (role !== "owner") throw forbidden(OWNER_ONLY_TEXT[action], { role, reason: "owner_only", action });
 }
 
-/** The lists that quote visitors (questions, comments) need conversations:read; figures do not. */
-export const canReadQuotes = (role: Role): boolean => can(role, "conversations:read");
+/**
+ * The lists that quote visitors (questions, comments) need conversations:read; figures do not. A person limited to some
+ * sites (1.0.51) gets no quotes either: the lists mix every site's visitors.
+ */
+export const canReadQuotes = (role: Role, widgetScope?: string[] | null): boolean => can(role, "conversations:read") && !widgetScope;

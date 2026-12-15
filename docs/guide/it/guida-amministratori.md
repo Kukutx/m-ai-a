@@ -609,12 +609,21 @@ Serve a dare alla console l'aspetto di uno strumento della tua organizzazione. L
 - **Nome**: sostituisce «m-ai-a» nel menu, nella pagina di accesso e nella scheda del browser («Impostazioni · *il tuo nome*»). Al massimo 60 caratteri.
 - **Sottotitolo**: la riga sotto il nome. Se resta vuoto, compare «Console di amministrazione» nella lingua di ciascuno.
 - **Logo o icona**: **Scegli un'immagine…** (PNG, JPEG o WebP, fino a 200 KB; i file SVG non sono accettati). Compare accanto al nome e come icona della scheda del browser. È preferibile un'immagine quadrata; le altre forme vengono adattate su un riquadro bianco. **Rimuovi il logo** ripristina l'icona predefinita. Anche i widget possono mostrare questo logo sul pulsante e nell'intestazione (**Widget → Modifica → Icona del pulsante e dell'intestazione → Logo dell'organizzazione**).
-- **Colore principale**: pulsanti, link ed evidenziazioni. Il colore del testo sui pulsanti e una tonalità più chiara per il tema scuro vengono calcolati automaticamente. Se il colore è troppo chiaro per essere letto su fondo bianco, compare un avviso: scegli una tonalità più scura. **Predefinito** ripristina il blu standard.
+- **Colore principale**: pulsanti, link ed evidenziazioni. Il colore del testo sui pulsanti e una tonalità più chiara per il tema scuro vengono calcolati automaticamente. Se il colore è troppo chiaro per essere letto su fondo bianco, compare un avviso: scegli una tonalità più scura. **Predefinito** ripristina il colore del tema scelto in **Tema e pagina di accesso**.
 - **Contatto per l'assistenza**: a chi rivolgersi in caso di dubbi, ad esempio «Assistenza informatica, int. 1234». Compare nel menu dell'account e nella pagina di accesso come «Serve aiuto? …». Un indirizzo e-mail o un indirizzo `https://` diventa un link.
 
 L'**Anteprima** mostra la parte alta del menu mentre scrivi. Premi **Salva**: la console cambia subito, senza ricaricare la pagina. **Ripristina l'aspetto predefinito** elimina tutto ciò che è stato impostato qui. Ogni modifica viene registrata nel **Registro delle attività**.
 
 La pagina di accesso mostra il vostro aspetto quando questo server serve solo la vostra organizzazione; su un server condiviso da più organizzazioni mantiene l'aspetto standard.
+
+### Tema e pagina di accesso
+
+L'aspetto della console e della sua pagina di accesso per tutti gli utenti di questo server. Su un server condiviso da più organizzazioni li imposta il gestore del server e tu li vedi in sola lettura, con «Li imposta il gestore di questo server.».
+
+- **Tema**: colori, caratteri, angoli e pulsanti della console e della pagina di accesso. **M-AI-A** (verde acqua, pulsanti sfumati, angoli arrotondati) è quello predefinito; **Istituzionale** (blu, caratteri del dispositivo, pulsanti in tinta unita, angoli poco arrotondati) si adatta all'aspetto sobrio di una pubblica amministrazione. Il colore principale di **Aspetto della console** resta valido con entrambi i temi. Il nuovo tema compare alla successiva apertura di una pagina.
+- **Pagina di accesso**: ciò che la pagina mostra accanto al modulo. **Titolo** e **Frase sotto il titolo** sostituiscono i testi del prodotto («Gestisci il tuo assistente digitale», «Accedi per configurare l'assistente e seguire le sue attività.»). **Logo sopra i testi** con **Nome accanto al logo** (letto dai lettori di schermo al posto del logo); **Immagine accanto al modulo** (una mascotte, con un saluto: «Benvenuto!», oppure «Bentornato!» in un browser che ha già effettuato l'accesso; piccola nell'intestazione sui telefoni); **Sfondo della pagina** (solo nelle pagine chiare); **Riga del servizio** (ad esempio di chi è il servizio) con **Logo della riga del servizio**; **Nome in «Powered by»** e **Logo in «Powered by»**, sotto il modulo.
+
+Le immagini sono indirizzi di questo server che iniziano con `/`, ad esempio `/images/logo.png`: l'assistenza tecnica pubblica i file sullo stesso indirizzo della console. Ogni campo può restare vuoto: la pagina è completa anche senza immagini e, senza immagine accanto al modulo, testi e modulo stanno affiancati. Premi **Salva**; ogni modifica viene registrata nel **Registro delle attività**.
 
 ### Dati del fornitore
 

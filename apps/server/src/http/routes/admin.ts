@@ -30,6 +30,8 @@ import {
   FileUploadResult,
   ConversationSort,
   HandoffState,
+  InboxCounts,
+  StaleFilter,
   MessageList,
   ModelAliasInfo,
   PauseWidgetInput,
@@ -60,6 +62,8 @@ import {
   answerLanguagesOf,
   adminGetConversation,
   adminListConversations,
+  inboxCounts,
+  staleHours,
   createAssistant,
   createWidget,
   deleteAssistant,
@@ -108,6 +112,7 @@ import { ApiPageError, ApiThrottled, openHeaders, previewApi, TEST_MAX_REQUESTS,
 import { ApiError, badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { randomToken } from "../../lib/ids.js";
 import { redactPii } from "../../lib/pii.js";
+import { inSiteConversations, inSites } from "../../lib/siteFilter.js";
 import { usageSince, utcDaysStart } from "../../lib/usageLedger.js";
 import { MAX_SUGGESTIONS, suggestionKey, textHash } from "../../suggestions/choose.js";
 import { FEED_MAX_SYNC_HOURS, FEED_PREVIEW_ITEMS, FEED_SYNC_HOURS, feedChanged, feedItems, readFeed } from "../../suggestions/feed.js";
@@ -424,7 +429,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
 
   // ------------------------------------------------------------------- widgets
   route(app, { method: "get", path: "/v1/admin/widgets", tag: A, summary: "List widgets", auth: "admin", response: { status: 200, schema: z.array(Widget) } },
-    async (c) => c.json((await listWidgets(sql, tid(c))).map((w) => toWidget(w, s.secretsKey))));
+    async (c) => {
+      // People limited to some sites (1.0.51) see only those.
+      const scope = c.get("actor").widgetScope;
+      return c.json((await listWidgets(sql, tid(c))).filter((w) => !scope || scope.includes(w.id)).map((w) => toWidget(w, s.secretsKey)));
+    });
 
   route(app, {
       method: "post", path: "/v1/admin/widgets", confirm: { action: "widgets.create", when: "always" }, tag: A, summary: "Create a widget",
@@ -862,28 +871,64 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     });
 
   // ------------------------------------------------------------- conversations
+  /** The list's and the counts' filters besides the inbox state (1.0.51). */
+  const SiteFilter = {
+    /** One site (widget). */
+    widgetId: z.string().max(64).optional(),
+    assistantId: z.string().max(64).optional(),
+    /** Words in the title, the reason of the request or the visitor's id; or a conversation id. */
+    q: z.string().trim().max(200).optional(),
+  };
   const ConversationQuery = AdminPage.extend({
     handoff: HandoffState.optional(),
     /** `me`, or a console user id. */
     assignee: z.string().max(64).optional(),
     sort: ConversationSort.default("recent"),
+    stale: StaleFilter.optional(),
+    ...SiteFilter,
   }).refine((q) => q.sort !== "waiting_oldest" || q.handoff === "waiting", {
     message: "sort=waiting_oldest needs handoff=waiting",
     path: ["sort"],
     params: { reason: "sort_needs_waiting" },
+  }).refine((q) => !q.stale || q.handoff === "waiting", {
+    message: "stale needs handoff=waiting",
+    path: ["stale"],
+    params: { reason: "stale_needs_waiting" },
   });
   route(app, {
       method: "get", path: "/v1/admin/conversations", tag: A, summary: "Browse conversations",
       description:
         "Most recently active first. `handoff` filters the human inbox: `waiting` (handoff requested, nobody joined), `active` (a person is handling it), `resolved`, `any`. " +
-        "With `handoff=waiting`, `sort=waiting_oldest` lists the longest waiting first (by `waitingSince`), across pages.",
+        "With `handoff=waiting`, `sort=waiting_oldest` lists the longest waiting first (by `waitingSince`), across pages. " +
+        "1.0.51: `widgetId`, `assistantId` and `q` (words in the title, the request's reason or the visitor's id) narrow any list; with `handoff=waiting`, " +
+        "`stale=only` keeps the requests waiting longer than the organization's `inboxStaleHours` and `stale=exclude` leaves them out. " +
+        "A person limited to some sites (`widgetScope`) gets only theirs.",
       auth: "admin", query: ConversationQuery, response: { status: 200, schema: z.object({ items: z.array(AdminConversation), nextCursor: z.string().nullable() }) },
     },
     async (c, { query }) => {
-      const assigneeId = query.assignee === "me" ? c.get("actor").id : query.assignee;
-      const rows = await adminListConversations(sql, tid(c), query.limit + 1, query.cursor ?? null, { handoff: query.handoff, assigneeId, sort: query.sort });
+      const actor = c.get("actor");
+      const assigneeId = query.assignee === "me" ? actor.id : query.assignee;
+      const hours = query.stale ? await staleHours(sql, tid(c)) : undefined;
+      const rows = await adminListConversations(sql, tid(c), query.limit + 1, query.cursor ?? null, {
+        handoff: query.handoff, assigneeId, sort: query.sort, stale: query.stale, staleHours: hours,
+        widgetId: query.widgetId, assistantId: query.assistantId, q: query.q, scope: actor.widgetScope ?? null,
+      });
       const items = rows.slice(0, query.limit);
       return c.json({ items, nextCursor: rows.length > query.limit ? (items.at(-1)?.id ?? null) : null });
+    });
+
+  route(app, {
+      method: "get", path: "/v1/admin/conversations/counts", tag: A, summary: "How many requests each inbox view holds",
+      description:
+        "1.0.51. Waiting (the unanswered ones included), unanswered (waiting longer than `staleHours`, the organization's `inboxStaleHours`), " +
+        "handled by a person, handled by the caller, closed in the last 30 days, and the waiting ones per site; with the list's `widgetId`, `assistantId` and `q`. " +
+        "A person limited to some sites counts only theirs.",
+      auth: "admin", query: z.object(SiteFilter), response: { status: 200, schema: InboxCounts },
+    },
+    async (c, { query }) => {
+      const actor = c.get("actor");
+      const hours = await staleHours(sql, tid(c));
+      return c.json(await inboxCounts(sql, tid(c), actor.id, { ...query, staleHours: hours, scope: actor.widgetScope ?? null }));
     });
 
   route(app, { method: "get", path: "/v1/admin/conversations/{id}/messages", tag: A, summary: "Read a conversation", auth: "admin", query: AdminPage, response: { status: 200, schema: MessageList } },
@@ -928,21 +973,23 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     },
     async (c) => c.json(s.models.forTenant(tid(c)).describe(await hostingCountry(sql))));
 
-  route(app, { method: "get", path: "/v1/admin/usage", tag: A, summary: "Usage and quality summary", auth: "admin", query: UsageQuery, response: { status: 200, schema: UsageSummary } },
+  route(app, { method: "get", path: "/v1/admin/usage", tag: A, summary: "Usage and quality summary", description: "For a person limited to some sites (1.0.51), those sites' figures.", auth: "admin", query: UsageQuery, response: { status: 200, schema: UsageSummary } },
     async (c, { query }) => {
       const to = new Date();
       // Whole UTC days, today the last: answers and tokens come from the usage ledger, which counts per UTC day and
       // keeps those of deleted conversations. Failures, speed and feedback are those of the answers still stored.
       const from = utcDaysStart(query.days, to);
-      const used = await usageSince(sql, tid(c), from);
+      // A person limited to some sites (1.0.51) gets their sites' figures.
+      const sites = c.get("actor").widgetScope ?? null;
+      const used = await usageSince(sql, tid(c), from, sites);
       const [r] = await sql<{ failed: string; p50: number | null; p95: number | null }[]>`
         SELECT count(*) FILTER (WHERE status = 'failed') AS failed,
                percentile_cont(0.5) WITHIN GROUP (ORDER BY first_token_ms) AS p50,
                percentile_cont(0.95) WITHIN GROUP (ORDER BY first_token_ms) AS p95
-        FROM runs WHERE tenant_id = ${tid(c)} AND created_at >= ${from}`;
+        FROM runs WHERE tenant_id = ${tid(c)} AND created_at >= ${from}${inSites(sql, sites, sql`widget_id`)}`;
       const [f] = await sql<{ up: string; down: string }[]>`
         SELECT count(*) FILTER (WHERE feedback = 'up') AS up, count(*) FILTER (WHERE feedback = 'down') AS down
-        FROM messages WHERE tenant_id = ${tid(c)} AND created_at >= ${from}`;
+        FROM messages WHERE tenant_id = ${tid(c)} AND created_at >= ${from}${inSiteConversations(sql, tid(c), sites, sql`conversation_id`)}`;
       const body: UsageSummary = {
         from: from.toISOString(),
         to: to.toISOString(),

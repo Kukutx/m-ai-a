@@ -492,7 +492,8 @@ describe.skipIf(!DB)("files alone and files to a person (postgres)", () => {
     const otherConv = await conversation(other);
     await admin("POST", `/conversations/${otherConv}/assign`, { displayName: "Maria" });
     await json(req("POST", `/v1/conversations/${otherConv}/messages`, { token: other, body: { content: "mine", attachmentIds: [pic.id] } }), 400);
-    expect((await json(req("GET", `/v1/conversations/${otherConv}/messages`, { token: other }))).items).toHaveLength(0);
+    // Nothing of the visitor's is stored: only Maria's greeting on taking it over (1.0.51).
+    expect((await json(req("GET", `/v1/conversations/${otherConv}/messages`, { token: other }))).items.map((x: { role: string; author?: { name: string } | null }) => [x.role, x.author?.name])).toEqual([["assistant", "Maria"]]);
 
     const m = await json(req("POST", `/v1/conversations/${conv}/messages`, { token, body: { content: "", attachmentIds: [pic.id, doc.id] } }), 201);
     expect(m).toMatchObject({ role: "user", content: "", attachments: [{ id: pic.id, mediaType: "image/jpeg" }, { id: doc.id, mediaType: "text/csv" }] });
