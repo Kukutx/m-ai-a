@@ -22,10 +22,13 @@ export function TechnicalDetails({ text }: { text: string | null | undefined }) 
   );
 }
 
-/** A refused call where it happened: the sentence, the details folded, and a way to try again when there is one. */
-export function ErrorNotice({ error, title, retry }: { error: unknown; title?: string; retry?: () => void }) {
+/**
+ * A refused call where it happened: the sentence, the details folded, and a way to try again when there is one.
+ * `labels`: a form's own names for its fields (by the path the server names), so a refused value is named as the form shows it.
+ */
+export function ErrorNotice({ error, title, retry, labels }: { error: unknown; title?: string; retry?: () => void; labels?: Readonly<Record<string, string>> }) {
   const { t, lang } = useI18n();
-  const w = errorWords({ t, lang }, error);
+  const w = errorWords({ t, lang }, error, labels);
   return (
     <Alert variant="destructive">
       <AlertCircle />

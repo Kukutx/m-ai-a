@@ -6,6 +6,17 @@ import { msg, type I18n, type Lang } from "@m-ai-a/ui/i18n";
 
 type Words = Pick<I18n, "t" | "plural" | "lang">;
 
+/**
+ * The console's common words (buttons, column heads, states), translated once in it/shared.json so every page says
+ * them alike. A page writes t("Save") as usual; the list keeps them in the shared catalogue whichever pages use them.
+ */
+export const COMMON_WORDS = [
+  msg("Edit"), msg("Delete"), msg("Save"), msg("Saved."), msg("Documents"), msg("Upload"), msg("Search"), msg("Filter"),
+  msg("Question"), msg("Answer"), msg("Title"), msg("Content"), msg("Files"), msg("Result"), msg("Results"), msg("Used"),
+  msg("Rank"), msg("Manual"), msg("Frequency"), msg("Summary"), msg("Import CSV"), msg("Export CSV"), msg("Show more"),
+  msg("optional"), msg("No"), msg("Loading…"),
+] as const;
+
 /** The server's markers for masked personal data, in words. */
 const MASKED: Record<string, string> = {
   email: msg("[e-mail hidden]"),
