@@ -1,0 +1,270 @@
+/**
+ * Verified answers as files on the server (1.0.51): the CSV cell every export writes, the reading of an imported file
+ * (encodings, separators, quotes, header words, places, formula apostrophes) as the classic console reads it, and the
+ * two routes: export for every role that reads answers, import from a file for roles that write knowledge.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ANSWERS_FILE_MAX_BYTES, VERIFIED_ANSWER_MAX, VERIFIED_IMPORT_ROWS_MAX, VERIFIED_QUESTION_MAX } from "@m-ai-a/protocol";
+import { generateAdminKey } from "../src/auth/adminKey.js";
+import { createLoginCode, redeemLoginCode } from "../src/auth/console.js";
+import { loadConfig } from "../src/config.js";
+import { createSql, type Sql } from "../src/db/pool.js";
+import { migrate } from "../src/db/migrate.js";
+import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createApp } from "../src/http/app.js";
+import type { Services } from "../src/http/env.js";
+import { answerRows, answersFileDisposition, answersFileText, AnswersFileError, cellText, isHeader, parseDelimited, readAnswersFile } from "../src/knowledge/answersFile.js";
+import { csvCell, csvFile } from "../src/lib/csv.js";
+import { createLogger } from "../src/lib/log.js";
+import { ModelRegistry } from "../src/models/registry.js";
+import { createServices } from "../src/services.js";
+
+const DB = process.env.TEST_DATABASE_URL;
+const utf8 = (s: string) => new TextEncoder().encode(s);
+const utf16le = (s: string) => {
+  const out = new Uint8Array(2 + s.length * 2);
+  out.set([0xff, 0xfe]);
+  for (let i = 0; i < s.length; i++) new DataView(out.buffer).setUint16(2 + i * 2, s.charCodeAt(i), true);
+  return out;
+};
+const utf16be = (s: string) => {
+  const out = new Uint8Array(2 + s.length * 2);
+  out.set([0xfe, 0xff]);
+  for (let i = 0; i < s.length; i++) new DataView(out.buffer).setUint16(2 + i * 2, s.charCodeAt(i), false);
+  return out;
+};
+const problem = (f: () => unknown) => {
+  try {
+    f();
+  } catch (err) {
+    return err instanceof AnswersFileError ? err.code : String(err);
+  }
+  return null;
+};
+
+describe("a CSV cell", () => {
+  it("is quoted with its quotes doubled, and kept as text when it starts like a formula", () => {
+    expect(csvCell('Ufficio "Anagrafe", sede\ncentrale')).toBe('"Ufficio ""Anagrafe"", sede\ncentrale"');
+    for (const start of ["=", "+", "-", "@", "\t", "\r"]) expect(csvCell(`${start}SUM(A1)`)).toBe(`"'${start}SUM(A1)"`);
+    expect(csvCell('=HYPERLINK("https://example.com","x")')).toBe(`"'=HYPERLINK(""https://example.com"",""x"")"`);
+    // Inside the text, the same characters are text.
+    expect(csvCell("1+1=2")).toBe('"1+1=2"');
+    expect(csvFile([["question", "answer"], ["Q?", "A."]], "semicolon")).toBe('﻿"question";"answer"\r\n"Q?";"A."\r\n');
+  });
+});
+
+describe("a file of verified answers", () => {
+  it("is read as UTF-8, UTF-16 by its byte order mark, else Windows-1252", () => {
+    expect(answersFileText(utf8("﻿domanda;risposta\r\nCittà?;Sì\r\n"))).toBe("domanda;risposta\r\nCittà?;Sì\r\n");
+    expect(answersFileText(utf16le("Città?\tSì\n"))).toBe("Città?\tSì\n");
+    expect(answersFileText(utf16be("Città?\tSì\n"))).toBe("Città?\tSì\n");
+    // "Città?;Sì €" as an older Excel saves it (Windows-1252), not valid UTF-8.
+    expect(answersFileText(new Uint8Array([0x43, 0x69, 0x74, 0x74, 0xe0, 0x3f, 0x3b, 0x53, 0xec, 0x20, 0x80]))).toBe("Città?;Sì €");
+  });
+
+  it("refuses an empty file, a spreadsheet and what is not text", () => {
+    expect(problem(() => answersFileText(new Uint8Array()))).toBe("file_empty");
+    expect(problem(() => answersFileText(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00])))).toBe("file_spreadsheet");
+    expect(problem(() => answersFileText(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1])))).toBe("file_spreadsheet");
+    expect(problem(() => answersFileText(utf8("a,b\nc\u0000,d\n")))).toBe("file_binary");
+    // More than 2% control characters in the first 20000 characters; one in a long text is a row's problem only.
+    expect(problem(() => answersFileText(utf16le(`a,b\n${"\u0001".repeat(10)}${"x".repeat(100)}`)))).toBe("file_binary");
+    expect(problem(() => answersFileText(utf8(`a,b\u0001\n${"x".repeat(100)}`)))).toBeNull();
+  });
+
+  it("guesses the separator from the first row, outside quoted cells", () => {
+    const sep = (text: string) => parseDelimited(text)[0]!.cells;
+    expect(sep("q;a\n")).toEqual(["q", "a"]);
+    expect(sep("q\ta\n")).toEqual(["q", "a"]);
+    expect(sep("q|a\n")).toEqual(["q", "a"]);
+    expect(sep('"a; b; c",d\n')).toEqual(["a; b; c", "d"]);
+    expect(sep("one cell\n")).toEqual(["one cell"]);
+  });
+
+  it("reads quoted cells with separators, doubled quotes and line breaks, and numbers rows and lines", () => {
+    const recs = parseDelimited('Domanda;Risposta\r\n"Come rinnovo la carta?\nRinnovo carta d\'identità";"All\'anagrafe; ""su appuntamento"""\r\n\r\n;\r\nOrari?;Dalle 9\r\n');
+    expect(recs).toEqual([
+      { cells: ["Domanda", "Risposta"], row: 1, line: 1 },
+      { cells: ["Come rinnovo la carta?\nRinnovo carta d'identità", 'All\'anagrafe; "su appuntamento"'], row: 2, line: 2 },
+      // Rows 3 (empty) and 4 (empty cells) are left out; row 5 starts on line 6 after the line break in row 2.
+      { cells: ["Orari?", "Dalle 9"], row: 5, line: 6 },
+    ]);
+  });
+
+  it("skips a first row naming the columns, in the console's languages; a single letter only with its pair", () => {
+    for (const cells of [["Question", "Answer"], ["domande", "risposte"], ['"Q"', "A:"], ["**Pregunta**", "Respuesta"], ["问题", "答案"], ["Fragen", "x"]]) expect(isHeader(cells), cells.join()).toBe(true);
+    for (const cells of [["q", "x"], ["Come?", "Così"], ["d", ""]]) expect(isHeader(cells), cells.join()).toBe(false);
+    // Only as the first row.
+    expect(answerRows(parseDelimited("Come?,Così\nquestion,answer\n")).ok.map((r) => r.question)).toEqual(["Come?", "question"]);
+  });
+
+  it("removes the apostrophe an export put before a formula-like cell, and nothing else", () => {
+    expect(cellText("'=SUM(A1)")).toBe("=SUM(A1)");
+    expect(cellText("'-5 gradi")).toBe("-5 gradi");
+    expect(cellText("'Ciao'")).toBe("'Ciao'");
+    expect(cellText(" a\r\nb ")).toBe("a\nb");
+    // What an export writes is read back as it was.
+    const back = answerRows(parseDelimited(csvFile([["question", "answer"], ["=1+1?", "@Ufficio \"Anagrafe\"\n-2"]], "semicolon").slice(1)));
+    expect(back.ok).toEqual([{ question: "=1+1?", answer: '@Ufficio "Anagrafe"\n-2', row: 2, line: 2 }]);
+  });
+
+  it("lists each row left out with its place and a code, with the figures of a text too long", () => {
+    const long = "x".repeat(VERIFIED_QUESTION_MAX + 1);
+    const longAnswer = "y".repeat(VERIFIED_ANSWER_MAX + 2);
+    const { ok, skipped } = readAnswersFile(utf8(`question,answer\n,No question\nNo answer,\n${long},a\nq,${longAnswer}\n"multi\nline",bad\u0007\nGood?,Yes\n"Open,never closed\nrest`));
+    // Row 6 holds a line break, so row 7 starts on line 8.
+    expect(ok).toEqual([{ question: "Good?", answer: "Yes", row: 7, line: 8 }]);
+    expect(skipped).toEqual([
+      { row: 2, line: 2, code: "question_missing" },
+      { row: 3, line: 3, code: "answer_missing" },
+      { row: 4, line: 4, code: "question_too_long", params: { length: long.length, max: VERIFIED_QUESTION_MAX } },
+      { row: 5, line: 5, code: "answer_too_long", params: { length: longAnswer.length, max: VERIFIED_ANSWER_MAX } },
+      { row: 6, line: 6, code: "not_text" },
+      { row: 8, line: 9, code: "unclosed_quote" },
+    ]);
+  });
+
+  it("is named after its source when exported", () => {
+    expect(answersFileDisposition("Risposte verificate")).toBe(`attachment; filename="Risposte-verificate.csv"; filename*=UTF-8''Risposte-verificate.csv`);
+    expect(answersFileDisposition("Città: FAQ!")).toBe(`attachment; filename="Citta-FAQ.csv"; filename*=UTF-8''Citt%C3%A0-FAQ.csv`);
+    expect(answersFileDisposition('"; x=1 ../')).toBe(`attachment; filename="x-1.csv"; filename*=UTF-8''x-1.csv`);
+    expect(answersFileDisposition("常见问题")).toBe(`attachment; filename="answers.csv"; filename*=UTF-8''${encodeURIComponent("常见问题")}.csv`);
+    expect(answersFileDisposition("—")).toBe(`attachment; filename="answers.csv"; filename*=UTF-8''answers.csv`);
+  });
+});
+
+describe.skipIf(!DB)("verified answers as files (postgres)", () => {
+  let sql: Sql;
+  let s: Services;
+  let app: ReturnType<typeof createApp>;
+  let adminKey: string;
+  const tokens: Record<string, string> = {};
+  let sourceId: string;
+  const request = (token: string, method: string, path: string, init: { json?: unknown; form?: FormData } = {}) =>
+    app.request(`/v1/admin${path}`, {
+      method,
+      headers: { authorization: `Bearer ${token}`, ...(init.json !== undefined ? { "content-type": "application/json" } : {}) },
+      body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined),
+    });
+  const admin = async (method: string, path: string, json?: unknown, status = 200) => {
+    const r = await request(adminKey, method, path, { json });
+    const text = await r.text();
+    expect(r.status, text).toBe(status);
+    return text ? JSON.parse(text) : null;
+  };
+  const fileForm = (bytes: Uint8Array | string, name = "answers.csv") => {
+    const form = new FormData();
+    form.append("file", new Blob([typeof bytes === "string" ? utf8(bytes) : bytes]), name);
+    return form;
+  };
+  const importFile = async (bytes: Uint8Array | string, token = adminKey) => {
+    const r = await request(token, "POST", `/sources/${sourceId}/answers/import-file`, { form: fileForm(bytes) });
+    return { status: r.status, body: await r.json() };
+  };
+
+  beforeAll(async () => {
+    sql = createSql(DB!, 5);
+    await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+    await migrate(sql);
+    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
+    const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
+    s = createServices(cfg, { sql, log: createLogger("silent"), models });
+    app = createApp(s);
+    const tenantId = await createTenant(sql, "Answers as files");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, tenantId, "test", k.hash, k.prefix);
+    adminKey = k.key;
+    for (const role of ["editor", "viewer"]) {
+      const user = await admin("POST", "/users", { email: `${role}@example.com`, name: role, role }, 201);
+      tokens[role] = (await redeemLoginCode(sql, await createLoginCode(sql, user.id), 1, { ip: null, userAgent: null }))!.token;
+    }
+    sourceId = (await admin("POST", "/sources", { name: "Città: FAQ!", type: "answers" }, 201)).id;
+  });
+
+  afterAll(async () => {
+    if (!sql) return;
+    try {
+      await s?.executor.shutdown(1000);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+  });
+
+  it("imports a file's valid rows and lists the others, and replaces an answer by its first question line", async () => {
+    const r = await importFile(
+      utf16le('Domanda\tRisposta\r\n"Come rinnovo la carta?\nRinnovo carta d\'identità"\tAll\'anagrafe, su appuntamento.\r\nOrari?\t\'=Dalle 9 alle 12\r\n\tSenza domanda\r\n'),
+    );
+    expect(r).toEqual({ status: 200, body: { created: 2, updated: 0, unchanged: 0, skipped: [{ row: 4, line: 5, code: "question_missing" }], skippedCount: 1 } });
+    const listed = await admin("GET", `/sources/${sourceId}/answers`);
+    expect(listed.map((a: { question: string; answer: string }) => [a.question, a.answer]).sort()).toEqual([
+      ["Come rinnovo la carta?\nRinnovo carta d'identità", "All'anagrafe, su appuntamento."],
+      ["Orari?", "=Dalle 9 alle 12"],
+    ]);
+    // The same first line replaces; the same row again changes nothing.
+    expect((await importFile("Orari?;Dalle 9 alle 13\nOrari?;Dalle 9 alle 13\n")).body).toEqual({ created: 0, updated: 1, unchanged: 1, skipped: [], skippedCount: 0 });
+    expect((await admin("GET", `/sources/${sourceId}`)).status).toBe("succeeded");
+  });
+
+  it("answers 200 with zero counts for a file without a valid row", async () => {
+    expect(await importFile("question,answer\n,\nsolo domanda\n")).toEqual({
+      status: 200,
+      body: { created: 0, updated: 0, unchanged: 0, skipped: [{ row: 3, line: 3, code: "answer_missing" }], skippedCount: 1 },
+    });
+  });
+
+  it("refuses a file that is not CSV text, too large or with too many rows, with the file's code", async () => {
+    const code = async (bytes: Uint8Array | string) => {
+      const r = await importFile(bytes);
+      return [r.status, r.body.error.code, r.body.error.details ?? null];
+    };
+    expect(await code(new Uint8Array())).toEqual([400, "file_empty", null]);
+    expect(await code(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00]))).toEqual([400, "file_spreadsheet", null]);
+    expect(await code(new Uint8Array([0x61, 0x2c, 0x62, 0x00, 0x0a]))).toEqual([400, "file_binary", null]);
+    const many = Array.from({ length: VERIFIED_IMPORT_ROWS_MAX + 1 }, (_, i) => `Domanda ${i}?,Risposta ${i}.`).join("\n");
+    expect(await code(many)).toEqual([400, "file_too_many_rows", { limit: VERIFIED_IMPORT_ROWS_MAX, rows: VERIFIED_IMPORT_ROWS_MAX + 1 }]);
+    // Over the limit by a byte: the file's own check; far over it: the request's, before the form is read.
+    expect(await code(`a,b\n${"x".repeat(ANSWERS_FILE_MAX_BYTES - 3)}`)).toEqual([413, "file_too_large", { limit: ANSWERS_FILE_MAX_BYTES }]);
+    expect(await code("x".repeat(ANSWERS_FILE_MAX_BYTES + 100 * 1024))).toEqual([413, "file_too_large", { limit: ANSWERS_FILE_MAX_BYTES }]);
+    // Nothing was saved by any of them.
+    expect(await admin("GET", `/sources/${sourceId}/answers`)).toHaveLength(2);
+    // A request without a file says how to send it.
+    const none = await request(adminKey, "POST", `/sources/${sourceId}/answers/import-file`, { form: new FormData() });
+    expect(none.status).toBe(400);
+  });
+
+  it("exports the answers as a CSV file named after the source, with the columns named as asked", async () => {
+    const r = await request(tokens.viewer!, "GET", `/sources/${sourceId}/answers/export?separator=semicolon&question=Domanda&answer=%3DRisposta`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("text/csv; charset=utf-8; header=present");
+    expect(r.headers.get("content-disposition")).toBe(`attachment; filename="Citta-FAQ.csv"; filename*=UTF-8''Citt%C3%A0-FAQ.csv`);
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    const text = new TextDecoder().decode(bytes);
+    expect(text.startsWith(`"Domanda";"'=Risposta"\r\n`)).toBe(true);
+    expect(text).toContain(`"Orari?";"Dalle 9 alle 13"\r\n`);
+    expect(text).toContain(`"Come rinnovo la carta?\nRinnovo carta d'identità";"All'anagrafe, su appuntamento."\r\n`);
+    expect(text.endsWith("\r\n")).toBe(true);
+    // Defaults: comma and English column names; and what was exported imports back unchanged.
+    const plain = await request(adminKey, "GET", `/sources/${sourceId}/answers/export`);
+    const csv = new Uint8Array(await plain.arrayBuffer());
+    expect(new TextDecoder().decode(csv).split("\r\n")[0]).toBe('"question","answer"');
+    expect((await importFile(csv)).body).toEqual({ created: 0, updated: 0, unchanged: 2, skipped: [], skippedCount: 0 });
+    // Column names are at most 60 characters.
+    expect((await request(adminKey, "GET", `/sources/${sourceId}/answers/export?question=${"x".repeat(61)}`)).status).toBe(400);
+  });
+
+  it("lets every role that reads answers export them, and only roles that write knowledge import", async () => {
+    expect((await request(tokens.editor!, "GET", `/sources/${sourceId}/answers/export`)).status).toBe(200);
+    expect((await importFile("Nuova?,Sì.\n", tokens.editor!)).body.created).toBe(1);
+    const refused = await importFile("Altra?,No.\n", tokens.viewer!);
+    expect([refused.status, refused.body.error.code]).toEqual([403, "forbidden"]);
+    expect(await admin("GET", `/sources/${sourceId}/answers`)).toHaveLength(3);
+  });
+
+  it("works only on answers sources", async () => {
+    const manual = (await admin("POST", "/sources", { name: "Docs", type: "manual" }, 201)).id;
+    expect((await request(adminKey, "GET", `/sources/${manual}/answers/export`)).status).toBe(400);
+    expect((await request(adminKey, "POST", `/sources/${manual}/answers/import-file`, { form: fileForm("a,b\n") })).status).toBe(400);
+    expect((await request(adminKey, "GET", "/sources/src_missing/answers/export")).status).toBe(404);
+  });
+});

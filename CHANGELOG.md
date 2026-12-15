@@ -11,6 +11,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 ### New
 
 - **A failed sync says why as a code.** A source whose last sync failed carries `syncError`, `{ code, params }` (`site_unreachable` with the `url` and the `reason` it gave no answer, `http_status` with the `status` and the `url` that answered it, `private_network`, `robots_unreachable`, `items_not_found`, `feed_empty` and others), for the console to word in each language with what to do; `lastError` keeps the server's own words for the technical details. Addresses in it are shown as the source's own: the origin only to roles that may not see an API's whole address. `null` when the sync did not fail or the cause cannot be told ([knowledge](docs/knowledge.md#why-a-sync-failed)).
+- **Verified answers as files on the server.** `POST /v1/admin/sources/{id}/answers/import-file` takes a CSV or TSV file (multipart, up to 5 MB) and reads it with the console's rules (encodings, separator, quoted cells, header row, the apostrophe before a formula-like cell), saves its valid rows in one transaction (up to 1000) and lists each row left out with its place and a code; a spreadsheet, a binary file or one with too many rows is refused whole with its own code. `GET /v1/admin/sources/{id}/answers/export` writes the CSV file (separator and column names as asked), for every role that reads the answers. The JSON import and the classic console are unchanged; rolling back loses nothing stored ([api](docs/api.md)).
 
 ## 1.0.50 (Unreleased)
 

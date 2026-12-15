@@ -95,6 +95,8 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/sources",
   "GET /v1/admin/sources/{id}",
   "GET /v1/admin/sources/{id}/answers",
+  // The same answers as a CSV file (1.0.51).
+  "GET /v1/admin/sources/{id}/answers/export",
   "GET /v1/admin/sources/{id}/documents",
   "GET /v1/admin/usage",
   // Figures per bucket and group, with assistant, widget and model names: no visitor text.
@@ -158,7 +160,8 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
   const call = async (token: string, method: string, path: string, body?: unknown) => {
     const r = await req(method, `/v1/admin${path}`, { token, body, origin: null });
     const text = await r.text();
-    return { status: r.status, body: text ? JSON.parse(text) : null };
+    // A file (a CSV export) is its text.
+    return { status: r.status, body: text ? (/json/.test(r.headers.get("content-type") ?? "") ? JSON.parse(text) : text) : null };
   };
   const as = (role: string) => (method: string, path: string, body?: unknown) => call(role === "key" ? adminKey : tokens[role]!, method, path, body);
   const admin = async (method: string, path: string, body?: unknown, status = 200) => {
@@ -184,7 +187,7 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
     const first = rel.split("/")[1]!;
     const kind = { assistants: "assistant", widgets: "widget", sources: "source", actions: "action", playbooks: "playbook", "mcp-servers": "mcp", webhooks: "webhook", evals: "eval", "eval-runs": "evalRun", insights: "topic" }[first] ?? first;
     let out = rel.replace("{id}", id(kind)).replace("{version}", "1");
-    if (rel === "/sources/{id}/answers") out = `/sources/${id("answersSource")}/answers`;
+    if (rel.startsWith("/sources/{id}/answers")) out = rel.replace("{id}", id("answersSource"));
     const query: Record<string, string> = {
       "/assistants/{id}/search": "?q=carta",
       "/model-connections/location": "?provider=openai-compatible&baseUrl=https%3A%2F%2Fapi.example.com%2Fv1",
