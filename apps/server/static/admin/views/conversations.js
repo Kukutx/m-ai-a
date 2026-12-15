@@ -150,13 +150,12 @@ export async function conversations(main) {
             // One short group, so it stays on the filters' row: the formats named, the period said once.
             h(
               "span",
-              { class: "row", style: "gap:6px;flex-wrap:nowrap;white-space:nowrap" },
-              h("span", { class: "small muted", text: tx("Export the last 30 days:") }),
-              h("button", { class: "btn", type: "button", "aria-label": tx("Export last 30 days (CSV)"), text: "CSV", onclick: exportBusy(exportCsv) }),
+              { class: "row", role: "group", "aria-labelledby": "cv-export-label", style: "gap:6px;flex-wrap:nowrap;white-space:nowrap" },
+              h("span", { id: "cv-export-label", class: "small muted", text: tx("Export the last 30 days:") }),
+              h("button", { class: "btn", type: "button", text: "CSV", onclick: exportBusy(exportCsv) }),
               h("button", {
                 class: "btn",
                 type: "button",
-                "aria-label": tx("Export last 30 days (NDJSON)"),
                 title: tx("One JSON object per line, with every message: for developers and data requests."),
                 text: "NDJSON",
                 onclick: exportBusy(() => download("/conversations/export?days=30", "conversations.ndjson")),

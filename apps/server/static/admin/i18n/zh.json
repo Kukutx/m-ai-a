@@ -394,8 +394,6 @@
 "Expected behavior": "预期行为",
 "Export": "导出",
 "Export failed (HTTP {0})": "导出失败（HTTP {0}）",
-"Export last 30 days (NDJSON)": "导出最近 30 天（NDJSON）",
-"Export last 30 days (CSV)": "导出最近 30 天（CSV）",
 "One JSON object per line, with every message: for developers and data requests.": "每行一个 JSON 对象，包含所有消息：供开发人员和数据查询请求使用。",
 "Extra searches": "额外检索",
 "Failed": "失败",
