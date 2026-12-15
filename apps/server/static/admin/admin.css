@@ -564,3 +564,7 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .sim-choices{margin-top:8px;flex-wrap:wrap}
 /* An option longer than the bubble wraps inside it, as a messaging app's buttons do. */
 .sim-choices .btn{white-space:normal;text-align:start;max-width:100%}
+/* A channel conversation in the Inbox (1.0.51): under each reply sent to the person, whether it was delivered. */
+.delivery{margin-top:6px;font-size:12.5px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.warn{color:var(--warn)}
+.delivery.bad{color:var(--danger)}

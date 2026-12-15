@@ -7,7 +7,7 @@ import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib
 import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
 import { outsideHoursBanner } from "./hours.js";
-import { channelName } from "./channels.js";
+import { addressText, channelName } from "./channels.js";
 
 const INBOX_TABS = [
   ["waiting", tx("Waiting")],
@@ -48,22 +48,16 @@ function contactLine(k, channel = null) {
 const subjectText = (c) =>
   c.channel ? tx("Person on {0}", channelName(c.channel.provider)) : c.subjectKind === "anonymous" ? tx("Anonymous visitor ({0})", c.subjectId.replace(/^anon:/, "").slice(0, 6)) : c.subjectId.slice(0, 40);
 
-/** A channel conversation: the person's address (for those who may reply) and texts that wait or failed. */
-function channelLine(id) {
-  const line = h("div", { class: "small muted", "aria-live": "polite" });
-  api("GET", `/conversations/${id}/channel?limit=1`)
-    .then((c) =>
-      line.replaceChildren(
-        ...present(
-          h("span", { dir: "auto", text: [channelName(c.thread.provider), c.thread.address, c.thread.displayName].filter(Boolean).join(" · ") }),
-          c.waitingForContact ? h("div", { class: "warn", text: tx("Waiting for the person to write again: the channel takes replies only within its window after their last message.") }) : null,
-          c.failed ? h("div", { class: "bad", text: tx("Texts not delivered: {0}", fmtNumber(c.failed)) }) : null,
-        ),
-      ),
-    )
-    .catch(() => {});
-  return line;
-}
+/** Whether a reply sent now reaches the person: their last message is less than the provider's window ago. */
+const windowOpen = (w) => !!w.closesAt && Date.parse(w.closesAt) > Date.now();
+
+/** Why a text to a person on a channel was not delivered, from its `error`. */
+const failedText = (o) =>
+  o.error === "expired"
+    ? tx("Not delivered: the person did not write again in time, so it was never sent.")
+    : o.error === "opted_out"
+      ? tx("Not delivered: the person wrote STOP. Nothing is sent until they write again.")
+      : tx("Not delivered: the channel refused it ({0}).", o.error || tx("no reason given"));
 
 // The name visitors see, remembered per account in this browser. Never prefilled with an API key's label.
 const nameKey = () => `m-ai-a-admin-visitor-name:${me?.id ?? ""}`;
@@ -266,24 +260,135 @@ async function conversationPane(pane, id, conv, canReply, refresh) {
   const header = h("div", { class: "top", style: "margin-bottom:8px" });
   const state = conv;
   let lastCount = -1;
-  const draw = async () => {
-    const msgs = await api("GET", `/conversations/${id}/messages?limit=200`);
-    if (msgs.items.length === lastCount) return;
-    lastCount = msgs.items.length;
-    const traces = await runTraces(id);
-    thread.replaceChildren(
-      ...msgs.items.map((m, i) =>
-        h(
-          "div",
-          { class: `bubble ${m.role === "user" ? "visitor" : m.author ? "person" : "ai"}` },
-          h("div", { class: "who" }, m.role === "user" ? tx("Visitor") : m.author ? m.author.name : tx("Assistant"), traceButton(traces.get(m.id)), correctButton(msgs.items, i, state?.assistantId, traces.get(m.id))),
-          messageBody(m, traces.get(m.id)),
-          attachmentThumbs(id, m),
-          h("div", { class: "small muted", text: fmtDate(m.createdAt) }),
-        ),
+  // A channel conversation (1.0.51): the person's address, the provider's reply window (WhatsApp: 24 hours after
+  // their last message) and what became of each text sent, so a reply's fate shows before and after it is written.
+  const provider = state?.channel?.provider ?? null;
+  let chan = null;
+  // The channel state is read again until then (a reply's text is queued just after it), and while texts are kept or being sent.
+  let chanUntil = 0;
+  const chanHead = h("div", { class: "small chan-head", dir: "auto" });
+  const windowNote = h("div", { "aria-live": "polite" });
+  const sendHint = h("span", { class: "small muted" });
+  // Each reply's delivery line, by message id, filled from the channel state.
+  const slots = new Map();
+  const hintText = () => {
+    if (provider && chan?.window && !windowOpen(chan.window)) return tx("Ctrl+Enter to send. The reply window is closed: your reply waits until the person writes again.");
+    if (provider) return tx("Ctrl+Enter to send. The person gets your reply on {0}.", channelName(provider));
+    // A visitor who no longer waits (the request ended) follows the conversation only while their chat is open.
+    return conv.handoffEnded ? tx("Ctrl+Enter to send. The visitor sees it only if they still have the chat open.") : tx("Ctrl+Enter to send. The visitor sees your reply instantly.");
+  };
+  const withdraw = (o) =>
+    h("button", {
+      class: "btn",
+      type: "button",
+      text: tx("Withdraw reply"),
+      onclick: (e) =>
+        busy(e.currentTarget, async () => {
+          if (!(await confirmAction(tx("Withdraw this reply? It is not sent, even if the person writes again."), tx("Withdraw reply"), { danger: false }))) return;
+          try {
+            await api("POST", `/conversations/${id}/channel/outgoing/${o.id}/cancel`);
+          } catch (err) {
+            // Sent or expired meanwhile: the line below shows which.
+            if (err.code !== "conflict") showError(errorText(err));
+          }
+          await loadChannel();
+        }),
+    });
+  /** One reply's delivery, from the texts that carry it (a long reply goes in several). Nothing once all are sent. */
+  const delivery = (items) => {
+    const of = (st) => items.filter((o) => o.state === st);
+    const failed = of("failed");
+    if (failed.length) return h("div", { class: "delivery bad", role: "status", text: failedText(failed[0]) });
+    const kept = of("kept");
+    if (kept.length) {
+      const until = kept.map((o) => o.expiresAt).filter(Boolean).sort()[0];
+      return h(
+        "div",
+        { class: "delivery warn", role: "status" },
+        h("span", { text: until ? tx("Not delivered: the reply window had closed. It is sent if the person writes again by {0}.", fmtDate(until)) : tx("Not delivered: the reply window had closed. It is sent if the person writes again.") }),
+        canReply ? kept.map(withdraw).slice(0, 1) : null,
+      );
+    }
+    if (of("waiting").length) return h("div", { class: "delivery muted", text: tx("Sending…") });
+    if (of("cancelled").length === items.length) return h("div", { class: "delivery muted", text: tx("Withdrawn: not sent.") });
+    return null;
+  };
+  const drawChannel = () => {
+    if (!chan) return;
+    const t = chan.thread;
+    chanHead.replaceChildren(
+      ...present(
+        h("div", { class: "muted", text: [channelName(t.provider), addressText(t.provider, t.address), t.displayName].filter(Boolean).join(" · ") }),
+        chan.kept ? h("div", { class: "warn", text: plural(chan.kept, tx("{0} reply waits for the person to write again.", fmtNumber(chan.kept)), tx("{0} replies wait for the person to write again.", fmtNumber(chan.kept))) }) : null,
+        chan.failed ? h("div", { class: "bad", text: tx("Texts not delivered: {0}", fmtNumber(chan.failed)) }) : null,
       ),
     );
-    thread.scrollTop = thread.scrollHeight;
+    const w = chan.window;
+    const name = channelName(t.provider);
+    windowNote.replaceChildren(
+      ...present(
+        w && !windowOpen(w)
+          ? h("div", {
+              class: "notice warn",
+              role: "status",
+              text: w.closesAt
+                ? tx("Not delivered if you reply now: {0} takes replies only within {1} hours of the person's last message ({2}). Your reply is kept and sent if they write again.", name, fmtNumber(w.hours), fmtDate(Date.parse(w.closesAt) - w.hours * 3_600_000))
+                : tx("Not delivered if you reply now: {0} takes replies only within {1} hours of the person's last message. Your reply is kept and sent if they write.", name, fmtNumber(w.hours)),
+            })
+          : null,
+        w && windowOpen(w) ? h("p", { class: "small muted", style: "margin:0 0 6px", text: tx("Replies reach the person on {0} until {1}, {2} hours after their last message.", name, fmtDate(w.closesAt), fmtNumber(w.hours)) }) : null,
+      ),
+    );
+    sendHint.textContent = hintText();
+    const byMessage = new Map();
+    for (const o of chan.items) if (o.messageId) byMessage.set(o.messageId, [...(byMessage.get(o.messageId) ?? []), o]);
+    for (const [mid, slot] of slots) slot.replaceChildren(...present(byMessage.has(mid) ? delivery(byMessage.get(mid)) : null));
+  };
+  const loadChannel = async () => {
+    try {
+      let page = await api("GET", `/conversations/${id}/channel?limit=200`);
+      const items = [...page.items];
+      // Oldest first: a long conversation's newest texts are on the later pages.
+      for (let i = 0; page.nextCursor && i < 9; i++) {
+        page = await api("GET", `/conversations/${id}/channel?limit=200&cursor=${page.nextCursor}`);
+        items.push(...page.items);
+      }
+      if (!pane.isConnected) return;
+      chan = { ...page, items };
+    } catch {
+      // Read again at the next refresh; the pane works without it.
+    }
+    drawChannel();
+  };
+  const draw = async () => {
+    const msgs = await api("GET", `/conversations/${id}/messages?limit=200`);
+    const changed = msgs.items.length !== lastCount;
+    if (changed) {
+      lastCount = msgs.items.length;
+      const traces = await runTraces(id);
+      slots.clear();
+      thread.replaceChildren(
+        ...msgs.items.map((m, i) => {
+          const slot = provider && m.role !== "user" ? h("div") : null;
+          if (slot) slots.set(m.id, slot);
+          return h(
+            "div",
+            { class: `bubble ${m.role === "user" ? "visitor" : m.author ? "person" : "ai"}` },
+            h("div", { class: "who" }, m.role === "user" ? tx("Visitor") : m.author ? m.author.name : tx("Assistant"), traceButton(traces.get(m.id)), correctButton(msgs.items, i, state?.assistantId, traces.get(m.id))),
+            messageBody(m, traces.get(m.id)),
+            attachmentThumbs(id, m),
+            h("div", { class: "small muted", text: fmtDate(m.createdAt) }),
+            slot,
+          );
+        }),
+      );
+      thread.scrollTop = thread.scrollHeight;
+      chanUntil = Date.now() + 15_000;
+    }
+    if (!provider) return;
+    if (changed || !chan || chan.kept || chan.waiting || Date.now() < chanUntil) await loadChannel();
+    // The window closes with time alone.
+    else drawChannel();
   };
   const act = async (fn, nextTab) => {
     try {
@@ -341,7 +446,9 @@ async function conversationPane(pane, id, conv, canReply, refresh) {
       // The request's wait (1.0.47): so far and until when, or how it ended and how long the visitor waited.
       state && waitState(state) ? h("div", { class: "small muted", text: waitState(state) }) : null,
       state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null,
-      state?.channel ? channelLine(id) : null,
+      provider ? chanHead : null,
+      // Who may not reply still sees whether a reply would reach the person.
+      provider && !canReply ? windowNote : null,
     ),
     canReply
       ? h(
@@ -353,7 +460,7 @@ async function conversationPane(pane, id, conv, canReply, refresh) {
         )
       : null,
   ));
-  const input = h("textarea", { placeholder: human ? tx("Reply to the visitor…") : tx("Replying takes the conversation over from the assistant…"), rows: 3, "aria-label": tx("Reply") });
+  const input = h("textarea", { placeholder: !human ? tx("Replying takes the conversation over from the assistant…") : provider ? tx("Reply to the person on {0}…", channelName(provider)) : tx("Reply to the visitor…"), rows: 3, "aria-label": tx("Reply") });
   const draftNote = h("div", { class: "small muted", "aria-live": "polite" });
   // Bumped on every edit and send, so a draft that arrives after the person changed the reply is dropped.
   let revision = 0;
@@ -463,6 +570,8 @@ async function conversationPane(pane, id, conv, canReply, refresh) {
           }),
         },
         field(tx("Your name for visitors"), nameInput, tx("Visitors see this name when you answer. Empty: your account name, or the assistant's team name.")),
+        // Before writing: whether the channel still takes a reply.
+        provider ? windowNote : null,
         input,
         draftNote,
         h(
@@ -470,8 +579,7 @@ async function conversationPane(pane, id, conv, canReply, refresh) {
           { class: "row" },
           h("button", { class: "btn primary", type: "submit", text: tx("Send") }),
           draftButton,
-          // A visitor who no longer waits (the request ended) follows the conversation only while their chat is open.
-          h("span", { class: "small muted", text: conv.handoffEnded ? tx("Ctrl+Enter to send. The visitor sees it only if they still have the chat open.") : tx("Ctrl+Enter to send. The visitor sees your reply instantly.") }),
+          sendHint,
         ),
       )
     : null;
@@ -489,6 +597,7 @@ async function conversationPane(pane, id, conv, canReply, refresh) {
   const endHint = canReply && human
     ? h("p", { class: "small muted", style: "margin:0 0 8px", text: tx("Hand back to assistant: the assistant answers the visitor again and the request goes back to Waiting, for a colleague to pick up. Resolve: the request is closed.") })
     : null;
+  sendHint.textContent = hintText();
   pane.append(...present(header, endHint, thread, form));
   await draw();
   // Live updates of the open conversation.

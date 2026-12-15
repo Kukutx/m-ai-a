@@ -65,12 +65,13 @@ In the console: **Channels → New channel** (name, assistant, language, channel
 | Bot token | From @BotFather. Paste it in the console only, never in a chat or an e-mail |
 | Answer in groups | Off by default: private chats only. On: in groups the bot reads only messages that mention it or reply to it (keep the bot's privacy mode on at BotFather) |
 | Show "typing…" | On by default: `sendChatAction` while an answer is written |
-| Bot API address (advanced) | `https://api.telegram.org`, or your own Bot API server |
+| Bot API address (advanced) | `https://api.telegram.org`, or your own Bot API server (in production its host must be in `CHANNEL_PROVIDER_HOSTS`, see [Security](#security)) |
 
-- Texts up to 4,096 characters, split between paragraphs; formatting with `parse_mode` HTML (`<b>`, `<i>`, `<s>`, `<code>`, `<pre>`, `<a href>`), everything else escaped; link previews off.
+- Texts up to 4,096 characters, split between paragraphs; formatting with `parse_mode` HTML (`<b>`, `<i>`, `<s>`, `<code>`, `<pre>`, `<a href>`), everything else escaped; link previews off. A text Telegram cannot read as HTML (`can't parse entities`) is sent again once as plain text, links written out.
 - `/start` gets the greeting with the assistant's suggested questions as buttons. A button carries an opaque id (`c_…`), never the person's words, and is answered in the webhook's own answer (`answerCallbackQuery`).
-- Repeated updates are dropped by `update_id`. On a `429` the worker waits for `retry_after`. A person who blocks the bot (`403`) receives nothing more until they write again.
+- Repeated updates are dropped by `update_id` (with the bot's id, so a new bot token starts afresh). On a `429` the worker waits for `retry_after`. A person who blocks the bot (`403`) receives nothing more until they write again.
 - No reply window: replies are sent whenever they are ready.
+- Deleting the channel, or its assistant, removes its webhook at Telegram when that is still the server's address (`deleteWebhook`); a failure is only logged.
 - Telegram is a sub-processor of the channel, with its own terms and servers (see [Privacy and data](#privacy-and-data)).
 
 ### WhatsApp
@@ -93,11 +94,11 @@ The adapter speaks Meta's **WhatsApp Cloud API** format: an organization's own M
 | App secret | The Meta app's secret: Meta signs each call with it (`X-Hub-Signature-256`) |
 | Verify token | Made by the server: paste it at Meta with the callback address |
 | How calls are checked (advanced) | `signature` (Meta) or `header` (a gateway that sends the verify token in a header you name) |
-| Provider address, API version, send path, token header (advanced) | `https://graph.facebook.com`, `v24.0`, `{version}/{phoneNumberId}/messages`, `Authorization` (sent as `Bearer <token>`; another name sends the token as it is). Meta retires API versions: keep one listed as current in Meta's changelog |
+| Provider address, API version, send path, token header (advanced) | `https://graph.facebook.com`, `v24.0`, `{version}/{phoneNumberId}/messages`, `Authorization` (sent as `Bearer <token>`; another name sends the token as it is). Meta retires API versions: keep one listed as current in Meta's changelog. In production another host than Meta's must be in `CHANNEL_PROVIDER_HOSTS` |
 
 - 4,096 characters per text; bold and italic as `*…*` and `_…_`; links stay as addresses, previews off.
 - Options come as a numbered list ("Reply with the number of your choice"); interactive buttons are not used yet.
-- **Reply window:** 24 hours from the person's last message. A reply after it (Meta error `131047`) is kept and sent when the person next writes; the Inbox says "waiting for the person to write again". Paid templates that reopen a chat are not in this version.
+- **Reply window:** 24 hours from the person's last message. Above the reply box the Inbox says until when a reply reaches the person and, once the window has closed, that a reply now is not delivered. A reply written after it (or refused with Meta error `131047`) is kept, marked under it as not delivered and why, and sent when the person next writes, for up to `CHANNEL_KEPT_DAYS` days (7 by default); then it is marked not delivered (`expired`) and never sent. **Withdraw reply** cancels a kept one. Paid templates that reopen a chat are not in this version.
 - Meta's rate-limit errors and `Retry-After` wait and try again.
 - Meta bills per message past its free service replies, by country and category: see Meta's pricing page before going live. Without a payment method, delivery stops past the free replies.
 - Several numbers in one Meta app call the same app-level address: give each number its own channel and its own callback override at Meta, or the server reads only the messages of the number the channel names.
@@ -112,7 +113,7 @@ The switch is the widget's **pause** (1.0.45): a channel widget is created pause
 
 - **Switch on** is refused until the channel is ready: `409 not_connected`, `secret_unreadable` (secrets saved under another `SECRET_KEY`: enter them again) or `missing_fields` (`details.fields`). The console saves the form first; on Telegram it registers the address first.
 - **While off**, the provider's handshake still works and messages are still checked and stored; a person who writes is told once per pause that the assistant is paused (nothing with the pause mode `hide`), and what they sent meanwhile is not answered later. Conversations a person has taken over go on.
-- The **readiness check** of a channel widget has a `channel` item instead of allowed websites: `not_connected`, `secrets_unreadable`, `missing_fields` (`params.fields`), `not_https` (`PUBLIC_BASE_URL` is not `https://`; the simulator works without) or `off`. Its "not paused" advice does not apply (the channel item says off). Items fixed in the widget's settings open **Channels**. The data-protection review covers the channel's provider: connecting one, or changing it, opens the review again.
+- The **readiness check** of a channel widget has a `channel` item instead of allowed websites: `not_connected`, `secrets_unreadable`, `missing_fields` (`params.fields`), `not_https` (`PUBLIC_BASE_URL` is not `https://`; the simulator works without) or `off`. Its "not paused" advice does not apply (the channel item says off). Items fixed in the widget's settings open **Channels**. The data-protection review covers the channel's provider and the site of its provider address: connecting one, changing it, or moving the provider address to another site (a gateway) opens the review again.
 
 ## What a person sees
 
@@ -144,10 +145,12 @@ Each feature of the website chat, as a text-only client shows it:
 
 - **Telegram:** `setWebhook` gets a `secret_token` made by the server (never shown); every call must carry it in `X-Telegram-Bot-Api-Secret-Token`. It is compared in constant time (SHA-256 of both values, then `timingSafeEqual`, so the length leaks nothing either).
 - **WhatsApp:** every call must carry `X-Hub-Signature-256`, an HMAC-SHA256 of the **raw body** with the app secret, compared in constant time. The `GET` handshake answers `hub.challenge` only with the server's verify token. With `verification: header` (a gateway), the verify token in the header you name, in constant time.
+- **Where calls go.** A token travels with every call to the provider, so in production a channel calls only `https://` addresses on the provider's own hosts (`api.telegram.org`, `graph.facebook.com`) and those in `CHANNEL_PROVIDER_HOSTS` (a partner gateway, your own Bot API server): saving another address is refused with `400` (`reason: "channel_host"`), and a call to one is never made. Outside production, or with `OUTBOUND_ALLOW_PRIVATE_NETWORKS=true`, any address is taken.
+- **A saved secret goes only where it was saved for.** Saving a provider address on another site (scheme, host or port) clears each saved secret sent to it unless it is entered again in the same save; the console says which before saving. Secrets never sent to the provider stay (WhatsApp's app secret and verify token), and Telegram gets a new webhook secret.
 - **The simulator:** `X-Simulator-Signature`, the same HMAC with its own signing secret; an empty secret never passes.
 - A call that does not pass gets `401` before anything is stored; an unknown or not connected channel `404`; secrets that cannot be read `503` (the provider tries again later).
-- **Secrets** (tokens, app secrets, signing secrets) are encrypted with `SECRET_KEY`, never returned (only whether each is set), never logged, and redacted from the audit log. Generated values to copy at the provider (WhatsApp's verify token, the simulator's signing secret) are returned only to roles with `config:write`: with a gateway the verify token is what checks its calls. Error messages of the providers are stored without them.
-- **Dedupe and retries:** Telegram's `update_id` and WhatsApp's message id are unique per channel, so a repeated call is dropped. Outgoing texts are tried again with backoff; `429` waits for `retry_after` (Telegram) or `Retry-After` (WhatsApp).
+- **Secrets** (tokens, app secrets, signing secrets) are encrypted with `SECRET_KEY`, never returned (only whether each is set), never logged, and redacted from the audit log, as is the recipient of **Send a test message**. Generated values to copy at the provider (WhatsApp's verify token, the simulator's signing secret) are returned only to roles with `config:write`: with a gateway the verify token is what checks its calls. Error messages of the providers are stored without them.
+- **Dedupe and retries:** Telegram's `update_id` (per bot) and WhatsApp's message id are unique per channel, so a repeated call is dropped, before it counts against the person's rate limit. Outgoing texts are tried again with backoff; `429` waits for `retry_after` (Telegram) or `Retry-After` (WhatsApp).
 - **Rate limits per person:** 30 incoming messages a minute (more are not stored; the provider still gets its `200`), the same question limits as the website (`run:sub`, `run:ip`), 30 messages a minute to a person handling the conversation, 10 requests for a person an hour, 3 left requests an hour.
 - **Off by default:** every channel starts off; Telegram groups are off until switched on.
 
@@ -185,20 +188,21 @@ All under the admin API (see [API](api.md)); the console uses nothing else.
 | `GET /v1/admin/channels` | Every channel widget with its connection (`null`: not connected yet) | `config:read` |
 | `GET /v1/admin/channels/adapters` | Adapters: fields, capabilities and evidence | `config:read` |
 | `GET /v1/admin/widgets/{id}/channel` | The connection: settings, which secrets are set, generated values to copy (only with `config:write`), the address to paste, missing fields, status | `config:read` |
-| `PUT /v1/admin/widgets/{id}/channel` | Create or change it (`provider`, `settings`, `secrets`: a value replaces, `null` clears, left out keeps) | `config:write` |
+| `PUT /v1/admin/widgets/{id}/channel` | Create or change it (`provider`, `settings`, `secrets`: a value replaces, `null` clears, left out keeps; a provider address moved to another site clears the secrets sent to it unless given again) | `config:write` |
 | `POST /v1/admin/widgets/{id}/pause`, `/resume` | Switch off, switch on | `config:write` |
 | `POST /v1/admin/widgets/{id}/channel/register` | Set the server's address at the provider (Telegram) | `config:write` |
 | `POST /v1/admin/widgets/{id}/channel/check` | Whether the provider is reachable with these settings | `config:write` |
 | `POST /v1/admin/widgets/{id}/channel/test` | Send one text now (`to`, `text`) | `config:write` |
 | `POST /v1/admin/widgets/{id}/channel/simulate` | Play an incoming message (simulator only) | `config:write` |
 | `GET /v1/admin/channels/threads?address=` | Find a person by number or chat id (exact, or the last digits) | `conversations:reply` |
-| `GET /v1/admin/conversations/{id}/channel?limit=&cursor=` | The person, `waitingForContact`, `failed`, and a page of the outgoing texts with their state (oldest first) | `conversations:read` |
+| `GET /v1/admin/conversations/{id}/channel?limit=&cursor=` | The person, the reply window (`window`: `hours`, `closesAt`, `open`; `null` on a channel without one), `waitingForContact`, the counts `kept`, `waiting` and `failed`, and a page of the outgoing texts (oldest first) with their state (`waiting`, `sent`, `failed`, `kept`, `cancelled`), the conversation's message each carries (`messageId`) and when a kept one expires (`expiresAt`) | `conversations:read` |
+| `POST /v1/admin/conversations/{id}/channel/outgoing/{outId}/cancel` | Withdraw a kept text, so it is never sent (`409 not_kept` once sent, failed or being sent) | `conversations:reply` |
 | `DELETE /v1/admin/subjects/channel:{threadId}` | Erase the person | `conversations:delete` |
 | `GET`, `POST /v1/channels/{widgetId}/webhook` | The provider's handshake and calls (no admin key; checked by the adapter) | — |
 
 `Widget` and `WidgetInput` have `kind` (`website`, the default, or `channel`; set at creation); `GET /v1/admin/widgets?kind=` lists one kind. `AdminConversation` has `channel: { provider, threadId }`. The public widget API does not know channel widgets (`404`).
 
-Errors carry a stable code: `409` `not_a_channel`, `not_connected`, `missing_fields` (`details.fields`), `secret_unreadable`, `unknown_provider`, `not_simulator`; `400` with `details[].reason` `channel_setting`, `channel_secret`, `channel_provider`, `channel_access`. The provider actions answer `ok` with a `code` (`not_supported`, `not_https`, `unreachable`, `refused`, `window_closed`, `opted_out`, `missing_fields`) and the provider's own words in `detail`.
+Errors carry a stable code: `409` `not_a_channel`, `not_connected`, `missing_fields` (`details.fields`), `secret_unreadable`, `unknown_provider`, `not_simulator`, `not_kept`; `400` with `details[].reason` `channel_setting`, `channel_secret`, `channel_provider`, `channel_access`, `channel_host`. The provider actions answer `ok` with a `code` (`not_supported`, `not_https`, `unreachable`, `refused`, `window_closed`, `opted_out`, `missing_fields`) and the provider's own words in `detail`.
 
 ## Adding a channel
 
@@ -206,13 +210,13 @@ A new messaging service is **one adapter file and one line**, with no change to 
 
 1. `apps/server/src/channels/adapters/<name>.ts` exporting a `ChannelAdapter` (`apps/server/src/channels/adapter.ts`):
    - `id`, `title`, `docsUrl`;
-   - `fields`: the connection's fields, each with `name`, `kind` (`text`, `secret`, `url`, `number`, `boolean`, `choice` with `options`, `generated` by the server, `readonly` learned at the provider), `label`, `required`, `default`, `help`, an optional `helpUrl` (where to find it at the provider) and `advanced`. The console draws its form from them; secrets are write-only;
+   - `fields`: the connection's fields, each with `name`, `kind` (`text`, `secret`, `url`, `number`, `boolean`, `choice` with `options`, `generated` by the server, `readonly` learned at the provider), `label`, `required`, `default`, `help`, an optional `helpUrl` (where to find it at the provider) and `advanced`; for a secret or generated value, `sentTo`: the url fields it is sent to (absent: all of them; `[]`: never sent, such as a key that only checks the provider's calls); for a url field, `hosts`: the provider's own hosts, the only ones allowed in production besides `CHANNEL_PROVIDER_HOSTS`. The console draws its form from them; secrets are write-only;
    - `capabilities(conn)`: `maxText`, `markup` (`plain`, `stars`, `html`), `replyWindowHours`, `buttons` (0: numbered options), `perSecond`, `perChatPerSecond`, `register`, `simulate`, `typing`;
    - `evidence`: one entry for each topic of `EVIDENCE_TOPICS` (verify, receive, send, markup, split, choices, retry, opt_out, reply_window, register, check, typing), with how it was tried;
    - `verify(req, conn)`: true only for a real call from the provider, in constant time, before anything is stored;
    - `parse(req, conn)`: the messages with the provider's message id (for dedupe), the reply address, a display name, a kind and the provider's time; optionally an answer for the provider's call;
    - `send(conn, { address, text, choices })`: the provider's id, or an error that says whether to try again (`retry`, `retryAfterMs`), whether the reply window closed (`windowClosed`) or the person blocked the channel (`optedOut`);
-   - optional: `handshake` (a `GET` check), `register`, `check`, `typing`, `requiredFor` (fields required with some settings), `local` (no outside service calls the server, so its address need not be `https://`: the simulator only).
+   - optional: `handshake` (a `GET` check), `register`, `unregister` (on deletion, best effort), `check`, `typing`, `requiredFor` (fields required with some settings), `local` (no outside service calls the server, so its address need not be `https://`: the simulator only).
 2. One line in `apps/server/src/channels/adapters/index.ts`.
 3. Tests: recorded payloads in the provider's documented format (`apps/server/test/fixtures/channels/`), a local stand-in of its API (`apps/server/test/channelAdapters.test.ts`), and a mutation run of its `verify`. `test/channelText.test.ts` checks every adapter's manifest (evidence for every topic, field names, secret defaults, help links). Never the real service in tests.
 4. Optionally, the field labels in the console's languages (`static/admin/views/channels.js`, `FIELD_TEXT`); without them the adapter's English shows.

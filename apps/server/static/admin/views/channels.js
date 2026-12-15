@@ -5,13 +5,33 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, hashParam, headRow, MAX_TOKEN_BUDGET, modal, opener, ownerNote, readOnly, safely, showError, technicalDetails } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, hashParam, headRow, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readOnly, safely, showError, technicalDetails } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
 
 /** The channel's name people know; the adapter's own title says the format. */
 export const channelName = (provider) => ({ whatsapp: "WhatsApp", telegram: "Telegram", simulator: tx("Simulator") })[provider] ?? provider;
+
+/**
+ * Country codes of two digits (ITU-T E.164); 1 and 7 have one, every other code three. Used only to space a number
+ * for reading: what is stored and searched stays as the provider gave it.
+ */
+const CC2 = new Set("20 27 30 31 32 33 34 36 39 40 41 43 44 45 46 47 48 49 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 81 82 84 86 90 91 92 93 94 95 98".split(" "));
+
+/** A person's address as people read it: a phone number spaced (+39 340 123 4567); a chat id as it is. */
+export function addressText(provider, address) {
+  const digits = /^\+?(\d{8,15})$/.exec(address ?? "")?.[1];
+  if (!digits || provider === "telegram") return address ?? "";
+  const cc = digits[0] === "1" || digits[0] === "7" ? digits.slice(0, 1) : CC2.has(digits.slice(0, 2)) ? digits.slice(0, 2) : digits.slice(0, 3);
+  let rest = digits.slice(cc.length);
+  const groups = [];
+  while (rest.length > 4) {
+    groups.push(rest.slice(0, 3));
+    rest = rest.slice(3);
+  }
+  return `+${cc} ${[...groups, rest].join(" ")}`;
+}
 
 /** The adapter's title (its channel and format), translated for the known ones. */
 const adapterTitle = (a) => ({ telegram: tx("Telegram (Bot API)"), whatsapp: tx("WhatsApp (Meta Cloud API format)"), simulator: tx("Simulator (no outside account)") })[a.id] ?? a.title;
@@ -22,7 +42,7 @@ const FIELD_TEXT = () => ({
   accessToken: [tx("Access token"), tx("A system user's permanent token with whatsapp_business_messaging, or the partner's API key.")],
   appSecret: [tx("App secret"), tx("The Meta app's secret: it signs each call (X-Hub-Signature-256). Needed with the signature check.")],
   verifyToken: [tx("Verify token"), tx("Paste it with the callback address in the app's WhatsApp webhook settings.")],
-  verification: [tx("How calls are checked"), tx("signature: Meta's X-Hub-Signature-256. header: a gateway that sends the verify token in a header of its calls.")],
+  verification: [tx("How calls are checked"), tx("Meta signs its calls with the app secret; a gateway may send the verify token in a header instead.")],
   verifyHeader: [tx("Header with the verify token"), tx("Only with the header check.")],
   apiBaseUrl: [tx("Provider address"), tx("The provider's API address; change it only for a partner gateway or your own API server.")],
   apiVersion: [tx("API version"), tx("Meta retires versions: use one listed as current in the Graph API changelog.")],
@@ -40,15 +60,30 @@ const FIELD_TEXT = () => ({
   buttons: [tx("Buttons"), tx("Buttons one message can carry; 0 = options as a numbered list.")],
 });
 const fieldText = (f) => FIELD_TEXT()[f.name] ?? [f.label, f.help];
+/** The options of the known adapters' choices in words (another adapter's show as they are). */
+const CHOICE_TEXT = () => ({
+  verification: { signature: tx("Meta's signature (X-Hub-Signature-256)"), header: tx("Verify token in a header (gateway)") },
+  markup: { plain: tx("Plain text"), stars: tx("*Bold* and _italic_ (WhatsApp)"), html: tx("HTML (Telegram)") },
+});
+const choiceText = (f, o) => CHOICE_TEXT()[f.name]?.[o] ?? o;
 /** A field's label by its name (the readiness check lists missing fields by name). */
 export const fieldLabel = (name) => FIELD_TEXT()[name]?.[0] ?? name;
+
+/** scheme://host:port of an address; null when it is not one. */
+const originOf = (url) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+};
 
 /** A value to read or copy (an address, a token to paste at the provider): not a form field, so not a label. */
 const readout = (label, value, help, copy = true) =>
   h("div", { class: "row", style: "align-items:end" }, field(label, h("code", { class: "mono", style: "overflow-wrap:anywhere", text: value }), help), copy && value ? copyButton(value) : null);
 
 /** The state of an outgoing text, in words. */
-export const OUT_STATES = () => ({ waiting: tx("sending…"), sent: tx("sent"), failed: tx("not delivered"), kept: tx("waiting for the person to write again") });
+export const OUT_STATES = () => ({ waiting: tx("sending…"), sent: tx("sent"), failed: tx("not delivered"), kept: tx("waiting for the person to write again"), cancelled: tx("withdrawn") });
 
 /** On, off, or what keeps it from being switched on, as a badge. */
 function stateBadge(c) {
@@ -252,7 +287,8 @@ function connectionForm(w, c, assistants, adapters) {
     const value = c?.settings?.[f.name] ?? f.default;
     let input;
     if (f.kind === "secret") {
-      // Write-only: the saved value is never shown, only that there is one.
+      // Write-only: the saved value is never shown, only that there is one (to those who only read, in words).
+      if (!write) return readout(label, c?.secrets?.[f.name] ? tx("saved") : tx("Not set"), null, false);
       input = h("input", { name: `secrets.${f.name}`, type: "password", autocomplete: "off", placeholder: c?.secrets?.[f.name] ? tx("Saved: leave empty to keep it") : "" });
     } else if (f.kind === "generated") {
       // Shown only to those who may change the channel (the server sends it to them alone).
@@ -265,16 +301,28 @@ function connectionForm(w, c, assistants, adapters) {
       inputs.set(f, input);
       return h("div", {}, h("label", { class: "check" }, input, label), hint ? h("p", { class: "muted small check-hint" }, hint) : null);
     } else if (f.kind === "choice") {
-      input = h("select", { name: `settings.${f.name}` }, (f.options ?? []).map((o) => h("option", { value: o, selected: o === value, text: o })));
+      input = h("select", { name: `settings.${f.name}` }, (f.options ?? []).map((o) => h("option", { value: o, selected: o === value, text: choiceText(f, o) })));
     } else {
       input = h("input", { name: `settings.${f.name}`, type: f.kind === "number" ? "number" : f.kind === "url" ? "url" : "text", min: f.kind === "number" ? 0 : undefined, value: value ?? "", required: f.required });
     }
     inputs.set(f, input);
+    // An address moved to another origin: the saved secrets sent there are cleared on saving unless typed again (said here first).
+    const moved = f.kind === "url" && write ? h("p", { class: "small warn", "aria-live": "polite", hidden: true }) : null;
+    if (moved) {
+      const saved = originOf(String(value ?? ""));
+      const cleared = adapter.fields.filter((x) => x.kind === "secret" && c?.secrets?.[x.name] && (x.sentTo ? x.sentTo.includes(f.name) : true));
+      input.addEventListener("input", () => {
+        const now = originOf(input.value.trim() || String(f.default ?? ""));
+        moved.hidden = !cleared.length || now === saved;
+        moved.textContent = tx("With this address, these saved secrets are cleared unless you enter them again now: {0}.", cleared.map((x) => fieldText(x)[0]).join(", "));
+      });
+    }
     // Required by the adapter, or by these settings (the server lists what is missing).
-    return field(label + (f.required || c?.missing?.includes(f.name) ? " *" : ""), input, hint);
+    return [field(label + (f.required || c?.missing?.includes(f.name) ? " *" : ""), input, hint), moved];
   };
   // Settings rarely changed (a gateway's address, an API version) are folded away.
-  const advanced = adapter.fields.filter((f) => f.advanced).map(row).filter(Boolean);
+  const advanced = adapter.fields.filter((f) => f.advanced).map(row).filter(Boolean).flat().filter(Boolean);
+  const folded = h("details", { class: "fold" }, h("summary", { text: tx("Advanced settings") }), h("div", { style: "display:grid;gap:10px" }, advanced));
   const assistant = h("select", { name: "assistant" }, assistants.map((a) => h("option", { value: a.id, selected: a.id === w.assistantId, text: a.name })));
   const privacy = h("input", { name: "privacyUrl", type: "url", value: w.theme?.privacyUrl ?? "", placeholder: "https://example.com/privacy" });
   const ack = h("input", { name: "privacyAck", type: "checkbox", checked: w.theme?.privacyAck?.enabled === true });
@@ -306,12 +354,27 @@ function connectionForm(w, c, assistants, adapters) {
   const saveFirst = async () => {
     msg.replaceChildren();
     try {
-      await save();
-      return true;
+      return await save();
     } catch (err) {
       msg.replaceChildren(errorNotice(err, form));
       return false;
     }
+  };
+  /** Switching on: saved first; with fields still to fill in, the first of them gets the focus instead. */
+  const beforeOn = async () => {
+    const saved = await saveFirst();
+    if (!saved) return false;
+    if (!saved.missing.length) return true;
+    const names = saved.missing.map((n) => fieldText(adapter.fields.find((f) => f.name === n) ?? { label: n })[0]);
+    msg.replaceChildren(notice(tx("To fill in before switching on: {0}", names.join(", ")), true));
+    const first = [...inputs].find(([f]) => saved.missing.includes(f.name))?.[1];
+    if (first) {
+      const fold = first.closest("details");
+      if (fold) fold.open = true;
+      first.focus();
+      first.scrollIntoView({ block: "center" });
+    }
+    return false;
   };
   const action = (label, path, ok, body) =>
     h("button", {
@@ -336,7 +399,7 @@ function connectionForm(w, c, assistants, adapters) {
         "fieldset",
         { class: "box" },
         h("legend", { text: tx("State") }),
-        h("div", { class: "row" }, stateBadge(c), write ? switchButton(w, c, adapter, { done: reopen, beforeOn: saveFirst, report: (r) => out.replaceChildren(actionText(r, "")) }) : null),
+        h("div", { class: "row" }, stateBadge(c), write ? switchButton(w, c, adapter, { done: reopen, beforeOn, report: (r) => out.replaceChildren(actionText(r, "")) }) : null),
         c.missing.length ? h("p", { class: "small bad", text: tx("To fill in before switching on: {0}", c.missing.map((n) => fieldText(adapter.fields.find((f) => f.name === n) ?? { label: n })[0]).join(", ")) }) : null,
         h("div", { class: "small status-line" }, firstMessage(c), c.status.lastError ? h("div", { class: "bad" }, tx("Last error, {0}:", fmtDate(c.status.lastErrorAt)), technicalDetails(c.status.lastError)) : null),
         write
@@ -371,9 +434,9 @@ function connectionForm(w, c, assistants, adapters) {
       { class: "box" },
       h("legend", { text: tx("Connection") }),
       h("p", { class: "small muted", style: "margin:0" }, tx("Format: {0}.", adapterTitle(adapter)), " ", h("a", { href: adapter.docsUrl, target: "_blank", rel: "noopener", text: tx("Provider documentation") })),
-      readout(tx("Address to paste at the provider"), c?.webhookUrl ?? "", adapter.capabilities.register ? tx("Set at the provider when you switch the channel on.") : tx("The provider sends the messages here. It must be this server's public https address.")),
+      readout(tx("Address to paste at the provider"), c?.webhookUrl ?? "", adapter.capabilities.register ? tx("Set at the provider when you switch the channel on.") : tx("The provider sends the messages here. It must be this server's public https address."), write),
       adapter.fields.filter((f) => !f.advanced).map(row),
-      advanced.length ? h("details", { class: "fold" }, h("summary", { text: tx("Advanced settings") }), h("div", { style: "display:grid;gap:10px" }, advanced)) : null,
+      advanced.length ? folded : null,
     ),
     h(
       "fieldset",
@@ -513,7 +576,7 @@ function findPerson() {
                 h(
                   "tr",
                   {},
-                  h("td", { "data-label": tx("Person") }, h("div", { text: [channelName(t.provider), t.address, t.displayName].filter(Boolean).join(" · ") }), h("div", { class: "small muted mono", text: t.subjectId }), t.optedOutAt ? h("span", { class: "badge", text: tx("asked for no more messages") }) : null),
+                  h("td", { "data-label": tx("Person") }, h("div", { text: [channelName(t.provider), addressText(t.provider, t.address), t.displayName].filter(Boolean).join(" · ") }), h("div", { class: "small muted mono", text: t.subjectId }), t.optedOutAt ? h("span", { class: "badge", text: tx("asked for no more messages") }) : null),
                   h("td", { class: "small", "data-label": tx("Last message"), text: fmtDate(t.lastInAt) }),
                   h(
                     "td",
