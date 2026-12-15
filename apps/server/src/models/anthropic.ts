@@ -104,11 +104,19 @@ export class AnthropicChat implements ChatModel {
       );
     } catch (err) {
       if (req.signal.aborted) throw err;
-      if (err instanceof Anthropic.APIConnectionError) throw Object.assign(new ModelError(`anthropic connection: ${err.message}`, true), { cause: err });
-      // Any refusal of the API (web search turned off for the organization: 400 or 403, its rate limit, an outage) is
-      // the search's: it must never count against the deployment's answers or pause chat for visitors.
-      if (err instanceof Anthropic.APIError && err.status) throw Object.assign(new WebSearchFailed(`anthropic web search ${err.status}: ${err.message.slice(0, 300)}`), { cause: err });
-      throw Object.assign(new ModelError(`anthropic: ${(err as Error)?.message ?? String(err)}`, true), { cause: err });
+      // Every failure of the call is the search's: a refusal of the API (web search turned off for the organization:
+      // 400 or 403, its rate limit, an outage), no connection, its time limit. It never counts against the deployment's
+      // answers, never pauses chat for visitors, and the answer says that official websites could not be checked.
+      const why =
+        err instanceof Anthropic.APIError && err.status
+          ? `${err.status}: ${err.message.slice(0, 300)}`
+          : // The run's own signal is not aborted: an abort is this call's time limit.
+            err instanceof Anthropic.APIUserAbortError || err instanceof Anthropic.APIConnectionTimeoutError || (err as Error)?.name === "TimeoutError"
+            ? "timed out"
+            : err instanceof Anthropic.APIConnectionError
+              ? `no connection: ${err.message}`
+              : String((err as Error)?.message ?? err);
+      throw Object.assign(new WebSearchFailed(`anthropic web search ${why}`), { cause: err });
     }
     const u = res.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
     onUsage?.({ inputTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), outputTokens: u.output_tokens ?? 0 });

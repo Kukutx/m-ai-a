@@ -5,6 +5,7 @@
  * a fake model searches and a fake reader serves the pages.
  */
 import { DEFAULT_OFFICIAL_SOURCES, OfficialDomain, OfficialSources, PUBLIC_ADMINISTRATION_DOMAINS } from "@m-ai-a/protocol";
+import { SignJWT } from "jose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
@@ -13,13 +14,14 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { embeddingScorer, officialDocumentId, officialDomainOf, officialPassages, officialUrl, readOfficialPage, servedAddress, type OfficialPageReader } from "../src/knowledge/officialSources.js";
+import { embeddingScorer, officialDocumentId, officialDomainOf, officialPassages, officialUrl, platformOf, publicHost, readOfficialPage, servedAddress, type OfficialPageReader } from "../src/knowledge/officialSources.js";
 import { FetchBlockedError, type FetchedDocument } from "../src/knowledge/safeFetch.js";
 import { createLogger } from "../src/lib/log.js";
 import { AnthropicChat, webResultsOf } from "../src/models/anthropic.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { WebSearchFailed, type ChatChunk, type ChatModel, type ChatRequest, type SourcePassage, type WebResult, type WebSearchRequest } from "../src/models/types.js";
-import { countryOfDomains, OFFICIAL_TOOL, officialNote, officialSearchAlias, officialToolDef, takeOfficialSearch } from "../src/runs/officialSearch.js";
+import { countryOfDomains, OFFICIAL_TOOL, officialNote, officialSearch, officialSearchAlias, officialToolDef, searchWords, takeOfficialSearch } from "../src/runs/officialSearch.js";
+import { metrics } from "../src/lib/metrics.js";
 import { messages } from "../src/i18n/messages.js";
 import { buildSystemPrompt, sourcesBlock, toCitation } from "../src/runs/prompt.js";
 import { createServices } from "../src/services.js";
@@ -105,17 +107,56 @@ describe("which addresses may be read", () => {
     expect(officialDomainOf("fakeinterno.gov.it", domains)).toBeNull();
     expect(officialDomainOf("interno.gov.it.evil.example", domains)).toBeNull();
     expect(officialDomainOf("gov.it", domains)).toBeNull();
-    // A whole government ending can be listed; a platform's ending never covers the sites under it.
+    // A government's own suffix listed whole covers its names; a platform's ending never covers the sites under it.
     expect(officialDomainOf("www.interno.gov.it", ["gov.it"])).toBe("gov.it");
     expect(officialDomainOf("someone.github.io", ["github.io"])).toBeNull();
     expect(officialDomainOf("bucket.s3.amazonaws.com", ["amazonaws.com"])).toBeNull();
-    // A Google Site under google.com is anyone's; one listed site under a platform is that site only.
+    // A Google Site or Doc under google.com is anyone's, and a site on a platform is never official, even listed.
     expect(officialDomainOf("sites.google.com", ["google.com"])).toBeNull();
+    expect(officialDomainOf("docs.google.com", ["google.com"])).toBeNull();
+    expect(officialDomainOf("www.google.com", ["google.com"])).toBe("google.com");
     expect(officialDomainOf("comune.wordpress.com", ["wordpress.com"])).toBeNull();
-    expect(officialDomainOf("comune.wordpress.com", ["comune.wordpress.com"])).toBe("comune.wordpress.com");
+    expect(officialDomainOf("comune.wordpress.com", ["comune.wordpress.com"])).toBeNull();
   });
 
-  it("refuses endings where anyone can have a site or register a name, but a government's own", () => {
+  it("matches on the public suffix list: a name it does not know is never official, and a listed domain covers its registrable name", () => {
+    // Not on a public suffix the list knows, or an address: never read, even listed.
+    for (const host of ["intranet.local", "metadata.google.internal", "localhost.localdomain", "localhost", "10.0.0.1"]) {
+      expect(publicHost(host), host).toBeNull();
+      expect(officialDomainOf(host, [host]), host).toBeNull();
+    }
+    expect(publicHost("WWW.Interno.GOV.IT.")).toEqual({ host: "www.interno.gov.it", suffix: "gov.it", domain: "interno.gov.it", isPrivate: false });
+    // The registrable name, label by label: not another name that ends the same way, not a name under a platform's
+    // ending inside the listed domain.
+    expect(officialDomainOf("servizi.inps.it", ["inps.it"])).toBe("inps.it");
+    expect(officialDomainOf("falsoinps.it", ["inps.it"])).toBeNull();
+    expect(officialDomainOf("x.appspot.com", ["appspot.com"])).toBeNull();
+    expect(officialDomainOf("bucket.storage.googleapis.com", ["googleapis.com"])).toBeNull();
+    expect(officialDomainOf("a.b.interno.gov.it", ["interno.gov.it"])).toBe("interno.gov.it");
+    // Label by label: an entry that only ends with the same letters covers nothing (go.it is Gorizia's ending, as
+    // roma.it is Rome's); a geographic ending saved before it was refused covers nothing either.
+    expect(officialDomainOf("comune.x.go.it", ["o.it", "ego.it", "y.go.it", "x.g.it"])).toBeNull();
+    expect(officialDomainOf("comune.x.go.it", ["go.it"])).toBeNull();
+    expect(officialDomainOf("comune.x.go.it", ["x.go.it"])).toBe("x.go.it");
+    // gov.it, whose names only public administrations can register, covers them at any depth; not a platform's
+    // ending inside a government's suffix, nor the suffix itself.
+    expect(officialDomainOf("interno.gov.it", ["gov.it"])).toBe("gov.it");
+    expect(officialDomainOf("a.b.interno.gov.it", ["gov.it"])).toBe("gov.it");
+    expect(officialDomainOf("www.gov.uk", ["gov.uk"])).toBe("gov.uk");
+    expect(officialDomainOf("x.service.gov.uk", ["gov.uk"])).toBeNull();
+    expect(officialDomainOf("gov.it", ["gov.it"])).toBeNull();
+    expect(officialDomainOf("interno.gov.it.evil.example", ["gov.it"])).toBeNull();
+  });
+
+  it("never takes a platform where anyone can have a site for an official website", () => {
+    for (const host of ["weebly.com", "comune.weebly.com", "medium.com", "blogspot.it", "x.blogspot.it", "x.blogspot.de", "docs.google.com", "drive.google.com", "sites.google.com", "comune.weeblysite.com"])
+      expect(platformOf(host), host).not.toBeNull();
+    for (const host of ["inps.it", "www.google.com", "interno.gov.it"]) expect(platformOf(host), host).toBeNull();
+    expect(officialDomainOf("x.blogspot.de", ["blogspot.de"])).toBeNull();
+    expect(officialDomainOf("medium.com", ["medium.com"])).toBeNull();
+  });
+
+  it("refuses endings where anyone can have a site or register a name, but those only public bodies can register under", () => {
     const listed = ["inps.it", "github.io", "gov.it", "blogspot.com", "co.uk", "com.br", "roma.it", "wordpress.com", "sites.google.com", "netlify.app", "vercel.app", "pages.dev", "gouv.fr", "comune.roma.it", "interno.gov.it"];
     expect(refusedDomains(listed).map(({ index, reason }) => `${listed[index]} ${reason}`)).toEqual([
       "github.io official_domain_platform",
@@ -128,6 +169,27 @@ describe("which addresses may be read", () => {
       "netlify.app official_domain_platform",
       "vercel.app official_domain_platform",
       "pages.dev official_domain_platform",
+    ]);
+    // Which names under an ending belong to a government cannot be told from its letters (go.it is Gorizia's, as
+    // roma.it is Rome's): only the suffixes whose registry reserves them to public bodies may be listed whole.
+    const endings = ["gov.it", "go.it", "roma.it", "it", "gov.uk", "gouv.fr", "gob.es", "govt.nz", "go.jp", "gv.at", "go.kr", "x.go.it"];
+    expect(refusedDomains(endings).map(({ index, reason }) => `${endings[index]} ${reason}`)).toEqual([
+      "go.it official_domain_public_suffix",
+      "roma.it official_domain_public_suffix",
+      "it official_domain_public_suffix",
+      "gv.at official_domain_public_suffix",
+      "go.kr official_domain_public_suffix",
+    ]);
+    const more = ["weebly.com", "medium.com", "blogspot.it", "docs.google.com", "comune.weebly.com", "intranet.local", "metadata.google.internal", "localhost.localdomain", "inps.it"];
+    expect(refusedDomains(more).map(({ index, reason }) => `${more[index]} ${reason}`)).toEqual([
+      "weebly.com official_domain_platform",
+      "medium.com official_domain_platform",
+      "blogspot.it official_domain_platform",
+      "docs.google.com official_domain_platform",
+      "comune.weebly.com official_domain_platform",
+      "intranet.local official_domain_not_public",
+      "metadata.google.internal official_domain_not_public",
+      "localhost.localdomain official_domain_not_public",
     ]);
     expect(refusedDomains([...PUBLIC_ADMINISTRATION_DOMAINS])).toEqual([]);
   });
@@ -297,6 +359,118 @@ describe("which models search", () => {
   });
 });
 
+describe("the search words that leave the server", () => {
+  it("never carry an e-mail address, a phone number or a tax code, whatever the assistant masks", () => {
+    expect(searchWords("rinnovo CIE mario.rossi@example.it RSSMRA80A01H501U tel. 333 123 4567  costo")).toBe("rinnovo CIE tel. costo");
+    expect(searchWords("  costo   carta d'identità elettronica ")).toBe("costo carta d'identità elettronica");
+    expect(searchWords("mario.rossi@example.it")).toBe("");
+  });
+
+  it("never carry the signed-in visitor's own e-mail address or full name, in either order, case or accents", () => {
+    const visitor = { name: "Nicolò De Rossi", email: "N.DeRossi@example.it" };
+    expect(searchWords("certificato di residenza Nicolò De Rossi via Roma", visitor)).toBe("certificato di residenza via Roma");
+    expect(searchWords("residenza DE ROSSI NICOLO", visitor)).toBe("residenza");
+    expect(searchWords("residenza de rossi  -  nicolò", visitor)).toBe("residenza");
+    expect(searchWords("residenza Nicolo De-Rossi", visitor)).toBe("residenza");
+    expect(searchWords("residenza Rossi Nicolò De", visitor)).toBe("residenza");
+    expect(searchWords("scrivere a n.derossi@example.it", visitor)).toBe("scrivere a");
+    expect(searchWords("Li Wei carta d'identità", { name: "Li Wei" })).toBe("carta d'identità");
+    // A word that only contains the name stays, and so does a name with special characters.
+    expect(searchWords("Nicolò Rossini", visitor)).toBe("Nicolò Rossini");
+    // A first name with a particle is one part besides the particle: it stays.
+    expect(searchWords("Nicolò De Rossini", visitor)).toBe("Nicolò De Rossini");
+    expect(searchWords("costo (CIE)", { name: "A.B. (C+D) [x]", email: null })).toBe("costo (CIE)");
+  });
+
+  it("keep a single part of the visitor's name: alone it says little, and it is often a word of the question", () => {
+    expect(searchWords("costo carta d'identità elettronica", { name: "Maria Carta" })).toBe("costo carta d'identità elettronica");
+    expect(searchWords("apertura conti correnti", { name: "Paolo Conti" })).toBe("apertura conti correnti");
+    expect(searchWords("bonus casa 2026", { name: "Marco Casa" })).toBe("bonus casa 2026");
+    expect(searchWords("TARI Roma", { name: "Rosa Roma" })).toBe("TARI Roma");
+    expect(searchWords("rinnovo del passaporto", { name: "Luca Del Monte" })).toBe("rinnovo del passaporto");
+    expect(searchWords("TARI Roma", { name: "Roma" })).toBe("TARI Roma");
+    // An initial with a surname is too close to street and building names.
+    expect(searchWords("residenza M. Rossi", { name: "Mario Rossi" })).toBe("residenza M. Rossi");
+    expect(searchWords("ZTL Via G. Garibaldi", { name: "Giuseppe Garibaldi" })).toBe("ZTL Via G. Garibaldi");
+    // A one-character name in a script without spaces stays (王府井 is a street).
+    expect(searchWords("王府井 护照", { name: "王" })).toBe("王府井 护照");
+  });
+
+  it("take the visitor's name out in the forms people write it", () => {
+    // Apart by a comma, surname first.
+    expect(searchWords("residenza CARTA, Maria", { name: "Maria Carta" })).toBe("residenza");
+    // The first name and the surname without the middle names, in either order, and the whole name.
+    const middle = { name: "Mario Giuseppe Rossi" };
+    expect(searchWords("residenza Mario Rossi", middle)).toBe("residenza");
+    expect(searchWords("Rossi, Mario residenza", middle)).toBe("residenza");
+    expect(searchWords("residenza Mario Giuseppe Rossi", middle)).toBe("residenza");
+    // Any two parts next to each other: a middle name with the surname too.
+    expect(searchWords("residenza Giuseppe Rossi", middle)).toBe("residenza");
+    // Records often put the surname first: the name as given is no guide to which part is which.
+    const surnameFirst = { name: "ROSSI Mario Giuseppe" };
+    expect(searchWords("residenza Mario Rossi", surnameFirst)).toBe("residenza");
+    expect(searchWords("Rossi Mario residenza", surnameFirst)).toBe("residenza");
+    expect(searchWords("residenza Giuseppe Mario Rossi", surnameFirst)).toBe("residenza");
+    // One part alone, or two parts apart, stay.
+    expect(searchWords("residenza Rossi via Mario", surnameFirst)).toBe("residenza Rossi via Mario");
+    // Each part once: a surname written twice is not the name.
+    expect(searchWords("Rossi Rossi residenza", { name: "Mario Rossi" })).toBe("Rossi Rossi residenza");
+    // Only spaces, dashes, commas or apostrophes between the parts of a name.
+    expect(searchWords("residenza Rossi/Mario", { name: "Mario Rossi" })).toBe("residenza Rossi/Mario");
+    expect(searchWords("Rossi; Mario", { name: "Mario Rossi" })).toBe("Rossi; Mario");
+    // A particle with one surname word is one surname: never masked alone, as no single part is.
+    const corte = { name: "Francesco Della Corte" };
+    expect(searchWords("sentenza della Corte costituzionale 2024", corte)).toBe("sentenza della Corte costituzionale 2024");
+    expect(searchWords("residenza Francesco Della Corte", corte)).toBe("residenza");
+    expect(searchWords("residenza Della Corte Francesco", corte)).toBe("residenza");
+    expect(searchWords("residenza Francesco Corte", corte)).toBe("residenza");
+    expect(searchWords("Regione autonoma della Valle d'Aosta", { name: "Anna Della Valle" })).toBe("Regione autonoma della Valle d'Aosta");
+    expect(searchWords("certificato di Stato civile", { name: "Paolo Di Stato" })).toBe("certificato di Stato civile");
+    expect(searchWords("residenza Paolo di Stato", { name: "Paolo Di Stato" })).toBe("residenza");
+    // The whole name always counts, also where a surname is spelt like a particle (Li, Le, Do).
+    expect(searchWords("residenza Le Van Thanh", { name: "Le Van Thanh" })).toBe("residenza");
+    expect(searchWords("residenza Thanh Le", { name: "Le Van Thanh" })).toBe("residenza Thanh Le");
+    // A name in a script written without spaces, wherever it is.
+    expect(searchWords("王小明的护照 续签", { name: "王小明" })).toBe("的护照 续签");
+    expect(searchWords("山田太郎 在留カード", { name: "山田 太郎" })).toBe("在留カード");
+    expect(searchWords("김민수 여권", { name: "김민수" })).toBe("여권");
+    // A single word that looks like a user name, as a whole word in any case.
+    expect(searchWords("residenza MRossi85 Roma", { name: "mrossi85" })).toBe("residenza Roma");
+    expect(searchWords("residenza mrossi85x", { name: "mrossi85" })).toBe("residenza mrossi85x");
+    expect(searchWords("scrivere a m.rossi oggi", { name: "m.rossi" })).toBe("scrivere a oggi");
+    expect(searchWords("utente mario_rossi residenza", { name: "mario_rossi" })).toBe("utente residenza");
+    // Past six parts, only the order given.
+    const seven = { name: "Ana Maria Luisa Sofia Teresa de Borbon" };
+    expect(searchWords("residenza Ana Maria Luisa Sofia Teresa de Borbon", seven)).toBe("residenza");
+    expect(searchWords("residenza de Borbon Ana Maria Luisa Sofia Teresa", seven)).toBe("residenza de Borbon Ana Maria Luisa Sofia Teresa");
+  });
+
+  it("take a long name out in time proportional to the words: one visitor never stalls the server", () => {
+    // The first search with each name, as for a new visitor: nothing built from an earlier name may be reused.
+    const time = (name: string, query: string) =>
+      Math.min(
+        ...[1, 2, 3].map((i) => {
+          const t = performance.now();
+          searchWords(query, { name: `${name} v${i}` });
+          return performance.now() - t;
+        }),
+      );
+    // Display names as long as a signed token allows: 100 one-letter parts in 200 characters, 66 two-letter parts.
+    const hundred = Array.from({ length: 100 }, (_, i) => String.fromCharCode(97 + (i % 26))).join(" ");
+    const twoLetters = Array.from({ length: 66 }, () => "ab").join(" ");
+    const query = `${twoLetters} ${hundred}`.slice(0, 400);
+    const short = time("Mario Rossi", query);
+    expect(time(hundred, query)).toBeLessThan(Math.max(50, short * 20));
+    expect(time(twoLetters, query)).toBeLessThan(Math.max(50, short * 20));
+    expect(searchWords(twoLetters, { name: twoLetters })).toBe("");
+  });
+
+  it("keep the numbers of laws, articles, years and fees", () => {
+    for (const q of ["DPR 445/2000 art. 46 autocertificazione", "legge 7 agosto 1990 n. 241 accesso agli atti", "D.Lgs. 82/2005 art. 64", "costo CIE 16,79 euro 2026", "decreto legislativo 30 marzo 2001, n. 165"])
+      expect(searchWords(q)).toBe(q);
+  });
+});
+
 describe("a search through the registry", () => {
   const request = (): WebSearchRequest => ({ query: "costo carta d'identità elettronica", domains: ["interno.gov.it"], maxResults: 6, signal: new AbortController().signal });
   /** A deployment whose web search runs `search`. */
@@ -385,6 +559,25 @@ describe("Anthropic's web search", () => {
     await expect(models.webSearch("standard", request())).rejects.toBeInstanceOf(WebSearchFailed);
     expect(models.canWebSearch("standard")).toBe(true);
   });
+
+  it.each([
+    ["no connection", (async () => Promise.reject(new TypeError("fetch failed"))) as never, undefined],
+    // The API never answers: the call's own time limit stops it.
+    [
+      "its time limit",
+      ((_url: string, init?: { signal?: AbortSignal }) =>
+        new Promise((_ok, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal!.reason ?? new DOMException("aborted", "AbortError"))))) as never,
+      40,
+    ],
+  ])("takes %s as a failed search: answers are never paused for it", async (_what, fetch, timeoutMs) => {
+    const chat = new AnthropicChat({ id: "claude-t", model: "claude-t", apiKey: "sk-test", baseUrl: "http://127.0.0.1:9", serverFallback: false, fetch, ...(timeoutMs ? { timeoutMs } : {}) } as never);
+    await expect(chat.webSearch(request())).rejects.toBeInstanceOf(WebSearchFailed);
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } }, { circuit: { failures: 1, cooldownMs: 60_000 } });
+    models.register(chat, ["standard"]);
+    await expect(models.webSearch("standard", request())).rejects.toBeInstanceOf(WebSearchFailed);
+    expect(models.canWebSearch("standard")).toBe(true);
+    expect(models.answersNow("standard")).toBe(true);
+  });
 });
 
 describe("a search the API refuses, with other deployments in the alias", () => {
@@ -434,13 +627,28 @@ describe("the provider's search results", () => {
 
 describe("how the model sees and cites them", () => {
   it("is told the fixed clause in the answer's language, in every language", () => {
-    expect(officialNote("it")).toContain("«Questa informazione non è presente nel sito: l'ho presa dal sito {source} ({link}).»");
-    expect(officialNote("en")).toContain("«This information is not on the site: I took it from the website of {source} ({link}).»");
-    for (const l of ["ar", "de", "en", "es", "fr", "it", "ja", "pt", "ro", "sl", "sq", "uk", "zh"]) {
-      const clause = messages(l).officialNotOnSite;
-      expect(clause, l).toContain("{source}");
-      expect(clause, l).toContain("{link}");
-      expect(officialNote(l)).toContain(clause);
+    // The website is named by its host as the passage gives it («l'ho presa dal sito interno.gov.it»), never a body's
+    // name that would need an article («dall'INPS», «dal Ministero»).
+    expect(officialNote("it")).toContain("{source} the official_site of the passage you take it from, exactly as written there (e.g. interno.gov.it, normattiva.it)");
+    // Each language names the website right after its word for it, so the host reads well in place of {source}.
+    const clauses: Record<string, string> = {
+      ar: "هذه المعلومة غير موجودة على الموقع: أخذتها من الموقع {source} ({link}).",
+      de: "Diese Information steht nicht auf der Website: Ich habe sie der Website {source} ({link}) entnommen.",
+      en: "This information is not on the site: I took it from the website {source} ({link}).",
+      es: "Esta información no está en el sitio: la he tomado del sitio {source} ({link}).",
+      fr: "Cette information ne figure pas sur le site : je l'ai prise sur le site {source} ({link}).",
+      it: "Questa informazione non è presente nel sito: l'ho presa dal sito {source} ({link}).",
+      ja: "この情報はサイトに掲載されていません。サイト {source}（{link}）から引用しました。",
+      pt: "Esta informação não está no site: eu a peguei no site {source} ({link}).",
+      ro: "Această informație nu se află pe site: am preluat-o de pe site-ul {source} ({link}).",
+      sl: "Te informacije ni na spletnem mestu: vzeta je s spletnega mesta {source} ({link}).",
+      sq: "Ky informacion nuk gjendet në faqe: e kam marrë nga faqja {source} ({link}).",
+      uk: "Цієї інформації немає на сайті: її взято з сайту {source} ({link}).",
+      zh: "网站上没有这条信息，以下内容来自网站 {source}（{link}）。",
+    };
+    for (const [l, clause] of Object.entries(clauses)) {
+      expect(messages(l).officialNotOnSite, l).toBe(clause);
+      expect(officialNote(l)).toContain(`«${clause}»`);
     }
   });
 
@@ -449,8 +657,9 @@ describe("how the model sees and cites them", () => {
     content: "Il costo è di euro 16,79.", official: "www.interno.gov.it",
   };
 
-  it("names the website of each passage", () => {
-    expect(sourcesBlock([passage])).toContain('official_site="www.interno.gov.it"');
+  it("names the website of each passage by its host, without www., in its own letters", () => {
+    expect(sourcesBlock([passage])).toContain('official_site="interno.gov.it"');
+    expect(sourcesBlock([{ ...passage, official: "www.xn--mnchen-3ya.de" }])).toContain('official_site="münchen.de"');
     expect(sourcesBlock([{ ...passage, official: undefined }])).not.toContain("official_site");
   });
 
@@ -458,6 +667,8 @@ describe("how the model sees and cites them", () => {
     expect(toCitation(passage)).toMatchObject({ index: 3, url: CIE_URL, title: "Carta d'identità elettronica › Quanto costa · www.interno.gov.it", official: "www.interno.gov.it" });
     expect(toCitation({ ...passage, title: "www.interno.gov.it - CIE", heading: null }).title).toBe("www.interno.gov.it - CIE");
     expect(toCitation({ ...passage, official: undefined })).not.toHaveProperty("official");
+    // An internationalised name is shown in its own letters; `official` keeps the host as addresses write it.
+    expect(toCitation({ ...passage, official: "www.xn--mnchen-3ya.de" })).toMatchObject({ title: "Carta d'identità elettronica › Quanto costa · www.münchen.de", official: "www.xn--mnchen-3ya.de" });
   });
 
   it("tells the model when to search them, only when it can", () => {
@@ -475,6 +686,10 @@ describe("how the model sees and cites them", () => {
 });
 
 const DB = process.env.TEST_DATABASE_URL;
+
+/** How many searches of official websites ended with `outcome` (ga_official_searches_total). */
+const searchesCounted = (outcome: string) =>
+  Number(new RegExp(`^ga_official_searches_total\\{outcome="${outcome}"\\} (\\d+)$`, "m").exec(metrics.render())?.[1] ?? 0);
 const ORIGIN = "https://comune.example";
 
 /**
@@ -489,6 +704,8 @@ class OfficialModel implements ChatModel {
   searches: WebSearchRequest[] = [];
   /** When set, the web search fails with it (after it was asked). */
   fail: Error | null = null;
+  /** The search words the model chooses. */
+  query = "costo carta d'identità elettronica";
   results: WebResult[] = [
     { url: "https://evil.example/cie", title: "Not official" },
     { url: CIE_URL, title: "CIE" },
@@ -510,7 +727,7 @@ class OfficialModel implements ChatModel {
       const index = /<source index="(\d+)"/.exec(last.results[0]!.content)?.[1];
       yield { type: "text", text: index ? `Secondo il sito del Ministero dell'Interno costa 16,79 euro [${index}].` : `Nessuna fonte: ${last.results[0]!.content.slice(0, 80)}` };
     } else if (/CIE/.test(req.question) && req.tools?.some((t) => t.name === OFFICIAL_TOOL)) {
-      yield { type: "tool_call", call: { id: `tu_${this.requests.length}`, name: OFFICIAL_TOOL, input: { query: "costo carta d'identità elettronica" } } };
+      yield { type: "tool_call", call: { id: `tu_${this.requests.length}`, name: OFFICIAL_TOOL, input: { query: this.query } } };
     } else {
       yield { type: "text", text: "Le fonti non lo dicono." };
     }
@@ -526,6 +743,7 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
   let token: string;
   let assistantId: string;
   let widgetId: string;
+  let identitySecret: string;
   const model = new OfficialModel();
   const reader = fakeReader({ [CIE_URL]: page(CIE_URL, CIE_PAGE) });
 
@@ -574,6 +792,7 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     assistantId = a.id;
     const w = await admin("POST", "/widgets", { assistantId, name: "Portale", allowedOrigins: [ORIGIN] }, 201);
     widgetId = w.widget.id;
+    identitySecret = w.identitySecret;
     token = (await json(req("POST", "/v1/sessions", { body: { widgetId: w.widget.id, anonymousId: "official-test-abcdefghijklmnop" } }), 201)).token;
   });
 
@@ -581,6 +800,7 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     model.requests = [];
     model.searches = [];
     model.fail = null;
+    model.query = "costo carta d'identità elettronica";
     reader.asked.length = 0;
     if (sql) await sql`DELETE FROM official_searches`;
   });
@@ -635,6 +855,17 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     expect(tool.role === "tool" && tool.results[0]!.content).toContain("never add them into one sum");
   });
 
+  it("answers from a page of gov.it saved whole, whose names only public administrations can register", async () => {
+    const refused = await admin("PATCH", `/assistants/${assistantId}`, { officialSources: { ...DEFAULT_OFFICIAL_SOURCES, enabled: true, domains: ["go.it"] } }, 400);
+    expect(refused.error.details).toEqual([expect.objectContaining({ path: "officialSources.domains.0", reason: "official_domain_public_suffix" })]);
+    const a = await setOfficial({ enabled: true, domains: ["gov.it"], perConversation: 2, perDay: 100 });
+    expect(a.officialSources.domains).toEqual(["gov.it"]);
+    const m = await ask(await conversation(), "Quanto costa la CIE?");
+    expect(model.searches[0]).toMatchObject({ domains: ["gov.it"] });
+    expect(reader.asked).toEqual([CIE_URL]);
+    expect(m.citations[0]).toMatchObject({ url: CIE_URL, official: "www.interno.gov.it" });
+  });
+
   it("stops at the conversation's limit, counting its earlier answers", async () => {
     await setOfficial({ enabled: true, domains: ["interno.gov.it"], perConversation: 2, perDay: 100 });
     const conv = await conversation();
@@ -649,16 +880,64 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     expect(model.searches).toHaveLength(3);
   });
 
+  it("never sends the visitor's e-mail address, phone number or tax code to the search engine", async () => {
+    await setOfficial({ enabled: true, domains: ["interno.gov.it"], perConversation: 2, perDay: 100 });
+    model.query = "costo CIE mario.rossi@example.it RSSMRA80A01H501U 333 123 4567";
+    const m = await ask(await conversation(), "Quanto costa la CIE? Sono mario.rossi@example.it, RSSMRA80A01H501U, 333 123 4567");
+    expect(model.searches.map((x) => x.query)).toEqual(["costo CIE"]);
+    expect(m.content).toContain("16,79");
+  });
+
+  it("never sends the signed-in visitor's own name to the search engine", async () => {
+    await setOfficial({ enabled: true, domains: ["interno.gov.it"], perConversation: 2, perDay: 100 });
+    const userToken = await new SignJWT({ sub: "u-7", exp: Math.floor(Date.now() / 1000) + 600, name: "Mario De Rossi" })
+      .setProtectedHeader({ alg: "HS256" })
+      .sign(new TextEncoder().encode(identitySecret));
+    const signedIn = (await json(req("POST", "/v1/sessions", { body: { widgetId, userToken } }), 201)).token as string;
+    const conv = (await json(req("POST", "/v1/conversations", { token: signedIn, body: {} }), 201)).id as string;
+    model.query = "CIE costo Mario De Rossi";
+    const r = await json(req("POST", `/v1/conversations/${conv}/runs`, { token: signedIn, body: { content: "Sono Mario De Rossi: quanto costa la CIE?" } }), 202);
+    for (let i = 0; i < 200; i++) {
+      const run = await json(req("GET", `/v1/runs/${r.run.id}`, { token: signedIn }));
+      if (run.status !== "queued" && run.status !== "running") break;
+      await new Promise((ok) => setTimeout(ok, 25));
+    }
+    expect(model.searches.map((x) => x.query)).toEqual(["CIE costo"]);
+  });
+
+  it("says the search failed, and counts it, when no model of the assistant can search now", async () => {
+    const failed = searchesCounted("failed");
+    const tenantId = (await sql<{ id: string }[]>`SELECT id FROM tenants LIMIT 1`)[0]!.id;
+    const none = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
+    const search = officialSearch(
+      { sql, models: none, log: createLogger("silent"), read: reader.read },
+      {
+        tenantId, assistantId, conversationId: null, settings: { ...DEFAULT_OFFICIAL_SOURCES, enabled: true, domains: ["interno.gov.it"] },
+        alias: "standard", modelAlias: "standard", sources: [], signal: new AbortController().signal, language: "it",
+      },
+    );
+    const said = await search("costo carta d'identità elettronica");
+    expect(said).toContain("The search of official websites failed");
+    expect(said).not.toContain("No page");
+    expect(searchesCounted("failed")).toBe(failed + 1);
+  });
+
   it("counts a search that failed against the conversation's limit too", async () => {
     await setOfficial({ enabled: true, domains: ["interno.gov.it"], perConversation: 1, perDay: 100 });
     const conv = await conversation();
-    model.fail = new WebSearchFailed("anthropic web search: unavailable");
+    const failed = searchesCounted("failed");
+    const limited = searchesCounted("limit");
+    model.fail = new WebSearchFailed("anthropic web search timed out");
     const first = await ask(conv, "Quanto costa la CIE?");
     expect(first.content).toContain("failed");
+    expect(first.citations).toEqual([]);
+    // The metric counts it.
+    expect(searchesCounted("failed")).toBe(failed + 1);
     model.fail = null;
     const second = await ask(conv, "Quanto costa la CIE?");
     expect(model.searches).toHaveLength(1);
     expect(second.content).toContain("Not searched");
+    expect(searchesCounted("limit")).toBe(limited + 1);
   });
 
   it("leaves the search out of the readiness context built from the database while it is off", async () => {
@@ -719,6 +998,8 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
   });
 
   it("searches in a preview too, also of an assistant not saved yet", async () => {
+    const visitorsSearches = searchesCounted("searched");
+    const limitBefore = searchesCounted("limit");
     const saved = await admin("POST", "/assistants/preview", { assistantId, draft: { officialSources: { ...DEFAULT_OFFICIAL_SOURCES, enabled: true, domains: ["interno.gov.it"] } }, question: "Quanto costa la CIE?" }, 200);
     expect(saved.answer).toContain("16,79");
     // Tests count on their own: the visitors' searches of the day are untouched.
@@ -729,6 +1010,9 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     expect(fresh.citations[0]).toMatchObject({ official: "www.interno.gov.it" });
     const again = await admin("POST", "/assistants/preview", { draft: { name: "Nuovo", officialSources: { ...DEFAULT_OFFICIAL_SOURCES, enabled: true, domains: ["interno.gov.it"], perDay: 1 } }, question: "Quanto costa la CIE?" }, 200);
     expect(again.answer).toContain("Not searched");
+    // The metric shows the visitors' searches only.
+    expect(searchesCounted("searched")).toBe(visitorsSearches);
+    expect(searchesCounted("limit")).toBe(limitBefore);
     const off = await admin("POST", "/assistants/preview", { assistantId, draft: { officialSources: DEFAULT_OFFICIAL_SOURCES }, question: "Quanto costa la CIE?" }, 200);
     expect(off.answer).toBe("Le fonti non lo dicono.");
   });

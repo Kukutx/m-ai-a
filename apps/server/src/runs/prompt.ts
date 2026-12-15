@@ -1,6 +1,7 @@
 import type { AnswerStyle, Citation } from "@m-ai-a/protocol";
 import { answerPart } from "../knowledge/answerText.js";
 import { pdfPageHeading, pdfPageOf } from "../knowledge/chunk.js";
+import { shownHost } from "../knowledge/officialSources.js";
 import type { SourcePassage, TextTurn } from "../models/types.js";
 import type { ModelFile, ModelPage, ModelText } from "./visitorText.js";
 
@@ -47,7 +48,7 @@ export function buildSystemPrompt(
           ? "When the sources do not answer a question about a rule, fee, document, deadline or procedure set by a national or regional body, " +
             (t.search ? "and search_knowledge found nothing either, " : "") +
             "call search_official_sources before saying you don't know. Never call it for this organization's own facts (its offices, opening hours, local services, events, people). " +
-            "Its passages carry official_site: say that the information is not on this organization's site and which body it comes from, with the page's link, in the words its result gives, and cite it like any source; never add a national fee and a local one into one sum the organization's own sources do not state."
+            "Its passages carry official_site: say that the information is not on this organization's site and which website it comes from (its official_site), with the page's link, in the words its result gives, and cite it like any source; never add a national fee and a local one into one sum the organization's own sources do not state."
           : "",
         t.actions
           ? "Use the other tools when they help the user (look something up, perform a task they asked for). Ask for missing required details instead of guessing them. Never claim an action happened unless a tool result confirms it."
@@ -223,7 +224,7 @@ export function sourcesBlock(sources: SourcePassage[], now?: PromptClock): strin
   const body = sources
     .map(
       (s) =>
-        `<source index="${s.index}" title="${escapeAttr(s.title)}"${s.url ? ` url="${escapeAttr(s.url)}"` : ""}${sourceDates(s, now)}${s.verified ? ' verified="true"' : ""}${s.official ? ` official_site="${escapeAttr(s.official)}"` : ""}>\n` +
+        `<source index="${s.index}" title="${escapeAttr(s.title)}"${s.url ? ` url="${escapeAttr(s.url)}"` : ""}${sourceDates(s, now)}${s.verified ? ' verified="true"' : ""}${s.official ? ` official_site="${escapeAttr(siteName(s.official))}"` : ""}>\n` +
         `${s.heading ? `${neutralize(s.heading)}\n` : ""}${neutralize(s.content)}\n</source>`,
     )
     .join("\n");
@@ -337,9 +338,13 @@ export function citationTitle(s: Pick<SourcePassage, "title" | "heading">): stri
   return `${s.title} › ${section}`;
 }
 
+/** An official website as the answer names it: its host without "www.", in its own letters (interno.gov.it). */
+export const siteName = (host: string): string => shownHost(host).replace(/^www\./, "");
+
 /** A citation's title with the official website it comes from (1.0.50), unless the title already names it. */
 function withOfficialSite(title: string, official: string | undefined): string {
-  return official && !title.toLowerCase().includes(official) ? `${title} · ${official}` : title;
+  const site = official ? shownHost(official) : "";
+  return site && !title.toLowerCase().includes(site) ? `${title} · ${site}` : title;
 }
 
 export function toCitation(s: SourcePassage): Citation {
