@@ -129,7 +129,7 @@ export function appearanceCard(theme, page) {
     h("h2", { id: "appearance-title", text: tx("Theme and sign-in page") }),
     !theme.editable || !page.editable ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null,
     themeForm(theme),
-    h("h3", { text: tx("Sign-in page") }),
+    h("h3", { class: "card-part", text: tx("Sign-in page") }),
     signInPageForm(page),
   );
 }

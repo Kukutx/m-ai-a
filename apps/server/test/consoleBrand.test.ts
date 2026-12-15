@@ -5,6 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isServerImagePath } from "@m-ai-a/protocol";
 import * as tokens from "@m-ai-a/tokens";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -16,6 +17,7 @@ let currentTheme: () => string;
 let accentVars: (colors: Vars, names: readonly string[]) => Vars;
 let attribute: string | null = null;
 let shadeForWhite: (hex: string) => string;
+let cleanBrand: (b: unknown) => { page: Record<string, string> | null };
 
 const ADMIN = join(import.meta.dirname, "..", "static", "admin");
 
@@ -25,7 +27,7 @@ beforeAll(async () => {
   g.document ??= { documentElement: { getAttribute: (name: string) => (name === "data-console-theme" ? attribute : null) } };
   Object.defineProperty(globalThis, "navigator", { value: { languages: ["en"], language: "en" }, configurable: true });
   // @ts-expect-error plain browser module without types
-  ({ accentTokens, brandCss, accentContrast, currentTheme, shadeForWhite } = await import("../static/admin/lib/brand.js"));
+  ({ accentTokens, brandCss, accentContrast, currentTheme, shadeForWhite, cleanBrand } = await import("../static/admin/lib/brand.js"));
   // @ts-expect-error plain browser module without types
   ({ accentVars } = await import("../static/admin/lib/themeVars.js"));
 });
@@ -37,6 +39,15 @@ function block(text: string, selector: string): Vars {
   const body = text.slice(at + selector.length + 1, text.indexOf("}", at));
   return Object.fromEntries(body.split(";").filter(Boolean).map((d) => [d.slice(0, d.indexOf(":")), d.slice(d.indexOf(":") + 1)]));
 }
+
+describe("the sign-in page's images", () => {
+  // The console keeps its own copy of the server's rule (no build step): both take and refuse the same addresses.
+  it("are taken by the console exactly when the server takes them", () => {
+    const paths = ["/immagini/logo.png", "/m@2x.png?v=2", "/a/b-c_d.svg", "//x.example/a.png", "/\\x.png", "/a/../b.png", "/a/..", "/a/%2e%2e/b.png", "/.%2E/x.png", "/a%2Fb.png", "/a%5cb.png", "javascript:alert(1)", "https://x.example/a.png", "/a b.png", "logo.png"];
+    for (const path of paths) expect(cleanBrand({ page: { logo: path } }).page?.logo === path, path).toBe(isServerImagePath(path));
+    expect(paths.filter(isServerImagePath)).toEqual(["/immagini/logo.png", "/m@2x.png?v=2", "/a/b-c_d.svg"]);
+  });
+});
 
 describe("the widget colour's darker shade (1.0.50)", () => {
   // Colours white text fails on, where the chat writes dark text: the button offers a shade that carries white text.

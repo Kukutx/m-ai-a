@@ -96,8 +96,8 @@ export function loginView(error) {
   signInBrand();
   // After Sign out, "Signed in." must not stay in the status line of the sign-in page.
   quietAnnouncements();
-  // A session that ended is not a mistake of the person's: a warning, not an error.
-  const msg = h("div", {}, error?.warn ? h("div", { class: "notice warn", role: "status", text: error.text }) : error ? notice(error, true) : null);
+  // A session that ended is not a mistake of the person's: a warning, not an error (read out at once, as an error is).
+  const msg = h("div", {}, error?.warn ? h("div", { class: "notice warn", role: "alert", text: error.text }) : error ? notice(error, true) : null);
   // Under the heading, with the e-mail and password form: what to enter.
   const lead = h("p", { class: "login-sub", hidden: true, text: tx("Enter the details of your account.") });
   const methods = h("div");
@@ -245,11 +245,11 @@ function signInAgain() {
     done,
   };
   const start = () => {
-    const { form, input } = keyForm({ submitLabel: tx("Sign in"), submitClass: withPassword ? "btn block" : "btn", onKey: done });
+    const { form, input } = keyForm({ submitLabel: tx("Sign in"), submitClass: withPassword ? "btn block" : "btn primary block", onKey: done });
     const password = withPassword ? passwordForm({ forgotPassword: false, account: before, flow }) : null;
     body.replaceChildren(
-      // Not a mistake of the person's: a warning, as on the sign-in page.
-      h("div", { class: "notice warn", role: "status", text: withPassword ? tx("Your session ended. Sign in again to go on: what you typed is kept.") : tx("Your session ended or the key was revoked. Sign in again to go on: what you typed is kept.") }),
+      // Not a mistake of the person's: a warning, as on the sign-in page (read out at once).
+      h("div", { class: "notice warn", role: "alert", text: withPassword ? tx("Your session ended. Sign in again to go on: what you typed is kept.") : tx("Your session ended or the key was revoked. Sign in again to go on: what you typed is kept.") }),
       password ?? form,
       // Spread, not null: replaceChildren() would print null as text.
       ...(password ? [otherWays(form)] : []),

@@ -184,7 +184,7 @@ export function signInIntro(b = currentBrand()) {
       )
     : brand(tx("Admin console"));
   const service = page.serviceText || page.serviceLogo
-    ? h("p", { class: "login-service" }, page.serviceLogo ? pageImage(page.serviceLogo, { alt: page.serviceText ? "" : page.logoName ?? "" }) : null, page.serviceText ? h("span", { text: page.serviceText }) : null)
+    ? h("p", { class: "login-service" }, page.serviceLogo ? pageImage(page.serviceLogo, { alt: "" }) : null, page.serviceText ? h("span", { text: page.serviceText }) : null)
     : null;
   return h(
     "header",
@@ -691,7 +691,7 @@ function passkeySetupView(step, flow) {
  * when the step cannot go on any more (sign-in only).
  */
 export function totpSetupPanel(setup, onCode, { ended } = {}) {
-  const code = h("input", { name: "code", autocomplete: "one-time-code", inputmode: "numeric", maxlength: 7, required: true, spellcheck: "false" });
+  const code = h("input", { name: "code", autocomplete: "one-time-code", inputmode: "numeric", maxlength: 7, required: true, spellcheck: "false", placeholder: "000000" });
   code.addEventListener("input", () => code.removeAttribute("aria-invalid"));
   const msg = h("div");
   const form = h(
@@ -910,12 +910,15 @@ function passwordChecks(password, again, { email, organisation }) {
   ].filter(Boolean);
   const items = rules.map(([text]) => {
     const state = h("span", { class: "visually-hidden" });
-    return { li: h("li", {}, h("i", { "aria-hidden": "true" }), h("span", { text }), state), state };
+    // Read out whole (the rule with its state), and only when its state changes.
+    return { li: h("li", { "aria-atomic": "true" }, h("i", { "aria-hidden": "true" }), h("span", { text }), state), state, ok: null };
   });
   const list = h("ul", { class: "login-rules", id: `rules-${++ids}`, "aria-label": tx("Password rules"), "aria-live": "polite" }, items.map((i) => i.li));
   const update = () =>
     rules.forEach(([, met], n) => {
       const ok = met(password.value);
+      if (items[n].ok === ok) return;
+      items[n].ok = ok;
       items[n].li.classList.toggle("ok", ok);
       items[n].state.textContent = ok ? tx("(met)") : tx("(not met yet)");
     });
@@ -1005,6 +1008,8 @@ export async function setPasswordView() {
             const step = await authPost("/auth/password-link", { token, password: password.value });
             sessionStorage.removeItem(LINK_KEY);
             password.value = again.value = "";
+            // The second factor names this link's account, not one typed earlier in this tab.
+            typedEmail = info.email;
             await continueSignIn(step);
           } catch (err) {
             if (reason(err) === "link_invalid") {

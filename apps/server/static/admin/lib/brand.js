@@ -25,7 +25,7 @@ function cleanPage(p) {
   if (!p || typeof p !== "object") return null;
   const out = {};
   for (const [k, max] of Object.entries(PAGE_TEXTS)) if (typeof p[k] === "string" && p[k].trim() && p[k].length <= max) out[k] = p[k].trim();
-  for (const k of PAGE_IMAGES) if (typeof p[k] === "string" && PAGE_IMAGE.test(p[k]) && !/(^|\/)\.\.(\/|$|\?)/.test(p[k])) out[k] = p[k];
+  for (const k of PAGE_IMAGES) if (typeof p[k] === "string" && PAGE_IMAGE.test(p[k]) && !/(^|\/)\.\.(\/|$|\?)/.test(p[k]) && !/%(?:2e|2f|5c)/i.test(p[k])) out[k] = p[k];
   return Object.keys(out).length ? out : null;
 }
 

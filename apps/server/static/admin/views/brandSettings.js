@@ -5,8 +5,8 @@ import { route } from "../lib/nav.js";
 import { api, brand, busy, busySubmit, confirmAction, errorNotice, field, fmtNumber, guardUnsaved, h, notice, setBrand, supportLine } from "../lib/ui.js";
 import { THEMES } from "../lib/tokens.js";
 
-// The theme's own accent, which an organisation's colour replaces.
-const DEFAULT_ACCENT = THEMES[currentTheme()].accent;
+// The theme's own accent, which an organisation's colour replaces (the theme in use now: it can change on this page).
+const defaultAccent = () => THEMES[currentTheme()].accent;
 const ratio = (n) => new Intl.NumberFormat(LANG, { maximumFractionDigits: 1 }).format(n);
 
 /** "#abc", "abc" or "#aabbcc" → "#aabbcc"; anything else → null. */
@@ -62,15 +62,15 @@ export function brandCard(saved) {
   });
 
   // Accent colour: a picker and the same colour as text, kept in step.
-  const picker = h("input", { type: "color", value: accent ?? DEFAULT_ACCENT, "aria-label": tx("Pick a color") });
-  const code = h("input", { name: "brand.accentColor", value: accent ?? "", maxlength: 7, placeholder: DEFAULT_ACCENT, spellcheck: "false", "aria-label": tx("Color code"), class: "mono color-code" });
-  const resetAccent = h("button", { class: "btn", type: "button", text: tx("Default"), onclick: (e) => { accent = null; code.value = ""; picker.value = DEFAULT_ACCENT; update(); changed(e); } });
+  const picker = h("input", { type: "color", value: accent ?? defaultAccent(), "aria-label": tx("Pick a color") });
+  const code = h("input", { name: "brand.accentColor", value: accent ?? "", maxlength: 7, placeholder: defaultAccent(), spellcheck: "false", "aria-label": tx("Color code"), class: "mono color-code" });
+  const resetAccent = h("button", { class: "btn", type: "button", text: tx("Default"), onclick: (e) => { accent = null; code.value = ""; picker.value = defaultAccent(); update(); changed(e); } });
   picker.addEventListener("input", () => { accent = picker.value; code.value = accent; update(); });
   code.addEventListener("input", () => {
     const hex = code.value.trim() ? parseHex(code.value) : null;
     if (hex || !code.value.trim()) {
       accent = hex;
-      picker.value = hex ?? DEFAULT_ACCENT;
+      picker.value = hex ?? defaultAccent();
     }
     update();
   });

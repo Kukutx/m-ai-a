@@ -2832,8 +2832,10 @@ export const ConsoleBrandPatch = ConsoleBrand.partial();
 /**
  * The address of an image on this server for the sign-in page: a path such as `/immagini/mascotte.webp`. The
  * console shows images from its own server only (no other site learns who opens it), so other addresses are refused.
+ * No `..` segment, also not written as %2e, and no slash or backslash written as %2f or %5c (a browser or a proxy decodes them).
  */
-export const isServerImagePath = (value: string): boolean => /^\/(?![/\\])[\w\-./%~@+]*(?:\?[\w\-./%~@+=&]*)?$/.test(value) && !/(^|\/)\.\.(\/|$|\?)/.test(value);
+export const isServerImagePath = (value: string): boolean =>
+  /^\/(?![/\\])[\w\-./%~@+]*(?:\?[\w\-./%~@+=&]*)?$/.test(value) && !/(^|\/)\.\.(\/|$|\?)/.test(value) && !/%(?:2e|2f|5c)/i.test(value);
 const ServerImagePath = () => OneLine().min(2).max(500).refine(isServerImagePath, because("must be an address on this server that starts with /, such as /images/logo.png", "image_path"));
 
 /**

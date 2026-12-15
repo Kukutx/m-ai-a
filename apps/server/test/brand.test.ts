@@ -233,8 +233,19 @@ describe.skipIf(!DB)("console brand (postgres)", () => {
     const changed = await app.request("/auth/brand", { headers: { "if-none-match": etag } });
     expect(changed.status).toBe(200);
     expect((await changed.json()).subtitle).toBe("Back office");
+    // A set-password link says whether the installation has several organizations (the page names the link's only then).
+    const person = await admin("POST", "/users", { email: "link@brand.example", role: "editor" }, 201);
+    const linkCheck = async () => {
+      const { url } = await admin("POST", `/users/${person.id}/password-link`, { purpose: "invite", send: false }, 200);
+      const token = new URL(url.replace("#/set-password", "set-password")).searchParams.get("token");
+      const r = await app.request("/auth/password-link/check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) });
+      expect(r.status).toBe(200);
+      return (await r.json()) as { organisation: string; sharedInstallation: boolean };
+    };
+    expect(await linkCheck()).toMatchObject({ organisation: "Brand", sharedInstallation: false });
     // A second organization: the sign-in page cannot know whose it is.
     await createTenant(sql, "Other");
+    expect(await linkCheck()).toMatchObject({ organisation: "Brand", sharedInstallation: true });
     expect(await (await app.request("/auth/brand")).json()).toEqual({ ...DEFAULT_BRAND, logoUrl: null, language: "en", ...SIGN_IN_PAGE });
     expect((await admin("GET", "/me")).brand.subtitle).toBe("Back office");
   });
