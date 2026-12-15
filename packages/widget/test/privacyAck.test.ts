@@ -219,6 +219,63 @@ describe("acknowledgement of the privacy notice", () => {
     expect(shown(w2)).toBe(true);
   });
 
+  it("keeps the version of the notice the visitor is shown: another language's does not count (1.0.50)", async () => {
+    const ack = { ...ACK, version: "v-it", versions: { sl: "v-sl" } };
+    window.localStorage.setItem("m-ai-a:wgt_1:privacyAck", `v-it,${Date.now()}`);
+    server(ack, "v-it");
+    const it = mount("it");
+    it.handle.open();
+    await until(() => it.$(".ga-suggestion"));
+    expect(shown(it)).toBe(false);
+
+    const s = server(ack, "v-sl");
+    const sl = mount("sl");
+    sl.handle.open();
+    await until(() => sl.$(".ga-ack") && shown(sl));
+    expect(sl.$(".ga-ack-text")!.textContent).toContain("Prebral/-a sem obvestilo o varstvu osebnih podatkov");
+    sl.$<HTMLButtonElement>(".ga-ack-btn")!.click();
+    expect(window.localStorage.getItem("m-ai-a:wgt_1:privacyAck")).toMatch(/^v-sl,\d+$/);
+    sl.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => sl.$(".ga-msg-assistant .ga-actions"));
+    expect(s.sent.filter((r) => r.path.endsWith("/privacy-ack")).map((r) => r.body)).toEqual([{ version: "v-sl" }]);
+  });
+
+  it("counts the version 1.0.49 kept where the config says it still holds, and keeps it from then on as the current one", async () => {
+    const at = Date.now() - 5 * 86_400_000;
+    const ack = { ...ACK, version: "v-it", versions: { sl: "v-sl" }, reaskDays: 30, earlier: { version: "v49", languages: ["it", "en"] } };
+    window.localStorage.setItem("m-ai-a:wgt_1:privacyAck", `v49,${at}`);
+    const s = server(ack, "v-it");
+    const w = mount("it");
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    expect(shown(w)).toBe(false);
+    // Its time stays: asked again 30 days after the visitor acknowledged, not after this visit.
+    expect(window.localStorage.getItem("m-ai-a:wgt_1:privacyAck")).toBe(`v-it,${at}`);
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => w.$(".ga-msg-assistant .ga-actions"));
+    expect(s.sent.filter((r) => r.path.endsWith("/privacy-ack")).map((r) => r.body)).toEqual([{ version: "v-it" }]);
+  });
+
+  it("does not count the version 1.0.49 kept longer than the days set, nor keep it as the current one", async () => {
+    const at = Date.now() - 31 * 86_400_000;
+    window.localStorage.setItem("m-ai-a:wgt_1:privacyAck", `v49,${at}`);
+    server({ ...ACK, version: "v-it", reaskDays: 30, earlier: { version: "v49", languages: ["it", "en"] } }, "v-it");
+    const w = mount("it");
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    expect(shown(w)).toBe(true);
+    expect(window.localStorage.getItem("m-ai-a:wgt_1:privacyAck")).toBe(`v49,${at}`);
+  });
+
+  it("does not count the version 1.0.49 kept for a visitor whose notice changed (a Slovenian one)", async () => {
+    window.localStorage.setItem("m-ai-a:wgt_1:privacyAck", `v49,${Date.now()}`);
+    server({ ...ACK, version: "v-it", versions: { sl: "v-sl" }, earlier: { version: "v49", languages: ["it", "en"] } }, "v-sl");
+    const w = mount("sl");
+    w.handle.open();
+    await until(() => w.$(".ga-ack") && shown(w));
+    expect(window.localStorage.getItem("m-ai-a:wgt_1:privacyAck")).toMatch(/^v49,/);
+  });
+
   it("a version newer than the config: the server's notice is shown and the question waits in the box", async () => {
     window.localStorage.setItem("m-ai-a:wgt_1:privacyAck", `v1,${Date.now()}`);
     const s = server(ACK, "v2");

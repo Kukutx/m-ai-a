@@ -98,7 +98,9 @@ export const STYLES = /* css */ `
 /* Under the name, in one quiet style: the subtitle (cut if long). */
 .ga-title-sub{display:flex;gap:6px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted)}
 /* "Name · IA · 11:39" under answers: plain text, no box. */
-.ga-meta b+.ga-ai>[title]::before{content:"·";margin-inline-end:6px}
+/* The dot is an item of its own, so it stays between the name and the tag in a right-to-left panel too. */
+.ga-meta b+.ga-ai{display:flex;gap:6px}
+.ga-meta b+.ga-ai::before{content:"·"}
 .ga-ai>[title]{cursor:help}
 /* A long subtitle or name in a meta line is cut, never wrapped. */
 .ga-subtitle,.ga-meta b{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -303,7 +305,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-paused-under{display:flex;flex-direction:column;gap:14px;margin-top:12px}
 
 /* error and status banner, above the composer */
-.ga-banner{display:flex;align-items:flex-start;gap:6px;flex:none;margin:6px 12px 0;padding:7px 6px 7px 12px;background:var(--ga-surface);color:var(--ga-fg);
+.ga-banner{display:flex;align-items:flex-start;gap:6px;flex:none;margin:6px 12px 0;padding-block:7px;padding-inline:12px 6px;background:var(--ga-surface);color:var(--ga-fg);
   font-size:var(--ga-fs-sm);line-height:1.45;border-inline-start:3px solid var(--ga-danger);
   border-start-start-radius:0;border-end-start-radius:0;border-start-end-radius:var(--ga-radius-md);border-end-end-radius:var(--ga-radius-md)}
 .ga-banner-info{border-inline-start-color:var(--ga-accent-ui,var(--ga-accent))}
@@ -311,7 +313,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-banner .ga-icon-btn{width:26px;height:26px}
 
 /* while a request for a person waits (1.0.47): the minutes waited and the cancel button, above the composer */
-.ga-wait{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;flex:none;margin:6px 12px 0;padding:6px 8px 6px 12px;background:var(--ga-surface);color:var(--ga-fg);
+.ga-wait{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;flex:none;margin:6px 12px 0;padding-block:6px;padding-inline:12px 8px;background:var(--ga-surface);color:var(--ga-fg);
   font-size:var(--ga-fs-sm);line-height:1.45;border-radius:var(--ga-radius-md)}
 .ga-wait-dot{flex:none;align-self:flex-start;width:8px;height:8px;margin-top:calc(.725em - 4px);border-radius:50%;background:var(--ga-accent-ui,var(--ga-accent))}
 .ga-wait-body{flex:1 1 12em;min-width:0;display:flex;flex-direction:column}
@@ -320,10 +322,12 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 
 /* composer */
 .ga-footer{padding:8px 12px calc(10px + env(safe-area-inset-bottom,0px));flex:none}
-.ga-composer{display:flex;align-items:flex-end;gap:6px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-input);padding:6px 6px 6px 14px;background:var(--ga-bg);transition:border-color .12s}
+.ga-composer{display:flex;align-items:flex-end;gap:6px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-input);padding-block:6px;padding-inline:14px 6px;background:var(--ga-bg);transition:border-color .12s}
 .ga-composer:focus-within{border-color:var(--ga-composer-focus);box-shadow:0 0 0 1px var(--ga-composer-focus)}
 .ga-input{flex:1;min-width:0;border:0;outline:0;resize:none;background:transparent;color:var(--ga-fg);font:inherit;line-height:1.5;max-height:150px;padding:5px 0;margin:0}
 .ga-input:focus-visible{outline:none}
+/* dir=auto follows what is typed; empty, it would read left to right, so the placeholder follows the panel. */
+.ga-panel[dir=rtl] .ga-input:placeholder-shown{direction:rtl}
 .ga-input::placeholder{color:var(--ga-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ga-send{width:34px;height:34px;flex:none;border:0;border-radius:var(--ga-radius-control);cursor:pointer;display:grid;place-items:center;background:var(--ga-accent);color:var(--ga-accent-text);padding:0}
 .ga-send:disabled,.ga-send[aria-disabled=true]{background:var(--ga-surface);color:var(--ga-faint);cursor:default}
@@ -354,7 +358,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-memory h3{font-size:calc(14px * var(--ga-text-scale));margin:0 0 4px}
 .ga-memory-hint{color:var(--ga-muted);font-size:var(--ga-fs-xs);margin:0 0 8px}
 .ga-memory-list{list-style:none;margin:0 0 8px;padding:0}
-.ga-memory-item{display:flex;align-items:center;gap:6px;justify-content:space-between;padding:4px 0 4px 2px;font-size:var(--ga-fs-sm);border-radius:var(--ga-radius-sm)}
+.ga-memory-item{display:flex;align-items:center;gap:6px;justify-content:space-between;padding-block:4px;padding-inline:2px 0;font-size:var(--ga-fs-sm);border-radius:var(--ga-radius-sm)}
 .ga-memory-item:hover{background:var(--ga-surface-2)}
 .ga-memory .ga-empty{padding:4px 0 8px;text-align:start}
 .ga-disclaimer{margin:7px 4px 0;font-size:var(--ga-fs-sm);line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align)}
@@ -367,7 +371,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-ack-btn{flex:none;min-height:36px;font-weight:600}
 /* tools, approvals, handoff, follow-ups */
 .ga-tools{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
-.ga-tool{display:inline-flex;align-items:center;gap:6px;font-size:var(--ga-fs-xs);color:var(--ga-muted);background:var(--ga-surface-2);border:1px solid var(--ga-border);border-radius:var(--ga-radius-pill);padding:3px 10px 3px 8px}
+.ga-tool{display:inline-flex;align-items:center;gap:6px;font-size:var(--ga-fs-xs);color:var(--ga-muted);background:var(--ga-surface-2);border:1px solid var(--ga-border);border-radius:var(--ga-radius-pill);padding-block:3px;padding-inline:8px 10px}
 .ga-tool svg{flex:none}
 .ga-tool-error{color:var(--ga-danger)}
 /* Once the answer is complete, steps that went well are a quiet line of small text, no chips (1.0.50). */
@@ -433,7 +437,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-tab[aria-current=page]{color:var(--ga-accent-link);font-weight:650}
 .ga-tab[aria-current=page]::before{content:"";position:absolute;top:-4px;inset-inline:22%;height:3px;background:currentColor;border-radius:0 0 2px 2px}
 .ga-ask{display:flex;align-items:center;gap:12px;width:100%;text-align:start;font:inherit;color:var(--ga-fg);background:var(--ga-bg);
-  border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);padding:12px 12px 12px 16px;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+  border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);padding-block:12px;padding-inline:16px 12px;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.05)}
 .ga-ask:hover{border-color:var(--ga-faint);background:var(--ga-surface-2)}
 .ga-ask-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .ga-ask-text b{font-weight:600}
@@ -471,8 +475,8 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-article-ask{margin-top:20px;padding-top:16px;border-top:1px solid var(--ga-border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--ga-muted)}
 .ga-history-new{width:100%;margin-bottom:10px;padding:9px 14px}
 /* files in the tray and on messages */
-.ga-tray-item.ga-tray-file{width:auto;max-width:240px;display:flex;align-items:center;padding:0 32px 0 8px;background:var(--ga-bg)}
-.ga-file{display:flex;max-width:260px;text-align:start;font:inherit;color:var(--ga-fg);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);padding:8px 12px 8px 8px;cursor:pointer}
+.ga-tray-item.ga-tray-file{width:auto;max-width:240px;display:flex;align-items:center;padding-block:0;padding-inline:8px 32px;background:var(--ga-bg)}
+.ga-file{display:flex;max-width:260px;text-align:start;font:inherit;color:var(--ga-fg);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);padding-block:8px;padding-inline:8px 12px;cursor:pointer}
 .ga-file:hover{background:var(--ga-surface-2)}
 .ga-file-label{display:flex;align-items:center;gap:10px;min-width:0}
 .ga-file-icon{flex:none;width:34px;height:34px;border-radius:var(--ga-radius-sm);display:grid;place-items:center;background:var(--ga-accent);color:var(--ga-accent-text)}

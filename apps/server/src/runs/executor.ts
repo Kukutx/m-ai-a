@@ -3,7 +3,7 @@ import type { Logger } from "pino";
 import type { ClientToolDef, PageContext } from "@m-ai-a/protocol";
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
-import { finishMessage, guardrailsOf, handoffOf, insertMessage, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
+import { finishMessage, guardrailsOf, handoffOf, insertMessage, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
 import { readSecret } from "../lib/storedSecrets.js";
 import { newId } from "../lib/ids.js";
@@ -21,6 +21,8 @@ import { listMemories, memorySession, touchMemories } from "../memory/memories.j
 import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.js";
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
 import { requestHandoff } from "./handoff.js";
+import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
+import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { asksForPerson, onlyAsksForPerson } from "./personRequest.js";
 import { answerTimeZone, buildSystemPrompt, buildUserTurn, citedAnswer, filesCharBudget, streamedMarks, toCitation, trimHistory, withAnswerLanguage, withoutCitationMarks } from "./prompt.js";
 import {
@@ -82,6 +84,8 @@ export interface ExecutorOptions {
   queueMax?: number;
   /** Runs (executing or waiting) per client IP. */
   perIpMax?: number;
+  /** Reads a page of an official website (tests replace it); unset = readOfficialPage. */
+  officialReader?: OfficialPageReader;
 }
 
 /** A place for one run, taken before the run is stored and released when it ends. */
@@ -719,6 +723,38 @@ export class RunExecutor {
           },
         });
       }
+      // Official websites outside the site's own sources (1.0.50): when the assistant lists some and one of its models can search.
+      const official = officialSourcesOf(a);
+      const officialAlias = !blocked && official.enabled && official.domains.length && models.hasLanguageModel(a.model_alias) ? officialSearchAlias(helpers, a.model_alias, aux) : null;
+      if (officialAlias && !tools.has(OFFICIAL_TOOL)) {
+        const searchOfficial = officialSearch(
+          { sql, models: helpers, log: this.log, ...(this.opts.officialReader ? { read: this.opts.officialReader } : {}) },
+          {
+            tenantId: job.tenantId,
+            assistantId: a.id,
+            conversationId: job.conversationId,
+            settings: official,
+            alias: officialAlias,
+            modelAlias: a.model_alias,
+            sources,
+            signal,
+            answerIn,
+            language,
+            now,
+            onFresh: async () => {
+              await send("retrieval.completed", { sources: sources.map(toCitation) });
+              await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+            },
+          },
+        );
+        tools.set(OFFICIAL_TOOL, {
+          def: officialToolDef(official.domains),
+          title: t.officialStep,
+          kind: "builtin",
+          confirm: false,
+          run: async (input) => ({ content: await searchOfficial(String(input.query ?? "")), isError: false }),
+        });
+      }
       let memory: ModelText[] | undefined;
       if (memoryRows && !blocked) {
         const mem = memorySession(sql, { tenantId: job.tenantId, subjectId: job.subject.id, conversationId: job.conversationId, redact: a.redact_pii, rows: await memoryRows });
@@ -744,7 +780,7 @@ export class RunExecutor {
         instructions: a.instructions,
         groundedOnly: a.grounded_only,
         tools: tools.size
-          ? { search: tools.has(SEARCH_TOOL), handoff: tools.has(HANDOFF_TOOL), actions: [...tools.values()].some((t) => t.kind !== "builtin") }
+          ? { search: tools.has(SEARCH_TOOL), handoff: tools.has(HANDOFF_TOOL), actions: [...tools.values()].some((t) => t.kind !== "builtin"), official: tools.has(OFFICIAL_TOOL) }
           : undefined,
         handoffConfirm: confirm,
         memory: memory !== undefined,

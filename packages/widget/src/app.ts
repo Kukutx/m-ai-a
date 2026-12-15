@@ -18,7 +18,7 @@ import { MessageView } from "./chat/message-view.js";
 import { availability, handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
 import { Composer } from "./composer.js";
-import { keptAck, PrivacyAck } from "./privacy-ack.js";
+import { configNotice, keptNotice, PrivacyAck } from "./privacy-ack.js";
 import { tabProbe, type TabProbe } from "./tab-probe.js";
 import { I, h, label, retint, themeImage } from "./dom.js";
 import { errorText } from "./format.js";
@@ -671,8 +671,8 @@ class App {
    */
   private ackVersion(): string | null {
     if (this.built) return this.searchAck.acknowledged() ?? this.ack.acknowledged();
-    const a = this.env.cfg?.privacyAck;
-    return a && keptAck(this.client.get("privacyAck"), a.version, a.reaskDays) ? a.version : null;
+    const n = configNotice(this.env, this.asked() ?? this.env.lang);
+    return n && keptNotice(this.client.get("privacyAck"), n) ? n.version : null;
   }
 
   private readonly onPopState = () => {
@@ -1148,7 +1148,7 @@ class App {
     // when neither the embed nor the page names one, the page's own direction.
     const asked = (this.asked() ?? env.lang).toLowerCase().split(/[-_]/)[0] ?? "";
     const page = document.documentElement;
-    this.panel.dir = RTL.has(asked) || (!o.locale && !page.lang && page.dir.toLowerCase() === "rtl") ? "rtl" : "ltr";
+    this.panel.dir = RTL.has(env.lang) || RTL.has(asked) || (!o.locale && !page.lang && page.dir.toLowerCase() === "rtl") ? "rtl" : "ltr";
     this.applyTheme();
     this.applyLabels();
     this.chrome();

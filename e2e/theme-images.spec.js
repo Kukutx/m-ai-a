@@ -44,17 +44,11 @@ test("the console saves the three pictures and previews where each goes; the wid
   await expect.poll(theme).toMatchObject({ headerIconUrl: MARK, messageIconUrl: MARK, welcomeImageUrl: MASCOT });
 
   // The widget, as an empty chat starts by default (welcomeStyle bubble, 1.0.50): the header's image, the one beside the
-  // greeting, no picture above it; the one beside the answer. Each read once its element is there and has its box.
+  // greeting, no picture above it; the one beside the answer.
   await pictures(page);
   await page.goto(`/demo?widget=${w.id}`);
   await page.locator(".ga-launcher").click();
   const loaded = (sel) => page.locator(sel).first().evaluate((img) => img.complete && img.naturalWidth > 0);
-  const box = async (locator) => {
-    await expect(locator).toBeVisible();
-    let b = null;
-    await expect.poll(async () => (b = await locator.boundingBox()) !== null && b.width > 0).toBe(true);
-    return b;
-  };
   await expect(page.locator(".ga-avatar.ga-avatar-own img")).toHaveAttribute("src", MARK);
   await expect(page.locator(".ga-greet.ga-with-icon > img.ga-msg-icon")).toHaveAttribute("src", MARK);
   await expect(page.locator(".ga-welcome-img")).toHaveCount(0);
@@ -62,9 +56,12 @@ test("the console saves the three pictures and previews where each goes; the wid
   const icon = page.locator(".ga-msg-assistant.ga-with-icon > img.ga-msg-icon").first();
   await expect(icon).toHaveAttribute("src", MARK);
   await expect.poll(() => loaded(".ga-msg-assistant .ga-msg-icon")).toBe(true);
-  // The answer starts after the picture, which sits at its top.
-  const pic = await box(icon);
-  const text = await box(page.locator(".ga-msg-assistant .ga-content").first());
+  // The answer starts after the picture, which sits at its top. Measured once the answer is complete (its row of actions
+  // is there), both in one step: while an answer comes in, each part draws the message again with a new text box, so a
+  // box found a moment earlier can be gone by the time it is measured.
+  await expect(page.locator(".ga-msg-assistant.ga-with-icon > .ga-actions").first()).toBeVisible();
+  const boxes = (m) => [m.querySelector(":scope > .ga-msg-icon"), m.querySelector(":scope > .ga-content")].map((el) => el.getBoundingClientRect().toJSON());
+  const [pic, text] = await page.locator(".ga-msg-assistant.ga-with-icon").first().evaluate(boxes);
   expect(pic.width).toBe(28);
   expect(text.x).toBeGreaterThanOrEqual(pic.x + pic.width);
 

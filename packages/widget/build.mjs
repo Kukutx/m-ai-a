@@ -297,11 +297,16 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // only from the assistant's host or the page's own site, follow a new accent, and a refused one is not asked again.
 // App 200 KB (2026-12-14, 1.0.49; measured 203,847 / 62,653 B gzip): the leave-a-contact form's review fixes (the privacy
 // acknowledgement, a person who joined meanwhile).
+// 1.0.50: five more languages (Slovenian, Romanian, Albanian, Arabic, Ukrainian) with the right-to-left panel, and the
+// privacy acknowledgement's version per language. Measured loader 21,199 / 8,989 B gzip (8,995 with the hash; the button
+// texts of each language are in it), app 204,918 / 63,248 B, that file 19,737 / 7,290 B: loader gzip 8.9 KB, app 201 KB,
+// that file 19.5 KB.
 // App 210 KB (2026-12-15, 1.0.50; measured 214,076 / 65,068 B gzip, 10,229 B more than 203,847): a calm chat. The line under
 // messages on hover or tap, one source marker per paragraph, quick replies, an empty chat that starts as a conversation
 // (or the start screen as before), asking before showing a conversation the visitor closed (not while another tab shows
 // it), deleting it from the menu.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.7 * 1024, app: 210 * 1024, look: 19 * 1024 };
+// App 211 KB (2026-12-15, 1.0.50; measured 215,230 B with main's five more languages and the calm chat together).
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 211 * 1024, look: 19.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

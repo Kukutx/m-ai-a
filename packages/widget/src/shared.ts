@@ -348,6 +348,7 @@ export function renderLauncher(el: HTMLButtonElement, look: Look, opened: boolea
   if (label) {
     const text = document.createElement("span");
     text.className = "ga-launcher-label";
+    text.dir = "auto";
     text.textContent = label;
     el.appendChild(text);
   }
