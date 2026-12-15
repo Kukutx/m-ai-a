@@ -120,7 +120,7 @@ describe("startup configuration check", () => {
 
   it("adds the reaper, upload, evaluation and job settings with their defaults", () => {
     const cfg = loadConfig(BASE);
-    expect(cfg).toMatchObject({ RUN_REAPER_STALE_MS: 12_000, RUN_REAPER_INTERVAL_MS: 5_000, UPLOAD_STORAGE_PER_TENANT: 0, EVAL_CONCURRENCY: 4, EVAL_CASE_TIMEOUT_MS: 90_000, RETRIEVAL_HNSW_EF_SEARCH: 100, RETRIEVAL_HNSW_ITERATIVE_SCAN: "relaxed_order", JOB_MAX_RUN_MS: 21_600_000 });
+    expect(cfg).toMatchObject({ RUN_REAPER_STALE_MS: 12_000, RUN_REAPER_INTERVAL_MS: 5_000, UPLOAD_STORAGE_PER_TENANT: 5 * 1024 * 1024 * 1024, EVAL_CONCURRENCY: 4, EVAL_CASE_TIMEOUT_MS: 90_000, RETRIEVAL_HNSW_EF_SEARCH: 100, RETRIEVAL_HNSW_ITERATIVE_SCAN: "relaxed_order", JOB_MAX_RUN_MS: 21_600_000 });
     expect(() => loadConfig({ ...BASE, JOB_MAX_RUN_MS: "59999" })).toThrow(/JOB_MAX_RUN_MS/);
     // A timer waits about 24 days at most: longer would fire at once.
     expect(() => loadConfig({ ...BASE, JOB_MAX_RUN_MS: String(7 * 24 * 3_600_000 + 1) })).toThrow(/JOB_MAX_RUN_MS/);

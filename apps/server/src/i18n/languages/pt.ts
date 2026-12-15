@@ -17,6 +17,7 @@ export default {
       executor_lost: "A resposta foi interrompida. Tente novamente.",
     },
     paused: "O assistente está em pausa por enquanto. Tente novamente mais tarde.",
+    filesOnly: "Enviei estes arquivos sem uma pergunta. Diga brevemente do que se trata e pergunte como pode ajudar.",
     handoff: "Encaminhei sua solicitação a um atendente. Responderemos o mais breve possível.",
     handoffOriginal: "Sua solicitação foi encaminhada à equipe. Esta é a mensagem dela, no idioma original:",
     guardrailRefusal: "Desculpe, não posso ajudar com isso. Posso ajudar com outra coisa?",
@@ -29,7 +30,7 @@ export default {
     draftFailed: "O modelo não retornou um rascunho. Tente novamente ou verifique o modelo em Modelos de IA.",
     teamName: "Equipe de atendimento",
     officialStep: "Consultando sites oficiais",
-    officialNotOnSite: "Esta informação não está no site: eu a peguei no site de {source} ({link}).",
+    officialNotOnSite: "Esta informação não está no site: eu a peguei no site {source} ({link}).",
     quotesModeNotice: "O assistente responde com trechos das suas fontes, sem escrever um resumo.",
     handoffCard: {
       question: "Quer falar com uma pessoa?",

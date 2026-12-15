@@ -17,6 +17,7 @@ export default {
       executor_lost: "La réponse a été interrompue. Veuillez réessayer.",
     },
     paused: "L'assistant est en pause pour le moment. Veuillez réessayer plus tard.",
+    filesOnly: "J'ai envoyé ce(s) fichier(s) sans question. Dis brièvement de quoi il s'agit et demande comment tu peux aider.",
     handoff: "J'ai transmis votre demande à un conseiller. Nous vous répondrons dès que possible.",
     handoffOriginal: "Votre demande a été transmise à l'équipe. Voici son message, dans sa langue d'origine :",
     guardrailRefusal: "Désolé, je ne peux pas vous aider sur ce point. Puis-je vous aider autrement ?",
@@ -29,7 +30,7 @@ export default {
     draftFailed: "Le modèle n'a pas renvoyé de brouillon. Réessayez ou vérifiez le modèle dans Modèles d'IA.",
     teamName: "Équipe d'assistance",
     officialStep: "Consultation des sites officiels",
-    officialNotOnSite: "Cette information ne figure pas sur le site : je l'ai prise sur le site de {source} ({link}).",
+    officialNotOnSite: "Cette information ne figure pas sur le site : je l'ai prise sur le site {source} ({link}).",
     quotesModeNotice: "L'assistant répond avec des passages de ses sources, sans rédiger de résumé.",
     handoffCard: {
       question: "Voulez-vous parler à une personne ?",

@@ -567,9 +567,12 @@ window.addEventListener("beforeunload", (e) => {
   e.returnValue = "";
 });
 
-/** Shows a form that may not be changed: texts stay readable and copyable, other controls are off (tabs still switch). */
+/**
+ * Shows a form that may not be changed: texts stay readable and copyable, other controls are off. Tabs still switch,
+ * and the preview still opens and closes (its button and its ×, lib/sections.js): they change nothing.
+ */
 export function readOnly(form) {
-  for (const el of form.querySelectorAll("input, textarea, select, button:not([role=tab])")) {
+  for (const el of form.querySelectorAll("input, textarea, select, button:not([role=tab]):not(.sf-peek):not(.sf-aside-close)")) {
     if (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && /^(text|url|email|number|search|tel|)$/.test(el.type))) el.readOnly = true;
     else el.disabled = true;
   }
@@ -577,7 +580,7 @@ export function readOnly(form) {
 }
 
 // ------------------------------------------------------------------ dialogs
-export function modal(title, content, { wide = false } = {}) {
+export function modal(title, content, { wide = false, full = false } = {}) {
   // Where the focus goes back when the dialog closes: the control that opened it, also when it was busy (disabled) meanwhile.
   const opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : lastFocus;
   // Asks first when a form in it has unsaved changes (see guardUnsaved).
@@ -592,6 +595,8 @@ export function modal(title, content, { wide = false } = {}) {
     h("div", { class: "dlg-body" }, content),
   );
   if (wide) dlg.style.width = "min(900px, calc(100vw - 32px))";
+  // A settings editor in categories (lib/sections.js): nearly the whole window, its parts scroll on their own.
+  if (full) dlg.classList.add("sf-dialog");
   dlg.addEventListener("cancel", (e) => {
     if (!hasUnsaved(dlg)) return;
     e.preventDefault();

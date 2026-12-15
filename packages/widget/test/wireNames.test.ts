@@ -234,7 +234,7 @@ describe("what sites style", () => {
     const host = document.createElement("div");
     const root = host.attachShadow({ mode: "open" });
     applyTheme(root, { preset: "default", accent: "#2563eb", dark: true, zIndex: DEFAULT_Z_INDEX, zIndexOpen: DEFAULT_Z_INDEX_OPEN });
-    for (const a of ["data-ga-scheme", "data-ga-header", "data-ga-suggestions", "data-ga-messages", "data-ga-feedback", "data-ga-meta", "data-ga-sections"]) {
+    for (const a of ["data-ga-scheme", "data-ga-header", "data-ga-suggestions", "data-ga-messages", "data-ga-feedback", "data-ga-meta", "data-ga-meta-show", "data-ga-sections"]) {
       expect(host.hasAttribute(a), a).toBe(true);
     }
     expect(host.getAttribute("data-ga-scheme")).toBe("dark");
@@ -244,7 +244,7 @@ describe("what sites style", () => {
     const host = document.createElement("div");
     const root = host.attachShadow({ mode: "open" });
     applyTheme(root, { preset: "default", accent: "#2563eb", dark: true, zIndex: DEFAULT_Z_INDEX, zIndexOpen: DEFAULT_Z_INDEX_OPEN });
-    for (const a of ["data-ga-scheme", "data-ga-header", "data-ga-suggestions", "data-ga-messages", "data-ga-feedback", "data-ga-meta", "data-ga-sections"]) {
+    for (const a of ["data-ga-scheme", "data-ga-header", "data-ga-suggestions", "data-ga-messages", "data-ga-feedback", "data-ga-meta", "data-ga-meta-show", "data-ga-sections"]) {
       expect(host.getAttribute(a.replace("-ga-", "-ea-")), a).toBe(host.getAttribute(a));
     }
   });

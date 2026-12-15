@@ -1,4 +1,4 @@
-import { answeringAssistant, expect, openPage, seed, signIn, test } from "./helpers.js";
+import { answeringAssistant, expect, openCategory, openPage, seed, signIn, test } from "./helpers.js";
 
 // The theme's pictures of 1.0.49 (the header's image, the image beside the answers, the picture above the greeting):
 // set in the console's widget form, whose preview shows a frame where each goes, saved, and drawn by the widget on the
@@ -32,33 +32,54 @@ test("the console saves the three pictures and previews where each goes; the wid
   const form = page.locator("dialog[open]").last();
   const preview = form.locator(".wl");
   await expect(preview.locator(".wl-avatar.own")).toHaveCount(0);
-  await expect(preview.locator(".wl-chat")).toHaveCount(0);
+  // The start of the conversation, without the welcome page's picture.
+  await expect(preview.locator(".wl-chat .wl-bubble")).not.toHaveCount(0);
+  await expect(preview.locator(".wl-welcome")).toHaveCount(0);
+  // The welcome picture belongs to the welcome page.
+  await openCategory(page, "Appearance");
+  await form.locator('[name="theme.welcomeStyle"]').selectOption("hero");
+  await openCategory(page, "Images");
   await form.getByLabel("Header image (optional)").fill(MARK);
   await expect(preview.locator(".wl-avatar.own svg")).toBeVisible();
   await form.getByLabel("Image beside the answers (optional)").fill(MARK);
   await expect(preview.locator(".wl-answer-icon svg")).toBeVisible();
   await form.getByLabel("Picture in the welcome message (optional)").fill(MASCOT);
   await expect(preview.locator(".wl-welcome svg")).toBeVisible();
-  await form.locator("fieldset", { has: page.locator("legend", { hasText: "Icon of the button and the header" }) }).screenshot({ path: info.outputPath("console-pictures.png") });
+  await form.locator('.sf-panel[data-section="images"]').screenshot({ path: info.outputPath("console-pictures.png") });
   await form.getByRole("button", { name: "Save" }).click();
   await expect.poll(theme).toMatchObject({ headerIconUrl: MARK, messageIconUrl: MARK, welcomeImageUrl: MASCOT });
 
-  // The widget: the header's image, the picture above the greeting and the one beside the answer, each loaded.
+  // Saved without welcomeStyle, as before 1.0.50, with a welcome picture: hero, the start screen of 1.0.49 with the
+  // header's image and the picture above the greeting.
+  const older = await theme();
+  delete older.welcomeStyle;
+  expect((await request.patch(`/v1/admin/widgets/${w.id}`, { headers, data: { theme: older } })).status()).toBe(200);
+  expect((await theme()).welcomeStyle).toBe("hero");
   await pictures(page);
   await page.goto(`/demo?widget=${w.id}`);
   await page.locator(".ga-launcher").click();
-  const loaded = (sel) => page.locator(sel).evaluate((img) => img.complete && img.naturalWidth > 0);
+  const loaded = (sel) => page.locator(sel).first().evaluate((img) => img.complete && img.naturalWidth > 0);
   await expect(page.locator(".ga-avatar.ga-avatar-own img")).toHaveAttribute("src", MARK);
   await expect(page.locator(".ga-welcome > img.ga-welcome-img")).toHaveAttribute("src", MASCOT);
+  await expect(page.locator(".ga-greet")).toHaveCount(0);
   await expect.poll(() => loaded(".ga-welcome-img")).toBe(true);
-  // Wait for the panel's open scale transition (160ms) to finish before measuring rendered height: 120px where there is
-  // room, 14% of a shorter window's height, never under 64px.
-  const wanted = await page.evaluate(() => Math.min(120, Math.max(64, innerHeight * 0.14)));
+  // After the panel's open scale transition (160ms): 96px where there is room, 11% of a shorter window's height, never
+  // under 56px (1.0.50).
+  const wanted = await page.evaluate(() => Math.min(96, Math.max(56, innerHeight * 0.11)));
   await expect.poll(async () => Math.abs((await page.locator(".ga-welcome-img").evaluate((img) => img.getBoundingClientRect().height)) - wanted)).toBeLessThan(0.5);
+
+  // welcomeStyle bubble (1.0.50), an empty chat as a conversation: the image beside the greeting, no picture above it;
+  // the one beside the answer.
+  expect((await request.patch(`/v1/admin/widgets/${w.id}`, { headers, data: { theme: { ...(await theme()), welcomeStyle: "bubble" } } })).status()).toBe(200);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/demo?widget=${w.id}`);
+  await page.locator(".ga-launcher").click();
+  await expect(page.locator(".ga-greet.ga-with-icon > img.ga-msg-icon")).toHaveAttribute("src", MARK);
+  await expect(page.locator(".ga-welcome-img")).toHaveCount(0);
   await page.locator(".ga-suggestion").first().click();
   const icon = page.locator(".ga-msg-assistant.ga-with-icon > img.ga-msg-icon").first();
   await expect(icon).toHaveAttribute("src", MARK);
-  await expect.poll(() => loaded(".ga-msg-icon")).toBe(true);
+  await expect.poll(() => loaded(".ga-msg-assistant .ga-msg-icon")).toBe(true);
   // The answer starts after the picture, which sits at its top. Measured once the answer is complete (its row of actions
   // is there), both in one step: while an answer comes in, each part draws the message again with a new text box, so a
   // box found a moment earlier can be gone by the time it is measured.
@@ -73,6 +94,9 @@ test("the console saves the three pictures and previews where each goes; the wid
   await openPage(page, "widgets");
   await page.locator("tr", { hasText: "Pictures e2e" }).getByRole("button", { name: "Edit" }).click();
   const again = page.locator("dialog[open]").last();
+  await openCategory(page, "Appearance");
+  await again.locator('[name="theme.welcomeStyle"]').selectOption("hero");
+  await openCategory(page, "Images");
   for (const label of ["Header image (optional)", "Image beside the answers (optional)", "Picture in the welcome message (optional)"]) await again.getByLabel(label).fill("");
   await again.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => Object.keys(await theme()).filter((k) => ["headerIconUrl", "messageIconUrl", "welcomeImageUrl"].includes(k))).toEqual([]);

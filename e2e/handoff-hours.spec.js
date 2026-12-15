@@ -29,17 +29,18 @@ async function askOutside(page, widgetId) {
   return { panel, box };
 }
 
-test("outside the hours: the start screen says when the team is back; the form is off unless the widget turns it on", async ({ page, request }) => {
+test("outside the hours: the person button says when the team is back; the form is off unless the widget turns it on", async ({ page, request }) => {
   const w = await handoffWidget(request);
   try {
     await w.admin("PUT", "/operator-hours", { hours: closedNow() });
     await page.goto(`/demo?widget=${w.widget.id}&locale=it`);
     await page.getByRole("button", { name: "Assistente virtuale" }).click();
     const panel = page.locator(".ga-panel");
-    await expect(panel.locator(".ga-avail")).toHaveText(/^Il team torna .+\.$/);
-    await expect(panel.locator(".ga-avail")).toHaveAttribute("data-open", "false");
-    // The person button says it to screen readers.
-    await expect(panel.locator('button[aria-label^="Parla con un operatore. Il team torna"]')).toBeVisible();
+    // No line on the start screen (1.0.50): the person button's dot, and its name and tooltip, say it.
+    await expect(panel.locator(".ga-avail")).toHaveCount(0);
+    const person = panel.locator('button[aria-label^="Parla con un operatore. Il team torna"]');
+    await expect(person).toBeVisible();
+    await expect(person).toHaveAttribute("data-open", "false");
     // Off (the default): the closed text and the office's contacts, no form.
     const { box } = await askOutside(page, w.widget.id);
     await expect(box.locator("> span").first()).toHaveText(CLOSED);

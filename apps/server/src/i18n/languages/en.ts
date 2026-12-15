@@ -18,6 +18,7 @@ export default {
       executor_lost: "The answer was interrupted. Please try again.",
     },
     paused: "The assistant is paused for now. Please try again later.",
+    filesOnly: "I sent these file(s) without a question. Briefly say what they are about and ask how you can help.",
     handoff: DEFAULT_HANDOFF_MESSAGE,
     handoffOriginal: "Your request has been passed to the team. Their message, in its original language:",
     guardrailRefusal: DEFAULT_REFUSAL_MESSAGE,
@@ -29,7 +30,7 @@ export default {
     draftFailed: "The model did not return a draft. Try again, or check the model under AI models.",
     teamName: "Support team",
     officialStep: "Checking official websites",
-    officialNotOnSite: "This information is not on the site: I took it from the website of {source} ({link}).",
+    officialNotOnSite: "This information is not on the site: I took it from the website {source} ({link}).",
     quotesModeNotice: "The assistant answers with passages from its sources, without writing a summary.",
     handoffCard: {
       question: "Do you want to talk to a person?",

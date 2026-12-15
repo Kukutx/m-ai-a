@@ -57,7 +57,7 @@ function server(o: { config: Json | null; search?: boolean; searchVersion?: stri
         return json({
           widgetId: "wgt_1",
           assistant: { name: "Assistente", greeting: "Buongiorno", suggestions: ["Orari dell'anagrafe"], placeholder: null, disclaimer: "Risposte automatiche." },
-          theme: { accentColor: "#0066cc", mode: "light", position: "bottom-right", radius: 16, privacyUrl: NOTICE },
+          theme: { accentColor: "#0066cc", mode: "light", position: "bottom-right", radius: 16, privacyUrl: NOTICE, resumeConversation: "continue" },
           defaultLocale: "it",
           features: { feedback: true, sources: true, history: true, attachments: false, files: true, helpCenter: !!o.search },
           privacyAck: o.config,
@@ -180,6 +180,9 @@ describe("acknowledgement of the privacy notice before a file, a conversation or
     const s = server({ config: null });
     const w = mount();
     await withFile(w);
+    // Uploaded when picked (1.0.50) and refused: no error, the file waits for the question, which shows the notice.
+    await until(() => sentTo(s, "/attachments").length === 1 && !w.$(".ga-tray-busy"));
+    expect(w.$(".ga-ack")?.hidden ?? true).toBe(true);
     const input = w.$<HTMLTextAreaElement>(".ga-input")!;
     input.value = "È completo?";
     input.dispatchEvent(new Event("input"));
@@ -187,7 +190,7 @@ describe("acknowledgement of the privacy notice before a file, a conversation or
     await until(() => w.$(".ga-ack") && !w.$(".ga-ack")!.hidden);
     await until(() => w.root.activeElement === w.$(".ga-ack-btn"));
     // The file was refused before it was stored; nothing was asked.
-    expect(sentTo(s, "/attachments")).toHaveLength(1);
+    expect(sentTo(s, "/attachments")).toHaveLength(2);
     expect(sentTo(s, "/runs")).toEqual([]);
     expect(w.root.querySelectorAll(".ga-tray-item")).toHaveLength(1);
     expect(w.$(".ga-tray-error")).toBeNull();
@@ -199,7 +202,7 @@ describe("acknowledgement of the privacy notice before a file, a conversation or
     w.$<HTMLButtonElement>(".ga-send")!.click();
     await until(() => w.$(".ga-msg-assistant .ga-actions"));
     expect(sentTo(s, "/privacy-ack").map((r) => r.body)).toEqual([{ version: "v1" }]);
-    expect(sentTo(s, "/attachments")).toHaveLength(2);
+    expect(sentTo(s, "/attachments")).toHaveLength(3);
     expect(sentTo(s, "/runs")).toHaveLength(1);
   });
 

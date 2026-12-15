@@ -65,10 +65,13 @@ test("kept from the menu by keyboard: back in a new tab, History lists only it, 
     await ask(panel, SECOND);
     expect(await stored(page), "nothing in localStorage before the visitor chooses").toEqual([]);
 
-    // By keyboard: the menu opens on Enter, End reaches the item, its line under it is its description.
+    // By keyboard: the menu opens on Enter, End reaches Delete conversation (1.0.50) and the item is above it, its line
+    // under it is its description.
     await menuButton(panel).focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("End");
+    await expect(panel.getByRole("menuitem", { name: "Cancella conversazione" })).toBeFocused();
+    await page.keyboard.press("ArrowUp");
     const item = keepItem(panel);
     await expect(item).toBeFocused();
     await expect(item).toHaveAccessibleName("Conserva per 7 giorni");

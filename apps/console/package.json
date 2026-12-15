@@ -1,6 +1,6 @@
 {
   "name": "@m-ai-a/console",
-  "version": "1.0.49",
+  "version": "1.0.50",
   "private": true,
   "description": "The new admin console (React, preview): served by the server at /console/ when CONSOLE_PREVIEW is on.",
   "license": "Apache-2.0",
@@ -16,7 +16,7 @@
     "@m-ai-a/protocol": "workspace:*",
     "@m-ai-a/tokens": "workspace:*",
     "@m-ai-a/ui": "workspace:*",
-    "@tanstack/react-query": "^5.108.6",
+    "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-router": "^1.171.0",
     "lucide-react": "^1.88.0",
     "react": "^19.2.0",
@@ -31,7 +31,7 @@
     "happy-dom": "^21.0.4",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
-    "vite": "^8.3.8",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }
 }

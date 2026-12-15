@@ -16,6 +16,7 @@ export default {
       executor_lost: "回答已中断，请重试。",
     },
     paused: "助手暂时停用，请稍后再试。",
+    filesOnly: "我发送了这些文件，没有提问。请简要说明文件的内容，并问我需要什么帮助。",
     handoff: "已将你的请求转给人工客服，我们会尽快回复你。",
     handoffOriginal: "你的请求已转交给工作人员。以下是工作人员的留言（原文）：",
     guardrailRefusal: "抱歉，这个问题我无法协助。还有其他可以帮你的吗？",
@@ -27,7 +28,7 @@ export default {
     draftFailed: "模型没有返回草稿。请重试，或在“AI 模型”中检查模型。",
     teamName: "人工客服",
     officialStep: "正在查阅官方网站",
-    officialNotOnSite: "网站上没有这条信息，以下内容来自{source}的网站（{link}）。",
+    officialNotOnSite: "网站上没有这条信息，以下内容来自网站 {source}（{link}）。",
     quotesModeNotice: "助手直接引用资料来源中的段落作答，不另写摘要。",
     handoffCard: {
       question: "需要联系工作人员吗？",

@@ -1,4 +1,4 @@
-import { allowConsoleError, expect, expectAccessible, openPage, signIn, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, openCategory, openPage, signIn, test, withTestDatabase } from "./helpers.js";
 import { handoffWidget, openChat } from "./handoff-widget.js";
 
 // Asking before passing a visitor to a person, the wait's limit, cancelling and the office's contacts (1.0.47), as a
@@ -250,6 +250,7 @@ test("the console sets the confirmation, the limit and the office's contacts; th
     await openPage(page, "assistants");
     await page.getByRole("row", { name: new RegExp(w.assistant.name) }).getByRole("button", { name: "Edit" }).click();
     const dialog = page.locator("dialog[open]");
+    await openCategory(page, "Human handoff");
     const confirm = dialog.getByLabel("Ask for confirmation before passing the visitor to a person");
     await expect(confirm).toBeChecked();
     await expect(confirm).toHaveAccessibleDescription(/nothing reaches the team before Yes/);
@@ -284,6 +285,7 @@ test("the console sets the confirmation, the limit and the office's contacts; th
     allowConsoleError(page, /status of 400 .*\/v1\/admin\/assistants\//);
     await openPage(page, "assistants");
     await page.getByRole("row", { name: new RegExp(w.assistant.name) }).getByRole("button", { name: "Edit" }).click();
+    await openCategory(page, "Human handoff");
     await page.locator("dialog[open]").getByLabel("Office phone (optional)").fill("call us");
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     await expect(page.locator('dialog[open] [name="handoff.phone"]')).toHaveAttribute("aria-invalid", "true");
@@ -377,6 +379,9 @@ test("asked again some minutes after a hand-back, the wait ends while no page is
     // Later, another page of the site.
     const next = await context.newPage();
     const b = await openChat(next, w.widget.id);
+    // A new tab, after the page that had the chat open was closed: asked first whether to continue (theme.resumeConversation
+    // "ask", 1.0.50).
+    await b.panel.getByRole("button", { name: "Continua", exact: true }).click();
     await expect(b.panel.locator(".ga-busy")).toHaveCount(1);
     await expect(b.panel.locator(".ga-propose")).toHaveCount(0);
     await expect(b.panel.locator(".ga-system", { hasText: SAID_YES })).toHaveCount(2);

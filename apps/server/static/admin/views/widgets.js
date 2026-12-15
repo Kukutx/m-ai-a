@@ -1,5 +1,5 @@
 import { allowed, isOwner } from "../lib/auth.js";
-import { contrast, currentBrand } from "../lib/brand.js";
+import { contrast, currentBrand, shadeForWhite } from "../lib/brand.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { address, api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readOnly, safely, savedMeanwhile, showError, THEMES } from "../lib/ui.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
@@ -7,6 +7,7 @@ import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
 import { installation, installationLanguage, interfaceLanguages, languageBar, languageName, saveNotes, versionField, versionNotes, versionTexts, versionValue } from "../lib/languages.js";
 import { showsAssistantTexts, showsWidgetTexts } from "../lib/versionRules.js";
+import { fold, group, sectionFoot, sections } from "../lib/sections.js";
 
 export async function widgets(main) {
   const canWrite = allowed("config:write");
@@ -25,9 +26,9 @@ export async function widgets(main) {
   // The form opens with the widget, and the assistants it offers, as saved now: another administrator may have saved
   // them since this page loaded (an assistant made and chosen since then shows, so a save keeps it). Not once the
   // opener gave it up (the person left the page, say): the form belongs to the page it was asked on.
-  const edit = async (w, signal) => {
+  const edit = async (w, signal, section = null) => {
     const [now, assistantsNow] = await Promise.all([w && api("GET", `/widgets/${w.id}`), api("GET", "/assistants")]);
-    if (!signal.aborted) return widgetForm(now, assistantsNow, () => route(), settings);
+    if (!signal.aborted) return widgetForm(now, assistantsNow, () => route(), settings, section);
   };
   // From the pause dialog of a widget without a notice for every visitor: its form, on the Notice field.
   const addTexts = (w) => opener(async (e, signal) => (await edit(w, signal))?.showNotice(), forms)();
@@ -101,10 +102,12 @@ export async function widgets(main) {
     ),
   );
   // Links from the readiness check and the overview: open the widget (?open=<id>) or its readiness (?readiness=<id>), once.
+  // A link may name the category to open (?open=<id>&section=appearance).
   const open = list.find((w) => w.id === hashParam("open"));
+  const section = hashParam("section");
   const check = list.find((w) => w.id === hashParam("readiness"));
   if (open || check) history.replaceState(null, "", "#/widgets");
-  if (open) opener((e, signal) => edit(open, signal), forms)();
+  if (open) opener((e, signal) => edit(open, signal, section), forms)();
   else if (check) modal(tx("Readiness of {0}", check.name), readinessBox(check.id), { wide: true });
 }
 
@@ -670,8 +673,25 @@ function widgetLook(f, t, assistantsList) {
   const logo = currentBrand().logo;
   const ratio = (n) => new Intl.NumberFormat(LANG, { maximumFractionDigits: 1 }).format(n);
   const id = () => `widget-hint-${++hintIds}`;
-  const textWarn = h("p", { class: "notice warn small", id: id() });
-  const darkWarn = h("p", { class: "notice warn small", id: id() });
+  // Short notes beside the colour (the chat stays readable by itself): what the chat does, with a darker shade in one
+  // click that carries white text. Every style writes dark text on a colour white text does not reach 4.5:1 on.
+  const textText = h("span");
+  const darker = h("button", {
+    type: "button",
+    class: "btn small",
+    text: tx("Use a darker shade"),
+    // The focus stays in the colour field while the button is pressed: leaving it folds the field's help to one line,
+    // which moved the button up under the pointer, and the press never became a click.
+    onmousedown: (e) => e.preventDefault(),
+    onclick: () => {
+      f.accent.value = shadeForWhite(f.accent.value);
+      // As if typed: the preview, the notes and the unsaved mark follow.
+      f.accent.dispatchEvent(new Event("input", { bubbles: true }));
+      f.accent.focus();
+    },
+  });
+  const textWarn = h("div", { class: "accent-note warn", id: id() }, textText, darker);
+  const darkWarn = h("p", { class: "accent-note", id: id() });
   const brandNote = h("p", { id: id() });
   const urlField = field(tx("Image address"), f.iconUrl, tx("A square image at an https:// address. If it cannot be loaded (for example, the website blocks images from other addresses), the widget shows the built-in icon."));
   const movingField = field(
@@ -693,13 +713,16 @@ function widgetLook(f, t, assistantsList) {
   const welcomeField = field(
     tx("Picture in the welcome message (optional)"),
     f.welcomeImageUrl,
-    tx("An https:// address of a still picture shown above the greeting on the start screen (for example the mascot, square, shown 120 px high). If it cannot be loaded, the start screen shows without it."),
+    tx("An https:// address of a still picture shown above the greeting on the start screen (for example the mascot, square, shown at most 96 px high). If it cannot be loaded, the start screen shows without it."),
   );
   const shapeField = field(tx("Button shape"), f.launcherShape);
   const labelModeField = field(tx("Show button text"), f.launcherLabelMode, tx("On hover and focus: keeps only the button visible until the pointer rests on it."));
   const labelHelp = h("span");
   const stage = h("div", { class: "wl", "aria-hidden": "true" });
   const caption = h("p", { class: "small muted", text: tx("The image at the address is not shown in this preview.") });
+  // The language the preview shows (previewIn): the main texts until a language's tab is open in Texts for visitors.
+  const shownIn = h("p", { class: "small muted", hidden: true });
+  let previewLanguage = { code: () => null, text: () => undefined };
   let look = null;
 
   function update() {
@@ -707,18 +730,18 @@ function widgetLook(f, t, assistantsList) {
     const accent = f.accent.value;
     const preset = f.preset.value;
     const mode = f.mode.value;
-    // The colours the widget will use: the Institutional style darkens the accent for white text.
+    // The colours the widget will use: the Institutional style darkens the accent only where neither white nor dark text reaches 4.5:1.
     const used = preset === "institutional" && look ? look.accessibleAccent(accent) : accent;
     const text = look ? look.contrastText(used) : contrast(used, "#ffffff") >= 4.5 ? "#ffffff" : "#000000";
 
     // White text on the accent is the same ratio as the accent on the white panel.
     const onWhite = contrast(accent, WIDGET_BG.light);
     textWarn.hidden = preset === "institutional" || onWhite >= 4.5;
-    textWarn.textContent = tx("White text on this color has a contrast of only {0}:1; at least 4.5:1 is recommended. The widget stays readable by itself: it writes dark text on buttons in this color and uses a darker shade for links. For white text, choose a darker color.", ratio(onWhite));
+    textText.textContent = tx("White text on this color reaches only {0}:1, so the chat writes dark text on it.", ratio(onWhite));
     // Dark theme: text in the accent is made lighter by the widget; outlines and highlights need 3:1 (WCAG non-text contrast).
     const onDark = contrast(used, WIDGET_BG.dark);
     darkWarn.hidden = mode === "light" || onDark >= 3;
-    darkWarn.textContent = tx("On the dark theme this color has a contrast of only {0}:1 with the background, so outlines and highlights in this color are hard to see; at least 3:1 is needed. Choose a lighter color, or set the theme to Light.", ratio(onDark));
+    darkWarn.textContent = tx("On the dark theme the chat draws links, outlines and highlights in a lighter shade of this color ({0}:1 as it is), so they stay visible.", ratio(onDark));
     const warned = [textWarn, darkWarn].filter((p) => !p.hidden).map((p) => p.id).join(" ");
     if (warned) f.accent.setAttribute("aria-describedby", warned);
     else f.accent.removeAttribute("aria-describedby");
@@ -729,7 +752,10 @@ function widgetLook(f, t, assistantsList) {
     movingField.hidden = choice !== "url" && choice !== "brand";
     const header = !!f.headerIconUrl.value.trim();
     const answers = !!f.messageIconUrl.value.trim();
-    const greeting = !!f.welcomeImageUrl.value.trim();
+    // The start screen's picture belongs to the welcome page only.
+    const hero = f.welcomeStyle.value === "hero";
+    welcomeField.hidden = !hero;
+    const greeting = hero && !!f.welcomeImageUrl.value.trim();
     caption.hidden = choice !== "url" && !header && !answers && !greeting;
     brandNote.hidden = choice !== "brand";
     brandNote.className = logo ? "small muted" : "notice warn small";
@@ -757,7 +783,14 @@ function widgetLook(f, t, assistantsList) {
       span.innerHTML = choice === "url" ? IMAGE_GLYPH : (look?.iconSvg(choice, size) ?? "");
       return span;
     };
-    const label = look ? look.shortLabel(f.launcherLabel.value) : f.launcherLabel.value.trim();
+    // The texts that language's visitors read: its own, else the main ones.
+    const code = previewLanguage.code();
+    shownIn.hidden = !code;
+    shownIn.textContent = code ? tx("Texts: {0}", languageName(code)) : "";
+    const own = (key, input) => (code ? previewLanguage.text(key) : undefined) ?? input.value;
+    const rawLabel = own("launcherLabel", f.launcherLabel);
+    const intro = !!own("intro", f.intro).trim();
+    const label = look ? look.shortLabel(rawLabel) : rawLabel.trim();
     const name = assistantsList.find((a) => a.id === f.assistantId.value)?.name || tx("Assistant");
     // The button's style: without one, a pill with the button text, else round. A pill or a bubble without text shows the built-in name.
     const style = f.launcherStyle.value || (label ? "pill" : "icon");
@@ -781,7 +814,7 @@ function widgetLook(f, t, assistantsList) {
       words ? h("span", { class: "wl-words", text: words }) : null,
     );
     stage.style.cssText = `--wl-accent:${used};--wl-text:${text};--wl-size:${f.launcherSize.value || 56}px`;
-    stage.replaceChildren(
+    const parts = [
       h(
         "div",
         { class: `wl-head${mode === "dark" ? " dark" : ""}${preset === "institutional" ? " solid" : ""}` },
@@ -790,20 +823,41 @@ function widgetLook(f, t, assistantsList) {
           : h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18)),
         h("span", { class: "wl-name", text: name }),
       ),
+      // The start of the conversation: the greeting and the introduction as messages, or the welcome page. Pictures at
+      // an address are frames, as the console shows no image at an address.
+      h("div", { class: `wl-chat${mode === "dark" ? " dark" : ""}` }, ...(hero ? heroStart() : [bubbleStart()])),
       button,
-      // The start screen's picture and an answer's, when set: frames, as the console shows no image at an address.
-      answers || greeting
-        ? h(
-            "div",
-            { class: `wl-chat${mode === "dark" ? " dark" : ""}` },
-            greeting ? glyph("wl-welcome") : null,
-            h("span", { class: "wl-answer" }, answers ? glyph("wl-answer-icon") : null, h("span", { class: "wl-lines" }, h("i"), h("i"))),
-          )
-        : null,
-    );
+    ];
+    stage.replaceChildren(...parts.filter(Boolean));
+
+    function answerIcon() {
+      return f.messageAvatar.value === "hide" ? null : answers ? glyph("wl-answer-icon") : h("span", { class: "wl-answer-icon" }, picture(16));
+    }
+    function bubbleStart() {
+      const avatar = answerIcon();
+      return h(
+        "div",
+        { class: "wl-answer" },
+        avatar,
+        h("span", { class: "wl-bubbles" }, h("span", { class: "wl-bubble" }, h("i")), intro ? h("span", { class: "wl-bubble" }, h("i"), h("i")) : null),
+      );
+    }
+    // The welcome page, then the first answer, where the picture beside the answers shows.
+    function heroStart() {
+      return [
+        h(
+          "div",
+          { class: "wl-hero" },
+          greeting ? glyph("wl-welcome") : null,
+          h("span", { class: "wl-lines wl-title" }, h("i")),
+          intro ? h("span", { class: "wl-lines" }, h("i"), h("i")) : null,
+        ),
+        h("div", { class: "wl-answer" }, answerIcon(), h("span", { class: "wl-bubbles" }, h("span", { class: "wl-bubble" }, h("i"), h("i")))),
+      ];
+    }
   }
-  for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.launcherLabelMode, f.position, f.assistantId]) el.addEventListener("change", update);
-  for (const el of [f.accent, f.iconUrl, f.launcherLabel, f.headerIconUrl, f.messageIconUrl, f.welcomeImageUrl]) el.addEventListener("input", update);
+  for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.launcherLabelMode, f.position, f.assistantId, f.welcomeStyle, f.messageAvatar]) el.addEventListener("change", update);
+  for (const el of [f.accent, f.iconUrl, f.launcherLabel, f.headerIconUrl, f.messageIconUrl, f.welcomeImageUrl, f.intro]) el.addEventListener("input", update);
   update();
   loadLook().then((m) => {
     look = m;
@@ -812,17 +866,8 @@ function widgetLook(f, t, assistantsList) {
 
   return {
     warnings: [textWarn, darkWarn],
-    box: h(
-      "fieldset",
-      { class: "box" },
-      h("legend", { text: tx("Icon of the button and the header") }),
-      h(
-        "div",
-        { class: "two" },
-        h("div", { class: "wl-col" }, field(tx("Icon"), f.icon), brandNote, urlField, movingField, headerField, messageField, welcomeField),
-        h("div", { class: "wl-col" }, h("p", { class: "small muted", text: tx("Preview") }), stage, caption),
-      ),
-      h("div", { class: "two" }, field(tx("Button text"), f.launcherLabel, labelHelp), shapeField),
+    /** The button: its style and size, the icon or picture on it, its shape. */
+    button: [
       h(
         "div",
         { class: "two" },
@@ -833,8 +878,22 @@ function widgetLook(f, t, assistantsList) {
         ),
         field(tx("Button size"), f.launcherSize),
       ),
-      labelModeField,
-    ),
+      h("div", { class: "two" }, h("div", { class: "wl-col" }, field(tx("Icon"), f.icon), brandNote), shapeField),
+      urlField,
+      movingField,
+    ],
+    /** The button's text and when it shows. */
+    label: [h("div", { class: "two" }, field(tx("Button text"), f.launcherLabel, labelHelp), labelModeField)],
+    /** The chat's own pictures: header, answers, start screen. */
+    images: [headerField, messageField, welcomeField],
+    /** The live preview of the button and the header. */
+    preview: h("div", { class: "wl-preview" }, shownIn, stage, caption),
+    /** The preview in a language: `code()` the language whose texts it shows (null: the main ones), `text(key)` its own. */
+    previewIn: (language) => {
+      previewLanguage = language;
+      update();
+    },
+    refresh: () => update(),
     /** An image at an address keeps the saved built-in icon, shown when the image cannot be loaded. A moving image only with a still one. */
     value: () => {
       const choice = f.icon.value;
@@ -852,7 +911,7 @@ const BUILT_IN = () => tx("Main text: the built-in one, in the visitor's languag
  * The widget's texts in other languages: the language bar over the main texts (`main`), a tab per version with
  * the same texts, and the notes for Save. Fields are named after their place in the API (texts.<language>.…).
  */
-function widgetTexts(f, w, assistantsList, main) {
+function widgetTexts(f, w, assistantsList, main, onSelect = null) {
   const saved = w?.texts ?? {};
   const version = (code) => {
     const s = saved[code] ?? {};
@@ -876,7 +935,7 @@ function widgetTexts(f, w, assistantsList, main) {
       launcherLabel: text("launcherLabel", tx("Button text"), f.launcherLabel, { max: 40 }),
       teaser: text("teaser", tx("Hint message"), f.teaser, { max: 140 }),
       subtitle: text("subtitle", tx("Subtitle"), f.subtitle, { max: 80 }),
-      intro: text("intro", tx("Introduction"), f.intro, { max: 300, area: true }),
+      intro: text("intro", tx("Second message after the greeting"), f.intro, { max: 300, area: true }),
       suggestionsTitle: text("suggestionsTitle", tx("Heading of the suggested questions"), f.suggestionsTitle, { max: 60, builtIn: BUILT_IN() }),
       linksTitle: text("linksTitle", tx("Heading of the links"), f.linksTitle, { max: 60, builtIn: BUILT_IN() }),
       notice: text("notice", tx("Notice"), f.notice, { max: 200 }),
@@ -927,6 +986,7 @@ function widgetTexts(f, w, assistantsList, main) {
     codes: Object.keys(saved),
     mainLanguage: () => f.locale.value || null,
     version,
+    onSelect,
   });
   /** What to check before saving, in the form as it is now (the readiness check says the same of what is saved, as advice). */
   const notes = () => {
@@ -946,7 +1006,7 @@ function widgetTexts(f, w, assistantsList, main) {
   return { bar, notes };
 }
 
-function widgetForm(w, assistantsList, done, settings = null) {
+function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const canWrite = allowed("config:write");
   const t = w?.theme ?? {};
   // What an empty budget means: the Settings value, else the server's default (null = no limit).
@@ -984,6 +1044,21 @@ function widgetForm(w, assistantsList, done, settings = null) {
     ),
     feedbackStyle: choice([AS_STYLE(), ["icons", tx("Icons")], ["text", tx("Text (\"Was this answer helpful? Yes / No\")")]], t.feedbackStyle ?? ""),
     messageMeta: choice([AS_STYLE(), ["none", tx("Time only")], ["name-time", tx("Name and time")]], t.messageMeta ?? ""),
+    messageMetaShow: choice([["", tx("On hover or tap (default)")], ["always", tx("Always")]], t.messageMetaShow === "always" ? "always" : ""),
+    messageAvatar: choice([["", tx("Show")], ["hide", tx("Hide")]], t.messageAvatar === "hide" ? "hide" : ""),
+    // The style the widget shows: the API gives it also for widgets saved without one (with a picture, the welcome page),
+    // and Save sends the one chosen, so a picture left in the hidden field never brings the welcome page back.
+    welcomeStyle: choice([["bubble", tx("Welcome message")], ["hero", tx("Welcome page with picture")]], t.welcomeStyle === "hero" ? "hero" : "bubble"),
+    resumeConversation: choice(
+      [
+        ["", tx("Ask whether to continue (default)")],
+        ["continue", tx("Continue the conversation")],
+        ["new", tx("Start a new conversation")],
+      ],
+      t.resumeConversation === "continue" || t.resumeConversation === "new" ? t.resumeConversation : "",
+    ),
+    // Empty: the widget's default, 30 minutes.
+    resumeAfterMinutes: h("input", { type: "number", min: 0, max: 1440, step: 1, placeholder: "30", value: t.resumeAfterMinutes == null ? "" : String(t.resumeAfterMinutes) }),
     sections: choice([AS_STYLE(), ["true", tx("Yes")], ["false", tx("No")]], typeof t.sections === "boolean" ? String(t.sections) : ""),
     icon: choice([...BUILT_IN_ICONS(), ["brand", tx("Organization logo (from Console look)")], ["url", tx("Image at an address")]], iconChoice(t)),
     launcherShape: choice([AS_STYLE(), ["circle", tx("Round")], ["square", tx("Square")]], t.launcherShape ?? ""),
@@ -1042,6 +1117,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
     keepDays: h("input", { type: "number", min: 1, max: 30, step: 1, value: w?.features.keepDays ?? 7 }),
     voice: h("input", { type: "checkbox", checked: w ? w.features.voice : false }),
     attachments: h("input", { type: "checkbox", checked: w ? w.features.attachments : false }),
+    attachmentsToPerson: h("input", { type: "checkbox", checked: w?.features.attachmentsToPerson === true }),
     helpCenter: h("input", { type: "checkbox", checked: w ? w.features.helpCenter : false }),
     contactForm: h("input", { type: "checkbox", checked: w ? w.features.contactForm === true : false }),
   };
@@ -1128,7 +1204,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
   syncPrivacyNotice();
   // Each control is named after its place in the API, so a refused value is marked where it is.
   const PATHS = { origins: "allowedOrigins", locale: "defaultLocale", budget: "dailyTokenBudget", accent: "theme.accentColor", storage: "features.storage" };
-  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "helpCenter", "keep", "keepDays", "contactForm"];
+  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "contactForm"];
   const TOP = ["name", "assistantId", "access", "signInUrl", "signInMessage"];
   for (const [k, el] of Object.entries(f)) {
     if (el instanceof HTMLElement) el.name = PATHS[k] ?? (TOP.includes(k) ? k : FEATURES.includes(k) ? `features.${k}` : `theme.${k}`);
@@ -1141,14 +1217,23 @@ function widgetForm(w, assistantsList, done, settings = null) {
   const texts = widgetTexts(f, w, assistantsList, [
     h("div", { class: "two" }, field(tx("Default UI language"), f.locale, tx("The chat's language when the site does not set one, and the language of the texts below."))),
     field(tx("Subtitle"), f.subtitle, tx("A line under the chat title, e.g. the name of your organization.")),
-    field(tx("Introduction"), f.intro, tx("A paragraph under the greeting, e.g. what the assistant can help with.")),
+    field(tx("Second message after the greeting"), f.intro, tx("Short, e.g. what the assistant can help with. On the welcome page with picture it is the paragraph under the greeting.")),
     h("div", { class: "two" }, field(tx("Heading of the suggested questions"), f.suggestionsTitle), field(tx("Heading of the links"), f.linksTitle)),
     rowHint(tx("Shown only with start screen headings (Institutional style, or Start screen headings: Yes). Empty: the built-in heading, in the visitor's language."), f.suggestionsTitle, f.linksTitle),
     h("div", { class: "two" }, noticeField, field(tx("Notice link (optional)"), f.noticeUrl)),
     privacyNotice,
     f.privacyAck.el,
     f.links.el,
-  ]);
+  ], () => look.refresh());
+  // The preview shows the texts of the language whose tab is open here, as that language's visitors read them.
+  // A version in the main texts' own language is not used: the main texts then.
+  const previewCode = () => {
+    const code = texts.bar.current();
+    return code && code !== (f.locale.value || null) ? code : null;
+  };
+  look.previewIn({ code: previewCode, text: (key) => texts.bar.versions().get(previewCode())?.value()[key] });
+  texts.bar.el.addEventListener("input", () => look.refresh());
+  f.locale.addEventListener("change", () => look.refresh());
   // The texts in other languages as the form opened them. Left so, a save does not send them: versions someone else
   // saved meanwhile are kept (the API keeps what is not sent).
   const openedTexts = w && JSON.stringify(versionTexts(texts.bar.versions()));
@@ -1156,16 +1241,23 @@ function widgetForm(w, assistantsList, done, settings = null) {
   let baseUpdated = w?.updatedAt;
   const notes = saveNotes();
   const msg = h("div");
+  // Pause and Resume, at the top of General (they act at once, apart from Save): drawn once showNotice exists.
+  const pauseSlot = h("div");
+  const cats = widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, teaserHelp, placementHelp, pauseSlot, section });
   const form = h(
     "form",
     {
+      class: "sf-form",
       onsubmit: (e) => busySubmit(e, async () => {
         msg.replaceChildren();
         const origins = allowedSites(f.origins);
-        if (!origins) return;
+        if (!origins) return void cats.reveal(f.origins);
         // A language listed twice is marked on the main texts' tab: shown, also when another language's tab is open.
         const twice = f.privacyAck.listedTwice();
-        if (twice) return texts.bar.reveal(twice);
+        if (twice) {
+          cats.reveal(twice, false);
+          return texts.bar.reveal(twice);
+        }
         const body = {
           name: f.name.value.trim(),
           assistantId: f.assistantId.value,
@@ -1185,6 +1277,14 @@ function widgetForm(w, assistantsList, done, settings = null) {
             textSize: f.textSize.value || undefined,
             feedbackStyle: f.feedbackStyle.value || undefined,
             messageMeta: f.messageMeta.value || undefined,
+            // When the line under messages shows (1.0.50): left out at its default, on hover or tap.
+            messageMetaShow: f.messageMetaShow.value || undefined,
+            // The picture beside answers and what a chat opened again shows (1.0.50): left out at their defaults.
+            messageAvatar: f.messageAvatar.value || undefined,
+            // Always sent: absent, the API takes a widget with a welcome picture for the welcome page.
+            welcomeStyle: f.welcomeStyle.value,
+            resumeConversation: f.resumeConversation.value || undefined,
+            resumeAfterMinutes: f.resumeAfterMinutes.value.trim() === "" ? undefined : Math.round(Number(f.resumeAfterMinutes.value)),
             sections: f.sections.value ? f.sections.value === "true" : undefined,
             ...look.value(),
             launcherShape: f.launcherShape.value || undefined,
@@ -1234,6 +1334,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
             keepDays: f.keepDays.disabled ? w?.features.keepDays : f.keepDays.value === "" ? undefined : Number(f.keepDays.value),
             voice: f.voice.checked,
             attachments: f.attachments.checked,
+            attachmentsToPerson: f.attachmentsToPerson.checked,
             helpCenter: f.helpCenter.checked,
             contactForm: f.contactForm.checked,
           },
@@ -1260,113 +1361,18 @@ function widgetForm(w, assistantsList, done, settings = null) {
           } else showReadinessIfOpen({ widgetId: w.id }).catch(showError);
         } catch (err) {
           msg.replaceChildren(errorNotice(err, form));
-          // A refused text of another language: its tab is shown.
-          texts.bar.reveal(form.querySelector('[aria-invalid="true"]'));
+          // A refused value: its category is shown, and its language's tab when it is a text of another language.
+          const bad = form.querySelector('[aria-invalid="true"]');
+          if (bad) {
+            cats.reveal(bad, false);
+            texts.bar.reveal(bad);
+            bad.focus();
+          }
         }
       }),
     },
-    h("div", { class: "two" }, field(tx("Name"), f.name), field(tx("Assistant"), f.assistantId)),
-    field(tx("Allowed websites"), f.origins, tx("One website per line, e.g. https://www.example.com (https:// is added when missing); https://*.example.com covers its subdomains. Use * alone only for testing.")),
-    field(
-      tx("Who can use the assistant"),
-      f.access,
-      tx("Only people signed in to the site: the assistant answers only visitors your site has identified (MAiA.identify); the others see a short message with a button to your sign-in page and cannot ask questions. This limits traffic and model costs. Information meant for the public should normally stay open to all visitors."),
-    ),
-    signIn,
-    field(tx("Style"), f.preset, tx("Fonts, shapes and layout of the chat. The settings below apply on top of it; corner radius applies to the Default style only.")),
-    h(
-      "div",
-      { class: "two" },
-      h(
-        "div",
-        { class: "wl-col" },
-        field(tx("Accent color"), f.accent, tx("The Institutional style takes the color from the site when the site declares one, and uses this one otherwise. The other styles always use this color, unless the embed code has data-accent-color=\"auto\".")),
-        look.warnings,
-      ),
-      field(tx("Theme"), f.mode),
-    ),
-    h("div", { class: "two" }, field(tx("Corner radius"), f.radius), field(tx("Answer rating"), f.feedbackStyle, tx("Used when Feedback buttons is checked below."))),
-    h(
-      "div",
-      { class: "two" },
-      h(
-        "div",
-        { class: "wl-col" },
-        field(
-          tx("Font"),
-          f.font,
-          tx("As on the site: the chat takes the font of the page it is on. Other fonts: font names separated by commas; the site must load them, and the device's own font is used for any it does not have."),
-        ),
-        fontStackField,
-      ),
-      field(
-        tx("Text size"),
-        f.textSize,
-        tx("Applies to all the chat's text, on top of the text size each visitor has set in the browser, which the chat always follows."),
-      ),
-    ),
-    h(
-      "div",
-      { class: "two" },
-      field(tx("Line under messages"), f.messageMeta, tx("The line under the visitor's messages. Answers and replies always show who wrote them.")),
-      field(tx("Start screen headings"), f.sections, tx("Headings over the suggested questions and over the links.")),
-    ),
-    look.box,
-    h("div", { class: "two" }, field(tx("Hint message"), f.teaser, teaserHelp), field(tx("Show hint after (seconds)"), f.teaserDelay)),
-    h(
-      "div",
-      { class: "two" },
-      field(
-        tx("How the hint shows"),
-        f.teaserMode,
-        tx("With the suggested questions: the hint message, then the assistant's suggested questions in the visitor's language, 4 seconds each, at most three rounds, on the first page of the visit only. A click on a question asks it. Closing the hint or opening the chat stops it; for visitors who reduce motion, only the hint message shows."),
-      ),
-      checkWithHint(f.teaserOnHover, tx("Show the hint message on hover"), tx("When the pointer is on the button, and when it has the keyboard focus. It goes a second after the pointer leaves, or with Esc.")),
-    ),
-    h(
-      "div",
-      { class: "two" },
-      field(tx("Hint position"), f.teaserPlacement, placementHelp),
-      checkWithHint(f.teaserClosable, tx("Show close button on hint"), tx("Rotating hints always have a close button. With focus on the widget, Esc dismisses the hint.")),
-    ),
-    h(
-      "fieldset",
-      { class: "box" },
-      h("legend", { text: tx("Position and stacking") }),
-      h(
-        "div",
-        { class: "two" },
-        field(tx("Position"), f.position),
-        field(tx("Stacking order (z-index)"), f.zIndex, tx("Of the button. Empty: the style's value (1035 for Institutional, otherwise above everything on the page). Set it if the button covers cookie banners or menus, or they cover it.")),
-      ),
-      h("div", { class: "two" }, field(tx("Stacking order of the open chat (z-index)"), f.zIndexOpen, tx("Empty: above accessibility tools and cookie banners, so nothing covers the open chat. Set a lower value only if something on the site must stay on top of it."))),
-      h("div", { class: "two" }, field(tx("Distance from the side (px)"), f.offsetX), field(tx("Distance from the bottom (px)"), f.offsetY)),
-      rowHint(tx("0 to 400 px from the side and the bottom of the window, to move the button away from other floating buttons, such as accessibility tools or \"back to top\". Empty: the style's value."), f.offsetX, f.offsetY),
-    ),
-    texts.bar.el,
-    h(
-      "div",
-      { class: "two" },
-      field(
-        tx("Daily token budget"),
-        f.budget,
-        tx("Tokens this widget may use per day, counted for this widget only. Empty: the budget in Settings. When it runs out, the widget answers only with quotes and links from your knowledge until midnight UTC."),
-      ),
-    ),
-    h("div", { class: "row" }, h("label", { class: "check" }, f.feedback, tx("Feedback buttons")), h("label", { class: "check" }, f.sources, tx("Show sources")), h("label", { class: "check" }, f.history, tx("Conversation history"))),
-    field(tx("Where the conversation is kept"), f.storage, tx("Only in the open tab: the conversation is forgotten when the visitor closes the tab, so on shared computers, as in libraries and at public counters, the next person does not see it.")),
-    keepBox,
-    checkWithHint(f.voice, tx("Voice input"), tx("Voice input uses the browser's speech recognition; Chrome and Edge send the audio to their vendor's speech service, Safari may process it on the device.")),
-    checkWithHint(f.attachments, tx("Attachments"), tx("Visitors can attach files (PDF, Word, text) and screenshots. Files work with any language model; images need a model that can see them (see AI models).")),
-    checkWithHint(f.helpCenter, tx("Help center tabs"), tx("Home, Messages and Help tabs at the bottom of the panel. Help lists the knowledge as articles visitors can browse, search and read.")),
-    checkWithHint(
-      f.contactForm,
-      tx("Leave-a-contact form"),
-      tx("When nobody from the team can answer (after the wait limit, or outside operator hours), visitors may leave an e-mail or a phone number and a short message, shown in the Inbox. Turn it on only once your privacy notice covers it."),
-    ),
-    notes.el,
-    msg,
-    canWrite ? h("div", { class: "row" }, notes.for(h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") }))) : null,
+    cats.el,
+    sectionFoot(notes, msg, canWrite ? h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") }) : null),
   );
   // Tab names, counts and the notes follow the form.
   const sync = () => {
@@ -1382,11 +1388,265 @@ function widgetForm(w, assistantsList, done, settings = null) {
   // The Notice field, on the main texts' tab: where "Pause and add a notice" sends the person, with what it does after.
   const showNotice = () => {
     noticeStays.hidden = false;
+    cats.reveal(f.notice, false);
     texts.bar.reveal(f.notice);
   };
   // Pause and Resume act at once, apart from Save: the list behind follows.
-  const dlg = modal(w ? (canWrite ? tx("Edit {0}", w.name) : w.name) : tx("New widget"), w ? h("div", {}, pauseBox(w, done, showNotice), form) : form, { wide: true });
+  if (w) pauseSlot.append(pauseBox(w, done, showNotice));
+  const dlg = modal(w ? (canWrite ? tx("Edit {0}", w.name) : w.name) : tx("New widget"), form, { full: true });
   return { showNotice };
+}
+
+/**
+ * The widget's settings in categories (lib/sections.js), as mature consoles group them: general, appearance, the button
+ * and its hint, images, texts, messages, privacy choices, the code to embed. `section`: the category to show first.
+ */
+function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, teaserHelp, placementHelp, pauseSlot, section }) {
+  const two = (...kids) => h("div", { class: "two" }, ...kids);
+  const toTexts = h("button", { type: "button", class: "btn small", text: tx("Open Texts for visitors"), onclick: () => cats.select("texts", true) });
+  const embed = h("div", { class: "sf-embed" });
+  const cats = sections({
+    start: section,
+    items: [
+      {
+        key: "general",
+        label: tx("General"),
+        intro: tx("Name, assistant, the websites the chat runs on and who may use it."),
+        content: [
+          pauseSlot,
+          group(null, null, two(field(tx("Name"), f.name), field(tx("Assistant"), f.assistantId)), field(tx("Allowed websites"), f.origins, tx("One website per line, e.g. https://www.example.com (https:// is added when missing); https://*.example.com covers its subdomains. Use * alone only for testing."))),
+          group(
+            tx("Access"),
+            null,
+            field(
+              tx("Who can use the assistant"),
+              f.access,
+              tx("Only people signed in to the site: the assistant answers only visitors your site has identified (MAiA.identify); the others see a short message with a button to your sign-in page and cannot ask questions. This limits traffic and model costs. Information meant for the public should normally stay open to all visitors."),
+            ),
+            signIn,
+          ),
+          fold(
+            tx("Usage limit"),
+            !!w?.dailyTokenBudget,
+            two(
+              field(
+                tx("Daily token budget"),
+                f.budget,
+                tx("Tokens this widget may use per day, counted for this widget only. Empty: the budget in Settings. When it runs out, the widget answers only with quotes and links from your knowledge until midnight UTC."),
+              ),
+            ),
+          ),
+        ],
+      },
+      {
+        key: "appearance",
+        label: tx("Appearance"),
+        intro: tx("Style, colors and text of the chat."),
+        content: [
+          group(
+            null,
+            null,
+            field(tx("Style"), f.preset, tx("Fonts, shapes and layout of the chat. The settings below apply on top of it; corner radius applies to the Default style only.")),
+            two(
+              h(
+                "div",
+                { class: "wl-col" },
+                field(tx("Accent color"), f.accent, tx("The Institutional style takes the color from the site when the site declares one, and uses this one otherwise. The other styles always use this color, unless the embed code has data-accent-color=\"auto\".")),
+                look.warnings,
+              ),
+              field(tx("Theme"), f.mode),
+            ),
+            two(
+              field(tx("Corner radius"), f.radius),
+              field(
+                tx("Start of the conversation"),
+                f.welcomeStyle,
+                tx("Welcome message: the greeting and the introduction are the chat's first messages, as in most chats. Welcome page: a large picture, the greeting as a heading and the introduction under it."),
+              ),
+            ),
+          ),
+          group(
+            tx("Font and text size"),
+            null,
+            two(
+              h(
+                "div",
+                { class: "wl-col" },
+                field(
+                  tx("Font"),
+                  f.font,
+                  tx("As on the site: the chat takes the font of the page it is on. Other fonts: font names separated by commas; the site must load them, and the device's own font is used for any it does not have."),
+                ),
+                fontStackField,
+              ),
+              field(tx("Text size"), f.textSize, tx("Applies to all the chat's text, on top of the text size each visitor has set in the browser, which the chat always follows.")),
+            ),
+          ),
+        ],
+      },
+      {
+        key: "button",
+        label: tx("Button and hint"),
+        intro: tx("The button that opens the chat, and the hint that invites visitors to ask."),
+        content: [
+          group(tx("Button"), null, ...look.button),
+          group(tx("Button text"), null, ...look.label),
+          group(
+            tx("Hint"),
+            null,
+            two(field(tx("Hint message"), f.teaser, teaserHelp), field(tx("Show hint after (seconds)"), f.teaserDelay)),
+            two(
+              field(
+                tx("How the hint shows"),
+                f.teaserMode,
+                tx("With the suggested questions: the hint message, then the assistant's suggested questions in the visitor's language, 4 seconds each, at most three rounds, on the first page of the visit only. A click on a question asks it. Closing the hint or opening the chat stops it; for visitors who reduce motion, only the hint message shows."),
+              ),
+              field(tx("Hint position"), f.teaserPlacement, placementHelp),
+            ),
+            checkWithHint(f.teaserOnHover, tx("Show the hint message on hover"), tx("When the pointer is on the button, and when it has the keyboard focus. It goes a second after the pointer leaves, or with Esc.")),
+            checkWithHint(f.teaserClosable, tx("Show close button on hint"), tx("Rotating hints always have a close button. With focus on the widget, Esc dismisses the hint.")),
+          ),
+          group(
+            tx("Position on the page"),
+            null,
+            two(field(tx("Position"), f.position)),
+            two(field(tx("Distance from the side (px)"), f.offsetX), field(tx("Distance from the bottom (px)"), f.offsetY)),
+            rowHint(tx("0 to 400 px from the side and the bottom of the window, to move the button away from other floating buttons, such as accessibility tools or \"back to top\". Empty: the style's value."), f.offsetX, f.offsetY),
+          ),
+          fold(
+            tx("Stacking order"),
+            w?.theme?.zIndex != null || w?.theme?.zIndexOpen != null,
+            two(
+              field(tx("Stacking order (z-index)"), f.zIndex, tx("Of the button. Empty: the style's value (1035 for Institutional, otherwise above everything on the page). Set it if the button covers cookie banners or menus, or they cover it.")),
+              field(tx("Stacking order of the open chat (z-index)"), f.zIndexOpen, tx("Empty: above accessibility tools and cookie banners, so nothing covers the open chat. Set a lower value only if something on the site must stay on top of it.")),
+            ),
+          ),
+        ],
+      },
+      {
+        key: "images",
+        label: tx("Images"),
+        intro: tx("Pictures inside the chat: in the header, beside the answers and on the start screen."),
+        content: [group(null, null, ...look.images)],
+      },
+      {
+        key: "texts",
+        label: tx("Texts for visitors"),
+        intro: tx("Header, start screen, notice, privacy notice and links, in each language."),
+        content: [texts.bar.el],
+      },
+      {
+        key: "messages",
+        label: tx("Messages"),
+        intro: tx("What the conversation shows around the questions and answers."),
+        content: [
+          group(
+            tx("Author and time"),
+            null,
+            two(
+              field(tx("Under the visitor's messages"), f.messageMeta, tx("The time, or their name and the time. Answers and replies always show who wrote them.")),
+              field(
+                tx("When author and time show"),
+                f.messageMetaShow,
+                tx("Who wrote each message and when. On hover it stays out of the way until the pointer, the keyboard focus or a tap reaches the message; screen readers always read it."),
+              ),
+            ),
+          ),
+          group(
+            tx("Answers and start screen"),
+            null,
+            h("div", { class: "row" }, h("label", { class: "check" }, f.feedback, tx("Feedback buttons")), h("label", { class: "check" }, f.sources, tx("Show sources")), h("label", { class: "check" }, f.history, tx("Conversation history"))),
+            two(field(tx("Answer rating"), f.feedbackStyle, tx("Used when Feedback buttons is checked.")), field(tx("Assistant picture beside answers"), f.messageAvatar, tx("The icon or the image beside the answers (Images). Hidden: answers use the whole width."))),
+            two(field(tx("Start screen headings"), f.sections, tx("Headings over the suggested questions and over the links."))),
+            checkWithHint(f.helpCenter, tx("Help center tabs"), tx("Home, Messages and Help tabs at the bottom of the panel. Help lists the knowledge as articles visitors can browse, search and read.")),
+          ),
+        ],
+      },
+      {
+        key: "privacy",
+        label: tx("Privacy and features"),
+        fullHelp: true,
+        intro: tx("Choices about visitors' data: decide them with your data protection officer."),
+        content: [
+          group(
+            tx("Conversation"),
+            null,
+            field(tx("Where the conversation is kept"), f.storage, tx("Only in the open tab: the conversation is forgotten when the visitor closes the tab, so on shared computers, as in libraries and at public counters, the next person does not see it.")),
+            keepBox,
+            two(
+              field(
+                tx("When the chat is opened again"),
+                f.resumeConversation,
+                tx("On a shared computer, whoever opens the chat next does not see the previous conversation until they choose to continue it. If the chat stays open while changing page, the conversation continues."),
+              ),
+              field(
+                tx("New conversation after minutes without activity"),
+                f.resumeAfterMinutes,
+                tx("After this time without activity the chat opens again with a new conversation, without asking. 0 = never."),
+              ),
+            ),
+          ),
+          group(
+            tx("Features"),
+            tx("Off until you turn them on."),
+            checkWithHint(f.voice, tx("Voice input"), tx("Voice input uses the browser's speech recognition; Chrome and Edge send the audio to their vendor's speech service, Safari may process it on the device.")),
+            checkWithHint(f.attachments, tx("Attachments"), tx("Visitors can attach files (PDF, Word, text) and screenshots. Files work with any language model; images need a model that can see them (see AI models).")),
+            checkWithHint(
+              f.attachmentsToPerson,
+              tx("Files to the team"),
+              tx("While someone from the team handles a conversation, visitors can send them images and documents (PDF, Word, text), also ones the assistant cannot read. The files reach the team and are kept with the conversation. Turn it on only once your privacy notice covers it."),
+            ),
+            checkWithHint(
+              f.contactForm,
+              tx("Leave-a-contact form"),
+              tx("When nobody from the team can answer (after the wait limit, or outside operator hours), visitors may leave an e-mail or a phone number and a short message, shown in the Inbox. Turn it on only once your privacy notice covers it."),
+            ),
+          ),
+          group(tx("Privacy notice"), tx("The privacy notice address and the confirmation that visitors have read it are with the texts, one per language."), h("div", { class: "row" }, toTexts)),
+        ],
+      },
+      {
+        key: "embed",
+        label: tx("Embed code"),
+        hidden: !w,
+        intro: tx("The code to paste on the pages of an allowed website, and what may still be missing."),
+        content: [embed],
+        // Read when the category is first shown.
+        onShow: () => w && embedCode(w, embed),
+      },
+    ],
+    // The preview beside every category: what the button and the header look like as the form is now.
+    aside: [
+      h("p", { class: "sf-aside-title", text: tx("Preview") }),
+      look.preview,
+      w ? h("a", { class: "btn small", href: `/demo?widget=${encodeURIComponent(w.id)}&locale=${encodeURIComponent(w.defaultLocale ?? LANG)}`, target: "_blank", rel: "noopener", text: tx("Try the saved widget") }) : null,
+    ],
+  });
+  return cats;
+}
+
+/** The widget's code to embed, with Copy, the readiness check and the attributes for developers. */
+async function embedCode(w, box) {
+  box.replaceChildren(h("p", { class: "muted", text: tx("Loading…") }));
+  try {
+    const { html } = await api("GET", `/widgets/${w.id}/snippet`);
+    box.replaceChildren(
+      group(
+        null,
+        null,
+        h("p", { text: tx("Paste before </body> on any page of an allowed website:") }),
+        h("pre", { text: html }),
+        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness of {0}", w.name), readinessBox(w.id), { wide: true }) })),
+      ),
+      fold(
+        tx("For developers"),
+        false,
+        h("p", { class: "small muted", text: tx("Optional attributes: data-locale, data-position, data-preset (default, institutional, minimal, rounded), data-accent-color (a color, or \"auto\" for the site's brand color), data-mode, data-z-index, data-z-index-open, data-offset-x and data-offset-y (distance in px from the side and the bottom), data-storage (local, or session to forget the conversation when the tab is closed), data-nonce (CSP nonce for the widget's styles; default: the script's own), data-icon, data-icon-url, data-launcher-label, data-teaser, data-teaser-delay, data-open, data-launcher=\"false\". An attribute on the page wins over the settings saved here. JavaScript API: window.MAiA (open, close, toggle, ask, setContext, identify, on).") }),
+      ),
+    );
+  } catch (err) {
+    box.replaceChildren(errorNotice(err));
+  }
 }
 
 /**

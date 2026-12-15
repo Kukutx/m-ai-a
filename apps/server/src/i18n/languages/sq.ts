@@ -17,6 +17,7 @@ export default {
       executor_lost: "Përgjigjja u ndërpre. Provoni sërish.",
     },
     paused: "Asistenti është pezulluar për momentin. Provoni sërish më vonë.",
+    filesOnly: "I dërgova këta skedarë pa pyetje. Thuaj shkurt për çfarë bëhet fjalë dhe pyet si mund të më ndihmosh.",
     handoff: "E kam përcjellë kërkesën tuaj te një operator. Do t'ju përgjigjemi sa më shpejt të jetë e mundur.",
     handoffOriginal: "Kërkesa juaj iu përcoll stafit. Ja mesazhi i stafit, në gjuhën origjinale:",
     guardrailRefusal: "Më vjen keq, nuk mund t'ju ndihmoj me këtë kërkesë. A mund t'ju ndihmoj me diçka tjetër?",
@@ -29,7 +30,7 @@ export default {
     draftFailed: "Modeli nuk ktheu asnjë draft. Provoni sërish ose kontrolloni modelin te Modelet e IA.",
     teamName: "Operator",
     officialStep: "Po kontrollohen faqet zyrtare",
-    officialNotOnSite: "Ky informacion nuk gjendet në faqe: e kam marrë nga faqja e {source} ({link}).",
+    officialNotOnSite: "Ky informacion nuk gjendet në faqe: e kam marrë nga faqja {source} ({link}).",
     quotesModeNotice: "Asistenti përgjigjet me pjesë nga burimet, pa shkruar një përmbledhje.",
     handoffCard: {
       question: "Dëshironi të flisni me një operator?",
