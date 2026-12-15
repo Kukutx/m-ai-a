@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 // Between two people on one tab: nothing of the first may show to the second, at any moment, and nothing of the
-// first stays in memory. Two organisations, A and B, behind a mocked server; B's answers come only when the test
+// first stays in memory. Two organisations, A and B, behind a mocked server; held answers come only when the test
 // releases them.
 import { act, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, bridgeSignOut } from "../src/session/api";
+import { api, bridgeSignOut, download } from "../src/session/api";
 import { SessionProvider, useQueryKey, useSession } from "../src/session/session";
 
 interface Held {
@@ -24,23 +24,41 @@ const ME = {
   A: { type: "user", id: "user-a", name: "Anna (Org A)", email: "anna@a.example", role: "owner", permissions: [], tenantId: "tenant-a", brand: {} },
   B: { type: "user", id: "user-b", name: "Bruno (Org B)", email: "bruno@b.example", role: "admin", permissions: [], tenantId: "tenant-b", brand: {} },
 } as const;
+type Who = keyof typeof ME;
 
-/** The mocked server: /me and /logout answer at once; /org answers each credential's organisation when released. */
-function server(release: Partial<Record<"A" | "B", Held>>) {
+/**
+ * The mocked server. A credential it does not know, or one in `refused`, gets 401. /org answers each credential's
+ * organisation, when released if held; /usage/export answers when the test releases it, and does not stop for an
+ * abort (the whole answer can be on its way before the abort reaches it).
+ */
+function server(held: { org?: Partial<Record<Who, Held>>; file?: Held } = {}) {
+  const seen = { refused: new Set<string>(), org: {} as Partial<Record<Who, AbortSignal | null>>, file: null as AbortSignal | null };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const path = String(input);
-    const who = String((init?.headers as Record<string, string>)?.Authorization ?? "").replace("Bearer ", "") as "A" | "B";
-    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-    if (path === "/v1/admin/me") return json(ME[who]);
+    const who = String((init?.headers as Record<string, string>)?.Authorization ?? "").replace("Bearer ", "");
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+    if (!(who in ME) || seen.refused.has(who)) return json({ error: { code: "unauthenticated", message: "Sign in again." } }, 401);
+    if (path === "/v1/admin/me") return json(ME[who as Who]);
     if (path === "/v1/admin/logout") return new Response(null, { status: 204 });
     if (path === "/v1/admin/org") {
-      const held = release[who];
-      const body = held ? await held.promise : { name: `Organisation ${who}` };
+      seen.org[who as Who] = init?.signal ?? null;
+      const h = held.org?.[who as Who];
+      const body = h ? await h.promise : { name: `Organisation ${who}` };
       init?.signal?.throwIfAborted();
       return json(body);
     }
+    if (path.startsWith("/v1/admin/usage/export") && held.file) {
+      seen.file = init?.signal ?? null;
+      const { status } = (await held.file.promise) as { status: number };
+      if (status !== 200) return json({ error: { code: "unauthenticated", message: "Sign in again." } }, status);
+      return new Response(`organisation,questions\nOrganisation ${who},3\n`, {
+        status: 200,
+        headers: { "Content-Type": "text/csv", "Content-Disposition": 'attachment; filename="usage.csv"' },
+      });
+    }
     return new Response(null, { status: 404 });
   });
+  return seen;
 }
 
 function Org() {
@@ -73,6 +91,18 @@ function start() {
 const kept = (client: QueryClient) => JSON.stringify(client.getQueryCache().getAll().map((q) => q.state.data ?? null));
 const settle = () => act(async () => await new Promise((r) => setTimeout(r, 0)));
 
+/** B signs in with their organisation held, and B's screen is recorded from then on: it must never show A. */
+async function secondPersonNeverSeesFirst(shown: string[], b: Held, stop: () => void) {
+  shown.length = 0;
+  await act(() => session.signedIn("B"));
+  await settle();
+  expect(screen.getByText("Loading")).toBeTruthy();
+  await act(async () => b.resolve({ name: "Organisation B" }));
+  await screen.findByText("Organisation B");
+  stop();
+  expect(shown.join("\n")).not.toContain("Organisation A");
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
   bridgeSignOut();
@@ -81,34 +111,53 @@ afterEach(() => {
 describe("between two people on one tab", () => {
   it("forgets the first person's answers at sign-out, and the second never sees them while their own are slow", async () => {
     const b = hold();
-    server({ B: b });
+    server({ org: { B: b } });
     const { client, shown, stop } = start();
     await act(() => session.signedIn("A"));
     await screen.findByText("Organisation A");
 
     await act(() => session.signOut());
     expect(kept(client)).not.toContain("Organisation A");
-
-    shown.length = 0;
-    await act(() => session.signedIn("B"));
-    await settle();
-    expect(screen.getByText("Loading")).toBeTruthy();
-    await act(async () => b.resolve({ name: "Organisation B" }));
-    await screen.findByText("Organisation B");
-    stop();
-    expect(shown.join("\n")).not.toContain("Organisation A");
+    await secondPersonNeverSeesFirst(shown, b, stop);
   });
 
-  it("drops an answer for the first person that arrives after the second has signed in", async () => {
+  it("forgets everything when a signed-in request is refused (the session ended), and the next person never sees it", async () => {
+    const b = hold();
+    const seen = server({ org: { B: b } });
+    const { client, shown, stop } = start();
+    await act(() => session.signedIn("A"));
+    await screen.findByText("Organisation A");
+
+    seen.refused.add("A");
+    await act(() => client.refetchQueries());
+    await settle();
+    expect(session.state).toEqual({ status: "signed-out", ended: true });
+    expect(client.getQueryCache().getAll()).toEqual([]);
+    await secondPersonNeverSeesFirst(shown, b, stop);
+  });
+
+  it("forgets what the memory still holds when someone signs in", async () => {
+    server({});
+    const { client } = start();
+    // However it got there (an answer from before, a page of the sign-in screens), it is not the next person's.
+    client.setQueryData(["tenant-a", "user:user-a", "org"], { name: "Organisation A" });
+    await act(() => session.signedIn("B"));
+    await screen.findByText("Organisation B");
+    expect(kept(client)).not.toContain("Organisation A");
+    expect(client.getQueryCache().getAll().map((q) => q.queryKey)).toEqual([["tenant-b", "user:user-b", "org"]]);
+  });
+
+  it("stops the first person's requests and drops an answer for them that arrives after the second has signed in", async () => {
     const a = hold();
     const b = hold();
-    server({ A: a, B: b });
+    const seen = server({ org: { A: a, B: b } });
     const { client, shown, stop } = start();
     await act(() => session.signedIn("A"));
     await settle();
     expect(screen.getByText("Loading")).toBeTruthy();
 
     await act(() => session.signOut());
+    expect(seen.org.A?.aborted).toBe(true);
     await act(() => session.signedIn("B"));
     await settle();
     shown.length = 0;
@@ -122,6 +171,46 @@ describe("between two people on one tab", () => {
     expect(client.getQueryCache().getAll().every((q) => q.queryKey[0] === "tenant-b")).toBe(true);
   });
 
+  it.each([
+    ["the file", 200],
+    ["a refusal", 401],
+  ])("never saves a file the first person asked for once they have gone, and %s arriving late leaves the second signed in", async (_, status) => {
+    const file = hold();
+    const seen = server({ file });
+    const saved = vi.spyOn(URL, "createObjectURL");
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    start();
+    await act(() => session.signedIn("A"));
+    await screen.findByText("Organisation A");
+    const exported = download("/v1/admin/usage/export?format=csv", "usage.csv").then(
+      () => "saved",
+      (err: Error) => err.name,
+    );
+    await settle();
+
+    await act(() => session.signOut());
+    expect(seen.file?.aborted).toBe(true);
+    await act(() => session.signedIn("B"));
+    await screen.findByText("Organisation B");
+    await act(async () => file.resolve({ status }));
+    expect(await exported).not.toBe("saved");
+    await settle();
+    expect(saved).not.toHaveBeenCalled();
+    expect(clicked).not.toHaveBeenCalled();
+    expect(session.state).toMatchObject({ status: "signed-in", me: { tenantId: "tenant-b" } });
+  });
+
+  it("takes a credential refused at sign-in as a failed sign-in, not as an ended session", async () => {
+    server({});
+    const { client } = start();
+    client.setQueryData(["auth", "methods"], { keyFirst: true });
+    await act(() => expect(session.signedIn("a mistyped key")).rejects.toMatchObject({ status: 401 }));
+    await settle();
+    expect(session.state).toEqual({ status: "signed-out", ended: false });
+    // The sign-in screen keeps what it loaded, so it stays on the key and its error, without a reload.
+    expect(client.getQueryData(["auth", "methods"])).toEqual({ keyFirst: true });
+  });
+
   it("keys every answer by the organisation and the person", async () => {
     server({});
     const { client } = start();
@@ -130,13 +219,23 @@ describe("between two people on one tab", () => {
     expect(client.getQueryCache().getAll().map((q) => q.queryKey.slice(0, 2))).toEqual([["tenant-a", "user:user-a"]]);
   });
 
-  it("builds every page's query key through useQueryKey", () => {
-    // The sign-in screens read only what anyone may see (the brand, the ways to sign in), before anyone is signed in.
+  it("builds every key it gives the query client through useQueryKey", () => {
+    // Keys written by hand: an option's `queryKey` not made by `key(…)`, a shorthand `{ queryKey }`, and the first
+    // argument of every client call that takes a key or filters, unless it is `key(…)` or an object (whose
+    // `queryKey` the first rule reads). The sign-in screens read only what anyone may see, before anyone signs in.
+    const HAND_BUILT = [
+      /\bqueryKey\s*:(?!\s*key\()[^,}\n]*/g,
+      /[{,]\s*queryKey\s*(?=[,}])/g,
+      /\.(?:getQueryData|setQueryData|getQueryState|getQueryDefaults|setQueryDefaults|getQueriesData|setQueriesData|invalidateQueries|refetchQueries|cancelQueries|removeQueries|resetQueries|isFetching|fetchQuery|prefetchQuery|ensureQueryData|fetchInfiniteQuery|prefetchInfiniteQuery|ensureInfiniteQueryData)\s*(?:<[^(]*>)?\(\s*(?![{)]|key\()[^,)\n]*/g,
+    ];
     const SRC = join(import.meta.dirname, "..", "src");
     const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? files(join(dir, n)) : [join(dir, n)]));
     const offenders = files(SRC)
       .filter((f) => /\.tsx?$/.test(f) && !/[\\/]signin[\\/]/.test(f))
-      .flatMap((f) => [...readFileSync(f, "utf8").matchAll(/queryKey:(?!\s*key\()[^,}]*/g)].map((m) => `${f.slice(SRC.length)}: ${m[0]}`));
+      .flatMap((f) => {
+        const text = readFileSync(f, "utf8");
+        return HAND_BUILT.flatMap((rule) => [...text.matchAll(rule)].map((m) => `${f.slice(SRC.length)}: ${m[0].trim()}`));
+      });
     expect(offenders).toEqual([]);
   });
 });

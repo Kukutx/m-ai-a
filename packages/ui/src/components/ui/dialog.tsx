@@ -103,10 +103,13 @@ function DialogFooter({
   showCloseButton?: boolean
 }) {
   return (
+    // m-ai-a: in a dialog that scrolls inside, the actions stay in view at its foot, on the dialog's background; the
+    // negative margins take the footer to the dialog's edges (its padding, 6) and over the gap above it (4); it stays
+    // above a focused item scrolled under it (toggle-group items rise to z-10 on focus).
     <div
       data-slot="dialog-footer"
       className={cn(
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        "sticky bottom-0 z-10 -mx-6 -mt-4 -mb-6 flex flex-col-reverse gap-2 bg-background px-6 pt-4 pb-6 sm:flex-row sm:justify-end",
         className
       )}
       {...props}

@@ -330,8 +330,9 @@ function ExportDialog({ days }: { days: Period }) {
         return download(`/v1/admin/usage/export?${query}`, "usage.csv");
       });
       setOpen(false);
-    } catch {
-      setFailed(true);
+    } catch (err) {
+      // Stopped because the person changed: nothing failed for them to read.
+      if ((err as Error).name !== "AbortError") setFailed(true);
     } finally {
       setBusy(false);
     }

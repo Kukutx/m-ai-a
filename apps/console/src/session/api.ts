@@ -12,19 +12,20 @@
 /** Fixed console header (§2.3 check 1). Its name is a placeholder until the server reads it. */
 export const CONSOLE_HEADER = "X-M-AI-A-Console";
 
-let bridgeCredential: string | null = null;
+/** One sign-in's credential. A new sign-in is a new object, even with the same text (a typed admin key). */
+let bridge: { credential: string } | null = null;
 
 /** Development bridge: the credential today's sign-in returned, in memory. */
 export function bridgeSignIn(credential: string): void {
-  bridgeCredential = credential;
+  bridge = { credential };
 }
 
 export function bridgeSignOut(): void {
-  bridgeCredential = null;
+  bridge = null;
 }
 
 export function bridgeSignedIn(): boolean {
-  return bridgeCredential !== null;
+  return bridge !== null;
 }
 
 /** An error the server answered, with its stable code and reason (AGENTS.md: errors carry a code). */
@@ -50,14 +51,17 @@ export interface CallOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
+  /** Development bridge: a credential to check before it is signed in (its refusal ends no session). */
+  credential?: string;
 }
 
 /** One request, refused or not: the response when the server agreed, else an ApiError with its code. */
 async function request(path: string, opts: CallOptions, accept: string): Promise<Response> {
   const headers: Record<string, string> = { Accept: accept, [CONSOLE_HEADER]: "1" };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
-  const signedIn = bridgeCredential !== null && path.startsWith("/v1/");
-  if (signedIn) headers.Authorization = `Bearer ${bridgeCredential}`;
+  // The sign-in this request is sent for: a refusal ends that sign-in only, never one made since.
+  const sentFor = opts.credential !== undefined ? { credential: opts.credential } : path.startsWith("/v1/") ? bridge : null;
+  if (sentFor) headers.Authorization = `Bearer ${sentFor.credential}`;
   let res: Response;
   try {
     res = await fetch(path, {
@@ -76,8 +80,8 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
   const body: unknown = await res.json().catch(() => null);
   const e = (body as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error;
   const err = new ApiError(res.status, e?.code ?? "unknown", e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText);
-  if (res.status === 401 && signedIn) {
-    bridgeCredential = null;
+  if (res.status === 401 && sentFor !== null && sentFor === bridge) {
+    bridge = null;
     onEnded?.();
   }
   throw err;
@@ -89,16 +93,37 @@ export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
   return (await res.json().catch(() => null)) as T;
 }
 
+/** Files still on their way; `abortDownloads` stops them when the person changes. */
+const downloads = new Set<AbortController>();
+
+/** Between two people: a file the last one asked for is never saved once they are gone. */
+export function abortDownloads(): void {
+  for (const c of downloads) c.abort();
+  downloads.clear();
+}
+
 /** A file the server makes (a CSV export), saved by the browser under the server's name for it, else `fallbackName`. */
 export async function download(path: string, fallbackName: string, opts: CallOptions = {}): Promise<void> {
-  const res = await request(path, opts, "*/*");
-  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
-  const url = URL.createObjectURL(await res.blob());
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  const own = new AbortController();
+  downloads.add(own);
+  const { signal } = own;
+  if (opts.signal?.aborted) own.abort(opts.signal.reason);
+  opts.signal?.addEventListener("abort", () => own.abort(opts.signal?.reason), { once: true });
+  try {
+    const res = await request(path, { ...opts, signal }, "*/*");
+    const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
+    const blob = await res.blob();
+    // The answer can be whole before the abort reaches it: check again before anything is saved.
+    signal.throwIfAborted();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } finally {
+    downloads.delete(own);
+  }
 }
