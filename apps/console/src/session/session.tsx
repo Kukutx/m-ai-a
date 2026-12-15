@@ -5,6 +5,10 @@
  * answer kept in memory is dropped before anything is drawn for the next person, as TanStack Query advises for a
  * sign-out. And every key of the signed-in person's data starts with their organisation and themselves
  * (`useQueryKey`), so an answer for one person can never be read under another's.
+ *
+ * A session that ends on its own while signed in (it expired, or the key was revoked) keeps the pages as they are,
+ * under a sign-in (`expired`), as the classic console's "Sign in again": the same person signing in again goes on
+ * where they were, with what they typed; anyone else starts afresh.
  */
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -13,7 +17,7 @@ import { abortDownloads, api, bridgeSignIn, bridgeSignOut, onSessionEnded } from
 
 export type SessionState =
   | { status: "signed-out"; ended: boolean }
-  | { status: "signed-in"; me: Me };
+  | { status: "signed-in"; me: Me; expired?: boolean };
 
 interface SessionApi {
   state: SessionState;
@@ -43,9 +47,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [queryClient]);
 
   React.useEffect(() => {
-    onSessionEnded(() => void forget().then(() => setState({ status: "signed-out", ended: true })));
+    onSessionEnded(() => setState((s) => (s.status === "signed-in" ? { ...s, expired: true } : s)));
     return () => onSessionEnded(null);
-  }, [forget]);
+  }, []);
 
   const value = React.useMemo<SessionApi>(
     () => ({
@@ -54,6 +58,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         // A credential refused here is a failed sign-in, not an ended session: it is sent with this check only.
         const me = await api<Me>("/v1/admin/me", { credential });
         bridgeSignIn(credential);
+        const before = state.status === "signed-in" && state.expired ? state.me : null;
+        if (before && before.tenantId === me.tenantId && before.type === me.type && before.id === me.id) {
+          // The same person again: the pages go on as they were, and read their data again.
+          setState({ status: "signed-in", me });
+          void queryClient.invalidateQueries();
+          return;
+        }
         await forget();
         setState({ status: "signed-in", me });
       },
@@ -66,7 +77,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       can: (permission) =>
         permission === null || (state.status === "signed-in" && (state.me.permissions as string[]).includes(permission)),
     }),
-    [state, forget],
+    [state, forget, queryClient],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

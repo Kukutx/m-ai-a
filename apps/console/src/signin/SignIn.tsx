@@ -34,7 +34,8 @@ type Step =
   | { kind: "codes"; codes: string[]; token: string }
   | { kind: "codes-left"; left: number; token: string };
 
-export function SignIn({ ended = false }: { ended?: boolean }) {
+/** `ended`: the session ended (it says so); `kept`: over the pages, which keep what was typed (SignInAgain). */
+export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?: boolean }) {
   const { t } = useI18n();
   const session = useSession();
   const methods = useQuery({ queryKey: ["auth", "methods"], queryFn: () => api<AuthMethods>("/auth/methods") });
@@ -110,7 +111,10 @@ export function SignIn({ ended = false }: { ended?: boolean }) {
       return (
         <PasswordStep
           methods={methods.data}
-          notice={current.notice ?? (ended ? t("Your session ended. Sign in again to go on.") : undefined)}
+          notice={
+            current.notice ??
+            (kept ? t("Your session ended. Sign in again to go on: what you typed is kept.") : ended ? t("Your session ended. Sign in again to go on.") : undefined)
+          }
           onAnswer={follow}
           onKey={() => openSub({ kind: "key" })}
           onForgot={() => openSub({ kind: "forgot" })}

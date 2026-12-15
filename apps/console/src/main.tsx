@@ -6,18 +6,16 @@ import { RouterProvider } from "@tanstack/react-router";
 import { I18nProvider, initialLang } from "@m-ai-a/ui/i18n";
 import { TooltipProvider } from "@m-ai-a/ui/components/tooltip";
 import { applyTheme, savedTheme } from "@m-ai-a/ui/lib/theme";
-import { startTouchReach } from "@m-ai-a/ui/lib/touch-reach";
 import { CATALOGS } from "./i18n";
 import { ThemeProvider } from "./prefs";
 import { router } from "./router";
 import { ApiError } from "./session/api";
 import { SessionProvider, useSession } from "./session/session";
 import { SignIn } from "./signin/SignIn";
+import { SignInAgain } from "./signin/SignInAgain";
 
 // Before the first paint: light or dark as the person chose.
 applyTheme(savedTheme());
-// On a touch screen, controls also answer a finger in the room around them (the kit's touch-target).
-startTouchReach();
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -32,7 +30,13 @@ const queryClient = new QueryClient({
 function Root() {
   const { state } = useSession();
   if (state.status !== "signed-in") return <SignIn ended={state.ended} />;
-  return <RouterProvider router={router} />;
+  return (
+    <>
+      {/* Drawn afresh for another person; for the same one signing in again, it stays as it was. */}
+      <RouterProvider key={`${state.me.tenantId}:${state.me.type}:${state.me.id}`} router={router} />
+      {state.expired ? <SignInAgain /> : null}
+    </>
+  );
 }
 
 createRoot(document.getElementById("root")!).render(

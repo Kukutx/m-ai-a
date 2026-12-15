@@ -23,6 +23,7 @@ const hold = (): Held => {
 const ME = {
   A: { type: "user", id: "user-a", name: "Anna (Org A)", email: "anna@a.example", role: "owner", permissions: [], tenantId: "tenant-a", brand: {} },
   B: { type: "user", id: "user-b", name: "Bruno (Org B)", email: "bruno@b.example", role: "admin", permissions: [], tenantId: "tenant-b", brand: {} },
+  C: { type: "user", id: "user-c", name: "Carla (Org A)", email: "carla@a.example", role: "admin", permissions: [], tenantId: "tenant-a", brand: {} },
 } as const;
 type Who = keyof typeof ME;
 
@@ -125,7 +126,7 @@ describe("between two people on one tab", () => {
     await secondPersonNeverSeesFirst(shown, b, stop);
   });
 
-  it("forgets everything when a signed-in request is refused (the session ended), and the next person never sees it", async () => {
+  it("keeps the page under the sign-in when the session ends on its own; another person then starts afresh, never seeing the first", async () => {
     const b = hold();
     const seen = server({ org: { B: b } });
     const { client, shown, stop } = start();
@@ -135,9 +136,49 @@ describe("between two people on one tab", () => {
     seen.refused.add("A");
     await act(() => client.refetchQueries());
     await settle();
-    expect(session.state).toEqual({ status: "signed-out", ended: true });
-    expect(client.getQueryCache().getAll()).toEqual([]);
+    // The first person's own page stays as it was, under the sign-in (SignInAgain), what they typed included.
+    expect(session.state).toEqual({ status: "signed-in", me: ME.A, expired: true });
+    expect(screen.getByText("Organisation A")).toBeTruthy();
     await secondPersonNeverSeesFirst(shown, b, stop);
+    expect(kept(client)).not.toContain("Organisation A");
+    expect(session.state).toEqual({ status: "signed-in", me: ME.B });
+  });
+
+  it("starts afresh when a colleague of the same organisation signs in where the session ended", async () => {
+    const seen = server({});
+    const { client } = start();
+    await act(() => session.signedIn("A"));
+    await screen.findByText("Organisation A");
+    seen.refused.add("A");
+    await act(() => client.refetchQueries());
+    await settle();
+
+    await act(() => session.signedIn("C"));
+    await screen.findByText("Organisation C");
+    expect(kept(client)).not.toContain("Organisation A");
+    expect(session.state).toEqual({ status: "signed-in", me: ME.C });
+  });
+
+  it("lets the same person go on where they were after signing in again, the page's data read again and never dropped", async () => {
+    const seen = server({});
+    const { client, shown, stop } = start();
+    await act(() => session.signedIn("A"));
+    await screen.findByText("Organisation A");
+    seen.refused.add("A");
+    await act(() => client.refetchQueries());
+    await settle();
+    expect(session.state).toMatchObject({ expired: true });
+
+    seen.refused.delete("A");
+    const before = vi.mocked(fetch).mock.calls.length;
+    shown.length = 0;
+    await act(() => session.signedIn("A"));
+    await settle();
+    stop();
+    expect(session.state).toEqual({ status: "signed-in", me: ME.A });
+    expect(screen.getByText("Organisation A")).toBeTruthy();
+    expect(shown.join("\n")).not.toContain("Loading");
+    expect(vi.mocked(fetch).mock.calls.slice(before).map(([path]) => String(path))).toContain("/v1/admin/org");
   });
 
   it("forgets what the memory still holds when someone signs in", async () => {
