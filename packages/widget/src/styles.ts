@@ -39,7 +39,7 @@ export const STYLES = /* css */ `
   --ga-panel-top:min(var(--ga-offset-y),20px);
   /* components */
   --ga-header-bg:transparent;--ga-header-fg:inherit;--ga-header-border:var(--ga-border);--ga-header-button:var(--ga-muted);
-  --ga-header-button-hover:var(--ga-surface);--ga-label-color:var(--ga-muted);--ga-label-weight:600;--ga-label-case:none;--ga-label-spacing:normal;--ga-disclaimer-align:center;--ga-user-bg:var(--ga-surface);--ga-user-fg:inherit;
+  --ga-header-button-hover:var(--ga-surface);--ga-label-color:var(--ga-muted);--ga-label-weight:600;--ga-label-case:none;--ga-label-spacing:normal;--ga-label-size:var(--ga-fs-sm);--ga-disclaimer-align:center;--ga-user-bg:var(--ga-surface);--ga-user-fg:inherit;
   --ga-launcher-bg:var(--ga-accent);--ga-launcher-fg:var(--ga-accent-text);--ga-launcher-radius:50%;--ga-launcher-pill-radius:26px;--ga-launcher-border:none;
   --ga-launcher-shadow:0 6px 24px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.12)}
 :host([data-ga-scheme=dark]){--ga-bg:#17181b;--ga-fg:#ececee;--ga-muted:#a4a8b1;--ga-faint:#8e939c;--ga-border:#2c2e33;--ga-surface:#25272c;
@@ -152,7 +152,7 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
    in view), never under 56px; none at 480px or less (below). */
 .ga-welcome-img{display:block;align-self:flex-start;width:auto;height:clamp(56px,11vh,96px);max-width:100%;object-fit:contain}
 .ga-section{display:flex;flex-direction:column;gap:6px}
-.ga-section-title{margin:4px 0 0;font-size:var(--ga-fs-sm);line-height:1.4;font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
+.ga-section-title{margin:4px 0 0;font-size:var(--ga-label-size);line-height:1.4;font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
 .ga-section .ga-suggestions{margin-top:0}
 .ga-notice{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);
   background:var(--ga-surface-2);color:var(--ga-fg);text-decoration:none;font-size:var(--ga-fs-sm);line-height:1.45}
@@ -255,7 +255,7 @@ a.ga-cite:hover,button.ga-cite:hover,.ga-content a.ga-cite:hover{background:var(
 
 /* The sources: a compact list, rows without boxes (1.0.50). */
 .ga-sources{margin-top:12px;display:flex;flex-direction:column;gap:0}
-.ga-sources-label{margin-bottom:2px;font-size:var(--ga-fs-sm);font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
+.ga-sources-label{margin-bottom:2px;font-size:var(--ga-label-size);font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
 .ga-source{display:flex;gap:8px;align-items:flex-start;padding:5px 6px;margin-inline:-6px;border:0;border-radius:var(--ga-radius-sm);color:inherit;text-decoration:none;font-size:var(--ga-fs-sm);line-height:1.4;background:none}
 a.ga-source:hover,button.ga-source:hover{background:var(--ga-surface-2)}
 a.ga-source:hover span,button.ga-source:hover span{text-decoration:underline;text-underline-offset:2px}
@@ -453,7 +453,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-author-dot{flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--ga-accent-ui,var(--ga-accent))}
 /* Related questions as quick replies (1.0.50): small chips that wrap, at most 3, in every preset. */
 .ga-followups{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:12px}
-.ga-followups-label{font-size:var(--ga-fs-sm);font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
+.ga-followups-label{font-size:var(--ga-label-size);font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
 .ga-followup{max-width:100%;text-align:start;font:inherit;font-size:var(--ga-fs-sm);line-height:1.35;color:var(--ga-accent-link);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-bubble);padding:8px 14px;cursor:pointer}
 .ga-followup:hover{background:var(--ga-surface-2);border-color:var(--ga-accent-ui,var(--ga-accent))}
 /* help center tabs (Home, Messages, Help) */
