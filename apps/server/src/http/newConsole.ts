@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Hono } from "hono";
 import type { AppEnv, Services } from "./env.js";
+import { themedPage } from "./consolePage.js";
 import { serveDir } from "./static.js";
 
 /** The console's page rule (console design §6.2 point 1): no weaker than the classic console's, with three additions. */
@@ -25,7 +26,8 @@ export function resolveNewConsoleDir(configured: string | undefined): string {
   return configured ?? join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "console", "dist");
 }
 
-export function newConsoleRoutes(app: Hono<AppEnv>, s: Pick<Services, "cfg" | "log">, dir: string): void {
+/** `theme`: the installation's console theme, written into the page (consolePage.ts). */
+export function newConsoleRoutes(app: Hono<AppEnv>, s: Pick<Services, "cfg" | "log">, dir: string, theme: () => Promise<string>): void {
   if (!s.cfg.CONSOLE_PREVIEW) return;
   if (!existsSync(join(dir, "index.html"))) s.log.warn({ dir }, "new console not built; run `pnpm build` (/console/ answers 404)");
   const serve = serveDir({
@@ -33,10 +35,11 @@ export function newConsoleRoutes(app: Hono<AppEnv>, s: Pick<Services, "cfg" | "l
     cacheControl: (rel) => (rel.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache"),
     headers: { "content-security-policy": NEW_CONSOLE_CSP, "referrer-policy": "no-referrer" },
   });
+  const page = themedPage(join(dir, "index.html"), theme, { "content-security-policy": NEW_CONSOLE_CSP, "referrer-policy": "no-referrer" });
   app.get("/console", (c) => c.redirect("/console/"));
   app.get("/console/*", async (c) => {
     const rel = c.req.path.slice("/console/".length);
     if (rel.startsWith("assets/") || ROOT_FILES.has(rel)) return (await serve(c, rel)) ?? c.notFound();
-    return (await serve(c, "index.html")) ?? c.notFound();
+    return (await page(c)) ?? c.notFound();
   });
 }

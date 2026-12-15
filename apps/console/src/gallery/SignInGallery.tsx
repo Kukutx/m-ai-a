@@ -6,14 +6,14 @@
  * poweredByLogo; images only as addresses on this server).
  */
 import { useRouterState } from "@tanstack/react-router";
-import type { AuthMethods, ConsoleBrand } from "@m-ai-a/protocol";
+import type { AuthMethods, ConsoleBrand, SignInPage } from "@m-ai-a/protocol";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { currentThemeName, setThemeName } from "@m-ai-a/ui/lib/theme";
 import * as React from "react";
 import { NotFoundPage } from "../pages/ClassicPage";
 import { AppShell } from "../shell/AppShell";
 import { useSession } from "../session/session";
-import { SignInPreview, type SignInLook, type SignInPage } from "../signin/AuthLayout";
+import { SignInPreview, type SignInLook } from "../signin/AuthLayout";
 import { RecoveryCodesView } from "../signin/RecoveryCodes";
 import { TotpEnrolmentView } from "../signin/TotpEnrolment";
 import { CodesLeftStep, ForgotSentStep, ForgotStep, LinkInvalidStep, SecondFactorStep, SetPasswordStep, SetupStep, SignInStep } from "../signin/screens";

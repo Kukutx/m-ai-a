@@ -324,7 +324,7 @@ function modelValue(t) {
 function traceDialog(t) {
   // Values start under their labels, so they line up when one card holds more (a second line, a detail).
   const stat = (k, [v, detail] = [], title = undefined) =>
-    h("div", { class: "card stat kpi", title }, h("div", {}, h("div", { class: "v", style: "font-size:18px", text: v }), detail), h("div", { class: "k", text: k }));
+    h("div", { class: "card stat kpi", title }, h("div", {}, h("div", { class: "v", style: "font-size:1.125rem", text: v }), detail), h("div", { class: "k", text: k }));
   const section = (title, content) => h("div", { style: "margin-top:16px" }, h("h3", { style: "margin:0 0 6px", text: title }), content);
   modal(
     tx("Answer details"),

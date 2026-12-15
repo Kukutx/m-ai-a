@@ -7,7 +7,7 @@
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { SignInBrand } from "@m-ai-a/protocol";
+import type { SignInBrand, SignInPage } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { IconTile } from "@m-ai-a/ui/components/icon-tile";
@@ -21,24 +21,10 @@ import { PrefsMenu } from "../shell/PrefsMenu";
 import { SupportLine } from "../shell/SupportLine";
 
 /**
- * The installation's sign-in page (the server's `brand.page`, 1.0.51): every field optional, null = not shown (the
- * texts: the product's own). Images are addresses on the installation's own server.
+ * The sign-in brand with the installation's page (texts and images, null = not shown) and theme, which servers from
+ * 1.0.51 add; the gallery tries any part of the page.
  */
-export interface SignInPage {
-  title: string | null;
-  text: string | null;
-  logo: string | null;
-  logoName: string | null;
-  mascot: string | null;
-  background: string | null;
-  serviceText: string | null;
-  serviceLogo: string | null;
-  poweredByName: string | null;
-  poweredByLogo: string | null;
-}
-
-/** The sign-in brand with the installation's page and theme, which servers from 1.0.51 add. */
-export type SignInLook = SignInBrand & { page?: Partial<SignInPage>; theme?: string | null };
+export type SignInLook = Omit<SignInBrand, "page" | "theme"> & { page?: Partial<SignInPage>; theme?: string | null };
 
 /** The gallery's stand-in for the server's brand, to show every step with or without the installation's images. */
 const Preview = React.createContext<{ brand: SignInLook; returning: boolean } | null>(null);
