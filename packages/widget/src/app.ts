@@ -298,6 +298,9 @@ class App {
       window.removeEventListener("popstate", this.onPopState);
       window.removeEventListener("storage", this.onStorage);
       document.removeEventListener("visibilitychange", this.onVisibility);
+      // A widget started again (the React package) leaves none of these behind.
+      this.mediaDark?.removeEventListener?.("change", this.onDark);
+      this.mediaFull?.removeEventListener?.("change", this.onFull);
       this.panel?.remove();
     },
     isOpen: () => this.opened,
@@ -593,6 +596,8 @@ class App {
     if (mark && (history.state as Record<string, unknown> | null)?.[HISTORY_KEY] === mark) history.back();
   }
 
+  private readonly onDark = () => this.applyTheme();
+  private readonly onFull = () => this.syncLauncher();
   /** A hidden page does not look at the chat (see Human.look). */
   private readonly onVisibility = () => this.opened && this.chat.human.look(!document.hidden);
   /** The privacy notice acknowledged (or the record dropped) in another tab: the block follows; so do offers answered there. */
@@ -921,8 +926,8 @@ class App {
         this.close();
       } else if (e.key === "Tab" && this.mediaFull?.matches && !ctx.options.inline) this.trapFocus(e);
     });
-    this.mediaDark?.addEventListener?.("change", () => this.applyTheme());
-    this.mediaFull?.addEventListener?.("change", () => this.syncLauncher());
+    this.mediaDark?.addEventListener?.("change", this.onDark);
+    this.mediaFull?.addEventListener?.("change", this.onFull);
 
     this.applyConfig();
     this.renderChat();

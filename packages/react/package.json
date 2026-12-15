@@ -1,0 +1,55 @@
+{
+  "name": "@m-ai-a/react",
+  "version": "1.0.49",
+  "description": "React component and hook for the m-ai-a assistant: put it in your own admin panel or app, inline or as a button.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "keywords": [
+    "m-ai-a",
+    "react",
+    "nextjs",
+    "assistant",
+    "chat",
+    "widget"
+  ],
+  "homepage": "https://github.com/Kukutx/m-ai-a/blob/main/docs/react.md",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kukutx/m-ai-a.git",
+    "directory": "packages/react"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node check-build.mjs",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "happy-dom": "^21.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

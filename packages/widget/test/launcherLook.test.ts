@@ -47,7 +47,13 @@ let lookMode: "load" | "fail" | "hold";
 let held: HTMLScriptElement | undefined;
 /** The chat UI's file never arrives (the chat is still on its way). */
 let holdApp: boolean;
-const release = () => held!.onload!(new Event("load"));
+/** The file arrives: as the browser runs it, it installs window.__mAiALook (once per page: each test is a new page). */
+let lookFn: Window["__mAiALook"];
+const arrive = (s: HTMLScriptElement) => {
+  window.__mAiALook = lookFn;
+  s.onload!(new Event("load"));
+};
+const release = () => arrive(held!);
 let images: HTMLImageElement[];
 
 const WIDGET = "wgt_look";
@@ -76,6 +82,8 @@ async function load(theme: Record<string, unknown> = {}, extra: Record<string, u
   s.setAttribute("data-widget-id", WIDGET);
   for (const [k, v] of Object.entries(attrs)) s.setAttribute(k, v);
   document.head.appendChild(s);
+  // Each load is a new page: the button-style file is not there yet.
+  delete window.__mAiALook;
   vi.resetModules();
   await import("../src/loader.js");
   await settle();
@@ -117,8 +125,10 @@ function recordingApp() {
 }
 
 beforeAll(async () => {
-  // The file as the browser runs it: it installs window.__mAiALook.
+  // The file's code; window.__mAiALook is there only once the file has come (arrive).
   await import("../src/launcher-look.js");
+  lookFn = window.__mAiALook;
+  delete window.__mAiALook;
 });
 beforeEach(() => {
   sessionStorage.clear();
@@ -135,7 +145,7 @@ beforeEach(() => {
     if (!(n instanceof HTMLScriptElement) || !n.src.endsWith("/widget/launcher.test.js")) return append(n);
     lookRequests++;
     if (lookMode == "hold") held = n;
-    else queueMicrotask(() => (lookMode == "fail" ? n.onerror!(new Event("error")) : n.onload!(new Event("load"))));
+    else queueMicrotask(() => (lookMode == "fail" ? n.onerror!(new Event("error")) : arrive(n)));
     return n;
   });
   const create = document.createElement.bind(document);
@@ -151,7 +161,7 @@ afterEach(() => {
   } catch {
     /* already gone */
   }
-  for (const k of ["MAiA", "__mAiAMount", "MAiAConfig"]) delete g[k];
+  for (const k of ["MAiA", "__mAiAMount", "MAiAConfig", "__mAiALook"]) delete g[k];
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -196,6 +206,21 @@ describe("a widget that sets none of the 1.0.47 button settings", () => {
 });
 
 describe("button styles (launcherStyle, launcherSize)", () => {
+  it("the key listener goes with the widget (destroy, as the React package does before it starts the widget again)", async () => {
+    const add = vi.spyOn(document, "addEventListener");
+    const remove = vi.spyOn(document, "removeEventListener");
+    try {
+      await load({ launcherStyle: "pill", launcherLabel: "Chiedi a noi" });
+      const keys = add.mock.calls.filter(([type, , opts]) => type == "keydown" && opts === true).map(([, fn]) => fn);
+      expect(keys).toHaveLength(1);
+      api().destroy();
+      expect(remove.mock.calls.some(([type, fn, opts]) => type == "keydown" && fn === keys[0] && opts === true)).toBe(true);
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  });
+
   it("each style marks the button and brings its rules; the size sets the token; the button waits for the file", async () => {
     for (const [style, cls] of [
       ["icon", "ga-l-icon"],
