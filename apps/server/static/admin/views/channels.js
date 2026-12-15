@@ -5,7 +5,7 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, hashParam, headRow, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readOnly, safely, showError, technicalDetails } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, hashParam, headRow, MAX_TOKEN_BUDGET, modal, opener, ownerNote, readOnly, safely, showError, technicalDetails } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
@@ -288,7 +288,7 @@ function connectionForm(w, c, assistants, adapters) {
     let input;
     if (f.kind === "secret") {
       // Write-only: the saved value is never shown, only that there is one (to those who only read, in words).
-      if (!write) return readout(label, c?.secrets?.[f.name] ? tx("saved") : tx("Not set"), null, false);
+      if (!write) return field(label, h("span", { style: "font-weight:normal", text: c?.secrets?.[f.name] ? tx("saved") : tx("Not set") }));
       input = h("input", { name: `secrets.${f.name}`, type: "password", autocomplete: "off", placeholder: c?.secrets?.[f.name] ? tx("Saved: leave empty to keep it") : "" });
     } else if (f.kind === "generated") {
       // Shown only to those who may change the channel (the server sends it to them alone).
@@ -307,7 +307,7 @@ function connectionForm(w, c, assistants, adapters) {
     }
     inputs.set(f, input);
     // An address moved to another origin: the saved secrets sent there are cleared on saving unless typed again (said here first).
-    const moved = f.kind === "url" && write ? h("p", { class: "small warn", "aria-live": "polite", hidden: true }) : null;
+    const moved = f.kind === "url" && write ? h("p", { class: "small warn", style: "margin:0", "aria-live": "polite", hidden: true }) : null;
     if (moved) {
       const saved = originOf(String(value ?? ""));
       const cleared = adapter.fields.filter((x) => x.kind === "secret" && c?.secrets?.[x.name] && (x.sentTo ? x.sentTo.includes(f.name) : true));
@@ -321,7 +321,7 @@ function connectionForm(w, c, assistants, adapters) {
     return [field(label + (f.required || c?.missing?.includes(f.name) ? " *" : ""), input, hint), moved];
   };
   // Settings rarely changed (a gateway's address, an API version) are folded away.
-  const advanced = adapter.fields.filter((f) => f.advanced).map(row).filter(Boolean).flat().filter(Boolean);
+  const advanced = adapter.fields.filter((f) => f.advanced).flatMap(row).filter(Boolean);
   const folded = h("details", { class: "fold" }, h("summary", { text: tx("Advanced settings") }), h("div", { style: "display:grid;gap:10px" }, advanced));
   const assistant = h("select", { name: "assistant" }, assistants.map((a) => h("option", { value: a.id, selected: a.id === w.assistantId, text: a.name })));
   const privacy = h("input", { name: "privacyUrl", type: "url", value: w.theme?.privacyUrl ?? "", placeholder: "https://example.com/privacy" });
@@ -360,13 +360,16 @@ function connectionForm(w, c, assistants, adapters) {
       return false;
     }
   };
-  /** Switching on: saved first; with fields still to fill in, the first of them gets the focus instead. */
+  /** What is still to fill in before switching on, by the fields' labels. */
+  const missingText = (missing) => tx("To fill in before switching on: {0}", missing.map((n) => fieldText(adapter.fields.find((f) => f.name === n) ?? { label: n })[0]).join(", "));
+  const missingLine = h("p", { class: "small bad", hidden: !c?.missing?.length, text: c?.missing?.length ? missingText(c.missing) : "" });
+  /** Switching on: saved first; with fields still to fill in, the line says which and the first of them gets the focus. */
   const beforeOn = async () => {
     const saved = await saveFirst();
     if (!saved) return false;
     if (!saved.missing.length) return true;
-    const names = saved.missing.map((n) => fieldText(adapter.fields.find((f) => f.name === n) ?? { label: n })[0]);
-    msg.replaceChildren(notice(tx("To fill in before switching on: {0}", names.join(", ")), true));
+    missingLine.textContent = missingText(saved.missing);
+    missingLine.hidden = false;
     const first = [...inputs].find(([f]) => saved.missing.includes(f.name))?.[1];
     if (first) {
       const fold = first.closest("details");
@@ -400,7 +403,7 @@ function connectionForm(w, c, assistants, adapters) {
         { class: "box" },
         h("legend", { text: tx("State") }),
         h("div", { class: "row" }, stateBadge(c), write ? switchButton(w, c, adapter, { done: reopen, beforeOn, report: (r) => out.replaceChildren(actionText(r, "")) }) : null),
-        c.missing.length ? h("p", { class: "small bad", text: tx("To fill in before switching on: {0}", c.missing.map((n) => fieldText(adapter.fields.find((f) => f.name === n) ?? { label: n })[0]).join(", ")) }) : null,
+        missingLine,
         h("div", { class: "small status-line" }, firstMessage(c), c.status.lastError ? h("div", { class: "bad" }, tx("Last error, {0}:", fmtDate(c.status.lastErrorAt)), technicalDetails(c.status.lastError)) : null),
         write
           ? h(
@@ -435,7 +438,7 @@ function connectionForm(w, c, assistants, adapters) {
       h("legend", { text: tx("Connection") }),
       h("p", { class: "small muted", style: "margin:0" }, tx("Format: {0}.", adapterTitle(adapter)), " ", h("a", { href: adapter.docsUrl, target: "_blank", rel: "noopener", text: tx("Provider documentation") })),
       readout(tx("Address to paste at the provider"), c?.webhookUrl ?? "", adapter.capabilities.register ? tx("Set at the provider when you switch the channel on.") : tx("The provider sends the messages here. It must be this server's public https address."), write),
-      adapter.fields.filter((f) => !f.advanced).map(row),
+      adapter.fields.filter((f) => !f.advanced).flatMap(row),
       advanced.length ? folded : null,
     ),
     h(

@@ -316,10 +316,12 @@ async function conversationPane(pane, id, conv, canReply, refresh) {
   const drawChannel = () => {
     if (!chan) return;
     const t = chan.thread;
+    // Replies (the team's or the assistant's), not texts: a long reply goes in several, and the server's own lines are not counted.
+    const kept = new Set(chan.items.filter((o) => o.state === "kept" && o.messageId).map((o) => o.messageId)).size;
     chanHead.replaceChildren(
       ...present(
         h("div", { class: "muted", text: [channelName(t.provider), addressText(t.provider, t.address), t.displayName].filter(Boolean).join(" · ") }),
-        chan.kept ? h("div", { class: "warn", text: plural(chan.kept, tx("{0} reply waits for the person to write again.", fmtNumber(chan.kept)), tx("{0} replies wait for the person to write again.", fmtNumber(chan.kept))) }) : null,
+        kept ? h("div", { class: "warn", text: plural(kept, tx("{0} reply waits for the person to write again.", fmtNumber(kept)), tx("{0} replies wait for the person to write again.", fmtNumber(kept))) }) : null,
         chan.failed ? h("div", { class: "bad", text: tx("Texts not delivered: {0}", fmtNumber(chan.failed)) }) : null,
       ),
     );
@@ -342,7 +344,10 @@ async function conversationPane(pane, id, conv, canReply, refresh) {
     sendHint.textContent = hintText();
     const byMessage = new Map();
     for (const o of chan.items) if (o.messageId) byMessage.set(o.messageId, [...(byMessage.get(o.messageId) ?? []), o]);
+    // A delivery line under the last reply keeps the thread scrolled to its end, when it was there.
+    const atEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40;
     for (const [mid, slot] of slots) slot.replaceChildren(...present(byMessage.has(mid) ? delivery(byMessage.get(mid)) : null));
+    if (atEnd) thread.scrollTop = thread.scrollHeight;
   };
   const loadChannel = async () => {
     try {
