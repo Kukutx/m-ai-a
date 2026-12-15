@@ -122,11 +122,8 @@ export interface ComposerDeps {
   labels(): void;
   /** The panel is open (or inline): dictation hands focus back to the input. */
   isOpen(): boolean;
-  /**
-   * While the question whether to continue is on screen (1.0.50): the visitor is told to choose first (the focus on
-   * Continue with `focus`), and true; otherwise false.
-   */
-  chooseFirst(focus: boolean): boolean;
+  /** While the question whether to continue is on screen (1.0.50): the visitor is told to choose first, and true; else false. */
+  chooseFirst(): boolean;
 }
 
 export class Composer {
@@ -220,7 +217,7 @@ export class Composer {
         return;
       }
       // A picture pasted while the question whether to continue shows: said so, not dropped without a word.
-      if (files.length && this.d.chooseFirst(false) && !e.clipboardData?.getData("text")) return e.preventDefault();
+      if (files.length && this.d.chooseFirst() && !e.clipboardData?.getData("text")) return e.preventDefault();
       // Longer than the box takes (the browser cuts it without a word): the visitor is told.
       const room = QUESTION_MAX_CHARS - input.value.length + (input.selectionEnd - input.selectionStart);
       if ((e.clipboardData?.getData("text") ?? "").length > room) this.cutNotice();
@@ -251,6 +248,8 @@ export class Composer {
       if (!e.dataTransfer?.types.includes("Files")) return;
       e.preventDefault();
       if (this.canAttach()) panel.classList.add("ga-drop");
+      // The pointer does not promise a copy.
+      else e.dataTransfer.dropEffect = "none";
     });
     panel.addEventListener("dragleave", (e) => {
       if (e.target === panel || !panel.contains(e.relatedTarget as Node | null)) panel.classList.remove("ga-drop");
@@ -261,7 +260,7 @@ export class Composer {
       e.preventDefault();
       if (this.canAttach()) void this.addFiles([...e.dataTransfer.files]);
       // Why not: choose first while the question whether to continue shows, else this chat takes no files.
-      else if (!this.d.chooseFirst(false) && this.d.nav.view === "chat") this.d.banner(this.d.env.t.filesUnavailable);
+      else if (!this.d.chooseFirst() && this.d.nav.view === "chat") this.d.banner(this.d.env.t.filesUnavailable);
     });
   }
 
@@ -351,8 +350,9 @@ export class Composer {
     const btn = this.sendBtn;
     const busy = this.d.chat.answering;
     btn.innerHTML = busy ? I.stop : I.send;
-    // Nothing to send, or a file still on its way (sent once it is on the server).
-    const off = !busy && ((!this.input.value.trim() && !this.pending.length) || this.pending.some((p) => p.state === "uploading"));
+    // Nothing to send, a file still on its way (sent once it is on the server), or Continue loading its conversation.
+    const off =
+      !busy && ((!this.input.value.trim() && !this.pending.length) || this.pending.some((p) => p.state === "uploading") || this.d.chat.continuing);
     // Turned off while it has the focus (Stop pressed, the answer ended, a question sent from it): a disabled button
     // would drop the focus to the page, so it stays focusable, marked unavailable, until the focus moves on.
     const keep = off && this.sendFocused;
@@ -555,10 +555,8 @@ export class Composer {
 
   private submit() {
     const { chat, env } = this.d;
-    if (chat.answering || chat.sendWaiting) return;
-    // While the question whether to continue shows (1.0.50), files in the tray belong to the conversation held behind it:
-    // Send waits for the choice, files and words kept. A question alone starts a new conversation, as before.
-    if (this.pending.length && this.d.chooseFirst(true)) return;
+    // Nothing while Continue loads its conversation (1.0.50): its draft comes back first, to be seen before it is sent.
+    if (chat.answering || chat.sendWaiting || chat.continuing) return;
     const images = this.pending;
     if (!this.input.value.trim() && !images.length) return;
     // Sent once every file is on the server (Send is off meanwhile): the tray shows their progress.
@@ -728,6 +726,47 @@ export class Composer {
   /** The pictures of a question removed unsent, freed unless `files` (sent now) or the tray still use them. */
   free(m: ViewMessage, files: PendingFile[]) {
     for (const i of m.images ?? []) if (![...files, ...this.pending].some((p) => p.url === i.url)) this.revoke(i);
+  }
+
+  /**
+   * The draft of the conversation held behind the question whether to continue (1.0.50): its words and files, out of
+   * sight (a shared computer: nothing of it shows until Continue), still uploaded.
+   */
+  private draft: { text: string; files: PendingFile[] } | null = null;
+
+  /** The question whether to continue shows: the box and the tray put away for the conversation held (once). */
+  hold() {
+    if (this.draft) return;
+    this.stopVoice();
+    this.draft = { text: this.input.value, files: this.pending };
+    this.input.value = "";
+    this.pending = [];
+    this.rejected = [];
+    this.renderTray();
+    this.onInput();
+  }
+
+  /**
+   * The conversation is held no longer. `continued`: its draft back, its words first and any typed since on a new line,
+   * its files before any in the tray; else (a new chat, a question sent, another visitor) gone, its uploads deleted.
+   */
+  unhold(continued: boolean) {
+    const d = this.draft;
+    if (!d) return;
+    this.draft = null;
+    if (!continued) {
+      for (const p of d.files) {
+        this.d.chat.unupload(p);
+        this.revoke(p);
+      }
+      return;
+    }
+    this.input.value = [d.text, this.input.value].filter((s) => s.trim()).join("\n");
+    const back = [...d.files, ...this.pending];
+    for (const p of back.slice(ATTACHMENTS_PER_MESSAGE)) this.revoke(p);
+    this.pending = back.slice(0, ATTACHMENTS_PER_MESSAGE);
+    this.renderTray();
+    this.onInput();
   }
 
   clearPending() {

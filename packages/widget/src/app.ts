@@ -356,8 +356,10 @@ class App {
         // paused view, at once (as the settings last said; read again for the notice).
         this.syncPaused();
       },
-      unheld: () => {
-        if (this.built) this.composer.syncAttachButton();
+      unheld: (continued) => {
+        if (!this.built) return;
+        this.composer.unhold(continued);
+        this.composer.syncAttachButton();
       },
       signIn: () => this.showSignIn(),
       paused: (keep) => this.pausedByServer(keep),
@@ -865,12 +867,11 @@ class App {
       clearBanner: () => this.clearBanner(),
       labels: () => this.applyLabels(),
       isOpen: () => this.opened || !!ctx.options.inline,
-      chooseFirst: (focus) => {
-        const go = this.body.querySelector<HTMLElement>(".ga-resume .ga-btn-primary");
-        if (!go) return false;
+      chooseFirst: () => {
+        if (!this.body.querySelector(".ga-resume")) return false;
         const t = this.env.t;
-        this.showBanner(t.resumeFirst.replace("{continue}", t.resumeContinue).replace("{new}", t.newChat));
-        if (focus) go.focus();
+        // Guidance, not an error.
+        this.showBanner(t.resumeFirst.replace("{continue}", t.resumeContinue).replace("{new}", t.newChat), true);
         return true;
       },
     }));
@@ -1664,14 +1665,19 @@ class App {
       h("div", { class: "ga-confirm-row" }, go, fresh),
     );
     go.addEventListener("click", () => {
-      card.remove();
-      if (id)
-        void chat.load(id, () => nav.view === "chat").then(() => {
-          // Not loaded (offline, a server error: the banner says why): the question again, to try once more.
-          if (chat.isHeld) return void (this.opened && nav.view === "chat" && this.drawResume(true));
-          this.markActive(!this.opened);
-          if (this.opened) this.composer.focus();
-        });
+      if (!id || go.getAttribute("aria-busy") === "true") return;
+      // Busy while it loads; Send waits too (Composer.submit): the draft comes back on screen before anything is sent.
+      go.setAttribute("aria-busy", "true");
+      go.setAttribute("aria-disabled", "true");
+      const loading = chat.load(id, () => nav.view === "chat");
+      this.composer.syncSendButton();
+      void loading.then(() => {
+        this.composer.syncSendButton();
+        // Not loaded (offline, a server error: the banner says why): the question again, to try once more.
+        if (chat.isHeld) return void (this.opened && nav.view === "chat" && this.drawResume(true));
+        this.markActive(!this.opened);
+        if (this.opened) this.composer.focus();
+      });
     });
     // As the menu's New chat: a conversation kept on this device stays in History (Delete conversation removes it).
     fresh.addEventListener("click", () => {
@@ -1681,6 +1687,8 @@ class App {
     });
     this.body.replaceChildren(card, welcome(this.home));
     this.body.scrollTop = 0;
+    // Nothing of the conversation shows until Continue, its draft neither (a shared computer).
+    this.composer.hold();
     if (focus) requestAnimationFrame(() => this.opened && card.isConnected && go.focus({ preventScroll: true }));
   }
 
@@ -1765,7 +1773,10 @@ class App {
     if (info) this.announce(text);
     close.addEventListener("click", () => {
       banner.remove();
-      if (this.nav.view === "chat") this.composer.input.focus();
+      // To the choice while the question whether to continue shows (the box would raise a phone's keyboard).
+      const go = this.body.querySelector<HTMLElement>(".ga-resume .ga-btn-primary");
+      if (go) go.focus();
+      else if (this.nav.view === "chat") this.composer.input.focus();
     });
     this.bannerMoves = this.nav.moves;
     this.bannerSlot.replaceChildren(banner);

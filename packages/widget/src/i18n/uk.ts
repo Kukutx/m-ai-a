@@ -7,7 +7,7 @@ export default {
   history: "Розмови",
   resumeQuestion: "Продовжити попередню розмову?",
   resumeContinue: "Продовжити",
-  resumeFirst: "Щоб надіслати, спершу виберіть «{continue}» або «{new}».",
+  resumeFirst: "Щоб додати файл, спершу виберіть «{continue}» або «{new}».",
   clearChat: "Видалити розмову",
   chatCleared: "Розмову видалено з цього пристрою.",
   back: "Назад",

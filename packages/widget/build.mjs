@@ -325,7 +325,10 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 223.75 KB (2026-12-15, 1.0.50; measured 228,982 / 69,513 B gzip, rounded up to the next 256 B): with the above, the
 // question shown whenever the chat opens while it waits (also after a Continue that failed), a retry there that starts no
 // conversation, and Send, a pasted or a dropped file there that ask to choose first (one more text in each language).
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 223.75 * 1024, look: 21.25 * 1024 };
+// App 224.75 KB (2026-12-15, 1.0.50; measured 229,928 / 69,743 B gzip, rounded up to the next 256 B): with the above, the
+// draft of the conversation held behind the question kept out of sight until Continue brings it back, and Send waiting
+// while Continue loads.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 224.75 * 1024, look: 21.25 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
