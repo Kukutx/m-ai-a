@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminDefaults, ReadinessItem, WidgetReadiness } from "@m-ai-a/protocol";
 import { I18nProvider, format, makeT } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
+import { classicHref, opensHere } from "../src/links";
 import { LanguageTabs, useLanguageTabs } from "../src/languages/LanguageTabs";
 import { languagesToAdd, missingTexts, versionNotes, versionTexts, versionValue } from "../src/languages/versions";
 import { CHECK_TITLES, describeItem } from "../src/readiness/readinessText";
@@ -111,10 +112,12 @@ describe("readiness list", () => {
     const items = screen.getAllByRole("listitem");
     expect(within(items[0]!).getByText("To do")).toBeTruthy();
     expect(within(items[0]!).getByRole("button", { name: "Confirm…" })).toBeTruthy();
-    // The page where it is fixed is still in the classic console: it opens there, in a new tab.
+    // The page where it is fixed opens here once it has moved to the new console, else in the classic one, in a new
+    // tab: as the page table says.
     const open = within(items[0]!).getByRole("link", { name: /Open/ });
-    expect(open.getAttribute("href")).toBe("/admin/#/knowledge");
-    expect(open.getAttribute("target")).toBe("_blank");
+    const fix = { pageId: "knowledge", open: null };
+    expect(open.getAttribute("href")).toBe(opensHere(fix) ? "/knowledge" : classicHref(fix));
+    expect(open.getAttribute("target")).toBe(opensHere(fix) ? null : "_blank");
     expect(within(items[1]!).getByText("Done")).toBeTruthy();
     expect(within(items[1]!).queryByRole("button")).toBeNull();
   });
