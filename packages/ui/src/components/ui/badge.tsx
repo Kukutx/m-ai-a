@@ -22,6 +22,8 @@ const badgeVariants = cva(
         warning: "bg-warning-soft text-warning",
         attention: "bg-attention-soft text-attention",
         neutral: "bg-muted text-muted-foreground",
+        // m-ai-a: the line above a sign-in page's heading ("Admin console"): the primary, in capitals, spaced.
+        eyebrow: "bg-primary px-3 py-1.5 text-xs text-primary-foreground uppercase tracking-label",
         // m-ai-a: a counter (people waiting, unread): a solid dot with its number, as wide as the number needs.
         count: "min-h-5 min-w-5 px-1.5 bg-count text-count-foreground tabular-nums",
       },
