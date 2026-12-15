@@ -3,12 +3,12 @@
 import { describe, expect, it } from "vitest";
 import type { AdminDefaults } from "@m-ai-a/protocol";
 import { format, makeT } from "@m-ai-a/ui/i18n";
-import { CATALOGS } from "../src/i18n";
+import { CATALOGS, FILES } from "../src/i18n";
 import { listWords, partialRead } from "../src/knowledge/syncWords";
 import { hasInterface, languageName } from "../src/languages/installation";
 import { ApiError } from "../src/session/api";
 import { changedMeanwhile, errorWords } from "../src/shell/ErrorNotice";
-import { elapsed, isOne, maskedText, sentences } from "../src/words";
+import { COMMON_WORDS, elapsed, isOne, maskedText, sentences } from "../src/words";
 
 const en = (text: string, ...args: unknown[]) => format(text, args);
 const it_ = makeT("it", CATALOGS);
@@ -55,6 +55,14 @@ describe("error words", () => {
       { path: "extra", text: "A value: this value is not valid." },
     ]);
     expect(r.technical).toBe("extra: Unknown thing");
+  });
+});
+
+describe("common words", () => {
+  it("has each in the shared catalogue, in the classic console's Italian", () => {
+    for (const word of COMMON_WORDS) expect(FILES["it/shared.json"]![word], word).toBeTruthy();
+    expect(it_("Save")).toBe("Salva");
+    expect(it_("Loading…")).toBe("Caricamento in corso…");
   });
 });
 
