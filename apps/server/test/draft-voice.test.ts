@@ -83,6 +83,8 @@ describe("the voice of a draft", () => {
       "Non ho trovato nulla nelle fonti di cui dispongo.",
       "I have no sources about the opening hours.",
       "En las fuentes no aparece el horario.",
+      "Dans les sources consultées, je ne trouve pas cet horaire.",
+      "Aucune source ne mentionne cet horaire.",
     ]) {
       expect(voiceProblems(text, null), text).toContain("mentions_sources");
     }
@@ -99,6 +101,9 @@ describe("the voice of a draft", () => {
       "Se non ha nessuna fonte di reddito, può chiedere l'esenzione.",
       "Keine Quellen von Einkommen? Dann füllen Sie Teil B aus.",
       "En las fuentes de ingresos se cuentan también las pensiones.",
+      "Aucune source de revenus n'est exigée pour cette demande.",
+      "Dans les sources du droit, la loi passe avant le règlement.",
+      "Dans les sources d'énergie de la commune, le solaire vient en tête.",
     ]) {
       expect(voiceProblems(text, null), text).toEqual([]);
       expect(withoutWrongVoice(text, null), text).toEqual({ text, removed: 0 });
@@ -199,6 +204,25 @@ describe.skipIf(!DB)("drafts for a person of the team (postgres)", () => {
     expect(system).toContain("a human member of the organisation's team");
     expect(system).toContain('the assistant called "Aurora"');
     expect(system).toContain("Never mention documents, sources or searches");
+  });
+
+  it("tells the model the team's form of address, the one of its greeting, whatever the conversation holds", async () => {
+    const formOf = async (question: string) => {
+      model.outputs = ["Va bene."];
+      await admin("POST", `/conversations/${await conversation(question)}/draft`);
+      const system = model.requests.at(-1)!.system!;
+      return system.includes("Address the visitor formally") ? "formal" : system.includes("Address the visitor informally") ? "informal" : null;
+    };
+    // One assistant with the default form: tu in Italian, Sie in German, none in English (one form only).
+    expect(await formOf("Che documenti servono per il cambio di residenza?")).toBe("informal");
+    expect(await formOf("Welche Unterlagen brauche ich für die Ummeldung?")).toBe("formal");
+    expect(await formOf("Which documents do I need to change my residence?")).toBe(null);
+    // Another assistant that says Lei: the team is formal in Italian everywhere, as its greeting (teamForm).
+    const other = (await admin("POST", "/assistants", { name: "Tributi", instructions: "Rispondi sui tributi." }, 201)).id;
+    await admin("PATCH", `/assistants/${other}`, { style: { tone: "neutral", address: "formal" } });
+    expect(await formOf("Che documenti servono per il cambio di residenza?")).toBe("formal");
+    await admin("DELETE", `/assistants/${other}`, undefined, 204);
+    expect(await formOf("Che documenti servono per il cambio di residenza?")).toBe("informal");
   });
 
   it("writes again a draft that spoke as the AI, and leaves out what still does", async () => {

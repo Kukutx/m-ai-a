@@ -317,7 +317,6 @@ export interface MessageRow {
   suggestions: string[];
   tool_calls: { name: string; isError: boolean }[];
   author_name: string | null;
-  /** Who wrote a person's message: the console user or API key (1.0.51; null on older rows). Never shown. */
   attachments: Attachment[];
   /** The run that writes the answer (1.0.42; null on older rows and on replies by a person). */
   run_id?: string | null;
@@ -1121,7 +1120,17 @@ export async function getMessage(sql: Tx, tenantId: string, id: string): Promise
 
 export async function insertMessage(
   sql: Tx,
-  m: { tenantId: string; conversationId: string; role: "user" | "assistant"; content: string; status: Message["status"]; authorName?: string | null; authorId?: string; runId?: string },
+  m: {
+    tenantId: string;
+    conversationId: string;
+    role: "user" | "assistant";
+    content: string;
+    status: Message["status"];
+    authorName?: string | null;
+    /** Who wrote a person's message: the console user or API key (1.0.51, in message_authors). Never shown. */
+    authorId?: string;
+    runId?: string;
+  },
 ): Promise<MessageRow> {
   const id = newId("msg");
   const rows = await sql<MessageRow[]>`

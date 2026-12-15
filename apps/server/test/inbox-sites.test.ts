@@ -568,6 +568,15 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     // A second word that may be the surname stays out.
     expect(firstName("Carla Rosa")).toBe("Carla");
     expect(firstName("Gian Rossi")).toBe("Gian");
+    // Surname first in capitals, as Italian records write it: the first name follows it.
+    expect(firstName("ROSSI Maria")).toBe("Maria");
+    expect(firstName("ROSSI Maria Grazia")).toBe("Maria Grazia");
+    expect(firstName("DE LUCA Gian Marco")).toBe("Gian Marco");
+    expect(firstName("D'ANGELO Carla Rosa")).toBe("Carla Rosa");
+    // All in capitals, or the surname last in capitals: the first word, as before.
+    expect(firstName("MARIA ROSSI")).toBe("MARIA");
+    expect(firstName("Maria ROSSI")).toBe("Maria");
+    expect(firstName("ROSSI")).toBe("ROSSI");
     expect(firstName("Maria De Luca")).toBe("Maria");
     expect(firstName("Anna Rossi Bianchi")).toBe("Anna");
     expect(firstName("  ")).toBeNull();
