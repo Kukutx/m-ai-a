@@ -12,6 +12,8 @@ RUN npm install -g "pnpm@$(node -p "require('./package.json').packageManager.spl
 COPY packages/protocol/package.json packages/protocol/
 COPY packages/widget/package.json packages/widget/
 COPY packages/react/package.json packages/react/
+# The design tokens: the classic console serves their fonts (/admin/fonts/).
+COPY packages/tokens/package.json packages/tokens/
 COPY apps/server/package.json apps/server/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 COPY tsconfig.base.json ./

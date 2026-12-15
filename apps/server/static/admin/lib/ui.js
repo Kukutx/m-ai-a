@@ -125,7 +125,7 @@ export function quietAnnouncements() {
  * names that element, so assistive technology treats it as a skip link (axe `region`); the hash router never sees it.
  */
 export function skipLink(id) {
-  const shown = "position:fixed;top:8px;left:8px;z-index:1000;padding:8px 14px;background:var(--panel);color:var(--fg);border:2px solid var(--accent-ink);border-radius:8px";
+  const shown = "position:fixed;top:8px;left:8px;z-index:1000;padding:8px 14px;background:var(--panel);color:var(--fg);border:2px solid var(--accent);border-radius:var(--radius-control)";
   return h("a", {
     href: `#${id}`,
     style: HIDDEN_STYLE,
@@ -892,6 +892,15 @@ const ICONS = {
   logo: "M5 5h14v10H10l-5 4z",
   chevron: "M7 14l5-5 5 5",
   key: "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0 4.1-4.1m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4",
+  globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3C9.5 5.6 8.2 8.6 8.2 12s1.3 6.4 3.8 9",
+  down: "M6 9l6 6 6-6",
+  // The sign-in steps: back, and the picture of each step.
+  back: "M15 18l-6-6 6-6",
+  phone: "M8.5 2.5h7a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM11 18h2",
+  lock: "M7 10.5h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8 10.5V8a4 4 0 0 1 8 0v2.5",
+  mail: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3.5 7l8.5 6 8.5-6",
+  shield: "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6zM9 12l2 2 4-4",
+  unlink: "M10 7.5l1.5-1.5a4 4 0 0 1 5.7 5.7L15.5 13.5M8.5 10.5L6.8 12.3a4 4 0 0 0 5.7 5.7L14 16.5M4 4l2.5 2.5M17.5 17.5L20 20M4 9h2.5M9 4v2.5M20 15h-2.5M15 20v-2.5",
 };
 export function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -928,8 +937,10 @@ export function supportLine(b = currentBrand()) {
 /** Uses a brand (from the server or the cache) and draws it again wherever the console shows it. */
 export function setBrand(b, slot) {
   useBrand(b, slot);
-  for (const el of document.querySelectorAll(".side .brand, .mobilebar .brand, .login .brand")) el.replaceWith(brand(el.dataset.subtitle || undefined));
+  for (const el of document.querySelectorAll(".side .brand, .mobilebar .brand")) el.replaceWith(brand(el.dataset.subtitle || undefined));
   for (const el of document.querySelectorAll(".account-menu [data-support], .login [data-support]")) el.replaceWith(supportLine());
+  // The sign-in page draws its own parts again (lib/signin.js).
+  document.dispatchEvent(new Event("m-ai-a-brand"));
 }
 
 // Light, dark, or the system's choice; theme.js applies the saved one before the page paints.

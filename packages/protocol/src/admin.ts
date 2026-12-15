@@ -2890,6 +2890,96 @@ export type ConsoleBrand = z.infer<typeof ConsoleBrand>;
 /** Fields left out stay as they are; null resets one to the default. */
 export const ConsoleBrandPatch = ConsoleBrand.partial();
 /**
+ * The address of an image on this server for the sign-in page: a path such as `/immagini/mascotte.webp`. The
+ * console shows images from its own server only (no other site learns who opens it), so other addresses are refused.
+ * No `..` segment, also not written as %2e, and no slash or backslash written as %2f or %5c (a browser or a proxy decodes them).
+ */
+export const isServerImagePath = (value: string): boolean =>
+  /^\/(?![/\\])[\w\-./%~@+]*(?:\?[\w\-./%~@+=&]*)?$/.test(value) && !/(^|\/)\.\.(\/|$|\?)/.test(value) && !/%(?:2e|2f|5c)/i.test(value);
+const ServerImagePath = () => OneLine().min(2).max(500).refine(isServerImagePath, because("must be an address on this server that starts with /, such as /images/logo.png", "image_path"));
+
+/**
+ * The console's sign-in page, for the whole installation (1.0.51): the texts beside the form, the images and the lines
+ * about who provides the service. Every field is optional; null = not shown (the texts: the product's own, in the
+ * console's language). Images are addresses on this server, hosted by the installation.
+ */
+export const SignInPage = z.object({
+  /** The heading beside the form; null = "Manage your digital assistant". */
+  title: z.string().nullable(),
+  /** The sentence under it; null = "Sign in to set up the assistant and follow its work." */
+  text: z.string().nullable(),
+  /** The logo above them (the product's or the service's mark with its name). */
+  logo: z.string().nullable(),
+  /** What the logo says, read out by screen readers in its place. */
+  logoName: z.string().nullable(),
+  /** A picture beside the form (the mascot), with a greeting; on phones a small one in the header. */
+  mascot: z.string().nullable(),
+  /** The page's background, on its right side (on phones behind the header). */
+  background: z.string().nullable(),
+  /** A line under the texts about whose service this is, such as "M-AI-A is a service of Example City". */
+  serviceText: z.string().nullable(),
+  /** The logo beside that line. */
+  serviceLogo: z.string().nullable(),
+  /** Who makes the product, after "Powered by" under the form: its name, read out in place of its logo. */
+  poweredByName: z.string().nullable(),
+  /** Their logo, shown in place of the name. */
+  poweredByLogo: z.string().nullable(),
+});
+export type SignInPage = z.infer<typeof SignInPage>;
+
+/** Fields left out stay as they are; null clears one. */
+export const SignInPagePatch = z
+  .object({
+    title: VisibleLine().min(1).max(80).nullable(),
+    text: VisibleLine().min(1).max(200).nullable(),
+    logo: ServerImagePath().nullable(),
+    logoName: VisibleLine().min(1).max(60).nullable(),
+    mascot: ServerImagePath().nullable(),
+    background: ServerImagePath().nullable(),
+    serviceText: VisibleLine().min(1).max(120).nullable(),
+    serviceLogo: ServerImagePath().nullable(),
+    poweredByName: VisibleLine().min(1).max(60).nullable(),
+    poweredByLogo: ServerImagePath().nullable(),
+  })
+  .partial();
+export type SignInPagePatch = z.infer<typeof SignInPagePatch>;
+
+export const SignInPageView = z.object({
+  page: SignInPage,
+  /** False when this caller cannot change it here: the operator does (PATCH /v1/platform/sign-in-page), with the platform API on or more than one tenant. */
+  editable: z.boolean(),
+  updatedAt: Timestamp.nullable(),
+  /** Who saved it last, as the console names people (or "platform operator"); null when a person of another tenant did. */
+  updatedBy: z.string().nullable(),
+});
+export type SignInPageView = z.infer<typeof SignInPageView>;
+
+/**
+ * The look of both consoles for the whole installation (1.0.51): one of the themes the product ships (`themes`), by
+ * name. The default theme is "m-ai-a"; an organization's accent colour still applies on top of any theme.
+ */
+export const ConsoleThemePatch = z
+  .object({
+    /** null = the default theme. */
+    name: z.string().trim().min(1).max(40).regex(/^[a-z0-9-]+$/, because("must be the name of one of the themes, such as institutional", "theme_unknown")).nullable(),
+  })
+  .partial();
+export type ConsoleThemePatch = z.infer<typeof ConsoleThemePatch>;
+
+export const ConsoleThemeView = z.object({
+  /** The theme in use. */
+  name: z.string(),
+  /** The themes to choose from, the default first. */
+  themes: z.array(z.string()),
+  /** False when this caller cannot change it here: the operator does (PATCH /v1/platform/console-theme), with the platform API on or more than one tenant. */
+  editable: z.boolean(),
+  updatedAt: Timestamp.nullable(),
+  /** Who saved it last, as the console names people (or "platform operator"); null when a person of another tenant did. */
+  updatedBy: z.string().nullable(),
+});
+export type ConsoleThemeView = z.infer<typeof ConsoleThemeView>;
+
+/**
  * The sign-in page's brand (GET /auth/brand): `logoUrl` is the logo's address (GET /auth/brand/logo, with a
  * version that changes with the image), null without a logo. `logo` repeats the image inline for consoles
  * that do not read `logoUrl` yet; it will be removed.
@@ -2898,6 +2988,10 @@ export const SignInBrand = ConsoleBrand.extend({
   logoUrl: z.string().nullable(),
   /** The installation's language (DEFAULT_LANGUAGE, 1.0.43): the console's language when neither a saved choice nor the browser gives one it has. */
   language: z.string().optional(),
+  /** The installation's sign-in page (texts, images, who provides the service), 1.0.51; absent from older servers. */
+  page: SignInPage.optional(),
+  /** The installation's console theme (1.0.51); absent from older servers, which have only the default. */
+  theme: z.string().optional(),
 });
 export type SignInBrand = z.infer<typeof SignInBrand>;
 
@@ -3606,8 +3700,8 @@ export const Me = z.object({
    * neither gives one (and for an API key): the assistant's team name is shown then.
    */
   visitorName: z.string().nullable().optional(),
-  /** How the console looks for the caller's organization (every role sees it). */
-  brand: ConsoleBrand,
+  /** How the console looks for the caller's organization (every role sees it), and the installation's theme (1.0.51). */
+  brand: ConsoleBrand.extend({ theme: z.string().optional() }),
 });
 export type Me = z.infer<typeof Me>;
 
@@ -3716,7 +3810,14 @@ export type SignInStep = z.infer<typeof SignInStep>;
 export const LinkToken = z.string().min(20).max(200);
 export const PasswordLinkCheck = z.object({ token: LinkToken });
 /** What a valid set-password link is for (the link is not used up by checking it). */
-export const PasswordLinkInfo = z.object({ email: z.string(), organisation: z.string(), purpose: z.enum(["invite", "reset"]), expiresAt: Timestamp });
+export const PasswordLinkInfo = z.object({
+  email: z.string(),
+  organisation: z.string(),
+  purpose: z.enum(["invite", "reset"]),
+  expiresAt: Timestamp,
+  /** True when the installation has more than one organization (1.0.51): only then does the page name the account's one. */
+  sharedInstallation: z.boolean().optional(),
+});
 export type PasswordLinkInfo = z.infer<typeof PasswordLinkInfo>;
 export const PasswordLinkUse = z.object({ token: LinkToken, password: PasswordText });
 export const ForgotPassword = z.object({ email: SignInEmail, tenant: TenantChoice });

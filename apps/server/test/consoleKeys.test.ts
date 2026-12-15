@@ -131,6 +131,7 @@ beforeAll(async () => {
     querySelector: () => null,
     querySelectorAll: () => [],
     addEventListener() {},
+    dispatchEvent: () => true,
   };
   g.window = { addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
   g.localStorage = storage();
@@ -151,6 +152,13 @@ beforeAll(async () => {
       updatedAt: null,
       updatedBy: null,
       countries: [{ code: "IT", eu: true }],
+    }),
+    "/v1/admin/settings/console-theme": () => ({ name: "m-ai-a", themes: ["m-ai-a", "institutional"], editable: true, updatedAt: null, updatedBy: null }),
+    "/v1/admin/settings/sign-in-page": () => ({
+      page: { title: null, text: null, logo: null, logoName: null, mascot: null, background: null, serviceText: null, serviceLogo: null, poweredByName: null, poweredByLogo: null },
+      editable: true,
+      updatedAt: null,
+      updatedBy: null,
     }),
   };
   g.fetch = async (url: string) => {
