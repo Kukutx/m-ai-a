@@ -2,6 +2,18 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.51 (Unreleased)
+
+### Before you upgrade
+
+- **The console's default colour is now teal.** The classic console takes its colours, fonts and corners from the new default theme, M-AI-A (teal, buttons with a gradient, rounded corners), instead of the old blue. An organization's accent colour (*Settings → Console look*) still wins. For the sober look of a public administration choose **Institutional** (blue, the device's own fonts, flat buttons, small corners) under *Settings → Theme and sign-in page*. No migration: the setting lives in `instance_settings`.
+
+### New
+
+- **Console theme and sign-in page, set for the installation.** *Settings → Theme and sign-in page* (owners and admins of a single-tenant installation without the platform API, else the operator through `/v1/platform/console-theme` and `/v1/platform/sign-in-page`, as the vendor settings): the theme of both consoles and of the sign-in page, and what the sign-in page shows beside the form: a title and a sentence, a logo with its name, a picture (the mascot, greeting "Welcome!", or "Welcome back!" in a browser that signed in before), a background, a line about whose service it is with its logo, and "Powered by" with a name or logo. Images are addresses on the installation's own server; every field is optional, and the page is complete with none. Admin API `/v1/admin/settings/console-theme` and `/v1/admin/settings/sign-in-page`; `GET /auth/brand` gains `page` and `theme`, `/v1/admin/me` gains `brand.theme`; the consoles' pages carry the theme as `data-console-theme` on `<html>` ([api](docs/api.md#sign-in-page-and-console-theme)).
+- **The classic console's sign-in in the new look.** Texts, form and picture in three columns on a computer, two without a picture or on a tablet, a compact header over the form on a phone; light and dark. Each step has its heading, icon and way back: password (with a button that shows it), the second factor in one code field (the recovery code and the other ways the account has stay), forgot password and "check your e-mail" (the same message whether or not the account exists), the invitation and the new password with its rules ticked as they are met (15 to 128 characters, not the e-mail or the organization's name), an expired link with a way to ask for a new one, and a session that ended. Messages and behaviour are unchanged.
+- The classic console's colours are generated from `@m-ai-a/tokens` (`pnpm --filter @m-ai-a/server theme` writes `static/admin/themes.css`; a test fails when they differ), with the themes' fonts served from the tokens package at `/admin/fonts/` (WOFF2 files, never from another site). The Docker image copies the package for them.
+
 ## 1.0.50 (Unreleased)
 
 ### Before you upgrade

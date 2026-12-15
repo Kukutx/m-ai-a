@@ -1,9 +1,10 @@
 // Signing in with the console's own accounts: e-mail and password, forgot password, set-password links.
 // Single sign-on and admin keys stay in auth.js; every way ends in the same session token in tab storage.
 import { signInBrand, signedIn } from "./auth.js";
+import { brandName, currentBrand } from "./brand.js";
 import { tx } from "./i18n.js";
 import { render } from "./nav.js";
-import { ApiError, KEY, announce, brand, busy, busySubmit, copyButton, errorNotice, field, fmtDate, h, langSelect, modal, notice, supportLine } from "./ui.js";
+import { ApiError, KEY, announce, brand, busy, busySubmit, copyButton, errorNotice, field, fmtDate, h, icon, langSelect, modal, notice, supportLine } from "./ui.js";
 
 /** Where a set-password link's token is kept in this tab once it is out of the address bar. */
 const LINK_KEY = "m-ai-a-set-password";
@@ -107,24 +108,203 @@ const failure = (err) => {
   return text ? lastTry(err, text) : errorNotice(err);
 };
 
-/** "Show password" for the password fields of one form. */
-function showPasswords(...inputs) {
-  const box = h("input", {
-    type: "checkbox",
-    onchange: () => inputs.forEach((i) => (i.type = box.checked ? "text" : "password")),
-  });
-  return h("label", { class: "check" }, box, tx("Show password"));
-}
-
 const passwordInput = (autocomplete, name = "password") => h("input", { type: "password", name, autocomplete, required: true, maxlength: 1024, spellcheck: "false", autocapitalize: "off" });
 
+let ids = 0;
 /**
- * A sign-in step on its own card, with the language picker below. `title` is the step's heading and the
- * page's h1; without one (the sign-in page) the h1 is for screen readers only.
+ * A password field with "Show" at its end: it shows or hides what is typed, and aria-pressed says which. The field
+ * takes its name from the label's text alone (not "Show"), and its hint and `describedBy` describe it.
  */
-export function signInCard(title, ...content) {
-  const heading = h("h1", { class: title ? "step" : "visually-hidden", tabindex: "-1", text: title ?? tx("Sign in") });
-  return h("main", { class: "login" }, h("div", { class: "card" }, brand(tx("Admin console")), heading, ...content), h("div", { class: "login-lang" }, supportLine(), langSelect()));
+function passwordField(label, input, hint, describedBy) {
+  const id = `password-${++ids}`;
+  const name = h("span", { id: `${id}-name`, text: label });
+  const note = hint ? h("span", { class: "hint", id: `${id}-hint`, text: hint }) : null;
+  input.dataset.label = label;
+  input.setAttribute("aria-labelledby", name.id);
+  const described = [note?.id, describedBy].filter(Boolean).join(" ");
+  if (described) input.setAttribute("aria-describedby", described);
+  const show = h("button", { class: "login-reveal", type: "button", "aria-pressed": "false", "aria-describedby": name.id, text: tx("Show") });
+  show.onclick = () => {
+    const shown = input.type === "password";
+    input.type = shown ? "text" : "password";
+    show.setAttribute("aria-pressed", String(shown));
+  };
+  return h("label", { class: "password-field" }, name, input, show, note);
+}
+
+/** A translated sentence with elements in place of {0}, {1}… (an address in bold, say). */
+function sentence(text, ...parts) {
+  return text.split(/\{(\d)\}/).map((piece, i) => (i % 2 ? parts[Number(piece)] : piece)).filter((piece) => piece !== "");
+}
+const strong = (text) => h("strong", { dir: "auto", text });
+
+/** "Back to sign-in" above a step: a link-like button (the steps are not pages of their own). */
+export const backLink = (onclick, label = tx("Back to sign-in")) => h("button", { class: "login-back", type: "button", onclick }, icon("back"), h("span", { text: label }));
+
+/** Two letters for an e-mail address (mario.rossi@… → MR, sara@example.com → SE). */
+function initials(email) {
+  const [local = "", domain = ""] = email.split("@");
+  const words = local.split(/[._+-]+/).filter(Boolean);
+  return ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? domain[0] ?? "")).toUpperCase();
+}
+
+/** Where this browser keeps that someone signed in here before (no name or address: only that it happened). */
+export const RETURNING_KEY = "m-ai-a-admin-returning";
+const returning = () => {
+  try {
+    return localStorage.getItem(RETURNING_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+/** An installation's image on the sign-in page; one that does not load is left out, with what it belongs to. */
+function pageImage(src, props, onMissing) {
+  const img = h("img", { src, decoding: "async", ...props });
+  img.addEventListener("error", () => (onMissing ? onMissing() : img.remove()), { once: true });
+  return img;
+}
+
+/**
+ * The texts beside the form (the installation's sign-in page, else the product's own), with the mark above them and
+ * the line about whose service it is below. The organization's own name and logo come first when it has them.
+ */
+export function signInIntro(b = currentBrand()) {
+  const page = b.page ?? {};
+  const own = b.logo || b.name;
+  // The installation's mark with its name beside it as text (the image is then decorative), or the image alone.
+  const mark = !own && page.logo
+    ? h(
+        "div",
+        { class: "brand login-logo" },
+        pageImage(page.logo, { alt: page.logoName ? "" : brandName() }, () => mark.replaceWith(brand(tx("Admin console")))),
+        page.logoName ? h("span", { class: "login-logo-name", text: page.logoName }) : null,
+      )
+    : brand(tx("Admin console"));
+  const service = page.serviceText || page.serviceLogo
+    ? h("p", { class: "login-service" }, page.serviceLogo ? pageImage(page.serviceLogo, { alt: page.serviceText ? "" : page.logoName ?? "" }) : null, page.serviceText ? h("span", { text: page.serviceText }) : null)
+    : null;
+  return h(
+    "header",
+    { class: "login-intro" },
+    mark,
+    h(
+      "div",
+      { class: "login-text" },
+      h("p", { class: "login-eyebrow", text: b.subtitle || tx("Admin console") }),
+      h("p", { class: "login-title", text: page.title || tx("Manage your digital assistant") }),
+      h("p", { class: "login-lead", text: page.text || tx("Sign in to set up the assistant and follow its work.") }),
+    ),
+    service,
+  );
+}
+
+/**
+ * The picture beside the form with its greeting (decorative): the step's own (`bubble`), else a welcome, back for a
+ * browser that signed in here before. None without a picture, and none when it does not load.
+ */
+function signInMascot(b = currentBrand(), bubble = null) {
+  const src = b.page?.mascot;
+  if (!src) return null;
+  const aside = h(
+    "div",
+    { class: "login-mascot", "aria-hidden": "true" },
+    h("p", { class: "login-bubble", text: bubble || (returning() ? tx("Welcome back!") : tx("Welcome!")) }),
+    pageImage(src, { alt: "" }, () => {
+      aside.closest(".login")?.classList.remove("has-mascot");
+      aside.remove();
+    }),
+  );
+  return aside;
+}
+
+/** "Powered by" and the maker's logo (or name), when the installation sets them. */
+function poweredBy(b = currentBrand()) {
+  const { poweredByName: name, poweredByLogo: logo } = b.page ?? {};
+  const line = h("p", { class: "login-powered", hidden: !name && !logo });
+  if (line.hidden) return line;
+  const text = h("span", { text: name ?? "" });
+  // A logo that does not load gives way to the name, or the line goes.
+  const img = logo ? pageImage(logo, { alt: name ?? "" }, () => (name ? img.replaceWith(text) : (line.hidden = true))) : null;
+  line.append(tx("Powered by"), " ", img ?? text);
+  return line;
+}
+
+/** The language picker, with a globe in front. */
+const languageMenu = () => h("label", { class: "login-lang" }, icon("globe"), langSelect(), icon("down"));
+
+/** Applies the installation's background and picture to the page (`main.login`), or takes them away. */
+export function signInDecor(main, b = currentBrand()) {
+  const page = b.page ?? {};
+  main.classList.toggle("has-mascot", !!page.mascot);
+  if (page.background) {
+    main.classList.add("has-background");
+    main.style.setProperty("--login-background", `url("${page.background.replace(/["\\]/g, "")}")`);
+  } else {
+    main.classList.remove("has-background");
+    main.style.removeProperty("--login-background");
+  }
+}
+
+/**
+ * A step's head: its heading (`title`), and optionally "Back to sign-in" above it (`back`), its picture (`pic`, an
+ * icon name, with `tone` "ok" or "warn"), what to do under it (`lead`: text, or parts from sentence()) and the
+ * greeting beside the mascot (`bubble`). A plain title is a head with a heading only.
+ */
+export const stepHead = (head) => (head && typeof head === "object" ? head : { title: head });
+
+/**
+ * A sign-in step on its own card, beside the installation's texts and picture, with "Powered by" and the language
+ * picker under it. The head's title is the step's heading and the page's h1 ("Sign in" without one).
+ */
+export function signInCard(head, ...content) {
+  const { title, back = null, pic = null, tone = "", lead = null, bubble = null } = stepHead(head);
+  const heading = h("h1", { class: "step", id: "login-step", tabindex: "-1", text: title ?? tx("Sign in") });
+  const main = h(
+    "main",
+    { class: "login", "data-bubble": bubble || undefined },
+    signInIntro(),
+    h(
+      "section",
+      { class: "login-panel", "aria-labelledby": "login-step" },
+      h(
+        "div",
+        { class: "login-card" },
+        back,
+        pic ? h("div", { class: `login-state${tone ? ` ${tone}` : ""}`, "aria-hidden": "true" }, icon(pic)) : null,
+        heading,
+        lead ? h("p", { class: "login-sub" }, ...[lead].flat()) : null,
+        ...content,
+      ),
+      h("footer", { class: "login-foot" }, supportLine(), h("div", { class: "login-foot-row" }, poweredBy(), languageMenu())),
+    ),
+    signInMascot(undefined, bubble),
+  );
+  signInDecor(main);
+  return main;
+}
+
+/** Shows a step of the sign-in page and puts screen readers and the keyboard on its heading. */
+function showStep(head, ...content) {
+  const card = signInCard(head, ...content);
+  document.getElementById("app").replaceChildren(card);
+  card.querySelector("h1").focus();
+  return card;
+}
+
+/** Draws the sign-in page's installation parts again (the brand came from the server after the page was drawn). */
+document.addEventListener("m-ai-a-brand", () => redrawSignIn());
+function redrawSignIn() {
+  const main = document.querySelector("main.login");
+  if (!main) return;
+  main.querySelector(".login-intro")?.replaceWith(signInIntro());
+  main.querySelector(".login-powered")?.replaceWith(poweredBy());
+  const mascot = signInMascot(undefined, main.dataset.bubble);
+  const old = main.querySelector(".login-mascot");
+  if (old && mascot) old.replaceWith(mascot);
+  else if (old) old.remove();
+  else if (mascot) main.append(mascot);
+  signInDecor(main);
 }
 
 /** The e-mail typed for the sign-in under way: "Back to sign-in" puts it back (this tab's memory only). */
@@ -136,12 +316,8 @@ let prefillEmail = "";
  * the console opens at the end. "Sign in again" passes its own (auth.js): the steps show in its dialog.
  */
 const PAGE = {
-  show(title, ...content) {
-    const card = signInCard(title, ...content);
-    document.getElementById("app").replaceChildren(card);
-    // Screen readers and the keyboard start at the new step; a step with a field focuses it next.
-    card.querySelector("h1").focus();
-  },
+  // Screen readers and the keyboard start at the new step; a step with a field focuses it next.
+  show: (head, ...content) => void showStep(head, ...content),
   back() {
     prefillEmail = typedEmail;
     render();
@@ -169,7 +345,7 @@ export async function continueSignIn(step, flow = PAGE) {
       recoveryCodeUsed(step.recoveryCodesLeft);
     };
     // Right after setting up a second factor: the recovery codes first, shown this once.
-    if (step.recoveryCodes?.length) return flow.show(tx("Recovery codes"), recoveryCodesPanel(step.recoveryCodes, step.user?.email, finish, { heading: false }));
+    if (step.recoveryCodes?.length) return flow.show({ title: tx("Recovery codes"), pic: "shield", tone: "ok", bubble: tx("Almost done") }, recoveryCodesPanel(step.recoveryCodes, step.user?.email, finish, { heading: false }));
     return finish();
   }
   if (step.next === "second-factor") return secondFactorView(step, flow);
@@ -191,15 +367,19 @@ function recoveryCodeUsed(left) {
   dlg.classList.add("narrow");
 }
 
-/** "Back to sign-in" on the page; the dialog of "Sign in again" names its own ("Back"). */
-const backButton = (flow) => h("button", { class: "btn ghost block", type: "button", text: flow.backLabel ?? tx("Back to sign-in"), onclick: () => flow.back() });
+/** "Back to sign-in" above a step on the page; the dialog of "Sign in again" names its own ("Back"). */
+const backTo = (flow) => backLink(() => flow.back(), flow.backLabel);
 
-/** The step cannot go on (it expired, or too many wrong codes): only "Back to sign-in" is left, with the focus. */
+/**
+ * The step cannot go on (it expired, or too many wrong codes): its fields and buttons go, and the way back is
+ * offered as the main button too, with the focus.
+ */
 function endStep(card, back) {
   for (const b of card.querySelectorAll("button")) if (b !== back) b.hidden = true;
   for (const i of card.querySelectorAll("input")) i.disabled = true;
-  back.classList.replace("ghost", "primary");
-  back.focus();
+  const again = h("button", { class: "btn primary block", type: "button", text: back.textContent, onclick: () => back.click() });
+  card.append(again);
+  again.focus();
 }
 
 /**
@@ -222,22 +402,27 @@ function sixDigits(input, msg) {
   return null;
 }
 
-/** The code of a sign-in's second factor: the authenticator app, or a recovery code. */
+/** The code of a sign-in's second factor: the authenticator app, a recovery code or a passkey. */
 function secondFactorView(step, flow) {
-  const code = h("input", { name: "code", autocomplete: "one-time-code", inputmode: "numeric", maxlength: 7, required: true, spellcheck: "false" });
-  const codeField = field(tx("Code from your authenticator app"), code);
+  // One field for the code (it can be pasted), sent only with the button.
+  const code = h("input", { name: "code", autocomplete: "one-time-code", inputmode: "numeric", maxlength: 7, required: true, spellcheck: "false", placeholder: "000000" });
+  const codeField = field(tx("Verification code"), code, tx("The code changes every 30 seconds."));
   const recovery = h("input", { name: "recovery", autocomplete: "off", maxlength: 20, spellcheck: "false", autocapitalize: "characters" });
   const recoveryField = field(tx("Recovery code"), recovery, tx("One of the codes you saved when you set up two-step verification. Each works once."));
   for (const i of [code, recovery]) i.addEventListener("input", () => i.removeAttribute("aria-invalid"));
+  const lead = h("span");
+  const submit = h("button", { class: "btn primary block", type: "submit", text: tx("Verify and sign in") });
   let useRecovery = !step.methods.includes("totp");
-  const toggle = h("button", { class: "btn ghost block", type: "button" });
+  const toggle = h("button", { class: "login-link", type: "button" });
+  const toggleRow = h("p", { class: "login-links" }, toggle);
   const showMode = () => {
     codeField.hidden = useRecovery;
     recoveryField.hidden = !useRecovery;
     code.required = !useRecovery;
     recovery.required = useRecovery;
+    lead.textContent = useRecovery ? tx("Enter one of the recovery codes you saved.") : tx("Open the authenticator app on your phone and enter the 6-digit code it shows.");
     toggle.textContent = useRecovery ? tx("Use the authenticator app") : tx("Use a recovery code");
-    toggle.hidden = !(step.methods.includes("totp") && step.methods.includes("recovery"));
+    toggleRow.hidden = !(step.methods.includes("totp") && step.methods.includes("recovery"));
   };
   toggle.onclick = () => {
     useRecovery = !useRecovery;
@@ -246,14 +431,15 @@ function secondFactorView(step, flow) {
     showMode();
     (useRecovery ? recovery : code).focus();
   };
-  showMode();
   const msg = h("div");
-  const back = backButton(flow);
+  showMode();
+  const back = backTo(flow);
   const failed = (err) => {
     const r = reason(err);
     msg.replaceChildren(r === "code_wrong" && useRecovery ? lastTry(err, tx("This recovery code is wrong or was already used.")) : failure(err));
     if (ENDED.has(r)) return endStep(back.parentNode, back);
     const input = useRecovery ? recovery : code;
+    if (r === "code_wrong" || r === "code_used") input.setAttribute("aria-invalid", "true");
     input.select();
     input.focus();
   };
@@ -278,6 +464,17 @@ function secondFactorView(step, flow) {
             }),
         })
       : null;
+  // After the password on this page: whose account this is, and a way to another one.
+  const account =
+    flow === PAGE && typedEmail
+      ? h(
+          "div",
+          { class: "login-account" },
+          h("span", { class: "login-avatar", "aria-hidden": "true", text: initials(typedEmail) }),
+          h("div", {}, h("strong", { dir: "auto", text: typedEmail }), h("span", { text: tx("Password correct") })),
+          h("button", { class: "login-link", type: "button", text: tx("Change account"), onclick: () => ((typedEmail = ""), flow.back()) }),
+        )
+      : null;
   const form = h(
     "form",
     {
@@ -294,30 +491,33 @@ function secondFactorView(step, flow) {
           }
         }),
     },
+    // A refused code is said above the field, where the eye starts again.
+    msg,
     codeField,
     recoveryField,
-    msg,
-    h("button", { class: "btn primary block", type: "submit", text: tx("Sign in") }),
+    submit,
     passkey,
-    toggle,
+    toggleRow,
   );
-  flow.show(tx("Two-step verification"), form, back);
+  flow.show({ title: tx("Two-step verification"), back, pic: step.methods.includes("totp") ? "phone" : "shield", lead, bubble: tx("One more step") }, account, form);
   // Without an authenticator app, a passkey is the first way offered.
   if (passkey && !step.methods.includes("totp")) {
     codeField.hidden = recoveryField.hidden = true;
     code.required = recovery.required = false;
     passkey.classList.add("primary");
-    form.querySelector('[type="submit"]').hidden = true;
+    submit.hidden = true;
+    lead.textContent = tx("Confirm with your passkey to finish signing in.");
     toggle.onclick = () => {
       useRecovery = true;
       recoveryField.hidden = false;
       recovery.required = true;
-      form.querySelector('[type="submit"]').hidden = false;
-      toggle.hidden = true;
+      submit.hidden = false;
+      toggleRow.hidden = true;
+      lead.textContent = tx("Enter one of the recovery codes you saved.");
       recovery.focus();
     };
     toggle.textContent = tx("Use a recovery code");
-    toggle.hidden = !step.methods.includes("recovery");
+    toggleRow.hidden = !step.methods.includes("recovery");
     passkey.focus();
     return;
   }
@@ -327,7 +527,7 @@ function secondFactorView(step, flow) {
 /** Owners and admins without a second factor set one up before they get in (or later, within their 7 days). */
 function setupView(step, flow) {
   const msg = h("div");
-  const back = backButton(flow);
+  const back = backTo(flow);
   const later = step.postponable
     ? h("button", {
         class: "btn ghost block",
@@ -344,10 +544,9 @@ function setupView(step, flow) {
       })
     : null;
   flow.show(
-    tx("Set up two-step verification"),
+    { title: tx("Set up two-step verification"), back, pic: "shield", lead: tx("Owners and admins must use two-step verification when they sign in with a password."), bubble: tx("One more step") },
     // After an owner or admin reset it, say why it is asked again.
-    step.afterReset ? h("p", { text: tx("Your two-step verification was reset: set it up again.") }) : null,
-    h("p", { class: "muted", text: tx("Owners and admins must use two-step verification when they sign in with a password.") }),
+    step.afterReset ? notice(tx("Your two-step verification was reset: set it up again.")) : null,
     msg,
     h(
       "button",
@@ -373,7 +572,6 @@ function setupView(step, flow) {
         ]
       : null,
     later,
-    back,
   );
 }
 
@@ -433,7 +631,7 @@ export function passkeyNameForm(onName, { ended } = {}) {
 }
 
 function passkeySetupView(step, flow) {
-  const back = backButton(flow);
+  const back = backTo(flow);
   const { form, focus } = passkeyNameForm(
     async (name) => {
       const { startRegistration } = await loadWebAuthn();
@@ -443,7 +641,7 @@ function passkeySetupView(step, flow) {
     },
     { ended: (err, msg) => setupFailed(err, msg, back) },
   );
-  flow.show(tx("Passkey"), form, back);
+  flow.show({ title: tx("Passkey"), back, pic: "key", bubble: tx("One more step") }, form);
   focus();
 }
 
@@ -493,11 +691,11 @@ export function totpSetupPanel(setup, onCode, { ended } = {}) {
 }
 
 function totpSetupView(step, setup, flow) {
-  const back = backButton(flow);
+  const back = backTo(flow);
   const { panel, focus } = totpSetupPanel(setup, async (code) => continueSignIn(await authPost("/auth/setup/totp/confirm", { pending: step.pending, code }), flow), {
     ended: (err, msg) => setupFailed(err, msg, back),
   });
-  flow.show(tx("Authenticator app"), panel, back);
+  flow.show({ title: tx("Authenticator app"), back, pic: "phone", bubble: tx("One more step") }, panel);
   focus();
 }
 
@@ -567,49 +765,125 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
           }
         }),
     },
-    field(tx("E-mail"), email),
-    field(tx("Password"), password),
-    showPasswords(password),
-    tenantField,
+    // A failed attempt is said above the fields, where the eye starts again.
     msg,
+    field(tx("E-mail"), email),
+    passwordField(tx("Password"), password),
+    forgotPassword ? h("p", { class: "login-forgot" }, h("button", { class: "login-link", type: "button", text: tx("Forgot password?"), onclick: () => forgotView(email.value.trim()) })) : null,
+    tenantField,
     h("button", { class: "btn primary block", type: "submit", text: tx("Sign in") }),
-    forgotPassword ? h("button", { class: "btn ghost block", type: "button", text: tx("Forgot password?"), onclick: () => forgotView(email.value.trim()) }) : null,
   );
   return form;
 }
 
-/** Forgot password: always the same answer, whether the address has an account or not. */
+/** Forgot password: the address, then always the same answer, whether it has an account or not. */
 function forgotView(prefill) {
-  const email = h("input", { type: "email", name: "email", autocomplete: "username", required: true, maxlength: 320, value: prefill });
+  const email = h("input", { type: "email", name: "email", autocomplete: "username", required: true, maxlength: 320, spellcheck: "false", autocapitalize: "off", value: prefill });
   const msg = h("div");
-  const back = h("button", {
-    class: "btn ghost block",
-    type: "button",
-    text: tx("Back to sign-in"),
-    onclick: () => {
-      prefillEmail = email.value.trim();
-      render();
-    },
+  const back = backLink(() => {
+    prefillEmail = email.value.trim();
+    render();
   });
   const form = h(
     "form",
     {
       onsubmit: (e) =>
         busySubmit(e, async () => {
+          msg.replaceChildren();
+          const address = email.value.trim();
           try {
-            await authPost("/auth/forgot-password", { email: email.value.trim() });
-            form.replaceWith(notice(tx("If an account with a password uses this address, we sent it a link. It works for 30 minutes.")));
+            await authPost("/auth/forgot-password", { email: address });
+            sentView(address);
           } catch (err) {
             msg.replaceChildren(failure(err));
           }
         }),
     },
-    field(tx("E-mail"), email, tx("We send a link to set a new password to this address.")),
     msg,
-    h("button", { class: "btn primary block", type: "submit", text: tx("Send link") }),
+    field(tx("E-mail"), email),
+    h("button", { class: "btn primary block", type: "submit", text: tx("Send the link") }),
   );
-  document.getElementById("app").replaceChildren(signInCard(tx("Forgot password?"), form, back));
+  showStep({ title: tx("Forgot password?"), back, pic: "lock", lead: tx("Enter your account's e-mail: we send you a link to choose a new password."), bubble: tx("Let me help") }, form);
   email.focus();
+}
+
+/** The link is on its way, if the address has an account with a password: the page does not say whether it has. */
+function sentView(address) {
+  const back = backLink(() => {
+    prefillEmail = address;
+    render();
+  });
+  showStep(
+    {
+      title: tx("Check your e-mail"),
+      back,
+      pic: "mail",
+      tone: "ok",
+      lead: sentence(tx("If {0} belongs to an account with a password, we sent a link there to choose a new password. It works for 30 minutes."), strong(address)),
+      bubble: tx("Let me help"),
+    },
+    notice(tx("Can't find the e-mail? Check the spam folder, or ask for a new link.")),
+    h("button", { class: "btn block", type: "button", text: tx("Send the link again"), onclick: () => forgotView(address) }),
+  );
+}
+
+/**
+ * The rules of a new password that the page can check while it is typed (the length, the e-mail, the organization's
+ * name, the two the same): the server checks them again, and also that it is not a common password.
+ */
+function passwordChecks(password, again, { email, organisation }) {
+  // As the server compares them (auth/password.ts): letters and digits only, without case; parts under 4 are not compared.
+  const bare = (text) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const address = email.toLowerCase();
+  const local = bare(address.split("@")[0] ?? "");
+  const org = bare(organisation ?? "");
+  const rules = [
+    [tx("15 to 128 characters"), (p) => [...p.normalize("NFKC")].length >= 15 && [...p.normalize("NFKC")].length <= 128],
+    [tx("Does not contain your e-mail address"), (p) => !!p && !p.normalize("NFKC").toLowerCase().includes(address) && !(local.length >= 4 && bare(p).includes(local))],
+    org.length >= 4 ? [tx("Does not contain the organization's name"), (p) => !!p && !bare(p).includes(org)] : null,
+    [tx("The two passwords are the same"), (p) => !!p && p === again.value],
+  ].filter(Boolean);
+  const items = rules.map(([text]) => {
+    const state = h("span", { class: "visually-hidden" });
+    return { li: h("li", {}, h("i", { "aria-hidden": "true" }), h("span", { text }), state), state };
+  });
+  const list = h("ul", { class: "login-rules", id: `rules-${++ids}`, "aria-label": tx("Password rules"), "aria-live": "polite" }, items.map((i) => i.li));
+  const update = () =>
+    rules.forEach(([, met], n) => {
+      const ok = met(password.value);
+      items[n].li.classList.toggle("ok", ok);
+      items[n].state.textContent = ok ? tx("(met)") : tx("(not met yet)");
+    });
+  password.addEventListener("input", update);
+  again.addEventListener("input", update);
+  update();
+  return list;
+}
+
+/** A set-password link that cannot be used: a new one from "Forgot password?", or from whoever sent an invitation. */
+function linkInvalidView(leave) {
+  const next = h("button", { class: "btn primary block", type: "button", hidden: true });
+  showStep(
+    {
+      title: tx("This link no longer works"),
+      back: backLink(() => leave(render)),
+      pic: "unlink",
+      tone: "warn",
+      lead: tx("It has expired, was already used or was replaced by a newer one."),
+      bubble: tx("No problem"),
+    },
+    next,
+    h("p", { class: "login-links", text: tx("If it was an invitation, ask whoever invited you to send a new one.") }),
+  );
+  // "Ask for a new link" where the server sends them; the sign-in page otherwise.
+  const offer = (forgot) => {
+    next.textContent = forgot ? tx("Ask for a new link") : tx("Go to the sign-in page");
+    next.onclick = () => leave(forgot ? () => forgotView("") : render);
+    next.hidden = false;
+  };
+  fetch("/auth/methods")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((o) => offer(!!o?.password?.forgotPassword), () => offer(false));
 }
 
 /**
@@ -624,24 +898,30 @@ export async function setPasswordView() {
   signInBrand(tx("Set your password"));
   const token = sessionStorage.getItem(LINK_KEY);
   const app = document.getElementById("app");
-  const toSignIn = h("button", { class: "btn ghost block", type: "button", text: tx("Go to the sign-in page"), onclick: () => leave() });
-  const leave = () => {
+  // Away from the link to the sign-in page (or `then`): the link is forgotten in this tab.
+  const leave = (then = render) => {
     sessionStorage.removeItem(LINK_KEY);
     history.replaceState(null, "", "/admin/#/");
-    render();
+    then();
   };
-  app.replaceChildren(signInCard(null, h("div", { class: "loading", role: "status" }, h("span", { class: "spinner" }), tx("Loading…"))));
+  const back = () => backLink(() => leave());
+  app.replaceChildren(signInCard(tx("Set your password"), h("div", { class: "loading", role: "status" }, h("span", { class: "spinner" }), tx("Loading…"))));
   let info;
   try {
     if (!token) throw new ApiError(410, { error: { code: "not_found", details: { reason: "link_invalid" } } });
     info = await authPost("/auth/password-link/check", { token });
   } catch (err) {
-    if (reason(err) === "link_invalid") sessionStorage.removeItem(LINK_KEY);
-    app.replaceChildren(signInCard(tx("Set your password"), failure(err), toSignIn));
+    if (reason(err) === "link_invalid") {
+      sessionStorage.removeItem(LINK_KEY);
+      return linkInvalidView(leave);
+    }
+    app.replaceChildren(signInCard({ title: tx("Set your password"), back: back() }, failure(err)));
     return;
   }
+  const invite = info.purpose === "invite";
   const password = passwordInput("new-password");
   const again = passwordInput("new-password", "again");
+  const rules = passwordChecks(password, again, info);
   const msg = h("div");
   const form = h(
     "form",
@@ -660,27 +940,36 @@ export async function setPasswordView() {
             password.value = again.value = "";
             await continueSignIn(step);
           } catch (err) {
-            if (reason(err) === "link_invalid") sessionStorage.removeItem(LINK_KEY);
+            if (reason(err) === "link_invalid") {
+              sessionStorage.removeItem(LINK_KEY);
+              return linkInvalidView(leave);
+            }
             msg.replaceChildren(failure(err));
             if (reason(err) === "password_rule") password.focus();
           }
         }),
     },
-    // The browser's password manager saves the new password under this e-mail.
-    h("input", { type: "email", autocomplete: "username", value: info.email, hidden: true, readonly: true, tabindex: "-1", "aria-hidden": "true" }),
-    field(tx("Set your password"), password, tx("15 to 128 characters. A sentence you remember works well.")),
-    field(tx("Repeat the password"), again),
-    showPasswords(password, again),
+    // An invitation shows whose account it is; the browser's password manager saves the new password under it.
+    invite
+      ? field(tx("E-mail"), h("input", { type: "email", name: "email", autocomplete: "username", value: info.email, readonly: true }))
+      : h("input", { type: "email", autocomplete: "username", value: info.email, hidden: true, readonly: true, tabindex: "-1", "aria-hidden": "true" }),
+    passwordField(invite ? tx("Password") : tx("New password"), password, tx("A sentence you remember works well."), rules.id),
+    passwordField(tx("Repeat the password"), again),
+    rules,
     msg,
-    h("button", { class: "btn primary block", type: "submit", text: tx("Save password") }),
+    h("button", { class: "btn primary block", type: "submit", text: invite ? tx("Activate the account") : tx("Save the password") }),
   );
-  app.replaceChildren(
-    signInCard(
-      info.purpose === "invite" ? tx("Welcome") : tx("Set a new password"),
-      h("p", { class: "muted" }, h("strong", { dir: "auto", text: info.email }), h("br"), tx("Organization: {0}", info.organisation)),
-      form,
-      toSignIn,
-    ),
+  showStep(
+    invite
+      ? {
+          title: tx("Activate your account"),
+          back: back(),
+          pic: "account",
+          lead: sentence(tx("You have access to the console of {0}. Choose the password for your first sign-in."), strong(info.organisation)),
+          bubble: tx("Hello!"),
+        }
+      : { title: tx("Choose a new password"), back: back(), pic: "lock", lead: sentence(tx("For the account {0} of {1}."), strong(info.email), strong(info.organisation)), bubble: tx("Almost done") },
+    form,
   );
   password.focus();
 }

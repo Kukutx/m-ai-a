@@ -1,10 +1,12 @@
 // ------------------------------------------------------------------ settings: console look (brand)
-import { accentContrast, accentTokens, darkTheme, LOGO_MAX_BYTES, LOGO_TYPES, PRODUCT_NAME, rememberBrand } from "../lib/brand.js";
+import { accentContrast, accentTokens, currentTheme, darkTheme, LOGO_MAX_BYTES, LOGO_TYPES, PRODUCT_NAME, rememberBrand } from "../lib/brand.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { api, brand, busy, busySubmit, confirmAction, errorNotice, field, fmtNumber, guardUnsaved, h, notice, setBrand, supportLine } from "../lib/ui.js";
+import { THEMES } from "../lib/tokens.js";
 
-const DEFAULT_ACCENT = "#2563eb";
+// The theme's own accent, which an organisation's colour replaces.
+const DEFAULT_ACCENT = THEMES[currentTheme()].accent;
 const ratio = (n) => new Intl.NumberFormat(LANG, { maximumFractionDigits: 1 }).format(n);
 
 /** "#abc", "abc" or "#aabbcc" → "#aabbcc"; anything else → null. */
@@ -16,7 +18,7 @@ function parseHex(value) {
 }
 
 /** After a change, the sign-in page's cached brand is refreshed too, so it does not show the old one first. */
-function refreshSignInCache() {
+export function refreshSignInCache() {
   fetch("/auth/brand", { cache: "no-cache" })
     .then((r) => (r.ok ? r.json() : null))
     .then((b) => b && rememberBrand(b, "signin"))

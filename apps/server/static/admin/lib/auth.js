@@ -3,8 +3,8 @@ import { cachedBrand, currentBrand, pageTitle } from "./brand.js";
 import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
-import { WAY_KEY, passwordForm, signInCard } from "./signin.js";
-import { KEY, announce, api, busySubmit, errorNotice, field, getKey, h, hasUnsaved, mayLeave, modal, notice, onSessionEnd, quietAnnouncements, setBrand } from "./ui.js";
+import { RETURNING_KEY, WAY_KEY, passwordForm, signInCard, stepHead } from "./signin.js";
+import { KEY, announce, api, busySubmit, errorNotice, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onSessionEnd, present, quietAnnouncements, setBrand } from "./ui.js";
 
 export let me = null;
 export const allowed = (perm) => !perm || (me?.permissions ?? []).includes(perm);
@@ -13,6 +13,10 @@ export const isOwner = () => me?.role === "owner";
 
 export async function signedIn() {
   me = await api("GET", "/me");
+  // The sign-in page greets this browser with "Welcome back!" from now on (a flag only: no name, no address).
+  try {
+    localStorage.setItem(RETURNING_KEY, "1");
+  } catch {}
   setBrand(me.brand, "console");
   const first = Object.entries(VIEWS).find(([, v]) => allowed(v.perm));
   const current = location.hash.replace(/^#\//, "").split(/[/?]/)[0];
@@ -75,8 +79,9 @@ function keyForm({ submitLabel, onKey, submitClass = "btn" }) {
   return { form, input, hint: form.querySelector(".hint") };
 }
 
-/** "Other ways to sign in": a fold that starts closed. */
-const otherWays = (...content) => h("details", { class: "fold other-ways" }, h("summary", { text: tx("Other ways to sign in") }), ...content);
+/** "Other ways to sign in": a fold that starts closed, with a key in front and an arrow that turns when open. */
+const otherWays = (...content) =>
+  h("details", { class: "fold other-ways" }, h("summary", {}, h("span", { class: "other-ways-key" }, icon("key")), h("span", { text: tx("Other ways to sign in") }), icon("down")), ...content);
 
 /** The first empty field of a form on screen (the e-mail, or the password once the e-mail is there). */
 const firstEmpty = (el) => [...el.querySelectorAll("input")].find((i) => !i.value && !i.readOnly && (i.checkVisibility?.() ?? i.offsetParent !== null)) ?? el.querySelector("input");
@@ -91,7 +96,10 @@ export function loginView(error) {
   signInBrand();
   // After Sign out, "Signed in." must not stay in the status line of the sign-in page.
   quietAnnouncements();
-  const msg = h("div", {}, error ? notice(error, true) : null);
+  // A session that ended is not a mistake of the person's: a warning, not an error.
+  const msg = h("div", {}, error?.warn ? h("div", { class: "notice warn", role: "status", text: error.text }) : error ? notice(error, true) : null);
+  // Under the heading, with the e-mail and password form: what to enter.
+  const lead = h("p", { class: "login-sub", hidden: true, text: tx("Enter the details of your account.") });
   const methods = h("div");
   const others = h("div");
   const { form, input, hint } = keyForm({ submitLabel: tx("Sign in with key"), submitClass: "btn block", onKey: () => (msg.replaceChildren(), signedIn()) });
@@ -114,6 +122,7 @@ export function loginView(error) {
         return;
       }
       methods.replaceChildren(...ways);
+      lead.hidden = !o.password?.enabled;
       others.replaceChildren(otherWays(form));
       firstEmpty(methods)?.focus();
     };
@@ -128,12 +137,12 @@ export function loginView(error) {
       });
   };
   load();
-  return signInCard(null, msg, methods, others);
+  return signInCard(null, lead, msg, methods, others);
 }
 
 /** Single sign-on: one button, and the organization id when several organizations use it. */
 function ssoForm(o, { primary }) {
-  const tenant = h("input", { placeholder: "ten_…", "aria-label": tx("Organization id") });
+  const tenant = h("input", { name: "tenant", placeholder: "ten_…", "aria-label": tx("Organization id") });
   return h(
     "form",
     {
@@ -161,6 +170,9 @@ export function signInBrand(title = tx("Sign in")) {
     })
     .catch(() => {});
 }
+
+/** The sign-in page's message after a session ended (it expired, was revoked, or the key was). */
+export const sessionEnded = () => ({ text: tx("Your session ended or the key was revoked: sign in again."), warn: true });
 
 /** Leaves the console for the sign-in page: dialogs close, the key is forgotten. */
 function toSignInPage(error) {
@@ -223,9 +235,10 @@ function signInAgain() {
   const body = h("div");
   // The steps after the password (a second factor, its setup) show in this dialog, not on the page.
   const flow = {
-    show(title, ...content) {
-      body.replaceChildren(h("h3", { tabindex: "-1", text: title }), ...content);
-      body.firstChild.focus();
+    show(head, ...content) {
+      const { title, back, lead } = stepHead(head);
+      body.replaceChildren(...present(back, h("h3", { tabindex: "-1", text: title }), lead ? h("p", { class: "login-sub" }, ...[lead].flat()) : null, ...content));
+      body.querySelector("h3").focus();
     },
     back: () => start(),
     backLabel: tx("Back"),
@@ -235,12 +248,13 @@ function signInAgain() {
     const { form, input } = keyForm({ submitLabel: tx("Sign in"), submitClass: withPassword ? "btn block" : "btn", onKey: done });
     const password = withPassword ? passwordForm({ forgotPassword: false, account: before, flow }) : null;
     body.replaceChildren(
-      notice(withPassword ? tx("Your session ended. Sign in again to go on: what you typed is kept.") : tx("Your session ended or the key was revoked. Sign in again to go on: what you typed is kept."), true),
+      // Not a mistake of the person's: a warning, as on the sign-in page.
+      h("div", { class: "notice warn", role: "status", text: withPassword ? tx("Your session ended. Sign in again to go on: what you typed is kept.") : tx("Your session ended or the key was revoked. Sign in again to go on: what you typed is kept.") }),
       password ?? form,
       // Spread, not null: replaceChildren() would print null as text.
       ...(password ? [otherWays(form)] : []),
       h("p", { class: "small muted", style: "margin-top:14px", text: tx("To sign in with single sign-on or as someone else, go to the sign-in page. Changes not saved yet are lost.") }),
-      h("button", { class: "btn ghost", type: "button", text: tx("Go to the sign-in page"), onclick: () => toSignInPage(tx("Your session ended or the key was revoked: sign in again.")) }),
+      h("button", { class: "btn ghost", type: "button", text: tx("Go to the sign-in page"), onclick: () => toSignInPage(sessionEnded()) }),
     );
     (password ? password.querySelector('input[autocomplete="current-password"]') : input).focus();
   };

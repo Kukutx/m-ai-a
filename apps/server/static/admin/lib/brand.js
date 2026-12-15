@@ -2,17 +2,32 @@
 // under Settings. Applies the accent colours, the tab icon and the tab title; ui.js draws the rest.
 // The last brand is cached so theme.js can apply it before the page paints (no flash of the default).
 import { tx } from "./i18n.js";
+import { accentVars } from "./themeVars.js";
+import { ACCENT_COLORS, contrast, THEME_ATTRIBUTE, themeColors, themeOf } from "./tokens.js";
 
 export const PRODUCT_NAME = "m-ai-a";
 export const LOGO_MAX_BYTES = 200 * 1024;
 export const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const CACHE_KEY = "m-ai-a-admin-brand";
 const DEFAULT_ICON = "./icon.svg";
-const EMPTY = { name: null, subtitle: null, logo: null, accentColor: null, supportContact: null };
+const EMPTY = { name: null, subtitle: null, logo: null, accentColor: null, supportContact: null, page: null };
 const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 /** A logo address on this server, such as the sign-in page's `logoUrl`. */
 const LOGO_PATH = /^\/(?!\/)[\w\-./?=&%~]*$/;
 const HEX = /^#[0-9a-f]{6}$/;
+/** An image of the sign-in page: an address on this server (the server checks it the same way). */
+const PAGE_IMAGE = /^\/(?![/\\])[\w\-./%~@+]*(?:\?[\w\-./%~@+=&]*)?$/;
+const PAGE_TEXTS = { title: 80, text: 200, logoName: 60, serviceText: 120, poweredByName: 60 };
+const PAGE_IMAGES = ["logo", "mascot", "background", "serviceLogo", "poweredByLogo"];
+
+/** The installation's sign-in page (GET /auth/brand `page`): only known fields of the right shape; null when nothing is set. */
+function cleanPage(p) {
+  if (!p || typeof p !== "object") return null;
+  const out = {};
+  for (const [k, max] of Object.entries(PAGE_TEXTS)) if (typeof p[k] === "string" && p[k].trim() && p[k].length <= max) out[k] = p[k].trim();
+  for (const k of PAGE_IMAGES) if (typeof p[k] === "string" && PAGE_IMAGE.test(p[k]) && !/(^|\/)\.\.(\/|$|\?)/.test(p[k])) out[k] = p[k];
+  return Object.keys(out).length ? out : null;
+}
 
 /** Only the known fields, each of the right shape (a cached copy may be old or edited). */
 export function cleanBrand(b) {
@@ -25,6 +40,7 @@ export function cleanBrand(b) {
     logo: typeof b?.logoUrl === "string" && LOGO_PATH.test(b.logoUrl) ? b.logoUrl : typeof b?.logo === "string" && LOGO.test(b.logo) ? b.logo : null,
     accentColor: HEX.test(color) ? color : null,
     supportContact: text(b?.supportContact, 120),
+    page: cleanPage(b?.page),
   };
 }
 
@@ -110,113 +126,39 @@ export function contactHref(text) {
   return null;
 }
 
-// ------------------------------------------------------------------ colours (WCAG)
-const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-const toHex = (c) => "#" + c.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("");
-/** Mixes two colours; `w` is the share of the first (0–1). */
-const mix = (a, b, w) => {
-  const cb = rgb(b);
-  return toHex(rgb(a).map((v, i) => v * w + cb[i] * (1 - w)));
-};
-const alpha = (hex, a) => `rgba(${rgb(hex).join(",")},${a})`;
+// ------------------------------------------------------------------ colours
+// An organisation's colour replaces the theme's accent by the theme's own rules (gradient or flat, tints, contrast),
+// worked out with the tokens' functions (lib/tokens.js, generated) in admin.css's variable names (lib/themeVars.js).
 
-function luminance(hex) {
-  const [r, g, b] = rgb(hex).map((v) => {
-    const c = v / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
+/** The installation's theme, as the server wrote it on <html> (absent: the default). */
+export const currentTheme = () => themeOf(document.documentElement.getAttribute(THEME_ATTRIBUTE));
 
-/** WCAG contrast ratio of two colours (1–21). */
-export function contrast(a, b) {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-/** The colour, or the nearest darker (light background) or lighter (dark background) shade readable on `bg`. */
-function readableOn(color, bg, min = 4.5) {
-  const towards = luminance(bg) > 0.5 ? "#000000" : "#ffffff";
-  for (let w = 1; w >= 0; w -= 0.05) {
-    const c = mix(color, towards, w);
-    if (contrast(c, bg) >= min) return c;
-  }
-  return towards;
-}
-
-/** The colour, or the nearest darker (light theme) or lighter (dark theme) shade readable on every one of `bgs`. */
-function readableOnAll(color, bgs, min = 4.5) {
-  const towards = luminance(bgs[0]) > 0.5 ? "#000000" : "#ffffff";
-  for (let w = 1; w >= 0; w -= 0.05) {
-    const c = mix(color, towards, w);
-    if (bgs.every((bg) => contrast(c, bg) >= min)) return c;
-  }
-  return towards;
-}
-
-/** Text on a coloured fill: white or a very dark shade of the fill, whichever contrasts more. */
-function textOn(fill) {
-  const dark = mix(fill, "#000000", 0.15);
-  return contrast(fill, "#ffffff") >= contrast(fill, dark) ? "#ffffff" : dark;
+/** The variables an organisation's colour sets in one theme, light and dark. */
+export function accentTokens(hex, theme = currentTheme()) {
+  const vars = (scheme) => accentVars(themeColors(themeOf(theme), scheme, hex), ACCENT_COLORS);
+  return { light: vars("light"), dark: vars("dark") };
 }
 
 /**
- * The colours of admin.css that accent-coloured text, outlines and charts sit on, light and dark, named as
- * there (consoleBrand.test.ts checks they match). The one place the accent tokens are computed from.
+ * CSS that sets an organisation's colour over the theme (themes.css), light and dark; empty for no colour. It comes
+ * after themes.css with the same weight, so it wins.
  */
-export const THEME_COLORS = {
-  light: { bg: "#f6f7f9", panel: "#ffffff", side: "#fbfbfc", hover: "#f0f1f4", code: "#f1f2f5", warn: "#93370d", danger: "#b42318" },
-  dark: { bg: "#0f1012", panel: "#17181b", side: "#131416", hover: "#1f2125", code: "#222429", warn: "#fdb022", danger: "#f97066" },
-};
-
-/**
- * Every background where accent-coloured text, focus outlines or charts appear: pages, panels, the menu, hovered
- * rows, notices and chat bubbles (`code`), the selected item (`active`, from the accent) and the tinted warning
- * and error notices (as admin.css mixes them).
- */
-export const accentBackgrounds = (c, active) => [c.panel, c.bg, c.side, c.hover, c.code, active, mix(c.warn, c.panel, 0.14), mix(c.danger, c.panel, 0.1)];
-
-function tokens(accent, ringAlpha, activeBase, activeWeight, activeText, colors) {
-  const fg = textOn(accent);
-  // Hover moves away from the text colour, so the text stays readable.
-  const hover = fg === "#ffffff" ? mix(accent, "#000000", 0.85) : mix(accent, "#ffffff", 0.8);
-  const active = mix(accent, activeBase, activeWeight);
-  return {
-    "--accent": accent,
-    "--accent-hover": hover,
-    "--accent-fg": fg,
-    // Links, focus rings, selected borders and charts: a light accent (yellow, light green) would be unreadable.
-    "--accent-ink": readableOnAll(accent, accentBackgrounds(colors, active)),
-    "--ring": alpha(accent, ringAlpha),
-    "--active": active,
-    "--active-fg": readableOn(activeText, active),
-  };
-}
-
-/** Accent tokens for both themes; the dark theme uses a lighter shade that is readable on its backgrounds. */
-export function accentTokens(hex) {
-  const { light, dark } = THEME_COLORS;
-  const darkAccent = readableOn(mix(hex, "#ffffff", 0.75), dark.panel);
-  return {
-    light: tokens(hex, 0.35, light.panel, 0.1, hex, light),
-    dark: tokens(darkAccent, 0.45, dark.bg, 0.22, mix(hex, "#ffffff", 0.45), dark),
-  };
-}
-
-/** CSS that replaces the accent tokens of admin.css; empty for the default colour. */
-export function brandCss(hex) {
+export function brandCss(hex, theme = currentTheme()) {
   if (!hex || !HEX.test(hex)) return "";
-  const t = accentTokens(hex);
+  const t = accentTokens(hex, theme);
   const block = (o) => Object.entries(o).map(([k, v]) => `${k}:${v}`).join(";");
   return `:root{${block(t.light)}}\n:root[data-theme="dark"]{${block(t.dark)}}\n@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${block(t.dark)}}}`;
 }
 
-/** Contrast of an accent colour in the light theme (the dark theme adjusts itself): on the page backgrounds, and of its button text. */
-export function accentContrast(hex) {
-  const t = accentTokens(hex).light;
+/**
+ * How readable the colour is as chosen, in the light theme: on the page and card, and under the text of buttons.
+ * The console still draws a readable shade of it (accentTokens); these say when that shade differs much.
+ */
+export function accentContrast(hex, theme = currentTheme()) {
+  const c = themeColors(themeOf(theme), "light", hex);
   return {
-    page: Math.min(contrast(hex, THEME_COLORS.light.panel), contrast(hex, THEME_COLORS.light.bg)),
-    text: contrast(hex, t["--accent-fg"]),
+    page: Math.min(contrast(hex, c.background), contrast(hex, c.card)),
+    text: contrast(hex, c["primary-foreground"]),
   };
 }
 
