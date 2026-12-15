@@ -51,7 +51,7 @@ afterEach(() => {
   } catch {
     /* clobbered value */
   }
-  for (const k of ["MAiA", "MAiAConfig", "__mAiAMount"]) delete g[k];
+  for (const k of ["MAiA", "MAiAConfig", "__mAiAMount", "__mAiABoot"]) delete g[k];
   document.head.innerHTML = "";
   document.body.innerHTML = "";
   document.documentElement.removeAttribute("lang");
@@ -589,5 +589,191 @@ describe("loader, a widget the server refuses on this page (1.0.46)", () => {
       await vi.waitFor(() => expect(app.calls, String(fail)).toEqual(["open"]));
       expect(document.querySelector("[data-m-ai-a]")).not.toBeNull();
     }
+  });
+});
+
+describe("loader, removed and started again (the React package)", () => {
+  /** A chat UI that counts its mounts and records the calls that reach it. */
+  function recordingApp() {
+    const calls: string[] = [];
+    const handle = { open: () => calls.push("open"), close: () => calls.push("close"), toggle() {}, ask: () => calls.push("ask"), setContext() {}, identify: () => calls.push("identify"), search: async () => [], showHelp() {}, destroy: () => calls.push("destroy"), isOpen: () => false };
+    let mounted = 0;
+    window.__mAiAMount = () => (mounted++, handle as AppHandle);
+    return { calls, mounted: () => mounted };
+  }
+
+  it("__mAiABoot after destroy(): a new widget with the MAiAConfig of then, from the script tag it is given, and no second script", async () => {
+    document.body.innerHTML = '<div id="first"></div><div id="second"></div>';
+    g.MAiAConfig = { widgetId: "wgt_1", target: "#first" };
+    const app = recordingApp();
+    await load({}, "https://assistant.example.com/widget/loader.js");
+    expect(host().parentElement!.id).toBe("first");
+    await vi.waitFor(() => expect(app.mounted()).toBe(1));
+    const before = api();
+    const tag = document.querySelector<HTMLScriptElement>("script[src*='/widget/loader.js']")!;
+    const scripts = document.querySelectorAll("script").length;
+    before.destroy();
+    expect(document.querySelector("[data-m-ai-a]")).toBeNull();
+    expect(window.MAiA).toBeUndefined();
+
+    // Started from another script (an app bundle running at load): the tag it is given decides where files come from.
+    const bundle = document.createElement("script");
+    bundle.src = "https://app.example.com/assets/index.js";
+    Object.defineProperty(document, "currentScript", { value: bundle, configurable: true });
+    g.MAiAConfig = { widgetId: "wgt_2", target: "#second" };
+    fetchMock.mockClear();
+    try {
+      window.__mAiABoot!(tag);
+    } finally {
+      delete (document as unknown as Record<string, unknown>).currentScript;
+    }
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(fetchMock.mock.calls[0]![0]).toBe("https://assistant.example.com/v1/widgets/wgt_2/config");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.querySelectorAll("[data-m-ai-a]").length).toBe(1);
+    expect(host().parentElement!.id).toBe("second");
+    expect(host().getAttribute("data-m-ai-a")).toBe("wgt_2");
+    expect(api()).not.toBe(before);
+    expect(document.querySelectorAll("script").length).toBe(scripts);
+    // Inline: the new one opens in its place, once.
+    await vi.waitFor(() => expect(app.mounted()).toBe(2));
+    // The old object reaches nothing.
+    const calls = app.calls.length;
+    before.open();
+    before.ask("Orari?");
+    before.identify(null);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(app.mounted()).toBe(2);
+    expect(app.calls.slice(calls)).toEqual([]);
+  });
+
+  it("destroy() while the settings are on their way: when they come nothing starts (no chat, no ready event, nothing on the page)", async () => {
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => (answer = r)));
+    document.body.innerHTML = '<div id="panel"></div>';
+    const app = recordingApp();
+    const events: string[] = [];
+    (g.MAiA as unknown) = [["on", "ready", () => events.push("ready")], ["on", "error", () => events.push("error")]];
+    await load({ "data-widget-id": "wgt_1", "data-target": "#panel" });
+    const gone = api();
+    gone.destroy();
+    answer({ ok: true, status: 200, json: async () => config } as unknown as Response);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.mounted()).toBe(0);
+    expect(events).toEqual([]);
+    expect(document.querySelector("[data-m-ai-a]")).toBeNull();
+    // A search asked of it is refused, not left waiting.
+    await expect(gone.search("orari")).rejects.toThrow("destroyed");
+  });
+
+  it("destroy() while the settings are on their way, and they fail: the page's listeners hear nothing", async () => {
+    for (const status of [500, 403]) {
+      let answer!: (r: Response) => void;
+      fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => (answer = r)));
+      const events: unknown[] = [];
+      (g.MAiA as unknown) = [["on", "error", (e: unknown) => events.push(e)]];
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await load({ "data-widget-id": "wgt_1" });
+        api().destroy();
+        answer({ ok: false, status, json: async () => ({}) } as unknown as Response);
+        await new Promise((r) => setTimeout(r, 20));
+        expect(events, String(status)).toEqual([]);
+        expect(document.querySelector("[data-m-ai-a]"), String(status)).toBeNull();
+      } finally {
+        warn.mockRestore();
+        for (const k of ["MAiA", "__mAiABoot"]) delete g[k];
+        document.head.innerHTML = "";
+      }
+    }
+  });
+
+  it("destroy() before the page is ready: when it is, no host is added and nothing is asked of the server", async () => {
+    const body = document.body;
+    body.remove();
+    const s = document.createElement("script");
+    s.type = "text/plain";
+    s.src = "https://assistant.example.com/widget/loader.js";
+    s.setAttribute("data-widget-id", "wgt_1");
+    document.head.appendChild(s);
+    vi.resetModules();
+    try {
+      await import("../src/loader.js");
+      expect(document.body).toBeNull();
+      api().destroy();
+    } finally {
+      document.documentElement.appendChild(body);
+    }
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-m-ai-a]")).toBeNull();
+  });
+
+  it("destroy() while the chat UI is on its way: it is not started when it arrives", async () => {
+    delete g.__mAiAMount;
+    let tag: HTMLScriptElement | undefined;
+    const append = document.head.appendChild.bind(document.head);
+    const held = vi.spyOn(document.head, "appendChild").mockImplementation(<T extends Node>(n: T): T => (n instanceof HTMLScriptElement && n.src.endsWith("assistant.test.js") ? ((tag = n), n) : append(n)));
+    try {
+      await load({ "data-widget-id": "wgt_1" });
+      api().open();
+      expect(tag).toBeDefined();
+      api().destroy();
+      const app = recordingApp();
+      tag!.onload!(new Event("load"));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(app.mounted()).toBe(0);
+    } finally {
+      held.mockRestore();
+    }
+  });
+
+  describe("with the button styles of 1.0.47 (their own file)", () => {
+    beforeEach(() => {
+      g.__LOOK_FILE__ = "launcher.test.js";
+      config = { ...config, launcherLook: true, theme: { ...(config.theme as object), teaser: "Domande?", teaserDelay: 0 } };
+      sessionStorage.clear();
+    });
+    afterEach(() => {
+      delete g.__LOOK_FILE__;
+      delete g.__mAiALook;
+    });
+    const lookTags = () => document.querySelectorAll("script[src$='launcher.test.js']").length;
+
+    it("a widget started again uses the file already loaded: it is not added again", async () => {
+      const look = vi.fn();
+      window.__mAiALook = look;
+      await load({ "data-widget-id": "wgt_1" });
+      await vi.waitFor(() => expect(look).toHaveBeenCalledTimes(1));
+      expect(lookTags()).toBe(0);
+      expect(look.mock.calls[0]![0]).toBe(host().shadowRoot!.querySelector(".ga-launcher"));
+    });
+
+    it("destroy() while the file is on its way: when it comes, or fails, nothing is drawn and no hint is shown or remembered", async () => {
+      for (const outcome of ["load", "error"] as const) {
+        let tag: HTMLScriptElement | undefined;
+        const append = document.head.appendChild.bind(document.head);
+        const held = vi.spyOn(document.head, "appendChild").mockImplementation(<T extends Node>(n: T): T => (n instanceof HTMLScriptElement && n.src.endsWith("launcher.test.js") ? ((tag = n), n) : append(n)));
+        try {
+          await load({ "data-widget-id": "wgt_1" });
+          await vi.waitFor(() => expect(tag).toBeDefined());
+          api().destroy();
+          const look = vi.fn();
+          window.__mAiALook = look;
+          if (outcome == "load") tag!.onload!(new Event("load"));
+          else tag!.onerror!(new Event("error"));
+          await new Promise((r) => setTimeout(r, 20));
+          expect(look).not.toHaveBeenCalled();
+          expect(sessionStorage.getItem("m-ai-a:teaser:wgt_1")).toBeNull();
+          expect(document.querySelector("[data-m-ai-a]")).toBeNull();
+        } finally {
+          held.mockRestore();
+          delete g.__mAiALook;
+          for (const k of ["MAiA", "MAiAConfig", "__mAiABoot"]) delete g[k];
+          document.head.innerHTML = "";
+        }
+      }
+    });
   });
 });

@@ -103,8 +103,12 @@ describe("presets", () => {
     }
   });
 
-  it("institutional: text feedback, author and time, headings, z-index 1035, 16px title", () => {
-    expect(PRESETS.institutional).toMatchObject({ feedback: "text", meta: "name-time", sections: true, zIndex: 1035 });
+  it("institutional: icon feedback (1.0.50), author and time, headings, z-index 1035, 16px title", () => {
+    expect(PRESETS.institutional).toMatchObject({ meta: "name-time", sections: true, zIndex: 1035 });
+    expect(PRESETS.institutional.feedback).toBeUndefined();
+    // The greeting and the small headings in the text colours (1.0.50).
+    expect(PRESETS.institutional.tokens).not.toHaveProperty("--ga-heading-color");
+    expect(PRESETS.institutional.tokens).not.toHaveProperty("--ga-label-color");
     expect(PRESETS.institutional.tokens?.["--ga-title-size"]).toBe("16px");
     expect(PRESET_BASE.institutional.tokens).toMatchObject({ "--ga-focus": "#c46a00", "--ga-launcher-pill-radius": "4px" });
   });
@@ -115,7 +119,8 @@ describe("styles", () => {
     const declared = new Set([...STYLES.matchAll(/(--ga-[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
     // Written by the theme from the state (theme-base.ts stateTokens), always present.
     for (const k of Object.keys(stateTokens(state({ offsetX: 0, offsetY: 0 })))) declared.add(k);
-    const used = new Set([...STYLES.matchAll(/var\((--ga-[a-z0-9-]+)/g)].map((m) => m[1]));
+    // A token read with a fallback in place (`var(--ga-x,var(--ga-y))`) has its default there.
+    const used = new Set([...STYLES.matchAll(/var\((--ga-[a-z0-9-]+)\s*\)/g)].map((m) => m[1]));
     const missing = [...used].filter((t) => !declared.has(t));
     expect(missing).toEqual([]);
   });
@@ -295,15 +300,18 @@ describe("theme resolution", () => {
     const host = root.host;
     expect(host.getAttribute("data-ga-header")).toBe("solid");
     expect(host.getAttribute("data-ga-suggestions")).toBe("list");
-    expect(host.getAttribute("data-ga-feedback")).toBe("text");
+    expect(host.getAttribute("data-ga-feedback")).toBe("icons");
     expect(host.getAttribute("data-ga-meta")).toBe("name-time");
+    expect(host.getAttribute("data-ga-meta-show")).toBe("hover");
     expect(host.getAttribute("data-ga-sections")).toBe("true");
     expect(host.getAttribute("data-ga-scheme")).toBe("light");
   });
 
   it("variants: the saved theme's choice, else the preset's, else the default", () => {
-    expect(resolveVariants(state({}))).toEqual({ header: "plain", suggestions: "cards", messages: "bubble", feedback: "icons", meta: "none", sections: false });
-    expect(resolveVariants(state({ preset: "institutional" }))).toMatchObject({ header: "solid", feedback: "text", meta: "name-time", sections: true });
+    expect(resolveVariants(state({}))).toEqual({ header: "plain", suggestions: "cards", messages: "bubble", feedback: "icons", meta: "none", metaShow: "hover", sections: false });
+    expect(resolveVariants(state({ preset: "institutional" }))).toMatchObject({ header: "solid", feedback: "icons", meta: "name-time", metaShow: "hover", sections: true });
+    expect(resolveVariants(state({ theme: { messageMetaShow: "always" } })).metaShow).toBe("always");
+    expect(resolveVariants(state({ theme: { messageMetaShow: "sometimes" } })).metaShow).toBe("hover");
     const own = state({ preset: "institutional", theme: { feedbackStyle: "icons", messageMeta: "none", sections: false } });
     expect(resolveVariants(own)).toMatchObject({ feedback: "icons", meta: "none", sections: false });
     expect(resolveVariants(state({ theme: { feedbackStyle: "emoji" } })).feedback).toBe("icons");

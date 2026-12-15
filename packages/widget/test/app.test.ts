@@ -23,6 +23,8 @@ function config(theme: Json = {}): Json {
       mode: "light",
       position: "bottom-right",
       radius: 16,
+      // The earlier tests reopen a stored conversation as before 1.0.50; the question at a reopen has its own tests.
+      resumeConversation: "continue",
       links: [
         { label: "Segnala un disservizio", url: "/segnalazione_disservizio", description: null, icon: "alert" },
         { label: "Paga online", url: "https://checkout.pagopa.example/", description: null },
@@ -186,8 +188,8 @@ describe("theme before the settings arrive", () => {
 });
 
 describe("variants", () => {
-  it("institutional: sections, text feedback, name and time under messages", async () => {
-    const w = mount("institutional");
+  it("text feedback (feedbackStyle), updated in place; institutional: name and time under messages", async () => {
+    const w = mount("institutional", { feedbackStyle: "text" });
     await ask(w);
     expect(w.host.getAttribute("data-ga-feedback")).toBe("text");
     // Feedback as text, updated in place.
@@ -212,12 +214,18 @@ describe("variants", () => {
     expect(bot!.querySelector("time")!.textContent).toBe(clock(OLD, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
   });
 
-  it("institutional start screen: section headings and link rows", async () => {
+  it("institutional start screen: section headings and link rows (the questions as quick replies, named as a group; with hero, a heading)", async () => {
     const w = mount("institutional");
     w.handle.open();
     await until(() => w.$(".ga-links"));
-    expect(w.$$(".ga-section-title").map((e) => e.textContent)).toEqual(["Domande frequenti", "Servizi online"]);
-    expect(w.$$(".ga-section-title").every((e) => e.tagName === "H3")).toBe(true);
+    expect(w.$$(".ga-section-title").map((e) => e.textContent)).toEqual(["Servizi online"]);
+    expect(w.$(".ga-suggestions")!.getAttribute("role")).toBe("group");
+    expect(w.$(".ga-suggestions")!.getAttribute("aria-label")).toBe("Domande frequenti");
+    const hero = mount("institutional", { welcomeStyle: "hero" });
+    hero.handle.open();
+    await until(() => hero.$(".ga-links"));
+    expect(hero.$$(".ga-section-title").map((e) => e.textContent)).toEqual(["Domande frequenti", "Servizi online"]);
+    expect(hero.$$(".ga-section-title").every((e) => e.tagName === "H3")).toBe(true);
   });
 
   it("default: icons, only the answer's line under it, speaker names read out first", async () => {
@@ -252,8 +260,8 @@ describe("variants", () => {
     expect(w.$$(".ga-meta")).toHaveLength(2);
     expect(w.$(".ga-subtitle")!.textContent).toBe("Comune di Esempio");
     w.$$<HTMLButtonElement>("[role=menuitem]").find((b) => b.textContent === "Nuova conversazione" || b.textContent?.includes("Nuova"))!.click();
-    await until(() => w.$(".ga-section-title"));
-    expect(w.$(".ga-section-title")!.textContent).toBe("Le domande più richieste");
+    await until(() => w.$(".ga-suggestions"));
+    expect(w.$(".ga-suggestions")!.getAttribute("aria-label")).toBe("Le domande più richieste");
     expect(w.events.some(([e]) => e === "reset")).toBe(true);
   });
 });
@@ -667,6 +675,23 @@ it("a widget removed stops listening to the page", () => {
   expect(signal.aborted).toBe(true);
 });
 
+it("a widget removed leaves no listeners on the colour scheme or the screen size (started again by the React package)", () => {
+  const listening = new Map<string, Set<unknown>>();
+  vi.stubGlobal("matchMedia", (q: string) => ({
+    matches: false,
+    media: q,
+    addEventListener: (_: string, fn: unknown) => (listening.get(q) ?? listening.set(q, new Set()).get(q)!).add(fn),
+    removeEventListener: (_: string, fn: unknown) => listening.get(q)?.delete(fn),
+    addListener() {},
+    removeListener() {},
+  }));
+  const w = mount(undefined);
+  w.handle.open();
+  expect([...listening.values()].some((fns) => fns.size > 0)).toBe(true);
+  w.handle.destroy();
+  expect([...listening].filter(([, fns]) => fns.size > 0).map(([q]) => q)).toEqual([]);
+});
+
 describe("signed-in users only", () => {
   it("anonymous visitors see the sign-in screen, with no input and no session request", async () => {
     const w = mount(undefined, {}, signedIn());
@@ -822,7 +847,7 @@ describe("language and direction", () => {
 
   /** The widget's own labels on Home (section headings, privacy link) and the chat's description read out (AI assistant). */
   const labels = (w: ReturnType<typeof mount>) => ({
-    sections: w.$$(".ga-section-title").map((e) => e.textContent),
+    sections: [w.$(".ga-suggestions")!.getAttribute("aria-label"), ...w.$$(".ga-section-title").map((e) => e.textContent)],
     privacy: w.$(".ga-disclaimer a")!.textContent,
     ai: w.$("#ga-ai")!.textContent,
   });
@@ -3456,5 +3481,941 @@ describe("answers only as quotes (1.0.43)", () => {
     newChat(old);
     await until(() => old.$(".ga-welcome"));
     expect(shown(old)).toEqual([]);
+  });
+});
+
+describe("a calm panel (1.0.50)", () => {
+  const ANSWER = "Puoi chiedere gli assegni [1], il servizio SAD [1] e la rateizzazione [1]. Vedi anche [2].";
+  const msg = (m: Json) => ({ conversationId: "conv_1", citations: [], status: "complete", feedback: null, createdAt: OLD, ...m });
+  const cites = [
+    { index: 1, documentId: "d1", title: "Agevolazioni", url: "https://www.comune.example.com/agevolazioni", snippet: "…" },
+    { index: 2, documentId: "d2", title: "Tributi", url: "https://www.comune.example.com/tributi", snippet: "…" },
+  ];
+  const answered = (more: [string, Json][] = []): Route => (path) => {
+    if (path === "/v1/runs/run_1/events")
+      return sse([
+        ["message.started", { messageId: "msg_a" }],
+        ["tool.started", { callId: "c1", name: "search", title: "Consultazione della procedura" }],
+        ["tool.completed", { callId: "c1", name: "search", isError: false }],
+        ["message.delta", { messageId: "msg_a", text: ANSWER }],
+        ["message.completed", { message: msg({ id: "msg_a", role: "assistant", content: ANSWER, citations: cites }) }],
+        ["message.suggestions", { messageId: "msg_a", suggestions: ["Uno?", "Due?", "Tre?", "Quattro?"] }],
+        ...more,
+        ["run.completed", { usage: null }],
+      ]);
+    if (path === "/v1/conversations/conv_1/events") return conversationEvents([]);
+    return undefined;
+  };
+  const asked = async (w: ReturnType<typeof mount>) => {
+    await ask(w);
+    await until(() => w.$(".ga-followup"));
+  };
+
+  it("the line under messages shows on hover by default; 'always' keeps it in view", async () => {
+    const w = mount("institutional", {}, answered());
+    await asked(w);
+    expect(w.host.getAttribute("data-ga-meta-show")).toBe("hover");
+    // Still there for screen readers, out of the way for the eye (styles.ts).
+    expect(w.$$(".ga-meta").map((e) => e.className)).toEqual(["ga-meta", "ga-meta"]);
+    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){position:absolute");
+    w.handle.destroy();
+    const v = mount("institutional", { messageMetaShow: "always" }, answered());
+    await asked(v);
+    expect(v.host.getAttribute("data-ga-meta-show")).toBe("always");
+  });
+
+  it("a tap on a message shows its line, a tap elsewhere hides it; a mouse click or a tap on a button does nothing", async () => {
+    const w = mount(undefined, {}, answered());
+    await asked(w);
+    const [user, answer] = w.$$(".ga-msg");
+    const tap = (target: Element, pointerType = "touch") => {
+      target.dispatchEvent(new PointerEvent("pointerdown", { pointerType, bubbles: true }));
+      target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    };
+    tap(answer!.querySelector(".ga-content")!);
+    expect(answer!.classList.contains("ga-meta-on")).toBe(true);
+    tap(user!.querySelector(".ga-bubble")!);
+    expect([user!.classList.contains("ga-meta-on"), answer!.classList.contains("ga-meta-on")]).toEqual([true, false]);
+    tap(user!.querySelector(".ga-bubble")!);
+    expect(user!.classList.contains("ga-meta-on")).toBe(false);
+    tap(answer!.querySelector(".ga-copy")!);
+    expect(answer!.classList.contains("ga-meta-on")).toBe(false);
+    tap(answer!.querySelector(".ga-content")!, "mouse");
+    expect(answer!.classList.contains("ga-meta-on")).toBe(false);
+  });
+
+  it("one marker per source in a paragraph, numbered as shown; quiet steps; at most 3 related questions as a named group", async () => {
+    const w = mount("institutional", {}, answered());
+    await asked(w);
+    const content = w.$(".ga-msg-assistant .ga-content")!;
+    expect(content.textContent).toBe("Puoi chiedere gli assegni, il servizio SAD e la rateizzazione.1 Vedi anche.2");
+    expect([...content.querySelectorAll(".ga-cite")].map((c) => c.textContent)).toEqual(["1", "2"]);
+    expect(w.$$(".ga-source b").map((b) => b.textContent)).toEqual(["1", "2"]);
+    expect(w.$(".ga-tools")!.className).toBe("ga-tools ga-tools-done");
+    const group = w.$(".ga-followups")!;
+    expect(w.$$(".ga-followup").map((b) => b.textContent)).toEqual(["Uno?", "Due?", "Tre?"]);
+    expect(group.getAttribute("role")).toBe("group");
+    expect(w.root.getElementById(group.getAttribute("aria-labelledby")!)!.className).toBe("ga-followups-label ga-sr");
+  });
+
+  it("the institutional preset rates with icons, its greeting and small headings in the text colours", async () => {
+    const w = mount("institutional", {}, answered());
+    await asked(w);
+    expect(w.host.getAttribute("data-ga-feedback")).toBe("icons");
+    expect(w.$(".ga-rate")).toBeNull();
+    expect(w.$$(".ga-msg-assistant .ga-actions .ga-icon-btn[aria-pressed]")).toHaveLength(2);
+  });
+});
+
+describe("an empty chat starts as a conversation (theme.welcomeStyle, 1.0.50)", () => {
+  const INTRO = "Rispondo con le informazioni pubblicate sul sito del Comune.";
+  const PIC = "https://api.example/immagini/maia.png";
+
+  it("bubble (default): the greeting and the intro drawn as answers, no picture or heading; the questions as quick replies", async () => {
+    const w = mount(undefined, { intro: INTRO, welcomeImageUrl: PIC, sections: true });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    expect(w.$(".ga-welcome.ga-start")).not.toBeNull();
+    expect(w.$$(".ga-greet > .ga-content").map((e) => e.textContent)).toEqual(["Buongiorno", INTRO]);
+    expect(w.$(".ga-greet h2")!.textContent).toBe("Buongiorno"); // still a heading for screen readers
+    expect(w.$(".ga-welcome-img")).toBeNull();
+    expect(w.$$(".ga-section-title").map((e) => e.textContent)).toEqual(["Servizi online"]); // the links keep theirs
+    expect(w.$(".ga-suggestions")!.getAttribute("aria-label")).toBe("Domande frequenti");
+    expect(w.$(".ga-suggestion svg")).toBeNull();
+    expect(w.$(".ga-msg")).toBeNull();
+  });
+
+  it("bubble: a quick reply sends its question; the greeting stays above the conversation, the questions go", async () => {
+    const w = mount(undefined, { intro: INTRO });
+    await ask(w);
+    expect(w.$(".ga-welcome")).toBeNull();
+    expect(w.$(".ga-suggestion")).toBeNull();
+    const kept = w.$(".ga-body > .ga-start.ga-started")!;
+    expect(kept.querySelector(".ga-greet h2")!.textContent).toBe("Buongiorno");
+    expect(kept.nextElementSibling!.classList.contains("ga-msg-user")).toBe(true);
+    expect(w.$$(".ga-msg")).toHaveLength(2);
+  });
+
+  it("hero: the start screen of 1.0.49, the picture above the greeting as a heading, the intro under it, the questions under a heading", async () => {
+    const w = mount(undefined, { welcomeStyle: "hero", intro: INTRO, welcomeImageUrl: PIC, sections: true });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    expect(w.$(".ga-start")).toBeNull();
+    expect(w.$(".ga-greet")).toBeNull();
+    expect(w.$(".ga-welcome > img.ga-welcome-img")).not.toBeNull();
+    expect(w.$(".ga-welcome > h2")!.textContent).toBe("Buongiorno");
+    expect(w.$(".ga-welcome > p.ga-intro")!.textContent).toBe(INTRO);
+    expect(w.$(".ga-section-title")!.textContent).toBe("Domande frequenti");
+    expect(w.$(".ga-suggestion svg")).not.toBeNull();
+    await ask(w);
+    expect(w.$(".ga-start, .ga-welcome")).toBeNull();
+  });
+});
+
+describe("opening the chat again with a conversation on this device (1.0.50)", () => {
+  // Whether this tab had the chat open on its last page (sessionStorage): every test starts from a new tab.
+  beforeEach(() => sessionStorage.clear());
+  const msg = (m: Json) => ({ conversationId: "conv_1", citations: [], status: "complete", feedback: null, createdAt: OLD, ...m });
+  const SECRET = "Il mio codice fiscale è nella pratica 42";
+  const stored: Route = (path) => {
+    if (path === "/v1/conversations/conv_1/messages") return json({ items: [msg({ id: "msg_u", role: "user", content: SECRET }), msg({ id: "msg_a", role: "assistant", content: "Ecco la pratica." })], nextCursor: null });
+    if (path === "/v1/conversations/conv_1") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD });
+    return undefined;
+  };
+  const ASK = { resumeConversation: "ask" };
+  type W = ReturnType<typeof mount>;
+  const button = (w: W, text: string) => w.$$(".ga-resume .ga-btn").find((b) => b.textContent === text) as HTMLButtonElement;
+  const shows = (w: W) => w.root.textContent!.includes(SECRET) || w.root.textContent!.includes("L'anagrafe è aperta");
+  // The open has decided whether to ask (the panel is out of sight until then, also while other tabs answer).
+  const decided = (w: W) => w.$(".ga-body")?.style.visibility !== "hidden";
+  // A conversation kept on this device, in a new tab.
+  const device = (more: Record<string, string> = {}) =>
+    sessionStorage.clear() ??
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1", "m-ai-a:wgt_1:active": `${Date.now() - 60_000}c`, ...more }));
+
+  it("closed and opened again on the same page (a shared computer): the question, nothing of the conversation until Continue", async () => {
+    const w = mount(undefined, ASK);
+    await ask(w);
+    expect(shows(w)).toBe(true);
+    // The answer read out to screen readers is in the live region too.
+    await until(() => w.root.textContent!.includes("Risposta pronta"));
+    w.handle.close();
+    w.handle.open();
+    await until(() => w.$(".ga-resume"));
+    expect(shows(w)).toBe(false);
+    expect(w.$(".ga-msg")).toBeNull();
+    expect(w.$(".ga-resume")!.getAttribute("role")).toBe("group");
+    expect(w.$("#ga-resume-q")!.textContent).toBe("Vuoi continuare la conversazione precedente?");
+    expect(w.$(".ga-resume + .ga-welcome")).not.toBeNull();
+    expect(button(w, "Continua")).toBeTruthy();
+    expect(button(w, "Nuova conversazione")).toBeTruthy();
+  });
+
+  it("a new page: asked first, nothing read from the server until Continue; Continue shows it", async () => {
+    device();
+    const w = mount(undefined, ASK, stored);
+    w.handle.open();
+    await until(() => w.$(".ga-resume"));
+    await tick();
+    expect(w.sent.some((r) => r.path.startsWith("/v1/conversations/conv_1"))).toBe(false);
+    expect(shows(w)).toBe(false);
+    button(w, "Continua").click();
+    await until(() => w.root.textContent!.includes(SECRET));
+    expect(w.$(".ga-resume")).toBeNull();
+    expect(w.$$(".ga-msg").length).toBe(2);
+  });
+
+  it("Continue, then a question at once: it waits for the conversation and goes on in it, not back into the box", async () => {
+    device();
+    const w = mount(undefined, ASK, stored);
+    w.handle.open();
+    await until(() => w.$(".ga-resume"));
+    button(w, "Continua").click();
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    input.value = "E il sabato?";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await until(() => w.sent.some((r) => r.path === "/v1/conversations/conv_1/runs"));
+    await until(() => w.$(".ga-msg-assistant .ga-actions") && w.$$(".ga-msg").length === 4);
+    expect(w.sent.filter((r) => r.path === "/v1/conversations" && r.method === "POST")).toHaveLength(0);
+    expect(w.$$(".ga-msg-user").map((m) => m.textContent)).toEqual([expect.stringContaining(SECRET), expect.stringContaining("E il sabato?")]);
+    expect(input.value).toBe("");
+  });
+
+  it("New conversation: the old one goes from this device; a question instead of an answer starts a new one too", async () => {
+    for (const how of ["button", "question"] as const) {
+      device();
+      const w = mount(undefined, ASK, stored);
+      w.handle.open();
+      await until(() => w.$(".ga-resume"));
+      if (how === "button") {
+        button(w, "Nuova conversazione").click();
+        expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
+        expect(w.$(".ga-resume")).toBeNull();
+      }
+      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      await until(() => w.$(".ga-msg-assistant .ga-actions"));
+      expect(w.$(".ga-resume"), how).toBeNull();
+      expect(w.root.textContent!.includes(SECRET), how).toBe(false);
+      expect(w.sent.filter((r) => r.path === "/v1/conversations" && r.method === "POST"), how).toHaveLength(1);
+      expect(w.sent.some((r) => r.path === "/v1/conversations/conv_1/messages"), how).toBe(false);
+      w.handle.destroy();
+    }
+  });
+
+  it("left alone longer than resumeAfterMinutes: a new conversation, nothing asked; 0 never; a person handling it, never", async () => {
+    const cases: [Json, Record<string, string>, boolean][] = [
+      [ASK, { "m-ai-a:wgt_1:active": `${Date.now() - 31 * 60_000}c` }, true],
+      [{ ...ASK, resumeAfterMinutes: 60 }, { "m-ai-a:wgt_1:active": `${Date.now() - 31 * 60_000}c` }, false],
+      [{ ...ASK, resumeAfterMinutes: 0 }, { "m-ai-a:wgt_1:active": `${Date.now() - 48 * 3600_000}c` }, false],
+      [ASK, { "m-ai-a:wgt_1:active": `${Date.now() - 31 * 60_000}c`, "m-ai-a:wgt_1:handoff": JSON.stringify({ c: "conv_1", t: Date.now() }) }, false],
+    ];
+    for (const [theme, more, fresh] of cases) {
+      device(more);
+      const w = mount(undefined, theme, stored);
+      w.handle.open();
+      await until(() => decided(w) && w.$(".ga-welcome"));
+      await tick();
+      const label = JSON.stringify([theme, more]);
+      expect(!!w.$(".ga-resume"), label).toBe(!fresh);
+      expect(localStorage.getItem("m-ai-a:wgt_1:conversation"), label).toBe(fresh ? null : "conv_1");
+      w.handle.destroy();
+    }
+  });
+
+  it("'continue' shows it as before; 'new' starts one; a page that opens the chat itself is asked too, without the focus", async () => {
+    for (const [theme, open, want] of [
+      [{ resumeConversation: "continue" }, false, "shown"],
+      [{ resumeConversation: "new" }, false, "new"],
+      [ASK, true, "asked"],
+    ] as const) {
+      device();
+      const w = mount(undefined, theme, stored, { open });
+      w.handle.open();
+      await until(() => decided(w) && (w.$(".ga-welcome") || w.$(".ga-msg")));
+      await tick();
+      await tick();
+      expect(!!w.$(".ga-resume"), want).toBe(want === "asked");
+      expect(w.root.textContent!.includes(SECRET), want).toBe(want === "shown");
+      if (open) expect(w.root.activeElement, want).toBeNull();
+      w.handle.destroy();
+    }
+  });
+
+  it("another page in the same tab, left with the chat open: shown as it was; another tab, or a tab closed with it open: asked", async () => {
+    // The page is left (hidden) with the chat open: only this tab keeps that.
+    const first = mount(undefined, ASK);
+    await ask(first);
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete (document as { hidden?: boolean }).hidden;
+    expect(sessionStorage.getItem("m-ai-a:wgt_1:open")).toBe("1");
+    expect(localStorage.getItem("m-ai-a:wgt_1:active")).toMatch(/^\d+$/);
+    first.handle.destroy();
+    for (const [tab, asked] of [["same tab", false], ["another tab", true], ["no time kept", true]] as const) {
+      device(tab === "no time kept" ? {} : {});
+      if (tab === "no time kept") localStorage.removeItem("m-ai-a:wgt_1:active");
+      if (tab === "same tab") sessionStorage.setItem("m-ai-a:wgt_1:open", "1");
+      else sessionStorage.clear();
+      const w = mount(undefined, ASK, stored);
+      w.handle.open();
+      await until(() => w.$(".ga-resume") || w.root.textContent!.includes(SECRET));
+      expect(!!w.$(".ga-resume"), tab).toBe(asked);
+      expect(w.root.textContent!.includes(SECRET), tab).toBe(!asked);
+      w.handle.destroy();
+    }
+    sessionStorage.clear();
+  });
+
+  it("another tab has it open on screen now: not asked (it is in view there); that tab's panel closed, or another widget's tab: asked", async () => {
+    device({ "m-ai-a:wgt_2:conversation": "conv_1" });
+    for (const [other, asked] of [
+      ["wgt_1 open", false],
+      ["wgt_1 closed", true],
+      ["wgt_2 open", true],
+    ] as const) {
+      sessionStorage.clear();
+      const [widgetId, state] = other.split(" ");
+      const a = mount(undefined, { resumeConversation: "continue" }, stored, { widgetId });
+      a.handle.open();
+      await until(() => a.root.textContent!.includes(SECRET));
+      if (state === "closed") a.handle.close();
+      // The other tab: its own sessionStorage.
+      sessionStorage.clear();
+      const b = mount(undefined, ASK, stored);
+      b.handle.open();
+      await until(() => b.$(".ga-resume") || b.root.textContent!.includes(SECRET));
+      expect(!!b.$(".ga-resume"), other).toBe(asked);
+      expect(b.root.textContent!.includes(SECRET), other).toBe(!asked);
+      // The tab that was asked does not answer for the conversation it holds behind the question.
+      if (asked) {
+        sessionStorage.clear();
+        const c = mount(undefined, ASK, stored);
+        c.handle.open();
+        await until(() => c.$(".ga-resume"));
+        c.handle.destroy();
+      }
+      a.handle.destroy();
+      b.handle.destroy();
+    }
+    sessionStorage.clear();
+  });
+
+  it("closed before the settings were read: the next open still asks first", async () => {
+    device();
+    const w = mount(undefined, ASK, stored);
+    w.handle.open();
+    w.handle.close();
+    // The settings come, and the other tabs would have answered, after the close.
+    await tick(300);
+    w.handle.open();
+    await until(() => w.$(".ga-resume") || shows(w));
+    await tick();
+    expect(!!w.$(".ga-resume")).toBe(true);
+    expect(shows(w)).toBe(false);
+  });
+
+  it("two tabs opening at the same moment, the conversation known only once the settings are read: both ask", async () => {
+    // Session storage: the conversation is in this tab's sessionStorage, read once the settings say so.
+    sessionStorage.clear();
+    vi.stubGlobal("localStorage", memoryStorage({}));
+    sessionStorage.setItem("m-ai-a:wgt_1:conversation", "conv_1");
+    sessionStorage.setItem("m-ai-a:wgt_1:active", String(Date.now() - 60_000));
+    const session: Route = (path, method) =>
+      path.endsWith("/config") ? json({ ...config(ASK), features: { feedback: true, sources: true, history: true, storage: "session" } }) : stored(path, method);
+    const a = mount(undefined, ASK, session);
+    const b = mount(undefined, ASK, session);
+    a.handle.open();
+    b.handle.open();
+    await until(() => (a.$(".ga-resume") || shows(a)) && (b.$(".ga-resume") || shows(b)));
+    await tick();
+    expect([!!a.$(".ga-resume"), !!b.$(".ga-resume")]).toEqual([true, true]);
+    expect([shows(a), shows(b)]).toEqual([false, false]);
+    sessionStorage.clear();
+  });
+
+  it("two tabs that showed the conversation, closed, opening again at the same moment: both ask; a tab still deciding does not answer", async () => {
+    device();
+    const a = mount(undefined, ASK, stored);
+    const b = mount(undefined, ASK, stored);
+    // Both show it (the second is not asked: the first has it on screen), then both close: its messages stay in memory.
+    a.handle.open();
+    await until(() => a.$(".ga-resume"));
+    button(a, "Continua").click();
+    await until(() => shows(a));
+    b.handle.open();
+    await until(() => decided(b) && (b.$(".ga-resume") || shows(b)));
+    if (b.$(".ga-resume")) button(b, "Continua").click();
+    await until(() => shows(b));
+    // The focus on the page first: happy-dom cannot read one widget's focus while it is in the other's shadow root.
+    document.body.appendChild(document.createElement("button")).focus();
+    a.handle.close();
+    b.handle.close();
+    expect(sessionStorage.getItem("m-ai-a:wgt_1:open")).toBeNull();
+    // Opened again within one probe: each asks the other, which is deciding too and has the messages in memory.
+    a.handle.open();
+    b.handle.open();
+    await until(() => decided(a) && decided(b) && (a.$(".ga-resume") || shows(a)) && (b.$(".ga-resume") || shows(b)));
+    await tick();
+    expect([!!a.$(".ga-resume"), !!b.$(".ga-resume")]).toEqual([true, true]);
+    expect([shows(a), shows(b)]).toEqual([false, false]);
+    sessionStorage.clear();
+  });
+
+  it("the other tab on History, not on the conversation: asked", async () => {
+    device();
+    const routes: Route = (path, method) =>
+      path === "/v1/conversations" && method === "GET"
+        ? json({ items: [{ id: "conv_1", title: "Anagrafe", createdAt: OLD, updatedAt: OLD }], nextCursor: null })
+        : stored(path, method);
+    const a = mount(undefined, { resumeConversation: "continue" }, routes);
+    a.handle.open();
+    await until(() => a.root.textContent!.includes(SECRET));
+    a.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
+    a.$$("[role=menuitem]")[1]!.click(); // History
+    await until(() => a.$(".ga-history-open"));
+    // The other tab: its own sessionStorage.
+    sessionStorage.clear();
+    const b = mount(undefined, ASK, routes);
+    b.handle.open();
+    await until(() => b.$(".ga-resume") || b.root.textContent!.includes(SECRET));
+    expect(!!b.$(".ga-resume")).toBe(true);
+    expect(b.root.textContent!.includes(SECRET)).toBe(false);
+    a.handle.destroy();
+    b.handle.destroy();
+    sessionStorage.clear();
+  });
+
+  it("a question sent while the open decides waits for it: nothing goes to the conversation asked about; it starts a new one", async () => {
+    device();
+    const fresh: Route = (path, method) =>
+      path === "/v1/conversations" && method === "POST" ? json({ id: "conv_new", title: null, createdAt: OLD, updatedAt: OLD }) : stored(path, method);
+    const w = mount(undefined, ASK, fresh);
+    w.handle.open();
+    // Until the open has decided: the message box out of reach, the panel busy for screen readers.
+    expect(w.$(".ga-input")!.closest("[inert]")).not.toBeNull();
+    expect(w.$(".ga-body")!.getAttribute("aria-busy")).toBe("true");
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    input.value = "Il codice fiscale di Mario";
+    input.dispatchEvent(new Event("input"));
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    // Asked about the stored one: the question instead starts a new conversation.
+    await until(() => w.sent.some((r) => r.path === "/v1/conversations" && r.method === "POST"));
+    await tick();
+    expect(w.sent.some((r) => r.path.startsWith("/v1/conversations/conv_1"))).toBe(false);
+    expect(w.root.textContent!.includes(SECRET)).toBe(false);
+    expect(w.$(".ga-msg-user")!.textContent).toContain("Il codice fiscale di Mario");
+    expect(w.$(".ga-input")!.closest("[inert]")).toBeNull();
+    expect(w.$(".ga-body")!.hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it("a desktop open that shows the conversation: the focus in the message box once the chat has decided", async () => {
+    device();
+    // Settings that take a moment: the open's first focus finds the message box out of reach.
+    const slow: Route = (path, method) =>
+      path.endsWith("/config") ? new Promise((r) => setTimeout(() => r(json(config({ resumeConversation: "continue" }))), 150)) : stored(path, method);
+    const w = mount(undefined, { resumeConversation: "continue" }, slow);
+    w.handle.open();
+    await until(() => decided(w) && shows(w));
+    await tick();
+    expect(w.root.activeElement).toBe(w.$(".ga-input"));
+  });
+
+  it("the question not answered: a reload, another page or a close and open asks again, and nothing of it is read", async () => {
+    sessionStorage.clear();
+    device();
+    const before = localStorage.getItem("m-ai-a:wgt_1:active");
+    const a = mount(undefined, ASK, stored);
+    a.handle.open();
+    await until(() => a.$(".ga-resume"));
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete (document as { hidden?: boolean }).hidden;
+    a.handle.close();
+    expect(localStorage.getItem("m-ai-a:wgt_1:active")).toBe(before);
+    expect(sessionStorage.getItem("m-ai-a:wgt_1:open")).toBeNull();
+    a.handle.open();
+    await until(() => a.$(".ga-resume"));
+    a.handle.destroy();
+    const b = mount(undefined, ASK, stored);
+    b.handle.open();
+    await until(() => b.$(".ga-resume"));
+    await tick();
+    expect(shows(b)).toBe(false);
+    expect([...a.sent, ...b.sent].some((r) => r.path.startsWith("/v1/conversations/conv_1"))).toBe(false);
+  });
+
+  it("closed and opened again: nothing of the conversation on screen while the settings are read", async () => {
+    sessionStorage.clear();
+    const w = mount(undefined, ASK);
+    await ask(w);
+    w.handle.close();
+    w.handle.open();
+    expect(w.$<HTMLElement>(".ga-body")!.style.visibility).toBe("hidden");
+    await until(() => w.$(".ga-resume"));
+    expect(w.$<HTMLElement>(".ga-body")!.style.visibility).toBe("");
+  });
+
+  it("the menu deletes the conversation from this device: History here no longer lists it; said to screen readers", async () => {
+    const listed: Route = (path, method) =>
+      path === "/v1/conversations" && method === "GET"
+        ? json({ items: [{ id: "conv_1", title: "Anagrafe", createdAt: OLD, updatedAt: OLD }, { id: "conv_2", title: "Tari", createdAt: OLD, updatedAt: OLD }], nextCursor: null })
+        : undefined;
+    const w = mount(undefined, ASK, listed);
+    await ask(w);
+    w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
+    const item = w.$$("[role=menuitem]").find((b) => b.textContent === "Cancella conversazione")!;
+    expect(item.hidden).toBe(false);
+    item.click();
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
+    expect(w.$(".ga-msg")).toBeNull();
+    await until(() => w.root.textContent!.includes("Conversazione cancellata da questo dispositivo."));
+    w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
+    w.$$("[role=menuitem]")[1]!.click(); // History
+    await until(() => w.$(".ga-history-open"));
+    expect(w.$$(".ga-history-open span").map((e) => e.textContent)).toEqual(["Tari"]);
+  });
+
+  it("messageAvatar 'hide': no picture beside the answers, which take the whole width", async () => {
+    const w = mount(undefined, { messageIconUrl: "https://api.example/immagini/maia.png", messageAvatar: "hide" });
+    await ask(w);
+    expect(w.$(".ga-msg-icon")).toBeNull();
+    expect(w.$(".ga-with-icon")).toBeNull();
+  });
+});
+
+describe("dictation (1.0.50)", () => {
+  /** A speech recognizer the test drives: what it hears, and how it ends. */
+  class Recognizer {
+    static all: Recognizer[] = [];
+    lang = "";
+    interimResults = false;
+    continuous = false;
+    onresult: ((e: unknown) => void) | null = null;
+    onend: (() => void) | null = null;
+    onerror: ((e: { error: string }) => void) | null = null;
+    calls: string[] = [];
+    heard: [string, boolean][] = [];
+    constructor() {
+      Recognizer.all.push(this);
+    }
+    start() {
+      this.calls.push("start");
+    }
+    stop() {
+      this.calls.push("stop");
+    }
+    abort() {
+      this.calls.push("abort");
+    }
+    /** Results so far (each final or not), as the browser sends all of them each time. */
+    hear(...words: [string, boolean][]) {
+      this.heard.push(...words);
+      const results = this.heard.map(([text, isFinal]) => Object.assign([{ transcript: text }], { isFinal }));
+      this.onresult?.({ resultIndex: 0, results });
+    }
+    /** The interim result becomes final with these words. */
+    settle(text: string) {
+      this.heard[this.heard.length - 1] = [text, true];
+      this.hear();
+    }
+  }
+  const voiceOn = (path: string) => (path.endsWith("/config") ? json({ ...config(), features: { feedback: true, sources: true, history: true, voice: true } }) : undefined);
+  const start = async (route: Route = voiceOn) => {
+    Recognizer.all = [];
+    (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition = Recognizer;
+    const w = mount(undefined, {}, route);
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    const mic = w.$<HTMLButtonElement>(".ga-mic")!;
+    const bar = w.$(".ga-dictation")!;
+    return { w, input, mic, bar, listen: () => (mic.click(), Recognizer.all.at(-1)!) };
+  };
+  afterEach(() => void delete (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition);
+
+  it("listens across pauses, shows the words as heard, and keeps them with Done", async () => {
+    const { w, input, mic, bar, listen } = await start();
+    expect(bar.hidden).toBe(true);
+    const rec = listen();
+    expect([rec.continuous, rec.interimResults, rec.lang]).toEqual([true, true, "it"]);
+    expect(bar.hidden).toBe(false);
+    expect(w.$(".ga-dict-status")!.textContent).toBe(IT.listening);
+    expect(w.$(".ga-dict-status")!.getAttribute("role")).toBe("status");
+    expect(w.$(".ga-dict-time")!.textContent).toBe("0:00");
+    expect(mic.getAttribute("aria-pressed")).toBe("true");
+    rec.hear(["come pago", false]);
+    expect(input.value).toBe("come pago");
+    rec.settle("come pago la");
+    rec.hear([" tari", false]);
+    expect(input.value).toBe("come pago la tari");
+    w.$<HTMLButtonElement>(".ga-dict-ok")!.click();
+    expect(rec.calls).toEqual(["start", "stop"]);
+    expect(w.$(".ga-dict-status")!.textContent).toBe(IT.voiceFinishing);
+    // The last words the browser sends after stop are taken, then it ends.
+    rec.settle(" tari?");
+    rec.onend!();
+    expect(input.value).toBe("come pago la tari?");
+    expect(bar.hidden).toBe(true);
+    expect(mic.getAttribute("aria-pressed")).toBe("false");
+    expect(w.$(".ga-dict-ok")!.getAttribute("aria-label")).toBe(IT.voiceKeep);
+    expect(w.$(".ga-dict-x")!.getAttribute("aria-label")).toBe(IT.voiceDiscard);
+  });
+
+  it("sends what is in the box: words the browser hands over after that go nowhere", async () => {
+    const { w, input, listen } = await start();
+    const rec = listen();
+    rec.hear(["come pago la tari", false]);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(rec.calls).toEqual(["start", "abort"]);
+    expect(input.value).toBe("");
+    // Chrome still delivers the final words of a stopped recognition.
+    rec.settle("come pago la tari");
+    rec.onend!();
+    expect(input.value).toBe("");
+    await until(() => w.$(".ga-msg-user"));
+    expect(w.$(".ga-msg-user .ga-bubble")!.textContent).toBe("come pago la tari");
+  });
+
+  it("Cancel and Esc take the dictated words away and keep what was there before", async () => {
+    const { w, input, listen } = await start();
+    input.value = "Buongiorno,";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    let rec = listen();
+    rec.hear(["vorrei sapere", false]);
+    expect(input.value).toBe("Buongiorno, vorrei sapere");
+    w.$<HTMLButtonElement>(".ga-dict-x")!.click();
+    expect(rec.calls).toEqual(["start", "abort"]);
+    expect(input.value).toBe("Buongiorno,");
+    expect(w.$(".ga-dictation")!.hidden).toBe(true);
+    rec = listen();
+    rec.hear(["orari", false]);
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    input.dispatchEvent(esc);
+    expect(esc.defaultPrevented).toBe(true);
+    expect(input.value).toBe("Buongiorno,");
+    expect(w.$(".ga-panel")!.classList.contains("ga-open")).toBe(true);
+  });
+
+  it("keeps what the visitor types while it listens", async () => {
+    const { input, listen } = await start();
+    const rec = listen();
+    rec.hear(["certificato di", false]);
+    // Typed after the words: they stay as they are; what is heard next comes after the typing.
+    input.value = "certificato di residenza per";
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    rec.settle("certificato di");
+    expect(input.value).toBe("certificato di residenza per");
+    rec.hear(["mio figlio", false]);
+    expect(input.value).toBe("certificato di residenza per mio figlio");
+    // Typed before the words: they move along.
+    input.value = "Un certificato di residenza per mio figlio";
+    input.setSelectionRange(3, 3);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    rec.settle("mio figlio minorenne");
+    expect(input.value).toBe("Un certificato di residenza per mio figlio minorenne");
+  });
+
+  it("says why it stopped, briefly, and hides the button only where there is no speech service", async () => {
+    const { w, mic, listen } = await start();
+    const banner = () => w.$(".ga-banner")?.textContent ?? "";
+    let rec = listen();
+    rec.onerror!({ error: "not-allowed" });
+    expect(banner()).toContain(IT.voiceDenied);
+    expect(mic.hidden).toBe(false);
+    rec = listen();
+    rec.onerror!({ error: "audio-capture" });
+    expect(banner()).toContain(IT.voiceNoMic);
+    rec = listen();
+    rec.onerror!({ error: "no-speech" });
+    expect(banner()).toContain(IT.voiceNoSpeech);
+    rec = listen();
+    rec.onerror!({ error: "network" });
+    expect(banner()).toContain(IT.voiceNetwork);
+    rec = listen();
+    rec.onerror!({ error: "service-not-allowed" });
+    expect(banner()).toContain(IT.voiceUnavailable);
+    expect(mic.hidden).toBe(true);
+    expect(w.$(".ga-dictation")!.hidden).toBe(true);
+  });
+
+  it("words typed before where the dictated words go move them; phrases a phone repeats count once", async () => {
+    const { input, listen } = await start();
+    input.value = "Ciao";
+    input.dispatchEvent(new Event("input"));
+    input.setSelectionRange(4, 4);
+    const rec = listen();
+    // Typed at the start before a word is heard.
+    input.value = "Buongiorno. Ciao";
+    input.setSelectionRange(12, 12);
+    input.dispatchEvent(new Event("input"));
+    rec.hear(["come stai", true]);
+    expect(input.value).toBe("Buongiorno. Ciao come stai");
+    // Chrome on Android: each new result repeats the ones before.
+    rec.hear(["come stai bene", true]);
+    expect(input.value).toBe("Buongiorno. Ciao come stai bene");
+  });
+
+  it("stops by itself after a silence, keeping the words", async () => {
+    const { input, listen } = await start();
+    const rec = listen();
+    rec.hear(["orari anagrafe", true]);
+    const now = Date.now.bind(Date);
+    const later = vi.spyOn(Date, "now").mockImplementation(() => now() + 9000);
+    await until(() => rec.calls.includes("stop"), 2000);
+    later.mockRestore();
+    expect(input.value).toBe("orari anagrafe");
+  });
+});
+
+describe("files picked (1.0.50)", () => {
+  const PNG_BYTES = new Uint8Array([1, 2, 3]);
+  /** The upload answers when the test says. */
+  const gate = () => {
+    let open!: (r: Response) => void;
+    return { wait: new Promise<Response>((r) => (open = r)), open };
+  };
+  const filesOn = (route?: Route): Route => (path, method, body, init) =>
+    route?.(path, method, body, init) ??
+    (path.endsWith("/config") ? json({ ...config(), features: { ...(config().features as Json), attachments: true, files: true } }) : undefined);
+  const stored = (id: string, name: string) => json({ id, conversationId: "conv_1", name, mediaType: "image/png", size: 3, createdAt: OLD }, 201);
+  const pick = (w: ReturnType<typeof mount>, ...files: File[]) => {
+    const input = w.$<HTMLInputElement>("input[type=file]")!;
+    Object.defineProperty(input, "files", { configurable: true, get: () => files });
+    input.dispatchEvent(new Event("change"));
+  };
+  const png = (name: string) => new File([PNG_BYTES], name, { type: "image/png" });
+
+  it("uploads a file as soon as it is picked, with its progress; Send waits for it, then sends it without uploading again", async () => {
+    const up = gate();
+    let uploads = 0;
+    const w = mount(undefined, {}, filesOn((path, method) => (path === "/v1/conversations/conv_1/attachments" && method === "POST" ? (uploads++, up.wait) : undefined)));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("ricevuta.png"));
+    await until(() => w.$(".ga-tray-bar"));
+    expect(uploads).toBe(1);
+    expect(w.$(".ga-tray-bar")!.getAttribute("aria-label")).toBe(IT.uploading.replace("{name}", "ricevuta.png"));
+    const send = w.$<HTMLButtonElement>(".ga-send")!;
+    expect(send.disabled).toBe(true);
+    up.open(stored("att_1", "ricevuta.png"));
+    await until(() => !w.$(".ga-tray-bar"));
+    expect(send.disabled).toBe(false);
+    // Sent alone: no words made up for the visitor.
+    send.click();
+    await until(() => w.sent.some((r) => r.path === "/v1/conversations/conv_1/runs"));
+    expect(w.sent.find((r) => r.path === "/v1/conversations/conv_1/runs")!.body).toMatchObject({ content: "", attachmentIds: ["att_1"] });
+    expect(uploads).toBe(1);
+    await until(() => w.$(".ga-msg-user .ga-images"));
+    expect(w.$(".ga-msg-user .ga-bubble")).toBeNull();
+  });
+
+  it("names each refused file, with a retry where it may help; Send says what to do meanwhile", async () => {
+    let fail = true;
+    const w = mount(undefined, {}, filesOn((path, method) =>
+      path === "/v1/conversations/conv_1/attachments" && method === "POST" ? (fail ? json({ error: { code: "internal_error", message: "x" } }, 503) : stored("att_2", "foto.png")) : undefined,
+    ));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("foto.png"), new File([new Uint8Array([0, 1])], "setup.exe", { type: "application/x-msdownload" }));
+    await until(() => w.$(".ga-tray-retry"));
+    const errors = w.$(".ga-tray-error")!;
+    expect(errors.getAttribute("role")).toBe("alert");
+    expect(errors.textContent).toContain("foto.png: ");
+    expect(errors.textContent).toContain(`setup.exe: ${IT.fileUnsupported}`);
+    // The accepted formats show once a file was refused.
+    expect(w.$(".ga-attach-hint")!.hidden).toBe(false);
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    expect(w.$(".ga-banner")!.textContent).toContain(IT.filesNotReady);
+    expect(w.sent.some((r) => r.path.endsWith("/runs"))).toBe(false);
+    fail = false;
+    w.$<HTMLButtonElement>(".ga-tray-retry")!.click();
+    await until(() => !w.$(".ga-tray-retry"));
+    expect(w.$(".ga-tray-bad")).toBeNull();
+  });
+
+  it("says a picture the server cannot read is damaged, and that an SVG is a type not accepted (1.0.50)", async () => {
+    const w = mount(undefined, {}, filesOn((path, method) =>
+      path === "/v1/conversations/conv_1/attachments" && method === "POST" ? json({ error: { code: "file_unreadable", message: "the image is damaged" } }, 400) : undefined,
+    ));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("foto.png"), new File(["<svg xmlns='http://www.w3.org/2000/svg'/>"], "logo.svg", { type: "image/svg+xml" }));
+    await until(() => w.$(".ga-tray-bad"));
+    const errors = w.$(".ga-tray-error")!.textContent!;
+    expect(errors).toContain(`foto.png: ${IT.imageDamaged}`);
+    expect(errors).toContain(`logo.svg: ${IT.fileUnsupported}`);
+    expect(w.$(".ga-tray-retry")).toBeNull();
+  });
+
+  it("a file taken off the tray stops its upload, or is removed from the server", async () => {
+    const up = gate();
+    let signal: AbortSignal | undefined;
+    const w = mount(undefined, {}, filesOn((path, method, _b, init) => {
+      if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return (signal = init?.signal ?? undefined), up.wait;
+      if (path === "/v1/conversations/conv_1/attachments/att_3" && method === "DELETE") return json(undefined, 204);
+      return undefined;
+    }));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("a.png"));
+    await until(() => signal);
+    w.$<HTMLButtonElement>(".ga-tray-x")!.click();
+    expect(signal!.aborted).toBe(true);
+    const up2 = gate();
+    w.handle.destroy();
+    const v = mount(undefined, {}, filesOn((path, method) => {
+      if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return up2.wait;
+      if (path === "/v1/conversations/conv_1/attachments/att_3" && method === "DELETE") return json(undefined, 204);
+      return undefined;
+    }));
+    v.handle.open();
+    await until(() => v.$(".ga-suggestion"));
+    pick(v, png("b.png"));
+    up2.open(stored("att_3", "b.png"));
+    await until(() => v.sent.some((r) => r.method === "POST" && r.path.endsWith("/attachments")) && v.$(".ga-tray-item") && !v.$(".ga-tray-busy"));
+    v.$<HTMLButtonElement>(".ga-tray-x")!.click();
+    await until(() => v.sent.some((r) => r.method === "DELETE" && r.path.endsWith("/att_3")));
+  });
+
+  it("sends files to the person handling the chat", async () => {
+    const w = mount(undefined, {}, filesOn((path, method) => {
+      if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return stored("att_4", "documento.png");
+      if (path === "/v1/conversations/conv_1/runs") return json({ error: { code: "conflict", message: "human mode", details: { mode: "human" } } }, 409);
+      if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode: "human", agentName: "Maria Rossi" });
+      if (path === "/v1/conversations/conv_1/messages" && method === "POST")
+        return json({ id: "msg_p", conversationId: "conv_1", role: "user", content: "", citations: [], status: "complete", feedback: null, createdAt: OLD, attachments: [{ id: "att_4", mediaType: "image/png", name: "documento.png", size: 3 }] }, 201);
+      return undefined;
+    }));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("documento.png"));
+    await until(() => w.$(".ga-tray-item") && !w.$(".ga-tray-bar"));
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => w.sent.some((r) => r.path === "/v1/conversations/conv_1/messages" && r.method === "POST"));
+    expect(w.sent.find((r) => r.path === "/v1/conversations/conv_1/messages" && r.method === "POST")!.body).toEqual({ content: "", attachmentIds: ["att_4"] });
+  });
+
+  it("to a person who took over: pictures and files, also when the assistant's model reads neither", async () => {
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    let mode = "assistant";
+    const w = mount(undefined, {}, (path, method) => {
+      if (path.endsWith("/config")) return json({ ...config(), features: { ...(config().features as Json), attachments: false, files: false, attachmentsToPerson: true } });
+      if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
+      if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode, agentName: mode === "human" ? "Maria Rossi" : null });
+      if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return json({ id: "att_6", conversationId: "conv_1", name: "modulo.pdf", mediaType: "application/pdf", size: 3, createdAt: OLD }, 201);
+      if (path === "/v1/conversations/conv_1/messages" && method === "POST")
+        return json({ id: "msg_q", conversationId: "conv_1", role: "user", content: "Ecco", citations: [], status: "complete", feedback: null, createdAt: OLD, attachments: [{ id: "att_6", mediaType: "application/pdf", name: "modulo.pdf", size: 3 }] }, 201);
+      return undefined;
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-input"));
+    await tick();
+    // With the assistant, whose model reads no files: no "+".
+    expect(w.$<HTMLButtonElement>(".ga-attach")!.hidden).toBe(true);
+    w.handle.destroy();
+    mode = "human";
+    const v = mount(undefined, {}, (path, method) => {
+      if (path.endsWith("/config")) return json({ ...config(), features: { ...(config().features as Json), attachments: false, files: false, attachmentsToPerson: true } });
+      if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
+      if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode, agentName: "Maria Rossi" });
+      if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return json({ id: "att_6", conversationId: "conv_1", name: "modulo.pdf", mediaType: "application/pdf", size: 3, createdAt: OLD }, 201);
+      if (path === "/v1/conversations/conv_1/messages" && method === "POST")
+        return json({ id: "msg_q", conversationId: "conv_1", role: "user", content: "Ecco", citations: [], status: "complete", feedback: null, createdAt: OLD, attachments: [{ id: "att_6", mediaType: "application/pdf", name: "modulo.pdf", size: 3 }] }, 201);
+      return undefined;
+    });
+    v.handle.open();
+    await until(() => v.$<HTMLButtonElement>(".ga-attach") && !v.$<HTMLButtonElement>(".ga-attach")!.hidden);
+    const accept = v.$<HTMLInputElement>("input[type=file]")!.accept;
+    expect(accept).toContain("image/png");
+    expect(accept).toContain("application/pdf");
+    pick(v, new File(["pdf"], "modulo.pdf", { type: "application/pdf" }));
+    await until(() => v.$(".ga-tray-item") && !v.$(".ga-tray-busy"));
+    const input = v.$<HTMLTextAreaElement>(".ga-input")!;
+    input.value = "Ecco";
+    input.dispatchEvent(new Event("input"));
+    v.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => v.sent.some((r) => r.path === "/v1/conversations/conv_1/messages" && r.method === "POST"));
+    expect(v.sent.find((r) => r.path === "/v1/conversations/conv_1/messages" && r.method === "POST")!.body).toEqual({ content: "Ecco", attachmentIds: ["att_6"] });
+    expect(v.sent.filter((r) => r.path === "/v1/conversations/conv_1/runs")).toEqual([]);
+  });
+
+  it("handed back as the files were sent: nothing goes to the assistant by itself; files it cannot read leave the tray, named", async () => {
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    const v = mount(undefined, {}, (path, method) => {
+      if (path.endsWith("/config")) return json({ ...config(), features: { ...(config().features as Json), attachments: false, files: false, attachmentsToPerson: true } });
+      if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
+      if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode: "human", agentName: "Maria Rossi" });
+      if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return json({ id: "att_7", conversationId: "conv_1", name: "modulo.pdf", mediaType: "application/pdf", size: 3, createdAt: OLD }, 201);
+      if (path === "/v1/conversations/conv_1/attachments/att_7" && method === "DELETE") return json(undefined, 204);
+      if (path === "/v1/conversations/conv_1/messages" && method === "POST") return json({ error: { code: "conflict", message: "assistant mode", details: { mode: "assistant" } } }, 409);
+      return undefined;
+    });
+    v.handle.open();
+    await until(() => v.$<HTMLButtonElement>(".ga-attach") && !v.$<HTMLButtonElement>(".ga-attach")!.hidden);
+    pick(v, new File(["pdf"], "modulo.pdf", { type: "application/pdf" }));
+    await until(() => v.$(".ga-tray-item") && !v.$(".ga-tray-busy"));
+    const input = v.$<HTMLTextAreaElement>(".ga-input")!;
+    input.value = "Ecco";
+    input.dispatchEvent(new Event("input"));
+    v.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => v.sent.some((r) => r.method === "DELETE" && r.path.endsWith("/att_7")));
+    expect(v.sent.filter((r) => r.path === "/v1/conversations/conv_1/runs")).toEqual([]);
+    expect(v.$(".ga-tray-item")).toBeNull();
+    expect(v.$(".ga-tray-error")!.textContent).toContain(`modulo.pdf: ${IT.filesUnavailable}`);
+    expect(input.value).toBe("Ecco");
+    expect(v.$<HTMLButtonElement>(".ga-attach")!.hidden).toBe(true);
+  });
+
+  it("opens a sent picture inside the chat, and closes it with Esc, focus back on the picture", async () => {
+    const w = mount(undefined, {}, filesOn((path, method) => (path === "/v1/conversations/conv_1/attachments" && method === "POST" ? stored("att_5", "foto.png") : undefined)));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("foto.png"));
+    await until(() => w.$(".ga-tray-item") && !w.$(".ga-tray-bar"));
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => w.$<HTMLButtonElement>(".ga-msg-user button.ga-image:not([disabled])"));
+    const thumb = w.$<HTMLButtonElement>(".ga-msg-user button.ga-image")!;
+    thumb.click();
+    const viewer = w.$(".ga-viewer")!;
+    expect(viewer.getAttribute("role")).toBe("dialog");
+    expect(viewer.getAttribute("aria-modal")).toBe("true");
+    expect(w.root.activeElement).toBe(w.$(".ga-viewer-x"));
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    w.$(".ga-viewer-x")!.dispatchEvent(esc);
+    expect(w.$(".ga-viewer")).toBeNull();
+    expect(w.root.activeElement).toBe(thumb);
+    expect(w.$(".ga-panel")!.classList.contains("ga-open")).toBe(true);
+  });
+
+  it("on a phone's full-screen chat, keeps Tab and Esc inside the picture, and closes the picture with the chat", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width: 640px"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+    const w = mount(undefined, {}, filesOn((path, method) => (path === "/v1/conversations/conv_1/attachments" && method === "POST" ? stored("att_5", "foto.png") : undefined)));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("foto.png"));
+    await until(() => w.$(".ga-tray-item") && !w.$(".ga-tray-bar"));
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => w.$<HTMLButtonElement>(".ga-msg-user button.ga-image:not([disabled])"));
+    w.$<HTMLButtonElement>(".ga-msg-user button.ga-image")!.click();
+    // What the panel sees of the keys pressed in the picture (its focus trap moves the focus on Tab, Esc closes it).
+    const seen: string[] = [];
+    w.$(".ga-panel")!.addEventListener("keydown", (e) => seen.push((e as KeyboardEvent).key));
+    const key = (k: string, shiftKey = false) => w.$(".ga-viewer-x")!.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true, cancelable: true, composed: true }));
+    key("Tab");
+    key("Tab", true);
+    expect(w.root.activeElement).toBe(w.$(".ga-viewer-x"));
+    key("Escape");
+    expect(seen).toEqual([]);
+    expect(w.$(".ga-viewer")).toBeNull();
+    expect(w.$(".ga-panel")!.classList.contains("ga-open")).toBe(true);
+    // Closed with the picture open: reopened, the chat shows the conversation, not the picture.
+    w.$<HTMLButtonElement>(".ga-msg-user button.ga-image")!.click();
+    expect(w.$(".ga-viewer")).not.toBeNull();
+    w.handle.close();
+    expect(w.$(".ga-viewer")).toBeNull();
+    w.handle.open();
+    expect(w.$(".ga-viewer")).toBeNull();
   });
 });

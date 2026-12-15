@@ -19,6 +19,7 @@ import { availability, handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
 import { Composer } from "./composer.js";
 import { configNotice, keptNotice, PrivacyAck } from "./privacy-ack.js";
+import { tabProbe, type TabProbe } from "./tab-probe.js";
 import { I, h, label, retint, themeImage } from "./dom.js";
 import { errorText } from "./format.js";
 import en from "./i18n/en.js";
@@ -147,6 +148,24 @@ class App {
   private menuBtn!: HTMLButtonElement;
   private menu!: HTMLDivElement;
   private newBtn!: HTMLButtonElement;
+  /** Deletes the conversation from this device (1.0.50). */
+  private clearBtn!: HTMLButtonElement;
+  /**
+   * Since the panel last opened, the visitor chose to continue the conversation on this device, or there was nothing to
+   * ask about (theme.resumeConversation, 1.0.50): a close sets it back.
+   */
+  private resumed = false;
+  /** The announcement about to be read out (announce). */
+  private announcing = 0;
+  /** Other tabs of this browser: whether one has a conversation open on screen (resumeGate, 1.0.50). */
+  private tabs: TabProbe | null = null;
+  /** Each open's question to the other tabs; a close or a later open makes an earlier one's answer moot. */
+  private gateSeq = 0;
+  /** This open has not decided yet whether to ask first (resumeGate): see decide(). */
+  private deciding = false;
+  /** Settles once the open under way has decided: a question or a request for a person sent meanwhile waits for it. */
+  private decision: Promise<void> = Promise.resolve();
+  private decisionMade: () => void = () => {};
   private historyBtn!: HTMLButtonElement;
   /** Keep the conversation on this device, or stop (1.0.49): its text, and under it what that means. */
   private keepBtn!: HTMLButtonElement;
@@ -180,7 +199,7 @@ class App {
     // after the view that made it has handled its own error.
     client.onSignInRequired = () => setTimeout(() => this.nav.view !== "signin" && this.showSignIn());
     this.chat = new ChatController(
-      { client, ctx, env: this.env, ready: () => this.ready(), view: this.chatView(), locale: () => this.asked(), chosen: () => this.chosen() },
+      { client, ctx, env: this.env, ready: () => this.ready().then(() => this.decision), deciding: () => (this.deciding ? this.decision : null), view: this.chatView(), locale: () => this.asked(), chosen: () => this.chosen() },
       ctx.initial.context,
     );
     // The browser's state was someone else's (see Client.own): nothing of it is shown, or still loading. A
@@ -292,12 +311,16 @@ class App {
       this.stopWatching();
       clearInterval(this.waitTick);
       this.chat.destroy();
-      this.composer?.recognition?.abort();
+      this.tabs?.close();
+      this.composer?.stopVoice();
       this.chat.human.look(false);
       this.chat.human.unfollow();
       window.removeEventListener("popstate", this.onPopState);
       window.removeEventListener("storage", this.onStorage);
       document.removeEventListener("visibilitychange", this.onVisibility);
+      // A widget started again (the React package) leaves none of these behind.
+      this.mediaDark?.removeEventListener?.("change", this.onDark);
+      this.mediaFull?.removeEventListener?.("change", this.onFull);
       this.panel?.remove();
     },
     isOpen: () => this.opened,
@@ -486,8 +509,20 @@ class App {
       Date.parse((team?.open ? team.closesAt : team?.opensAt) ?? "") <= this.client.now()
     )
       this.configPromise = null;
+    // A conversation on screen from before: out of sight until it is known whether to ask first (the settings may be
+    // read again, which takes a moment), so nothing of one the visitor closed shows meanwhile (1.0.50).
+    const seq = this.decide(!this.resumed && !this.ctx.options.inline && (!!chat.conversationId || chat.messages.length > 0));
     this.ready()
       .then(async () => {
+        // Opened again with a conversation on this device (1.0.50), first: one the visitor closed is asked about, with
+        // nothing of it on screen or read from the server, also for the paused screen (theme.resumeConversation).
+        const asked = await this.resumeGate(desktop, seq);
+        // Closed or opened again meanwhile: that decides.
+        if (asked === null) return;
+        this.decided(seq);
+        // The message box was out of reach for the focus a desktop open gives it: given now if the focus is still on the
+        // launcher or nowhere, not if the visitor went elsewhere (or the widget was taken off the page meanwhile).
+        if (!asked && desktop && this.panel.isConnected && this.focusLost()) this.focusView();
         // Paused: the stored conversation is read first. A person may handle it (it goes on, shown now), and it is
         // followed meanwhile, so a person taking it over replaces the paused screen with it.
         if (this.pausedNow() && chat.conversationId && !chat.messages.length) await chat.load(chat.conversationId, () => !this.pausedNow() && nav.view === "chat");
@@ -503,6 +538,7 @@ class App {
         }
         // Signed-in users only: the sign-in screen hides the input, so focus moves on.
         if (this.client.signInOnly && !(await this.checkAccess(true))) return this.focusIfIdle(desktop);
+        if (asked) return;
         if (tabsOn(this.env) && nav.view === "chat" && !chat.messages.length && !chat.running) {
           // Help center tabs: open on Home, with the last conversation ready to continue. If the
           // visitor goes somewhere else meanwhile, they stay there (and see it, if they went to the chat).
@@ -523,12 +559,32 @@ class App {
         }
         else if (!chat.messages.length && nav.view === "chat") this.renderChat();
       })
-      .catch((err) => this.showBanner(errorText(this.env.t, err)));
+      .catch((err) => {
+        this.decided(seq);
+        this.showBanner(errorText(this.env.t, err));
+      });
     // Inline and automatic opens never take focus from the page. On touch screens, focusing the
     // input would pop the keyboard over the greeting: the close button takes focus instead.
     if (this.ctx.options.inline || auto) return;
     if (desktop) requestAnimationFrame(() => this.focusView());
     else requestAnimationFrame(() => this.closeBtn.focus({ preventScroll: true }));
+  }
+
+  /** The element with the focus inside the widget; null when none, or when the one that had it is gone. */
+  private rootActive(): Element | null {
+    try {
+      return this.ctx.root.activeElement;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Nothing has the focus, or the launcher has it (inside the widget: what it holds; else the page's). */
+  private focusLost(): boolean {
+    const inside = this.rootActive();
+    if (inside) return inside === this.ctx.launcher;
+    const page = document.activeElement;
+    return !page || page === document.body;
   }
 
   /** After a view without the input replaced the chat at open: focus moves on, unless the visitor went elsewhere. */
@@ -556,9 +612,15 @@ class App {
   private close() {
     if (!this.opened || this.ctx.options.inline) return;
     this.opened = false;
+    this.resumed = false;
+    this.gateSeq++;
+    this.decided();
+    this.markActive(true);
     this.chat.human.look(false);
-    this.composer.recognition?.abort();
+    this.composer.stopVoice();
     this.closeMenu(false);
+    // A picture open in the chat closes with it: reopened, the chat shows the conversation.
+    this.panel.querySelector(".ga-viewer")?.remove();
     this.panel.classList.remove("ga-open");
     this.panel.setAttribute("aria-hidden", "true");
     this.syncLauncher();
@@ -593,8 +655,15 @@ class App {
     if (mark && (history.state as Record<string, unknown> | null)?.[HISTORY_KEY] === mark) history.back();
   }
 
+  private readonly onDark = () => this.applyTheme();
+  private readonly onFull = () => this.syncLauncher();
   /** A hidden page does not look at the chat (see Human.look). */
-  private readonly onVisibility = () => this.opened && this.chat.human.look(!document.hidden);
+  private readonly onVisibility = () => {
+    if (!this.opened) return;
+    this.chat.human.look(!document.hidden);
+    // The page hidden or left with the chat open (another page of the site): the visitor was here until now.
+    if (document.hidden) this.markActive(false);
+  };
   /** The privacy notice acknowledged (or the record dropped) in another tab: the block follows; so do offers answered there. */
   private readonly onStorage = (e: StorageEvent) => {
     if (e.key === this.client.key("offers")) this.chat.human.answersKept();
@@ -725,6 +794,11 @@ class App {
   private build() {
     this.built = true;
     const { ctx, env, nav, chat, client } = this;
+    // Answers the other tabs: this conversation is on screen here while the panel is open on the chat with its messages:
+    // not while this open decides, nor on Home, History, Help, the paused or sign-in screen, nor held behind the question.
+    this.tabs = tabProbe(client.key("tabs"), () =>
+      this.opened && !this.deciding && nav.view === "chat" && chat.messages.length > 0 && !chat.isHeld ? chat.conversationId : null,
+    );
     // First, so the theme's sheets override its defaults. Constructed stylesheets also work under a strict CSP.
     setStyle(ctx.root, "base", STYLES, true);
 
@@ -747,7 +821,8 @@ class App {
       h("span", { class: "ga-menu-text" }, h("span", { id: "ga-keep-text" }), h("span", { class: "ga-menu-hint", id: "ga-keep-hint" })),
     );
     this.langGroup = h("div", { class: "ga-menu-group", role: "group", hidden: true });
-    this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.keepBtn, this.langGroup);
+    this.clearBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.trash, hidden: true }, h("span"));
+    this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.keepBtn, this.clearBtn, this.langGroup);
     this.menuBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.more, "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "ga-menu" });
     this.expandBtn = h("button", { class: "ga-icon-btn ga-expand", type: "button", html: I.expand });
     const closeBtn = (this.closeBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.close }));
@@ -891,6 +966,10 @@ class App {
       this.closeMenu(true);
       this.keepChat();
     });
+    this.clearBtn.addEventListener("click", () => {
+      this.closeMenu(false);
+      this.clearChat();
+    });
     this.menuBtn.addEventListener("click", () => (this.menu.hidden ? this.openMenu() : this.closeMenu(true)));
     this.menuBtn.addEventListener("keydown", (e) => {
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && this.menu.hidden) {
@@ -921,8 +1000,8 @@ class App {
         this.close();
       } else if (e.key === "Tab" && this.mediaFull?.matches && !ctx.options.inline) this.trapFocus(e);
     });
-    this.mediaDark?.addEventListener?.("change", () => this.applyTheme());
-    this.mediaFull?.addEventListener?.("change", () => this.syncLauncher());
+    this.mediaDark?.addEventListener?.("change", this.onDark);
+    this.mediaFull?.addEventListener?.("change", this.onFull);
 
     this.applyConfig();
     this.renderChat();
@@ -939,6 +1018,7 @@ class App {
     const days = this.client.keepDays;
     const until = id && days ? this.client.keptUntil(id) : null;
     this.keepBtn.hidden = !id || !days || this.nav.view !== "chat";
+    this.clearBtn.hidden = !id || this.nav.view !== "chat";
     const [text, hint] = this.keepBtn.querySelectorAll<HTMLElement>(".ga-menu-text > span");
     text!.textContent = until ? t.keepStop : days === 1 ? t.keepForOne : t.keepFor.replace("{n}", String(days));
     hint!.textContent = until ? t.keptUntil.replace("{date}", this.untilText(until)) : t.keepHint;
@@ -1127,6 +1207,7 @@ class App {
     label(this.backBtn, t.back);
     this.historyBtn.lastElementChild!.textContent = t.history;
     this.newBtn.lastElementChild!.textContent = t.newChat;
+    this.clearBtn.lastElementChild!.textContent = t.clearChat;
     this.syncLanguages();
     label(this.menuBtn, t.moreActions);
     this.syncHandoff();
@@ -1438,6 +1519,143 @@ class App {
     this.chat.reset();
   }
 
+  /**
+   * The conversation goes from this device (1.0.50): no longer kept nor listed in History here, a new one in its place;
+   * said to screen readers. The server keeps it (History's own delete removes it there).
+   */
+  private clearChat() {
+    const id = this.chat.conversationId;
+    if (id) {
+      this.client.unkeep(id);
+      this.client.hide(id);
+    }
+    this.newChat();
+    this.announce(this.env.t.chatCleared);
+  }
+
+  /**
+   * The visitor was here now: the time a conversation left alone is measured from (theme.resumeAfterMinutes, 1.0.50).
+   * `closed`: they closed the chat. Otherwise this tab has it open, and keeps that for its next pages only (in
+   * sessionStorage), so another tab, or another person after the tab is closed, is asked first. Nothing changes while
+   * the question is on screen: a reload or another page asks again, from the same time.
+   */
+  private markActive(closed = false) {
+    if (this.chat.isHeld) return;
+    this.client.set("active", String(Date.now()));
+    this.client.set("open", closed ? null : "1", "session");
+  }
+
+  /**
+   * Until this open has decided whether to ask first (resumeGate, 1.0.50): the conversation out of sight (`veil`), the
+   * message box out of reach, no answer to other tabs, and a question or a request for a person sent meanwhile waits.
+   * The open's number.
+   */
+  private decide(veil: boolean): number {
+    if (!this.deciding) this.decision = new Promise((r) => (this.decisionMade = r));
+    this.deciding = true;
+    if (veil) this.body.style.visibility = "hidden";
+    this.body.setAttribute("aria-busy", "true");
+    this.composer.footer.inert = true;
+    return ++this.gateSeq;
+  }
+
+  /** That open decided, or a close ends it (no number): all back. */
+  private decided(seq?: number) {
+    if (seq !== undefined && seq !== this.gateSeq) return;
+    this.deciding = false;
+    this.body.style.visibility = "";
+    this.body.removeAttribute("aria-busy");
+    this.composer.footer.inert = false;
+    this.decisionMade();
+  }
+
+  /**
+   * At an open, with a conversation on this device (1.0.50). Left alone longer than theme.resumeAfterMinutes (30; 0:
+   * never), a new one starts, nothing asked. Otherwise, unless this tab had the chat open on its last page,
+   * theme.resumeConversation decides: `ask` (default) shows the question and nothing of the conversation (also when the
+   * page opens the chat, without taking the focus, and unless another tab has it open on screen now), `new` starts one,
+   * `continue` shows it as before. True when the question is on screen; null when the panel was closed or opened again
+   * meanwhile.
+   */
+  private async resumeGate(desktop: boolean, seq: number): Promise<boolean | null> {
+    // Closed (or opened again) while the settings were read: the next open decides; nothing set here.
+    if (seq !== this.gateSeq || !this.opened) return null;
+    const { chat } = this;
+    const theme = this.env.cfg?.theme;
+    const id = chat.conversationId;
+    const at = parseInt(this.client.get("active") ?? "", 10) || 0;
+    // This tab had the chat open on its last page, or the visitor chose to keep this conversation on the device (1.0.49,
+    // where its notice says that anyone using this browser can open it): shown as before.
+    const leftOpen = this.client.get("open", "session") === "1" || (!!id && this.client.keptUntil(id) !== null);
+    if (!id || chat.running || this.resumed || this.ctx.options.inline) {
+      this.resumed = true;
+      this.markActive();
+      return false;
+    }
+    this.resumed = true;
+    const minutes = theme?.resumeAfterMinutes ?? 30;
+    const mode = theme?.resumeConversation ?? "ask";
+    // Never left for a new one by itself while a person handles it or a request for one waits (it may take hours).
+    const human = chat.human.mode === "human" || chat.human.pending || chat.human.note()?.c === id;
+    const stale = !human && minutes > 0 && at > 0 && Date.now() - at > minutes * 60_000;
+    if (stale || (!leftOpen && mode === "new")) {
+      chat.reset(false);
+      this.markActive();
+      return false;
+    }
+    if (leftOpen || mode !== "ask") {
+      this.markActive();
+      return false;
+    }
+    // Open on screen in another tab of this browser now: asking here protects nothing (tab-probe.ts). Out of sight
+    // while the other tabs answer (PROBE_MS at most); no answer: asked.
+    const elsewhere = (await this.tabs?.shownElsewhere(id)) ?? false;
+    if (seq !== this.gateSeq || !this.opened) return null;
+    if (elsewhere) {
+      this.markActive();
+      return false;
+    }
+    this.askResume(desktop);
+    return true;
+  }
+
+  /** "Continue your previous conversation?" over the start screen; nothing of it shows (or is followed) until Continue. */
+  private askResume(desktop: boolean) {
+    const { chat, nav } = this;
+    const t = this.env.t;
+    const id = chat.putAside();
+    // The last answer read out stays in the live region's text: it goes too, also one about to be read out.
+    clearTimeout(this.announcing);
+    this.live.textContent = "";
+    nav.view = "chat";
+    this.chrome();
+    const go = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: t.resumeContinue });
+    const fresh = h("button", { class: "ga-btn", type: "button", text: t.newChat });
+    const card = h(
+      "div",
+      { class: "ga-resume", role: "group", "aria-labelledby": "ga-resume-q" },
+      h("p", { class: "ga-resume-q", id: "ga-resume-q", text: t.resumeQuestion }),
+      h("div", { class: "ga-confirm-row" }, go, fresh),
+    );
+    go.addEventListener("click", () => {
+      card.remove();
+      if (id)
+        void chat.load(id, () => nav.view === "chat").then(() => {
+          this.markActive(!this.opened);
+          if (this.opened) this.composer.focus();
+        });
+    });
+    // As the menu's New chat: a conversation kept on this device stays in History (Delete conversation removes it).
+    fresh.addEventListener("click", () => {
+      card.remove();
+      this.newChat();
+      this.markActive(!this.opened);
+    });
+    this.body.replaceChildren(card, welcome(this.home));
+    this.body.scrollTop = 0;
+    if (desktop) requestAnimationFrame(() => this.opened && card.isConnected && go.focus({ preventScroll: true }));
+  }
+
   private async requestHandoff() {
     // Already asked (or a person is answering): the button stays focusable and says so; while the strip shows, the focus
     // goes to its cancel button (a tap shows where the request is).
@@ -1498,12 +1716,11 @@ class App {
    * back where it was in a card still open.
    */
   private keepFocus(change: () => void) {
-    const root = this.ctx.root;
     // A widget taken off the page (destroy) keeps nothing.
-    const had = !!this.panel?.isConnected && this.panel.contains(root.activeElement);
+    const had = !!this.panel?.isConnected && this.panel.contains(this.rootActive());
     change();
     const back = () => {
-      if (root.activeElement) return;
+      if (this.rootActive()) return;
       if (this.touchInput || this.mediaCoarse?.matches || this.composer.footer.hidden) this.body.focus({ preventScroll: true });
       else this.composer.focus();
     };
@@ -1533,7 +1750,8 @@ class App {
 
   private announce(text: string | Part[]) {
     this.live.textContent = "";
-    setTimeout(() => this.live.replaceChildren(...(typeof text === "string" ? [text] : text.map((p) => h("span", { lang: p.lang, text: `${p.text} ` })))), 50);
+    clearTimeout(this.announcing);
+    this.announcing = window.setTimeout(() => this.live.replaceChildren(...(typeof text === "string" ? [text] : text.map((p) => h("span", { lang: p.lang, text: `${p.text} ` })))), 50);
   }
 }
 

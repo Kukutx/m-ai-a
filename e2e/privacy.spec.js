@@ -266,19 +266,23 @@ test("a file sent before the acknowledgement waits in the tray while the notice 
     // Switched on after the chat read its settings: they say nothing of it, so only the server can ask.
     const on = await request.patch(`/v1/admin/widgets/${widget.id}`, { headers, data: { theme: { ...widget.theme, privacyUrl: NOTICE, privacyAck: { enabled: true } } } });
     expect(on.status()).toBe(200);
-    await page.locator("input[type=file]").setInputFiles({ name: "form.txt", mimeType: "text/plain", buffer: Buffer.from("Name: Mario Rossi") });
-    await expect(page.locator(".ga-tray-item")).toHaveCount(1);
-    await input.fill("Is my form complete?");
     // The browser logs the refused upload; the chat handles it.
     allowConsoleError(page, /status of 428 .*\/v1\/conversations\/conv_\w+\/attachments/);
     const uploads = [];
     page.on("response", (r) => r.url().includes("/attachments") && uploads.push(r.status()));
+    await page.locator("input[type=file]").setInputFiles({ name: "form.txt", mimeType: "text/plain", buffer: Buffer.from("Name: Mario Rossi") });
+    await expect(page.locator(".ga-tray-item")).toHaveCount(1);
+    // Uploaded when picked (1.0.50) and refused: no error and no notice yet; the file waits for the question.
+    await expect.poll(() => uploads).toEqual([428]);
+    await expect(page.locator(".ga-tray-busy")).toHaveCount(0);
+    await expect(page.locator(".ga-tray-error")).toHaveCount(0);
+    await input.fill("Is my form complete?");
     await input.press("Enter");
     const block = page.getByRole("group", { name: "Privacy notice", exact: true });
     await expect(block).toBeVisible();
     await expect(block.getByRole("button", { name: "I have read" })).toBeFocused();
     // The server refused the file before storing it; it waits in the tray, without an error, with the question.
-    expect(uploads).toEqual([428]);
+    expect(uploads).toEqual([428, 428]);
     await expect(page.locator(".ga-tray-item")).toHaveCount(1);
     await expect(page.locator(".ga-tray-error")).toHaveCount(0);
     await expect(input).toHaveValue("Is my form complete?");

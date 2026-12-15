@@ -54,7 +54,7 @@ function server(theme: Json, stored?: Json[]) {
         return json({
           widgetId: "wgt_1",
           assistant: { name: "Assistente", greeting: "Buongiorno, come posso aiutarti?", suggestions: ["Orari dell'anagrafe"], placeholder: null, disclaimer: null },
-          theme: { accentColor: "#0e6674", mode: "light", position: "bottom-right", radius: 16, ...theme },
+          theme: { accentColor: "#0e6674", mode: "light", position: "bottom-right", radius: 16, resumeConversation: "continue", welcomeStyle: "hero", ...theme },
           defaultLocale: "it",
           features: { feedback: true, sources: true, history: true },
           protocolVersion: "1",
@@ -225,6 +225,19 @@ describe("the picture beside the assistant's answers (messageIconUrl)", () => {
     expect(w.$(".ga-msg-assistant > img.ga-msg-icon")).toBe(img);
   });
 
+  it("beside the greeting of a chat that starts as a conversation (welcomeStyle bubble, 1.0.50), unless messageAvatar hides it", async () => {
+    const icon = url("mark-64.png");
+    for (const [avatar, shown] of [[undefined, true], ["hide", false]] as const) {
+      const w = mount({ messageIconUrl: icon, welcomeStyle: "bubble", messageAvatar: avatar });
+      w.handle.open();
+      await until(() => w.$(".ga-greet") && w.$(".ga-suggestion"));
+      const img = w.$<HTMLImageElement>(".ga-greet.ga-with-icon > img.ga-msg-icon");
+      expect(!!img, String(avatar)).toBe(shown);
+      if (img) expect([img.getAttribute("src"), img.width]).toEqual([icon, 28]);
+      w.handle.destroy();
+    }
+  });
+
   it("unset: no picture and no room for one", async () => {
     const w = mount({ messageIconUrl: null });
     await ask(w);
@@ -275,7 +288,7 @@ describe("the picture above the greeting (welcomeImageUrl)", () => {
     const img = w.$<HTMLImageElement>(".ga-welcome > img.ga-welcome-img")!;
     expect(img.getAttribute("src")).toBe(picture);
     expect(img.getAttribute("alt")).toBe("");
-    expect([img.width, img.height]).toEqual([120, 120]);
+    expect([img.width, img.height]).toEqual([96, 96]);
     expect(img.nextElementSibling!.tagName).toBe("H2");
   });
 

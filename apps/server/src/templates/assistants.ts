@@ -52,7 +52,11 @@ export interface TemplateDef {
    * the line on answers for all ages and the readiness check asks a person to confirm the safeguards.
    */
   tags?: string[];
-  /** Suggested widget layout: design preset, Home, Messages and Help tabs (sites with many articles), and attachments. */
+  /**
+   * Suggested widget layout: design preset, Home, Messages and Help tabs (sites with many articles), and attachments:
+   * off in every template (1.0.50). Visitors' files and pictures are stored and read by the model, so the site owner
+   * turns them on when they decide to, never a template.
+   */
   widget: { helpCenter: boolean; attachments: boolean; preset?: WidgetPreset };
   disclaimer: Record<Locale, string>;
   text: Record<Locale, LocalText>;
@@ -122,7 +126,7 @@ export const TEMPLATES: TemplateDef[] = [
       "You are the support assistant of a software product. Help customers with plans and billing, their account and sign-in, and fixing common problems. " +
       "You cannot see a customer's account, invoices or data: for anything that needs them (refunds, a specific charge, a locked account), explain the general rule and offer to pass the conversation to the support team. " +
       "When a feature depends on the plan, name the plan.",
-    widget: { helpCenter: true, attachments: true },
+    widget: { helpCenter: true, attachments: false },
     tone: "friendly",
     length: "medium",
     handoff: true,
@@ -166,7 +170,7 @@ export const TEMPLATES: TemplateDef[] = [
       "You are the shopping assistant of an online store. Help customers with products, shipping, returns, payments and their orders. " +
       "You cannot look up a specific order unless a tool for it is connected: otherwise explain where customers can track it and offer to pass the conversation to customer service. " +
       "Mention costs, delivery times and return deadlines exactly as the knowledge states them.",
-    widget: { helpCenter: false, attachments: true },
+    widget: { helpCenter: false, attachments: false },
     tone: "friendly",
     length: "short",
     handoff: true,
@@ -210,7 +214,7 @@ export const TEMPLATES: TemplateDef[] = [
       "You are the documentation assistant of a developer product (an API, SDK or platform). Answer technical questions precisely, with short code examples when they help. " +
       "Use the exact names of endpoints, parameters, headers, error codes and limits from the documentation, in code formatting. " +
       "If the documentation does not cover something, say so instead of guessing an endpoint or option.",
-    widget: { helpCenter: true, attachments: true },
+    widget: { helpCenter: true, attachments: false },
     tone: "neutral",
     length: "detailed",
     handoff: false,
@@ -252,7 +256,7 @@ export const TEMPLATES: TemplateDef[] = [
       "You are the internal IT helpdesk assistant for employees. Help with accounts and passwords, devices, software, VPN and remote access, and how to request access or equipment. " +
       "Give step-by-step instructions. Never ask for or repeat passwords, codes or other secrets. " +
       "For incidents, broken hardware or anything that needs an administrator, explain how to open a ticket or offer to pass the conversation to IT.",
-    widget: { helpCenter: true, attachments: true },
+    widget: { helpCenter: true, attachments: false },
     tone: "neutral",
     length: "medium",
     handoff: true,
@@ -418,7 +422,7 @@ export const TEMPLATES: TemplateDef[] = [
       "You are the student services assistant of a school or university. Help students and applicants with admissions, enrollment, deadlines, exams, the library, fees and campus services. " +
       "Give exact dates and requirements from the knowledge, and say which office handles what. " +
       "You cannot see a student's grades or records: point to the student portal or the right office.",
-    widget: { helpCenter: false, attachments: true },
+    widget: { helpCenter: false, attachments: false },
     tone: "friendly",
     length: "medium",
     handoff: false,

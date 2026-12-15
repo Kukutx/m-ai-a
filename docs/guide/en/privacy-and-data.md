@@ -25,7 +25,7 @@ Contents: [At a glance](#at-a-glance) · [What data is processed](#what-data-is-
 | **Questions and answers** | What the visitor writes, the assistant's answers with their sources, ratings and comments, the reason given when asking for a person, a summary of the conversation for whoever takes over, replies written by your staff | Whatever visitors choose to type, including personal data |
 | **Page context** | The address of the page the visitor is on, **without the query string** (the part after `?`) or fragment; the page title; language; browser time zone; labels your site may add | The path of the address is kept: avoid personal data in page paths. The site can turn this off |
 | **Visitor id** | Anonymous visitors: a random id created in the browser (`anon:…`). Signed-in users: the id your site gives them (`user:…`) | The anonymous id says nothing about the person. Your site may add a display name, e-mail or groups to the sign-in token, for use during the session |
-| **Attachments** (only if enabled for the widget) | Images and files (PDF, Word, text) the visitor adds, and the text read from them | With masking on, the text read from a file is masked before it is stored; images and the files themselves are kept as sent. Off by default |
+| **Attachments** (only if enabled for the widget) | Images and files (PDF, Word, text) the visitor adds, for the assistant or, with **Files to the team** on, for a person of your team who handles the conversation, and the text read from them | Images are stored without their hidden details (location, time, camera); a damaged picture is kept only up to where it breaks, or refused. Files to the team are off by default and kept with the conversation. With masking on, the text read from a file is masked before it is stored; the files themselves are kept as sent. Off by default |
 | **Long-term memory** (only if enabled, only signed-in users) | Short facts users share, such as preferred language | Visible to the user, who can delete it. Off by default |
 | **Searches** | Words typed in the help search, with the number of results, for statistics | No visitor id |
 | **Topic reports** | Groups of similar questions with a few examples | Follow the retention period |
@@ -88,7 +88,7 @@ Only if technical support has configured them:
 | Off-site backup storage | Full copies of the database |
 | Tracing (monitoring) | Ids, model names, timings; no message text |
 
-**Voice input** (off by default): if the widget offers the microphone, speech is recognized by the visitor's browser; Chrome and Edge send the audio to their maker's online service. The server receives only the resulting text.
+**Voice input** (off by default): if the widget offers the microphone, speech is recognized by the visitor's browser; Chrome and Edge send the audio to their maker's online service. The server receives only the resulting text. Listening stops when the visitor presses Done or Cancel, after 8 seconds of silence, after 2 minutes, or when the question is sent.
 
 To see which model provider answers: **AI models** in the console, table **Which model answers**. Models marked "server configuration" are set by technical support, who can tell you the provider and region. Each model shows where it processes the data (**EU**, **outside the EU**, **region not known**): read from its address, or set by an administrator from the provider's contract.
 
