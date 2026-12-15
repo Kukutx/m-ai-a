@@ -1,4 +1,4 @@
-/* Inbox (1.0.50): three panes as in mature help desks. Views, the list of a view, the open conversation.
+/* Inbox (1.0.51): three panes as in mature help desks. Views, the list of a view, the open conversation.
    Calm: what needs a person now stands out, everything else is quiet. Colours come from admin.css's tokens. */
 .page.ib-page{max-width:none}
 .ib-page .page-head{margin-bottom:12px}

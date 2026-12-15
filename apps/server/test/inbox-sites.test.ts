@@ -1,5 +1,5 @@
 /**
- * The inbox of an organization with many sites (1.0.50): filters, counts and the unanswered view; people limited to
+ * The inbox of an organization with many sites (1.0.51): filters, counts and the unanswered view; people limited to
  * some sites see only those everywhere; quick replies; the organizations of one e-mail.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -201,7 +201,7 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     expect(fabio.widgetScope).toEqual([siteA]);
     expect((await admin("PATCH", `/users/${fabio.id}`, { role: "editor" })).widgetScope).toEqual([siteA]);
     expect((await admin("PATCH", `/users/${fabio.id}`, { role: "admin" })).widgetScope).toBeNull();
-    // A limit left in the database on such a role (before 1.0.50's check) is not applied.
+    // A limit left in the database on such a role (before 1.0.51's check) is not applied.
     await sql`UPDATE console_users SET widget_scope = ${[siteA]} WHERE id = ${ed.id}`;
     const edToken = await session(ed.id);
     expect(await listIds(edToken, "handoff=waiting")).toHaveLength(4);

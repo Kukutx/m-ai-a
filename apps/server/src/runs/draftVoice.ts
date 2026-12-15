@@ -1,5 +1,5 @@
 /**
- * A draft for a person on the team speaks as that person (1.0.50): never as the AI assistant, and never about the
+ * A draft for a person on the team speaks as that person (1.0.51): never as the AI assistant, and never about the
  * search behind it. The model is told so; what still slips through is found here, the draft is written again once,
  * and the sentences that still say it are left out.
  */

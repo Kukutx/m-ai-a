@@ -26,7 +26,7 @@ export interface Messages {
   guardrailSupport: string;
   /** Reply drafts: the placeholder example the model is shown, and why no draft could be written. */
   draftPlaceholder: string;
-  /** What a person says to the visitor on taking the request over (1.0.50), with {operator} and {site}. */
+  /** What a person says to the visitor on taking the request over (1.0.51), with {operator} and {site}. */
   takeoverGreeting: string;
   draftNeedsModel: string;
   draftNoVisitor: string;

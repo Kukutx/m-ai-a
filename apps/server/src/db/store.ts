@@ -1177,7 +1177,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   updatedAt: iso(r.updated_at),
 });
 
-/** The conversation lists' filters (1.0.50: sites, assistant, search, unanswered requests, the caller's sites). */
+/** The conversation lists' filters (1.0.51: sites, assistant, search, unanswered requests, the caller's sites). */
 export interface ConversationFilter {
   handoff?: "waiting" | "active" | "resolved" | "any" | undefined;
   assigneeId?: string | undefined;
@@ -1193,7 +1193,7 @@ export interface ConversationFilter {
   scope?: string[] | null | undefined;
 }
 
-/** The organization's hours after which a request nobody took is unanswered (1.0.50). */
+/** The organization's hours after which a request nobody took is unanswered (1.0.51). */
 export const DEFAULT_STALE_HOURS = 24;
 export async function staleHours(sql: Tx, tenantId: string): Promise<number> {
   const [t] = await sql<{ inbox_stale_hours: number | null }[]>`SELECT inbox_stale_hours FROM tenants WHERE id = ${tenantId}`;
@@ -1255,7 +1255,7 @@ export async function adminListConversations(
   return rows.map(toAdminConversation);
 }
 
-/** How many requests each inbox view holds (1.0.50), with the list's site, assistant, search and scope filters. */
+/** How many requests each inbox view holds (1.0.51), with the list's site, assistant, search and scope filters. */
 export async function inboxCounts(
   sql: Tx,
   tenantId: string,

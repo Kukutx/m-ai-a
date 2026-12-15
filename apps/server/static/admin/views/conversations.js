@@ -48,7 +48,7 @@ export async function conversations(main) {
   let cursor = null;
   /** Conversations on screen, each with its table row (a deleted one's row is no longer connected). */
   const loaded = [];
-  // Site, assistant and search (1.0.50) go to the server, in the URL, so a filtered list can be shared and reloaded;
+  // Site, assistant and search (1.0.51) go to the server, in the URL, so a filtered list can be shared and reloaded;
   // the period filters what is loaded.
   const f = urlFilters();
   const src = await sources();

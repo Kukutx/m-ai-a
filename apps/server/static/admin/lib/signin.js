@@ -132,13 +132,13 @@ export function signInCard(title, ...content) {
 /** The e-mail typed for the sign-in under way: "Back to sign-in" puts it back (this tab's memory only). */
 let typedEmail = "";
 let prefillEmail = "";
-/** The organization chosen in "Switch organization" (1.0.50): the sign-in page opens with it chosen. */
+/** The organization chosen in "Switch organization" (1.0.51): the sign-in page opens with it chosen. */
 let prefillTenant = null;
 
 /** Prepares the sign-in page for another organization of the same e-mail; the caller then signs out. */
 const ORGS_KEY = "m-ai-a-admin-orgs";
 /**
- * The organizations this e-mail and password opened at sign-in (1.0.50), kept for this tab: the account menu offers
+ * The organizations this e-mail and password opened at sign-in (1.0.51), kept for this tab: the account menu offers
  * them to switch to. The server names them only after the password, never by e-mail alone.
  */
 function rememberOrganizations(email, orgs) {
@@ -573,7 +573,7 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
   const tenant = h("input", { name: "tenant", placeholder: "ten_…", maxlength: 100, autocomplete: "off" });
   const tenantField = field(tx("Organization id"), tenant, tx("Ask your administrator."));
   tenantField.hidden = true;
-  // The organizations this e-mail and password open (1.0.50), to choose by name; the id field for older servers.
+  // The organizations this e-mail and password open (1.0.51), to choose by name; the id field for older servers.
   const choice = h("fieldset", { class: "box org-choice", hidden: true });
   const chosen = () => choice.querySelector("input:checked")?.value ?? "";
   const offer = (orgs, current = null) => {

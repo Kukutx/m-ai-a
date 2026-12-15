@@ -91,7 +91,7 @@ export async function draftReply(
   const docs = passages
     .map((d, i) => `<document index="${i + 1}" title="${d.title.replace(/"/g, "'")}"${d.verified ? ' verified="true"' : ""}>\n${clip(d.content, 1500)}\n</document>`)
     .join("\n");
-  // The person writes as a person of the team (1.0.50): the assistant's instructions were written for the AI, so only
+  // The person writes as a person of the team (1.0.51): the assistant's instructions were written for the AI, so only
   // their facts, policies and tone apply, never the name or the identity they give it.
   const system =
     "You draft a reply that a person on a support team will review, edit and send to a website visitor. You write as that person, " +

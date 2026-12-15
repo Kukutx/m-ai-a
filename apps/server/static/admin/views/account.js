@@ -66,7 +66,7 @@ function withStepUp(sec, title, action) {
   return dlg;
 }
 
-/** The name visitors see when this person answers in the Inbox (1.0.50: here, no longer beside every reply). */
+/** The name visitors see when this person answers in the Inbox (1.0.51: here, no longer beside every reply). */
 function visitorNameCard() {
   const input = h("input", { name: "visitor-name", maxlength: 80, autocomplete: "off", value: visitorName(), placeholder: me?.name ?? "" });
   const form = h(

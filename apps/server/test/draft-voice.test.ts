@@ -1,5 +1,5 @@
 /**
- * «Draft with AI» writes for a person of the team (1.0.50): never as the AI assistant, never about missing sources.
+ * «Draft with AI» writes for a person of the team (1.0.51): never as the AI assistant, never about missing sources.
  * The words are checked here, and the draft route is checked with a model that writes the wrong voice.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

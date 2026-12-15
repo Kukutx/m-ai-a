@@ -125,7 +125,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/conversations/{id}/assign", tag: A, summary: "Take over a conversation",
       description:
         "Switches it to `human` mode: the AI stops answering and the visitor sees that a person joined. A person who was not handling it " +
-        "yet also greets the visitor by themselves (1.0.50), with the organization's take-over greeting (`/saved-replies/greeting`), unless it is off.",
+        "yet also greets the visitor by themselves (1.0.51), with the organization's take-over greeting (`/saved-replies/greeting`), unless it is off.",
       auth: "admin", body: AssignRequest, response: { status: 200, schema: AdminConversation },
     },
     async (c, { body }) => {

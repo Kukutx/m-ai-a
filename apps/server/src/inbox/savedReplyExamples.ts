@@ -1,5 +1,5 @@
 /**
- * Ready-made quick replies for a public office (1.0.50), added on request from the console. Short, in the first
+ * Ready-made quick replies for a public office (1.0.51), added on request from the console. Short, in the first
  * person of someone on the team, never as the AI assistant; `{operator}` is the name the visitor sees.
  */
 export const SAVED_REPLY_EXAMPLES: Record<"it" | "en" | "zh", { title: string; body: string }[]> = {

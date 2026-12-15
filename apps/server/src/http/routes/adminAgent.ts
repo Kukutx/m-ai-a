@@ -73,7 +73,7 @@ import type { AppEnv, Services } from "../env.js";
 
 const tid = (c: Context<AppEnv>) => c.get("tenantId");
 const Days = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) });
-/** Insights of one site or assistant (1.0.50); people limited to some sites always get only theirs. */
+/** Insights of one site or assistant (1.0.51); people limited to some sites always get only theirs. */
 const InsightsQuery = Days.extend({
   widgetId: z.string().max(64).optional().describe("Only conversations of this site (widget)."),
   assistantId: z.string().max(64).optional().describe("Only conversations of this assistant."),
@@ -474,7 +474,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { query }) => {
       const tenantId = tid(c);
-      // A person limited to some sites (1.0.50) exports only theirs.
+      // A person limited to some sites (1.0.51) exports only theirs.
       const scope = c.get("actor").widgetScope ?? null;
       const since = new Date(Date.now() - query.days * 86400_000);
       const encoder = new TextEncoder();

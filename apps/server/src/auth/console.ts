@@ -25,7 +25,7 @@ export interface UserRow {
   created_at: Date;
   updated_at: Date;
   last_login_at: Date | null;
-  /** The sites (widget ids) this person works on (1.0.50); null: every site. */
+  /** The sites (widget ids) this person works on (1.0.51); null: every site. */
   widget_scope?: string[] | null;
   /** argon2id PHC string; null: no password (single sign-on only, or an invitation not taken up). */
   password_hash: string | null;

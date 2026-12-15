@@ -1,4 +1,4 @@
--- 1.0.50: the console for many sites and teams.
+-- 1.0.51: the console for many sites and teams.
 -- console_users.widget_scope: the sites (widget ids) a person works on; null = every site. Their conversations, handoff
 --   requests and visitor quotes only (the server filters every conversation route). After a rollback everyone sees every
 --   site again: the column stays and is ignored.

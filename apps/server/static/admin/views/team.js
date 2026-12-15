@@ -61,13 +61,13 @@ async function passwordLink(u, mail) {
   copy.focus();
 }
 
-/** Which sites a person sees (1.0.50): every one, or the ones chosen. */
-/** The roles a site limit applies to: those who manage no settings or people (1.0.50). */
+/** Which sites a person sees (1.0.51): every one, or the ones chosen. */
+/** The roles a site limit applies to: those who manage no settings or people (1.0.51). */
 const SCOPED_ROLES = new Set(["editor", "agent", "analyst", "viewer"]);
 const scopeText = (u) => (u.widgetScope ? plural(u.widgetScope.length, tx("{0} site", u.widgetScope.length), tx("{0} sites", u.widgetScope.length)) : tx("All sites"));
 
 /**
- * Limits a person to some sites (1.0.50): they see only those sites' requests, conversations and insights, as for a
+ * Limits a person to some sites (1.0.51): they see only those sites' requests, conversations and insights, as for a
  * team that answers for one office among many. Every site is the default.
  */
 function scopeDialog(u, widgets) {
@@ -169,7 +169,7 @@ export async function team(main) {
           "td",
           { "data-label": tx("Role") },
           role,
-          // Sites (1.0.50): only with more than one, and only for roles that change no settings (the server refuses the others).
+          // Sites (1.0.51): only with more than one, and only for roles that change no settings (the server refuses the others).
           (widgets.length > 1 && SCOPED_ROLES.has(u.role)) || u.widgetScope
             ? h("div", {}, locked || !SCOPED_ROLES.has(u.role)
                 ? h("span", { class: "small muted", text: scopeText(u) })

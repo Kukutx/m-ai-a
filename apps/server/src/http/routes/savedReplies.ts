@@ -1,5 +1,5 @@
 /**
- * Quick replies for the inbox (1.0.50): the team's, shared, and each person's own. Reading needs
+ * Quick replies for the inbox (1.0.51): the team's, shared, and each person's own. Reading needs
  * `conversations:read`; writing needs `conversations:reply`, and the team's replies also `config:write`
  * (people who answer visitors keep their own; those who set up the console keep the team's).
  */
@@ -78,7 +78,7 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "get", path: "/v1/admin/saved-replies", tag: A, summary: "Quick replies",
-      description: "1.0.50. The team's quick replies and the caller's own, in their order. `language` keeps those in that language and those for every language.",
+      description: "1.0.51. The team's quick replies and the caller's own, in their order. `language` keeps those in that language and those for every language.",
       auth: "admin", query: z.object({ language: z.string().max(12).optional() }), response: { status: 200, schema: z.array(SavedReply) },
     },
     async (c, { query }) => {
@@ -104,7 +104,7 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "get", path: "/v1/admin/saved-replies/greeting", tag: A, summary: "The greeting sent on taking a request over",
-      description: "1.0.50. What a person says to the visitor by themselves on taking a request over, as that person: on by default with `defaults`.",
+      description: "1.0.51. What a person says to the visitor by themselves on taking a request over, as that person: on by default with `defaults`.",
       auth: "admin", response: { status: 200, schema: TakeoverGreeting },
     },
     async (c) => {
@@ -115,7 +115,7 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "put", path: "/v1/admin/saved-replies/greeting", tag: A, summary: "Change the greeting sent on taking a request over",
       description:
-        "1.0.50. `enabled` false: nothing is sent. `texts`: the organization's own text per language (`{operator}`, `{site}`); a language without " +
+        "1.0.51. `enabled` false: nothing is sent. `texts`: the organization's own text per language (`{operator}`, `{site}`); a language without " +
         "one gets the built-in text. Needs `config:write`. A text that speaks as the AI assistant is refused (`400`, `reason: speaks_as_ai`).",
       auth: "admin", body: TakeoverGreetingInput, response: { status: 200, schema: TakeoverGreeting },
     },
@@ -131,7 +131,7 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/saved-replies/examples", tag: A, summary: "Add the ready-made quick replies for a public office",
-      description: "1.0.50. Seven short replies in Italian, English or Chinese (greeting, checking, a detail needed, online service, appointment, no personal data in chat, closing).",
+      description: "1.0.51. Seven short replies in Italian, English or Chinese (checking, a detail needed, online service, appointment, no personal data in chat, still there?, closing).",
       auth: "admin", body: SavedReplyExamples, response: { status: 201, schema: z.array(SavedReply) },
     },
     async (c, { body }) => {
@@ -152,7 +152,7 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "put", path: "/v1/admin/saved-replies/order", tag: A, summary: "Put quick replies in order",
-      description: "1.0.50. The ids listed come first, in that order; the others keep their order after them. Ids the caller cannot change are refused.",
+      description: "1.0.51. The ids listed come first, in that order; the others keep their order after them. Ids the caller cannot change are refused.",
       auth: "admin", body: SavedReplyOrder, response: { status: 200, schema: z.array(SavedReply) },
     },
     async (c, { body }) => {

@@ -2,11 +2,11 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
-## 1.0.50 (Unreleased)
+## 1.0.51 (Unreleased)
 
 ### Before you upgrade
 
-- **Migration 061** adds `console_users.widget_scope`, `tenants.inbox_stale_hours` and `tenants.takeover_greeting` (all nullable, no default: everyone keeps seeing every site, 24 hours applies, the take-over greeting is on with its built-in text) and the table `saved_replies`. It waits at most 5 s for each table. Going back to 1.0.49 leaves them unused: people limited to some sites then see every site again, quick replies are hidden, no greeting is sent, nothing else changes.
+- **Migration 061** adds `console_users.widget_scope`, `tenants.inbox_stale_hours` and `tenants.takeover_greeting` (all nullable, no default: everyone keeps seeing every site, 24 hours applies, the take-over greeting is on with its built-in text) and the table `saved_replies`. It waits at most 5 s for each table. Going back to 1.0.50 leaves them unused: people limited to some sites then see every site again, quick replies are hidden, no greeting is sent, nothing else changes.
 - **A greeting is sent when someone takes a request over (on by default).** See *New*; turn it off in *Quick replies* → **Greeting when taking over** before the upgrade if an organization does not want it.
 
 ### New
@@ -23,6 +23,21 @@ All notable changes are documented here. The project follows [Semantic Versionin
 
 - **«Draft with AI» writes as the person who sends it.** The draft is in the first person of a person of the team: it never says or suggests being the assistant, an AI or a bot (also when the assistant's instructions give it a name and a role), never mentions documents or sources, answers the visitor's last message in two to four sentences with the site's facts and links, and when it cannot, says in one line that the person will check, or asks one question. A draft that still speaks as the AI is written again once; the sentences that still do are left out (checked in Italian, English, Chinese, German, French, Spanish, Portuguese and Japanese).
 - **A calmer reply area.** The name visitors see moved to *My account* → **Answering visitors** (still kept in the browser, the same value as before); the thread shows the visitor on the left and the team on the right, with times only and a line for each day.
+
+## 1.0.50 (Unreleased)
+
+### New
+
+- **Gemini on Google Vertex AI and on the Gemini API.** Two providers for `models.json`: `vertex` (`project`, `location`: a region such as `europe-west8`, the `eu` or `us` multi-region, or `global`) and `gemini` (an API key from Google AI Studio). Both speak Google's own API, with streamed answers, tool calls, images (PNG, JPEG, WebP; a GIF becomes a note) and token counts with thinking billed as output, and the same time limits, `maxConcurrent`, circuit breaker and failover as the other providers. Vertex AI authenticates with Application Default Credentials or the key file a deployment names (`credentialsFile`): no key in `models.json`; the access token is fetched when needed and renewed before it expires, and one Google refuses is dropped. Tool loops keep Gemini's thought signatures from step to step on the same deployment, which Gemini 3 requires. `thinkingLevel` (Gemini 3 and later) or `thinkingBudget` (Gemini 2.5) sets how much the model thinks; Google counts thinking against a call's token limit, so each call gets room for it on top (the budget, else 8,192 tokens) and short helper answers are not left empty; an answer that still ends with nothing to show fails over, and one cut short after its text began is counted (`ga_gemini_answers_cut_total`). Google's `400` answers for an account (`API_KEY_INVALID`, `FAILED_PRECONDITION`) fail over like a refused key elsewhere. The region follows the location: `eu` for EU regions and the `eu` multi-region (newly known: `aiplatform.eu.rep.googleapis.com`), `unknown` for the Gemini API. Set in `models.json` only, not in the console ([configuration](docs/configuration.md#gemini-on-vertex-ai-or-the-gemini-api)). New dependency: `google-auth-library` (Google's own, for the credentials). Rolling back loses nothing stored; a `models.json` with these providers must lose them first, since an older version refuses it.
+
+### Changed
+
+- Google access tokens (`ya29.…`) are hidden in what other servers answer, as API keys already were, before it is logged.
+
+### Fixes
+
+- Citations: documents at one page address share a number and a «Fonti» row only when they are one item: the same title once case, accents and punctuation are set aside, and the same event start and publication day where both have them. Items of one source that link to one page (an FAQ list, a calendar, the home page), events of one title on different days, and another source's page at that address now keep their own number; before, one of them could stand under another's number, so a sentence about an event could cite a tax question (1.0.47 regression). One page reached through two sources whose titles are worded differently now shows as two rows.
+- A model that rejects a question with a plain `400`, `413` or `422` no longer ends the answer: the next deployments of the alias get it. A provider can report a spend limit or a disabled organization this way, in words that change, so one key out of credit failed every answer instead of handing over. When another language model accepts the same question, the deployments that rejected it count as failing for the circuit (`MODEL_CIRCUIT_FAILURES`) and as failovers; one that got it without an image it cannot read proves nothing. When none does, the answer fails with the first rejection, as before, none counts and each rejection is logged at `info`, not as a failover. A content filter refusing the prompt still ends the answer, as before: Azure OpenAI's `content_filter`, OpenAI's `invalid_prompt` and its other policy codes, LiteLLM's content policy and guardrail errors; OpenRouter's content filter, refusal and moderation (`403`) now end it too instead of handing the question to another model.
 
 ## 1.0.49
 

@@ -10,7 +10,7 @@ import { sourceSelects, sources, urlFilters } from "../lib/sites.js";
 
 export async function insights(main) {
   const days = Number(hashParam("days") ?? 30);
-  // One site or assistant (1.0.50), kept in the URL with the period.
+  // One site or assistant (1.0.51), kept in the URL with the period.
   const f = urlFilters();
   const go = (change) => {
     const p = new URLSearchParams();

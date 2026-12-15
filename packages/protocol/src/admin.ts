@@ -2157,10 +2157,10 @@ export type AdminConversation = z.infer<typeof AdminConversation>;
 export const HandoffState = z.enum(["waiting", "active", "resolved", "any"]);
 /** Conversation list order (1.0.42): `recent` = most recently active first; `waiting_oldest` = longest waiting first (with `handoff=waiting` only). */
 export const ConversationSort = z.enum(["recent", "waiting_oldest"]);
-/** With `handoff=waiting` (1.0.50): `only` the requests waiting longer than the organization's `inboxStaleHours`, or `exclude` them. */
+/** With `handoff=waiting` (1.0.51): `only` the requests waiting longer than the organization's `inboxStaleHours`, or `exclude` them. */
 export const StaleFilter = z.enum(["only", "exclude"]);
 
-/** How many handoff requests each inbox view holds (1.0.50), with the same site, assistant and search filters as the list. */
+/** How many handoff requests each inbox view holds (1.0.51), with the same site, assistant and search filters as the list. */
 export const InboxCounts = z.object({
   /** Waiting for a person, the unanswered ones included. */
   waiting: z.number().int(),
@@ -2754,7 +2754,7 @@ export const TenantSettings = z.object({
    */
   localPasswords: z.boolean().optional(),
   /**
-   * A handoff request nobody took within this many hours is shown as unanswered (1.0.50): its own view and count in the
+   * A handoff request nobody took within this many hours is shown as unanswered (1.0.51): its own view and count in the
    * inbox, longest first. Nothing is closed by itself: the request may hold a contact to call back. Default 24.
    */
   inboxStaleHours: z.number().int().min(1).max(720).optional(),
@@ -3308,7 +3308,7 @@ export const ConsoleUser = z.object({
   /** Password sign-in attempts are held off from some address, or slowed for everyone (Unlock clears it). */
   signInHeld: z.boolean().optional(),
   /**
-   * The sites (widgets) this person works on (1.0.50): their conversations, handoff requests and visitor quotes only;
+   * The sites (widgets) this person works on (1.0.51): their conversations, handoff requests and visitor quotes only;
    * those of other sites are hidden, as if they did not exist. null (or absent, from older servers): every site.
    */
   widgetScope: z.array(Id).nullable().optional(),
@@ -3332,7 +3332,7 @@ export const ConsoleUserPatch = z.object({
 }).partial();
 
 /**
- * A quick reply for the inbox (1.0.50): text a person inserts into a reply and edits before sending. `{operator}`,
+ * A quick reply for the inbox (1.0.51): text a person inserts into a reply and edits before sending. `{operator}`,
  * `{site}` and `{visitor}` are filled in by the console when inserted (the name visitors see, the site's name, a
  * signed-in visitor's name; empty when unknown). Team replies are shared; personal ones belong to one person.
  */
@@ -3362,13 +3362,13 @@ export const SavedReplyPatch = z.object({
 }).partial();
 /** The new order of the replies listed: their ids, first to last (others keep their place after them). */
 export const SavedReplyOrder = z.object({ ids: z.array(Id).min(1).max(500) });
-/** Add the ready-made replies for a public office in one language (1.0.50), as the team's (or the caller's own). */
+/** Add the ready-made replies for a public office in one language (1.0.51), as the team's (or the caller's own). */
 export const SavedReplyExamples = z.object({ language: z.enum(["it", "en", "zh"]), personal: z.boolean().default(false) });
 
 /** At most this long, a greeting sent on taking a request over. */
 export const MAX_TAKEOVER_GREETING = 500;
 /**
- * What a person says to the visitor by themselves on taking a request over (1.0.50), as that person: one text per
+ * What a person says to the visitor by themselves on taking a request over (1.0.51), as that person: one text per
  * language (`it`, `en`…), each with `{operator}` (the name visitors see) and `{site}` (the widget's name); a language
  * without one gets the built-in text (`defaults`). Off: nothing is sent.
  */
@@ -3392,9 +3392,9 @@ export const Me = z.object({
   role: Role,
   permissions: z.array(Permission),
   tenantId: Id,
-  /** The organization's name (1.0.50), shown in the console so people with several organizations know where they are. */
+  /** The organization's name (1.0.51), shown in the console so people with several organizations know where they are. */
   tenantName: z.string().optional(),
-  /** See `ConsoleUser.widgetScope` (1.0.50); null or absent: every site. Always null for an API key. */
+  /** See `ConsoleUser.widgetScope` (1.0.51); null or absent: every site. Always null for an API key. */
   widgetScope: z.array(Id).nullable().optional(),
   /** How the console looks for the caller's organization (every role sees it). */
   brand: ConsoleBrand,

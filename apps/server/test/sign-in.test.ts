@@ -532,7 +532,7 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
       const r = await signIn(email, PW);
       expect(r.status).toBe(409);
       expect(r.body.error.details.reason).toBe("tenant_required");
-      // Named only to whoever knows the password of each (1.0.50); not a third organization where it is another.
+      // Named only to whoever knows the password of each (1.0.51); not a third organization where it is another.
       await account("editor", OTHER, await createTenant(t.sql, "Gamma elsewhere"), email);
       expect(r.body.error.details.organizations.map((o: { name: string }) => o.name).sort()).toEqual(["Acme", "Beta"]);
       const again = await signIn(email, PW);

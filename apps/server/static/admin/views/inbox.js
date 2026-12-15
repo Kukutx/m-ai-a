@@ -1,5 +1,5 @@
 // ------------------------------------------------------------------ inbox (live handoffs)
-// 1.0.50: three panes, as in mature help desks. Views on the left, what needs a person now first; the list of the view,
+// 1.0.51: three panes, as in mature help desks. Views on the left, what needs a person now first; the list of the view,
 // each request with the site and assistant it came from; the conversation with a quiet composer and quick replies.
 // Filters (site, assistant, search) and saved views for teams with many sites; everything else stays behind a click.
 import { allowed, me } from "../lib/auth.js";

@@ -429,7 +429,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   // ------------------------------------------------------------------- widgets
   route(app, { method: "get", path: "/v1/admin/widgets", tag: A, summary: "List widgets", auth: "admin", response: { status: 200, schema: z.array(Widget) } },
     async (c) => {
-      // People limited to some sites (1.0.50) see only those.
+      // People limited to some sites (1.0.51) see only those.
       const scope = c.get("actor").widgetScope;
       return c.json((await listWidgets(sql, tid(c))).filter((w) => !scope || scope.includes(w.id)).map((w) => toWidget(w, s.secretsKey)));
     });
@@ -870,7 +870,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     });
 
   // ------------------------------------------------------------- conversations
-  /** The list's and the counts' filters besides the inbox state (1.0.50). */
+  /** The list's and the counts' filters besides the inbox state (1.0.51). */
   const SiteFilter = {
     /** One site (widget). */
     widgetId: z.string().max(64).optional(),
@@ -899,7 +899,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       description:
         "Most recently active first. `handoff` filters the human inbox: `waiting` (handoff requested, nobody joined), `active` (a person is handling it), `resolved`, `any`. " +
         "With `handoff=waiting`, `sort=waiting_oldest` lists the longest waiting first (by `waitingSince`), across pages. " +
-        "1.0.50: `widgetId`, `assistantId` and `q` (words in the title, the request's reason or the visitor's id) narrow any list; with `handoff=waiting`, " +
+        "1.0.51: `widgetId`, `assistantId` and `q` (words in the title, the request's reason or the visitor's id) narrow any list; with `handoff=waiting`, " +
         "`stale=only` keeps the requests waiting longer than the organization's `inboxStaleHours` and `stale=exclude` leaves them out. " +
         "A person limited to some sites (`widgetScope`) gets only theirs.",
       auth: "admin", query: ConversationQuery, response: { status: 200, schema: z.object({ items: z.array(AdminConversation), nextCursor: z.string().nullable() }) },
@@ -919,7 +919,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   route(app, {
       method: "get", path: "/v1/admin/conversations/counts", tag: A, summary: "How many requests each inbox view holds",
       description:
-        "1.0.50. Waiting (the unanswered ones included), unanswered (waiting longer than `staleHours`, the organization's `inboxStaleHours`), " +
+        "1.0.51. Waiting (the unanswered ones included), unanswered (waiting longer than `staleHours`, the organization's `inboxStaleHours`), " +
         "handled by a person, handled by the caller, closed in the last 30 days, and the waiting ones per site; with the list's `widgetId`, `assistantId` and `q`. " +
         "A person limited to some sites counts only theirs.",
       auth: "admin", query: z.object(SiteFilter), response: { status: 200, schema: InboxCounts },

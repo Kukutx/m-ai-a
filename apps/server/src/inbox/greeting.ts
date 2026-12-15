@@ -1,5 +1,5 @@
 /**
- * The greeting a person sends by themselves on taking a request over (1.0.50), such as «Ciao, sono Marco di Servizi
+ * The greeting a person sends by themselves on taking a request over (1.0.51), such as «Ciao, sono Marco di Servizi
  * demografici. Come posso aiutarti?»: sent as that person, in the visitor's language, never as the assistant. One setting
  * per organization (`tenants.takeover_greeting`): on by default with the built-in text of each language.
  */

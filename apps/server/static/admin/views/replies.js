@@ -1,4 +1,4 @@
-// ------------------------------------------------------------------ quick replies (1.0.50)
+// ------------------------------------------------------------------ quick replies (1.0.51)
 // Texts the team sends often, as in mature help desks (macros, templates): the team's and each person's own, per
 // language. In the Inbox they open with a button or by typing "/" at the start of the reply; {operator} and {site}
 // are filled in when inserted. This page creates, edits, orders and deletes them.
@@ -227,7 +227,7 @@ function replyForm(r, onSaved) {
 }
 
 /**
- * The greeting a person sends by themselves on taking a request over (1.0.50): on or off for the organization, and its
+ * The greeting a person sends by themselves on taking a request over (1.0.51): on or off for the organization, and its
  * text per language behind a click. Sent as that person, never as the assistant.
  */
 function greetingCard(g) {

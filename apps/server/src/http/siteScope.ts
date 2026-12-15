@@ -1,5 +1,5 @@
 /**
- * People limited to some sites (1.0.50, `console_users.widget_scope`): every admin route that reads or changes one
+ * People limited to some sites (1.0.51, `console_users.widget_scope`): every admin route that reads or changes one
  * conversation, or one site, answers 404 for a conversation or a site outside the scope, as if it did not exist; erasing a visitor and their
  * memories (`/subjects`, across every site) is refused. Lists, counts and exports filter by the scope themselves, and
  * the lists quoting visitors (insights) withhold the quotes (`canReadQuotes`).

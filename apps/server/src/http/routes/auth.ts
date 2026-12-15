@@ -284,7 +284,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
 
   const LAST_OWNER = "the organization needs an enabled owner: make someone else an owner first";
 
-  /** A person's sites (1.0.50): this organization's widgets, each once; `400 unknown_widget` for any other id. */
+  /** A person's sites (1.0.51): this organization's widgets, each once; `400 unknown_widget` for any other id. */
   const scopeRefused = (role: string) =>
     badRequest(`the ${role} role manages settings and people of every site, so it cannot be limited to some sites`, { reason: "scope_role" });
 

@@ -186,7 +186,7 @@ function render(error) {
   const isKey = me.type === "api_key";
   const who = isKey ? (me.name ?? "—") : (me.email ?? me.name ?? "—");
   const role = isKey ? `${tx("Admin key")} · ${roleName(me.role)}` : roleName(me.role);
-  // The organization open now (1.0.50), always in view under the person's name.
+  // The organization open now (1.0.51), always in view under the person's name.
   const org = me.tenantName || "";
   const openNav = () => {
     document.body.classList.add("nav-open");
@@ -243,7 +243,7 @@ function render(error) {
 }
 
 /**
- * The other organizations the same e-mail and password opened at sign-in (1.0.50): switching signs out and opens the
+ * The other organizations the same e-mail and password opened at sign-in (1.0.51): switching signs out and opens the
  * sign-in page with the e-mail and that organization chosen. Nothing shows with only one.
  */
 function organizations() {

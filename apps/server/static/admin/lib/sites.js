@@ -1,4 +1,4 @@
-// Where a conversation comes from (1.0.50): its site (widget) and assistant, as a name and a small mark of its own,
+// Where a conversation comes from (1.0.51): its site (widget) and assistant, as a name and a small mark of its own,
 // and the filters by site and assistant of the Inbox, Conversations and Insights. People limited to some sites get
 // only those from the server.
 import { allowed } from "./auth.js";
