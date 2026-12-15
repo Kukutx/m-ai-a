@@ -9,7 +9,7 @@
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Me } from "@m-ai-a/protocol";
-import { api, bridgeSignIn, bridgeSignOut, onSessionEnded } from "./api";
+import { abortDownloads, api, bridgeSignIn, bridgeSignOut, onSessionEnded } from "./api";
 
 export type SessionState =
   | { status: "signed-out"; ended: boolean }
@@ -29,8 +29,14 @@ const SessionContext = React.createContext<SessionApi | null>(null);
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = React.useState<SessionState>({ status: "signed-out", ended: false });
   const queryClient = useQueryClient();
-  /** Between two people: stop what is running for the last one and forget every answer they got. */
+  /**
+   * Between two people: stop what is running for the last one (files too) and forget every answer they got.
+   * Every later way to change person or organisation in place (an organisation switch, a "session gone" check of the
+   * session module) calls this first: a page that keeps its previous answer while the next loads (`keepPreviousData`,
+   * UsagePage) would otherwise show the last one's figures until the next one's arrive.
+   */
   const forget = React.useCallback(async () => {
+    abortDownloads();
     await queryClient.cancelQueries();
     queryClient.clear();
   }, [queryClient]);
@@ -44,14 +50,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     () => ({
       state,
       signedIn: async (credential) => {
+        // A credential refused here is a failed sign-in, not an ended session: it is sent with this check only.
+        const me = await api<Me>("/v1/admin/me", { credential });
         bridgeSignIn(credential);
-        let me: Me;
-        try {
-          me = await api<Me>("/v1/admin/me");
-        } catch (err) {
-          bridgeSignOut();
-          throw err;
-        }
         await forget();
         setState({ status: "signed-in", me });
       },
