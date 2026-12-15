@@ -517,9 +517,9 @@ class App {
         // Closed or opened again meanwhile: that decides.
         if (asked === null) return;
         this.decided(seq);
-        // The message box was out of reach for the focus a desktop open gives it, unless the visitor went elsewhere.
-        const active = document.activeElement;
-        if (!asked && desktop && (!active || active === document.body || active === this.ctx.host)) this.focusView();
+        // The message box was out of reach for the focus a desktop open gives it: given now if the focus is still on the
+        // launcher or nowhere, not if the visitor went elsewhere (or the widget was taken off the page meanwhile).
+        if (!asked && desktop && this.panel.isConnected && this.focusLost()) this.focusView();
         // Paused: the stored conversation is read first. A person may handle it (it goes on, shown now), and it is
         // followed meanwhile, so a person taking it over replaces the paused screen with it.
         if (this.pausedNow() && chat.conversationId && !chat.messages.length) await chat.load(chat.conversationId, () => !this.pausedNow() && nav.view === "chat");
@@ -565,6 +565,23 @@ class App {
     if (this.ctx.options.inline || auto) return;
     if (desktop) requestAnimationFrame(() => this.focusView());
     else requestAnimationFrame(() => this.closeBtn.focus({ preventScroll: true }));
+  }
+
+  /** The element with the focus inside the widget; null when none, or when the one that had it is gone. */
+  private rootActive(): Element | null {
+    try {
+      return this.ctx.root.activeElement;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Nothing has the focus, or the launcher has it (inside the widget: what it holds; else the page's). */
+  private focusLost(): boolean {
+    const inside = this.rootActive();
+    if (inside) return inside === this.ctx.launcher;
+    const page = document.activeElement;
+    return !page || page === document.body;
   }
 
   /** After a view without the input replaced the chat at open: focus moves on, unless the visitor went elsewhere. */
@@ -1689,12 +1706,11 @@ class App {
    * back where it was in a card still open.
    */
   private keepFocus(change: () => void) {
-    const root = this.ctx.root;
     // A widget taken off the page (destroy) keeps nothing.
-    const had = !!this.panel?.isConnected && this.panel.contains(root.activeElement);
+    const had = !!this.panel?.isConnected && this.panel.contains(this.rootActive());
     change();
     const back = () => {
-      if (root.activeElement) return;
+      if (this.rootActive()) return;
       if (this.touchInput || this.mediaCoarse?.matches || this.composer.footer.hidden) this.body.focus({ preventScroll: true });
       else this.composer.focus();
     };

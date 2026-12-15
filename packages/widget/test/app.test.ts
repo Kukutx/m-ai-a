@@ -3814,6 +3814,18 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     expect(w.$(".ga-body")!.hasAttribute("aria-busy")).toBe(false);
   });
 
+  it("a desktop open that shows the conversation: the focus in the message box once the chat has decided", async () => {
+    device();
+    // Settings that take a moment: the open's first focus finds the message box out of reach.
+    const slow: Route = (path, method) =>
+      path.endsWith("/config") ? new Promise((r) => setTimeout(() => r(json(config({ resumeConversation: "continue" }))), 150)) : stored(path, method);
+    const w = mount(undefined, { resumeConversation: "continue" }, slow);
+    w.handle.open();
+    await until(() => decided(w) && shows(w));
+    await tick();
+    expect(w.root.activeElement).toBe(w.$(".ga-input"));
+  });
+
   it("the question not answered: a reload, another page or a close and open asks again, and nothing of it is read", async () => {
     sessionStorage.clear();
     device();
