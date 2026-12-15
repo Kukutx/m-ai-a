@@ -743,3 +743,82 @@ describe("client connection, stalled", () => {
     expect(events).toEqual(["message.started", "run.completed"]);
   });
 });
+
+describe("uploads with progress (1.0.50)", () => {
+  /** An XMLHttpRequest the test drives: what was sent, the upload's progress, the answer. */
+  class FakeXhr {
+    static last: FakeXhr;
+    method = "";
+    url = "";
+    headers: Record<string, string> = {};
+    body: unknown;
+    responseType = "";
+    status = 0;
+    statusText = "";
+    response: unknown = null;
+    upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null };
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    ontimeout: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    aborted = false;
+    constructor() {
+      FakeXhr.last = this;
+    }
+    open(method: string, url: string) {
+      this.method = method;
+      this.url = url;
+    }
+    setRequestHeader(k: string, v: string) {
+      this.headers[k] = v;
+    }
+    send(body: unknown) {
+      this.body = body;
+    }
+    abort() {
+      this.aborted = true;
+      this.onabort?.();
+    }
+    getAllResponseHeaders() {
+      return "content-type: application/json\r\nx-request-id: req_9\r\n";
+    }
+  }
+  const session = () =>
+    vi.fn(async () => new Response(JSON.stringify({ token: "tok", expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: "s", kind: "anonymous", name: null } }), { status: 200 }));
+
+  it("reports how much of the file is sent and reads the answer like any other", async () => {
+    vi.stubGlobal("fetch", session());
+    vi.stubGlobal("XMLHttpRequest", FakeXhr);
+    const c = new Client("https://a.example", "wgt_1", "it");
+    const seen: number[] = [];
+    const file = new Blob([new Uint8Array(10)], { type: "image/png" });
+    const done = c.uploadAttachment("conv_1", file, "a b.png", { onProgress: (f) => seen.push(f) });
+    await vi.waitFor(() => expect(FakeXhr.last?.body).toBe(file));
+    const x = FakeXhr.last;
+    expect([x.method, x.url, x.headers.authorization, x.headers["content-type"]]).toEqual(["POST", "https://a.example/v1/conversations/conv_1/attachments?name=a%20b.png", "Bearer tok", "image/png"]);
+    x.upload.onprogress!({ lengthComputable: true, loaded: 4, total: 10 });
+    x.upload.onprogress!({ lengthComputable: true, loaded: 10, total: 10 });
+    Object.assign(x, { status: 201, response: new Blob([JSON.stringify({ id: "att_1" })]) });
+    x.onload!();
+    expect(await done).toEqual({ id: "att_1" });
+    expect(seen).toEqual([0.4, 1]);
+  });
+
+  it("stops when told, and reports a refusal with its code", async () => {
+    vi.stubGlobal("fetch", session());
+    vi.stubGlobal("XMLHttpRequest", FakeXhr);
+    const c = new Client("https://a.example", "wgt_1", "it");
+    const stop = new AbortController();
+    FakeXhr.last = undefined as unknown as FakeXhr;
+    const stopped = c.uploadAttachment("conv_1", new Blob(["x"]), "a.png", { onProgress: () => {}, signal: stop.signal });
+    await vi.waitFor(() => expect(FakeXhr.last?.method).toBe("POST"));
+    stop.abort();
+    expect(FakeXhr.last.aborted).toBe(true);
+    await expect(stopped).rejects.toMatchObject({ code: "network" });
+    const refused = c.uploadAttachment("conv_1", new Blob(["x"]), "a.png", { onProgress: () => {} });
+    await vi.waitFor(() => expect(FakeXhr.last?.aborted).toBe(false));
+    Object.assign(FakeXhr.last, { status: 413, response: new Blob([JSON.stringify({ error: { code: "file_too_large", message: "big", details: { limit: 1 } } })]) });
+    FakeXhr.last.onload!();
+    await expect(refused).rejects.toMatchObject({ status: 413, code: "file_too_large", requestId: "req_9" });
+  });
+});

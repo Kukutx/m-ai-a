@@ -98,15 +98,18 @@ describe("nothing changes while nothing new is set", () => {
     }
   });
 
-  it("gives every form of address the same server texts until a language has its own", () => {
+  it("gives every form of address the same server texts, but for those a language has in that form (1.0.51: the take-over greeting)", () => {
     for (const l of LANGUAGES)
       for (const address of ["default", "formal", "informal"] as const) {
-        expect(messages(l, address)).toBe(messages(l));
+        const forms = LANGUAGE_FILES[l].address as LanguageAddress;
+        const own = address === "default" || address === forms.default ? {} : (forms[address] ?? {});
+        expect(Object.keys(own)).toEqual(Object.keys(own).length ? ["takeoverGreeting"] : []);
+        expect(messages(l, address)).toEqual({ ...messages(l), ...own });
         expect(localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff", address)).toBe(localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff"));
         const assistant = { handoff: { message: LANGUAGE_FILES.en.messages.handoff }, style: { address } };
         expect(handoffMessage(assistant, { language: l, found: l })).toBe(handoffMessage({ handoff: assistant.handoff }, { language: l, found: l }));
       }
-    expect(addressLanguages()).toEqual({ formal: [], informal: [] });
+    expect(addressLanguages()).toEqual({ formal: ["it", "zh", "es", "pt"], informal: ["fr", "de", "ja", "sl", "ro", "sq", "uk"] });
   });
 });
 
@@ -360,7 +363,7 @@ describe.skipIf(!DB)("storage and the admin API (postgres)", () => {
   });
 
   it("lists in the defaults, per form of address, the languages whose texts change", async () => {
-    expect((await admin("GET", "/defaults")).address).toEqual({ formal: [], informal: [] });
+    expect((await admin("GET", "/defaults")).address).toEqual({ formal: ["it", "zh", "es", "pt"], informal: ["fr", "de", "ja", "sl", "ro", "sq", "uk"] });
   });
 
   it("stores operator hours per organization; an unreadable value is always open", async () => {

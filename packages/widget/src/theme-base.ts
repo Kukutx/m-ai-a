@@ -44,6 +44,7 @@ export interface SavedTheme {
   offsetY?: number | null;
   feedbackStyle?: string;
   messageMeta?: string;
+  messageMetaShow?: string;
   sections?: boolean;
   launcherShape?: string;
   font?: string;

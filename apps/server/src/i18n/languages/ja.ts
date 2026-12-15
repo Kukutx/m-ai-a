@@ -4,7 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "日本語",
   englishName: "Japanese",
-  address: { default: "formal" },
+  address: { default: "formal", informal: { takeoverGreeting: "こんにちは、{operator}です。何か手伝えることはある？" } },
   messages: {
     extractiveIntro: "ドキュメントで見つかった内容は次のとおりです：",
     extractiveNothing:
@@ -17,19 +17,21 @@ export default {
       executor_lost: "回答が中断されました。もう一度お試しください。",
     },
     paused: "アシスタントは現在一時停止中です。後でもう一度お試しください。",
+    filesOnly: "質問なしでこのファイルを送りました。内容を簡単に説明し、どのようにお手伝いできるか尋ねてください。",
     handoff: "お問い合わせを担当者に引き継ぎました。できるだけ早くご連絡いたします。",
     handoffOriginal: "お問い合わせを担当者に転送しました。以下は担当者からのメッセージ（原文）です：",
     guardrailRefusal: "申し訳ありませんが、その件についてはお手伝いできません。ほかにお役に立てることはありますか？",
     guardrailSupport:
       "つらい状況にいらっしゃるようです。一人で抱え込む必要はありません。信頼できる人に話してください。危険な状況にある場合は、地域の相談窓口や緊急通報番号に連絡してください。",
     draftPlaceholder: "[要確認：配達日]",
+    takeoverGreeting: "こんにちは、{operator}です。どのようなご用件でしょうか？",
     draftNeedsModel: "下書きを作成するには言語モデルが必要です。「AI モデル」で接続してください（またはサーバーの設定で）。",
     draftNoVisitor: "訪問者はまだ何も書いていません。",
     draftNothingNew: "チームの最後の返信以降、訪問者は何も書いていません。",
     draftFailed: "モデルから下書きが返されませんでした。もう一度お試しいただくか、「AI モデル」でモデルを確認してください。",
     teamName: "サポート担当",
     officialStep: "公式サイトを確認しています",
-    officialNotOnSite: "この情報はサイトに掲載されていません。{source}のサイト（{link}）から引用しました。",
+    officialNotOnSite: "この情報はサイトに掲載されていません。サイト {source}（{link}）から引用しました。",
     quotesModeNotice: "アシスタントは要約を書かずに、情報源の該当箇所をそのまま引用して回答します。",
     handoffCard: {
       question: "担当者と話しますか？",

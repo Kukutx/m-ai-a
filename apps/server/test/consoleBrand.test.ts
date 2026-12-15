@@ -11,6 +11,7 @@ let accentTokens: (hex: string) => { light: Tokens; dark: Tokens };
 let brandCss: (hex: string) => string;
 let contrast: (a: string, b: string) => number;
 let THEME_COLORS: Record<"light" | "dark", Tokens>;
+let shadeForWhite: (hex: string) => string;
 
 const ADMIN = join(import.meta.dirname, "..", "static", "admin");
 const css = readFileSync(join(ADMIN, "admin.css"), "utf8");
@@ -22,7 +23,7 @@ beforeAll(async () => {
   g.document ??= { documentElement: {} };
   Object.defineProperty(globalThis, "navigator", { value: { languages: ["en"], language: "en" }, configurable: true });
   // @ts-expect-error plain browser module without types
-  ({ accentTokens, brandCss, contrast, THEME_COLORS } = await import("../static/admin/lib/brand.js"));
+  ({ accentTokens, brandCss, contrast, THEME_COLORS, shadeForWhite } = await import("../static/admin/lib/brand.js"));
 });
 
 /** `--name:value` pairs of a declaration block; short hex colours made long. */
@@ -69,6 +70,33 @@ function expectReadable(ink: string, theme: Tokens, active: string, what: string
     expect(contrast(ink, bg), `${what}: ${ink} on ${name} ${bg}`).toBeGreaterThanOrEqual(4.5);
   }
 }
+
+describe("the widget colour's darker shade (1.0.50)", () => {
+  // Colours white text fails on, where the chat writes dark text: the button offers a shade that carries white text.
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  it("darkens a light colour until white text reaches 4.5:1, in the same hue, and no further", () => {
+    for (const color of ["#a7f3d0", "#f59e0b", "#60a5fa", "#ffe600", "#ffffff"]) {
+      const shade = shadeForWhite(color);
+      expect(shade, color).not.toBe(color);
+      expect(contrast(shade, "#ffffff"), color).toBeGreaterThanOrEqual(4.5);
+      // The nearest: one step lighter does not reach it.
+      const k = Math.max(...rgb(shade).map((v, i) => v / (rgb(color)[i]! || 1)));
+      const lighter = "#" + rgb(color).map((v) => Math.min(255, Math.round(v * Math.min(1, k + 0.03))).toString(16).padStart(2, "0")).join("");
+      if (color !== "#ffffff") expect(contrast(lighter, "#ffffff"), color).toBeLessThan(4.5);
+      // Same hue: the channels keep their order.
+      const order = (hex: string) => rgb(hex).map((v, i) => [v, i] as const).sort((a, b) => b[0] - a[0]).map(([, i]) => i).join();
+      if (color !== "#ffffff") expect(order(shade), color).toBe(order(color));
+    }
+    expect(shadeForWhite("#1d4ed8")).toBe("#1d4ed8");
+  });
+
+  it("is what the Appearance note's button sets", () => {
+    const view = readFileSync(join(ADMIN, "views", "widgets.js"), "utf8");
+    expect(view).toMatch(/f\.accent\.value = shadeForWhite\(f\.accent\.value\)/);
+    // A press keeps the focus in the field: the field's help does not fold and move the button from under the pointer.
+    expect(view).toMatch(/text: tx\("Use a darker shade"\),[\s\S]{0,300}onmousedown: \(e\) => e\.preventDefault\(\),\s*onclick:/);
+  });
+});
 
 describe("console accent", () => {
   it("computes the tokens from the colours admin.css uses", () => {

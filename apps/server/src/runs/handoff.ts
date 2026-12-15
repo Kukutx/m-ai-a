@@ -228,28 +228,72 @@ async function storedConversationLanguage(sql: Tx, conv: Pick<ConversationRow, "
   return conversationLanguage(sql, conv.tenant_id, conv.id, [where?.locale, where?.default_locale]);
 }
 
+/** Second words of compound first names («Maria Grazia», «Anna Maria», «Juan Carlos»), lower case. */
+const SECOND_NAMES = new Set([
+  "maria", "grazia", "luisa", "teresa", "rosa", "pia", "rita", "paola", "elena", "chiara", "giovanna", "cristina", "vittoria",
+  "luca", "paolo", "luigi", "carlo", "angelo", "antonio", "giuseppe", "francesco", "alberto", "andrea", "giorgio", "domenico", "michele",
+  "carlos", "luis", "josé",
+]);
+/** First words that are hardly ever a name by themselves: «Gian Luca», «Pier Paolo». */
+const NAME_PREFIXES = new Set(["gian", "pier"]);
+
+/** A word in capitals, as Italian records write a surname before the first name («ROSSI», «D'ANGELO»). */
+const CAPITALS = /^\p{Lu}[\p{Lu}'’-]*\p{Lu}$/u;
+
 /**
- * The operator's own name for visitors: the one sent with the request, else a console user's name.
- * Never their e-mail address; API keys have none (their label is never shown to visitors).
+ * A person's first name (1.0.51), never an e-mail address: the first word, or the first two of a compound name
+ * («Maria Grazia Rossi», «Gian Luca Bianchi»). Two words are taken only where a surname still follows, or after «Gian» or
+ * «Pier», so «Carla Rosa» stays «Carla». A surname first in capitals and the rest not («ROSSI Maria Grazia», «DE LUCA
+ * Gian Marco») is passed over: the first name follows it. The person sees it before visitors do and can set their own.
  */
-export function ownName(requested: string | null | undefined, actor: Pick<Actor, "type" | "name">): string | null {
-  const own = actor.type === "user" ? actor.name?.trim() : null;
-  return requested?.trim() || own || null;
+export function firstName(name: string | null | undefined): string | null {
+  const words = name?.trim().split(/\s+/) ?? [];
+  const start = words.findIndex((w) => !CAPITALS.test(w));
+  const after = start > 0 && words.slice(start).every((w) => !CAPITALS.test(w)) ? givenName(words.slice(start), true) : null;
+  return after ?? givenName(words, false);
+}
+
+/** The first one or two of `words` (see firstName); `surnameBefore`: the surname came before them. */
+function givenName([first, second, ...rest]: string[], surnameBefore: boolean): string | null {
+  if (!first || first.includes("@")) return null;
+  if (!second || second.includes("@")) return first;
+  const known = SECOND_NAMES.has(second.toLowerCase());
+  const prefix = NAME_PREFIXES.has(first.toLowerCase());
+  return ((rest.length > 0 || surnameBefore) && (known || prefix)) || (prefix && known) ? `${first} ${second}` : first;
 }
 
 /**
- * The name visitors see for a person on the team: their own, else the assistant's team name (its version in the
- * language the visitor writes in, else the main one), else the default in the visitor's language.
+ * The name visitors see for a console user (1.0.51): the one they set in My account, else their first name. Never
+ * their whole account name unless they chose it, never their e-mail address; null without either.
+ */
+export const visitorNameOf = (u: { public_name: string | null; name: string | null }): string | null => u.public_name?.trim() || firstName(u.name);
+
+/**
+ * The operator's own name for visitors: the one sent with the request, else a console user's name for visitors
+ * (visitorNameOf, read now: it follows them to every device). API keys have none (their label is never shown).
+ */
+export async function ownName(sql: Tx, requested: string | null | undefined, actor: Pick<Actor, "type" | "id" | "tenantId">): Promise<string | null> {
+  if (requested?.trim()) return requested.trim();
+  if (actor.type !== "user") return null;
+  const [u] = await sql<{ public_name: string | null; name: string | null }[]>`
+    SELECT public_name, name FROM console_users WHERE tenant_id = ${actor.tenantId} AND id = ${actor.id}`;
+  return u ? visitorNameOf(u) : null;
+}
+
+/**
+ * The name visitors see for a person on the team, and whether it is their own (`own`): theirs (ownName), else the
+ * assistant's team name (its version in the language the visitor writes in, else the main one), else the default in
+ * the visitor's language.
  */
 export async function operatorName(
   sql: Tx,
   conv: Pick<ConversationRow, "tenant_id" | "id" | "widget_id" | "assistant_id">,
-  actor: Pick<Actor, "type" | "name">,
+  actor: Pick<Actor, "type" | "id" | "tenantId">,
   requested?: string | null,
-): Promise<string> {
-  const own = ownName(requested, actor);
-  if (own) return own;
+): Promise<{ name: string; own: boolean }> {
+  const own = await ownName(sql, requested, actor);
+  if (own) return { name: own, own: true };
   const assistant = await getAssistant(sql, conv.tenant_id, conv.assistant_id);
   const visitor = await storedConversationLanguage(sql, conv);
-  return (assistant && ownVersion(assistant, "teamName", visitor)) || assistant?.handoff.agentName?.trim() || texts(visitor.language).teamName;
+  return { name: (assistant && ownVersion(assistant, "teamName", visitor)) || assistant?.handoff.agentName?.trim() || texts(visitor.language).teamName, own: false };
 }

@@ -57,7 +57,7 @@ function server(features: Json, gone = false) {
         return json({
           widgetId: "wgt_1",
           assistant: { name: "Assistente", greeting: "Buongiorno", suggestions: ["Orari dell'anagrafe"], placeholder: null, disclaimer: "Risposte automatiche." },
-          theme: { accentColor: "#0066cc", mode: "light", position: "bottom-right", radius: 16 },
+          theme: { accentColor: "#0066cc", mode: "light", position: "bottom-right", radius: 16, resumeConversation: "continue" },
           defaultLocale: "it",
           features,
           protocolVersion: "1",
@@ -224,12 +224,15 @@ describe("keep the conversation on this device (menu)", () => {
     const w = mount();
     await ask(w);
     menuBtn(w).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-    // The last item: no languages to choose here.
+    // The last item is "Delete conversation" (1.0.50), keeping is the one before it: no languages to choose here.
+    const clear = w.$$("[role=menuitem]").find((b) => b.textContent === "Cancella conversazione")!;
+    expect(w.root.activeElement).toBe(clear);
+    w.$(".ga-menu")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
     expect(w.root.activeElement).toBe(keepItem(w));
     w.$(".ga-menu")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
     expect(w.root.activeElement).not.toBe(keepItem(w));
     w.$(".ga-menu")!.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
-    expect(w.root.activeElement).toBe(keepItem(w));
+    expect(w.root.activeElement).toBe(clear);
   });
 
   it("not offered while the conversation stays anyway (local storage) or the setting is off", async () => {

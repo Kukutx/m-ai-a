@@ -4,7 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Українська",
   englishName: "Ukrainian",
-  address: { default: "formal" },
+  address: { default: "formal", informal: { takeoverGreeting: "Привіт, я {operator}. Чим можу тобі допомогти?" } },
   messages: {
     extractiveIntro: "Ось що вдалося знайти в доступних джерелах:",
     extractiveNothing:
@@ -17,6 +17,7 @@ export default {
       executor_lost: "Відповідь перервалася. Спробуйте ще раз.",
     },
     paused: "Роботу асистента тимчасово призупинено. Спробуйте пізніше.",
+    filesOnly: "Надсилаю ці файли без запитання. Коротко скажи, про що вони, і запитай, як ти можеш допомогти.",
     handoff: "Ваш запит передано операторові. Ми відповімо вам якнайшвидше.",
     handoffOriginal: "Ваш запит передано працівникам. Ось їхнє повідомлення мовою оригіналу:",
     guardrailRefusal: "На жаль, я не можу допомогти з цим запитом. Чим іще я можу вам допомогти?",
@@ -28,6 +29,7 @@ export default {
     draftNothingNew: "Відвідувач нічого не написав після останньої відповіді команди.",
     draftFailed: "Модель не повернула чернетку. Спробуйте ще раз або перевірте модель у розділі «Моделі ШІ».",
     teamName: "Оператор",
+    takeoverGreeting: "Добрий день, я {operator}. Чим можу вам допомогти?",
     officialStep: "Перевірка офіційних сайтів",
     officialNotOnSite: "Цієї інформації немає на сайті: її взято з сайту {source} ({link}).",
     quotesModeNotice: "Асистент відповідає уривками з джерел, без власного підсумку.",

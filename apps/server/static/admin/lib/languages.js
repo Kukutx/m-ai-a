@@ -89,10 +89,12 @@ let bars = 0;
  * - codes: the languages that have a version, as saved;
  * - mainLanguage(): the language of the main texts, or null (the tab then reads "Main texts");
  * - version(code): the fields of a version, { el, missing(), onScreen(), refresh(mainLanguage) } and what the form reads;
- * - beforeAdd(): false when no version can be added yet (it says why).
- * Returns { el, versions() (language → version, in tab order), refresh(), reveal(control) }.
+ * - beforeAdd(): false when no version can be added yet (it says why);
+ * - onSelect(code): a tab was chosen (null: the main texts).
+ * Returns { el, versions() (language → version, in tab order), current() (the open tab's language, null for the main
+ * texts), refresh(), reveal(control) }.
  */
-export function languageBar({ legend, main, codes, mainLanguage, version, beforeAdd = () => true }) {
+export function languageBar({ legend, main, codes, mainLanguage, version, beforeAdd = () => true, onSelect = null }) {
   const id = `langs-${++bars}`;
   const list = h("div", { class: "lang-tabs", role: "tablist", "aria-label": tx("Languages of these texts") });
   const pages = [];
@@ -120,6 +122,7 @@ export function languageBar({ legend, main, codes, mainLanguage, version, before
       p.panel.hidden = !on;
     }
     if (focus) page.tab.focus();
+    onSelect?.(page.code);
   };
   const addPage = (code, content) => {
     const key = code ?? "main";
@@ -246,6 +249,7 @@ export function languageBar({ legend, main, codes, mainLanguage, version, before
   return {
     el: root,
     versions: () => new Map(pages.filter((p) => p.code).map((p) => [p.code, versions.get(p.code)])),
+    current: () => pages.find((p) => !p.panel.hidden)?.code ?? null,
     refresh,
     /** Shows the tab of a control (one the server refused, say) and puts the focus on it. */
     reveal: (control) => {
