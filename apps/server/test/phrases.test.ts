@@ -20,6 +20,96 @@ type Case = keyof typeof AT;
 
 /** nextAvailable and handoffRecorded as each language says them, per opening. */
 const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, string> }> = {
+  sl: {
+    at: {
+      today: "Ekipa bo spet na voljo: danes ob 17:00.",
+      tomorrow: "Ekipa bo spet na voljo: jutri ob 9:00.",
+      weekday: "Ekipa bo spet na voljo: ponedeljek ob 9:00.",
+      date: "Ekipa bo spet na voljo: ponedeljek, 21. december, ob 9:30.",
+      first: "Ekipa bo spet na voljo: petek, 1. januar, ob 9:00.",
+      one: "Ekipa bo spet na voljo: jutri ob 1:30.",
+    },
+    from: {
+      today: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Odgovor lahko pričakujete tukaj (danes od 17:00).",
+      tomorrow: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Odgovor lahko pričakujete tukaj (jutri od 9:00).",
+      weekday: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Odgovor lahko pričakujete tukaj (ponedeljek od 9:00).",
+      date: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Odgovor lahko pričakujete tukaj (ponedeljek, 21. december, od 9:30).",
+      first: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Odgovor lahko pričakujete tukaj (petek, 1. januar, od 9:00).",
+      one: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Odgovor lahko pričakujete tukaj (jutri od 1:30).",
+    },
+  },
+  ro: {
+    at: {
+      today: "Echipa revine astăzi la ora 17:00.",
+      tomorrow: "Echipa revine mâine la ora 9:00.",
+      weekday: "Echipa revine luni la ora 9:00.",
+      date: "Echipa revine luni, 21 decembrie, la ora 9:30.",
+      first: "Echipa revine vineri, 1 ianuarie, la ora 9:00.",
+      one: "Echipa revine mâine la ora 1:30.",
+    },
+    from: {
+      today: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: vi se va răspunde aici astăzi, începând cu ora 17:00.",
+      tomorrow: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: vi se va răspunde aici mâine, începând cu ora 9:00.",
+      weekday: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: vi se va răspunde aici luni, începând cu ora 9:00.",
+      date: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: vi se va răspunde aici luni, 21 decembrie, începând cu ora 9:30.",
+      first: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: vi se va răspunde aici vineri, 1 ianuarie, începând cu ora 9:00.",
+      one: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: vi se va răspunde aici mâine, începând cu ora 1:30.",
+    },
+  },
+  sq: {
+    at: {
+      today: "Ekipi do të jetë sërish në dispozicion: sot në orën 17:00.",
+      tomorrow: "Ekipi do të jetë sërish në dispozicion: nesër në orën 09:00.",
+      weekday: "Ekipi do të jetë sërish në dispozicion: e hënë në orën 09:00.",
+      date: "Ekipi do të jetë sërish në dispozicion: e hënë, më 21 dhjetor, në orën 09:30.",
+      first: "Ekipi do të jetë sërish në dispozicion: e premte, më 1 janar, në orën 09:00.",
+      one: "Ekipi do të jetë sërish në dispozicion: nesër në orën 01:30.",
+    },
+    from: {
+      today: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: sot duke filluar nga ora 17:00.",
+      tomorrow: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: nesër në orën 09:00.",
+      weekday: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: e hënë në orën 09:00.",
+      date: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: e hënë, më 21 dhjetor, në orën 09:30.",
+      first: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: e premte, më 1 janar, në orën 09:00.",
+      one: "Ia përcolla kërkesën tuaj ekipit. Do të merrni përgjigje këtu kur ekipi të jetë sërish në dispozicion: nesër në orën 01:30.",
+    },
+  },
+  ar: {
+    at: {
+      today: "يعود الفريق اليوم الساعة 17:00.",
+      tomorrow: "يعود الفريق غدًا الساعة 09:00.",
+      weekday: "يعود الفريق يوم الاثنين الساعة 09:00.",
+      date: "يعود الفريق يوم الاثنين 21 ديسمبر الساعة 09:30.",
+      first: "يعود الفريق يوم الجمعة 1 يناير الساعة 09:00.",
+      one: "يعود الفريق غدًا الساعة 01:30.",
+    },
+    from: {
+      today: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: سيتم الرد عليك هنا ابتداءً من الساعة 17:00 اليوم.",
+      tomorrow: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: سيتم الرد عليك هنا ابتداءً من الغد الساعة 09:00.",
+      weekday: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: سيتم الرد عليك هنا ابتداءً من يوم الاثنين الساعة 09:00.",
+      date: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: سيتم الرد عليك هنا ابتداءً من يوم الاثنين 21 ديسمبر الساعة 09:30.",
+      first: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: سيتم الرد عليك هنا ابتداءً من يوم الجمعة 1 يناير الساعة 09:00.",
+      one: "أحلتُ طلبك إلى الفريق. لا يوجد أحد متاح حاليًا: سيتم الرد عليك هنا ابتداءً من الغد الساعة 01:30.",
+    },
+  },
+  uk: {
+    at: {
+      today: "Команда знову буде на зв’язку: сьогодні о 17:00.",
+      tomorrow: "Команда знову буде на зв’язку: завтра о 9:00.",
+      weekday: "Команда знову буде на зв’язку: понеділок о 9:00.",
+      date: "Команда знову буде на зв’язку: понеділок, 21 грудня, о 9:30.",
+      first: "Команда знову буде на зв’язку: пʼятниця, 1 січня, о 9:00.",
+      one: "Команда знову буде на зв’язку: завтра о 1:30.",
+    },
+    from: {
+      today: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Очікуйте на відповідь тут після відновлення роботи команди: сьогодні о 17:00.",
+      tomorrow: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Очікуйте на відповідь тут після відновлення роботи команди: завтра о 9:00.",
+      weekday: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Очікуйте на відповідь тут після відновлення роботи команди: понеділок о 9:00.",
+      date: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Очікуйте на відповідь тут після відновлення роботи команди: понеділок, 21 грудня, о 9:30.",
+      first: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Очікуйте на відповідь тут після відновлення роботи команди: пʼятниця, 1 січня, о 9:00.",
+      one: "Ваш запит передано команді. Зараз нікого немає на зв’язку. Очікуйте на відповідь тут після відновлення роботи команди: завтра о 1:30.",
+    },
+  },
   en: {
     at: {
       today: "The team is back today at 17:00.",
@@ -168,6 +258,11 @@ const SENTENCES: Record<string, { at: Record<Case, string>; from: Record<Case, s
 
 /** availableUntil at 18:00 and at 1:30; answersOnlyIn for it+en and it+de+en; officialIn for Italian. */
 const OTHERS: Record<string, { until: [string, string]; only: [string, string]; official: string }> = {
+  sl: { until: ["Član ekipe je na voljo do 18:00.", "Član ekipe je na voljo do 1:30."], only: ["Odgovarjam samo v teh jezikih: italijanščina in angleščina.", "Odgovarjam samo v teh jezikih: italijanščina, nemščina in angleščina."], official: "Uradno besedilo (italijanščina): [1] [2]" },
+  ro: { until: ["O persoană din echipă este disponibilă până la ora 18:00.", "O persoană din echipă este disponibilă până la ora 1:30."], only: ["Răspund doar în italiană și engleză.", "Răspund doar în italiană, germană și engleză."], official: "Textul oficial în limba italiană: [1] [2]" },
+  sq: { until: ["Një person nga ekipi është i disponueshëm deri në orën 18:00.", "Një person nga ekipi është i disponueshëm deri në orën 01:30."], only: ["Përgjigjem vetëm në italisht dhe anglisht.", "Përgjigjem vetëm në italisht, gjermanisht dhe anglisht."], official: "Teksti zyrtar në italisht: [1] [2]" },
+  ar: { until: ["أحد أعضاء الفريق متاح حتى الساعة 18:00.", "أحد أعضاء الفريق متاح حتى الساعة 01:30."], only: ["أجيب باللغات التالية فقط: الإيطالية والإنجليزية.", "أجيب باللغات التالية فقط: الإيطالية والألمانية والإنجليزية."], official: "النص الرسمي باللغة الإيطالية: [1] [2]" },
+  uk: { until: ["Хтось із команди на зв’язку до 18:00.", "Хтось із команди на зв’язку до 1:30."], only: ["Я відповідаю лише мовами зі списку: італійська і англійська.", "Я відповідаю лише мовами зі списку: італійська, німецька і англійська."], official: "Офіційний текст (італійська): [1] [2]" },
   en: { until: ["Someone from the team is available until 18:00.", "Someone from the team is available until 1:30."], only: ["I answer only in Italian and English.", "I answer only in Italian, German and English."], official: "Official text in Italian: [1] [2]" },
   it: { until: ["Una persona del team è disponibile fino alle 18:00.", "Una persona del team è disponibile fino all'1:30."], only: ["Rispondo solo in italiano e inglese.", "Rispondo solo in italiano, tedesco e inglese."], official: "Testo ufficiale in italiano: [1] [2]" },
   zh: { until: ["工作人员在线至18:00。", "工作人员在线至1:30。"], only: ["我只用意大利语和英语回答。", "我只用意大利语、德语和英语回答。"], official: "[1] [2]的官方原文为意大利语。" },
@@ -213,7 +308,7 @@ describe("when the team is back, in each language's grammar", () => {
   });
 
   it("uses the installation's language for a language without texts", () => {
-    expect(whenText("sl", new Date(AT.tomorrow), NOW, TZ, "at")).toBe(whenText("en", new Date(AT.tomorrow), NOW, TZ, "at"));
+    expect(whenText("nl", new Date(AT.tomorrow), NOW, TZ, "at")).toBe(whenText("en", new Date(AT.tomorrow), NOW, TZ, "at"));
   });
 });
 

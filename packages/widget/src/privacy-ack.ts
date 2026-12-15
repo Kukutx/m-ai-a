@@ -36,6 +36,8 @@ interface Notice {
   text: string;
   url: string;
   reaskDays: number | null;
+  /** Until 1.1: 1.0.49's version, where it still counts for this visitor (the config's `earlier`). */
+  earlier?: string | null;
 }
 
 /** A locale's language, lowercase (`pt-BR` → `pt`). */
@@ -54,6 +56,39 @@ export const keptAck = (kept: string | null, version: string, days: number | nul
   const [v, at] = (kept ?? "").split(",");
   return v === version && (!days || Date.now() - Number(at) < days * DAY_MS);
 };
+
+/**
+ * The notice of the config read at load, in the language shown; `asked`: its text is in the language asked for. The
+ * version is that language's (the config's `versions`, 1.0.50), the main one where the text is the main language's.
+ */
+export function configNotice(env: Env, asked: string): (Notice & { asked: boolean }) | null {
+  const { cfg, t, lang } = env;
+  const a = cfg?.privacyAck;
+  if (!a) return null;
+  // The widget's own text in the visitor's language, then the built-in one when the widget speaks it, then the main
+  // texts' language's (the widget's default language on servers that send no mainLocale).
+  const main = cfg.mainLocale ?? cfg.defaultLocale;
+  const own = textFor(a.texts, asked);
+  const speaks = languageOf(asked) === lang;
+  const text = own ?? (speaks ? t.privacyAckText : null) ?? textFor(a.texts, main) ?? t.privacyAckText;
+  const shown = (own !== null || speaks ? languageOf(asked) : main && languageOf(main)) || "";
+  const version = (Object.hasOwn(a.versions ?? {}, shown) && a.versions![shown]) || a.version;
+  const earlier = a.earlier?.languages.includes(shown) ? a.earlier.version : null;
+  // The notice in the language shown, when that language's texts have an address of their own.
+  return { version, text, url: cfg.theme.privacyUrl || a.url, reaskDays: a.reaskDays, earlier, asked: own !== null || speaks };
+}
+
+/**
+ * The browser keeps an acknowledgement of this notice ("version,time"), recently enough. Until 1.1 one of 1.0.49's
+ * version counts where the config says it still holds for this visitor (they are shown the same notice): `renew` is
+ * then called with "version,time" of the current version and the same time, to keep it as that from then on.
+ */
+export function keptNotice(kept: string | null, n: Pick<Notice, "version" | "reaskDays" | "earlier">, renew?: (v: string) => void): boolean {
+  if (keptAck(kept, n.version, n.reaskDays)) return true;
+  if (!n.earlier || !keptAck(kept, n.earlier, n.reaskDays)) return false;
+  renew?.(`${n.version},${kept!.split(",")[1]}`);
+  return true;
+}
 
 export class PrivacyAck {
   readonly el: HTMLDivElement;
@@ -95,23 +130,17 @@ export class PrivacyAck {
 
   /** The notice of the config read at load, in the language shown; `asked`: its text is in the language asked for. */
   private configNotice(): (Notice & { asked: boolean }) | null {
-    const { cfg, t, lang } = this.env;
-    const a = cfg?.privacyAck;
-    if (!a) return null;
-    const asked = this.locale() ?? lang;
-    // The widget's own text in the visitor's language, then the built-in one when the widget speaks it, then the main
-    // texts' language's (the widget's default language on servers that send no mainLocale).
-    const own = textFor(a.texts, asked);
-    const speaks = languageOf(asked) === lang;
-    const text = own ?? (speaks ? t.privacyAckText : null) ?? textFor(a.texts, cfg.mainLocale ?? cfg.defaultLocale) ?? t.privacyAckText;
-    // The notice in the language shown, when that language's texts have an address of their own.
-    return { version: a.version, text, url: cfg.theme.privacyUrl || a.url, reaskDays: a.reaskDays, asked: own !== null || speaks };
+    return configNotice(this.env, this.locale() ?? this.env.lang);
   }
 
   /** The visitor acknowledged this version here, recently enough: `days` are that version's (reaskDays of its notice). */
   given(version: string, days: number | null | undefined): boolean {
     // Given on this page and not written (storage blocked, full, or another identity's): that one counts.
-    return keptAck(this.mem || this.client.get("privacyAck"), version, days);
+    if (this.mem) return keptAck(this.mem, version, days);
+    // 1.0.49's version counts only for the notice of the config, where it says so (see keptNotice).
+    const n = this.configNotice();
+    const earlier = n && n.version === version ? n.earlier : null;
+    return keptNotice(this.client.get("privacyAck"), { version, reaskDays: days ?? null, earlier }, (v) => this.client.set("privacyAck", v));
   }
 
   /** The version the visitor acknowledged, while the widget asks for one; else null. */

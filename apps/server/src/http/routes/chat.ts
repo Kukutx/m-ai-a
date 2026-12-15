@@ -50,7 +50,7 @@ import { ApiError, badRequest, conflictBecause, forbidden, notFound, widgetPause
 import { newId } from "../../lib/ids.js";
 import { metrics } from "../../lib/metrics.js";
 import { pageUrlOnly, redactPii } from "../../lib/pii.js";
-import { ackGiven, ackNotice, privacyAckOf, privacyAckRequired, requireAckBefore } from "../../lib/privacyAck.js";
+import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, privacyAckRequired, requireAckBefore } from "../../lib/privacyAck.js";
 import { budgetUsedUp as usedUp } from "../../lib/rateLimit.js";
 import { lostRunMessage, pausedRunMessage, type RefusedRun } from "../../runs/executor.js";
 import { RunEventInbox } from "../../runs/events.js";
@@ -226,7 +226,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
   function requireAck(c: Context<AppEnv>, conv: ConversationRow) {
     const widget = c.get("widget");
     const ack = privacyAckOf(widget);
-    if (ack && !ackGiven(conv, ack)) throw privacyAckRequired(ackNotice(ack, c.get("session").locale, widget.default_locale));
+    const locale = c.get("session").locale;
+    if (ack && !ackGiven(conv, ack, locale)) throw privacyAckRequired(ackNotice(ack, locale, widget.default_locale));
   }
 
   /** A run is visible to whoever owns its conversation. */
@@ -268,7 +269,8 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         sql,
         { ...owner(c), assistantId: c.get("widget").assistant_id, subjectKind: sess.subjectKind },
         body.title ?? null,
-        ack && body.privacyAckVersion === ack.version ? ack.version : null,
+        // Recorded as the version of the notice this visitor is shown (also when the browser sent 1.0.49's for it).
+        ack && ackAccepts(ack, sess.locale, body.privacyAckVersion) ? ackVersion(ack, sess.locale) : null,
       );
       void emitWebhook(sql, conv.tenant_id, "conversation.created", {
         conversation: { id: conv.id, widgetId: conv.widget_id, assistantId: conv.assistant_id, createdAt: conv.created_at.toISOString() },
@@ -622,22 +624,24 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const conv = await ownedConversationOr404(c, param(c, "id"));
       const ack = privacyAckOf(widget);
       if (!ack) return c.json({ required: false, version: null, acknowledgedAt: null } satisfies PrivacyAckResult);
-      if (body.version !== ack.version) throw privacyAckRequired(ackNotice(ack, sess.locale, widget.default_locale));
+      if (!ackAccepts(ack, sess.locale, body.version)) throw privacyAckRequired(ackNotice(ack, sess.locale, widget.default_locale));
+      // The version of the notice this visitor is shown, also when the browser sent the one 1.0.49 gave it.
+      const version = ackVersion(ack, sess.locale);
       let at = conv.privacy_ack_at ?? null;
-      if (!ackGiven(conv, ack)) {
+      if (!ackGiven(conv, ack, sess.locale)) {
         // One at a time per conversation: two tabs acknowledging at once keep the first time.
         at = await sql.begin(async (tx) => {
           const [row] = await tx<Pick<ConversationRow, "privacy_ack_at" | "privacy_ack_version">[]>`
             SELECT privacy_ack_at, privacy_ack_version FROM conversations WHERE id = ${conv.id} AND tenant_id = ${conv.tenant_id} FOR UPDATE`;
           if (!row) throw notFound("conversation");
-          if (ackGiven(row, ack)) return row.privacy_ack_at!;
+          if (ackGiven(row, ack, sess.locale)) return row.privacy_ack_at!;
           const [set] = await tx<{ privacy_ack_at: Date }[]>`
-            UPDATE conversations SET privacy_ack_at = now(), privacy_ack_version = ${ack.version}
+            UPDATE conversations SET privacy_ack_at = now(), privacy_ack_version = ${version}
             WHERE id = ${conv.id} AND tenant_id = ${conv.tenant_id} RETURNING privacy_ack_at`;
           return set!.privacy_ack_at;
         });
       }
-      return c.json({ required: true, version: ack.version, acknowledgedAt: iso(at!) } satisfies PrivacyAckResult);
+      return c.json({ required: true, version, acknowledgedAt: iso(at!) } satisfies PrivacyAckResult);
     },
   );
 
