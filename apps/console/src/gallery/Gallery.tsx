@@ -5,7 +5,7 @@
  */
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
-import { brandVars, consoleLight, DEFAULT_ACCENT, THEME_NAMES, THEMES, type ThemeName } from "@m-ai-a/tokens";
+import { brandVars, consoleLight, THEME_NAMES, THEMES, type ThemeName } from "@m-ai-a/tokens";
 import { Alert, AlertDescription, AlertTitle } from "@m-ai-a/ui/components/alert";
 import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
 import { Badge, BadgeDot } from "@m-ai-a/ui/components/badge";
@@ -161,7 +161,7 @@ function GalleryPage() {
                 <Input
                   id="gallery-primary"
                   value={primary}
-                  placeholder={DEFAULT_ACCENT}
+                  placeholder={THEMES[theme].accent}
                   onChange={(e) => setPrimary(e.target.value)}
                   spellCheck={false}
                   autoComplete="off"
