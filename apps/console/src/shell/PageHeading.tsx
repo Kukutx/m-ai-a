@@ -7,6 +7,9 @@ import { useRouterState } from "@tanstack/react-router";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { currentPageId, findPage } from "./nav";
 
+/** A page has been shown since the console loaded: the next one came by a navigation. */
+let shown = false;
+
 export function PageHeading({ title, description, actions }: { title: string; description?: string; actions?: React.ReactNode }) {
   const { t } = useI18n();
   const ref = React.useRef<HTMLHeadingElement>(null);
@@ -14,9 +17,13 @@ export function PageHeading({ title, description, actions }: { title: string; de
   const group = findPage(currentPageId(pathname))?.group?.label;
   React.useEffect(() => {
     document.title = title;
-    // Focus moves to the new page's title only after a navigation, not on first load.
-    if (document.activeElement && document.activeElement !== document.body) ref.current?.focus({ preventScroll: true });
   }, [title]);
+  React.useEffect(() => {
+    // Focus moves to the new page's title after a navigation, not on first load; also when the link that led here was
+    // on the page before, which is gone with it (the focus would be left nowhere).
+    if (shown) ref.current?.focus({ preventScroll: true });
+    shown = true;
+  }, [pathname]);
   return (
     <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div className="flex min-w-0 flex-col gap-1">
