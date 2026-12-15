@@ -13,6 +13,8 @@ export default {
   verified: "チーム確認済み",
   copy: "コピー",
   copied: "コピーしました",
+  readAloud: "読み上げる",
+  stopReading: "読み上げを停止",
   helpful: "役に立った",
   notHelpful: "役に立たなかった",
   thanks: "フィードバックありがとうございます",

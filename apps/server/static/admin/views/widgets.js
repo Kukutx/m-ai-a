@@ -974,6 +974,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
     history: h("input", { type: "checkbox", checked: w ? w.features.history : true }),
     storage: choice([["local", tx("In the browser (also after closing)")], ["session", tx("Only in the open tab")]], w?.features.storage ?? "local"),
     voice: h("input", { type: "checkbox", checked: w ? w.features.voice : false }),
+    readAloud: h("input", { type: "checkbox", checked: w ? w.features.readAloud === true : false }),
     attachments: h("input", { type: "checkbox", checked: w ? w.features.attachments : false }),
     helpCenter: h("input", { type: "checkbox", checked: w ? w.features.helpCenter : false }),
   };
@@ -1018,7 +1019,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
   syncPrivacyNotice();
   // Each control is named after its place in the API, so a refused value is marked where it is.
   const PATHS = { origins: "allowedOrigins", locale: "defaultLocale", budget: "dailyTokenBudget", accent: "theme.accentColor", storage: "features.storage" };
-  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "helpCenter"];
+  const FEATURES = ["feedback", "sources", "history", "voice", "readAloud", "attachments", "helpCenter"];
   const TOP = ["name", "assistantId", "access", "signInUrl", "signInMessage"];
   for (const [k, el] of Object.entries(f)) {
     if (el instanceof HTMLElement) el.name = PATHS[k] ?? (TOP.includes(k) ? k : FEATURES.includes(k) ? `features.${k}` : `theme.${k}`);
@@ -1109,6 +1110,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
             history: f.history.checked,
             storage: f.storage.value,
             voice: f.voice.checked,
+            readAloud: f.readAloud.checked,
             attachments: f.attachments.checked,
             helpCenter: f.helpCenter.checked,
           },
@@ -1206,6 +1208,7 @@ function widgetForm(w, assistantsList, done, settings = null) {
     h("div", { class: "row" }, h("label", { class: "check" }, f.feedback, tx("Feedback buttons")), h("label", { class: "check" }, f.sources, tx("Show sources")), h("label", { class: "check" }, f.history, tx("Conversation history"))),
     field(tx("Where the conversation is kept"), f.storage, tx("Only in the open tab: the conversation is forgotten when the visitor closes the tab, so on shared computers, as in libraries and at public counters, the next person does not see it.")),
     checkWithHint(f.voice, tx("Voice input"), tx("Voice input uses the browser's speech recognition; Chrome and Edge send the audio to their vendor's speech service, Safari may process it on the device.")),
+    checkWithHint(f.readAloud, tx("Read answers aloud"), tx("A speaker button under each answer reads it aloud with a voice installed on the visitor's device, so the text is not sent anywhere; where the device has no voice for the answer's language, the button does not show.")),
     checkWithHint(f.attachments, tx("Attachments"), tx("Visitors can attach files (PDF, Word, text) and screenshots. Files work with any language model; images need a model that can see them (see AI models).")),
     checkWithHint(f.helpCenter, tx("Help center tabs"), tx("Home, Messages and Help tabs at the bottom of the panel. Help lists the knowledge as articles visitors can browse, search and read.")),
     notes.el,

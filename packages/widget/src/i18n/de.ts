@@ -13,6 +13,8 @@ export default {
   verified: "Vom Team geprüft",
   copy: "Kopieren",
   copied: "Kopiert",
+  readAloud: "Vorlesen",
+  stopReading: "Vorlesen beenden",
   helpful: "Hilfreich",
   notHelpful: "Nicht hilfreich",
   thanks: "Danke für Ihr Feedback",

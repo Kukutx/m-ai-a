@@ -239,6 +239,8 @@ export const PublicWidgetConfig = z.object({
     history: z.boolean(),
     /** Voice input. Absent on servers older than 1.0.10. */
     voice: z.boolean().optional(),
+    /** Speaker button on each answer, read by a voice on the device (`localService`) only. Absent before 1.0.49. */
+    readAloud: z.boolean().optional(),
     /** Visitors can attach images (enabled on the widget and the assistant's model can see images). Absent before 1.0.12. */
     attachments: z.boolean().optional(),
     /** Visitors can attach files (PDF, Word, text), read as text by the model. Absent before 1.0.29. */

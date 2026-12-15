@@ -193,7 +193,7 @@ export interface WidgetRow {
   allowed_origins: string[];
   theme: Widget["theme"];
   default_locale: string | null;
-  features: Omit<Widget["features"], "voice" | "attachments" | "helpCenter"> & { voice?: boolean; attachments?: boolean; helpCenter?: boolean };
+  features: Omit<Widget["features"], "voice" | "readAloud" | "attachments" | "helpCenter"> & { voice?: boolean; readAloud?: boolean; attachments?: boolean; helpCenter?: boolean };
   daily_token_budget: number | null;
   identity_secret: string;
   access: Widget["access"];
@@ -396,7 +396,7 @@ export const toWidget = (r: WidgetRow, key: Buffer): Widget => ({
   allowedOrigins: r.allowed_origins,
   theme: r.theme,
   defaultLocale: widgetLocaleOf(r),
-  features: { ...r.features, voice: r.features.voice ?? false, attachments: r.features.attachments ?? false, helpCenter: r.features.helpCenter ?? false },
+  features: { ...r.features, voice: r.features.voice ?? false, readAloud: r.features.readAloud ?? false, attachments: r.features.attachments ?? false, helpCenter: r.features.helpCenter ?? false },
   dailyTokenBudget: r.daily_token_budget,
   access: r.access,
   signInUrl: r.sign_in_url,

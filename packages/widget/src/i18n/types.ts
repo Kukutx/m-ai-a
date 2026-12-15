@@ -15,6 +15,9 @@ export interface Strings {
   verified: string;
   copy: string;
   copied: string;
+  /** The speaker button under an answer (features.readAloud), and the same button while it reads. */
+  readAloud: string;
+  stopReading: string;
   helpful: string;
   notHelpful: string;
   thanks: string;

@@ -15,6 +15,7 @@ import { tabsOn, type Env, type Nav } from "../state.js";
 import { pausedScreen } from "../views/paused.js";
 import type { ChatController } from "./controller.js";
 import { cardTexts } from "./human.js";
+import { localVoice, onVoices, readAloud, readingKey, rebind, stopReading } from "./speech.js";
 import { handoffParts, type Handoff, type ViewMessage } from "./model.js";
 
 export interface MessageDeps {
@@ -491,6 +492,7 @@ function actions(d: MessageDeps, vm: ViewMessage): HTMLElement {
     }
   });
   if (!asText) row.appendChild(copy);
+  if (env.cfg?.features.readAloud) row.appendChild(speakButton(d, vm));
   if (env.cfg?.features.feedback !== false && vm.id) {
     const label = asText ? h("span", { id: `ga-rate-${vm.key}` }) : null;
     const buttons: HTMLButtonElement[] = [];
@@ -528,6 +530,30 @@ function actions(d: MessageDeps, vm: ViewMessage): HTMLElement {
   }
   if (asText) row.appendChild(copy);
   return row;
+}
+
+/** Reads the answer aloud, and stops (features.readAloud); hidden while the device has no voice for the language in use. */
+function speakButton(d: MessageDeps, vm: ViewMessage): HTMLElement {
+  const t = d.env.t;
+  const b = h("button", { class: "ga-icon-btn ga-speak", type: "button" });
+  const sync = (on: boolean) => {
+    b.innerHTML = on ? I.stop : I.speaker;
+    b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("aria-label", on ? t.stopReading : t.readAloud);
+    b.title = on ? t.stopReading : t.readAloud;
+  };
+  const done = () => sync(false);
+  const on = readingKey() === vm.key;
+  if (on) rebind(vm.key, done);
+  sync(on);
+  const check = () => (b.hidden = !on && !localVoice(d.env.lang));
+  check();
+  if (b.hidden) onVoices(check);
+  b.addEventListener("click", () => {
+    if (readingKey() === vm.key) return stopReading();
+    if (readAloud(vm.key, maskedData(t, vm.content), d.env.lang, done)) sync(true);
+  });
+  return b;
 }
 
 /** Thumbnails and file cards on a user message; stored ones are fetched with the session token. */

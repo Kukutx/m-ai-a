@@ -1019,6 +1019,11 @@ export const Widget = z.object({
     /** Microphone button (the browser's speech recognition; some browsers send audio to their vendor's service). */
     voice: z.boolean(),
     /**
+     * Speaker button on each answer (1.0.49): the browser reads it with a voice installed on the device
+     * (`localService`), so the text stays there; no button where the device has none for the answer's language.
+     */
+    readAloud: z.boolean(),
+    /**
      * Visitors can attach images (screenshots; needs a model that can see images) and files
      * (PDF, Word, text; read as text, so any language model works).
      */
@@ -1110,6 +1115,8 @@ const FeaturesInput = z.object({
   sources: z.boolean().default(true),
   history: z.boolean().default(true),
   voice: z.boolean().default(false),
+  /** Speaker button on each answer, read by a voice on the device (1.0.49). */
+  readAloud: z.boolean().default(false),
   attachments: z.boolean().default(false),
   helpCenter: z.boolean().default(false),
   /** Absent = local. */
@@ -1147,7 +1154,7 @@ export const WidgetInput = z.object({
   allowedOrigins: WidgetFields.allowedOrigins.default([]),
   theme: ThemeInput.default({ preset: "default", accentColor: "#2563eb", mode: "auto", position: "bottom-right", radius: 16, icon: "chat", iconUrl: null, launcherLabel: null, teaser: null, teaserDelay: 8, notice: null, noticeUrl: null, links: [] }),
   defaultLocale: WidgetFields.defaultLocale.default(null),
-  features: FeaturesInput.default({ feedback: true, sources: true, history: true, voice: false, attachments: false, helpCenter: false }),
+  features: FeaturesInput.default({ feedback: true, sources: true, history: true, voice: false, readAloud: false, attachments: false, helpCenter: false }),
   dailyTokenBudget: WidgetFields.dailyTokenBudget.default(null),
   access: WidgetFields.access.default("everyone"),
   signInUrl: WidgetFields.signInUrl.default(null),

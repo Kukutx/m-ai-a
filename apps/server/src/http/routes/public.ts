@@ -118,6 +118,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         features: {
           ...widget.features,
           voice: widget.features.voice ?? false,
+          readAloud: widget.features.readAloud ?? false,
           attachments: widget.features.attachments === true && models.supportsVision(assistant.model_alias),
           files: widget.features.attachments === true && models.hasLanguageModel(assistant.model_alias),
           helpCenter: widget.features.helpCenter === true,

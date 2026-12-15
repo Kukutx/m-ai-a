@@ -980,6 +980,8 @@
 "Visitors can attach files (PDF, Word, text) and screenshots. Files work with any language model; images need a model that can see them (see AI models).": "访客可以附上文件（PDF、Word、文本）和截图。文件适用于任何语言模型；图片需要能识图的模型（见“AI 模型”）。",
 "Voice input": "语音输入",
 "Voice input uses the browser's speech recognition; Chrome and Edge send the audio to their vendor's speech service, Safari may process it on the device.": "语音输入使用浏览器的语音识别；Chrome 和 Edge 会把音频发送到其厂商的语音服务，Safari 可能在设备上处理。",
+"Read answers aloud": "朗读回答",
+"A speaker button under each answer reads it aloud with a voice installed on the visitor's device, so the text is not sent anywhere; where the device has no voice for the answer's language, the button does not show.": "每条回答下方的扬声器按钮会用访客设备上已安装的语音朗读回答，文本不会发送到其他地方；如果设备没有该回答语言的语音，则不显示该按钮。",
 "Waiting": "等待中",
 "Webhook created.": "Webhook 已创建。",
 "Signing secret (shown once)": "签名密钥（只显示一次）",

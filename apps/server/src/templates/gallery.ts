@@ -115,7 +115,7 @@ async function installSite(sql: Sql, deps: IngestDeps, tenantId: string, site: D
             noticeUrl: null,
             links: [],
           },
-          features: { feedback: true, sources: true, history: true, voice: false, attachments: tpl.widget.attachments, helpCenter: tpl.widget.helpCenter },
+          features: { feedback: true, sources: true, history: true, voice: false, readAloud: false, attachments: tpl.widget.attachments, helpCenter: tpl.widget.helpCenter },
           dailyTokenBudget: o.dailyTokenBudget ?? null,
         }),
         encrypt(deriveKey(o.secretKey, "widget-secret-encryption"), `ga_whs_${randomToken(32)}`),

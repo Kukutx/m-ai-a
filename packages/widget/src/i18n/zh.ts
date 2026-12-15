@@ -13,6 +13,8 @@ export default {
   verified: "工作人员已核实",
   copy: "复制",
   copied: "已复制",
+  readAloud: "朗读",
+  stopReading: "停止朗读",
   helpful: "有帮助",
   notHelpful: "没帮助",
   thanks: "感谢你的反馈",

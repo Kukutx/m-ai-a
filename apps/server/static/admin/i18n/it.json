@@ -980,6 +980,8 @@
 "Visitors can attach files (PDF, Word, text) and screenshots. Files work with any language model; images need a model that can see them (see AI models).": "I visitatori possono allegare file (PDF, Word, testo) e screenshot. I file funzionano con qualsiasi modello linguistico; per le immagini serve un modello che le supporti (vedi Modelli di IA).",
 "Voice input": "Dettatura vocale",
 "Voice input uses the browser's speech recognition; Chrome and Edge send the audio to their vendor's speech service, Safari may process it on the device.": "La dettatura vocale usa il riconoscimento vocale del browser: Chrome ed Edge inviano l'audio al servizio di riconoscimento del produttore, mentre Safari può elaborarlo sul dispositivo.",
+"Read answers aloud": "Lettura ad alta voce delle risposte",
+"A speaker button under each answer reads it aloud with a voice installed on the visitor's device, so the text is not sent anywhere; where the device has no voice for the answer's language, the button does not show.": "Un pulsante con l'altoparlante sotto ogni risposta la legge ad alta voce con una voce installata sul dispositivo del visitatore, quindi il testo non viene inviato altrove; se il dispositivo non ha una voce per la lingua della risposta, il pulsante non compare.",
 "Waiting": "In attesa",
 "Webhook created.": "Webhook creato.",
 "Signing secret (shown once)": "Segreto di firma (mostrato una sola volta)",
