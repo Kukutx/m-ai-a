@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import { ErrorCode, isStorableText, PROTOCOL_VERSION, STORABLE_TEXT_HINT, type OwnerAction } from "@m-ai-a/protocol";
+import { ErrorCode, isStorableText, PROTOCOL_VERSION, STORABLE_TEXT_HINT, type ConfirmAction, type OwnerAction } from "@m-ai-a/protocol";
 import { can, requireOwner, routePermission } from "../auth/permissions.js";
 import { ApiError, badRequest, forbidden, unauthorized } from "../lib/errors.js";
 import type { AppEnv } from "./env.js";
@@ -11,6 +11,20 @@ import type { AppEnv } from "./env.js";
  * No codegen and no framework lock-in beyond a plain Hono handler.
  */
 export type Auth = "none" | "session" | "admin" | "platform";
+
+/**
+ * A call that gives or widens a way in (ADR 0008): on a console session in the browser's cookie it is refused until the
+ * person confirms again (POST /v1/admin/session/confirm). Requests in Authorization are never asked.
+ * - `always`: every call; route() takes the proof for this exact request before the handler, and gives it back if the
+ *   call fails.
+ * - `on-change`: only when the request gives or widens access (a raised role, passwords turned on or off); the handler
+ *   decides under its lock and takes the proof in its transaction (`c.get("confirm")?.(action, tx)`).
+ * - `in-body`: the route's own step-up (a code or the password in the body), stricter on a cookie session.
+ */
+export interface ConfirmMark {
+  action: ConfirmAction;
+  when: "always" | "on-change" | "in-body";
+}
 
 export interface RouteSpec<B extends z.ZodType | undefined, Q extends z.ZodType | undefined> {
   method: "get" | "post" | "put" | "patch" | "delete";
@@ -35,6 +49,8 @@ export interface RouteSpec<B extends z.ZodType | undefined, Q extends z.ZodType 
   unstorableCode?: ErrorCode;
   /** An owner-only action: other roles get 403 `owner_only`, even with the route's permission. */
   owner?: OwnerAction;
+  /** Confirming again on a console session in the browser's cookie (see ConfirmMark). */
+  confirm?: ConfirmMark;
 }
 
 type Infer<T> = T extends z.ZodType ? z.infer<T> : undefined;
@@ -45,6 +61,9 @@ export interface Input<B, Q> {
 }
 
 const registry: RouteSpec<z.ZodType | undefined, z.ZodType | undefined>[] = [];
+
+/** Every route declared with route(), for the tests that walk them. */
+export const routeRegistry = (): readonly RouteSpec<z.ZodType | undefined, z.ZodType | undefined>[] => registry;
 
 export function route<B extends z.ZodType | undefined = undefined, Q extends z.ZodType | undefined = undefined>(
   app: Hono<AppEnv>,
@@ -89,8 +108,41 @@ export function route<B extends z.ZodType | undefined = undefined, Q extends z.Z
       unstorable(q, "", "query");
       query = parseOr400(spec.query, q, "query");
     }
-    return handler(c, { body, query } as Input<B, Q>);
+    const input = { body, query } as Input<B, Q>;
+    // A call marked `always`, on a session in the cookie: this request's proof, given back if the call fails.
+    const giveBack = spec.confirm?.when === "always" ? await c.get("confirm")?.(spec.confirm.action) : null;
+    if (!giveBack) return sandboxed(await handler(c, input));
+    let res: Response;
+    try {
+      res = await handler(c, input);
+    } catch (err) {
+      await giveBack();
+      throw err;
+    }
+    if (res.status >= 400) await giveBack();
+    return sandboxed(res);
   });
+}
+
+/** The page rule of an answer that is not JSON. */
+export const SANDBOX_CSP = "default-src 'none'; sandbox";
+
+/**
+ * An answer that is not JSON (a download, an image, a stream, text) carries bytes somebody else may have chosen: it
+ * never runs as a page or a script on the console's origin (ADR 0008). With `nosniff`, set for every answer.
+ */
+function sandboxed(res: Response): Response {
+  const type = res.headers.get("content-type");
+  if (!type || /^application\/(?:[\w.-]+\+)?json\s*(?:;|$)/i.test(type)) return res;
+  try {
+    res.headers.set("content-security-policy", SANDBOX_CSP);
+    return res;
+  } catch {
+    // Headers that cannot change (a fetched or redirect answer): the same answer with the rule.
+    const copy = new Response(res.body, res);
+    copy.headers.set("content-security-policy", SANDBOX_CSP);
+    return copy;
+  }
 }
 
 /**
@@ -181,10 +233,11 @@ export function openApiDocument(baseUrl: string, version: string): Record<string
       tags: [r.tag],
       summary: r.summary,
       ...(r.description || r.auth === "admin"
-        ? { description: [r.description, r.auth === "admin" ? requiredPermissionText(r.method, r.path, r.owner) : null].filter(Boolean).join("\n\n") }
+        ? { description: [r.description, r.auth === "admin" ? requiredPermissionText(r.method, r.path, r.owner) : null, r.confirm ? confirmText(r.confirm) : null].filter(Boolean).join("\n\n") }
         : {}),
       ...(r.auth === "admin" ? { "x-permission": routePermission(r.method, r.path) } : {}),
       ...(r.owner ? { "x-owner-only": true } : {}),
+      ...(r.confirm ? { "x-confirm": r.confirm } : {}),
       operationId: `${r.method}${r.path.replace(/\/v1/, "").replace(/[{}]/g, "").replace(/[/-](\w)/g, (_, ch: string) => ch.toUpperCase())}`,
       parameters: params,
       security: r.auth === "none" ? [] : [{ [{ admin: "adminKey", platform: "platformToken", session: "sessionToken" }[r.auth]]: [] }],
@@ -252,6 +305,11 @@ export function openApiDocument(baseUrl: string, version: string): Record<string
       },
     },
   };
+}
+
+function confirmText(m: ConfirmMark): string {
+  const when = m.when === "always" ? "" : m.when === "on-change" ? " when it gives or widens access" : " with the proof in the body (a code when the person has an authenticator app)";
+  return `On a console session in the browser's cookie, confirm again first${when}: \`403 confirm_required\` (action \`${m.action}\`), then POST /v1/admin/session/confirm.`;
 }
 
 function requiredPermissionText(method: string, path: string, owner?: OwnerAction): string {

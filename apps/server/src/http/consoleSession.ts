@@ -17,7 +17,7 @@ import { setCookie } from "hono/cookie";
 import { CONSOLE_HEADER, CONSOLE_SESSION_HEADER, ErrorCode, type ConfirmAction, type ConfirmProof, type ConsoleSessionInfo } from "@m-ai-a/protocol";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
-import { bodyDigest, findCookieSession, proofTarget, takeProof, type CookieSession } from "../auth/cookieSession.js";
+import { bodyDigest, findCookieSession, proofTarget, restoreProof, takeProof, type CookieSession } from "../auth/cookieSession.js";
 import type { AccountRow } from "../auth/signIn.js";
 import { ApiError, badRequest, forbidden } from "../lib/errors.js";
 import type { AppEnv, Services } from "./env.js";
@@ -151,6 +151,7 @@ export async function cookieAdminAuth(c: Context<AppEnv>, s: Services, token: st
   c.set("actor", { type: session.keyId ? "api_key" : "user", id: (session.keyId ?? session.userId)!, name: session.name, email: session.email, role: session.role, tenantId: session.tenantId });
   c.set("consoleToken", token);
   c.set("cookieSession", session);
+  c.set("confirm", (action, tx) => requireConfirmation(c, s, action, account, tx));
   await next();
   noStoreOnResponse(c);
 }
@@ -175,18 +176,33 @@ export async function requestBodyDigest(c: Context<AppEnv>): Promise<Buffer> {
   return bodyDigest(body);
 }
 
+/** Gives back a proof taken by a request that then failed. */
+export type GiveBack = () => Promise<void>;
+
 /**
  * On a session in the cookie: uses the proof for this exact request (session, method, path with query, body), or
  * refuses it with `confirm_required`. Sessions in Authorization are never asked. Once per request (a route that checks
- * before and again under a lock uses one proof). `tx`: the transaction that decides, so a change rolled back keeps it.
+ * before and again under a lock uses one proof). `tx`: the transaction that decides, so a change rolled back keeps it;
+ * without one, the caller gets a function that gives the proof back if the request fails.
  */
-export async function requireConfirmation(c: Context<AppEnv>, s: Services, action: ConfirmAction, account: (userId: string) => Promise<AccountRow | null>, tx: Tx = s.sql): Promise<void> {
+export async function requireConfirmation(
+  c: Context<AppEnv>,
+  s: Services,
+  action: ConfirmAction,
+  account: (userId: string) => Promise<AccountRow | null>,
+  tx?: Tx,
+): Promise<GiveBack | null> {
   const session = c.get("cookieSession");
-  if (!session || c.get("confirmed")) return;
+  if (!session || c.get("confirmed")) return null;
   const url = new URL(c.req.url);
   const target = proofTarget(c.req.method, url.pathname + url.search);
-  if (!(await takeProof(tx, session.tokenHash, target.method, target.path, await requestBodyDigest(c)))) {
-    throw confirmRequired(action, confirmWith(session, session.userId ? await account(session.userId) : null));
-  }
+  const digest = await requestBodyDigest(c);
+  const expires = await takeProof(tx ?? s.sql, session.tokenHash, target.method, target.path, digest);
+  if (!expires) throw confirmRequired(action, confirmWith(session, session.userId ? await account(session.userId) : null));
   c.set("confirmed", true);
+  if (tx) return null;
+  return async () => {
+    c.set("confirmed", false);
+    await restoreProof(s.sql, session.tokenHash, target.method, target.path, digest, expires).catch((err) => s.log.error({ err }, "could not give a proof back"));
+  };
 }

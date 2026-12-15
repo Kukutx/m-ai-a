@@ -295,7 +295,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
   };
 
   route(app, {
-      method: "post", path: "/v1/admin/keys", tag: A, summary: "Create an API key",
+      method: "post", path: "/v1/admin/keys", confirm: { action: "keys.create", when: "always" }, tag: A, summary: "Create an API key",
       description: "The key is returned once. Use scope `mcp` for MCP clients (read-only knowledge access). Keys with the `admin` scope hold every permission: only owners manage them.",
       auth: "admin", body: ApiKeyInput, response: { status: 201, schema: CreatedApiKey },
     },
@@ -349,7 +349,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c) => c.json(await readSettings(tid(c))));
 
   route(app, {
-      method: "patch", path: "/v1/admin/settings", tag: A, summary: "Update tenant settings",
+      method: "patch", path: "/v1/admin/settings", confirm: { action: "settings.local-passwords", when: "on-change" }, tag: A, summary: "Update tenant settings",
       description:
         "Only owners change `retentionDays` and `localPasswords`: from another role, a value other than the saved one is refused with `owner_only` (the same value is accepted). " +
         "Turning `localPasswords` off needs single sign-on enabled (`409 sso_required`) with an enabled owner who has signed in with it (`409 sso_owner_required`); " +
@@ -374,6 +374,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           const [t] = await tx<{ local_passwords: boolean }[]>`SELECT local_passwords FROM tenants WHERE id = ${tid(c)} FOR NO KEY UPDATE`;
           if (t && t.local_passwords !== body.localPasswords) {
             requireOwner(c.get("actor").role, "settings.local-passwords");
+            // Who can sign in changes: confirmed again on a session in the browser's cookie.
+            await c.get("confirm")?.("settings.local-passwords", tx);
             await setLocalPasswords(tx, tid(c), body.localPasswords, body.keepPasswords === true);
           }
         }

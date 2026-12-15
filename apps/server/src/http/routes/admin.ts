@@ -427,7 +427,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c) => c.json((await listWidgets(sql, tid(c))).map((w) => toWidget(w, s.secretsKey))));
 
   route(app, {
-      method: "post", path: "/v1/admin/widgets", tag: A, summary: "Create a widget",
+      method: "post", path: "/v1/admin/widgets", confirm: { action: "widgets.create", when: "always" }, tag: A, summary: "Create a widget",
       description: "Returns the identity secret ONCE. Keep it on your backend; it signs user tokens.",
       auth: "admin", body: WidgetInput, response: { status: 201, schema: CreatedWidget },
     },
@@ -468,7 +468,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       return c.json(toWidget(w, s.secretsKey));
     });
 
-  route(app, { method: "post", path: "/v1/admin/widgets/{id}/rotate-secret", tag: A, summary: "Rotate the identity secret", description: "Existing user tokens stop working immediately.", auth: "admin", response: { status: 200, schema: WidgetSecret } },
+  route(app, { method: "post", path: "/v1/admin/widgets/{id}/rotate-secret", confirm: { action: "widgets.identity-secret", when: "always" }, tag: A, summary: "Rotate the identity secret", description: "Existing user tokens stop working immediately.", auth: "admin", response: { status: 200, schema: WidgetSecret } },
     async (c) => {
       const secret = newSecret();
       if (!(await setWidgetSecret(sql, tid(c), param(c, "id"), encrypt(s.secretsKey, secret)))) throw notFound("widget");

@@ -6,13 +6,16 @@
  */
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { ConsoleKeySignIn, ConsoleSessionProbe, ConsoleSessionStarted, ErrorCode } from "@m-ai-a/protocol";
+import { ConfirmInput, ConsoleKeySignIn, ConsoleSessionProbe, ConsoleSessionStarted, ErrorCode, type ConfirmProof } from "@m-ai-a/protocol";
 import { ADMIN_KEY_PREFIX, hasKeyPrefix } from "../../auth/adminKey.js";
 import { CONSOLE_SESSION_PREFIX } from "../../auth/console.js";
 import {
+  bodyDigest,
   createCookieSession,
   endCookieSessions,
   findCookieSession,
+  proofTarget,
+  storeProof,
   takeBearerSession,
   usableAdminKey,
   type CookieSession,
@@ -21,13 +24,17 @@ import {
 import { PER_IP } from "../../auth/limits.js";
 import { requestMeta, type AccountRow, type RequestMeta } from "../../auth/signIn.js";
 import { recordAudit } from "../../lib/audit.js";
-import { ApiError, conflictBecause } from "../../lib/errors.js";
+import { ApiError, conflictBecause, forbidden } from "../../lib/errors.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
-import { confirmWith, cookieValues, fromConsolePage, noStore, publicOrigin, sessionCookie, sessionCookieName, sessionInfo, setSessionCookie, setsCookie } from "../consoleSession.js";
+import { confirmWith, cookieValues, fromConsolePage, noStore, publicOrigin, sessionCookie, sessionCookieName, sessionEnded, sessionInfo, setSessionCookie, setsCookie } from "../consoleSession.js";
 import { route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { bearer } from "../middleware.js";
+import { secondFactorService } from "./secondFactor.js";
 import { signIns } from "./signIn.js";
+import type { Sql } from "../../db/pool.js";
+
+type Tx = Sql | import("postgres").TransactionSql<{}>;
 
 const TAG = "Console sign-in";
 const PREVIEW = "Only with `CONSOLE_PREVIEW` on; otherwise `404`.";
@@ -56,6 +63,7 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
   const accounts = signIns(s);
   const origin = publicOrigin(cfg);
   const account = (id: string) => accounts.account(id);
+  const factors = secondFactorService(s);
 
   /** The cookie session just made, as the console describes it. */
   const describe = (created: NewCookieSession, who: Omit<CookieSession, "tokenHash" | "publicId" | "expiresAt">, person: AccountRow | null) =>
@@ -63,6 +71,16 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
 
   /** Every cookie of the session's name this request carried: the call ends their sessions (a replaced cookie leaves no live row). */
   const carried = (c: Context<AppEnv>) => cookieValues(c.req.header("cookie"), sessionCookieName(cfg));
+
+  /** An audit entry by a key's session. */
+  const keyAudit = (session: CookieSession, action: string, changes: unknown, meta: RequestMeta, tx: Tx = sql) => {
+    const ids = activeTraceIds();
+    return recordAudit(tx, {
+      tenant_id: session.tenantId, actor_type: "api_key", actor_id: session.keyId, actor_name: session.name, action, method: meta.method, route: meta.route,
+      target_type: "keys", target_id: session.keyId, status: action.endsWith("-denied") ? 403 : 200, ip: meta.ip, user_agent: meta.userAgent,
+      request_id: meta.requestId, trace_id: "trace_id" in ids ? ids.trace_id : null, changes,
+    });
+  };
 
   /** A key's session (the hand-over of a typed key, or the key sign-in). */
   const keySession = async (c: Context<AppEnv>, key: string, via: "handover" | "key", meta: RequestMeta) => {
@@ -164,6 +182,48 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
       const info = await keySession(c, body.key, "key", meta);
       if (!info) throw keyInvalid();
       return c.json({ session: info } satisfies ConsoleSessionStarted);
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/session/confirm", tag: "Admin: my account", summary: "Confirm an action again (the browser's console session)",
+      description:
+        "A call marked `x-confirm` answered `403 confirm_required` (with `action` and `methods`, the proofs this session can give) on a session in " +
+        "the browser's cookie. Send the exact request it is about to repeat (`method`, `path` with its query, `body` as JSON, or none) with one " +
+        "proof: `code` (a person with an authenticator app), `password` (a person without a second factor) or `key` (a key's session: the " +
+        "same key). The proof is kept for that session and that exact request for two minutes, once; then repeat the request. " +
+        "`403 step_up` for a wrong or missing proof (with `methods`); `409 confirm_unavailable` when this session has no proof it can give " +
+        "in this version; `409 cookie_only` in Authorization (nothing is asked there); `429` past the limit per address. " + PREVIEW,
+      auth: "admin", body: ConfirmInput, response: { status: 204 },
+    },
+    async (c, { body }) => {
+      const session = c.get("cookieSession");
+      if (!session) throw conflictBecause("only a console session in the browser confirms again: in Authorization nothing is asked", "cookie_only");
+      const meta = requestMeta(c);
+      await s.limiter.hit(`auth:console-confirm:${meta.ipKey}`, PER_IP.confirm.limit, PER_IP.confirm.seconds);
+      const target = proofTarget(body.method, body.path);
+      const about = { method: target.method, path: target.path };
+      let proof: ConfirmProof;
+      if (session.keyId) {
+        // The key typed again: this session's own key, still usable.
+        const k = body.key ? await usableAdminKey(sql, body.key) : null;
+        if (!k || k.id !== session.keyId) {
+          await keyAudit(session, "auth.step-up-denied", { check: "key", ...about }, meta).catch((err) => s.log.error({ err }, "audit log write failed"));
+          throw forbidden("type this session's admin key again", { reason: "step_up", methods: ["key"] });
+        }
+        proof = "key";
+      } else {
+        const person = await accounts.account(session.userId!);
+        if (!person) throw sessionEnded();
+        const proofs = confirmWith(session, person);
+        await factors.stepUp(person, { current: body.password, code: body.code, proofs }, `confirm ${target.method} ${target.path}`, meta);
+        proof = proofs.includes("totp") ? "totp" : "password";
+      }
+      await sql.begin(async (tx) => {
+        await storeProof(tx, session.tokenHash, target.method, target.path, bodyDigest(body.body ?? null));
+        if (session.keyId) await keyAudit(session, "auth.step-up", { proof, ...about }, meta, tx);
+        else await accounts.audit(tx, (await accounts.account(session.userId!, tx))!, "auth.step-up", { proof, ...about }, meta);
+      });
+      return c.body(null, 204);
     });
 
   route(app, {

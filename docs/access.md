@@ -165,6 +165,25 @@ Answers carry `Cache-Control: no-store`. Two cookies of the name are refused (`4
 
 **In My account**, the session list marks sessions in a browser's cookie (`browser: true`) and shows each session's public id.
 
-**Audit.** A hand-over (`auth.console-handover`, with method and factor) and a key's session (`auth.key-session`, by the key) are recorded. A classic sign-in of a person who has a live session in a browser's cookie is marked (`browserSession: true` in its `auth.login` entry): until every sign-in ends in the cookie, a script on the console's address could start a classic sign-in, and this is where it shows.
+**Confirming again.** A script in a page can use the cookie while the page is open, so it must not be able to leave with a way in that outlasts the page. On a session in the cookie (never in `Authorization`), these calls ask the person again:
+
+- creating an API key; setting or removing single sign-on; turning passwords on or off;
+- inviting a person, raising a role or enabling a person again, a set-password link, resetting a person's second factor;
+- creating a widget and rotating its identity secret (it signs visitors' identities, with the access tags that open restricted knowledge);
+- under `/v1/platform`, a key for an organization (inert until the platform API reads the cookie).
+
+The OpenAPI document marks each with `x-confirm`. Such a call is refused with `403 confirm_required`, with the `action` and the proofs this session can give (`methods`). The console asks the person and sends `POST /v1/admin/session/confirm` with the exact request it is about to repeat (`method`, `path` with its query, `body`) and one proof:
+
+- `code` from the authenticator app, for a person who has one: the password alone is not enough;
+- `password`, for a person without a second factor;
+- `key`, for a key's session: the same key, still valid.
+
+The server keeps the proof for this session and this exact request for two minutes, once: another body, path, method or session does not match it. If the repeated call then fails (a conflict, a rule), the proof is given back. Single sign-on sessions and people whose only factor is a passkey cannot confirm in this version (`409 confirm_unavailable`). The person's own password, authenticator app, passkeys and recovery codes take the same proofs in their own body on a session in the cookie: with an authenticator app a code, and to change the password the current password as well.
+
+Not asked, with the reason: a webhook's signing secret (it signs what we send out and opens nothing of ours); unlocking sign-in attempts (it grants nothing); renaming or revoking a key, removing a person, ending sessions (they take ways in away); webhooks, model connections, MCP servers and actions (not ways in; each change is in the audit log). A test walks every route and fails when one that returns a credential or changes who can sign in has neither the mark nor a listed reason.
+
+**Nothing runs as a page.** Every answer of the API that is not JSON (attachments, logos, exports, event streams, metrics) carries `Content-Security-Policy: default-src 'none'; sandbox` with `nosniff`: bytes somebody else chose never run as a page or a script on the console's address.
+
+**Audit.** A hand-over (`auth.console-handover`, with method and factor) and a key's session (`auth.key-session`, by the key) are recorded. A proof given (`auth.step-up`, with its kind, method and path, never the proof itself) and one refused (`auth.step-up-denied`) are recorded; the confirm call and the keep-alive leave no other entry. A classic sign-in of a person who has a live session in a browser's cookie is marked (`browserSession: true` in its `auth.login` entry): until every sign-in ends in the cookie, a script on the console's address could start a classic sign-in, and this is where it shows.
 
 **Behind a proxy.** Nothing to set: the cookie is host-only and the checks compare with `PUBLIC_BASE_URL`, not with the `Host` header. A proxy must pass the `Cookie`, `Origin`, `Sec-Fetch-Site` and `x-m-ai-a-*` headers through unchanged, and must not cache `/v1/admin` or `/auth` answers.

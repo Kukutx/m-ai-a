@@ -224,13 +224,25 @@ export async function storeProof(sql: Tx, tokenHash: Buffer, method: string, pat
     VALUES (${tokenHash}, ${method}, ${path}, ${digest}, now() + make_interval(secs => ${PROOF_SECONDS}))`;
 }
 
-/** Uses a proof for this session and exact request: one caller gets it (two requests racing: the other finds none). */
-export async function takeProof(sql: Tx, tokenHash: Buffer, method: string, path: string, digest: Buffer): Promise<boolean> {
-  const rows = await sql`
+/**
+ * Uses a proof for this session and exact request: one caller gets it (two requests racing: the other finds none).
+ * Returns its expiry (to give it back if the request then fails), or null when there is none.
+ */
+export async function takeProof(sql: Tx, tokenHash: Buffer, method: string, path: string, digest: Buffer): Promise<Date | null> {
+  const [r] = await sql<{ expires_at: Date }[]>`
     DELETE FROM console_session_proofs WHERE id = (
       SELECT id FROM console_session_proofs
       WHERE token_hash = ${tokenHash} AND method = ${method} AND path = ${path} AND body_digest = ${digest} AND expires_at > now()
       ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
-    RETURNING 1`;
-  return rows.length === 1;
+    RETURNING expires_at`;
+  return r?.expires_at ?? null;
+}
+
+/** Gives a proof back, with its own expiry, after the request it was taken for failed (the change was not made). */
+export async function restoreProof(sql: Tx, tokenHash: Buffer, method: string, path: string, digest: Buffer, expiresAt: Date): Promise<void> {
+  // The session may have ended meanwhile: nothing to give back then.
+  await sql`
+    INSERT INTO console_session_proofs (token_hash, method, path, body_digest, expires_at)
+    SELECT ${tokenHash}, ${method}, ${path}, ${digest}, ${expiresAt}::timestamptz
+    WHERE EXISTS (SELECT 1 FROM console_sessions WHERE token_hash = ${tokenHash})`;
 }

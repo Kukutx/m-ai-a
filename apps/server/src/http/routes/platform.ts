@@ -72,7 +72,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "post", path: "/v1/platform/tenants", tag: T, summary: "Create a tenant",
+      method: "post", path: "/v1/platform/tenants", confirm: { action: "platform.key", when: "always" }, tag: T, summary: "Create a tenant",
       description: "Returns the tenant and its first admin API key. The key is shown once; use it to configure the tenant or to invite its people.",
       auth: "platform", body: TenantInput, response: { status: 201, schema: CreatedTenant },
     },
@@ -151,7 +151,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "post", path: "/v1/platform/tenants/{id}/keys", tag: T, summary: "Issue an admin API key for a tenant (recovery)",
+      method: "post", path: "/v1/platform/tenants/{id}/keys", confirm: { action: "platform.key", when: "always" }, tag: T, summary: "Issue an admin API key for a tenant (recovery)",
       description: "For when a tenant lost access to its console: the new key holds every permission. It is recorded in the tenant's audit log.",
       auth: "platform", body: PlatformKeyInput, response: { status: 201, schema: CreatedApiKey },
     },

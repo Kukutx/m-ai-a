@@ -283,7 +283,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "post", path: "/v1/admin/users", tag: A, summary: "Invite a console user",
+      method: "post", path: "/v1/admin/users", confirm: { action: "users.invite", when: "always" }, tag: A, summary: "Invite a console user",
       description:
         "The person signs in with single sign-on using this e-mail address, or, where the organization allows passwords, with a password set " +
         "through a link (POST /v1/admin/users/{id}/password-link).",
@@ -299,8 +299,10 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   const LAST_OWNER = "the organization needs an enabled owner: make someone else an owner first";
 
   route(app, {
-      method: "patch", path: "/v1/admin/users/{id}", tag: A, summary: "Change a user's name, role or status",
-      description: "Changing the role or disabling ends the user's sessions. A change that would leave the organization without an enabled owner is refused (409, `reason: last_owner`).",
+      method: "patch", path: "/v1/admin/users/{id}", confirm: { action: "users.grant", when: "on-change" }, tag: A, summary: "Change a user's name, role or status",
+      description:
+        "Changing the role or disabling ends the user's sessions. A change that would leave the organization without an enabled owner is refused (409, `reason: last_owner`). " +
+        "A role that can do more, or enabling a person, is confirmed again on a session in the browser's cookie.",
       auth: "admin", body: ConsoleUserPatch, response: { status: 200, schema: ConsoleUser },
     },
     async (c, { body }) => {
@@ -317,6 +319,9 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         const next = { role: body.role ?? now.role, disabled: body.disabled ?? now.disabled };
         if (await wouldRemoveLastOwner(tx, now, next)) throw conflictBecause(LAST_OWNER, "last_owner");
         if (await wouldLeaveNoSsoOwner(tx, tenantId, now.id, next)) throw lastSsoOwnerRefusal();
+        // A role that can do more, or a person enabled again: confirmed again on a session in the browser's cookie.
+        const had = permissionsOf(now.role);
+        if ((now.disabled && !next.disabled) || permissionsOf(next.role).some((p) => !had.includes(p))) await c.get("confirm")?.("users.grant", tx);
         return updateUser(tx, tenantId, u.id, { ...body, ...(body.role === now.role ? { role: undefined } : {}) });
       });
       return c.json(toConsoleUser(updated!));
@@ -349,7 +354,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "put", path: "/v1/admin/sso", tag: A, summary: "Configure single sign-on (OpenID Connect)",
+      method: "put", path: "/v1/admin/sso", confirm: { action: "sso.change", when: "always" }, tag: A, summary: "Configure single sign-on (OpenID Connect)",
       description:
         "The issuer's discovery document is checked before saving. Register `redirectUri` with your identity provider. " +
         "Only owners change anything here; another role may send the saved values unchanged, without `clientSecret` (any secret it sends is refused, even the stored one, so the answer cannot confirm a guess). " +
@@ -398,7 +403,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "delete", path: "/v1/admin/sso", tag: A, summary: "Remove single sign-on",
+      method: "delete", path: "/v1/admin/sso", confirm: { action: "sso.remove", when: "always" }, tag: A, summary: "Remove single sign-on",
       description:
         "People who signed in with it are signed out; passwords and API keys keep working. Refused while the organization's passwords are off " +
         "(`409 passwords_off`): turn them on first.",
