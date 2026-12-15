@@ -45,33 +45,83 @@ export function officialToolDef(domains: readonly string[]): ToolDef {
 /** A regular expression's text that matches `s` literally. */
 const literally = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** A word as names are compared: without accents, in lower case. */
+const folded = (w: string) => w.toLowerCase().normalize("NFD").replace(/\p{M}+/gu, "");
+
+/** The words of a text (runs of letters and digits), each with where it is in the text and its folded form. */
+function wordsOf(text: string): { start: number; end: number; key: string }[] {
+  return [...text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)].map((m) => ({ start: m.index, end: m.index + m[0].length, key: folded(m[0]) }));
+}
+
+/** What may stand between the words of a name: spaces, dashes, a comma («CARTA, Maria»), an apostrophe (D'Angelo). */
+const NAME_GAP = /^[\s\p{Pd},'’]+$/u;
+
+/** The parts of a name up to which any order counts as the name; a longer one only in the order given. */
+const ANY_ORDER_PARTS = 6;
+
+/** Scripts written without spaces between words: a name in them is found inside the words around it. */
+const UNSPACED_NAME = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー・]{2,}$/u;
+
 /**
- * A pattern for a name's words in this order (text in NFD form): whole words, in any case, with or without accents,
- * apart by spaces or dashes.
+ * The visitor's name taken out of `text`, in the forms people write it, compared word by word in one pass:
+ * - the full name, in any order up to six parts («Mario Rossi», «ROSSI, Mario»), a longer one only in the order
+ *   given; with middle names, also the first name and the last word alone (Mario Giuseppe Rossi: «Mario Rossi»,
+ *   «Rossi Mario»); in any case, with or without accents, apart by spaces, dashes, commas or apostrophes;
+ * - a name in a script without spaces (王小明, ≥2 characters) wherever it appears;
+ * - a single word that looks like a user name (a digit, «_» or «.»: mrossi85, m.rossi) as a whole word.
+ * Left on purpose: a single ordinary word (Roma), one part of a longer name (Carta, Conti, Casa, Del), since alone it
+ * says little of who asks and is often a word of the question, and an initial with a surname («M. Rossi»), too close
+ * to street and building names («Via G. Garibaldi»).
  */
-function nameInOrder(words: readonly string[]): string {
-  const word = (w: string) => [...w].map((ch) => `${/['’]/.test(ch) ? "['’]" : literally(ch)}\\p{M}*`).join("");
-  return `(?<![\\p{L}\\p{N}\\p{M}])${words.map(word).join("[\\s\\p{Pd}]+")}(?![\\p{L}\\p{N}])`;
+function withoutName(text: string, name: string): string {
+  const whole = name.replace(/\s+/g, " ").trim();
+  if (!whole) return text;
+  const joined = whole.replace(/\s+/g, "");
+  if (UNSPACED_NAME.test(joined)) return text.split(whole).join(" ").split(joined).join(" ");
+  if (!whole.includes(" ") && /[\p{N}_.]/u.test(whole))
+    // One literal, no alternatives: linear in the text.
+    return text.replace(new RegExp(`(?<![\\p{L}\\p{N}\\p{M}_])${literally(whole)}(?![\\p{L}\\p{N}\\p{M}_])`, "giu"), " ");
+  const parts = wordsOf(whole).map((w) => w.key);
+  if (parts.length < 2) return text;
+  const words = wordsOf(text);
+  // Whether the words from i to i + n - 1 are written as one name: only name gaps between them.
+  const joinedAt = (i: number, n: number) => {
+    for (let j = i; j < i + n - 1; j++) if (!NAME_GAP.test(text.slice(words[j]!.end, words[j + 1]!.start))) return false;
+    return true;
+  };
+  // The same words in any order: compared sorted.
+  const sorted = (keys: readonly string[]) => [...keys].sort().join(" ");
+  const anyOrder = parts.length <= ANY_ORDER_PARTS;
+  const full = sorted(parts);
+  const short = anyOrder && parts.length > 2 ? sorted([parts[0]!, parts.at(-1)!]) : null;
+  const isName = (i: number, n: number): boolean => {
+    if (i + n > words.length || !joinedAt(i, n)) return false;
+    const keys = words.slice(i, i + n).map((w) => w.key);
+    if (n === parts.length) return anyOrder ? sorted(keys) === full : keys.every((k, j) => k === parts[j]);
+    return short !== null && sorted(keys) === short;
+  };
+  const cut: [number, number][] = [];
+  for (let i = 0; i < words.length; ) {
+    const n = isName(i, parts.length) ? parts.length : isName(i, 2) && short ? 2 : 0;
+    if (n) cut.push([words[i]!.start, words[i + n - 1]!.end]);
+    i += n || 1;
+  }
+  let out = "";
+  let at = 0;
+  for (const [a, b] of cut) (out += `${text.slice(at, a)} `), (at = b);
+  return out + text.slice(at);
 }
 
 /**
  * The search words as they may leave the server for the provider's search engine, a third party: e-mail addresses,
  * phone numbers, tax codes and the other personal numbers the server masks everywhere (redactPii) taken out, whatever
- * the assistant's own masking setting, and so are the signed-in visitor's own e-mail address and full name, in either
- * order (first and last name or last and first), in any case, with or without accents, apart by spaces or dashes.
- * A single part of a name is left: alone it says little of who asks, and it is often an ordinary word of the question
- * (Carta, Conti, Casa, Roma, Del). Other people's names cannot be recognised reliably: the tool's description keeps
- * them out.
+ * the assistant's own masking setting, and so are the signed-in visitor's own e-mail address and name (withoutName).
+ * Other people's names cannot be recognised reliably: the tool's description keeps them out.
  */
 export function searchWords(raw: string, visitor?: { name?: string | null | undefined; email?: string | null | undefined }): string {
   let words = raw.replace(/\s+/g, " ");
   if (visitor?.email?.trim()) words = words.replace(new RegExp(literally(visitor.email.trim()), "gi"), " ");
-  const name = (visitor?.name ?? "").normalize("NFD").replace(/\p{M}+/gu, "").split(/[\s\p{Pd}]+/u).filter(Boolean);
-  if (name.length >= 2) {
-    // Each order that puts the last name (one part or more) first, and the name as given.
-    const orders = name.map((_, k) => nameInOrder([...name.slice(k), ...name.slice(0, k)]));
-    words = words.normalize("NFD").replace(new RegExp(orders.join("|"), "giu"), " ").normalize("NFC");
-  }
+  if (visitor?.name) words = withoutName(words, visitor.name);
   words = redactPii(words);
   for (const placeholder of Object.values(PII_PLACEHOLDERS)) words = words.split(placeholder).join(" ");
   return words.replace(/\s+/g, " ").trim().slice(0, 200);

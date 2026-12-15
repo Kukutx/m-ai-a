@@ -387,6 +387,55 @@ describe("the search words that leave the server", () => {
     expect(searchWords("TARI Roma", { name: "Rosa Roma" })).toBe("TARI Roma");
     expect(searchWords("rinnovo del passaporto", { name: "Luca Del Monte" })).toBe("rinnovo del passaporto");
     expect(searchWords("TARI Roma", { name: "Roma" })).toBe("TARI Roma");
+    // An initial with a surname is too close to street and building names.
+    expect(searchWords("residenza M. Rossi", { name: "Mario Rossi" })).toBe("residenza M. Rossi");
+    expect(searchWords("ZTL Via G. Garibaldi", { name: "Giuseppe Garibaldi" })).toBe("ZTL Via G. Garibaldi");
+    // A one-character name in a script without spaces stays (王府井 is a street).
+    expect(searchWords("王府井 护照", { name: "王" })).toBe("王府井 护照");
+  });
+
+  it("take the visitor's name out in the forms people write it", () => {
+    // Apart by a comma, surname first.
+    expect(searchWords("residenza CARTA, Maria", { name: "Maria Carta" })).toBe("residenza");
+    // The first name and the surname without the middle names, in either order, and the whole name.
+    const middle = { name: "Mario Giuseppe Rossi" };
+    expect(searchWords("residenza Mario Rossi", middle)).toBe("residenza");
+    expect(searchWords("Rossi, Mario residenza", middle)).toBe("residenza");
+    expect(searchWords("residenza Mario Giuseppe Rossi", middle)).toBe("residenza");
+    expect(searchWords("residenza Giuseppe Rossi", middle)).toBe("residenza Giuseppe Rossi");
+    // A name in a script written without spaces, wherever it is.
+    expect(searchWords("王小明的护照 续签", { name: "王小明" })).toBe("的护照 续签");
+    expect(searchWords("山田太郎 在留カード", { name: "山田 太郎" })).toBe("在留カード");
+    expect(searchWords("김민수 여권", { name: "김민수" })).toBe("여권");
+    // A single word that looks like a user name, as a whole word in any case.
+    expect(searchWords("residenza MRossi85 Roma", { name: "mrossi85" })).toBe("residenza Roma");
+    expect(searchWords("residenza mrossi85x", { name: "mrossi85" })).toBe("residenza mrossi85x");
+    expect(searchWords("scrivere a m.rossi oggi", { name: "m.rossi" })).toBe("scrivere a oggi");
+    expect(searchWords("utente mario_rossi residenza", { name: "mario_rossi" })).toBe("utente residenza");
+    // Past six parts, only the order given.
+    const seven = { name: "Ana Maria Luisa Sofia Teresa de Borbon" };
+    expect(searchWords("residenza Ana Maria Luisa Sofia Teresa de Borbon", seven)).toBe("residenza");
+    expect(searchWords("residenza de Borbon Ana Maria Luisa Sofia Teresa", seven)).toBe("residenza de Borbon Ana Maria Luisa Sofia Teresa");
+  });
+
+  it("take a long name out in time proportional to the words: one visitor never stalls the server", () => {
+    // The first search with each name, as for a new visitor: nothing built from an earlier name may be reused.
+    const time = (name: string, query: string) =>
+      Math.min(
+        ...[1, 2, 3].map((i) => {
+          const t = performance.now();
+          searchWords(query, { name: `${name} v${i}` });
+          return performance.now() - t;
+        }),
+      );
+    // Display names as long as a signed token allows: 100 one-letter parts in 200 characters, 66 two-letter parts.
+    const hundred = Array.from({ length: 100 }, (_, i) => String.fromCharCode(97 + (i % 26))).join(" ");
+    const twoLetters = Array.from({ length: 66 }, () => "ab").join(" ");
+    const query = `${twoLetters} ${hundred}`.slice(0, 400);
+    const short = time("Mario Rossi", query);
+    expect(time(hundred, query)).toBeLessThan(Math.max(50, short * 20));
+    expect(time(twoLetters, query)).toBeLessThan(Math.max(50, short * 20));
+    expect(searchWords(twoLetters, { name: twoLetters })).toBe("");
   });
 
   it("keep the numbers of laws, articles, years and fees", () => {

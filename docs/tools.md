@@ -117,16 +117,19 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   MIT, Portale dell'Automobilista, Esteri, Polizia di Stato, Ministero del Lavoro, Ministero dell'Istruzione e del
   Merito, AgID, Garante privacy); add the region's own site. Normattiva addresses that search indexes rewrite (the URN
   cut at its `;`) are read as Normattiva serves them.
-- **Privacy.** The search words the model writes go to the model provider (as any tool call), which passes them to
-  its search engine. Before they leave the server, e-mail addresses, phone numbers, tax codes, IBANs, VAT and card
-  numbers are taken out of them, whatever the assistant's masking setting, and so are a signed-in visitor's own
-  e-mail address and full name, in either order (`Mario Rossi`, `Rossi Mario`), in any case, with or without accents.
-  A single part of the name is left on purpose: alone it says little of who asks, and it is often an ordinary word
-  of the question (a visitor named Maria Carta asking about the `carta d'identità`, Paolo Conti about `conti
-  correnti`, Rosa Roma about the `TARI Roma`), which removing it would break. Names of other people are not masked:
-  there is no reliable way to recognise them; the model is told to keep personal data (names, tax codes, addresses,
-  case numbers) out of the search words. The official websites receive only the server's requests for their pages,
-  with the server's user agent and nothing of the visitor.
+- **Privacy.** The search words the model writes go to the model provider (as any tool call), which passes them to its
+  search engine. Before they leave the server, e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers
+  are taken out of them, whatever the assistant's masking setting, and so are a signed-in visitor's own e-mail address
+  and name, in the forms people write it, in any case, with or without accents: the full name in any order up to six
+  parts (`Mario Rossi`, `ROSSI, Mario`; a longer one in the order given), the first name and the surname without the
+  middle names (`Mario Rossi` for Mario Giuseppe Rossi), a name in a script written without spaces wherever it appears
+  (`王小明`), and a single word that looks like a user name (`mrossi85`, `m.rossi`). Left on purpose: a single part of
+  the name or a one-word name (alone it says little of who asks, and it is often an ordinary word of the question: a
+  visitor named Maria Carta asking about the `carta d'identità`, Paolo Conti about `conti correnti`, Rosa Roma about
+  the `TARI Roma`), and an initial with a surname (`M. Rossi`), too close to street and building names (`Via G.
+  Garibaldi`). Names of other people are not masked: there is no reliable way to recognise them; the model is told to
+  keep personal data (names, tax codes, addresses, case numbers) out of the search words. The official websites
+  receive only the server's requests for their pages, with the server's user agent and nothing of the visitor.
   See [privacy](privacy.md#where-data-goes).
 
 ## HTTP actions
