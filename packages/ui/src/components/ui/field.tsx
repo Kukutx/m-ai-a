@@ -41,12 +41,16 @@ function FieldLegend({
   )
 }
 
-function FieldGroup({ className, ...props }: React.ComponentProps<"div">) {
+// m-ai-a: `spacing="tight"` is the sign-in pages' form (the designer's 16 px between fields, 7 px from a label to its
+// field), as the classic console's sign-in.
+function FieldGroup({ className, spacing = "default", ...props }: React.ComponentProps<"div"> & { spacing?: "default" | "tight" }) {
   return (
     <div
       data-slot="field-group"
+      data-spacing={spacing}
       className={cn(
         "group/field-group @container/field-group flex w-full flex-col gap-7 data-[slot=checkbox-group]:gap-3 [&>[data-slot=field-group]]:gap-4",
+        spacing === "tight" && "gap-4 *:data-[slot=field]:gap-1.75",
         className
       )}
       {...props}

@@ -69,9 +69,9 @@ const DENSITY_LABEL = { compact: msg("Compact"), normal: msg("Normal"), roomy: m
 const RADII = [...new Set(["0rem", ...THEME_NAMES.map((n) => THEMES[n].radius), "1rem"])].sort((a, b) => parseFloat(a) - parseFloat(b));
 
 // Written out so Tailwind finds the class names.
-const TEXT = ["text-2xs", "text-xs", "text-sm", "text-base", "text-lg", "text-xl", "text-2xl", "text-3xl"];
-const ROUNDED = ["rounded-xs", "rounded-sm", "rounded-md", "rounded-lg", "rounded-xl", "rounded-pill"];
-const SHADOW = ["shadow-2xs", "shadow-xs", "shadow-sm", "shadow-md", "shadow-lg"];
+const TEXT = ["text-2xs", "text-xs", "text-sm", "text-base", "text-lg", "text-xl", "text-2xl", "text-3xl", "text-4xl"];
+const ROUNDED = ["rounded-xs", "rounded-sm", "rounded-md", "rounded-lg", "rounded-xl", "rounded-2xl", "rounded-pill"];
+const SHADOW = ["shadow-2xs", "shadow-xs", "shadow-sm", "shadow-md", "shadow-lg", "shadow-xl"];
 // The theme's fills: the buttons' (text on it at 4.5:1 everywhere) and the decorations' (never under text).
 const FILLS = [
   ["button-fill", "bg-primary bg-(image:--button-fill)"],
@@ -133,7 +133,12 @@ function GalleryPage() {
                 {t("Back to the console")}
               </Link>
             </Button>
-            <PrefsMenu />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="ghost" size="sm" asChild>
+                <Link to="/gallery/sign-in">{t("Sign-in steps")}</Link>
+              </Button>
+              <PrefsMenu />
+            </div>
           </div>
           <div className="flex flex-col gap-1.5">
             <h1 className="font-heading text-2xl font-bold text-heading">{t("Components")}</h1>

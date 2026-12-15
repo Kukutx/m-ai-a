@@ -1,5 +1,5 @@
 /** Language and light/dark, before and after signing in. */
-import { Languages } from "lucide-react";
+import { ChevronDown, Globe, Languages } from "lucide-react";
 import { Button } from "@m-ai-a/ui/components/button";
 import {
   DropdownMenu,
@@ -38,16 +38,19 @@ export function PrefsItems() {
   );
 }
 
-export function PrefsMenu() {
+/** `field`: drawn like a field with a globe and an arrow (the sign-in pages' foot, as the designer drew the language). */
+export function PrefsMenu({ look = "ghost" }: { look?: "ghost" | "field" }) {
   const { t, lang } = useI18n();
+  const field = look === "field";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm">
-          <Languages aria-hidden="true" />
+        <Button variant={field ? "field" : "ghost"} size={field ? "default" : "sm"}>
+          {field ? <Globe aria-hidden="true" /> : <Languages aria-hidden="true" />}
           {/* The visible text starts the name (WCAG 2.5.3), so speech control can say what it sees. */}
           {LANGUAGES[lang]}
           <span className="sr-only">, {t("Language and theme")}</span>
+          {field ? <ChevronDown aria-hidden="true" /> : null}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
