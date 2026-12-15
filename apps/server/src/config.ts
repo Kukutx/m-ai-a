@@ -179,8 +179,11 @@ const EnvSchema = z.object({
   /** Visitor uploads: per client IP per hour, bytes per visitor per day, bytes stored per tenant. */
   UPLOADS_PER_HOUR_IP: z.coerce.number().int().min(1).default(60),
   UPLOAD_BYTES_PER_DAY_SUBJECT: z.coerce.number().int().min(1).default(50 * 1024 * 1024),
-  /** 0 = no cap. */
-  UPLOAD_STORAGE_PER_TENANT: z.coerce.number().int().min(0).default(0),
+  /**
+   * 5 GiB by default (1.0.50; 0 before): a safety net so one site's visitors cannot fill the server's disk. The capacity
+   * report warns at CAPACITY_ALERT_STORAGE_PERCENT of it. 0 = no cap.
+   */
+  UPLOAD_STORAGE_PER_TENANT: z.coerce.number().int().min(0).default(5 * 1024 * 1024 * 1024),
   /** Searches of the console's test search (`GET /v1/admin/assistants/{id}/search`) per tenant per minute; each may call the embeddings model. */
   RATE_LIMIT_ADMIN_SEARCHES_PER_MINUTE: z.coerce.number().int().min(1).default(60),
   /** Alerts of the capacity report (console overview); see docs/configuration.md. */
@@ -278,6 +281,10 @@ const EnvSchema = z.object({
   METRICS_TOKEN: z.string().min(16).optional(),
   /** Serve the built-in admin console at /admin and the demo page at /demo. */
   SERVE_CONSOLE: bool.default(true),
+  /** Serve the new console (React, preview) at /console/ as well. Off: the path does not exist. Needs SERVE_CONSOLE. */
+  CONSOLE_PREVIEW: bool.default(false),
+  /** Directory holding the new console's built files (default: apps/console/dist). */
+  CONSOLE_NEXT_DIST_DIR: z.string().optional(),
   /** Run the background job worker in this process. */
   RUN_WORKER: bool.default(true),
   /**

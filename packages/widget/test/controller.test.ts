@@ -2430,17 +2430,20 @@ describe("files the server does not take", () => {
   const png = () => ({ blob: new Blob(["png"], { type: "image/png" }), name: "a.png", url: "blob:a", image: true });
 
   it("the files go back to the tray with the reason; nothing is asked", async () => {
-    for (const [err, code, text] of [
-      [new ApiError(400, "file_empty", "empty"), "file_empty", T.fileEmpty],
-      [new ApiError(507, "storage_full", "full", 60), "storage_full", T.storageFull],
+    const pdf = () => ({ blob: new Blob(["%PDF-1.4"], { type: "application/pdf" }), name: "a.pdf", url: null, image: false });
+    for (const [err, code, text, file] of [
+      [new ApiError(400, "file_empty", "empty"), "file_empty", T.fileEmpty, png],
+      [new ApiError(507, "storage_full", "full", 60), "storage_full", T.storageFull, png],
       // Servers before 1.0.42 say it only in English.
-      [new ApiError(400, "bad_request", "the file could not be read (it may be damaged or password-protected)"), "file_unreadable", T.fileUnreadable],
-      [new ApiError(429, "rate_limited", "attachment storage for this site is full; try again later"), "storage_full", T.storageFull],
-      [new ApiError(400, "bad_request", "file larger than 10 MiB"), "file_too_large", T.fileTooLarge],
+      [new ApiError(400, "bad_request", "the file could not be read (it may be damaged or password-protected)"), "file_unreadable", T.fileUnreadable, pdf],
+      [new ApiError(429, "rate_limited", "attachment storage for this site is full; try again later"), "storage_full", T.storageFull, png],
+      [new ApiError(400, "bad_request", "file larger than 10 MiB"), "file_too_large", T.fileTooLarge, png],
+      // A picture the server cannot read is damaged (1.0.50): nothing of it can be drawn.
+      [new ApiError(400, "file_unreadable", "the image is damaged"), "file_unreadable", T.imageDamaged, png],
     ] as const) {
       const s = setup();
       s.client.uploadAttachment.mockRejectedValueOnce(err);
-      const files = [png()];
+      const files = [file()];
       await s.chat.send("Look", false, files);
       expect(s.client.createRun).not.toHaveBeenCalled();
       expect(s.chat.messages).toEqual([]);

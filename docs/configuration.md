@@ -213,7 +213,7 @@ Per-IP limits count an IPv6 client by its /64 network (one subscriber gets a who
 | `UPLOADS_PER_HOUR_IP` | `60` | Attachment uploads per client IP per hour (besides 30 per visitor per hour). |
 | `CONTACTS_PER_HOUR_IP` | `20` | Contacts left with the leave-a-contact form (1.0.49) per client IP per hour, besides 3 per conversation; each one notifies the team and has a model write a summary. Past it: 429 `rate_limited`. |
 | `UPLOAD_BYTES_PER_DAY_SUBJECT` | `52428800` (50 MiB) | Attachment bytes per visitor per UTC day, across conversations. |
-| `UPLOAD_STORAGE_PER_TENANT` | `0` (no cap) | Attachment bytes stored per tenant, e.g. `2147483648` for 2 GiB; past it, uploads get 429 and a warning is logged. |
+| `UPLOAD_STORAGE_PER_TENANT` | `5368709120` (5 GiB) | Attachment bytes stored per tenant; past it, uploads get 507 `storage_full` (with `Retry-After`) and a warning is logged, and the capacity report warns at `CAPACITY_ALERT_STORAGE_PERCENT` of it. `0` = no cap (the default before 1.0.50). |
 | `RATE_LIMIT_ADMIN_SEARCHES_PER_MINUTE` | `60` | Searches of *Knowledge → Test search* (`GET /v1/admin/assistants/{id}/search`) per tenant per minute, all its admins and keys together; each may call the embeddings model. Past it: 429 `rate_limited` with `Retry-After`. |
 | `GUARDRAIL_TIMEOUT_MS` | `5000` | Time limit of the guardrail classifier. When it runs out the question is allowed (fail open) and `ga_guardrail_checks_total{result="error"}` counts it. |
 | `QUERY_REWRITE_TIMEOUT_MS` | `4000` | Time limit of the query rewrite for follow-up questions; then the question is searched as written. A short follow-up is also searched with the previous question's words, rewritten or not. |
@@ -251,6 +251,7 @@ A used-up budget, a budget that at today's pace runs out before midnight UTC, an
 | `HANDOFF_EXPIRY_INTERVAL_MS` | `5000` | How often each instance ends the waits for a person past their limit (the assistant's `handoff.waitMinutes`, 1.0.47), from `500` to `60000`. Every instance checks; each wait ends once, on one of them ([the wait limit](tools.md#asking-first-the-wait-limit-and-cancelling)). The visitor learns of it at most this long after the limit. |
 | `SERVE_WIDGET` / `WIDGET_DIST_DIR` | `true` | Serve `/widget/*`. Disable when you host the files on a CDN: copy the whole folder, `i18n/` included, and have the CDN send `Access-Control-Allow-Origin` for them ([theming](theming.md#languages)). |
 | `SERVE_CONSOLE` | `true` | Serve `/admin/` and `/demo`. |
+| `CONSOLE_PREVIEW` / `CONSOLE_NEXT_DIST_DIR` | `false` | Also serve the new console (React, in development) at `/console/`, from `apps/console/dist` unless set. Needs `SERVE_CONSOLE`. Leave it off: its sign-in is not ready for real use yet. |
 | `METRICS_TOKEN` | | Require a bearer token for `/metrics`. Without it `/metrics` is public (a warning is logged at start in production): set it, or block the path at the proxy. |
 | `SHUTDOWN_GRACE_MS` | `25000` | On SIGTERM, answers in progress get this long to finish; then they stop with `run.failed` `executor_lost` ("the answer was interrupted", in the visitor's language). Keep it about 20 seconds below the orchestrator's limit, see [operations](operations.md#stopping-and-restarting). |
 | `API_SOURCE_PAGE_DELAY_MS` | `250` | Pause between the requests of one `api` source sync. |

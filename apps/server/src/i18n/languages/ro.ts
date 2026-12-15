@@ -17,6 +17,7 @@ export default {
       executor_lost: "Răspunsul s-a întrerupt. Încercați din nou.",
     },
     paused: "Asistentul este suspendat momentan. Încercați din nou mai târziu.",
+    filesOnly: "Am trimis aceste fișiere fără o întrebare. Spune pe scurt despre ce este vorba și întreabă cum mă poți ajuta.",
     handoff: "Am transmis solicitarea dumneavoastră unui operator. Vă vom răspunde cât mai curând posibil.",
     handoffOriginal: "Solicitarea dumneavoastră a fost transmisă personalului. Iată mesajul său, în limba originală:",
     guardrailRefusal: "Îmi pare rău, nu vă pot ajuta cu această solicitare. Vă pot fi de folos cu altceva?",

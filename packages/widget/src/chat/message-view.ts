@@ -17,6 +17,7 @@ import type { ChatController } from "./controller.js";
 import { contactForm } from "./contact-form.js";
 import { cardTexts } from "./human.js";
 import { handoffParts, type Handoff, type ViewMessage } from "./model.js";
+import { openImage } from "../image-viewer.js";
 
 export interface MessageDeps {
   env: Env;
@@ -229,7 +230,8 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   if (vm.role === "user") {
     wrap.appendChild(speakerLabel(env, vm));
     if (vm.images?.length) wrap.appendChild(imageRow(d, vm.images));
-    wrap.appendChild(h("div", { class: "ga-bubble", dir: "auto", text: maskedData(t, vm.content) }));
+    // Files sent alone (1.0.50): no bubble of words the visitor did not write.
+    if (vm.content || !vm.images?.length) wrap.appendChild(h("div", { class: "ga-bubble", dir: "auto", text: maskedData(t, vm.content) }));
     wrap.appendChild(metaLine(env, vm));
     return;
   }
@@ -636,13 +638,15 @@ function imageRow(d: MessageDeps, images: NonNullable<ViewMessage["images"]>): H
       continue;
     }
     const img = h("img", { alt: im.name || t.attachedImage, loading: "lazy" });
-    const thumb = h("a", { class: "ga-image", target: "_blank", rel: "noopener" }, img, h("span", { class: "ga-sr", text: ` ${t.newTab}` }));
+    // Opens large inside the chat (1.0.50), not in a new tab.
+    const thumb = h("button", { class: "ga-image", type: "button", disabled: true }, img);
     const missing = () => thumb.replaceWith(h("span", { class: "ga-image ga-image-missing", text: t.imageUnavailable }));
     const show = (url: string | null) => {
       if (!url) return missing();
       img.onerror = missing;
       img.src = url;
-      thumb.setAttribute("href", url);
+      thumb.disabled = false;
+      thumb.onclick = () => openImage(thumb, url, im.name || t.attachedImage, t);
     };
     if (im.url) show(im.url);
     else if (im.attachmentId) void (d.chat.attachmentUrl(im.attachmentId) ?? Promise.resolve(null)).then(show);

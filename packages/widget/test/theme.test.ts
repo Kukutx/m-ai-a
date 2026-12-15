@@ -119,7 +119,8 @@ describe("styles", () => {
     const declared = new Set([...STYLES.matchAll(/(--ga-[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
     // Written by the theme from the state (theme-base.ts stateTokens), always present.
     for (const k of Object.keys(stateTokens(state({ offsetX: 0, offsetY: 0 })))) declared.add(k);
-    const used = new Set([...STYLES.matchAll(/var\((--ga-[a-z0-9-]+)/g)].map((m) => m[1]));
+    // A token read with a fallback in place (`var(--ga-x,var(--ga-y))`) has its default there.
+    const used = new Set([...STYLES.matchAll(/var\((--ga-[a-z0-9-]+)\s*\)/g)].map((m) => m[1]));
     const missing = [...used].filter((t) => !declared.has(t));
     expect(missing).toEqual([]);
   });

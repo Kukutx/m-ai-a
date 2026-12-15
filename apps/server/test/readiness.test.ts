@@ -269,6 +269,19 @@ describe("readiness checks", () => {
     expect(confirmProblem("nope")).toBe("unknown_check");
   });
 
+  it("the DPO's review stays confirmed while files to a person are off, and opens again when they are turned on (1.0.50)", () => {
+    const check = checkById("privacy_review")!;
+    const on = (attachmentsToPerson?: boolean) => {
+      const ctx = ready();
+      return { ...ctx, widget: { ...ctx.widget, features: { ...ctx.widget.features, attachments: true, ...(attachmentsToPerson === undefined ? {} : { attachmentsToPerson }) } } };
+    };
+    const c = { by: "DPO office", at: "2026-12-04T10:00:00.000Z", note: null, scope: "widget" as const, fingerprint: fingerprint(check, on(), null) };
+    expect(fingerprint(check, on(false), null)).toBe(c.fingerprint);
+    expect(item(on(false), "privacy_review", new Map([["privacy_review", c]]))).toMatchObject({ state: "confirmed", confirmation: { outdated: false } });
+    expect(fingerprint(check, on(true), null)).not.toBe(c.fingerprint);
+    expect(item(on(true), "privacy_review", new Map([["privacy_review", c]]))?.confirmation).toMatchObject({ outdated: true });
+  });
+
   it("orders open blocking items first, then open advice, then the rest; a new check is one entry", () => {
     const ctx = ready({ retentionDays: null, suites: [] });
     const order = evaluate(ctx, new Map()).map((i) => `${i.state === "todo" ? i.severity : "done"}`);
