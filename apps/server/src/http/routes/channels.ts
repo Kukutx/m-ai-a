@@ -1,6 +1,9 @@
 /**
  * Channels: the address each provider calls (one per channel widget, the widget's id in the path), and the admin API
  * a console uses to connect a channel, check it, and see what was sent. Every feature is an API; pages stay thin.
+ * A person limited to some sites (1.0.51, `widgetScope`): the routes of one channel (`/widgets/{id}/channel…`) and of
+ * one conversation (`/conversations/{id}/channel…`) answer 404 outside their sites through siteScope (http/siteScope.ts),
+ * as every route of one site or conversation does; the lists here filter by their sites themselves.
  */
 import type { Context, Hono } from "hono";
 import { z } from "zod";
@@ -37,6 +40,7 @@ import {
 } from "../../channels/store.js";
 import { channelSubject, getWidget, listWidgets, toWidget, type WidgetRow } from "../../db/store.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
+import { inSites } from "../../lib/siteFilter.js";
 import { iso, isoOrNull } from "../../lib/time.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -252,7 +256,9 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "get", path: "/v1/admin/channels/threads", tag: A, summary: "Find a person by their address on a channel",
-      description: "Search by a phone number or chat id (exact, or its last digits). Needs `conversations:reply` (the addresses are shown). Erase a person with DELETE /v1/admin/subjects/{subjectId}.",
+      description:
+        "Search by a phone number or chat id (exact, or its last digits). Needs `conversations:reply` (the addresses are shown). Erase a person with DELETE /v1/admin/subjects/{subjectId}. " +
+        "A person limited to some sites (`widgetScope`) finds only the people of their channels.",
       auth: "admin", query: ChannelThreadQuery, response: { status: 200, schema: ChannelThreadList },
     },
     async (c, { query }) => {
@@ -261,6 +267,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
         SELECT t.id, t.widget_id, t.address, t.display_name, t.conversation_id, t.last_in_at, t.opted_out_at, cc.provider
         FROM channel_threads t JOIN channel_connections cc ON cc.widget_id = t.widget_id
         WHERE t.tenant_id = ${tid(c)} AND (t.address = ${q} OR replace(t.address, '+', '') = ${q.replace(/^\+/, "")} OR t.address LIKE ${`%${q.replace(/[%_\\]/g, "")}`})
+          ${inSites(sql, c.get("actor").widgetScope ?? null, sql`t.widget_id`)}
         ORDER BY t.updated_at DESC LIMIT 20`;
       return c.json({ items: rows.map((r) => toThread(r, true)) });
     });
@@ -360,11 +367,15 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "get", path: "/v1/admin/channels", tag: A, summary: "Channel widgets and their connections",
-      description: "Every channel widget of the organisation with its connection (null: not connected yet), in one answer: what a Channels page lists.",
+      description:
+        "Every channel widget of the organisation with its connection (null: not connected yet), in one answer: what a Channels page lists. " +
+        "A person limited to some sites (`widgetScope`) gets only theirs.",
       auth: "admin", response: { status: 200, schema: ChannelList },
     },
     async (c) => {
-      const widgetRows = await listWidgets(sql, tid(c), "channel");
+      // People limited to some sites (1.0.51) see only those, as in the widget list.
+      const scope = c.get("actor").widgetScope;
+      const widgetRows = (await listWidgets(sql, tid(c), "channel")).filter((w) => !scope || scope.includes(w.id));
       const items = await Promise.all(
         widgetRows.map(async (w) => {
           const row = await getConnection(sql, w.tenant_id, w.id);

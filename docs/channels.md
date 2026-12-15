@@ -200,6 +200,8 @@ All under the admin API (see [API](api.md)); the console uses nothing else.
 | `DELETE /v1/admin/subjects/channel:{threadId}` | Erase the person | `conversations:delete` |
 | `GET`, `POST /v1/channels/{widgetId}/webhook` | The provider's handshake and calls (no admin key; checked by the adapter) | — |
 
+A person limited to some sites (`widgetScope`) gets only their channels in `GET /v1/admin/channels`, `/channels/threads` and `/widgets?kind=channel`; another site's `/widgets/{id}/channel…` and `/conversations/{id}/channel…` (and reply, assign, release) answer `404`, as an id that does not exist.
+
 `Widget` and `WidgetInput` have `kind` (`website`, the default, or `channel`; set at creation); `GET /v1/admin/widgets?kind=` lists one kind. `AdminConversation` has `channel: { provider, threadId }`. The public widget API does not know channel widgets (`404`).
 
 Errors carry a stable code: `409` `not_a_channel`, `not_connected`, `missing_fields` (`details.fields`), `secret_unreadable`, `unknown_provider`, `not_simulator`, `not_kept`; `400` with `details[].reason` `channel_setting`, `channel_secret`, `channel_provider`, `channel_access`, `channel_host`. The provider actions answer `ok` with a `code` (`not_supported`, `not_https`, `unreachable`, `refused`, `window_closed`, `opted_out`, `missing_fields`) and the provider's own words in `detail`.
