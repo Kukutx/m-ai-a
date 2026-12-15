@@ -176,7 +176,11 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   screen (180 px high). A media query reads rem at the person's text size, as the footer's height follows it: 18rem
   is 288 px at 16 px text and 360 px at 125 %, so a phone held sideways (390 px) keeps the footer at both. While
   more content is below the footer, a hairline on its top shows it goes on underneath (scroll-state queries, where
-  the browser has them); the dialog's scroll padding keeps a focused item above the footer (WCAG 2.4.11).
+  the browser has them); the dialog's scroll padding keeps a focused item above the footer (WCAG 2.4.11), and the
+  footer keeps clear of the focus ring of the control just above it. `DialogFooter` must be a direct child of
+  `DialogContent`: the scroll padding finds it with `has-[>[data-slot=dialog-footer]]`, and its margins assume the
+  dialog's `gap-4` and `p-6`. A footer inside a `<form>` would lose the scroll padding and overlap the last field:
+  keep it after the form and link its submit button with `form="…"`.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
 - Menus, dialogs, drawers and tooltips open inside a `PortalContainer` when there is one (`packages/ui/src/lib/portal.ts`),
