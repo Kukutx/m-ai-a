@@ -746,6 +746,7 @@ export class RunExecutor {
             answerIn,
             language,
             now,
+            visitor: job.subject,
             onFresh: async () => {
               await send("retrieval.completed", { sources: sources.map(toCitation) });
               await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;

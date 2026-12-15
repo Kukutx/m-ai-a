@@ -30,7 +30,7 @@ export default {
     draftFailed: "Das Modell hat keinen Entwurf geliefert. Versuchen Sie es erneut oder prüfen Sie das Modell unter KI-Modelle.",
     teamName: "Support-Team",
     officialStep: "Offizielle Websites werden geprüft",
-    officialNotOnSite: "Diese Information steht nicht auf der Website: Ich habe sie der Website von {source} ({link}) entnommen.",
+    officialNotOnSite: "Diese Information steht nicht auf der Website: Ich habe sie der Website {source} ({link}) entnommen.",
     quotesModeNotice: "Der Assistent antwortet mit Auszügen aus seinen Quellen, ohne eine Zusammenfassung zu schreiben.",
     handoffCard: {
       question: "Möchten Sie mit einer Person sprechen?",
