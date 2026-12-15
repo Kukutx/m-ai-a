@@ -73,6 +73,7 @@ export default {
   voiceUnavailable: "Diktieren ist in diesem Browser nicht verfügbar.",
   voiceNetwork: "Diktieren ist gerade nicht verfügbar. Bitte später erneut versuchen.",
   uploading: "{name} wird hochgeladen",
+  uploadFailed: "Hochladen fehlgeschlagen.",
   filesNotReady: "Nicht hochgeladene Dateien erneut senden oder entfernen.",
   imageUnreadable: "das Bild kann nicht gelesen werden.",
   imageDamaged: "Das Bild ist beschädigt: Nehmen Sie es neu auf oder speichern Sie es erneut.",

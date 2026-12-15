@@ -73,6 +73,7 @@ export default {
   voiceUnavailable: "Dictation isn't available in this browser.",
   voiceNetwork: "Dictation isn't available right now. Try again later.",
   uploading: "Uploading {name}",
+  uploadFailed: "Upload failed.",
   filesNotReady: "Retry or remove the files that didn't upload.",
   imageUnreadable: "the image cannot be read.",
   imageDamaged: "The image is damaged: try taking or saving it again.",

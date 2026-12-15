@@ -73,6 +73,7 @@ export default {
   voiceUnavailable: "Diktimi nuk është i disponueshëm në këtë shfletues.",
   voiceNetwork: "Diktimi nuk është i disponueshëm tani. Provoni sërish më vonë.",
   uploading: "Po ngarkohet {name}",
+  uploadFailed: "Ngarkimi dështoi.",
   filesNotReady: "Provoni sërish ose hiqni skedarët që nuk u ngarkuan.",
   imageUnreadable: "imazhi nuk mund të lexohet.",
   imageDamaged: "Imazhi është i dëmtuar: provoni ta fotografoni ose ta ruani sërish.",

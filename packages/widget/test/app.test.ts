@@ -2695,7 +2695,45 @@ function winningFontSize(css: string, selector: string, active: (media: string) 
   return size;
 }
 
+/** The value of `prop` that wins for `selector` (exact, within a selector list), base rules and the active media in source order. */
+function winningValue(css: string, selector: string, prop: string, active: (media: string) => boolean): string | null {
+  let value: string | null = null;
+  const re = /@media([^{]+)\{((?:[^{}]*\{[^{}]*\})*)\s*\}|([^{}@]+)\{([^{}]*)\}/g;
+  const apply = (sel: string, body: string) => {
+    if (!sel.split(",").some((s) => s.trim() === selector)) return;
+    for (const d of body.split(";")) {
+      const [p, ...rest] = d.split(":");
+      if (p?.trim() === prop) value = rest.join(":").trim();
+    }
+  };
+  for (const m of css.matchAll(re)) {
+    if (m[3] !== undefined) apply(m[3], m[4]!);
+    else if (active(m[1]!)) for (const r of m[2]!.matchAll(/([^{}]+)\{([^{}]*)\}/g)) apply(r[1]!, r[2]!);
+  }
+  return value;
+}
+
 describe("phones", () => {
+  it("the dictation bar's buttons and the tray's retry are 44px targets on touch and small screens (1.0.50)", () => {
+    const phone = (media: string) => /pointer:\s*coarse|max-width:\s*640px/.test(media);
+    expect(winningValue(STYLES, ".ga-dictation .ga-icon-btn", "width", phone)).toBe("44px");
+    expect(winningValue(STYLES, ".ga-dictation .ga-icon-btn", "height", phone)).toBe("44px");
+    expect(winningValue(STYLES, ".ga-tray-retry", "min-height", phone)).toBe("44px");
+    // Its own height: no negative margin lets the line squeeze the target under its neighbours.
+    expect(winningValue(STYLES, ".ga-tray-retry", "margin-block", phone)).toBe("0");
+    // A pointer keeps the compact bar.
+    expect(winningValue(STYLES, ".ga-dictation .ga-icon-btn", "width", () => false)).toBe("40px");
+  });
+
+  it("a quick reply shows its hover only where there is a pointer that hovers: a tap leaves none behind (1.0.50)", () => {
+    // Every :hover of a quick reply, and the media around it.
+    const outside = [...STYLES.matchAll(/@media([^{]+)\{((?:[^{}]*\{[^{}]*\})*)\s*\}|([^{}@]+)\{[^{}]*\}/g)].flatMap((m) =>
+      m[3] !== undefined ? (/\.ga-suggestion:hover/.test(m[3]) ? [m[3].trim()] : []) : /hover:\s*hover/.test(m[1]!) ? [] : [...m[2]!.matchAll(/([^{}]+)\{/g)].map((r) => r[1]!.trim()).filter((sel) => /\.ga-suggestion:hover/.test(sel)),
+    );
+    expect(outside).toEqual([]);
+    expect(STYLES).toContain(":host .ga-start .ga-suggestion:hover{");
+  });
+
   it("the question box and the help search are at least 16px on touch and small screens (no zoom); desktop keeps the theme size", () => {
     const phone = (media: string) => /pointer:\s*coarse|max-width:\s*640px/.test(media);
     for (const field of [".ga-input", ".ga-search-input"]) {
@@ -4254,7 +4292,10 @@ describe("files picked (1.0.50)", () => {
     await until(() => w.$(".ga-tray-retry"));
     const errors = w.$(".ga-tray-error")!;
     expect(errors.getAttribute("role")).toBe("alert");
-    expect(errors.textContent).toContain("foto.png: ");
+    // What happened, then the retry: the error's own "try again" beside it read as the word twice.
+    const line = [...errors.querySelectorAll("p")].find((p) => p.textContent!.startsWith("foto.png"))!;
+    expect(line.textContent).toBe(`foto.png: ${IT.uploadFailed} ${IT.retry}`);
+    expect(line.textContent!.match(/riprova/gi)).toHaveLength(1);
     expect(errors.textContent).toContain(`setup.exe: ${IT.fileUnsupported}`);
     // The accepted formats show once a file was refused.
     expect(w.$(".ga-attach-hint")!.hidden).toBe(false);
