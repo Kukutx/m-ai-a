@@ -199,4 +199,47 @@ test.describe("the Overview in the new console", () => {
     await expect(page.getByRole("region", { name: "Stato e previsioni" })).toContainText("Ultimi 30 giorni");
     await expectScreenOk(page);
   });
+
+  test("Back twice while asked about typed text: the answer is for the first Back, and the address stays with the page", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signIn(page);
+    const heading = (name) => page.getByRole("heading", { name, level: 1 });
+    await expect(heading("Overview")).toBeVisible();
+    // Two pages behind this one: Usage, then the Overview again.
+    await page.getByRole("link", { name: "Answers, speed, daily budgets and storage are on Usage." }).click();
+    await expect(heading("Usage")).toBeVisible();
+    await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Overview" }).click();
+    await expect(heading("Overview")).toBeVisible();
+
+    // A note typed in a confirmation: a new widget's privacy review is a person's to confirm, so it is not ready.
+    await page.locator('li[data-kind="readiness"]').getByRole("button").click();
+    await page.getByRole("dialog", { name: "Widgets not ready" }).getByRole("button", { name: "Confirm…" }).first().click();
+    const confirm = page.getByRole("dialog", { name: /^Confirm:/ });
+    const note = confirm.getByLabel("Note (optional)");
+    await note.fill("Seen by the data-protection officer");
+
+    const asked = page.getByText("You have changes that are not saved. Leave without saving them?");
+    await page.goBack();
+    await expect(asked).toBeVisible();
+    // Back again while asked: set aside, the one question stays for the first Back.
+    await page.goBack();
+    await expect(asked).toHaveCount(1);
+    await page.getByRole("button", { name: "Keep editing" }).click();
+    await expect(asked).toBeHidden();
+    await expect(page).toHaveURL(/\/console\/overview(\?|$)/);
+    await expect(note).toHaveValue("Seen by the data-protection officer");
+    await expect(note).toBeFocused();
+
+    // Leaving: the page and the address both go where the first Back led, and Forward comes back here.
+    await page.goBack();
+    await expect(asked).toBeVisible();
+    await page.goBack();
+    await page.getByRole("button", { name: "Leave without saving" }).click();
+    await expect(heading("Usage")).toBeVisible();
+    await expect(page).toHaveURL(/\/console\/usage(\?|$)/);
+    await page.goForward();
+    await expect(heading("Overview")).toBeVisible();
+    await expect(page).toHaveURL(/\/console\/overview(\?|$)/);
+  });
 });
