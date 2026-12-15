@@ -79,6 +79,15 @@ const originOf = (url) => {
 };
 
 /** A value to read or copy (an address, a token to paste at the provider): not a form field, so not a label. */
+/**
+ * A channel setting's control with its name. A required one shows "*" after the name; error texts leave it out, since
+ * they name the field by the control's data-label («Indirizzo del fornitore: …», not «Indirizzo del fornitore *: …»).
+ */
+export function settingField(label, input, hint, required) {
+  input.dataset.label = label;
+  return field(required ? `${label} *` : label, input, hint);
+}
+
 const readout = (label, value, help, copy = true) =>
   h("div", { class: "row", style: "align-items:end" }, field(label, h("code", { class: "mono", style: "overflow-wrap:anywhere", text: value }), help), copy && value ? copyButton(value) : null);
 
@@ -298,6 +307,7 @@ function connectionForm(w, c, assistants, adapters) {
       return value ? readout(label, String(value), hint, false) : null;
     } else if (f.kind === "boolean") {
       input = h("input", { name: `settings.${f.name}`, type: "checkbox", checked: value === true });
+      input.dataset.label = label;
       inputs.set(f, input);
       return h("div", {}, h("label", { class: "check" }, input, label), hint ? h("p", { class: "muted small check-hint" }, hint) : null);
     } else if (f.kind === "choice") {
@@ -318,7 +328,7 @@ function connectionForm(w, c, assistants, adapters) {
       });
     }
     // Required by the adapter, or by these settings (the server lists what is missing).
-    return [field(label + (f.required || c?.missing?.includes(f.name) ? " *" : ""), input, hint), moved];
+    return [settingField(label, input, hint, f.required || c?.missing?.includes(f.name)), moved];
   };
   // Settings rarely changed (a gateway's address, an API version) are folded away.
   const advanced = adapter.fields.filter((f) => f.advanced).flatMap(row).filter(Boolean);
