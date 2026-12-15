@@ -134,6 +134,36 @@ export async function prepareDocument(deps: Pick<IngestDeps, "embeddings" | "log
   return { hash: documentHash(doc), model: deps.embeddings?.model ?? null, chunks, vectors: await embedChunks(deps, doc, chunks) };
 }
 
+/**
+ * prepareDocument for many documents with one embeddings call for all their chunks (the model sends it in its own
+ * batches), so a file of answers takes a request per batch of texts, not one per row. When the call fails, every
+ * chunk is stored without a vector, as in embedChunks: keyword search works, and the backfill embeds them later.
+ */
+export async function prepareDocuments(
+  deps: Pick<IngestDeps, "embeddings" | "log">,
+  docs: Pick<DocumentPayload, "externalId" | "title" | "url" | "content">[],
+): Promise<PreparedDocument[]> {
+  const model = deps.embeddings?.model ?? null;
+  const chunked = docs.map((d) => chunkText(d.content, d.title));
+  const texts = deps.embeddings ? docs.flatMap((d, i) => chunked[i]!.map((c) => embeddedText(c.heading, d.title, c.content))) : [];
+  const unique = [...new Set(texts)];
+  const vectors = new Map<string, number[]>();
+  if (unique.length) {
+    try {
+      const made = await deps.embeddings!.embed(unique);
+      unique.forEach((t, i) => made[i] && vectors.set(t, made[i]));
+    } catch (err) {
+      deps.log.warn({ err, docs: docs.length }, "embedding failed; storing chunks without new vectors");
+    }
+  }
+  let at = 0;
+  return docs.map((d, i) => {
+    const chunks = chunked[i]!;
+    const own = texts.slice(at, (at += deps.embeddings ? chunks.length : 0));
+    return { hash: documentHash(d), model, chunks, vectors: deps.embeddings && chunks.length ? own.map((t) => vectors.get(t)) : null };
+  });
+}
+
 /** Which of `hashes` a document of the source already has, with chunks that need no new embedding (prepareDocument can skip them). */
 export async function currentDocumentHashes(deps: Pick<IngestDeps, "sql" | "embeddings">, source: Pick<SourceRow, "id" | "tenant_id">, hashes: string[]): Promise<Set<string>> {
   const model = deps.embeddings?.model ?? null;

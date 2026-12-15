@@ -10,7 +10,7 @@ import { badRequest, notFound } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import { indexedText, questionLines } from "./answerText.js";
-import { currentDocumentHashes, documentHash, ensureVectorIndex, prepareDocument, upsertDocument, type IngestDeps, type PreparedDocument } from "./ingest.js";
+import { currentDocumentHashes, documentHash, ensureVectorIndex, prepareDocuments, upsertDocument, type IngestDeps, type PreparedDocument } from "./ingest.js";
 
 type Tx = import("postgres").TransactionSql<{}>;
 
@@ -116,6 +116,7 @@ const answerDocument = (lines: string[], answer: string) => ({ title: lines[0]!,
 /**
  * Chunks and vectors of answers whose indexed text is new, computed before the write transaction:
  * embedding calls take time, and the transaction holds locks. Undefined for text already indexed.
+ * The new ones are embedded together (prepareDocuments): a batch of a file is a few requests, not one per row.
  */
 export async function prepareAnswers(
   deps: IngestDeps,
@@ -123,10 +124,11 @@ export async function prepareAnswers(
   rows: { lines: string[]; answer: string }[],
 ): Promise<(PreparedDocument | undefined)[]> {
   const docs = rows.map((r) => ({ externalId: "answer", ...answerDocument(r.lines, r.answer) }));
-  const indexed = await currentDocumentHashes(deps, source, docs.map(documentHash));
-  const out: (PreparedDocument | undefined)[] = [];
-  for (const d of docs) out.push(indexed.has(documentHash(d)) ? undefined : await prepareDocument(deps, d));
-  return out;
+  const hashes = docs.map(documentHash);
+  const indexed = await currentDocumentHashes(deps, source, hashes);
+  const prepared = await prepareDocuments(deps, docs.filter((_, i) => !indexed.has(hashes[i]!)));
+  let at = 0;
+  return hashes.map((h) => (indexed.has(h) ? undefined : prepared[at++]));
 }
 
 /** Write one answer and its indexed document (the caller holds the answer's lock, or its source's answers lock alone). */

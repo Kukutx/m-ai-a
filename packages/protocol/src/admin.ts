@@ -1915,10 +1915,11 @@ export const VERIFIED_ANSWER_MAX = 20_000;
 /** Rows saved at most by one import, in one transaction: a JSON request's `items`; a file's valid rows are saved in such batches (1.0.52). */
 export const VERIFIED_IMPORT_ROWS_MAX = 1000;
 /**
- * Valid rows one file of verified answers may hold (1.0.52): 5000, as many as the documents a crawl or an API source
- * reads at most (SOURCE_MAX_PAGES). Each new or changed row costs one embeddings request, so 5000 rows take minutes.
+ * Valid rows one file of verified answers may hold (1.0.52): 2000, so that an import ends within the minute a proxy in
+ * front of the server commonly allows: with embeddings requests of 1 s (one per 64 new or changed rows) and the writes,
+ * 2000 new rows take about 50 s.
  */
-export const ANSWERS_FILE_ROWS_MAX = 5000;
+export const ANSWERS_FILE_ROWS_MAX = 2000;
 /** Largest file of verified answers the server reads (1.0.52): 5 MB. */
 export const ANSWERS_FILE_MAX_BYTES = 5 * 1024 * 1024;
 /** Longest column name of an export of verified answers (1.0.52). */

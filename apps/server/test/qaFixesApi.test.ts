@@ -812,6 +812,7 @@ describe.skipIf(!DB)("QA fixes (postgres)", () => {
       const source = { id: src.id as string, tenant_id: tenantId, access: ["public"] };
       const lock = `answers-import:${src.id}`;
       const free: boolean[] = [];
+      const sizes: number[] = [];
       const embeddings = {
         id: "probe",
         model: "probe-1",
@@ -819,18 +820,21 @@ describe.skipIf(!DB)("QA fixes (postgres)", () => {
           // The import's lock is free while it embeds: no transaction is open yet.
           const [r] = await sql.begin((tx) => tx<{ ok: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext(${lock})) AS ok`);
           free.push(r!.ok);
+          sizes.push(texts.length);
           return texts.map(() => [1, 0, 0]);
         },
       };
       const deps = { ...s.ingest, embeddings };
       const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ lines: [`Question ${i}?`], answer: `Answer ${i}.` }));
       expect(await importAnswers(deps, source, rows(3), "test")).toEqual({ created: 3, updated: 0, unchanged: 0 });
-      expect(free).toEqual([true, true, true]);
+      // One call for the three (1.0.52), with the lock free.
+      expect(free).toEqual([true]);
+      expect(sizes).toEqual([3]);
       const embedded = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM chunks WHERE source_id = ${src.id} AND embedding_model = 'probe-1'`;
       expect(embedded[0]!.n).toBeGreaterThanOrEqual(3);
       // Unchanged answers are not embedded again; a changed one is.
       expect(await importAnswers(deps, source, [...rows(2), { lines: ["Question 2?"], answer: "A new answer." }], "test")).toEqual({ created: 0, updated: 1, unchanged: 2 });
-      expect(free).toHaveLength(4);
+      expect(sizes).toEqual([3, 1]);
     });
 
     it("tells an empty key from a wrong one", async () => {

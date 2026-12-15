@@ -283,6 +283,33 @@ describe.skipIf(!DB)("verified answers as files (postgres)", () => {
     expect(await again.json()).toEqual({ created: 0, updated: 0, unchanged: rows, skipped: [], skippedCount: 0 });
   });
 
+  it("embeds a batch's new rows in one call, and rows already indexed in none", async () => {
+    const calls: number[] = [];
+    const ingest = s.ingest as { embeddings: unknown };
+    ingest.embeddings = { id: "fake", model: "answers-model", embed: async (texts: string[]) => (calls.push(texts.length), texts.map(() => [1, 0, 0])) };
+    try {
+      const src = (await admin("POST", "/sources", { name: "Embedded", type: "answers" }, 201)).id;
+      const rows = VERIFIED_IMPORT_ROWS_MAX + 2;
+      const row = (i: number, more = "") => `Embedded question ${i}?;Embedded answer ${i}.${more}`;
+      const text = Array.from({ length: rows }, (_, i) => row(i)).join("\n");
+      const send = async (t: string) => (await request(adminKey, "POST", `/sources/${src}/answers/import-file`, { form: fileForm(t) })).json();
+      expect(await send(text)).toMatchObject({ created: rows });
+      expect(calls).toEqual([VERIFIED_IMPORT_ROWS_MAX, 2]);
+      const [vectors] = await sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM chunks c JOIN documents d ON d.id = c.document_id
+        WHERE d.source_id = ${src} AND c.embedding_model = 'answers-model' AND c.embedding IS NOT NULL`;
+      expect(vectors!.n).toBe(rows);
+      // The same file again embeds nothing; one changed row is embedded alone.
+      calls.length = 0;
+      expect(await send(text)).toMatchObject({ unchanged: rows });
+      expect(calls).toEqual([]);
+      expect(await send(text.replace(row(7), row(7, " Updated.")))).toMatchObject({ updated: 1, unchanged: rows - 1 });
+      expect(calls).toEqual([1]);
+    } finally {
+      ingest.embeddings = null;
+    }
+  });
+
   it("lists the earlier of two rows with the same first question line, and imports the later", async () => {
     const src = (await admin("POST", "/sources", { name: "Dups", type: "answers" }, 201)).id;
     const r = await request(adminKey, "POST", `/sources/${src}/answers/import-file`, { form: fileForm("Orari?;Anagrafe: 9-12\nDove?;Qui\n orari? ;Biblioteca: 14-18\n") });

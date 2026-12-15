@@ -902,15 +902,16 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         "hold separators, quotes and line breaks (a question's other wordings). A first row naming the columns (Question/Answer, " +
         "Domanda/Risposta, Q/A, or id;domanda;risposta…) is skipped and says which columns are read; without one the first two are, and a row " +
         "with more cells is left out. The apostrophe an export put before a formula-like cell is removed. The valid rows, up to " +
-        `${ANSWERS_FILE_ROWS_MAX}, are saved in batches of ${VERIFIED_IMPORT_ROWS_MAX}, each in its own transaction; a row whose first question ` +
+        `${ANSWERS_FILE_ROWS_MAX}, are saved in batches of ${VERIFIED_IMPORT_ROWS_MAX}, each in its own transaction with its new and changed ` +
+        "rows embedded together; a row whose first question " +
         "line matches an existing answer replaces it, so an import stopped midway is completed by importing the same file again. The rows left " +
         "out are listed in `skipped` (the first 1000, all counted in `skippedCount`) with their place in the file (`row` as a spreadsheet " +
         "numbers it, `line` in the file) and a `code`: `unclosed_quote`, `extra_columns`, `question_missing`, `answer_missing`, " +
         "`question_too_long` and `answer_too_long` (`params.length`, `params.max`), `not_text`, `duplicate_question` (a later row, " +
         "`params.row`, has the same first question line and is imported instead). A file with no valid row answers 200 with zero counts. The " +
         "file is refused whole with 400 `file_empty`, `file_spreadsheet` (an .xlsx, .ods or .xls file: save it as CSV UTF-8), `file_binary` " +
-        `(not text), \`file_too_many_rows\` (more than ${ANSWERS_FILE_ROWS_MAX} valid rows, \`details: { limit, rows }\`: split it; each new or ` +
-        "changed row costs one embeddings request), and 413 `file_too_large` (`details.limit`, in bytes).",
+        `(not text), \`file_too_many_rows\` (more than ${ANSWERS_FILE_ROWS_MAX} valid rows, \`details: { limit, rows }\`: split it, so ` +
+        "that an import ends within the minute a proxy commonly allows), and 413 `file_too_large` (`details.limit`, in bytes).",
       auth: "admin", rawBody: ["multipart/form-data"], response: { status: 200, schema: VerifiedAnswerFileImportResult },
     },
     async (c) => {
