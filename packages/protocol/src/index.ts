@@ -393,6 +393,8 @@ export const Citation = z.object({
   date: z.string().nullable().optional(),
   /** A verified answer written by the team (1.0.34+). */
   verified: z.boolean().optional(),
+  /** An official website outside the organisation's own sources (1.0.50): its host, e.g. "cartaidentita.interno.gov.it". */
+  official: z.string().optional(),
 });
 export type Citation = z.infer<typeof Citation>;
 

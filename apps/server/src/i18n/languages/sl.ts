@@ -28,6 +28,8 @@ export default {
     draftNothingNew: "Obiskovalec po zadnjem odgovoru ekipe ni napisal ničesar.",
     draftFailed: "Model ni vrnil osnutka. Poskusite znova ali preverite model v razdelku z modeli UI.",
     teamName: "Operater",
+    officialStep: "Preverjanje uradnih spletnih mest",
+    officialNotOnSite: "Te informacije ni na spletnem mestu: vzeta je s spletnega mesta {source} ({link}).",
     quotesModeNotice: "Pomočnik odgovarja z odlomki iz virov, brez povzetka.",
     handoffCard: {
       question: "Bi se želeli pogovoriti z operaterjem?",

@@ -28,6 +28,8 @@ export default {
     draftNothingNew: "Vizitatorul nu a scris nimic după ultimul răspuns al echipei.",
     draftFailed: "Modelul nu a returnat o ciornă. Încercați din nou sau verificați modelul în Modele de IA.",
     teamName: "Operator",
+    officialStep: "Se consultă site-urile oficiale",
+    officialNotOnSite: "Această informație nu se află pe site: am preluat-o de pe site-ul {source} ({link}).",
     quotesModeNotice: "Asistentul răspunde cu pasaje din surse, fără a scrie un rezumat.",
     handoffCard: {
       question: "Doriți să vorbiți cu un operator?",
