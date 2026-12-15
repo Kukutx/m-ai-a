@@ -14,6 +14,8 @@ import {
   themeOf,
   themeShape,
   worstOnGradient,
+  hexToOklch,
+  luminance,
 } from "../src/index.ts";
 
 const remOf = (v: string) => Number(/^(\d*\.?\d+)rem$/.exec(v)?.[1] ?? NaN);
@@ -72,9 +74,12 @@ describe("the fills", () => {
 });
 
 describe("the gradient", () => {
-  it("is the designer's on the default theme: 120°, #0B6F7A → #0E8F86 at 55 % → #22B27F", () => {
-    const c = themeColors("m-ai-a", "light");
-    expect([c["decor-from"], c["decor-via"], c["decor-to"]]).toEqual(["#0b6f7a", "#0e8f86", "#22b27f"]);
+  it("is the designer's on the default theme: buttons #0A6A71 → #0B7F86 at 55 % → #0E7F62, decoration #0B6F7A → #0E8F86 → #22B27F, at 120°", () => {
+    for (const s of ["light", "dark"] as const) {
+      const c = themeColors("m-ai-a", s);
+      expect([c["button-from"], c["button-via"], c["button-to"]], s).toEqual(["#0a6a71", "#0b7f86", "#0e7f62"]);
+      expect([c["decor-from"], c["decor-via"], c["decor-to"]], s).toEqual(["#0b6f7a", "#0e8f86", "#22b27f"]);
+    }
     expect(THEMES["m-ai-a"].gradient).toMatchObject({ angle: 120, via: 55 });
   });
 
@@ -82,6 +87,19 @@ describe("the gradient", () => {
     const worst = measureAll().filter((m) => m.bg.includes(">"));
     expect(worst.length).toBe(THEME_NAMES.length * 2 * 2);
     expect(worst.filter((m) => m.ratio < 4.5).map((m) => `${m.key}: ${m.ratio}`)).toEqual([]);
+  });
+
+  it("keeps an organisation's colour in its own family: its button runs from a darker shade into the colour itself", () => {
+    // The designer's rule for customers: the second colour is optional and is the primary when not given.
+    const hue = (hex: string) => hexToOklch(hex).h;
+    const turn = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
+    for (const accent of ["#b71c1c", "#0066cc", "#2e7d32", "#6a1b9a", "#e65100", "#c2185b"]) {
+      const c = themeColors("m-ai-a", "light", accent);
+      expect(c["button-via"], accent).toBe(c["button-to"]);
+      expect(luminance(c["button-from"]), accent).toBeLessThan(luminance(c["button-via"]));
+      // The decoration takes her lightness and chroma, not her turn from teal to green (a red would end in magenta).
+      for (const k of ["decor-from", "decor-via", "decor-to"] as const) expect(turn(hue(c[k]), hue(accent)), `${accent} ${k}`).toBeLessThan(6);
+    }
   });
 
   it("is derived from the accent, so another accent gives its own, as readable", () => {

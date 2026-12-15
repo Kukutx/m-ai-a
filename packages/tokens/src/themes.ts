@@ -13,7 +13,7 @@
 import { consoleAccent } from "./accent.ts";
 import { contrast, luminance, mix, toHex } from "./color.ts";
 import { HEADING_FONT, TEXT_FONT } from "./fonts.ts";
-import { applyStep, stepBetween, type OklchStep } from "./oklch.ts";
+import { applyStep, hexToOklch, oklchToHex, stepBetween, type OklchStep } from "./oklch.ts";
 import { MONO_FONT, SYSTEM_FONT } from "./roles.ts";
 
 export type ThemeName = "m-ai-a" | "institutional";
@@ -34,7 +34,11 @@ export type ThemeColor =
   | "muted" | "muted-foreground"
   | "accent" | "accent-foreground"
   | "destructive" | "destructive-foreground"
+  /** An error's message on its soft surface (an alert). */
+  | "destructive-soft"
   | "border" | "input"
+  /** The hint inside an empty field. */
+  | "placeholder"
   | "overlay"
   | "sidebar" | "sidebar-foreground"
   | "sidebar-accent" | "sidebar-accent-foreground"
@@ -90,8 +94,17 @@ export interface Gradient {
   angle: number;
   /** Where the middle stop sits, in percent. */
   via: number;
-  /** The three stops as steps from the accent in OKLCH, so any accent gets the same kind of gradient. */
-  steps: readonly [OklchStep, OklchStep, OklchStep];
+  /**
+   * The main button's three stops as steps from the accent in OKLCH. Another accent (an organisation's colour)
+   * takes the first one only, a darker shade of itself, and is itself in the middle and at the end: the designer's
+   * rule for customers, whose second colour is optional and is the primary when not given.
+   */
+  button: readonly [OklchStep, OklchStep, OklchStep];
+  /**
+   * The decoration's three stops as steps from the accent. Another accent takes their lightness and chroma but not
+   * their turn of hue, so it stays in its own family (her teal turns 39° towards green; a red would end in magenta).
+   */
+  decor: readonly [OklchStep, OklchStep, OklchStep];
 }
 
 export interface ConsoleTheme {
@@ -127,12 +140,16 @@ export interface ConsoleTheme {
   shadow: Readonly<Record<ShadowStep, string>>;
 }
 
-/** The designer's gradient (120°, #0B6F7A → #0E8F86 at 55 % → #22B27F) as steps from her primary #0B7F86. */
+/** The designer's primary, from which her gradients are steps. */
 const MAIA_ACCENT = "#0b7f86";
 const maiaGradient: Gradient = {
   angle: 120,
   via: 55,
-  steps: [stepBetween(MAIA_ACCENT, "#0b6f7a"), stepBetween(MAIA_ACCENT, "#0e8f86"), stepBetween(MAIA_ACCENT, "#22b27f")],
+  // Her accessible button (sign-in pages of 2026-12-15): #0A6A71 → #0B7F86 at 55 % → #0E7F62, white on every point
+  // at 4.78:1 or more.
+  button: [stepBetween(MAIA_ACCENT, "#0a6a71"), stepBetween(MAIA_ACCENT, MAIA_ACCENT), stepBetween(MAIA_ACCENT, "#0e7f62")],
+  // Her console's gradient, #0B6F7A → #0E8F86 → #22B27F: white on its end is 2.71:1, so it is decoration only.
+  decor: [stepBetween(MAIA_ACCENT, "#0b6f7a"), stepBetween(MAIA_ACCENT, "#0e8f86"), stepBetween(MAIA_ACCENT, "#22b27f")],
 };
 
 export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
@@ -154,13 +171,16 @@ export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
       secondary: "#eef3f3",
       "secondary-foreground": "#12302f",
       muted: "#eef3f3",
-      "muted-foreground": "#5d7275", // her secondary text; also her pale labels (#8ea3a5, 2.65:1) and placeholders
+      "muted-foreground": "#5d7275", // her secondary text; also her pale labels (#8ea3a5, 2.65:1)
       accent: "#eaf6f4",
       "accent-foreground": "#12302f",
-      destructive: "#b5443a", // her red #ef5a4c as text: 3.37:1; this one also under white at 90 % (hover)
+      destructive: "#b3261e", // her error colour (sign-in pages): 5.72:1 on her error surface
       "destructive-foreground": "#ffffff",
+      "destructive-soft": "#fdecea",
       border: "#dde8e8",
-      input: "#809092", // her field border #dde8e8: about 1.3:1, a control's border needs 3:1
+      // Her field border #7F9395 is 3.23:1 on white but 2.96 on her page background; her console's #dde8e8 was 1.3.
+      input: "#809092",
+      placeholder: "#5f7376", // hers (sign-in pages): 4.76:1 on the field
       overlay: "rgba(18,48,47,.45)",
       sidebar: "#ffffff",
       "sidebar-foreground": "#2b3f42",
@@ -174,11 +194,11 @@ export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
       divider: "#edf3f3",
       success: "#13795b",
       "success-soft": "#e1f5ec",
-      warning: "#9a5a00",
-      "warning-soft": "#fff1da",
+      warning: "#7a4a00", // hers (sign-in pages): 6.86:1 on her warning surface
+      "warning-soft": "#fff4e0",
       attention: "#b4441c",
       "attention-soft": "#fdebe4",
-      count: "#cb4c41", // her #ef5a4c under white: 3.37:1
+      count: "#c8352a", // hers (sign-in pages): white on it 5.25:1; her console's #ef5a4c was 3.37:1
       "count-foreground": "#ffffff",
       "chart-2": "#d48210", // her #f0a43a as a line: 2.08:1
       "chart-3": "#ef5a4c",
@@ -199,8 +219,10 @@ export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
       "accent-foreground": "#f0f7f7",
       destructive: "#f27a6e",
       "destructive-foreground": "#2a0905", // a light red carries dark text, as the dark primary does
+      "destructive-soft": "#3a1714",
       border: "#263a3b",
       input: "#6a8587",
+      placeholder: "#8aa0a3",
       overlay: "rgba(0,0,0,.6)",
       sidebar: "#121d1e",
       "sidebar-foreground": "#d5e3e3",
@@ -272,8 +294,10 @@ export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
       "accent-foreground": "#171717",
       destructive: "#c6314b",
       "destructive-foreground": "#ffffff",
+      "destructive-soft": "#fdeef0",
       border: "#e5e5e5",
       input: "#8a8a8a",
+      placeholder: "#5c6f82",
       overlay: "rgba(0,0,0,.5)",
       sidebar: "#fafafa",
       "sidebar-foreground": "#0a0a0a",
@@ -312,8 +336,10 @@ export const THEMES: Readonly<Record<ThemeName, ConsoleTheme>> = {
       "accent-foreground": "#fafafa",
       destructive: "#ff6467",
       "destructive-foreground": "#2a0508",
+      "destructive-soft": "#3b1418",
       border: "#2e2e2e",
       input: "#6b6b6b",
+      placeholder: "#a1a1a1",
       overlay: "rgba(0,0,0,.6)",
       sidebar: "#171717",
       "sidebar-foreground": "#fafafa",
@@ -373,12 +399,15 @@ export function themeOf(name: string | null | undefined): ThemeName {
 
 /** `color` moved towards black or white until `text` reads on it at `min` (it stays itself when it already does). */
 function under(color: string, text: string, min = 4.5): string {
-  const towards = luminance(text) > 0.5 ? "#000000" : "#ffffff";
-  for (let w = 1; w >= 0; w -= 0.01) {
-    const c = mix(color, towards, w);
+  // Darker under light text, lighter under dark, in OKLCH lightness: the colour keeps its hue and as much of its
+  // chroma as fits (a mix with black would grey it: a light coral would turn brown).
+  const o = hexToOklch(color);
+  const dir = luminance(text) > 0.5 ? -1 : 1;
+  for (let l = o.l; l >= 0 && l <= 1; l += dir * 0.002) {
+    const c = oklchToHex({ l, c: o.c, h: o.h });
     if (contrast(text, c) >= min) return c;
   }
-  return towards;
+  return dir < 0 ? "#000000" : "#ffffff";
 }
 
 /**
@@ -415,13 +444,16 @@ export function themeColors(name: ThemeName, scheme: Scheme, accent?: string | n
   const fixed = theme[scheme];
   const base = toHex(accent) ?? theme.accent;
   const g = theme.gradient;
-  const decorBase = g ? g.steps.map((s) => applyStep(base, s)) : [base, base, base];
+  // The theme's own accent takes the designer's stops as she drew them; another one its own (Gradient).
+  const own = base === theme.accent;
+  const decorBase = g ? (own ? g.decor : g.decor.map((s) => ({ ...s, dh: 0 }))).map((s) => applyStep(base, s)) : [base, base, base];
+  const buttonBase = g ? (own ? g.button.map((s) => applyStep(base, s)) : [applyStep(base, g.button[0]), base, base]) : null;
   const tint = theme.tint ? mix(decorBase[1]!, fixed.card, theme.tint[scheme]) : fixed.accent;
   const { primary, foreground } = consoleAccent(base, [fixed.background, fixed.card, tint], theme.onAccent[scheme], null);
   const away = (text: string) => (luminance(text) > 0.5 ? "#000000" : "#ffffff");
   const decor = g ? decorBase : [primary, primary, primary];
   const buttonText = theme.buttonText[scheme];
-  const button = decor.map((c) => under(c, buttonText, g ? ON_GRADIENT : 4.5));
+  const button = (buttonBase ?? decor).map((c) => under(c, buttonText, g ? ON_GRADIENT : 4.5));
   const hover = button.map((c) => mix(c, away(buttonText), HOVER_SHIFT));
   const [tintFrom, tintTo] = theme.activeTint
     ? [mix(base, fixed.sidebar, theme.activeTint[scheme][0]), mix(decorBase[2]!, fixed.sidebar, theme.activeTint[scheme][g ? 1 : 0])]

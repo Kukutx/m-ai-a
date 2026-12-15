@@ -45,8 +45,9 @@ export const consolePairs: readonly Pair[] = [
   text("muted-foreground", "card"),
   text("muted-foreground", "muted"),
   text("muted-foreground", "sidebar"),
-  // Placeholders and hints inside a field.
+  // Hints inside a field, and the placeholder of an empty one.
   text("muted-foreground", "field"),
+  text("placeholder", "field"),
   text("foreground", "field"),
   text("accent-foreground", "accent"),
   text("primary", "background"),
@@ -58,6 +59,8 @@ export const consolePairs: readonly Pair[] = [
   // A destructive button or badge: solid, and under the pointer.
   text("destructive-foreground", "destructive"),
   text("destructive-foreground", "destructive-hover"),
+  // An error's message on its soft surface (an alert).
+  text("destructive", "destructive-soft"),
   // State colours as text on the page and on cards (a delta, a note), besides their own soft surfaces below.
   text("success", "card"),
   text("success", "background"),
