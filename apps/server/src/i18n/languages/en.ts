@@ -29,7 +29,7 @@ export default {
     draftFailed: "The model did not return a draft. Try again, or check the model under AI models.",
     teamName: "Support team",
     officialStep: "Checking official websites",
-    officialNotOnSite: "This information is not on the site: I took it from the website of {source} ({link}).",
+    officialNotOnSite: "This information is not on the site: I took it from the website {source} ({link}).",
     quotesModeNotice: "The assistant answers with passages from its sources, without writing a summary.",
     handoffCard: {
       question: "Do you want to talk to a person?",

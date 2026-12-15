@@ -29,7 +29,7 @@ export default {
     draftFailed: "Le modèle n'a pas renvoyé de brouillon. Réessayez ou vérifiez le modèle dans Modèles d'IA.",
     teamName: "Équipe d'assistance",
     officialStep: "Consultation des sites officiels",
-    officialNotOnSite: "Cette information ne figure pas sur le site : je l'ai prise sur le site de {source} ({link}).",
+    officialNotOnSite: "Cette information ne figure pas sur le site : je l'ai prise sur le site {source} ({link}).",
     quotesModeNotice: "L'assistant répond avec des passages de ses sources, sans rédiger de résumé.",
     handoffCard: {
       question: "Voulez-vous parler à une personne ?",

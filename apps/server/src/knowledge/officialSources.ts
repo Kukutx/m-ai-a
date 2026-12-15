@@ -38,27 +38,59 @@ export const OFFICIAL_LIMITS = {
 
 /**
  * Hosts where anyone can have a site that the public suffix list does not name as such (it names github.io,
- * blogspot.com, netlify.app…): never official as a whole.
+ * blogspot.com, netlify.app…): never official, as a whole or under a listed domain. Blogger in any country
+ * (blogspot.it, blogspot.de…) counts too (platformOf).
  */
-export const PLATFORM_HOSTS: readonly string[] = ["wordpress.com", "sites.google.com", "blogspot.com", "netlify.app", "vercel.app", "pages.dev", "github.io"];
+export const PLATFORM_HOSTS: readonly string[] = [
+  "wordpress.com", "sites.google.com", "docs.google.com", "blogspot.com", "blogspot.it", "weebly.com", "medium.com",
+  "netlify.app", "vercel.app", "pages.dev", "github.io",
+];
 
-/** `host` is `domain` or under it. */
-const within = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
+/** Labels of a host name, lower case, without a trailing dot. */
+const labelsOf = (host: string) => host.toLowerCase().replace(/\.$/, "").split(".");
+
+/** `host` is `domain` or under it, label by label. */
+const under = (host: string, domain: string) => {
+  const h = labelsOf(host);
+  const d = labelsOf(domain);
+  return h.length >= d.length && h.slice(h.length - d.length).join(".") === d.join(".");
+};
 
 /**
- * The domain of `domains` that `host` is, or is under; null when none. Not a site under a platform's ending inside a
- * listed domain (bucket.s3.amazonaws.com under amazonaws.com, a Google Site under google.com), where anyone can have one.
+ * A host's place in the public suffix list (ICANN and private sections): its public suffix and its registrable
+ * domain. Null for what is not on a public suffix the list knows (intranet.local, metadata.google.internal,
+ * localhost), an IP address, or a public suffix itself.
+ */
+export function publicHost(host: string): { host: string; suffix: string; domain: string; isPrivate: boolean } | null {
+  const h = labelsOf(host).join(".");
+  const p = parse(h, { allowPrivateDomains: true });
+  if (p.isIp || !p.domain || !p.publicSuffix || (!p.isIcann && !p.isPrivate)) return null;
+  return { host: h, suffix: p.publicSuffix, domain: p.domain, isPrivate: !!p.isPrivate };
+}
+
+/** The platform where anyone can have a site that `host` is, or is on (PLATFORM_HOSTS, Blogger in any country); null when none. */
+export function platformOf(host: string): string | null {
+  const listed = PLATFORM_HOSTS.find((x) => under(host, x));
+  if (listed) return listed;
+  const p = parse(labelsOf(host).join("."), { allowPrivateDomains: true });
+  return p.domainWithoutSuffix === "blogspot" && p.domain ? p.domain : null;
+}
+
+/**
+ * The domain of `domains` that `host` is, or is under; null when none. Decided with the public suffix list: the host
+ * must be on a public suffix it knows, and a listed domain covers only the registrable domain it names (its
+ * subdomains included), or, when it is a public suffix itself (gov.it), the names registered right under it. So a
+ * site under a platform's ending inside a listed domain (bucket.s3.amazonaws.com under amazonaws.com) is never
+ * covered, nor a platform where anyone can have a site (a Google Site or Doc under google.com).
  */
 export function officialDomainOf(host: string, domains: readonly string[]): string | null {
-  const h = host.toLowerCase().replace(/\.$/, "");
-  const p = parse(h, { allowPrivateDomains: true });
-  const suffix = p.publicSuffix ?? "";
+  const p = publicHost(host);
+  if (!p || platformOf(p.host)) return null;
   for (const d of domains) {
-    if (!within(h, d)) continue;
-    // A platform's ending inside the listed domain, or the listed domain itself a platform's ending.
-    if (suffix.endsWith(`.${d}`) || (p.isPrivate && suffix === d)) continue;
-    if (PLATFORM_HOSTS.some((ph) => within(h, ph) && within(ph, d))) continue;
-    return d;
+    if (!under(p.host, d)) continue;
+    const listed = parse(d, { allowPrivateDomains: true });
+    // A public suffix listed (a government's own, gov.it): the names right under it, never a platform's ending.
+    if (listed.publicSuffix === d ? p.suffix === d && !p.isPrivate : listed.domain !== null && listed.domain === p.domain) return d;
   }
   return null;
 }

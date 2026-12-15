@@ -7,6 +7,8 @@ import type { OfficialSources } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { embeddingScorer, OFFICIAL_LIMITS, officialPassages, type OfficialPageReader } from "../knowledge/officialSources.js";
 import type { Logger } from "../lib/log.js";
+import { metrics } from "../lib/metrics.js";
+import { PII_PLACEHOLDERS, redactPii } from "../lib/pii.js";
 import type { ModelRegistry } from "../models/registry.js";
 import type { SourcePassage, ToolDef } from "../models/types.js";
 import { messages } from "../i18n/messages.js";
@@ -39,6 +41,20 @@ export function officialToolDef(domains: readonly string[]): ToolDef {
     },
   };
 }
+
+/**
+ * The search words as they may leave the server for the provider's search engine, a third party: e-mail addresses,
+ * phone numbers, tax codes and the other personal numbers the server masks everywhere (redactPii) taken out, whatever
+ * the assistant's own masking setting. Names have no reliable mask: the tool's description keeps them out.
+ */
+export function searchWords(raw: string): string {
+  let words = redactPii(raw.replace(/\s+/g, " "));
+  for (const placeholder of Object.values(PII_PLACEHOLDERS)) words = words.split(placeholder).join(" ");
+  return words.replace(/\s+/g, " ").trim().slice(0, 200);
+}
+
+/** Counts a search of official websites by how it ended (ga_official_searches_total). */
+const counted = (outcome: "searched" | "no_results" | "failed" | "limit") => metrics.officialSearches.inc({ outcome });
 
 /** Country-code endings that are used as generic names (`.io`, `.ai`…): they say nothing of a country. */
 const GENERIC_ENDINGS = new Set(["ai", "co", "io", "me", "tv", "fm", "ly", "to", "cc", "ws", "eu"]);
@@ -105,7 +121,7 @@ export async function takeOfficialSearch(sql: Tx, tenantId: string, assistantId:
 export function officialNote(language: string | null | undefined): string {
   return (
     "These passages come from official public websites outside this organization's own site (official_site names each one). " +
-    `Before what you take from them, say once, in these words: «${messages(language).officialNotOnSite}», with {source} the body that publishes the page (e.g. Normattiva, Ministero dell'Interno) and {link} the page's address as a Markdown link; then cite the passages as usual. ` +
+    `Before what you take from them, say once, in these words: «${messages(language).officialNotOnSite}», with {source} the official_site of the passage you take it from, exactly as written there (e.g. interno.gov.it, normattiva.it), and {link} the page's address as a Markdown link; then cite the passages as usual. ` +
     "When a fee, deadline or requirement has a national part and a local part (e.g. the state fee of an identity card plus the municipality's own fees), never add them into one sum unless this organization's own sources state that sum: give the national part as the official website states it, and say that the local part is set by this organization (give it only as its own sources state it). " +
     "For this organization's own procedures, offices and local rules, its own sources come first: if they differ, follow them and mention the difference."
   );
@@ -153,7 +169,7 @@ export function officialSearch(deps: OfficialSearchDeps, run: OfficialSearchRun)
   const max = run.max ?? 30;
   const say = (text: string) => withAnswerLanguage(text, run.answerIn);
   return async (raw: string) => {
-    const query = raw.replace(/\s+/g, " ").trim().slice(0, 200);
+    const query = searchWords(raw);
     if (query.length < 2) return "Not searched: give a few search words.";
     const domains = run.settings.domains;
     if (!run.settings.enabled || !domains.length) return "Not searched: no official websites are set for this assistant.";
@@ -161,10 +177,13 @@ export function officialSearch(deps: OfficialSearchDeps, run: OfficialSearchRun)
     const conversationFull = run.conversationId
       ? !(await takeConversationSearch(deps.sql, run.tenantId, run.conversationId, run.settings.perConversation))
       : thisAnswer >= run.settings.perConversation;
-    if (conversationFull)
+    if (conversationFull) {
+      counted("limit");
       return say("Not searched: this conversation has used all its searches of official websites. Answer from the sources you have; if they do not answer, say so and point to the competent office or the official website by name.");
+    }
     if (!(await takeOfficialSearch(deps.sql, run.tenantId, run.assistantId, run.settings.perDay))) {
       if (run.conversationId) await returnConversationSearch(deps.sql, run.tenantId, run.conversationId);
+      counted("limit");
       return say("Not searched: today's searches of official websites for this assistant are used up. Answer from the sources you have; if they do not answer, say so and point to the competent office or the official website by name.");
     }
     thisAnswer++;
@@ -175,9 +194,14 @@ export function officialSearch(deps: OfficialSearchDeps, run: OfficialSearchRun)
     } catch (err) {
       if (run.signal.aborted) throw err;
       deps.log.warn({ err: (err as Error)?.message ?? String(err), assistantId: run.assistantId }, "official websites search failed");
+      counted("failed");
       return say("The search of official websites failed this time. Answer from the sources you have, and say that official websites could not be checked now if that matters.");
     }
-    if (!results?.length) return say("No page of the official websites matched this search. Do not guess: say what the sources say, or that you could not find it.");
+    if (!results?.length) {
+      counted(results ? "no_results" : "failed");
+      return say(results ? "No page of the official websites matched this search. Do not guess: say what the sources say, or that you could not find it." : "The search of official websites failed this time. Answer from the sources you have, and say that official websites could not be checked now if that matters.");
+    }
+    counted("searched");
     // Passages are compared in meaning by the embedding model the assistant's search may use (none: by their words).
     const meaning = embeddingScorer(deps.models.searchFor(run.modelAlias).embeddings);
     const found = await officialPassages(results, query, {

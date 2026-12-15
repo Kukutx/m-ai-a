@@ -2,6 +2,19 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.51 (Unreleased)
+
+### Changed
+
+- **Answers from official websites name the website by its address.** The fixed sentence now reads «Questa informazione non è presente nel sito: l'ho presa dal sito interno.gov.it (link).», with the website's host without `www.` in place of the name of the body that publishes it, so it reads right in all 13 languages without an article to choose (`dal`, `dall'`, `della`). Each passage gives the model that name as `official_site`; citations keep `official`, the full host.
+- **Official websites are matched with the Public Suffix List.** A listed website covers its subdomains within the same registered name, a host the list does not know (`intranet.local`, `metadata.google.internal`) or an IP address is never read, and saving one is refused (`400`, `reason: official_domain_not_public`).
+
+### Fixes
+
+- **The search words for official websites leave the server without personal numbers.** E-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers are taken out before the words go to the model provider's search engine, whatever the assistant's masking setting. Names cannot be recognised reliably: the model is still told to keep them out.
+- **More platforms where anyone can publish are never official websites:** `weebly.com`, `medium.com`, `docs.google.com` and Blogger's other endings (`blogspot.it`, `blogspot.de`…), also as a site on one (`comune.weebly.com`), even when listed by itself. Saving one is refused (`reason: official_domain_platform`); one saved with 1.0.50 stays in the list, but its pages are never read.
+- **A search of official websites that cannot reach the provider or runs out of time is a failed search**, as a refusal of the provider's API already was: the answer says that official websites could not be checked, never as if it had searched, and the model is never paused for answers because of it (before, a lost connection or its time limit counted against the deployment and could pause it). `ga_official_searches_total` counts searches by `outcome`: `searched`, `no_results`, `failed`, `limit`.
+
 ## 1.0.50 (Unreleased)
 
 ### Before you upgrade
