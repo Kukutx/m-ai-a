@@ -257,6 +257,10 @@ export const THEME_ATTRIBUTE = "data-console-theme";
 
 /** Colours worked out from the theme's own (not from the accent). */
 
+/** 4xl: the sign-in pages' display heading. */
+
+/** xl: a panel standing on the page (the sign-in card). */
+
 /** The designer's primary, from which her gradients are steps. */
 const MAIA_ACCENT = "#0b7f86";
 const maiaGradient           = {
@@ -313,6 +317,7 @@ export const THEMES                                            = {
       "success-soft": "#e1f5ec",
       warning: "#7a4a00", // hers (sign-in pages): 6.86:1 on her warning surface
       "warning-soft": "#fff4e0",
+      "warning-line": "#e7b24a", // hers (sign-in pages)
       attention: "#b4441c",
       "attention-soft": "#fdebe4",
       count: "#c8352a", // hers (sign-in pages): white on it 5.25:1; her console's #ef5a4c was 3.37:1
@@ -355,6 +360,7 @@ export const THEMES                                            = {
       "success-soft": "#11342a",
       warning: "#f0b45c",
       "warning-soft": "#352812",
+      "warning-line": "#a8741c",
       attention: "#f79a7a",
       "attention-soft": "#3b2119",
       count: "#c8473b",
@@ -377,6 +383,7 @@ export const THEMES                                            = {
       xl: { size: "1.25rem", leading: "1.75rem" },
       "2xl": { size: "1.75rem", leading: "2.25rem" },
       "3xl": { size: "2rem", leading: "2.5rem" },
+      "4xl": { size: "2.5rem", leading: "2.75rem" },
     },
     trackingLabel: "0.13em",
     // Her soft shadows, tinted with her darkest teal: cards 0 1px 2px at 4 %, a chosen segment 0 1px 3px at 14 %,
@@ -387,6 +394,8 @@ export const THEMES                                            = {
       sm: "0 1px 2px 0 rgb(18 48 47 / 0.04)",
       md: "0 1px 3px 0 rgb(18 48 47 / 0.14)",
       lg: "0 8px 20px 0 rgb(4 60 66 / 0.14)",
+      // Her sign-in card on the page.
+      xl: "0 30px 60px 0 rgb(4 60 66 / 0.12), 0 4px 14px 0 rgb(4 60 66 / 0.06)",
     },
   },
   institutional: {
@@ -430,6 +439,7 @@ export const THEMES                                            = {
       "success-soft": "#e3f4ec",
       warning: "#8a5300",
       "warning-soft": "#fff3dc",
+      "warning-line": "#e9a93a",
       attention: "#b3261e",
       "attention-soft": "#fdecea",
       count: "#c42a3d",
@@ -472,6 +482,7 @@ export const THEMES                                            = {
       "success-soft": "#10301f",
       warning: "#f2b45a",
       "warning-soft": "#33260f",
+      "warning-line": "#a06a14",
       attention: "#ff8a80",
       "attention-soft": "#3a1a18",
       count: "#c42a3d",
@@ -494,6 +505,7 @@ export const THEMES                                            = {
       xl: { size: "1.25rem", leading: "1.75rem" },
       "2xl": { size: "1.5rem", leading: "2rem" },
       "3xl": { size: "1.875rem", leading: "2.25rem" },
+      "4xl": { size: "2.25rem", leading: "2.5rem" },
     },
     trackingLabel: "0.06em",
     // Tailwind's neutral shadows.
@@ -503,6 +515,7 @@ export const THEMES                                            = {
       sm: "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
       md: "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)",
       lg: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
+      xl: "0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)",
     },
   },
 };
@@ -680,6 +693,10 @@ export function themeShape(name           )                         {
       "linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to))",
     "decor-fill": "linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to))",
     "tint-fill": "linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to))",
+    // The sign-in page's soft glow of the primary colour where the installation gives no background picture (the
+    // designer's page for an organisation, as the classic console's).
+    "glow-fill":
+      "radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%)",
     // The designer's coloured shadow under main buttons (0 6px 14px, the primary at 22 %); none on a flat theme.
     // Flat: an empty shadow, not "none", which would void the focus and error rings Tailwind lists with it.
     "button-shadow": g ? "0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent)" : "0 0 #0000",
@@ -698,7 +715,7 @@ export function themeShape(name           )                         {
  * these are declared beside the colours, in each scheme's block (generate.ts): a .dark inside a light page, a
  * gallery panel or an element given an organisation's colour then gets its own fills, not the page's.
  */
-export const FILL_VARS = ["button-fill", "button-fill-hover", "decor-fill", "tint-fill", "button-shadow"]         ;
+export const FILL_VARS = ["button-fill", "button-fill-hover", "decor-fill", "tint-fill", "glow-fill", "button-shadow"]         ;
 
 /** A theme's fills (FILL_VARS), as CSS custom properties without their "--". */
 export function themeFills(name           )                         {
