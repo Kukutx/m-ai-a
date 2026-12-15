@@ -1,13 +1,17 @@
 /**
  * One field for a code: takes paste, the browser's one-time-code fill and password managers (design §6.4); spaces
- * and dashes in a pasted code are fine. Six digits from the app send the form by themselves.
+ * and dashes in a pasted code are fine. Sent only with the button (the designer's sign-in pages, as the classic
+ * console's): nothing happens by itself while a person types. A refused code is said above the field, where the eye
+ * starts again, and the field is marked and selected for the next try.
  */
 import * as React from "react";
+import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@m-ai-a/ui/components/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
+import { AlertCircle } from "lucide-react";
 
 export function CodeField({
   kind,
@@ -16,6 +20,7 @@ export function CodeField({
   onSubmit,
   submitLabel,
   autoFocus = true,
+  initial = "",
 }: {
   kind: "totp" | "recovery";
   busy: boolean;
@@ -24,59 +29,72 @@ export function CodeField({
   submitLabel: string;
   /** Off where the person first reads instructions above it (setting up the app). */
   autoFocus?: boolean;
+  /** A code already in the field (the gallery shows a typed one). */
+  initial?: string;
 }) {
   const { t } = useI18n();
-  const [value, setValue] = React.useState("");
+  const [value, setValue] = React.useState(initial);
+  const [short, setShort] = React.useState(false);
   const id = React.useId();
   const totp = kind === "totp";
   const digits = value.replace(/\D/g, "");
-  const ready = totp ? digits.length === 6 : value.replace(/[\s-]/g, "").length >= 12;
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const message = short ? t("The code must have 6 digits.") : error;
 
   // After a wrong code: select it, so the next one replaces it.
   React.useEffect(() => {
     if (error) inputRef.current?.select();
   }, [error]);
 
-  const submit = (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (!ready || busy) return;
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (totp && digits.length !== 6) {
+      setShort(true);
+      inputRef.current?.focus();
+      return;
+    }
+    if (!totp && !value.trim()) return inputRef.current?.focus();
     void onSubmit(totp ? digits : value.trim());
   };
 
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} noValidate>
       <FieldGroup>
-        <Field data-invalid={error ? true : undefined}>
-          <FieldLabel htmlFor={id}>{totp ? t("Code from your authenticator app") : t("Recovery code")}</FieldLabel>
+        {message ? (
+          <Alert variant="destructive" role="alert">
+            <AlertCircle aria-hidden="true" />
+            <AlertDescription>{message}</AlertDescription>
+          </Alert>
+        ) : null}
+        <Field data-invalid={message ? true : undefined}>
+          <FieldLabel variant="strong" htmlFor={id}>{totp ? t("Verification code") : t("Recovery code")}</FieldLabel>
           <Input
             ref={inputRef}
             id={id}
             name={totp ? "code" : "recovery-code"}
             value={value}
             onChange={(e) => {
-              const v = e.target.value;
-              setValue(v);
-              // A full code from the app or a paste goes at once.
-              if (totp && v.replace(/\D/g, "").length === 6 && !busy) void onSubmit(v.replace(/\D/g, ""));
+              setValue(e.target.value);
+              setShort(false);
             }}
             inputMode={totp ? "numeric" : "text"}
             autoComplete={totp ? "one-time-code" : "off"}
             autoCapitalize="none"
             spellCheck={false}
             autoFocus={autoFocus}
-            placeholder={totp ? "123456" : "xxxx-xxxx-xxxx"}
+            placeholder={totp ? "000000" : "xxxx-xxxx-xxxx"}
             maxLength={totp ? 12 : 40}
             variant={totp ? "otp" : "code"}
-            aria-invalid={error ? true : undefined}
+            inputSize="lg"
+            aria-invalid={message ? true : undefined}
             aria-describedby={`${id}-hint`}
           />
           <FieldDescription id={`${id}-hint`}>
-            {totp ? t("A new code appears every 30 seconds.") : t("Letters and digits, as you saved them. Each code works once.")}
+            {totp ? t("The code changes every 30 seconds.") : t("One of the codes you saved when you set up two-step verification. Each works once.")}
           </FieldDescription>
-          {error ? <FieldError>{error}</FieldError> : null}
         </Field>
-        <Button wrap type="submit" className="w-full" disabled={busy || !ready}>
+        <Button wrap type="submit" size="xl" className="w-full" disabled={busy}>
           {busy ? <Spinner /> : null}
           {submitLabel}
         </Button>

@@ -1,0 +1,146 @@
+/**
+ * Pieces the sign-in steps share, in the designer's sign-in look: the fields with their icons, "Show" in a password,
+ * whose account a step is for, the rules of a new password while it is typed, and the other ways to sign in.
+ */
+import * as React from "react";
+import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
+import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
+import { Button } from "@m-ai-a/ui/components/button";
+import { IconTile } from "@m-ai-a/ui/components/icon-tile";
+import { Input } from "@m-ai-a/ui/components/input";
+import { InputGroup, InputGroupButton } from "@m-ai-a/ui/components/input-group";
+import { useI18n } from "@m-ai-a/ui/i18n";
+import { AlertCircle, ChevronDown, CircleCheck, Circle, KeyRound, Lock, Mail } from "lucide-react";
+
+/** A refused try, said above the fields where the eye starts again. */
+export function FormError({ message }: { message: string | null }) {
+  if (!message) return null;
+  return (
+    <Alert variant="destructive" role="alert">
+      <AlertCircle aria-hidden="true" />
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
+  );
+}
+
+/** The e-mail field, an envelope before it. */
+export function EmailInput(props: React.ComponentProps<typeof Input>) {
+  return (
+    <InputGroup icon={<Mail />}>
+      <Input type="email" inputMode="email" autoComplete="username" spellCheck={false} inputSize="lg" {...props} />
+    </InputGroup>
+  );
+}
+
+/** A password field with a lock (or a key) before it and "Show" in it (pressed while the password shows). */
+export function PasswordInput({ icon = <Lock />, ...props }: Omit<React.ComponentProps<typeof Input>, "type"> & { icon?: React.ReactNode }) {
+  const { t } = useI18n();
+  const [shown, setShown] = React.useState(false);
+  return (
+    <InputGroup
+      icon={icon}
+      action={
+        <InputGroupButton aria-pressed={shown} aria-controls={props.id} onClick={() => setShown((v) => !v)}>
+          {t("Show")}
+        </InputGroupButton>
+      }
+    >
+      <Input type={shown ? "text" : "password"} spellCheck={false} inputSize="lg" {...props} />
+    </InputGroup>
+  );
+}
+
+/** Two letters for an address's avatar: the first two letters or digits of the part before @. */
+export function initials(email: string): string {
+  return ([...(email.split("@")[0] ?? "")].filter((c) => /[\p{L}\p{N}]/u.test(c)).slice(0, 2).join("") || "?").toUpperCase();
+}
+
+/** Whose account the step is for, after the password, with a way to another one. */
+export function AccountChip({ email, onChange }: { email: string; onChange: () => void }) {
+  const { t } = useI18n();
+  return (
+    // "Change account" goes under the address where both do not fit (a phone, large text), so the address shows whole.
+    <div className="mb-5.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border px-3 py-2.5">
+      <div className="flex min-w-0 grow basis-52 items-center gap-3">
+        <Avatar className="size-9" aria-hidden="true">
+          <AvatarFallback variant="brand">{initials(email)}</AvatarFallback>
+        </Avatar>
+        <div className="min-w-0 flex-1 leading-snug">
+          <strong dir="auto" className="block truncate text-sm font-semibold text-heading">
+            {email}
+          </strong>
+          <span className="text-xs text-muted-foreground">{t("Password correct")}</span>
+        </div>
+      </div>
+      <Button wrap type="button" variant="link" size="inline" className="ms-auto" onClick={onChange}>
+        {t("Change account")}
+      </Button>
+    </div>
+  );
+}
+
+/** Letters and digits only, without case: how the server compares a password with the e-mail and the organisation. */
+const bare = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * The rules of a new password the page can check while it is typed (NIST SP 800-63B-4, as the server's: 15 to 128
+ * characters, no character classes, not the e-mail or the organisation's name, and the two the same). The server
+ * checks them again, and also that it is not a common password.
+ */
+export function passwordChecks(password: string, again: string, { email, organisation }: { email: string; organisation?: string | null }) {
+  const address = email.toLowerCase();
+  const local = bare(address.split("@")[0] ?? "");
+  const org = bare(organisation ?? "");
+  const length = [...password.normalize("NFKC")].length;
+  const checks: { key: "length" | "email" | "org" | "same"; met: boolean }[] = [
+    { key: "length", met: length >= 15 && length <= 128 },
+    { key: "email", met: !!password && !password.normalize("NFKC").toLowerCase().includes(address) && !(local.length >= 4 && bare(password).includes(local)) },
+    ...(org.length >= 4 ? [{ key: "org" as const, met: !!password && !bare(password).includes(org) }] : []),
+    { key: "same", met: !!password && password === again },
+  ];
+  return checks;
+}
+
+/** The rules as a list that follows the typing; each one says in words whether it is met (not by colour alone). */
+export function PasswordRules({ id, checks }: { id: string; checks: ReturnType<typeof passwordChecks> }) {
+  const { t } = useI18n();
+  const text = {
+    length: t("15 to 128 characters"),
+    email: t("Does not contain your e-mail address"),
+    org: t("Does not contain the organization's name"),
+    same: t("The two passwords are the same"),
+  };
+  return (
+    <ul id={id} aria-label={t("Password rules")} aria-live="polite" className="mb-5 grid gap-1.75">
+      {checks.map((c) => (
+        <li key={c.key} className={`flex items-center gap-2.25 text-sm ${c.met ? "text-success" : "text-muted-foreground"}`}>
+          {c.met ? <CircleCheck aria-hidden="true" className="size-4.5 shrink-0" /> : <Circle aria-hidden="true" className="size-4.5 shrink-0 text-input" />}
+          <span>{text[c.key]}</span>
+          <span className="sr-only">{c.met ? t("(met)") : t("(not met yet)")}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * "Other ways to sign in", closed until opened: the admin key (for automation and emergencies), or on a new
+ * installation the ways it offers besides the key. Nothing to offer: nothing shown.
+ */
+export function OtherWays({ open, children }: { open?: boolean; children: React.ReactNode }) {
+  const { t } = useI18n();
+  const items = React.Children.toArray(children).filter(Boolean);
+  if (!items.length) return null;
+  return (
+    <details open={open} className="group mt-5">
+      <summary className="flex min-h-(--target-min) cursor-pointer list-none items-center gap-2.5 rounded-md text-sm font-medium text-foreground outline-none focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+        <IconTile size="sm">
+          <KeyRound />
+        </IconTile>
+        {t("Other ways to sign in")}
+        <ChevronDown aria-hidden="true" className="ms-auto size-4 text-muted-foreground transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="mt-4 grid gap-4">{items}</div>
+    </details>
+  );
+}

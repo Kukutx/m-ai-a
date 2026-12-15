@@ -5,7 +5,7 @@ import { Checkbox } from "@m-ai-a/ui/components/checkbox";
 import { Label } from "@m-ai-a/ui/components/label";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Check, Copy, Download, Printer } from "lucide-react";
+import { Check, Copy, Download, Printer, ShieldCheck } from "lucide-react";
 import { AuthLayout } from "./AuthLayout";
 import { useCopy } from "./TotpEnrolment";
 
@@ -29,10 +29,13 @@ export function RecoveryCodesView({ codes, onDone }: { codes: string[]; onDone: 
     <AuthLayout
       title={t("Save your recovery codes")}
       description={t("If you lose your phone, each code lets you sign in once. They are shown only now: keep them somewhere safe, away from this computer.")}
+      icon={<ShieldCheck />}
+      tone="success"
+      bubble={t("Almost done")}
       wide
     >
       <div className="flex flex-col gap-5">
-        <ul className="grid grid-cols-1 gap-2 rounded-md border bg-muted/50 p-4 font-mono text-sm sm:grid-cols-2" aria-label={t("Recovery codes")}>
+        <ul className="grid grid-cols-1 gap-2 rounded-xl border bg-muted/50 p-4 font-mono text-sm sm:grid-cols-2" aria-label={t("Recovery codes")}>
           {codes.map((c) => (
             <li key={c} className="text-center whitespace-nowrap">
               {c}
@@ -62,7 +65,9 @@ export function RecoveryCodesView({ codes, onDone }: { codes: string[]; onDone: 
             {t("I have saved the recovery codes")}
           </Label>
         </div>
-        <Button wrap
+        <Button
+          wrap
+          size="xl"
           className="w-full print:hidden"
           disabled={!saved || busy}
           onClick={() => {
