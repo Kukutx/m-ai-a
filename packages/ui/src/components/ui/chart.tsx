@@ -148,6 +148,19 @@ export interface TrendSeries {
 }
 
 /**
+ * The days that get a label under a trend `plotW` wide: as many as fit one each `slot`, always the first and the last.
+ * The first starts at its day and the last ends at its day, the others are centred, so one between is kept only a
+ * whole slot away from both.
+ */
+function dayLabels(n: number, plotW: number, slot: number): number[] {
+  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(plotW / slot))))
+  const gap = n > 1 ? plotW / (n - 1) : 0
+  return Array.from({ length: n }, (_, i) => i).filter(
+    (i) => i === 0 || i === n - 1 || (i % every === 0 && i * gap >= slot && (n - 1 - i) * gap >= slot),
+  )
+}
+
+/**
  * The trend of a period (her "Andamento"): the main series as a smooth area, a second one as a line, a dashed grid
  * on round values, the first and last day and a few between under it. The day under the pointer, a tap, or the
  * arrow keys (Home, End) is marked, with its values in a box above it and read out (`describe`).
@@ -203,9 +216,7 @@ function TrendChart({
   const plotH = H - top - bottom
   const x = (i: number) => left + (n > 1 ? (i / (n - 1)) * plotW : plotW / 2)
   const y = (v: number) => top + plotH - (v / peak) * plotH
-  // As many day labels as fit, always the first and the last.
-  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(plotW / (64 * zoom)))))
-  const shown = days.map((_, i) => i).filter((i) => i === 0 || i === n - 1 || (i % every === 0 && n - 1 - i >= every / 2))
+  const shown = dayLabels(n, plotW, 64 * zoom)
 
   const pick = (clientX: number) => {
     const el = wrap.current
@@ -322,4 +333,4 @@ function TrendLegend({ series, className }: { series: readonly Pick<TrendSeries,
   )
 }
 
-export { Sparkline, ProgressRing, TrendChart, TrendLegend }
+export { Sparkline, ProgressRing, TrendChart, TrendLegend, dayLabels }
