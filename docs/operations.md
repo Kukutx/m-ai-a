@@ -386,7 +386,7 @@ What to keep:
 | --- | --- |
 | The Postgres database | Everything: configuration, knowledge, conversations, audit log. |
 | `SECRET_KEY` (and any `SECRET_KEY_PREVIOUS`) | Stored secrets (AI model keys, widget identity secrets, action, MCP and API source headers, webhook and SSO secrets, people's authenticator apps) are encrypted with it, and console recovery codes are checked with a key derived from it. A restored database without its key loses those secrets: they must be entered again ([below](#restored-under-another-key)). Keep it in your secret manager, separately from the database backups. |
-| `models.json` and your environment | To recreate the deployment. |
+| `models.json` and your environment | To recreate the deployment. A Google key file a `vertex` deployment names (`credentialsFile`) belongs in your secret manager, like `SECRET_KEY`. |
 
 **Recommended**: continuous archiving with point-in-time recovery (managed
 Postgres backups, or `pgBackRest` / `WAL-G` for self-managed servers), plus a
@@ -792,7 +792,9 @@ data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of t
   address guard for now still counts, and for `private` the models a pause may let in (a trusted failover
   answering first, the search models it allows). A new API key does not count, nor does another order of the
   same models (the review covers which models may receive the text, not which one answers first); another
-  connection, address or model does. Fewer of them does not: the review holds while each model is one it covered (a model
+  connection, address or model does (a `vertex` deployment's address is its project and location: moving it to
+  another location, `global` included, is another address; its region follows the location,
+  [regions](configuration.md#where-a-model-processes-the-data)). Fewer of them does not: the review holds while each model is one it covered (a model
   disconnected, an alias whose last run left the 90 days), and opens again once one is new;
 - masking of personal data;
 - how long conversations are kept;
@@ -862,6 +864,7 @@ alerts keep working while you switch them to the `ga_` names. Useful alerts:
 | Webhooks failing | `rate(ga_webhook_deliveries_total{status="error"}[15m])` |
 | Guardrail classifier unavailable | `rate(ga_guardrail_checks_total{result="error"}[15m])` |
 | Spend | `increase(ga_model_tokens_total[1d])` by deployment |
+| Gemini answers cut short after their text began (thinking used most of the room) | `increase(ga_gemini_answers_cut_total[1d])` by `deployment` and `reason` |
 
 Traces go to any OpenTelemetry backend ([configuration.md](configuration.md#tracing-opentelemetry)),
 and every log line is JSON with a request id that also appears in error
