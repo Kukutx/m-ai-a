@@ -1,0 +1,64 @@
+import * as React from "react"
+
+/* m-ai-a: Radix gives the focus back on close only to a DialogTrigger. A dialog opened another way (a menu item, a
+   row's button, Back with unsaved changes, the phone's menu button) left it on the page's body, and a keyboard or
+   screen-reader user started again from the top. A dialog or sheet records what had the focus when it opened (while
+   it renders, before an autoFocus inside moves it; for a menu item, the button of its menu, which closes with it) and
+   gives the focus back to that on close, or to the page's title when that is gone. Radix renders the content one
+   commit after the dialog opens, when what had the focus may be gone already (a menu without its closing animation):
+   then what had it while the opening rendered counts. A focus the closing moved elsewhere (a link in the drawer led to
+   a page whose title took it) stays there; a caller's onCloseAutoFocus that prevents the default keeps its choice. */
+
+/** What has the focus now, a menu item standing for the button that opened its menu (Radix labels a menu by it). */
+export function focusOpener(): HTMLElement | null {
+  if (typeof document === "undefined") return null
+  let at = document.activeElement
+  for (let menu = at?.closest('[role="menu"]'); menu; menu = at?.closest('[role="menu"]')) {
+    const button = document.getElementById(menu.getAttribute("aria-labelledby") ?? "")
+    if (!button || menu.contains(button)) break
+    at = button
+  }
+  return at instanceof HTMLElement && at !== document.body ? at : null
+}
+
+const lost = () => !document.activeElement || document.activeElement === document.body
+
+/** The page's title, which takes the focus when nothing better is left (the console's titles have tabindex -1). */
+function pageTitle() {
+  return document.querySelector<HTMLElement>("main h1[tabindex]") ?? document.querySelector<HTMLElement>("h1[tabindex]")
+}
+
+function RecordOpener({ into, before }: { into: React.RefObject<HTMLElement | null>; before: HTMLElement | null }) {
+  const [opener] = React.useState(() => focusOpener() ?? before)
+  React.useLayoutEffect(() => {
+    into.current = opener
+  }, [into, opener])
+  return null
+}
+
+/**
+ * For a dialog's content: an element to render inside it (it records the opener each time the content opens) and its
+ * onCloseAutoFocus, which calls the caller's first.
+ */
+export function useReturnFocus(onCloseAutoFocus?: (event: Event) => void) {
+  const opener = React.useRef<HTMLElement | null>(null)
+  const onClose = React.useCallback(
+    (event: Event) => {
+      onCloseAutoFocus?.(event)
+      if (event.defaultPrevented) return
+      const back = opener.current
+      if (back?.isConnected) {
+        event.preventDefault()
+        if (lost()) back.focus()
+        if (lost()) pageTitle()?.focus({ preventScroll: true })
+        return
+      }
+      // Radix focuses a DialogTrigger now, if there is one; when there is none either, the title takes the focus.
+      queueMicrotask(() => {
+        if (lost()) pageTitle()?.focus({ preventScroll: true })
+      })
+    },
+    [onCloseAutoFocus]
+  )
+  return [React.createElement(RecordOpener, { into: opener, before: focusOpener() }), onClose] as const
+}

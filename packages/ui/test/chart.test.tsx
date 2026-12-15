@@ -3,7 +3,7 @@
 // readers, and a trend whose days are reached and read with the keyboard.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { boxStart, countAxis, dayLabels, monotonePath, ProgressRing, Sparkline, TrendChart } from "../src/components/ui/chart";
+import { boxPlace, boxStart, countAxis, dayLabels, monotonePath, ProgressRing, Sparkline, TrendChart } from "../src/components/ui/chart";
 
 afterEach(cleanup);
 
@@ -21,27 +21,83 @@ describe("count axis", () => {
 });
 
 describe("day labels", () => {
-  it("keeps the first and the last, and never puts two closer than a slot", () => {
+  /** Where each label lies, as wide as the longest (0.8 of a slot; the slot holds its air): the first starts at its
+   *  day, the last ends at its day, the others are centred. */
+  const spans = (n: number, w: number, slot: number) =>
+    dayLabels(n, w, slot).map((i) => {
+      const at = n > 1 ? (i * w) / (n - 1) : w / 2;
+      const long = 0.8 * slot;
+      return n > 1 && i === 0 ? [at, at + long] : n > 1 && i === n - 1 ? [at - long, at] : [at - long / 2, at + long / 2];
+    });
+
+  it("keeps the last, the first where the two ends do not touch, and never lets two labels touch", () => {
     // 14 days on a laptop: the 13th day sits 43 px from the last, whose label ends at its day; it is left out.
     expect(dayLabels(14, 560, 64)).toEqual([0, 2, 4, 6, 8, 10, 13]);
     expect(dayLabels(0, 560, 64)).toEqual([]);
     expect(dayLabels(1, 560, 64)).toEqual([0]);
-    expect(dayLabels(2, 60, 64)).toEqual([0, 1]);
-    for (const n of [3, 7, 14, 30, 31, 90, 91])
-      for (const w of [180, 260, 330, 560, 900, 1200])
+    // Two days 60 px apart: their labels would overlap, so only the last is named.
+    expect(dayLabels(2, 60, 64)).toEqual([1]);
+    expect(dayLabels(2, 120, 64)).toEqual([0, 1]);
+    for (const n of [2, 3, 7, 14, 30, 31, 90, 91])
+      for (const w of [60, 100, 180, 260, 330, 560, 900, 1200])
         for (const slot of [64, 80]) {
           const shown = dayLabels(n, w, slot);
-          expect(shown[0]).toBe(0);
           expect(shown.at(-1)).toBe(n - 1);
-          for (let k = 1; k < shown.length - 1; k++) {
-            expect(((shown[k]! - shown[k - 1]!) * w) / (n - 1)).toBeGreaterThanOrEqual(slot);
-            expect(((shown.at(-1)! - shown[k]!) * w) / (n - 1)).toBeGreaterThanOrEqual(slot);
-          }
+          if (w >= 2 * slot) expect(shown[0]).toBe(0);
+          const at = spans(n, w, slot);
+          for (let k = 1; k < at.length; k++) expect(at[k]![0]!).toBeGreaterThanOrEqual(at[k - 1]![1]!);
         }
   });
 });
 
 describe("day box", () => {
+  /** Whether a box at `p`, `w` by `h`, comes within `r` of the point (cx, cy). */
+  const covers = (p: { x: number; y: number }, w: number, h: number, cx: number, cy: number, r: number) => {
+    const dx = Math.max(p.x - cx, 0, cx - (p.x + w));
+    const dy = Math.max(p.y - cy, 0, cy - (p.y + h));
+    return dx * dx + dy * dy < r * r;
+  };
+  const chart = { W: 330, left: 40, floor: 196, r: 8 };
+
+  it("goes beside the day's line, right of it where there is room, else left of it, off the count axis", () => {
+    expect(boxPlace(100, [12, 180], { ...chart, boxW: 120, boxH: 70 })).toEqual({ x: 114, y: 0 });
+    expect(boxPlace(300, [12, 180], { ...chart, boxW: 120, boxH: 70 })).toEqual({ x: 166, y: 0 });
+    // Left of the line it would cover the counts on the axis: it goes over or under the points instead.
+    expect(boxPlace(180, [12, 180], { ...chart, boxW: 150, boxH: 70 })).toEqual({ x: 105, y: 26 });
+  });
+
+  it("on a phone with large text, where it fits beside neither, goes over or under the day's points", () => {
+    // The peak day: the main count at the top, the second near the floor; the box goes between them.
+    expect(boxPlace(185, [12, 180], { ...chart, boxW: 200, boxH: 76 })).toEqual({ x: 85, y: 26 });
+    // Both low: above them, at the top.
+    expect(boxPlace(185, [150, 180], { ...chart, boxW: 200, boxH: 76 })).toEqual({ x: 85, y: 0 });
+    // Both high: under them.
+    expect(boxPlace(185, [12, 20], { ...chart, boxW: 200, boxH: 76 })).toEqual({ x: 85, y: 34 });
+  });
+
+  it("never covers a marked point, and stays inside the chart, wherever it can", () => {
+    let placed = 0;
+    for (const W of [240, 330, 560, 900])
+      for (let at = 40; at <= W - 8; at += 13)
+        for (const ys of [[12], [12, 180], [100, 104], [20, 100, 190], [196, 196]])
+          for (const [boxW, boxH] of [[120, 60], [200, 76], [230, 90]] as const) {
+            const opts = { ...chart, W, boxW, boxH };
+            const p = boxPlace(at, ys, opts);
+            expect(p.x).toBeGreaterThanOrEqual(0);
+            expect(p.x + boxW).toBeLessThanOrEqual(W);
+            expect(p.y).toBeGreaterThanOrEqual(0);
+            // Covering a point is the last resort only: no band and no side had room.
+            if (ys.some((cy) => covers(p, boxW, boxH, at, cy, chart.r))) {
+              expect(at + 14 + boxW).toBeGreaterThan(W);
+              expect(at - 14 - boxW).toBeLessThan(0);
+              expect(p).toEqual({ x: boxStart(at, boxW, W), y: 0 });
+            } else placed++;
+          }
+    expect(placed).toBeGreaterThan(0);
+  });
+});
+
+describe("day box, centred", () => {
   it("stays inside the chart, centred over its day where there is room", () => {
     expect(boxStart(150, 100, 300)).toBe(100);
     // The last day of a phone's chart, with the text at 125 %: the box ends at the chart's edge.
@@ -121,6 +177,29 @@ describe("trend", () => {
     unmount();
     render(<TrendChart label="Gaps" series={[{ label: "Conversations", values: [3, Number.NaN, undefined as unknown as number], tone: "main" }]} days={["1", "2", "3"]} describe={() => ""} tip={() => ({ title: "", lines: [] })} />);
     expect(screen.getByRole("group", { name: "Gaps" }).querySelector("path")!.getAttribute("d")).not.toContain("NaN");
+  });
+
+  it("shows a period of one day as a dot for each series, under its centred day", () => {
+    render(
+      <TrendChart
+        label="One day"
+        series={[
+          { label: "Conversations", values: [4], tone: "main" },
+          { label: "To a person", values: [1], tone: "second" },
+        ]}
+        days={["16 Dec"]}
+        describe={() => ""}
+        tip={() => ({ title: "", lines: [] })}
+      />,
+    );
+    const svg = screen.getByRole("group", { name: "One day" }).querySelector("svg")!;
+    const dots = svg.querySelectorAll("circle");
+    expect(dots).toHaveLength(2);
+    expect(dots[0]!.getAttribute("cx")).toBe(dots[1]!.getAttribute("cx"));
+    expect(Number(dots[0]!.getAttribute("cy"))).toBeLessThan(Number(dots[1]!.getAttribute("cy")));
+    const day = [...svg.querySelectorAll("text")].find((t) => t.textContent === "16 Dec")!;
+    expect(day.getAttribute("text-anchor")).toBe("middle");
+    expect(day.getAttribute("x")).toBe(dots[0]!.getAttribute("cx"));
   });
 
   it("is one tab stop whose arrow keys, Home and End read the days", async () => {
