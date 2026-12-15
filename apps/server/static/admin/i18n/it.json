@@ -394,8 +394,6 @@
 "Expected behavior": "Comportamento atteso",
 "Export": "Esporta",
 "Export failed (HTTP {0})": "Esportazione non riuscita (HTTP {0})",
-"Export last 30 days (NDJSON)": "Esporta gli ultimi 30 giorni (NDJSON)",
-"Export last 30 days (CSV)": "Esporta gli ultimi 30 giorni (CSV)",
 "One JSON object per line, with every message: for developers and data requests.": "Un oggetto JSON per riga, con tutti i messaggi: per sviluppatori e richieste di accesso ai dati.",
 "Extra searches": "Ricerche aggiuntive",
 "Failed": "Non riuscite",
