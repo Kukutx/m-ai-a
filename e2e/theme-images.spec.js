@@ -1,4 +1,4 @@
-import { answeringAssistant, expect, openPage, seed, signIn, test } from "./helpers.js";
+import { answeringAssistant, expect, openCategory, openPage, seed, signIn, test } from "./helpers.js";
 
 // The theme's pictures of 1.0.49 (the header's image, the image beside the answers, the picture above the greeting):
 // set in the console's widget form, whose preview shows a frame where each goes, saved, and drawn by the widget on the
@@ -32,14 +32,20 @@ test("the console saves the three pictures and previews where each goes; the wid
   const form = page.locator("dialog[open]").last();
   const preview = form.locator(".wl");
   await expect(preview.locator(".wl-avatar.own")).toHaveCount(0);
-  await expect(preview.locator(".wl-chat")).toHaveCount(0);
+  // The start of the conversation, without the welcome page's picture.
+  await expect(preview.locator(".wl-chat .wl-bubble")).not.toHaveCount(0);
+  await expect(preview.locator(".wl-welcome")).toHaveCount(0);
+  // The welcome picture belongs to the welcome page.
+  await openCategory(page, "Appearance");
+  await form.locator('[name="theme.welcomeStyle"]').selectOption("hero");
+  await openCategory(page, "Images");
   await form.getByLabel("Header image (optional)").fill(MARK);
   await expect(preview.locator(".wl-avatar.own svg")).toBeVisible();
   await form.getByLabel("Image beside the answers (optional)").fill(MARK);
   await expect(preview.locator(".wl-answer-icon svg")).toBeVisible();
   await form.getByLabel("Picture in the welcome message (optional)").fill(MASCOT);
   await expect(preview.locator(".wl-welcome svg")).toBeVisible();
-  await form.locator("fieldset", { has: page.locator("legend", { hasText: "Icon of the button and the header" }) }).screenshot({ path: info.outputPath("console-pictures.png") });
+  await form.locator('.sf-panel[data-section="images"]').screenshot({ path: info.outputPath("console-pictures.png") });
   await form.getByRole("button", { name: "Save" }).click();
   await expect.poll(theme).toMatchObject({ headerIconUrl: MARK, messageIconUrl: MARK, welcomeImageUrl: MASCOT });
 
@@ -88,6 +94,9 @@ test("the console saves the three pictures and previews where each goes; the wid
   await openPage(page, "widgets");
   await page.locator("tr", { hasText: "Pictures e2e" }).getByRole("button", { name: "Edit" }).click();
   const again = page.locator("dialog[open]").last();
+  await openCategory(page, "Appearance");
+  await again.locator('[name="theme.welcomeStyle"]').selectOption("hero");
+  await openCategory(page, "Images");
   for (const label of ["Header image (optional)", "Image beside the answers (optional)", "Picture in the welcome message (optional)"]) await again.getByLabel(label).fill("");
   await again.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => Object.keys(await theme()).filter((k) => ["headerIconUrl", "messageIconUrl", "welcomeImageUrl"].includes(k))).toEqual([]);
