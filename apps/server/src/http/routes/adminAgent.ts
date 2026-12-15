@@ -646,20 +646,24 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Conversations, resolved by the assistant, handoffs, unanswered questions and ratings for the last `days` calendar days " +
         "(today included) in time zone `tz` (an IANA name such as Europe/Rome; default UTC; 400 for a UTC offset), the same counts for the period before, " +
-        "a daily series and what needs a person.",
+        "a daily series and what needs a person. " +
+        "For a person limited to some sites (1.0.51), those sites' figures and paused sites; failed sources, tools and ending models are shared and stay.",
       auth: "admin", query: OverviewQuery, response: { status: 200, schema: Overview },
     },
-    async (c, { query }) => c.json(await overview(sql, tid(c), query.days, await checkedTimeZone(query.tz), s.cfg.MODEL_EXPIRY_WARNING_DAYS)));
+    async (c, { query }) =>
+      c.json(await overview(sql, tid(c), query.days, await checkedTimeZone(query.tz), s.cfg.MODEL_EXPIRY_WARNING_DAYS, c.get("actor").widgetScope ?? null)));
 
   route(app, {
       method: "get", path: "/v1/admin/capacity", tag: A, summary: "Health and forecast",
       description:
         "For the last `days` calendar days in time zone `tz` and the period before: answers, failures, tokens, which models answered " +
         "(cloud, local or quotes-only) and how often one failed over, time to the first word, each widget's daily token budget with a " +
-        "projection, storage, an estimated cost when connected models have prices, and alerts as stable codes with parameters.",
+        "projection, storage, an estimated cost when connected models have prices, and alerts as stable codes with parameters. " +
+        "For a person limited to some sites (1.0.51), those sites' answers, budgets and files; the knowledge base, models and settings stay whole.",
       auth: "admin", query: OverviewQuery, response: { status: 200, schema: CapacityReport },
     },
-    async (c, { query }) => c.json(await capacity({ sql, models: s.models, cfg: s.cfg, key: s.secretsKey }, tid(c), query.days, await checkedTimeZone(query.tz))));
+    async (c, { query }) =>
+      c.json(await capacity({ sql, models: s.models, cfg: s.cfg, key: s.secretsKey }, tid(c), query.days, await checkedTimeZone(query.tz), new Date(), c.get("actor").widgetScope ?? null)));
 
   route(app, {
       method: "get", path: "/v1/admin/usage/export", tag: A, summary: "Usage per hour, day or month (CSV or JSON)",
@@ -671,13 +675,14 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "without a price answered). `from` (included) and `to` (left out, default now) are days, read as midnight in `tz`, or moments with their offset. " +
         "At most 31 days with `bucket=hour`, 366 otherwise (400 `range_too_long`); 400 `range_empty` when `to` is not after `from`. Buckets and groups " +
         "without activity are left out. `format=csv` gives a spreadsheet file (UTF-8 with a byte order mark; `separator=semicolon` for spreadsheets " +
-        "that expect `;` and decimal commas); text cells that start like a formula get a leading apostrophe.",
+        "that expect `;` and decimal commas); text cells that start like a formula get a leading apostrophe. " +
+        "For a person limited to some sites (1.0.51), those sites' runs and conversations only, without model calls outside runs.",
       auth: "admin", query: UsageExportQuery,
       response: { status: 200, schema: UsageExport, also: [{ contentType: "text/csv" }] },
     },
     async (c, { query }) => {
       const tz = await checkedTimeZone(query.tz);
-      const data = await usageExport({ sql, models: s.models, cfg: s.cfg }, tid(c), { from: query.from, to: query.to, bucket: query.bucket, by: query.by, tz });
+      const data = await usageExport({ sql, models: s.models, cfg: s.cfg }, tid(c), { from: query.from, to: query.to, bucket: query.bucket, by: query.by, tz, sites: c.get("actor").widgetScope ?? null });
       if (query.format === "json") return c.json(data);
       const name = `usage-${data.from.slice(0, 10)}-${data.to.slice(0, 10)}-${query.bucket}-${query.by}.csv`;
       return c.body(usageCsv(data, query.separator), 200, {

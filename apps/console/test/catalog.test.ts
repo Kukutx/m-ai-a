@@ -185,7 +185,9 @@ describe("the look lives in the tokens", () => {
   });
 
   it("loads no font from Google's servers: the fonts are served from the console", () => {
-    expect(scan((line) => /fonts\.(?:googleapis|gstatic)\.com/.test(line))).toEqual([]);
+    // A plain search for the hosts anywhere in a line (a pattern would read as a URL check to code scanning).
+    const hosts = ["fonts.googleapis.com", "fonts.gstatic.com"];
+    expect(scan((line) => hosts.some((h) => line.includes(h)))).toEqual([]);
   });
 
   it("draws the decoration only where nothing is read: an aria-hidden element without children, in the flow", () => {

@@ -100,7 +100,7 @@ function scopeDialog(u, widgets) {
           }
         }),
     },
-    h("p", { class: "muted", style: "margin-top:0", text: tx("They see only the requests, conversations and insights of these sites. Erasing a visitor's data across every site is not available to them.") }),
+    h("p", { class: "muted", style: "margin-top:0", text: tx("They see only the requests, conversations, insights and figures of these sites, without the question topics, which cover every site. Erasing a visitor's data across every site is not available to them.") }),
     h("label", { class: "check" }, all, tx("Every site")),
     h("label", { class: "check" }, some, tx("Only these sites")),
     list,

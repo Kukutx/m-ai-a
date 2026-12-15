@@ -8,6 +8,7 @@ import { isCalendarDay, USAGE_EXPORT_MAX_DAYS, type UsageBucket, type UsageExpor
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { badRequest } from "../lib/errors.js";
+import { inSites, type Sites } from "../lib/siteFilter.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { deploymentKind } from "./capacity.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "./fewAtATime.js";
@@ -26,6 +27,11 @@ export interface UsageExportRequest {
   by: UsageGroup;
   /** An IANA zone the database knows (checked by the route). */
   tz: string;
+  /**
+   * A person limited to some sites (1.0.51): those sites' runs and conversations only, and no model calls outside runs
+   * (they belong to no site).
+   */
+  sites?: Sites;
 }
 
 /**
@@ -105,7 +111,8 @@ export async function usageExport(d: UsageExportDeps, tenantId: string, q: Usage
   // The group of a run: its conversation's assistant, its widget, or the model that answered it.
   const runKey = by === "assistant" ? sql`cv.assistant_id` : by === "widget" ? sql`r.widget_id` : by === "connection" ? sql`r.deployment_id` : sql`NULL::text`;
   const runJoin = by === "assistant" ? sql`JOIN conversations cv ON cv.id = r.conversation_id` : sql``;
-  const inRange = sql`r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND r.created_at < ${to}`;
+  const sites = q.sites ?? null;
+  const inRange = sql`r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND r.created_at < ${to}${inSites(sql, sites, sql`r.widget_id`)}`;
   const helperList = sql`CASE WHEN jsonb_typeof(r.timings->'helpers') = 'array' THEN r.timings->'helpers' ELSE '[]'::jsonb END`;
   const convKey = by === "assistant" ? sql`c.assistant_id` : by === "widget" ? sql`c.widget_id` : sql`NULL::text`;
 
@@ -130,7 +137,10 @@ export async function usageExport(d: UsageExportDeps, tenantId: string, q: Usage
       WHERE ${inRange} AND jsonb_typeof(r.timings->'helpers') = 'array'
       GROUP BY 1, 2, 3`,
     // Model calls outside runs (topic reports, reply drafts, quality tests, previews), counted per UTC hour.
-    () => sql<OtherUsage[]>`
+    () =>
+      sites
+        ? Promise.resolve([] as OtherUsage[])
+        : sql<OtherUsage[]>`
       SELECT ${b(sql`u.hour`)} AS b, u.deployment_id AS dep, sum(u.input_tokens)::float8 AS inp, sum(u.output_tokens)::float8 AS out
       FROM model_usage u WHERE u.tenant_id = ${tenantId} AND u.hour >= ${from} AND u.hour < ${to}
       GROUP BY 1, 2`,
@@ -139,14 +149,14 @@ export async function usageExport(d: UsageExportDeps, tenantId: string, q: Usage
       by === "connection"
         ? Promise.resolve([] as ConversationGroup[])
         : sql<ConversationGroup[]>`
-      WITH c AS (${conversationsIn(sql, tenantId, from, to)})
+      WITH c AS (${conversationsIn(sql, tenantId, from, to, sites)})
       SELECT ${b(sql`c.created_at`)} AS b, ${convKey} AS k, count(*)::int AS conversations,
         count(*) FILTER (WHERE handed)::int AS handoffs,
         count(*) FILTER (WHERE engaged AND NOT handed AND NOT down AND NOT gap)::int AS resolved
       FROM c GROUP BY 1, 2`,
     () => sql<{ id: string; name: string }[]>`SELECT id, name FROM tenants WHERE id = ${tenantId}`,
     () => (by === "assistant" ? sql<{ id: string; name: string }[]>`SELECT id, name FROM assistants WHERE tenant_id = ${tenantId}` : Promise.resolve([])),
-    () => (by === "widget" ? sql<{ id: string; name: string }[]>`SELECT id, name FROM widgets WHERE tenant_id = ${tenantId}` : Promise.resolve([])),
+    () => (by === "widget" ? sql<{ id: string; name: string }[]>`SELECT id, name FROM widgets WHERE tenant_id = ${tenantId}${inSites(sql, sites, sql`id`)}` : Promise.resolve([])),
     () =>
       sql<{ id: string; name: string; provider: string; base_url: string | null; input_price_per_mtok: number | null; output_price_per_mtok: number | null }[]>`
         SELECT id, name, provider, base_url, input_price_per_mtok, output_price_per_mtok FROM model_connections WHERE tenant_id = ${tenantId}`,
