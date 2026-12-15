@@ -1,4 +1,4 @@
-// The new console (React, preview at /console/, CONSOLE_PREVIEW on in start-server.mjs): a person signs in with a
+// The new console (React, preview at /console/), against the server with CONSOLE_PREVIEW on (e2e/preview.js): a person signs in with a
 // password, sets up the authenticator app (QR and key), keeps the recovery codes, sees Widgets, signs out and back in
 // with a recovery code. On a phone (390x844, browser text at 130 %, Italian) and a laptop (1366x768, English), light.
 // Each screen: no sideways scrolling, no serious axe finding (WCAG 2.2 AA), no credential in the browser's storage.
@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { clearSignInLimits, expect, seed, test } from "./helpers.js";
+import { preview } from "./preview.js";
 
 const PW = "a quiet bookshelf in the corner";
 const server = join(import.meta.dirname, "..", "apps", "server");
@@ -14,9 +15,9 @@ const otp = await import(pathToFileURL(createRequire(join(server, "package.json"
 const { Secret, TOTP } = otp.TOTP ? otp : otp.default;
 const codeOf = (key) => new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(key.replace(/\s/g, "")) }).generate();
 
-test.beforeEach(() => clearSignInLimits());
+test.beforeEach(() => clearSignInLimits(preview.database));
 
-const admin = (request, method, path, data) => request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed().adminKey}` }, data });
+const admin = (request, method, path, data) => request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed(preview.state).adminKey}` }, data });
 
 /** A new Admin with a password and no second factor yet: their first sign-in asks to set one up. */
 async function newAdmin(request, baseURL) {
