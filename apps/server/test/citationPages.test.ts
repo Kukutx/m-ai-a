@@ -406,6 +406,32 @@ describe("citations of one page", () => {
     }
   });
 
+  it("reads a number written as a link to its passage's page as that marker, and keeps any other link as written", () => {
+    // As a model wrote it on a portal (1 answer in 6): the pages behind those numbers were missing under the answer.
+    const r = citedAnswer(
+      "Si richiede all'anagrafe [1]. Si accede con SPID [3](https://comune.example/servizi/spid). La TARI si paga in due rate [4](https://comune.example/servizi/tari/).",
+      card,
+    );
+    expect(r.text).toBe("Si richiede all'anagrafe [1]. Si accede con SPID [3]. La TARI si paga in due rate [4].");
+    expect(indexes(r)).toEqual([1, 3, 4]);
+    // The page as pageAddress reads it (a fragment, a title), and its other number goes to its first, as a marker's does.
+    expect(citedAnswer('Si richiede [1]. Costa [2](https://comune.example/servizi/carta-identita#costi "Costi").', card).text).toBe("Si richiede [1]. Costa [1].");
+    // Kept as written, citing nothing: a link to another page, a number no passage has, a leading zero, one in code.
+    for (const answer of [
+      "Si accede con SPID [3](https://comune.example/servizi/tari).",
+      "Si accede con SPID [9](https://comune.example/servizi/spid).",
+      "Si accede con SPID [03](https://comune.example/servizi/spid).",
+      "Usa `[3](https://comune.example/servizi/spid)` qui.",
+    ]) {
+      expect(citedAnswer(answer, card).text, answer).toBe(answer);
+      expect(indexes(citedAnswer(answer, card)), answer).toEqual([]);
+    }
+    // An answer that cites nothing (a refusal) keeps its links.
+    expect(citedAnswer("Non lo so: vedi [3](https://comune.example/servizi/spid).", card, false).text).toBe("Non lo so: vedi [3](https://comune.example/servizi/spid).");
+    // What an evaluation's "Must cite" counts.
+    expect(citedPassages("Si accede con SPID [3](https://comune.example/servizi/spid).", card).map((c) => c.index)).toEqual([3]);
+  });
+
   it("reads a marker once as written: one that goes never joins the text around it into an address, a label or a definition", () => {
     for (const [answer, text] of [
       // A group that goes keeps apart nothing: the groups it stood between are one.
@@ -665,6 +691,11 @@ describe("the answer as it streams", () => {
     "~~~~~\na [1]\n~~~\nDopo [7] e [2].",
     // After a group in parentheses a list comma is text, also where a run is cut.
     "([8] [7]) [8] ([8]) 8:30 [2] [6] ([9]) , [5] [5]、[7]",
+    // A number as a link's text: a marker when it leads to its passage's page, else a link.
+    "Si richiede [1]. Costa [2](https://comune.example/servizi/carta-identita). SPID [3](https://comune.example/servizi/spid/).",
+    'Costa [1] [2](https://comune.example/servizi/carta-identita#costi "Costi") e [3](https://comune.example/servizi/spid).',
+    "Vedi [3](https://comune.example/servizi/tari) e [9](https://comune.example/servizi/spid) poi [1].",
+    "[4](https://comune.example/servizi/tari/anagrafe/prenotazione-appuntamento?servizio=carta-identita)",
   ];
 
   it("ends with the text that is stored, the source list the store removes apart, however the answer comes in pieces", () => {

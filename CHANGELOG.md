@@ -27,6 +27,10 @@ All notable changes are documented here. The project follows [Semantic Versionin
 - **Drafts say what was left out.** When sentences that spoke as the assistant or about the search are dropped from a draft, the person is told how many (`removed` in the response), to check nothing is missing. Italian words such as «ai», «bottone» or «assistente sociale» are not taken for speaking as an AI.
 - **A site limit survives a role change.** Making a limited person an admin keeps their sites stored, unused while they are admin, and back in force when they go back to their role.
 
+### Fixes
+
+- Citations: a source number written as a link to its own page («[12](https://…)», as a model sometimes writes it) counts as source 12 and shows as its marker. Before, that page was missing from the sources under the answer and from what evaluations count for «Must cite», and the number showed as a link. A link to another page, or with a number no passage has, stays a link. The answer instructions also ask for source numbers as plain text, never as a link's text.
+
 ### Known issues
 
 - The console sets its text sizes in pixels, so the browser's font size setting does not enlarge it; page zoom (Ctrl and +) does.
