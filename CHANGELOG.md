@@ -32,6 +32,10 @@ All notable changes are documented here. The project follows [Semantic Versionin
 - **A site limit survives a role change.** Making a limited person an admin keeps their sites stored, unused while they are admin, and back in force when they go back to their role.
 - **The new console in the M-AI-A look.** The new console (`/console/`, still a preview) takes the designer's look as its default theme: Poppins and Outfit, served with the console and never from Google; her colours, kept where they reach WCAG 2.2 AA and adjusted where they do not (the field border, the primary as text); her gradient on the main buttons, readable at every point; a dark scheme from her hues; the side menu, the phone bar and the pages in her shapes. An organization's colour follows her rule for customers and stays readable in both schemes; on a dark page its buttons are lightened until they stand apart from the card. A second built-in theme, *institutional* (blue, the platform's fonts, flat buttons, small corners), shows the look is a setting, not wired into the pages; choosing it per installation comes with a later server setting, and until then every installation shows the default.
 
+### Fixes
+
+- Citations: a source number written as a link to its own page («[12](https://…)», as a model sometimes writes it) counts as source 12 and shows as its marker. Before, that page was missing from the sources under the answer and from what evaluations count for «Must cite», and the number showed as a link. A link to another page, to another item's own address on that page (told apart by its `#` fragment), or with a number no passage has, stays a link. Where a widget hides sources (`features.sources` off) such a number is hidden like every marker, its link included. The answer instructions also ask for source numbers as plain text, never as a link's text.
+
 ### Known issues
 
 - The console sets its text sizes in pixels, so the browser's font size setting does not enlarge it; page zoom (Ctrl and +) does.

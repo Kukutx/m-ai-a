@@ -63,14 +63,17 @@ describe("nothing changes while nothing new is set", () => {
     const search = " When the user asks which events there are, or how many, on a date or in a period, call it with `from` and `to` worked out from the current date: list only events whose dates fall in that period, and give how many there are from the count it returns, never one of your own or one no result states.";
     const dates = " An event's own days are event_start and event_end, with event_start_when and event_end_when.";
     const order = "by their event days, else a date";
+    // 1.0.51: source numbers as plain text, never as a link's text.
+    const plain = ", as plain text and never as a link's text";
     for (const [name, p] of promptCases(AnswerStyle.parse)) {
       if (p.system) {
         const prompt = buildSystemPrompt(p.system);
         expect(prompt.includes(search), name).toBe(Boolean(p.system.tools?.search));
         expect(prompt, name).toContain(dates);
         expect(prompt, name).toContain(order);
-        // Keep checking every byte outside the three additions for dated events.
-        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date"));
+        expect(prompt, name).toContain(plain);
+        // Keep checking every byte outside the three additions for dated events and the one on source numbers.
+        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, ""));
       } else now[name] = digest(buildUserTurn(p.user!));
     }
     expect(Object.keys(now).length).toBeGreaterThan(400);
