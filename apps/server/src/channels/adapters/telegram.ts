@@ -51,7 +51,7 @@ export const telegram: ChannelAdapter = {
   docsUrl: "https://core.telegram.org/bots/api",
   fields: [
     { name: "botToken", kind: "secret", label: "Bot token", required: true, default: null, help: "From @BotFather (/newbot). Paste it here only, never in chat or mail.", helpUrl: "https://core.telegram.org/bots/features#botfather" },
-    { name: "webhookSecret", kind: "generated", label: "Webhook secret", required: true, default: null, shown: false, help: "Sent by Telegram with every call; set by Register." },
+    { name: "webhookSecret", kind: "generated", label: "Webhook secret", required: true, default: null, shown: false, renewWith: ["botToken"], help: "Sent by Telegram with every call; set by Register." },
     { name: "apiBaseUrl", advanced: true, kind: "url", label: "Bot API address", required: true, default: "https://api.telegram.org", hosts: ["api.telegram.org"], help: "Telegram's, or your own Bot API server." },
     { name: "groups", kind: "boolean", label: "Answer in groups", required: false, default: false, help: "Off: private chats only. On: in groups the bot answers only when mentioned or replied to (keep its privacy mode on)." },
     { name: "typing", kind: "boolean", label: "Show \"typing…\"", required: false, default: true, help: "While an answer is written the person sees \"typing…\" (sendChatAction)." },

@@ -461,7 +461,7 @@ export function errorNotice(err, form) {
   // A mistake found in the browser (such as JSON that does not parse) stays marked on its control.
   if (form && err?.field instanceof HTMLElement && form.contains(err.field)) {
     markField(err.field, err.message);
-    err.field.focus();
+    reveal(err.field);
   }
   return h("div", { class: "notice error pre", role: "alert", "data-session-ended": err?.code === "session_ended" }, p.text, technicalDetails(p.technical));
 }
@@ -499,7 +499,13 @@ function markFields(form, fields) {
     markField(el, text);
     first ??= el;
   }
-  first?.focus();
+  if (first) reveal(first);
+}
+
+/** Gives a control the focus, opening the folded groups around it first («Advanced settings»), so its mark is seen. */
+function reveal(el) {
+  for (let d = el.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
+  el.focus();
 }
 
 /** JSON.parse with a plain message that says where the mistake is; `input`, when given, is marked with it. */

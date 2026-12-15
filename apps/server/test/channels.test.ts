@@ -644,14 +644,65 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     await sql`UPDATE channel_outbound SET created_at = now() - interval '8 days' WHERE id = ${out(late.id).id}`;
     await admin("POST", `/conversations/${conv}/release`, { resolve: true }, 200);
     await play([msg("+390027", "Back again")]);
-    const sent = await waitFor(() => sentTo("+390027").length >= 4 && sentTo("+390027"));
-    expect(sent.slice(1)).toEqual([T.joined.replace("{name}", "Marco"), T.closed, "Answer to: Back again"]);
+    const sent = await waitFor(() => sentTo("+390027").length >= 3 && sentTo("+390027"));
+    // Neither reply goes: nor does the line saying Marco answers.
+    expect(sent.slice(1)).toEqual([T.closed, "Answer to: Back again"]);
     const after = await admin("GET", `/conversations/${conv}/channel`, undefined, 200);
     const state = (id: string) => after.items.find((i: { messageId: string | null }) => i.messageId === id);
     expect(state(withdrawn.id)).toMatchObject({ state: "cancelled" });
     expect(state(late.id)).toMatchObject({ state: "failed", error: "expired", expiresAt: null });
     // Withdrawn is not "not delivered"; expired is.
     expect(after.failed).toBe(1);
+  });
+
+  it("sends «X is answering you» kept for the person's next message only with a reply of X's, or while X still holds the chat", async () => {
+    const T2 = T.joined.replace("{name}", "Marco");
+    // The kinds of the texts kept, once these are all.
+    const kept = async (conv: string, kinds: string[]) =>
+      waitFor(async () => {
+        const c = await admin("GET", `/conversations/${conv}/channel`, undefined, 200);
+        const now = c.items.filter((i: { state: string }) => i.state === "kept").map((i: { kind: string }) => i.kind);
+        return c.waiting === 0 && JSON.stringify(now) === JSON.stringify(kinds) && c;
+      }, 10_000, `kept: ${kinds.join(", ")}`);
+    const closedWindow = async (to: string) => {
+      await play([msg(to, "Question")]);
+      await waitFor(() => sentTo(to).length === 1);
+      const t = await threadOf(to);
+      await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t!.id}`;
+      return t!.conversation_id!;
+    };
+    // Marco replies after the window closed (a long reply: two texts), withdraws it, closes the request; the person writes again.
+    const a = await closedWindow("+390031");
+    const reply = await admin("POST", `/conversations/${a}/reply`, { content: `I am on it.\n\n${"word ".repeat(816)}`, displayName: "Marco" }, 201);
+    const before = await kept(a, ["note", "reply", "reply"]);
+    const out = before.items.find((i: { messageId: string | null }) => i.messageId === reply.id);
+    await admin("POST", `/conversations/${a}/channel/outgoing/${out.id}/cancel`, undefined, 200);
+    // Nothing waits any more, as the Inbox and the Channels page say.
+    const now = await admin("GET", `/conversations/${a}/channel`, undefined, 200);
+    expect(now).toMatchObject({ kept: 0, waitingForContact: false });
+    expect(now.items.find((i: { kind: string }) => i.kind === "note")).toMatchObject({ state: "cancelled" });
+    await admin("POST", `/conversations/${a}/release`, { resolve: true }, 200);
+    await kept(a, ["ended"]);
+    await play([msg("+390031", "Thanks, still there?")]);
+    await waitFor(() => sentTo("+390031").length >= 3, 10_000, "the closed line and the answer");
+    expect(sentTo("+390031").slice(1)).toEqual([T.closed, "Answer to: Thanks, still there?"]);
+    // Marco takes it over after the window closed and hands it back without writing: the line is withdrawn then.
+    const b = await closedWindow("+390032");
+    await admin("POST", `/conversations/${b}/assign`, { displayName: "Marco" }, 200);
+    await kept(b, ["note"]);
+    await admin("POST", `/conversations/${b}/release`, { resolve: false }, 200);
+    await kept(b, ["ended"]);
+    await play([msg("+390032", "Anyone?")]);
+    await waitFor(() => sentTo("+390032").length >= 3, 10_000, "the handed-back line and the answer");
+    expect(sentTo("+390032").slice(1)).toEqual([T.released, "Answer to: Anyone?"]);
+    // While Marco still holds it, the line goes when the person writes: Marco answers them.
+    const c = await closedWindow("+390033");
+    await admin("POST", `/conversations/${c}/assign`, { displayName: "Marco" }, 200);
+    await kept(c, ["note"]);
+    await play([msg("+390033", "Hello?")]);
+    await waitFor(() => sentTo("+390033").length >= 2, 10_000, "the joined line");
+    expect(sentTo("+390033").slice(1)).toEqual([T2]);
+    for (const to of ["+390031", "+390032"]) expect(sentTo(to)).not.toContain(T2);
   });
 
   it("shows a person's number and name only to roles that may reply (agent), not to analyst or editor", async () => {

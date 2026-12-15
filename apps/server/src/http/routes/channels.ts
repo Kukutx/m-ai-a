@@ -26,6 +26,7 @@ import { SIMULATOR_SIGNATURE } from "../../channels/adapters/simulator.js";
 import {
   connectionDeps,
   getConnection,
+  noReplyAfterJoined,
   noteConnection,
   resolveConnection,
   saveConnection,
@@ -161,7 +162,8 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Creates or changes the connection: the adapter (`provider`), settings and secrets (write-only: a value replaces, null clears, one left " +
         "out is kept; never returned, logged or written to the audit log). Generated values (a verify token, a webhook secret) are made on " +
-        "creation and when the provider changes; one shown to copy (`generated`) may be replaced with a value of yours. A saved secret is only " +
+        "creation and when the provider changes, and one that goes with a secret (`renewWith`: a webhook secret with its bot token) when that " +
+        "secret changes; one shown to copy (`generated`) may be replaced with a value of yours. A saved secret is only " +
         "sent to the address it was saved for: changing an address field (`url`) to another origin clears each secret sent there (the field's " +
         "`sentTo` in GET /v1/admin/channels/adapters) that the same request does not send again, and a generated one is made again; `secrets` " +
         "and `missing` in the answer show what to enter. In production (NODE_ENV=production) an address must be https:// to the provider's own " +
@@ -328,14 +330,26 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/conversations/{id}/channel/outgoing/{outId}/cancel", tag: A, summary: "Withdraw a text kept for the person's next message",
       description:
         "A text written after the reply window closed waits for the person to write again (`kept`); this withdraws it (`cancelled`) so it is " +
-        "never sent. Needs `conversations:reply`. 409 `not_kept` for a text that is not kept (sent, failed, or being sent).",
+        "never sent, with the rest of the same reply when it went in several texts, and the line saying who answers when no reply of " +
+        "theirs is left. Needs `conversations:reply`. 409 `not_kept` for a text that is not kept (sent, failed, or being sent).",
       auth: "admin", response: { status: 200, schema: z.object({ state: z.literal("cancelled") }) },
     },
     async (c) => {
       const t = await channelThreadOf(c);
+      // One statement: the reply (each of its texts), and the «X is answering you» line it leaves without a reply.
       const [row] = await sql<{ id: string }[]>`
-        UPDATE channel_outbound SET state = 'cancelled' WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")} AND thread_id = ${t.id}
-          AND id = ${param(c, "outId")} AND state = 'kept' RETURNING id`;
+        WITH gone AS (
+          UPDATE channel_outbound o SET state = 'cancelled' FROM channel_outbound w
+          WHERE w.tenant_id = ${tid(c)} AND w.conversation_id = ${param(c, "id")} AND w.thread_id = ${t.id} AND w.id = ${param(c, "outId")} AND w.state = 'kept'
+            AND o.thread_id = w.thread_id AND o.state = 'kept'
+            AND (o.id = w.id OR (w.source LIKE 'msg:%' AND split_part(o.source, '#', 1) = split_part(w.source, '#', 1)))
+          RETURNING o.id),
+        lone AS (
+          UPDATE channel_outbound j SET state = 'cancelled'
+          WHERE j.thread_id = ${t.id} AND j.conversation_id = ${param(c, "id")} AND j.state = 'kept' AND j.source LIKE 'joined:%'
+            AND EXISTS (SELECT 1 FROM gone) AND j.id NOT IN (SELECT id FROM gone) AND ${noReplyAfterJoined(sql, sql`SELECT id FROM gone`)}
+          RETURNING j.id)
+        SELECT id FROM gone WHERE id = ${param(c, "outId")}`;
       if (!row) {
         const [exists] = await sql`SELECT 1 FROM channel_outbound WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")} AND id = ${param(c, "outId")}`;
         if (!exists) throw notFound("outgoing text");

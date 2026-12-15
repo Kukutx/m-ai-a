@@ -387,10 +387,14 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       const first = text(4242, "Question to the first bot");
       expect((await post(first)).status).toBe(200);
       await waitFor(() => model.questions.includes("Question to the first bot"), 10_000, "the first bot's question");
-      // Another bot on the same channel (a new token, same address): its update_ids start their own count.
+      // Another bot on the same channel (a new token, same address, registered with its own new secret): its update_ids start their own count.
       await admin("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: {}, secrets: { botToken: "999999:AAH-other-token-abcdefghijklmnopq" } }, 200);
+      await admin("POST", `/widgets/${id}/channel/register`, undefined, 200);
+      const renewed = String(telegramApi.calls.filter((c) => c.path.endsWith("/setWebhook")).at(-1)!.body!.secret_token);
+      expect(renewed).not.toBe(secret);
       const second = { update_id: first.update_id, message: { ...first.message, message_id: first.message.message_id + 1, text: "Question to the second bot" } };
-      expect((await post(second)).status).toBe(200);
+      const fromSecond = await req("POST", `/v1/channels/${id}/webhook`, { raw: JSON.stringify(second), headers: { "x-telegram-bot-api-secret-token": renewed } });
+      expect(fromSecond.status).toBe(200);
       await waitFor(() => model.questions.includes("Question to the second bot"), 10_000, "the second bot's question, with the first bot's update_id");
       // Deleted once no pass is at work on its messages: one meeting the delete in the database answers 503 busy.
       await s.channels!.idle();
@@ -440,6 +444,30 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
         redirector.close();
         other.close();
       }
+    });
+
+    it("makes a new webhook secret when the bot token changes, so the old bot's calls no longer pass", async () => {
+      const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name: "Telegram new bot", defaultLocale: "it" }, 201);
+      const id = w.widget.id;
+      const save = (botToken: string) =>
+        admin("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: { apiBaseUrl: `http://127.0.0.1:${TELEGRAM_PORT}` }, secrets: { botToken } }, 200);
+      const registered = async () => {
+        await admin("POST", `/widgets/${id}/channel/register`, undefined, 200);
+        return String(telegramApi.calls.filter((c) => c.path.endsWith("/setWebhook")).at(-1)!.body!.secret_token);
+      };
+      await save(BOT_TOKEN);
+      const first = await registered();
+      // The same token typed again is no change: the registered secret stays.
+      await save(BOT_TOKEN);
+      expect(await registered()).toBe(first);
+      await save("999999:AAH-another-bot-abcdefghijklmnopq");
+      const second = await registered();
+      expect(second).not.toBe(first);
+      const raw = JSON.stringify(text(1234, "from the old bot"));
+      expect((await req("POST", `/v1/channels/${id}/webhook`, { raw, headers: { "x-telegram-bot-api-secret-token": first } })).status).toBe(401);
+      expect((await req("POST", `/v1/channels/${id}/webhook`, { raw, headers: { "x-telegram-bot-api-secret-token": second } })).status).toBe(200);
+      await s.channels!.idle();
+      await admin("DELETE", `/widgets/${id}`, undefined, 204);
     });
   });
 
@@ -580,7 +608,8 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
   it("in production takes only https:// addresses of the provider's own host or of hosts the operator listed, and calls no other", async () => {
     const server = (extra: Record<string, string> = {}) => createApp(createServices(loadConfig({ ...ENV, NODE_ENV: "production", ...extra }), { sql, log: createLogger("silent"), models: s.models }));
     const prod = adminOn(server());
-    const listed = adminOn(server({ CHANNEL_PROVIDER_HOSTS: "bot-api.example.com, waba.gateway.example" }));
+    // Port 443 written out in the list is the host alone.
+    const listed = adminOn(server({ CHANNEL_PROVIDER_HOSTS: "bot-api.example.com:443, waba.gateway.example" }));
     const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name: "Production", defaultLocale: "en" }, 201);
     const id = w.widget.id;
     const put = (api: typeof prod, apiBaseUrl: string | undefined, status: number) =>
@@ -596,6 +625,7 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       expect((await put(api, "https://user:pass@api.telegram.org", 400)).error.details[0]).toMatchObject({ path: "settings.apiBaseUrl", reason: "channel_credentials" });
     }
     expect((await put(listed, "https://bot-api.example.com", 200)).settings.apiBaseUrl).toBe("https://bot-api.example.com");
+    expect((await put(listed, "https://bot-api.example.com:8443", 400)).error.details[0].reason).toBe("channel_host");
     expect((await put(listed, "http://bot-api.example.com", 400)).error.details[0].reason).toBe("channel_host");
     // Private networks allowed (for actions on an intranet) do not open the channel list.
     const intranet = adminOn(server({ OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true" }));

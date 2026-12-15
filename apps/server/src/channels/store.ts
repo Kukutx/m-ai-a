@@ -177,8 +177,8 @@ function checkValue(f: ChannelField, v: string | number | boolean | null, hosts:
 
 /**
  * Create or change a widget's connection. A secret sent replaces the saved one (null or "" clears it); one left out is
- * kept. Generated fields are made when missing (or when the provider changes) and may be replaced with a value of the
- * person's (a verify token already typed at the provider). A saved secret is only sent where it was saved for: an
+ * kept. Generated fields are made when missing (or when the provider changes, or a secret in their `renewWith` does) and
+ * may be replaced with a value of the person's (a verify token already typed at the provider). A saved secret is only sent where it was saved for: an
  * address field moved to another origin clears every secret sent to it (the field's `sentTo`) that this change does not
  * send again, each on its own (a generated one is made again). In production an address must be https:// to the
  * provider's own host or one of CHANNEL_PROVIDER_HOSTS (400 `channel_host`).
@@ -214,6 +214,7 @@ export async function saveConnection(
     if (sent !== undefined) settings[f.name] = checkValue(f, sent, hosts);
     else if (savedSettings[f.name] !== undefined) settings[f.name] = savedSettings[f.name]!;
   }
+  const savedSecrets = { ...secrets };
   for (const [name, value] of Object.entries(input.secrets)) {
     const f = adapter.fields.find((x) => x.name === name);
     if (!f || !isSecretField(f)) throw badRequest("invalid secrets", [{ path: `secrets.${name}`, message: "not a secret of this channel", code: "custom", reason: "channel_secret" }]);
@@ -231,6 +232,10 @@ export async function saveConnection(
       if (!secretMoves(was, now)) continue;
       for (const f of adapter.fields) if (isSecretField(f) && sentTo(f, u.name) && !sentNow.has(f.name)) delete secrets[f.name];
     }
+  }
+  // A value that goes with a secret is made again with a new one (another bot: its old webhook secret no longer passes).
+  for (const f of adapter.fields) {
+    if (f.kind === "generated" && !input.secrets[f.name] && f.renewWith?.some((n) => secrets[n] !== savedSecrets[n])) delete secrets[f.name];
   }
   for (const f of adapter.fields) if (f.kind === "generated" && !secrets[f.name]) secrets[f.name] = randomBytes(24).toString("base64url");
   const sealed = Object.keys(secrets).length ? encrypt(key, JSON.stringify(secrets)) : null;
@@ -296,6 +301,16 @@ export async function unregisterAll(list: { adapter: ChannelAdapter; conn: Conne
 export async function saveLearned(sql: Tx, widgetId: string, learned: Record<string, string | number | boolean | null>): Promise<void> {
   await sql`UPDATE channel_connections SET settings = settings || ${sql.json(learned as never)}, updated_at = now() WHERE widget_id = ${widgetId}`;
 }
+
+/**
+ * For a `joined:` line `j` («X is answering you»): no reply of X's (kept or waiting) follows it before the next such line.
+ * A line kept for the person's next message goes out only with a reply: one left without is withdrawn too. `besides`:
+ * replies withdrawn in the same statement, which it still sees as kept.
+ */
+export const noReplyAfterJoined = (sql: Tx, besides?: ReturnType<Tx>) => sql`NOT EXISTS (
+  SELECT 1 FROM channel_outbound r
+  WHERE r.thread_id = j.thread_id AND r.kind = 'reply' AND r.state IN ('kept', 'waiting') AND r.seq > j.seq ${besides ? sql`AND r.id NOT IN (${besides})` : sql``}
+    AND NOT EXISTS (SELECT 1 FROM channel_outbound n WHERE n.thread_id = j.thread_id AND n.source LIKE 'joined:%' AND n.seq > j.seq AND n.seq < r.seq))`;
 
 export async function noteConnection(sql: Tx, widgetId: string, what: { in?: true; out?: true; error?: string | null }): Promise<void> {
   await sql`

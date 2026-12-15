@@ -2561,7 +2561,7 @@
 "Not delivered: the person wrote STOP. Nothing is sent until they write again.": "未送达：对方发送了 STOP。在其再次发消息前不会发送任何内容。",
 "Not delivered: the channel refused it ({0}).": "未送达：渠道拒绝了这条消息（{0}）。",
 "no reason given": "未说明原因",
-"Ctrl+Enter to send. The reply window is closed: your reply waits until the person writes again.": "Ctrl+Enter 发送。回复时限已过：你的回复会等到对方再次发消息后才发送。",
+"Ctrl+Enter to send.": "Ctrl+Enter 发送。",
 "Ctrl+Enter to send. The person gets your reply on {0}.": "Ctrl+Enter 发送。对方会在 {0} 上收到你的回复。",
 "Withdraw this reply? It is not sent, even if the person writes again.": "撤回这条回复？即使对方再次发消息，它也不会被发送。",
 "Withdraw reply": "撤回回复",

@@ -263,13 +263,14 @@ const EnvSchema = z.object({
   /**
    * Channels (1.0.51): hosts a channel's provider address may use in production besides the providers' own
    * (api.telegram.org, graph.facebook.com), comma-separated: a partner gateway, your own Bot API server; `host:port` for
-   * a port other than 443. Empty: only the providers' own. OUTBOUND_ALLOW_PRIVATE_NETWORKS does not widen this list.
-   * Not needed outside production, where any host is taken.
+   * a port other than 443 (`host:443` is the host alone). Empty: only the providers' own. OUTBOUND_ALLOW_PRIVATE_NETWORKS
+   * does not widen this list. Not needed outside production, where any host is taken.
    */
   CHANNEL_PROVIDER_HOSTS: z
     .string()
     .default("")
-    .transform((v) => v.split(",").map((h) => h.trim().toLowerCase()).filter(Boolean))
+    // An address on port 443 is written without it (https://host), so the entry is the host alone.
+    .transform((v) => v.split(",").map((h) => h.trim().toLowerCase().replace(/:0*443$/, "")).filter(Boolean))
     .pipe(z.array(z.string().regex(/^[a-z0-9.-]+(?::\d{1,5})?$/, "host names, comma-separated (e.g. waba.example-gateway.com)"))),
   /** Days a channel's reply written after the provider's reply window closed waits for the person to write again; 0 = until they do. */
   CHANNEL_KEPT_DAYS: z.coerce.number().int().min(0).max(365).default(7),

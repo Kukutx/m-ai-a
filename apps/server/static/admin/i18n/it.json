@@ -2561,7 +2561,7 @@
 "Not delivered: the person wrote STOP. Nothing is sent until they write again.": "Non consegnato: la persona ha scritto STOP. Non viene inviato nulla finché non scrive di nuovo.",
 "Not delivered: the channel refused it ({0}).": "Non consegnato: il canale lo ha rifiutato ({0}).",
 "no reason given": "nessun motivo indicato",
-"Ctrl+Enter to send. The reply window is closed: your reply waits until the person writes again.": "Ctrl+Invio per inviare. La finestra di risposta è chiusa: la tua risposta resta in attesa finché la persona non scrive di nuovo.",
+"Ctrl+Enter to send.": "Ctrl+Invio per inviare.",
 "Ctrl+Enter to send. The person gets your reply on {0}.": "Ctrl+Invio per inviare. La persona riceve la tua risposta su {0}.",
 "Withdraw this reply? It is not sent, even if the person writes again.": "Ritirare questa risposta? Non verrà inviata, nemmeno se la persona scrive di nuovo.",
 "Withdraw reply": "Ritira la risposta",

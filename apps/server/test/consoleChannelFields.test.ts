@@ -1,20 +1,24 @@
 /**
- * Console, Channels (1.0.51): a required setting shows "*" after its name, and an error about it names the field
- * without the marker («Provider address: …», not «Provider address *: …»). The console modules run on a small
- * stand-in for the browser's DOM, in English.
+ * Console, Channels (1.0.51): the connection form's settings, drawn from an adapter's real field list. A required
+ * setting shows "*" after its name, and an error about it names the field without the marker («Provider address: …»,
+ * not «Provider address *: …»); a field folded under «Advanced settings» is opened and focused. The console modules run
+ * on a small stand-in for the browser's DOM, in English.
  */
 import { beforeAll, describe, expect, it } from "vitest";
+import { adapterInfo, adapterOf } from "../src/channels/adapters/index.js";
 
-/** Just enough of a DOM element for the console's h() helper and its error marks. */
+/** Just enough of a DOM element for the console's h() helper, its error marks and folds. */
 class El {
   tagName: string;
   children: (El | string)[] = [];
+  parentElement: El | null = null;
   attrs: Record<string, string> = {};
   dataset: Record<string, string> = {};
   style: Record<string, unknown> = { setProperty() {}, removeProperty() {} };
   classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
   className = "";
   hidden = false;
+  open = false;
   value = "";
   isConnected = true;
   private own: string | null = null;
@@ -28,14 +32,18 @@ class El {
     this.own = String(v);
     this.children = [];
   }
+  private adopt(c: (El | string)[]) {
+    for (const x of c) if (x instanceof El) x.parentElement = this;
+    return c;
+  }
   append(...c: (El | string)[]) {
-    this.children.push(...c);
+    this.children.push(...this.adopt(c));
   }
   prepend(...c: (El | string)[]) {
-    this.children.unshift(...c);
+    this.children.unshift(...this.adopt(c));
   }
   replaceChildren(...c: (El | string)[]) {
-    this.children = c;
+    this.children = this.adopt(c);
   }
   after() {}
   remove() {}
@@ -58,21 +66,38 @@ class El {
   }
   showModal() {}
   close() {}
-  contains() {
+  /** Every element under this one. */
+  all(): El[] {
+    return this.children.flatMap((c) => (c instanceof El ? [c, ...c.all()] : []));
+  }
+  contains(el: El) {
+    for (let p: El | null = el; p; p = p.parentElement) if (p === this) return true;
     return false;
+  }
+  /** Tag names only (`details`). */
+  closest(tag: string) {
+    for (let p: El | null = this; p; p = p.parentElement) if (p.tagName === tag.toUpperCase()) return p;
+    return null;
   }
   querySelector() {
     return null;
   }
-  querySelectorAll() {
+  /** `[name]` and `[data-error-id]` only. */
+  querySelectorAll(q: string) {
+    if (q === "[name]") return this.all().filter((e) => "name" in e.attrs);
+    if (q === "[data-error-id]") return this.all().filter((e) => e.dataset.errorId);
     return [];
   }
-  focus() {}
+  focus() {
+    (globalThis as { document: { activeElement: unknown } }).document.activeElement = this;
+  }
 }
 
-let settingField: (label: string, input: El, hint: unknown, required: boolean) => El;
+type Rows = { rows: (El | null)[]; inputs: Map<{ name: string }, El> };
+let settingRows: (adapter: unknown, c: unknown, write: boolean) => Rows;
 let errorNotice: (err: unknown, form: unknown) => El;
 let ApiError: new (status: number, body: unknown) => Error;
+const doc = { activeElement: null as unknown };
 
 beforeAll(async () => {
   const g = globalThis as Record<string, unknown>;
@@ -82,7 +107,7 @@ beforeAll(async () => {
   };
   g.HTMLElement = El;
   g.Event = class {};
-  g.document = {
+  g.document = Object.assign(doc, {
     documentElement: new El("html"),
     body: new El("body"),
     head: new El("head"),
@@ -94,7 +119,7 @@ beforeAll(async () => {
     querySelector: () => null,
     querySelectorAll: () => [],
     addEventListener() {},
-  };
+  });
   g.window = { addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
   g.localStorage = storage();
   g.sessionStorage = storage();
@@ -102,24 +127,36 @@ beforeAll(async () => {
   g.history = { replaceState() {} };
   Object.defineProperty(globalThis, "navigator", { value: { languages: ["en"], language: "en" }, configurable: true });
   // @ts-expect-error plain browser module without types
-  ({ settingField } = await import("../static/admin/views/channels.js"));
+  ({ settingRows } = await import("../static/admin/views/channels.js"));
   // @ts-expect-error plain browser module without types
   ({ errorNotice, ApiError } = await import("../static/admin/lib/ui.js"));
 });
 
 describe("console: channel settings", () => {
-  it("marks a required setting with * and names it without the mark in an error about it", () => {
-    const input = new El("input");
-    input.setAttribute("name", "settings.apiBaseUrl");
-    const label = settingField("Provider address", input, null, true);
-    expect(label.textContent).toBe("Provider address *");
-    expect(settingField("Bot token", new El("input"), null, false).textContent).toBe("Bot token");
-    const form = { querySelectorAll: (q: string) => (q === "[name]" ? [input] : []), contains: () => false };
+  it("marks a required setting with * and names it without the mark in an error, opening the fold it is in", () => {
+    // The Telegram form as the console draws it from GET /channels/adapters, for someone who may change it.
+    const telegram = JSON.parse(JSON.stringify(adapterInfo(adapterOf("telegram")!)));
+    const { rows, inputs } = settingRows(telegram, null, true);
+    const form = new El("form");
+    form.append(...rows.filter((r): r is El => r !== null));
+    const input = (name: string) => [...inputs].find(([f]) => f.name === name)![1];
+    // Each control's name for error texts has no marker; the label people see has it where the field is required.
+    const named = form.all().filter((e) => e.dataset.label);
+    expect(named.map((e) => e.dataset.label)).toEqual(expect.arrayContaining(["Bot token", "Provider address", "Answer in groups"]));
+    for (const e of named) expect(e.dataset.label, e.attrs.name).not.toMatch(/\*\s*$/);
+    expect(input("apiBaseUrl").parentElement!.textContent).toMatch(/^Provider address \*/);
+    expect(input("botToken").parentElement!.textContent).toMatch(/^Bot token \*/);
+    const fold = input("apiBaseUrl").closest("details")!;
+    expect(fold.open).toBe(false);
     const err = new ApiError(400, {
       error: { code: "bad_request", message: "invalid settings", details: [{ path: "settings.apiBaseUrl", code: "custom", reason: "channel_credentials", message: "an address without a user name or password" }] },
     });
     const text = errorNotice(err, form).textContent;
     expect(text).toContain("Provider address: write the address without a user name or password.");
     expect(text).not.toContain("*");
+    // The field the error names is under «Advanced settings»: opened, and the focus is on it.
+    expect(fold.open).toBe(true);
+    expect(doc.activeElement).toBe(input("apiBaseUrl"));
+    expect(input("apiBaseUrl").getAttribute("aria-invalid")).toBe("true");
   });
 });

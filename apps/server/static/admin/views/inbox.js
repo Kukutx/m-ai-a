@@ -272,7 +272,8 @@ async function conversationPane(pane, id, conv, canReply, refresh) {
   // Each reply's delivery line, by message id, filled from the channel state.
   const slots = new Map();
   const hintText = () => {
-    if (provider && chan?.window && !windowOpen(chan.window)) return tx("Ctrl+Enter to send. The reply window is closed: your reply waits until the person writes again.");
+    // A closed reply window is said once, in the box above the reply field.
+    if (provider && chan?.window && !windowOpen(chan.window)) return tx("Ctrl+Enter to send.");
     if (provider) return tx("Ctrl+Enter to send. The person gets your reply on {0}.", channelName(provider));
     // A visitor who no longer waits (the request ended) follows the conversation only while their chat is open.
     return conv.handoffEnded ? tx("Ctrl+Enter to send. The visitor sees it only if they still have the chat open.") : tx("Ctrl+Enter to send. The visitor sees your reply instantly.");

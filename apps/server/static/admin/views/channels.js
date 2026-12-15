@@ -78,7 +78,6 @@ const originOf = (url) => {
   }
 };
 
-/** A value to read or copy (an address, a token to paste at the provider): not a form field, so not a label. */
 /**
  * A channel setting's control with its name. A required one shows "*" after the name; error texts leave it out, since
  * they name the field by the control's data-label («Indirizzo del fornitore: …», not «Indirizzo del fornitore *: …»).
@@ -88,6 +87,7 @@ export function settingField(label, input, hint, required) {
   return field(required ? `${label} *` : label, input, hint);
 }
 
+/** A value to read or copy (an address, a token to paste at the provider): not a form field, so not a label. */
 const readout = (label, value, help, copy = true) =>
   h("div", { class: "row", style: "align-items:end" }, field(label, h("code", { class: "mono", style: "overflow-wrap:anywhere", text: value }), help), copy && value ? copyButton(value) : null);
 
@@ -285,10 +285,11 @@ async function newChannel(assistants, adapters) {
   const dlg = modal(tx("New channel"), form);
 }
 
-/** The connection: fields from the adapter, the address to paste at the provider, how answers read, and the state. */
-function connectionForm(w, c, assistants, adapters) {
-  const write = allowed("config:write");
-  const adapter = adapters.find((a) => a.id === c?.provider) ?? adapters[0];
+/**
+ * A connection's settings as form rows, drawn from the adapter's fields (`c`: the saved connection, or null), those rarely
+ * changed folded under «Advanced settings»; `inputs`: each field's control, by field.
+ */
+export function settingRows(adapter, c, write) {
   const inputs = new Map();
   const row = (f) => {
     const [label, help] = fieldText(f);
@@ -333,6 +334,14 @@ function connectionForm(w, c, assistants, adapters) {
   // Settings rarely changed (a gateway's address, an API version) are folded away.
   const advanced = adapter.fields.filter((f) => f.advanced).flatMap(row).filter(Boolean);
   const folded = h("details", { class: "fold" }, h("summary", { text: tx("Advanced settings") }), h("div", { style: "display:grid;gap:10px" }, advanced));
+  return { rows: [...adapter.fields.filter((f) => !f.advanced).flatMap(row), advanced.length ? folded : null], inputs };
+}
+
+/** The connection: fields from the adapter, the address to paste at the provider, how answers read, and the state. */
+function connectionForm(w, c, assistants, adapters) {
+  const write = allowed("config:write");
+  const adapter = adapters.find((a) => a.id === c?.provider) ?? adapters[0];
+  const { rows, inputs } = settingRows(adapter, c, write);
   const assistant = h("select", { name: "assistant" }, assistants.map((a) => h("option", { value: a.id, selected: a.id === w.assistantId, text: a.name })));
   const privacy = h("input", { name: "privacyUrl", type: "url", value: w.theme?.privacyUrl ?? "", placeholder: "https://example.com/privacy" });
   const ack = h("input", { name: "privacyAck", type: "checkbox", checked: w.theme?.privacyAck?.enabled === true });
@@ -448,8 +457,7 @@ function connectionForm(w, c, assistants, adapters) {
       h("legend", { text: tx("Connection") }),
       h("p", { class: "small muted", style: "margin:0" }, tx("Format: {0}.", adapterTitle(adapter)), " ", h("a", { href: adapter.docsUrl, target: "_blank", rel: "noopener", text: tx("Provider documentation") })),
       readout(tx("Address to paste at the provider"), c?.webhookUrl ?? "", adapter.capabilities.register ? tx("Set at the provider when you switch the channel on.") : tx("The provider sends the messages here. It must be this server's public https address."), write),
-      adapter.fields.filter((f) => !f.advanced).flatMap(row),
-      advanced.length ? folded : null,
+      rows,
     ),
     h(
       "fieldset",

@@ -47,7 +47,7 @@ import { cancelRequest, endWait } from "../runs/handoffWaits.js";
 import { availabilityText, hoursStatus, withPresence } from "../runs/hours.js";
 import type { ChannelAdapter, Choice, Connection, InboundMessage, InboundRequest, SendResult, UnreadKind } from "./adapter.js";
 import { adapterOf } from "./adapters/index.js";
-import { connectionDeps, connectionForCall, noteConnection, resolveConnection, type ConnectionRow } from "./store.js";
+import { connectionDeps, connectionForCall, noReplyAfterJoined, noteConnection, resolveConnection, type ConnectionRow } from "./store.js";
 import { composeForChannel, plainForMarkup, sourceLines, toChannelText, type Markup, type Part } from "./text.js";
 import { DEFAULT_TIMING, retryDelayMs, type ChannelTiming } from "./timing.js";
 
@@ -604,6 +604,7 @@ export class ChannelService {
     // The person wrote: replies kept since the window closed go out now, before anything else (those kept too long not).
     if (rows.some((r) => !late(r))) {
       await this.expireKept(ctx.t.id);
+      await this.dropLoneJoined(ctx);
       await sql`UPDATE channel_outbound SET state = 'waiting', next_attempt_at = now() WHERE thread_id = ${ctx.t.id} AND state = 'kept'`;
     }
     const conv = await this.currentConversation(ctx);
@@ -1144,6 +1145,8 @@ export class ChannelService {
       cursor = { at: m.created_at, id: m.id };
     }
     if (cursor) await this.saveThread(ctx, { out_cursor_at: cursor.at, out_cursor_id: cursor.id });
+    // Every reply stored is queued now: a kept «X is answering you» left without one (handed back, closed) is withdrawn.
+    if (rows.length < 200 && (!rows.length || cursor?.id === rows.at(-1)!.id)) await this.dropLoneJoined(ctx);
     await this.handoffState(ctx);
   }
 
@@ -1207,6 +1210,20 @@ export class ChannelService {
     const lang = await this.language(ctx);
     const name = conv.assignee_name?.trim() || messages(lang).teamName;
     await this.queue(ctx, { source: `joined:${conv.id}:${conv.assigned_at.getTime()}`, kind: "note", parts: [{ text: messages(lang).channel.joined.replace("{name}", name), convert: this.plain(ctx) }] });
+  }
+
+  /**
+   * A «X is answering you» line kept for the person's next message goes out only with a reply of X's after it: one left
+   * without (the reply withdrawn or expired, the conversation handed back or closed before X wrote) is withdrawn. The
+   * line of whoever holds the conversation now stays: they may still write.
+   */
+  private async dropLoneJoined(ctx: Ctx): Promise<void> {
+    const conv = ctx.conv;
+    const current = conv?.mode === "human" && conv.assigned_at ? `joined:${conv.id}:${conv.assigned_at.getTime()}` : "";
+    const { sql } = this.s;
+    await sql`
+      UPDATE channel_outbound j SET state = 'cancelled'
+      WHERE j.thread_id = ${ctx.t.id} AND j.state = 'kept' AND j.source LIKE 'joined:%' AND j.source <> ${current} AND ${noReplyAfterJoined(sql)}`;
   }
 
   /** How a request for a person went, told once each: closed, handed back, cancelled or at its limit. */

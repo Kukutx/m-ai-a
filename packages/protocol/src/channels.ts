@@ -44,9 +44,11 @@ export const ChannelField = z.object({
    * every `url` field of the adapter; empty: never sent (it checks the provider's calls).
    */
   sentTo: z.array(z.string()).optional(),
+  /** For `generated`: the secrets it goes with. A change of one makes it again (a bot's webhook secret, with its token). */
+  renewWith: z.array(z.string()).optional(),
   /**
    * For `url`: the provider's own hosts. In production (NODE_ENV=production) another host needs CHANNEL_PROVIDER_HOSTS,
-   * or OUTBOUND_ALLOW_PRIVATE_NETWORKS=true; there the address must be https:// too.
+   * and the address must be https:// on port 443, or on a port listed there as `host:port`.
    */
   hosts: z.array(z.string()).optional(),
 });
