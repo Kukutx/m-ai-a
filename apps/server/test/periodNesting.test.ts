@@ -5,7 +5,7 @@
  * TEST_DATABASE_URL (the schema is dropped and recreated); they are skipped otherwise. The last one goes through a
  * visitor's run: the executor, the search tool's period, and what the model receives.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
@@ -129,6 +129,13 @@ describe("events of 30, 60 and 90 days (search tool)", () => {
     const after = await knowledgeSearch([], find, { now: late, period: list })("eventi", period);
     expect(after.text).toContain("(began before the period)");
     expect(after.text).not.toContain("still on");
+  });
+
+  it("does not mark an event that starts on the period's first day as begun before it", async () => {
+    const first = [passage("first", "Concerto d'apertura", "2026-12-14", "2026-12-16")];
+    const r = await knowledgeSearch([], find, { now, period: async () => ({ total: 1, events: first }) })("eventi", next(30));
+    expect(r.text).toMatch(/^- \[1\] Concerto d'apertura: 2026-12-14 to 2026-12-16 \(starts [^)]*\)$/m);
+    expect(r.text).not.toContain("(began before the period");
   });
 
   it("still hands over the pages without event days when no event is dated in the period", async () => {
@@ -264,6 +271,9 @@ describe.skipIf(!DB)("events of 30, 60 and 90 days through a run (postgres)", ()
     await insertAdminKey(sql, tenant, "test", k.hash, k.prefix);
     const admin = (path: string, body: unknown) => json(req("POST", `/v1/admin${path}`, { token: k.key, body }), 201);
 
+    // Noon in Rome, so that the days the data is built from are still today when the runs ask (not so at 23:59:58).
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(`${todayOf({ date: new Date(), timeZone: "Europe/Rome" })}T12:00:00+01:00`));
     today = todayOf({ date: new Date(), timeZone: "Europe/Rome" });
     const source = await createSource(sql, tenant, { name: "Eventi", type: "manual", url: null, access: ["public"], maxPages: 100 });
     const put = (key: string, title: string, start: string | null, end: string | null = null, content = `${title}. Eventi in programma.`) =>
@@ -296,6 +306,7 @@ describe.skipIf(!DB)("events of 30, 60 and 90 days through a run (postgres)", ()
   });
 
   afterAll(async () => {
+    vi.useRealTimers();
     if (!sql) return;
     try {
       await s?.executor.shutdown(1000);
