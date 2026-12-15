@@ -68,9 +68,10 @@ export const metrics = {
   privatePeer: new Counter("ga_private_peer_requests_total", "Requests from a private or loopback address while TRUST_PROXY is off (production)"),
   mailFailed: new Counter("ga_mail_failed_total", "Console e-mails the mail server refused or could not take, by kind"),
   signIns: new Counter("ga_console_password_sign_ins_total", "Console password sign-in steps by outcome (held: refused without checking, while an address is held off)"),
+  geminiAnswersCut: new Counter("ga_gemini_answers_cut_total", "Gemini answers that ended early after text was shown, by deployment and finish reason"),
   render(): string {
     return (
-      [this.runs, this.failovers, this.tokens, this.ttft, this.duration, this.http, this.tools, this.webhooks, this.mcp, this.guardrails, this.evals, this.circuitOpen, this.budgetFallbacks, this.rejected, this.privatePeer, this.mailFailed, this.signIns]
+      [this.runs, this.failovers, this.tokens, this.ttft, this.duration, this.http, this.tools, this.webhooks, this.mcp, this.guardrails, this.evals, this.circuitOpen, this.budgetFallbacks, this.rejected, this.privatePeer, this.mailFailed, this.signIns, this.geminiAnswersCut]
         .map((m) => m.render())
         .join("\n\n") + "\n"
     );

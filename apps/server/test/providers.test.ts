@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toAnthropicMessages, withCacheMarkers } from "../src/models/anthropic.js";
 import { OpenAICompatibleChat, toOpenAIMessages } from "../src/models/openaiCompatible.js";
-import { ModelError, failsOver, type ChatChunk, type ChatTurn } from "../src/models/types.js";
+import { ModelError, PromptFiltered, failsOver, type ChatChunk, type ChatTurn } from "../src/models/types.js";
 import { redactPii } from "../src/lib/pii.js";
 import { validateArguments } from "../src/lib/jsonSchema.js";
 import { buildActionRequest } from "../src/actions/actions.js";
@@ -132,6 +132,50 @@ describe("OpenAI-compatible streams that break", () => {
     expect(failsOver(529, "overloaded")).toBe(true);
     expect(failsOver(400, "messages: at least one message is required")).toBe(false);
     expect(failsOver(422, "invalid schema")).toBe(false);
+  });
+
+  it("a content filter refusing the prompt ends as PromptFiltered, where its provider documents one", async () => {
+    const reply = async (status: number, body: object | string) => {
+      vi.stubGlobal("fetch", async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status }));
+      const m = new OpenAICompatibleChat({ id: "o", baseUrl: "https://api.example/v1", model: "m", requiresKey: false });
+      try {
+        for await (const _ of m.stream({ system: "s", messages: [{ role: "user", content: "q" }], question: "q", sources: [], maxOutputTokens: 100, signal: new AbortController().signal })) void _;
+      } catch (err) {
+        return err as ModelError;
+      }
+      return null;
+    };
+    // Azure OpenAI and Foundry Models; the code comes after a message longer than what is kept for the logs.
+    const message =
+      "The response was filtered due to the prompt triggering Azure OpenAI's content management policy. Please modify your prompt and retry. " +
+      "To learn more about our content filtering policies please read our documentation: https://go.microsoft.com/fwlink/?linkid=2198766";
+    const azure = await reply(400, { error: { message, type: null, param: "prompt", code: "content_filter", status: 400, innererror: { code: "ResponsibleAIPolicyViolation" } } });
+    expect(azure).toBeInstanceOf(PromptFiltered);
+    expect([azure?.retryable, azure?.status, azure?.message]).toEqual([false, 400, "upstream 400"]);
+    // OpenAI.
+    for (const code of ["invalid_prompt", "bio_policy", "misalignment_policy_violation", "image_content_policy_violation"]) {
+      expect(await reply(400, { error: { message: "Invalid prompt", type: "invalid_request_error", param: null, code } }), code).toBeInstanceOf(PromptFiltered);
+    }
+    // LiteLLM's proxy: a provider's refusal, a guardrail's.
+    expect(await reply(400, { error: { message: "litellm.ContentPolicyViolationError: AzureException - filtered", type: null, param: null, code: "400" } })).toBeInstanceOf(PromptFiltered);
+    expect(await reply(400, { error: { message: { error: "Violated guardrail policy" }, type: "None", param: "None", code: "400" } })).toBeInstanceOf(PromptFiltered);
+    // OpenRouter: a content filter, a refusal reported as an error, its moderation.
+    for (const errorType of ["content_policy_violation", "refusal"]) {
+      expect(await reply(403, { error: { code: 403, message: "blocked", metadata: { error_type: errorType } } }), errorType).toBeInstanceOf(PromptFiltered);
+    }
+    expect(await reply(403, { error: { code: 403, message: "flagged", metadata: { reasons: ["harassment"], flagged_input: "you..." } } })).toBeInstanceOf(PromptFiltered);
+    // Not a filter: a bad request, a key without access (OpenRouter's guardrails answer alike), the code with another status.
+    const others: [number, object | string][] = [
+      [400, { error: { message: "max_tokens must be positive", code: "invalid_value" } }],
+      [403, { error: { code: 403, message: "forbidden", metadata: { error_type: "permission_denied" } } }],
+      [500, { error: { code: "content_filter" } }],
+      [400, "content_filter"],
+    ];
+    for (const [status, body] of others) {
+      const err = await reply(status, body);
+      expect(err, JSON.stringify(body)).toBeInstanceOf(ModelError);
+      expect(err, JSON.stringify(body)).not.toBeInstanceOf(PromptFiltered);
+    }
   });
 
   it("a finish reason without [DONE] is a complete answer", async () => {
