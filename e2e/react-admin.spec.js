@@ -8,7 +8,8 @@ import { expect, seed, test } from "./helpers.js";
 
 const example = join(import.meta.dirname, "..", "examples", "react-admin");
 const vite = join(dirname(createRequire(join(example, "package.json")).resolve("vite/package.json")), "bin", "vite.js");
-const port = Number(process.env.E2E_REACT_ADMIN_PORT ?? Number(process.env.E2E_PORT ?? 8788) + 1);
+// E2E_PORT + 1 is the new console's preview server (e2e/preview.js).
+const port = Number(process.env.E2E_REACT_ADMIN_PORT ?? Number(process.env.E2E_PORT ?? 8788) + 2);
 const panelUrl = `http://localhost:${port}`;
 
 /** The example's dev server (the token script runs only there), for this server and widget. */
