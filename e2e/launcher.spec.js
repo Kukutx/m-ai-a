@@ -1,4 +1,4 @@
-import { answeringAssistant, buttonPictures, expect, expectAccessible, openPage, openPaused, seed, signIn, test } from "./helpers.js";
+import { answeringAssistant, buttonPictures, expect, expectAccessible, openCategory, openPage, openPaused, seed, signIn, test } from "./helpers.js";
 
 // The button styles and hints of 1.0.47 on the demo page, with the real loader: styles, sizes, the greeting on hover
 // and focus, the rotating hint with the suggested questions, the moving image, and reduced motion. Widgets of their
@@ -890,6 +890,7 @@ test("the console: the help under the button text and the hint message follow th
   await openPage(page, "widgets");
   await page.locator("tr", { hasText: "Console capsule e2e" }).getByRole("button", { name: "Edit" }).click();
   const form = page.locator("dialog[open]").last();
+  await openCategory(page, "Button and hint");
   const style = form.getByLabel("Button style");
   const shape = form.locator("label", { hasText: /^Button shape/ });
   const labelHelp = form.locator("label", { hasText: /^Button text/ }).locator(".hint");
