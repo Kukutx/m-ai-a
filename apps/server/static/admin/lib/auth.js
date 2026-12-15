@@ -299,12 +299,14 @@ onConfirmRequired(({ method, path, body, methods }) => {
 // When the server refuses the key of a signed-in session (it expired or was revoked), the page and
 // any open form stay as they are and a dialog asks to sign in again (the password, or a key): after that, Save works.
 let asking = false;
-function ended(key) {
+function ended(key, sentOn = cookieSession()?.id ?? null) {
   // Not signed in yet: this is the sign-in itself, which shows its own message.
   if (!me) return false;
   // A late answer to a request sent with an older key (before "Sign in again"): the session in use is fine.
   if (key !== getKey()) return true;
   if (!key) {
+    // The same for one sent on another console session, or on none before this tab found the browser's.
+    if (sentOn !== (cookieSession()?.id ?? null)) return true;
     // The browser's console session ended (signed out in another tab, expired, unused too long): the tab leaves it.
     if (cookieSession()) useSession(null);
     // With neither a key nor that session (after "Sign in again" was closed, say), a refused request asks again; while

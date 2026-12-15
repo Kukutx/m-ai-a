@@ -158,7 +158,8 @@ export class ApiError extends Error {
 let sessionEnded = () => false;
 /**
  * What happens when the server no longer accepts the key of a signed-in session (401); auth.js sets
- * it. It returns true when it took over: the page stays as it is, so nothing typed is lost.
+ * it. It returns true when it took over: the page stays as it is, so nothing typed is lost. It is given the key the
+ * request was sent with and, without one, the id of the browser's console session it was sent on (null: none).
  */
 export const onSessionEnd = (handler) => (sessionEnded = handler);
 
@@ -179,6 +180,7 @@ export async function api(method, path, body, again = false) {
   const form = body instanceof FormData;
   const key = getKey();
   const onCookie = !key && !!cookieSession();
+  const sentOn = key ? null : (cookieSession()?.id ?? null);
   const signal = identitySignal();
   const { res, data } = await requestAs(
     `/v1/admin${path}`,
@@ -207,7 +209,7 @@ export async function api(method, path, body, again = false) {
       if (confirmed) return api(method, path, body, true);
     }
   }
-  if (res.status === 401 && sessionEnded(key)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
+  if (res.status === 401 && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }

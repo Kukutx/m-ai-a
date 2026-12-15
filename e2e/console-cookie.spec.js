@@ -2,8 +2,9 @@
 // the classic console hands its sign-in over ("Try the new console"), runs on the cookie (a read, a write, a call that
 // asks to confirm again), a copy of a tab whose sign-in moved goes on with the cookie, the remembered choice forwards a
 // new sign-in, and signing out clears the cookie. The page never holds the cookie's token. When someone else's session
-// is in the cookie, or it ended, a tab learns it when looked at again and keeps nothing of the one before. "Sign in
-// again" closed with Esc after the session ended asks again at the next refused request, and what was typed stays.
+// is in the cookie, or it ended, a tab learns it when looked at again and keeps nothing of the one before; a late refusal
+// of a request sent before the tab found that session ends nothing. "Sign in again" closed with Esc after the session
+// ended asks again at the next refused request, and what was typed stays.
 import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, seed, test, title, withTestDatabase } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -214,6 +215,56 @@ test("a tab whose key ended and that finds someone else of the organization in t
   await expect(named(page)).toHaveText(email);
   await expect(page.getByRole("dialog", { name: "Sign in again" })).toHaveCount(0);
   expect(await page.evaluate((k) => sessionStorage.getItem(k), KEY)).toBeNull();
+});
+
+test("a request sent between the ended key and the session found in the cookie, refused late, ends nothing", async ({ page, context, request, baseURL }) => {
+  allowConsoleError(page, /status of 401 .*\/v1\/admin\//);
+  const mine = await freshKey(request);
+  await keySignIn(page, mine.key);
+  await expect(named(page)).toHaveText(mine.apiKey.name);
+  const email = await editorWithPassword(request, baseURL);
+  await cookieOf(context, baseURL, email);
+
+  // The order a slow page can meet: the tab asks who is in the cookie only once a request with no credential is on its
+  // way, and that request's refusal comes back after the tab already went on with the session it found.
+  const signal = () => {
+    let done;
+    const promise = new Promise((resolve) => (done = resolve));
+    return { promise, done };
+  };
+  const strayed = signal();
+  const meAsked = signal();
+  const strayAnswered = signal();
+  await page.route("**/auth/console-session", async (route) => {
+    await strayed.promise;
+    await route.continue();
+  });
+  await page.route("**/v1/admin/**", async (route) => {
+    const auth = route.request().headers().authorization;
+    if (auth === "Bearer null") {
+      strayed.done();
+      const response = await route.fetch();
+      await meAsked.promise;
+      await route.fulfill({ response });
+      strayAnswered.done();
+      return;
+    }
+    if (!auth && new URL(route.request().url()).pathname === "/v1/admin/me") {
+      meAsked.done();
+      await strayAnswered.promise;
+    }
+    await route.continue();
+  });
+
+  expect((await admin(request, "DELETE", `/keys/${mine.apiKey.id}`)).status()).toBe(204);
+  await page.locator(".nav [data-view]").nth(1).click();
+  await expect.poll(() => page.evaluate((k) => sessionStorage.getItem(k), KEY)).toBeNull();
+  await page.evaluate(() => {
+    window.__stray = import("/admin/lib/ui.js").then((ui) => ui.api("GET", "/widgets")).catch((err) => err.status);
+  });
+  await expect(named(page)).toHaveText(email);
+  await expect(page.getByRole("dialog", { name: "Sign in again" })).toHaveCount(0);
+  await expect(page.locator(".login")).toHaveCount(0);
 });
 
 test("on the cookie, Sign in again closed with Esc comes back at the next Create, and what was typed stays until it is saved", async ({ page, request }) => {
