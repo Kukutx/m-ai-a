@@ -15,6 +15,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { deriveKey, oldSaltKey, sha256 } from "../src/lib/crypto.js";
+import { randomToken } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
@@ -308,6 +309,29 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     const out = await call(adm, "POST", "/logout");
     expect(out.status).toBe(204);
     expect((await call(adm, "GET", "/me")).status).toBe(401);
+  });
+
+  it("marks a single sign-on of a person who has a live session in a browser's cookie (CONSOLE_PREVIEW)", async () => {
+    expect((await admin("POST", "/users", { email: "cookie@acme.test", name: "C", role: "editor" })).status).toBe(201);
+    const claims = { sub: "u-cookie", email: "cookie@acme.test", email_verified: true };
+    await session(claims);
+    const [u] = await sql<{ id: string }[]>`SELECT id FROM console_users WHERE email = 'cookie@acme.test'`;
+    const live = sha256(`ga_cc_${randomToken(32)}`);
+    await sql`INSERT INTO console_sessions (token_hash, user_id, public_id, expires_at, method, carrier) VALUES (${live}, ${u!.id}, ${"ses_" + randomToken(18)}, now() + interval '1 hour', 'sso', 'cookie')`;
+    // With the preview off the cookie is never read, and nothing is marked.
+    await session(claims);
+    const cfg = s.cfg as { CONSOLE_PREVIEW: boolean };
+    cfg.CONSOLE_PREVIEW = true;
+    try {
+      await session(claims);
+      // An expired one does not count.
+      await sql`UPDATE console_sessions SET expires_at = now() - interval '1 second' WHERE token_hash = ${live}`;
+      await session(claims);
+    } finally {
+      cfg.CONSOLE_PREVIEW = false;
+    }
+    const rows = await sql<{ changes: unknown }[]>`SELECT changes FROM audit_log WHERE action = 'auth.login' AND actor_id = ${u!.id} ORDER BY at, id`;
+    expect(rows.map((r) => r.changes)).toEqual([null, null, { browserSession: true }, null]);
   });
 
   it("keeps the sign-in state in a __Host- cookie on an https address, and reads no other name there", async () => {
