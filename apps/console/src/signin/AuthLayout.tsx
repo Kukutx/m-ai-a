@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { SignInBrand } from "@m-ai-a/protocol";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { setBrandAccent } from "@m-ai-a/ui/lib/theme";
+import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
 import { useThemeChoice } from "../prefs";
 import { api } from "../session/api";
 import { PrefsMenu } from "../shell/PrefsMenu";
@@ -14,13 +14,13 @@ export function useSignInBrand() {
   return useQuery({ queryKey: ["auth", "brand"], queryFn: () => api<SignInBrand>("/auth/brand"), staleTime: 60_000 });
 }
 
-export function BrandMark({ name, logoUrl, className = "size-10" }: { name: string; logoUrl?: string | null; className?: string }) {
-  if (logoUrl) return <img src={logoUrl} alt="" className={`${className} rounded-md border bg-background object-contain p-0.5`} />;
-  return (
-    <span aria-hidden="true" className={`${className} grid place-items-center rounded-md bg-primary text-base font-semibold text-primary-foreground`}>
-      {name.trim().charAt(0).toUpperCase() || "M"}
-    </span>
-  );
+/**
+ * The organisation's logo beside its name (Settings, branding), drawn as it comes: a mark with its own shape.
+ * Without one, nothing: the name stands alone and the layout closes up (no letter in a box).
+ */
+export function BrandMark({ logoUrl, className = "size-10" }: { logoUrl?: string | null; className?: string }) {
+  if (!logoUrl) return null;
+  return <img src={logoUrl} alt="" className={`${className} shrink-0 object-contain`} />;
 }
 
 export function AuthLayout({
@@ -39,6 +39,8 @@ export function AuthLayout({
   const name = brand?.name ?? "m-ai-a";
   const [theme] = useThemeChoice();
   const accent = brand?.accentColor ?? null;
+  const themeName = (brand as { theme?: string | null } | undefined)?.theme;
+  React.useEffect(() => setThemeName(themeName), [themeName]);
   React.useEffect(() => setBrandAccent(accent, theme), [accent, theme]);
   const titleRef = React.useRef<HTMLDivElement>(null);
   // Each step moves focus to its title, so a screen reader hears where it is, unless the step put it in its field
@@ -61,9 +63,9 @@ export function AuthLayout({
       <main className="flex flex-1 items-start justify-center px-4 pb-10 sm:items-center">
         <div className={`flex w-full flex-col gap-6 ${wide ? "max-w-lg" : "max-w-sm"}`}>
           <div className="flex items-center gap-3 self-center">
-            <BrandMark name={name} logoUrl={brand?.logoUrl} />
+            <BrandMark logoUrl={brand?.logoUrl} />
             <div className="leading-tight">
-              <div className="font-semibold">{name}</div>
+              <div className="font-heading text-lg font-bold text-heading">{name}</div>
               <div className="text-sm text-muted-foreground">{brand?.subtitle ?? t("Admin console")}</div>
             </div>
           </div>

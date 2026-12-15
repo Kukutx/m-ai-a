@@ -1,18 +1,20 @@
 // The catalogue check (design §5): every text the code shows has its Italian, no entry is stale, a key lives in one
 // file, placeholders match. And the design rule that keeps the look in one place (design §4.5 rule 6): no colour,
-// radius or font value written in a component of the console or the kit.
+// radius, size or font value written in a component, a stylesheet or the page of the console or the kit; a theme
+// (packages/tokens/src/themes.ts) is data the console reads, never a value written into it.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { THEME_NAMES, THEMES } from "@m-ai-a/tokens";
 import { FILES } from "../src/i18n";
 
 const SRC = join(import.meta.dirname, "..", "src");
 const KIT = join(import.meta.dirname, "..", "..", "..", "packages", "ui", "src");
 
-const files = (dir: string): string[] =>
+const files = (dir: string, ext = /\.(ts|tsx)$/): string[] =>
   readdirSync(dir).flatMap((f) => {
     const p = join(dir, f);
-    return statSync(p).isDirectory() ? files(p) : /\.(ts|tsx)$/.test(f) ? [p] : [];
+    return statSync(p).isDirectory() ? files(p, ext) : ext.test(f) ? [p] : [];
   });
 
 const STR = String.raw`"((?:[^"\\]|\\.)*)"`;
@@ -64,17 +66,32 @@ describe("catalogue", () => {
   });
 });
 
+/**
+ * The only looks written outside packages/tokens, each with its reason: the word is taken out of its line before the
+ * checks read it, so anything else on that line is still checked. A new entry needs a reason a reviewer accepts.
+ */
+const ALLOWED: readonly { file: RegExp; word: RegExp; reason: string }[] = [
+  { file: /TotpEnrolment\.tsx$/, word: /\bbg-white\b/, reason: "A QR code is read by a camera on white, whatever the theme." },
+  {
+    file: /Gallery\.tsx$/,
+    word: /\["decor-fill", "bg-primary bg-\(image:--decor-fill\)"\],/,
+    reason: "The gallery's swatch of the decoration, drawn in an aria-hidden strip with no text (Tokens, Fills).",
+  },
+];
+
 describe("the look lives in the tokens", () => {
-  // Every component of the kit, every page and the gallery: a new page cannot slip.
-  const sources = () => [...files(SRC), ...files(KIT), join(KIT, "styles.css")];
+  // Every component of the kit, every page, the gallery, the stylesheets and the page itself: a new one cannot slip.
+  const LOOK = /\.(ts|tsx|css)$/;
+  const sources = () => [...files(SRC, LOOK), ...files(KIT, LOOK), join(SRC, "..", "index.html")];
   const where = (f: string, i: number, line: string) => `${f.slice(f.lastIndexOf("src"))}:${i + 1}: ${line.trim().slice(0, 110)}`;
+  const allowed = (line: string, f: string) => ALLOWED.reduce((l, a) => (a.file.test(f) ? l.replace(a.word, " ") : l), line);
   const scan = (test: (line: string, file: string) => boolean) => {
     const offenders: string[] = [];
     for (const f of sources())
       readFileSync(f, "utf8")
         .split("\n")
         .forEach((line, i) => {
-          if (!/^\s*(\/\/|\/?\*)/.test(line) && test(line, f)) offenders.push(where(f, i, line));
+          if (!/^\s*(\/\/|\/?\*)/.test(line) && test(allowed(line, f), f)) offenders.push(where(f, i, line));
         });
     return offenders;
   };
@@ -103,16 +120,31 @@ describe("the look lives in the tokens", () => {
       })
       .filter(Boolean);
 
-  it("writes no colour in a component or a page", () => {
+  it("writes no colour in a component, a stylesheet or the page: hex, rgb(), hsl(), oklch() or a named colour", () => {
     const colour =
-      /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(|\b(?:bg|text|border|ring|fill|stroke|outline|from|to|via|shadow|decoration|caret|divide|placeholder)-(?:white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b|-\[#/;
-    // A QR code is read by a camera on white, whatever the theme.
-    const qr = (line: string, f: string) => /TotpEnrolment\.tsx$/.test(f) && /\bbg-white\b/.test(line) && !colour.test(line.replace(/\bbg-white\b/, ""));
-    expect(scan((line, f) => colour.test(line) && !qr(line, f))).toEqual([]);
+      /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(|\b(?:bg|text|border|ring|fill|stroke|outline|from|to|via|shadow|decoration|caret|divide|placeholder)-(?:white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b|-\[#|\b(?:color|background(?:-color)?|fill|stroke|border(?:-[a-z]+)?-color)\s*:\s*(?:white|black|red|green|blue|gray|grey|teal|navy|silver)\b/;
+    expect(scan((line) => colour.test(line))).toEqual([]);
   });
 
-  it("writes no pixel size: sizes come from the tokens, in rem", () => {
+  it("writes no pixel size, of text or anything else: sizes come from the tokens, in rem", () => {
     expect(scan((line) => /\b\d+(?:\.\d+)?px\b/.test(line))).toEqual([]);
+  });
+
+  it("names no font family: the stacks are each theme's, and a font file loads only when its theme names it", () => {
+    // The family names any theme's stacks hold ("Poppins", "Outfit", "Segoe UI" …): written in a component or a
+    // stylesheet they would stay when an installation picks another theme.
+    const families = new Set(
+      THEME_NAMES.flatMap((n) => Object.values(THEMES[n].fonts)).flatMap((stack) => [...stack.matchAll(/"([^"]+)"|'([^']+)'/g)].map((m) => m[1] ?? m[2]!)),
+    );
+    expect(families.size).toBeGreaterThan(2);
+    const named = new RegExp(String.raw`["'\s](?:${[...families].map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})["',;\s]`);
+    expect(scan((line) => /\bfont-family\s*:|\bfontFamily\b/.test(line) || named.test(line))).toEqual([]);
+  });
+
+  it("draws the decoration only where nothing is read: an aria-hidden element without children", () => {
+    // decor-* is the designer's gradient as she drew it, not held to text contrast (tokens' themes.test.ts). The
+    // buttons, the chosen menu entry and the avatars use button-fill and tint-fill, which are.
+    expect(scan((line) => /\bdecor-/.test(line) && !/<\w+\b[^>]*\baria-hidden="true"[^>]*\/>/.test(line))).toEqual([]);
   });
 
   it("writes no radius, font, text size, line height, letter spacing or shadow of its own", () => {
