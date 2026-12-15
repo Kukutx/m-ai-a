@@ -76,7 +76,7 @@ export function vertexBaseUrl(project: string, location: string): string {
   return `https://${host}/v1/projects/${project}/locations/${location}`;
 }
 
-/** Image types Gemini reads; others (GIF) are replaced by a note. */
+/** Image formats Gemini reads; the router replaces the others (GIF) with a note (ChatModel.imageTypes). */
 const IMAGE_TYPES = new Set<ImageInput["mediaType"]>(["image/png", "image/jpeg", "image/webp"]);
 
 /** Finish reasons that mean a filter of the provider stopped the answer: a refusal. */
@@ -125,6 +125,7 @@ export class GeminiChat implements ChatModel {
   readonly id: string;
   readonly model: string;
   readonly vision: boolean;
+  readonly imageTypes = IMAGE_TYPES;
   readonly baseUrl: string;
   readonly privateOverride: boolean | undefined;
   readonly region: Region | undefined;
@@ -335,10 +336,6 @@ function keep(parts: Part[], part: Part): void {
   else parts.push({ ...part });
 }
 
-/** The note in place of images Gemini cannot read, so the model asks instead of guessing. */
-const unreadableNote = (n: number) =>
-  `\n\n[The user attached ${n === 1 ? "an image" : `${n} images`} in a format you cannot see (GIF). If it matters, ask them to describe it in words.]`;
-
 /**
  * Provider-neutral transcript -> Gemini contents. A step that called tools is replayed as the model wrote it when it
  * comes from this deployment (its thought signatures are valid only there); any other is rebuilt, with Google's value
@@ -350,12 +347,9 @@ export function toGeminiContents(turns: ChatTurn[], self: { provider: string; de
   let ids = new Set<string>();
   for (const t of turns) {
     if (t.role === "user") {
-      const images = t.images ?? [];
-      const readable = images.filter((i) => IMAGE_TYPES.has(i.mediaType));
-      const text = t.content + (readable.length < images.length ? unreadableNote(images.length - readable.length) : "");
-      // Images before the text, as Google advises.
-      const parts: Part[] = readable.map((i) => ({ inlineData: { mimeType: i.mediaType, data: i.data } }));
-      if (text || !parts.length) parts.push({ text });
+      // Images before the text, as Google advises (the router left only those of IMAGE_TYPES).
+      const parts: Part[] = (t.images ?? []).map((i) => ({ inlineData: { mimeType: i.mediaType, data: i.data } }));
+      if (t.content || !parts.length) parts.push({ text: t.content });
       out.push({ role: "user", parts });
     } else if (t.role === "assistant") {
       ids = new Set();

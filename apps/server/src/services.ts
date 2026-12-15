@@ -78,6 +78,10 @@ export function createServices(
         metrics.circuitOpen.inc({ deployment });
         log.warn({ deployment, failures, cooldownMs: cfg.MODEL_CIRCUIT_COOLDOWN_MS }, "model deployment paused after repeated failures");
       },
+      // A request no language model accepted as it was (a visitor's, most likely): no failover, nothing to alert on.
+      onRejected: (from, err, helper) => {
+        log.info({ deployment: from, status: err.status, detail: err.detail, helper }, "model rejected the request");
+      },
       circuit: { failures: cfg.MODEL_CIRCUIT_FAILURES, cooldownMs: cfg.MODEL_CIRCUIT_COOLDOWN_MS },
       minSimilarity: cfg.RETRIEVAL_MIN_SIMILARITY,
       quotesMinRelevance: cfg.QUOTES_MIN_RELEVANCE,

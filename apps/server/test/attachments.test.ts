@@ -170,7 +170,7 @@ describe("attachments (unit)", () => {
 
   it("replaces images with a note for models that cannot see them", () => {
     const req = { system: "", question: "q", sources: [], maxOutputTokens: 1, signal: new AbortController().signal };
-    const out = withoutImages({ ...req, messages: [{ role: "user", content: "Look", images: [{ mediaType: "image/png", data: "A" }, { mediaType: "image/png", data: "B" }] }] });
+    const out = withoutImages({ ...req, messages: [{ role: "user", content: "Look", images: [{ mediaType: "image/png", data: "A" }, { mediaType: "image/png", data: "B" }] }] }, { vision: false });
     expect(out.messages[0]).toEqual({ role: "user", content: expect.stringContaining("attached 2 images, but you cannot see images") });
     expect(JSON.stringify(out)).not.toContain('"images"');
   });

@@ -18,6 +18,7 @@ import { cappedFetch } from "./limits.js";
 import { blockedBy } from "../knowledge/safeFetch.js";
 import { atMost, dataLocation, privacyClass, worstClass, type Placed, type PrivacyClass } from "./location.js";
 import { regionOf } from "./region.js";
+import { PromptFiltered, type ChatTurn, type ImageInput } from "./types.js";
 
 /** The alias whose assistants keep their data on this network, or with services trusted for it. */
 export const PRIVATE_ALIAS = "private";
@@ -437,8 +438,13 @@ export interface HelperCall {
 export type HelperResult = { text: string } | { text: null; reason: "no_model" | "timeout" | "failed" | "empty"; status?: number };
 
 export interface RegistryOptions {
-  /** `helper`: the call was a helper (complete()), not an answer. */
+  /**
+   * A deployment failed before its first token and the next one was tried; one that rejected the request, only once
+   * another language model accepted that same request. `helper`: the call was a helper (complete()), not an answer.
+   */
   onFailover?: (from: string, err: ModelError, helper: boolean) => void;
+  /** A deployment rejected a request (400, 413, 422) no other language model accepted as it was: no failover (see stream()). */
+  onRejected?: (from: string, err: ModelError, helper: boolean) => void;
   /** Tokens a helper call (complete()) used on a deployment. */
   onHelperUsage?: (deployment: string, inputTokens: number, outputTokens: number) => void;
   /** A deployment failed `failures` times in a row and is skipped for the cool-down. */
@@ -1142,6 +1148,14 @@ export class ModelRegistry {
    * Deployments that failed several times in a row, or are at their
    * concurrency cap, are skipped. Before a failover the caller's
    * req.beforeFailover is awaited; what it throws ends the call.
+   *
+   * A request a provider rejects (400, 413, 422 not known as the account's) goes on to the next deployments too: the
+   * request may be at fault, which every deployment repeats, or the account (a spend limit, a disabled organization,
+   * which a provider can answer with a plain 400 whose wording changes). A deployment that rejected it counts as failing,
+   * and as a failover, only once another language model accepts the very request it got: one that got it without an
+   * image it cannot read (ChatModel.vision, imageTypes; see withoutImages) proves nothing about it. A call probing the deployment stays its probe until then. When no language model
+   * accepts it, the first rejection is the error, none counts and each is reported as a rejection (onRejected).
+   * A content filter refusing the prompt (PromptFiltered) ends the call: no other deployment gets round it.
    */
   async *stream(alias: string, req: ChatRequest, opts: { languageOnly?: boolean; helper?: boolean } = {}): AsyncGenerator<RoutedChunk> {
     if (alias !== PRIVATE_ALIAS && !this.hasAlias(alias) && !this.hasAlias("standard")) throw new ModelError(`unknown model alias ${alias}`, false);
@@ -1152,107 +1166,151 @@ export class ModelRegistry {
     );
     if (candidates.length === 0) throw new ModelError(`no available deployment for alias ${alias}`, false);
     const root = this.root;
+    const helper = opts.helper === true;
     let lastErr: ModelError | null = null;
+    /** Deployments that rejected this request: the request each got, and its probe token, until judged (see above). */
+    const rejected: { id: string; err: ModelError; call: ChatRequest; probe: number }[] = [];
+    /** A language model accepted `taken` (null: none did): those that rejected that very request could not serve it. */
+    const judge = (taken: ChatRequest | null) => {
+      for (const r of rejected.splice(0)) {
+        const failed = r.call === taken;
+        root.settle(r.id, failed ? "failed" : "unknown", r.probe);
+        if (failed) this.opts.onFailover?.(r.id, r.err, helper);
+        else this.opts.onRejected?.(r.id, r.err, helper);
+      }
+    };
+    /** Image formats the request carries, and the request each kind of deployment gets: one object per kind, so judge() can compare. */
+    const attached = [...new Set(req.messages.flatMap((m) => (m.role === "user" ? (m.images ?? []).map((i) => i.mediaType) : [])))].sort();
+    const calls = new Map<string, ChatRequest>();
     /** A deployment failed and the caller was not asked yet whether to go on (once per failure). */
     let failedOver = false;
     let tried = 0;
-    for (const d of candidates) {
-      if (failedOver) {
-        failedOver = false;
-        await req.beforeFailover?.();
-      }
-      const probe = root.admit(d.id);
-      if (probe === null) continue;
-      tried++;
-      const recheck = d === again ? root.circuits.get(d.id)?.blocked : undefined;
-      if (recheck) recheck.checking = true;
-      root.inFlight.set(d.id, (root.inFlight.get(d.id) ?? 0) + 1);
-      const model: FirstModel = { id: d.id, provider: d.provider, model: d.model, key: modelKey(d) };
-      let emitted = false;
-      /** How this call went for the circuit: decided once, at the first token or the failure. */
-      let settled = false;
-      const settle = (outcome: "ok" | "failed" | "unknown") => {
-        if (settled) return;
-        settled = true;
-        root.settle(d.id, outcome, probe);
-      };
-      // GenAI semantic conventions; prompts and completions are never recorded.
-      const span = tracer.startSpan(`chat ${d.model}`, {
-        kind: SpanKind.CLIENT,
-        attributes: {
-          "gen_ai.operation.name": "chat",
-          "gen_ai.provider.name": d.provider,
-          "gen_ai.request.model": d.model,
-          "gen_ai.request.max_tokens": req.maxOutputTokens,
-          "m_ai_a.deployment": d.id,
-          "m_ai_a.model_alias": alias,
-          ...(req.tools?.length ? { "m_ai_a.tool_count": req.tools.length } : {}),
-        },
-      });
-      let finish = "stop";
-      try {
-        const call = d.vision ? req : withoutImages(req);
-        // A call that ends early still used tokens: told like a usage chunk, to the listener and the caller.
-        const onPartialUsage = (u: { inputTokens: number; outputTokens: number }) => {
-          this.root.usageListener?.({ deployment: d.id, tenantId: this.tenantId, inputTokens: u.inputTokens, outputTokens: u.outputTokens, helper: opts.helper === true });
-          req.onPartialUsage?.(u, d.id);
-        };
-        for await (const chunk of d.stream({ ...call, onPartialUsage })) {
-          if (chunk.type === "text" || chunk.type === "tool_call") {
-            emitted = true;
-            settle("ok");
-          }
-          if (chunk.type === "tool_call") finish = "tool_calls";
-          if (chunk.type === "refusal") finish = "content_filter";
-          if (chunk.type === "usage") {
-            span.setAttribute("gen_ai.usage.input_tokens", chunk.inputTokens);
-            span.setAttribute("gen_ai.usage.output_tokens", chunk.outputTokens);
-            this.root.usageListener?.({ deployment: d.id, tenantId: this.tenantId, inputTokens: chunk.inputTokens, outputTokens: chunk.outputTokens, helper: opts.helper === true });
-          }
-          yield { deploymentId: d.id, model, builtin: d.provider === "builtin", chunk };
+    try {
+      for (const d of candidates) {
+        if (failedOver) {
+          failedOver = false;
+          await req.beforeFailover?.();
         }
-        span.setAttribute("gen_ai.response.finish_reasons", [finish]);
-        settle("ok");
-        return;
-      } catch (err) {
-        recordError(span, err);
-        if (req.signal.aborted) throw err;
-        // An error the provider did not classify (a broken stream...) may still fail over before the first token.
-        const me = err instanceof ModelError ? err : new ModelError((err as Error)?.message ?? String(err), !emitted);
-        // A request the provider rejected (4xx) says nothing about the deployment's health.
-        settle(me.retryable ? "failed" : "unknown");
-        // Refused by the guard: why. Otherwise the call got past it, so a refusal noted before is over.
-        const refusal = blockedBy(err);
-        if (refusal) root.noteBlocked(d.id, refusal.always ? "address" : "outbound");
-        else delete root.circuits.get(d.id)?.blocked;
-        if (emitted || !me.retryable) throw me;
-        lastErr = me;
-        failedOver = true;
-        this.opts.onFailover?.(d.id, me, opts.helper === true);
-      } finally {
-        // Also runs when the consumer stops iterating early.
-        settle("unknown");
-        if (recheck) recheck.checking = false;
-        const n = (root.inFlight.get(d.id) ?? 1) - 1;
-        if (n > 0) root.inFlight.set(d.id, n);
-        else root.inFlight.delete(d.id);
-        span.end();
+        const probe = root.admit(d.id);
+        if (probe === null) continue;
+        tried++;
+        const recheck = d === again ? root.circuits.get(d.id)?.blocked : undefined;
+        if (recheck) recheck.checking = true;
+        root.inFlight.set(d.id, (root.inFlight.get(d.id) ?? 0) + 1);
+        const model: FirstModel = { id: d.id, provider: d.provider, model: d.model, key: modelKey(d) };
+        // One kind: whether it sees images at all, and which of the attached formats it reads.
+        const kind = `${d.vision === true}:${attached.filter((t) => readsImage(d, t)).join()}`;
+        const call = calls.get(kind) ?? withoutImages(req, d);
+        calls.set(kind, call);
+        let emitted = false;
+        /** How this call went for the circuit: decided once, at the first token or the failure. */
+        let settled = false;
+        const settle = (outcome: "ok" | "failed" | "unknown") => {
+          if (settled) return;
+          settled = true;
+          root.settle(d.id, outcome, probe);
+          if (outcome === "ok" && d.provider !== "builtin") judge(call);
+        };
+        // GenAI semantic conventions; prompts and completions are never recorded.
+        const span = tracer.startSpan(`chat ${d.model}`, {
+          kind: SpanKind.CLIENT,
+          attributes: {
+            "gen_ai.operation.name": "chat",
+            "gen_ai.provider.name": d.provider,
+            "gen_ai.request.model": d.model,
+            "gen_ai.request.max_tokens": req.maxOutputTokens,
+            "m_ai_a.deployment": d.id,
+            "m_ai_a.model_alias": alias,
+            ...(req.tools?.length ? { "m_ai_a.tool_count": req.tools.length } : {}),
+          },
+        });
+        let finish = "stop";
+        try {
+          // A call that ends early still used tokens: told like a usage chunk, to the listener and the caller.
+          const onPartialUsage = (u: { inputTokens: number; outputTokens: number }) => {
+            this.root.usageListener?.({ deployment: d.id, tenantId: this.tenantId, inputTokens: u.inputTokens, outputTokens: u.outputTokens, helper });
+            req.onPartialUsage?.(u, d.id);
+          };
+          for await (const chunk of d.stream({ ...call, onPartialUsage })) {
+            if (chunk.type === "text" || chunk.type === "tool_call") {
+              emitted = true;
+              settle("ok");
+            }
+            if (chunk.type === "tool_call") finish = "tool_calls";
+            if (chunk.type === "refusal") finish = "content_filter";
+            if (chunk.type === "usage") {
+              span.setAttribute("gen_ai.usage.input_tokens", chunk.inputTokens);
+              span.setAttribute("gen_ai.usage.output_tokens", chunk.outputTokens);
+              this.root.usageListener?.({ deployment: d.id, tenantId: this.tenantId, inputTokens: chunk.inputTokens, outputTokens: chunk.outputTokens, helper });
+            }
+            yield { deploymentId: d.id, model, builtin: d.provider === "builtin", chunk };
+          }
+          span.setAttribute("gen_ai.response.finish_reasons", [finish]);
+          settle("ok");
+          return;
+        } catch (err) {
+          recordError(span, err);
+          if (req.signal.aborted) throw err;
+          // An error the provider did not classify (a broken stream...) may still fail over before the first token.
+          const me = err instanceof ModelError ? err : new ModelError((err as Error)?.message ?? String(err), !emitted);
+          const rejection = !me.retryable && REJECTED.has(me.status ?? 0) && !(me instanceof PromptFiltered);
+          // A rejection is judged once the others answered (judge); another 4xx says nothing about the deployment's health.
+          if (rejection) settled = true;
+          else settle(me.retryable ? "failed" : "unknown");
+          // Refused by the guard: why. Otherwise the call got past it, so a refusal noted before is over.
+          const refusal = blockedBy(err);
+          if (refusal) root.noteBlocked(d.id, refusal.always ? "address" : "outbound");
+          else delete root.circuits.get(d.id)?.blocked;
+          if (emitted || !(me.retryable || rejection)) throw me;
+          failedOver = true;
+          if (rejection) rejected.push({ id: d.id, err: me, call, probe });
+          else {
+            lastErr = me;
+            this.opts.onFailover?.(d.id, me, helper);
+          }
+        } finally {
+          // Also runs when the consumer stops iterating early.
+          settle("unknown");
+          if (recheck) recheck.checking = false;
+          const n = (root.inFlight.get(d.id) ?? 1) - 1;
+          if (n > 0) root.inFlight.set(d.id, n);
+          else root.inFlight.delete(d.id);
+          span.end();
+        }
       }
+      if (!tried) throw new ModelError(`every deployment of alias ${alias} is paused after repeated failures, or busy`, false);
+      throw rejected[0]?.err ?? lastErr ?? new ModelError("all deployments failed", true);
+    } finally {
+      // No language model accepted it, or the call ended first: the rejections were the request's.
+      judge(null);
     }
-    if (!tried) throw new ModelError(`every deployment of alias ${alias} is paused after repeated failures, or busy`, false);
-    throw lastErr ?? new ModelError("all deployments failed", true);
   }
 }
 
-/** For models that cannot see images: drop them and say so, so the model does not pretend it saw them. */
-export function withoutImages(req: ChatRequest): ChatRequest {
-  if (!req.messages.some((m) => m.role === "user" && m.images?.length)) return req;
+/** Statuses of a request a provider rejected as such: the request, or an account the provider does not name, is at fault. */
+const REJECTED = new Set([400, 413, 422]);
+
+/** Whether a deployment reads images of this format: with vision, every format unless it names those it reads. */
+const readsImage = (d: Pick<ChatModel, "vision" | "imageTypes">, type: ImageInput["mediaType"]): boolean => d.vision === true && (!d.imageTypes || d.imageTypes.has(type));
+
+/**
+ * The request as a deployment gets it: the images it cannot read (all of them without vision) dropped, and the turn
+ * says so, so the model does not pretend it saw them. The same request when it reads them all.
+ */
+export function withoutImages(req: ChatRequest, d: Pick<ChatModel, "vision" | "imageTypes">): ChatRequest {
+  const unread = (m: ChatTurn) => (m.role === "user" ? (m.images ?? []).filter((i) => !readsImage(d, i.mediaType)) : []);
+  if (!req.messages.some((m) => unread(m).length)) return req;
   return {
     ...req,
     messages: req.messages.map((m) => {
-      if (m.role !== "user" || !m.images?.length) return m;
-      const n = m.images.length;
-      return { role: "user", content: `${m.content}\n\n[The user attached ${n === 1 ? "an image" : `${n} images`}, but you cannot see images. If it matters, ask them to describe it in words.]` };
+      const dropped = unread(m);
+      if (m.role !== "user" || !dropped.length) return m;
+      const images = (m.images ?? []).filter((i) => readsImage(d, i.mediaType));
+      const what = dropped.length === 1 ? "an image" : `${dropped.length} images`;
+      const why = d.vision
+        ? ` in a format you cannot see (${[...new Set(dropped.map((i) => i.mediaType.slice("image/".length).toUpperCase()))].join(", ")})`
+        : ", but you cannot see images";
+      return { role: "user", content: `${m.content}\n\n[The user attached ${what}${why}. If it matters, ask them to describe it in words.]`, ...(images.length ? { images } : {}) };
     }),
   };
 }
