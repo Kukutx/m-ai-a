@@ -387,6 +387,28 @@ describe("Anthropic's web search", () => {
   });
 });
 
+describe("a search the API refuses, with other deployments in the alias", () => {
+  it("is not tried on the next deployment: the tool says the search failed, never answers as if it had searched", async () => {
+    const refused = new AnthropicChat({
+      id: "claude-a", model: "claude-a", apiKey: "sk-test", baseUrl: "http://127.0.0.1:9", serverFallback: false,
+      fetch: (async () =>
+        new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "web_search is not available for this organization" } }), {
+          status: 400, headers: { "content-type": "application/json" },
+        })) as never,
+    } as never);
+    let next = 0;
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } }, { circuit: { failures: 1, cooldownMs: 60_000 } });
+    // The next deployment searches too, and a plain one cannot: neither may stand in for the refused search.
+    models.register({ id: "plain", provider: "test", model: "plain", available: () => true, async *stream() {} } as ChatModel, ["standard"]);
+    models.register({ id: "other", provider: "test", model: "other", available: () => true, async *stream() {}, webSearch: async () => (next++, [{ url: CIE_URL, title: "CIE" }]) } as ChatModel, ["standard"]);
+    models.register(refused, ["standard"]);
+    const req: WebSearchRequest = { query: "costo carta d'identità elettronica", domains: ["interno.gov.it"], maxResults: 6, signal: new AbortController().signal };
+    await expect(models.webSearch("standard", req)).rejects.toBeInstanceOf(WebSearchFailed);
+    expect(next).toBe(0);
+    expect(models.canWebSearch("standard")).toBe(true);
+  });
+});
+
 describe("the provider's search results", () => {
   it("favours the country most of the websites belong to", () => {
     expect(countryOfDomains(["normattiva.it", "interno.gov.it", "inps.it"])).toBe("IT");

@@ -11,14 +11,24 @@ import { googleCredentials } from "./googleAuth.js";
 import { OpenAICompatibleChat, OpenAICompatibleEmbeddings } from "./openaiCompatible.js";
 import { HttpReranker, type Reranker } from "./rerank.js";
 import type { VectorSearchOptions } from "../knowledge/retrieve.js";
-import type { ChatChunk, ChatModel, ChatRequest, EmbeddingModel, WebResult, WebSearchRequest } from "./types.js";
-import { ModelError, WebSearchFailed } from "./types.js";
 import { DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_STALL_TIMEOUT_MS } from "./deadline.js";
 import { cappedFetch } from "./limits.js";
 import { blockedBy } from "../knowledge/safeFetch.js";
 import { atMost, dataLocation, privacyClass, worstClass, type Placed, type PrivacyClass } from "./location.js";
 import { regionOf } from "./region.js";
-import { PromptFiltered, type ChatTurn, type ImageInput } from "./types.js";
+import {
+  ModelError,
+  PromptFiltered,
+  WebSearchFailed,
+  type ChatChunk,
+  type ChatModel,
+  type ChatRequest,
+  type ChatTurn,
+  type EmbeddingModel,
+  type ImageInput,
+  type WebResult,
+  type WebSearchRequest,
+} from "./types.js";
 
 /** The alias whose assistants keep their data on this network, or with services trusted for it. */
 export const PRIVATE_ALIAS = "private";
