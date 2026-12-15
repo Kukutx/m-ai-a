@@ -89,6 +89,8 @@ export interface ChatDeps {
   env: { t: Strings; answers?: "quotes" | "model"; cfg?: PublicWidgetConfig | null; lang?: string };
   /** Resolves once the widget's settings are loaded. */
   ready(): Promise<void>;
+  /** While an open decides whether to ask first about a stored conversation (1.0.50): settles once it has decided. */
+  deciding?(): Promise<void> | null;
   view: ChatView;
   /** The visitor's language, sent with each question unless the page sets one (default: the browser's). */
   locale?(): string | undefined;
@@ -267,7 +269,29 @@ export class ChatController {
 
   /** The widget's storage setting applies once the config is loaded: the stored conversation is read again. */
   reread() {
-    if (!this.running && !this.messages.length) this.conversationId = this.d.client.get("conversation");
+    if (!this.running && !this.messages.length && !this.held) this.conversationId = this.d.client.get("conversation");
+  }
+
+  /** The conversation put out of sight by putAside(), until the visitor chooses: its id. */
+  private held: string | null = null;
+  get isHeld(): boolean {
+    return this.held !== null;
+  }
+
+  /**
+   * The stored conversation out of sight until the visitor chooses (1.0.50, theme.resumeConversation "ask"): nothing of it
+   * is shown or followed; the browser keeps its id, so a question now starts a new one and load() brings it back. Its id.
+   */
+  putAside(): string | null {
+    const id = this.conversationId;
+    this.loadSeq++;
+    this.resets++;
+    this.disconnect();
+    this.human.reset();
+    this.conversationId = null;
+    this.messages = [];
+    this.held = id;
+    return id;
   }
 
   /** Another visitor: the stored conversation is not theirs (a load of it under way is dropped). */
@@ -330,6 +354,7 @@ export class ChatController {
   }
 
   setConversation(id: string | null) {
+    this.held = null;
     if (id !== this.conversationId) {
       for (const u of this.imageUrls.values()) void u.then((x) => x && URL.revokeObjectURL(x));
       this.imageUrls.clear();
@@ -574,11 +599,24 @@ export class ChatController {
   /** Asks a question (or, while a person handles the conversation, sends them a message). `retried`: the failed answer asked again. */
   async send(text: string, retried: ViewMessage | false = false, files: PendingFile[] = []): Promise<void> {
     if (this.answering || this.sendWaiting || this.d.view.pausedOnScreen()) return;
+    // Asked while the open decides whether to ask first (1.0.50): it waits, so nothing goes to a conversation the
+    // visitor is asked about; asked, the question starts a new one, as a question instead of an answer does.
+    const deciding = this.d.deciding?.();
+    if (deciding) {
+      this.sendWaiting = true;
+      try {
+        await deciding;
+      } finally {
+        this.sendWaiting = false;
+      }
+      if (this.answering || this.d.view.pausedOnScreen()) return;
+    }
     const { client, ctx, env, view } = this.d;
     // A question asked while the conversation is still loading waits for it, so it shows after
     // the history it continues; anything loading after that is then out of date.
     if (this.pendingLoad) {
-      const conversation = this.conversationId;
+      // Held behind the question: Continue loads that one, the same conversation.
+      const conversation = this.conversationId ?? this.held;
       const resets = this.resets;
       this.sendWaiting = true;
       try {

@@ -1043,7 +1043,7 @@ const ThemeExtras = {
   offsetY: z.number().int().min(0).max(400).nullable().optional(),
   /** A line under the title in the header. */
   subtitle: OneLine().max(80).nullable().optional(),
-  /** A paragraph under the greeting. */
+  /** A paragraph under the greeting (a second message after it, with `welcomeStyle: bubble`). */
   intro: z.string().trim().max(300).nullable().optional(),
   /** Headings over the suggested questions and the links, instead of the built-in texts. */
   suggestionsTitle: OneLine().max(60).nullable().optional(),
@@ -1056,6 +1056,23 @@ const ThemeExtras = {
   feedbackStyle: z.enum(["icons", "text"]).optional(),
   /** Author and time over each message. */
   messageMeta: z.enum(["none", "name-time"]).optional(),
+  /**
+   * When the line under each message shows (1.0.50). `hover` (absent): when the pointer, the keyboard focus or a tap
+   * reaches the message, laid over the space under it (screen readers always read it; a reply by a person on the team
+   * and a question not sent keep theirs in view). `always`: always in view, as before 1.0.50.
+   */
+  messageMetaShow: z.enum(["hover", "always"]).optional(),
+  /** The assistant's picture (`messageIconUrl`) beside its answers (1.0.50): `show` (absent) or `hide`. */
+  messageAvatar: z.enum(["show", "hide"]).optional(),
+  /**
+   * When the visitor opens the chat again after closing it, with a conversation on this device (1.0.50). `ask` (absent):
+   * a question first, nothing of the conversation shown until they choose to continue it (a shared computer).
+   * `continue`: it shows, as before 1.0.50. `new`: a new conversation. The chat staying open while the visitor moves to
+   * another page is not a reopening.
+   */
+  resumeConversation: z.enum(["ask", "continue", "new"]).optional(),
+  /** Minutes without activity after which the next opening starts a new conversation without asking (1.0.50); absent = 30, 0 = never. */
+  resumeAfterMinutes: z.number().int().min(0).max(1440).optional(),
   /** Headings on the start screen. */
   sections: z.boolean().optional(),
   /** Floating button shape; absent = the preset's (round in every built-in preset). */
@@ -1100,8 +1117,16 @@ const ThemeExtras = {
   headerIconUrl: HttpsImageUrl(),
   /** A small round image beside each answer of the assistant (https, 1.0.49), not beside a person's replies; absent = none. */
   messageIconUrl: HttpsImageUrl(),
-  /** A picture above the greeting on the start screen (https, 1.0.49), decorative; absent = none. */
+  /** A picture above the greeting on the start screen (https, 1.0.49), decorative, with `welcomeStyle: hero`; absent = none. */
   welcomeImageUrl: HttpsImageUrl(),
+  /**
+   * How an empty chat starts (1.0.50). `bubble`: as a conversation, the greeting as the assistant's first message,
+   * `intro` as a second one, the suggested questions as quick replies under them. `hero`: the start screen of 1.0.49,
+   * `welcomeImageUrl` above the greeting as a heading, the suggested questions and links under headings. Not saved
+   * (widgets saved before 1.0.50): `hero` with a `welcomeImageUrl`, else `bubble`; the admin API and the public config
+   * return that value.
+   */
+  welcomeStyle: z.enum(["bubble", "hero"]).optional(),
   /** The chat's typeface (1.0.49): FONT_CHOICES; absent = `preset`. */
   font: z.enum(FONT_CHOICES).optional(),
   /**

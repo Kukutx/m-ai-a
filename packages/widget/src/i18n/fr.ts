@@ -4,6 +4,10 @@ import type { Strings } from "./types.js";
 export default {
   closeChat: "Fermer le chat",
   newChat: "Nouvelle discussion",
+  resumeQuestion: "Reprendre la conversation précédente ?",
+  resumeContinue: "Reprendre",
+  clearChat: "Supprimer la conversation",
+  chatCleared: "Conversation supprimée de cet appareil.",
   history: "Conversations",
   back: "Retour",
   placeholder: "Posez une question…",

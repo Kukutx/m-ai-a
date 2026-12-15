@@ -412,13 +412,23 @@ export function pausedOf(r: WidgetRow): Widget["paused"] {
   return p && { ...p, at: iso(p.at) };
 }
 
+/**
+ * The saved theme with how an empty chat starts (1.0.50): `welcomeStyle` as saved; absent (saved before 1.0.50, or
+ * without it), `hero` for a widget with a welcome picture, so it keeps the start screen with its picture, else `bubble`,
+ * the new default. The one place for it: the admin API (the console) and the public config (the widget) both serve it.
+ */
+export function themeOf(r: Pick<WidgetRow, "theme">): Widget["theme"] {
+  const t = r.theme;
+  return t.welcomeStyle ? t : { ...t, welcomeStyle: t.welcomeImageUrl ? "hero" : "bubble" };
+}
+
 /** `key` reads the identity secret, to say when it cannot be read. */
 export const toWidget = (r: WidgetRow, key: Buffer): Widget => ({
   id: r.id,
   assistantId: r.assistant_id,
   name: r.name,
   allowedOrigins: r.allowed_origins,
-  theme: r.theme,
+  theme: themeOf(r),
   defaultLocale: widgetLocaleOf(r),
   features: {
     ...r.features,

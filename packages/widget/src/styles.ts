@@ -6,14 +6,14 @@
  * override any token with `[data-m-ai-a]{--ga-…:…}`, which wins because outer rules beat :host.
  * Structural variants are host attributes: data-ga-header (plain|solid), data-ga-suggestions (cards|list),
  * data-ga-messages (bubble|boxed), data-ga-feedback (icons|text), data-ga-meta (none|name-time),
- * data-ga-sections, data-ga-scheme (light|dark). Docs: docs/theming.md.
+ * data-ga-meta-show (hover|always), data-ga-sections, data-ga-scheme (light|dark). Docs: docs/theming.md.
  */
 import { DEFAULT_Z_INDEX_OPEN, SYSTEM_FONT } from "./presets.js";
 
 export const STYLES = /* css */ `
 :host{all:initial;
   /* colour */
-  --ga-accent:#2563eb;--ga-accent-text:#fff;--ga-accent-link:#1d4ed8;--ga-focus:var(--ga-accent-link);
+  --ga-accent:#2563eb;--ga-accent-text:#fff;--ga-accent-link:#1d4ed8;--ga-accent-ui:var(--ga-accent);--ga-focus:var(--ga-accent-link);
   --ga-bg:#ffffff;--ga-fg:#16181d;--ga-muted:#5f6672;--ga-faint:#6b7280;--ga-border:#e4e6ea;--ga-surface:#f3f4f6;
   --ga-surface-2:#f8f9fa;--ga-code-bg:#f3f4f6;--ga-danger:#b42318;--ga-scroll:rgba(16,24,40,.22);--ga-scroll-hover:rgba(16,24,40,.38);
   --ga-shadow:0 12px 48px rgba(16,24,40,.18),0 2px 8px rgba(16,24,40,.08);
@@ -39,7 +39,7 @@ export const STYLES = /* css */ `
   --ga-panel-top:min(var(--ga-offset-y),20px);
   /* components */
   --ga-header-bg:transparent;--ga-header-fg:inherit;--ga-header-border:var(--ga-border);--ga-header-button:var(--ga-muted);
-  --ga-header-button-hover:var(--ga-surface);--ga-label-color:var(--ga-muted);--ga-label-weight:600;--ga-disclaimer-align:center;--ga-user-bg:var(--ga-surface);--ga-user-fg:inherit;
+  --ga-header-button-hover:var(--ga-surface);--ga-label-color:var(--ga-muted);--ga-label-weight:600;--ga-label-case:none;--ga-label-spacing:normal;--ga-disclaimer-align:center;--ga-user-bg:var(--ga-surface);--ga-user-fg:inherit;
   --ga-launcher-bg:var(--ga-accent);--ga-launcher-fg:var(--ga-accent-text);--ga-launcher-radius:50%;--ga-launcher-pill-radius:26px;--ga-launcher-border:none;
   --ga-launcher-shadow:0 6px 24px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.12)}
 :host([data-ga-scheme=dark]){--ga-bg:#17181b;--ga-fg:#ececee;--ga-muted:#a4a8b1;--ga-faint:#8e939c;--ga-border:#2c2e33;--ga-surface:#25272c;
@@ -132,7 +132,7 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 .ga-menu-item svg{flex:none;color:var(--ga-muted)}
 /* The language choices: a heading like the other small labels, a check on the one in use */
 .ga-menu-item:not([hidden])~.ga-menu-group{margin-top:4px;padding-top:4px;border-top:1px solid var(--ga-border)}
-.ga-menu-label{padding:6px 10px 2px;font-size:var(--ga-fs-xs);line-height:1.4;font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:uppercase;letter-spacing:.04em}
+.ga-menu-label{padding:6px 10px 2px;font-size:var(--ga-fs-xs);line-height:1.4;font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
 .ga-menu-item[role=menuitemradio] svg{visibility:hidden}
 .ga-menu-item[aria-checked=true] svg{visibility:visible;color:inherit}
 /* An item with a line under it (keep on this device) */
@@ -144,14 +144,15 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 @media (prefers-reduced-motion:reduce){.ga-body{scroll-behavior:auto}}
 .ga-welcome{display:flex;flex-direction:column;gap:14px;padding:14px 4px 8px}
 .ga-welcome h2{margin:0 0 2px;font-size:var(--ga-fs-heading);line-height:1.3;font-weight:var(--ga-heading-weight);letter-spacing:-.015em;color:var(--ga-heading-color);text-wrap:balance}
-.ga-welcome h2.ga-long{font-size:calc(var(--ga-fs-heading) * .8)}
+/* A long greeting reads as a paragraph: the text's colour and weight, a little larger than the text (1.0.50). */
+.ga-welcome h2.ga-long{font-size:calc(var(--ga-fs) * 1.125);line-height:1.45;font-weight:400;letter-spacing:normal;color:var(--ga-fg);text-wrap:pretty}
 .ga-intro{margin:-8px 0 0;color:var(--ga-muted)}
 /* The picture above the greeting (welcomeImageUrl): its height is kept while it loads. */
-/* 120px where there is room, smaller with the window's height (a laptop's 700-odd px keeps the first suggested questions
-   in view), never under 64px; none at 480px or less (below). */
-.ga-welcome-img{display:block;align-self:flex-start;width:auto;height:clamp(64px,14vh,120px);max-width:100%;object-fit:contain}
+/* 96px where there is room, smaller with the window's height (a laptop's 700-odd px keeps the first suggested questions
+   in view), never under 56px; none at 480px or less (below). */
+.ga-welcome-img{display:block;align-self:flex-start;width:auto;height:clamp(56px,11vh,96px);max-width:100%;object-fit:contain}
 .ga-section{display:flex;flex-direction:column;gap:6px}
-.ga-section-title{margin:4px 0 0;font-size:var(--ga-fs-xs);line-height:1.4;font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:uppercase;letter-spacing:.04em}
+.ga-section-title{margin:4px 0 0;font-size:var(--ga-fs-sm);line-height:1.4;font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
 .ga-section .ga-suggestions{margin-top:0}
 .ga-notice{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);
   background:var(--ga-surface-2);color:var(--ga-fg);text-decoration:none;font-size:var(--ga-fs-sm);line-height:1.45}
@@ -159,10 +160,9 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 .ga-notice>svg:last-child:not(:first-child){flex:none;color:var(--ga-faint);margin-inline-start:auto;margin-top:2px}
 a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-notice-text{flex:1;min-width:0;overflow-wrap:anywhere}
-.ga-dot{flex:none;width:8px;height:8px;margin:6px 2px 0;border-radius:50%;background:var(--ga-faint)}
 .ga-icon-btn[data-open]{position:relative}
 .ga-icon-btn[data-open]::after{content:"";position:absolute;top:6px;inset-inline-end:6px;width:8px;height:8px;border-radius:50%;background:var(--ga-faint);box-shadow:0 0 0 2px var(--ga-bg)}
-[data-open=true]>.ga-dot,.ga-icon-btn[data-open=true]::after{background:#16a34a}
+.ga-icon-btn[data-open=true]::after{background:#16a34a}
 .ga-contact-form{display:flex;flex-direction:column;gap:8px;margin:6px 0;padding:12px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);background:var(--ga-bg);font-size:var(--ga-fs-sm)}
 .ga-contact-form p{margin:0}
 .ga-contact-field{display:flex;flex-direction:column;gap:4px;color:var(--ga-muted)}
@@ -190,12 +190,27 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-body:focus,.ga-msg:focus{outline:none}
 .ga-msg-user{align-items:flex-end}
 /* The assistant's picture beside its answers (messageIconUrl): everything in the answer starts after it. */
-.ga-msg.ga-with-icon{position:relative;padding-inline-start:38px}
+.ga-msg.ga-with-icon,.ga-greet.ga-with-icon{position:relative;padding-inline-start:38px}
 .ga-msg-icon{position:absolute;top:0;inset-inline-start:0;width:28px;height:28px;object-fit:contain;border-radius:50%}
 .ga-meta{display:flex;align-items:baseline;gap:6px;margin-top:4px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted);white-space:nowrap}
 .ga-meta b{font-weight:400}
+/* messageMetaShow "hover" (1.0.50, the default): the line shows when the pointer, the keyboard focus or a tap reaches the
+   message, laid over the space under the whole message (the space is its height), so nothing moves when it comes; still
+   read by screen readers. A reply by a person on the team and a question not sent keep theirs in view. */
+:host([data-ga-meta-show=hover]) .ga-msg{position:relative;margin-bottom:calc(var(--ga-fs-xs) * 1.3 + 8px)}
+:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){position:absolute;top:100%;inset-inline:0;margin-top:2px;opacity:0;pointer-events:none;transition:opacity .15s ease}
+:host([data-ga-meta-show=hover]) .ga-msg-user .ga-meta:not(.ga-meta-keep){justify-content:flex-end}
+:host([data-ga-meta-show=hover]) .ga-with-icon .ga-meta:not(.ga-meta-keep){inset-inline-start:38px}
+:host([data-ga-meta-show=hover]) :is(.ga-msg:hover,.ga-msg:focus-within,.ga-msg.ga-meta-on) .ga-meta{opacity:1}
+/* The same for the copy and rating buttons of earlier answers (as in ChatGPT and Claude): in place, so nothing moves;
+   the latest answer keeps them in view. A button reached with the keyboard shows them. */
+:host([data-ga-meta-show=hover]) .ga-msg:not(:last-child)>.ga-actions{opacity:0;pointer-events:none;transition:opacity .15s ease}
+:host([data-ga-meta-show=hover]) :is(.ga-msg:hover,.ga-msg:focus-within,.ga-msg.ga-meta-on)>.ga-actions{opacity:1;pointer-events:auto}
+/* Under the question whether to continue (1.0.50): the greeting only, the quick replies once the visitor chose. */
+.ga-resume~.ga-welcome .ga-suggestions{display:none}
+@media (prefers-reduced-motion:reduce){.ga-meta,.ga-actions{transition:none!important}}
 .ga-bubble{max-width:85%;background:var(--ga-user-bg);color:var(--ga-user-fg);padding:9px 14px;border-radius:var(--ga-radius-bubble);white-space:pre-wrap;overflow-wrap:anywhere}
-.ga-msg-assistant .ga-content{overflow-wrap:anywhere;min-height:1.5em}
+.ga-msg-assistant .ga-content,.ga-greet .ga-content{overflow-wrap:anywhere;min-height:1.5em}
 .ga-content>:first-child{margin-top:0}.ga-content>:last-child{margin-bottom:0}
 .ga-content p{margin:0 0 10px}
 .ga-content :is(h3,h4,h5,h6){margin:14px 0 6px;font-size:1.05em;line-height:1.35}
@@ -203,6 +218,7 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-content ul,.ga-content ol{margin:0 0 10px;padding-inline-start:22px}
 .ga-content li{margin:3px 0}
 .ga-content a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
+.ga-content a:not(.ga-link-action,.ga-cite):hover{text-decoration-thickness:2px}
 .ga-content a svg{display:inline-block;width:.85em;height:.85em;margin-inline-start:2px;vertical-align:-.05em}
 /* A link alone in its paragraph is the answer's action (book, apply, pay): a button in the site's link colour. */
 .ga-content a.ga-link-action{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:7px 14px;border:1px solid var(--ga-accent-link);border-radius:var(--ga-radius-sm);
@@ -221,8 +237,9 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 /* Table cells wrap between words only: "Giorni" must not break as "Gior/ni"; a wide table scrolls instead. */
 .ga-content :is(th,td){overflow-wrap:normal;word-break:normal;min-width:4.5em}
 .ga-content th{background:var(--ga-surface-2)}
-.ga-cite{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;margin:0 1px;border-radius:var(--ga-radius-sm);font-size:var(--ga-fs-xs);font-weight:600;
-  line-height:1;vertical-align:2px;background:var(--ga-surface);color:var(--ga-muted);text-decoration:none!important;border:0;cursor:pointer;font-family:inherit}
+/* A source's number: small, raised, muted, tight to the word before it (1.0.50). */
+.ga-cite{display:inline-grid;place-items:center;min-width:1.1em;height:1.3em;padding:0 .25em;margin:0 0 0 .1em;border-radius:var(--ga-radius-sm);font-size:.7em;font-weight:600;
+  line-height:1;vertical-align:.5em;background:color-mix(in srgb,var(--ga-muted) 15%,transparent);color:var(--ga-muted);text-decoration:none!important;border:0;cursor:pointer;font-family:inherit}
 .ga-content .ga-cite{color:var(--ga-muted)}
 a.ga-cite:hover,button.ga-cite:hover,.ga-content a.ga-cite:hover{background:var(--ga-accent);color:var(--ga-accent-text)}
 /* Streaming caret: at the end of the last line of text, not on a line of its own. */
@@ -236,21 +253,24 @@ a.ga-cite:hover,button.ga-cite:hover,.ga-content a.ga-cite:hover{background:var(
 @keyframes ga-bounce{0%,80%,100%{opacity:.3;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
 @media (prefers-reduced-motion:reduce){.ga-dots i,.ga-caret>*::after,.ga-caret li::after{animation:none}}
 
-.ga-sources{margin-top:10px;display:flex;flex-direction:column;gap:6px}
-.ga-sources-label{font-size:var(--ga-fs-xs);font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:uppercase;letter-spacing:.04em}
-.ga-source{display:flex;gap:8px;align-items:flex-start;padding:7px 10px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);color:inherit;text-decoration:none;font-size:var(--ga-fs-sm);background:var(--ga-bg)}
+/* The sources: a compact list, rows without boxes (1.0.50). */
+.ga-sources{margin-top:12px;display:flex;flex-direction:column;gap:0}
+.ga-sources-label{margin-bottom:2px;font-size:var(--ga-fs-sm);font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
+.ga-source{display:flex;gap:8px;align-items:flex-start;padding:5px 6px;margin-inline:-6px;border:0;border-radius:var(--ga-radius-sm);color:inherit;text-decoration:none;font-size:var(--ga-fs-sm);line-height:1.4;background:none}
 a.ga-source:hover,button.ga-source:hover{background:var(--ga-surface-2)}
+a.ga-source:hover span,button.ga-source:hover span{text-decoration:underline;text-underline-offset:2px}
 button.ga-source{font:inherit;font-size:var(--ga-fs-sm);width:100%;text-align:start;cursor:pointer}
-.ga-source b{flex:none;min-width:18px;height:18px;display:grid;place-items:center;border-radius:var(--ga-radius-sm);background:var(--ga-surface);font-size:var(--ga-fs-xs);color:var(--ga-muted)}
+.ga-source b{flex:none;min-width:18px;height:18px;margin-top:1px;display:grid;place-items:center;border-radius:var(--ga-radius-sm);background:var(--ga-surface);font-size:var(--ga-fs-xs);color:var(--ga-muted)}
 .ga-source span{flex:1;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.ga-source>svg{flex:none;margin-top:2px;color:var(--ga-faint)}
+.ga-source>svg{flex:none;margin-top:2px;color:var(--ga-faint);opacity:.7}
 .ga-source-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .ga-source-verified{font-size:var(--ga-fs-xs);color:var(--ga-accent-link)}
 .ga-source-date{flex:none;margin-inline-start:auto;padding-inline-start:6px;font-size:var(--ga-fs-xs);color:var(--ga-faint);white-space:nowrap}
-.ga-source.ga-flash{border-color:var(--ga-accent)}
+.ga-source.ga-flash{background:var(--ga-surface);box-shadow:inset 0 0 0 1px var(--ga-accent-ui,var(--ga-accent))}
 
 .ga-actions{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin-top:6px;margin-inline-start:-6px;color:var(--ga-faint)}
 .ga-actions .ga-icon-btn{width:30px;height:30px;color:var(--ga-faint)}
+.ga-actions .ga-icon-btn:hover{color:var(--ga-fg);background:var(--ga-surface)}
 /* Pressed: filled icon and a background, not only another colour. */
 .ga-actions .ga-icon-btn[aria-pressed="true"]{color:var(--ga-accent-link);background:var(--ga-surface)}
 .ga-actions .ga-icon-btn[aria-pressed="true"] svg{fill:currentColor}
@@ -290,14 +310,14 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-banner{display:flex;align-items:flex-start;gap:6px;flex:none;margin:6px 12px 0;padding-block:7px;padding-inline:12px 6px;background:var(--ga-surface);color:var(--ga-fg);
   font-size:var(--ga-fs-sm);line-height:1.45;border-inline-start:3px solid var(--ga-danger);
   border-start-start-radius:0;border-end-start-radius:0;border-start-end-radius:var(--ga-radius-md);border-end-end-radius:var(--ga-radius-md)}
-.ga-banner-info{border-inline-start-color:var(--ga-accent)}
+.ga-banner-info{border-inline-start-color:var(--ga-accent-ui,var(--ga-accent))}
 .ga-banner-text{flex:1;min-width:0;padding-top:2px;overflow-wrap:anywhere}
 .ga-banner .ga-icon-btn{width:26px;height:26px}
 
 /* while a request for a person waits (1.0.47): the minutes waited and the cancel button, above the composer */
 .ga-wait{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;flex:none;margin:6px 12px 0;padding-block:6px;padding-inline:12px 8px;background:var(--ga-surface);color:var(--ga-fg);
   font-size:var(--ga-fs-sm);line-height:1.45;border-radius:var(--ga-radius-md)}
-.ga-wait-dot{flex:none;align-self:flex-start;width:8px;height:8px;margin-top:calc(.725em - 4px);border-radius:50%;background:var(--ga-accent)}
+.ga-wait-dot{flex:none;align-self:flex-start;width:8px;height:8px;margin-top:calc(.725em - 4px);border-radius:50%;background:var(--ga-accent-ui,var(--ga-accent))}
 .ga-wait-body{flex:1 1 12em;min-width:0;display:flex;flex-direction:column}
 .ga-wait-more{color:var(--ga-muted);font-size:var(--ga-fs-xs)}
 .ga-wait .ga-link-btn{flex:none;margin-inline-start:auto;min-height:32px}
@@ -313,6 +333,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-input::placeholder{color:var(--ga-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ga-send{width:34px;height:34px;flex:none;border:0;border-radius:var(--ga-radius-control);cursor:pointer;display:grid;place-items:center;background:var(--ga-accent);color:var(--ga-accent-text);padding:0}
 .ga-send:disabled,.ga-send[aria-disabled=true]{background:var(--ga-surface);color:var(--ga-faint);cursor:default}
+.ga-send:not(:disabled,[aria-disabled=true]):hover{filter:brightness(.92)}
 .ga-mic{width:34px;height:34px;flex:none;border-radius:var(--ga-radius-control)}
 .ga-mic-on{color:var(--ga-accent-text);background:var(--ga-accent)}
 .ga-mic-on:hover{color:var(--ga-accent-text);background:var(--ga-accent)}
@@ -380,6 +401,10 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-tool{display:inline-flex;align-items:center;gap:6px;font-size:var(--ga-fs-xs);color:var(--ga-muted);background:var(--ga-surface-2);border:1px solid var(--ga-border);border-radius:var(--ga-radius-pill);padding-block:3px;padding-inline:8px 10px}
 .ga-tool svg{flex:none}
 .ga-tool-error{color:var(--ga-danger)}
+/* Once the answer is complete, steps that went well are a quiet line of small text, no chips (1.0.50). */
+.ga-tools-done{margin-bottom:4px}
+.ga-tools-done .ga-tool{padding:0;border:0;background:none;color:var(--ga-faint)}
+.ga-tools-done .ga-tool svg{width:12px;height:12px}
 .ga-spin{width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:ga-rot .8s linear infinite;flex:none}
 @keyframes ga-rot{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.ga-spin{animation:none}}
@@ -395,7 +420,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-btn-primary{background:var(--ga-accent);color:var(--ga-accent-text);border-color:transparent}
 .ga-btn-primary:hover{background:var(--ga-accent);filter:brightness(.95)}
 .ga-btn:disabled,.ga-btn[aria-disabled=true]{opacity:.5;cursor:default}
-.ga-handoff{display:flex;flex-direction:column;align-items:flex-start;gap:8px;border-inline-start:3px solid var(--ga-accent);background:var(--ga-surface-2);padding:10px 12px;border-start-start-radius:0;border-end-start-radius:0;border-start-end-radius:var(--ga-radius-md);border-end-end-radius:var(--ga-radius-md);margin:6px 0;font-size:var(--ga-fs-sm)}
+.ga-handoff{display:flex;flex-direction:column;align-items:flex-start;gap:8px;border-inline-start:3px solid var(--ga-accent-ui,var(--ga-accent));background:var(--ga-surface-2);padding:10px 12px;border-start-start-radius:0;border-end-start-radius:0;border-start-end-radius:var(--ga-radius-md);border-end-end-radius:var(--ga-radius-md);margin:6px 0;font-size:var(--ga-fs-sm)}
 /* The team's message keeps its own lines; a line in the visitor's language before it is small and grey, as notices are. */
 .ga-handoff>span{white-space:pre-line}
 .ga-handoff>.ga-handoff-lead{color:var(--ga-muted);font-size:var(--ga-fs-xs);margin-bottom:-4px}
@@ -418,12 +443,18 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 /* the answers one under the other, as wide as the card: easy to tap, and long labels in any language fit */
 .ga-propose .ga-confirm-row{flex-direction:column;margin-top:10px}
 .ga-propose .ga-btn{min-height:40px}
+/* "Continue your previous conversation?" at an open (1.0.50): a quiet card over the start screen, the two answers side by side. */
+.ga-resume{display:flex;flex-direction:column;gap:10px;margin:0 0 6px;padding:12px 14px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);background:var(--ga-surface-2)}
+.ga-resume-q{margin:0;font-weight:600}
+.ga-resume .ga-confirm-row{flex-wrap:wrap}
+.ga-resume .ga-btn{min-height:36px}
 .ga-busy .ga-links{align-self:stretch;margin-top:2px}
-.ga-author-dot{flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--ga-accent)}
-.ga-followups{display:flex;flex-direction:column;gap:6px;margin-top:10px}
-.ga-followups-label{font-size:var(--ga-fs-xs);font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:uppercase;letter-spacing:.04em}
-.ga-followup{align-self:flex-start;max-width:100%;text-align:start;font:inherit;font-size:var(--ga-fs-sm);color:var(--ga-fg);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);padding:6px 12px;cursor:pointer}
-.ga-followup:hover{background:var(--ga-surface-2);border-color:var(--ga-faint)}
+.ga-author-dot{flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--ga-accent-ui,var(--ga-accent))}
+/* Related questions as quick replies (1.0.50): small chips that wrap, at most 3, in every preset. */
+.ga-followups{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:12px}
+.ga-followups-label{font-size:var(--ga-fs-sm);font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
+.ga-followup{max-width:100%;text-align:start;font:inherit;font-size:var(--ga-fs-sm);line-height:1.35;color:var(--ga-accent-link);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-bubble);padding:8px 14px;cursor:pointer}
+.ga-followup:hover{background:var(--ga-surface-2);border-color:var(--ga-accent-ui,var(--ga-accent))}
 /* help center tabs (Home, Messages, Help) */
 .ga-tabs{display:flex;flex:none;border-top:1px solid var(--ga-border);padding:4px 8px calc(4px + env(safe-area-inset-bottom,0px));background:var(--ga-bg)}
 .ga-tab{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 4px 5px;border:0;background:none;border-radius:var(--ga-radius-md);cursor:pointer;
@@ -447,6 +478,8 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-search-input:focus-visible{outline:none}
 /* Phones zoom into fields under 16px: at least 16px on touch and small screens. After the rules above, which reset the font. */
 @media (pointer:coarse),(max-width:640px){.ga-input,.ga-search-input{font-size:max(16px,1em)}}
+/* the answers to "Continue your previous conversation?" on phones and touch screens: 44 px targets */
+@media (pointer:coarse),(max-width:640px){.ga-resume .ga-btn{min-height:44px}}
 .ga-help{display:flex;flex-direction:column;gap:10px}
 .ga-help-list{display:flex;flex-direction:column}
 .ga-help-row{display:flex;align-items:center;gap:10px;width:100%;text-align:start;font:inherit;color:var(--ga-fg);background:none;border:0;
@@ -492,17 +525,27 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 /* A picture drawn in the accent (an SVG that takes the site's colour) would melt into a header of that colour: it sits on a
    disc of the panel's background, as logos do on coloured bars. */
 :host([data-ga-header=solid]) .ga-avatar-own .ga-look-img.ga-in-accent{box-sizing:border-box;padding:2px;border-radius:50%;background:var(--ga-bg);background:color-mix(in srgb,var(--ga-accent) 16%,var(--ga-bg))}
-:host([data-ga-suggestions=list]) :is(.ga-suggestions,.ga-followups,.ga-links){gap:0}
-:host([data-ga-suggestions=list]) :is(.ga-suggestion,.ga-followup){align-self:stretch;border:0;border-bottom:1px solid var(--ga-border);
-  border-radius:0;background:transparent;padding:12px 4px;color:var(--ga-accent-link);font-weight:600}
-:host([data-ga-suggestions=list]) :is(.ga-suggestion,.ga-followup):hover{background:transparent;text-decoration:underline}
+:host([data-ga-suggestions=list]) :is(.ga-suggestions,.ga-links){gap:0}
+:host([data-ga-suggestions=list]) .ga-suggestion{align-self:stretch;border:0;border-bottom:1px solid var(--ga-border);
+  border-radius:0;background:transparent;padding:11px 4px;color:var(--ga-accent-link);font-weight:400}
+:host([data-ga-suggestions=list]) .ga-suggestion:hover{background:var(--ga-surface-2);text-decoration:underline;text-underline-offset:3px}
 :host([data-ga-suggestions=list]) .ga-suggestion svg{color:var(--ga-accent-link)}
 /* Link cards become rows aligned with the suggestion rows. */
 :host([data-ga-suggestions=list]) .ga-links .ga-link-card{gap:10px;border:0;border-bottom:1px solid var(--ga-border);border-radius:0;background:transparent;padding:12px 4px;color:var(--ga-accent-link)}
 :host([data-ga-suggestions=list]) .ga-links .ga-link-card:hover{background:transparent}
 :host([data-ga-suggestions=list]) .ga-links .ga-link-card:hover b{text-decoration:underline}
-:host([data-ga-messages=boxed]) .ga-msg-assistant .ga-content{background:var(--ga-surface);border-inline-start:4px solid var(--ga-accent-link);
-  padding:10px 14px;border-radius:var(--ga-radius-sm)}
+/* An empty chat as a conversation (theme.welcomeStyle bubble, 1.0.50): the greeting drawn as an answer, the suggested
+   questions as quick replies on the visitor's side, as the related questions under answers. */
+.ga-start{display:flex;flex-direction:column;gap:14px;padding:2px 0 8px}
+.ga-start.ga-started{padding:0;margin:0 0 18px}
+.ga-greet{display:flex;flex-direction:column;gap:10px}
+.ga-start .ga-greet h2{margin:0;font:inherit;letter-spacing:normal;color:inherit;text-wrap:pretty}
+.ga-start .ga-intro{margin:0;color:inherit}
+:host .ga-start .ga-suggestions{flex-direction:row;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:0}
+:host .ga-start .ga-suggestion{display:block;max-width:100%;font-size:var(--ga-fs-sm);line-height:1.35;color:var(--ga-accent-link);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-bubble);padding:8px 14px;text-decoration:none}
+:host .ga-start .ga-suggestion:hover{background:var(--ga-surface-2);border-color:var(--ga-accent-ui,var(--ga-accent));text-decoration:none}
+/* A soft box, no coloured rule (1.0.50: the rule made every answer loud). */
+:host([data-ga-messages=boxed]) :is(.ga-msg-assistant,.ga-greet) .ga-content{background:var(--ga-surface);padding:10px 14px;border-radius:var(--ga-radius-md)}
 /* Very short viewports (400% zoom, landscape phones): compact header, notes behind a button. */
 @media (max-height:480px){
   .ga-header,:host([data-ga-header=solid]) .ga-header{min-height:44px;padding-block:3px}
