@@ -22,7 +22,7 @@ import { useQueryKey } from "../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords } from "../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { useKnowledgeRights } from "./rights";
-import { AreaField, fieldId, focusRefused, FormError, labelsIn, refusedOf, SelectField, TextField, type Refused } from "./fields";
+import { AreaField, fieldId, focusRefused, labelsIn, refusedOf, SelectField, TextField, type Refused } from "./fields";
 import { ApiSettings, FeedSettings } from "./SourceSettings";
 import {
   changed,
@@ -289,7 +289,7 @@ export function SourceDialog({
                 {reload.isError ? <ErrorNotice error={reload.error} /> : null}
               </div>
             ) : (
-              <FormError words={words} />
+              <ErrorNotice error={refusal} labels={labels} />
             )
           ) : null}
           <DialogFooter>

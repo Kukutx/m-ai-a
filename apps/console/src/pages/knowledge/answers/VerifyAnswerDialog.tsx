@@ -23,9 +23,9 @@ import { AlertCircle, AlertTriangle } from "lucide-react";
 import { answerFor, firstQuestion, mergeLines, VISITOR_WORDS } from "../../../knowledge/answers";
 import { api } from "../../../session/api";
 import { useQueryKey, useSession } from "../../../session/session";
-import { errorWords, LoadError } from "../../../shell/ErrorNotice";
+import { ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../../shell/unsaved";
-import { AreaField, focusRefused, FormError, labelsIn, refusedOf, SelectField } from "../fields";
+import { AreaField, focusRefused, labelsIn, refusedOf, SelectField } from "../fields";
 
 const FORM = "verify";
 const NEW = "";
@@ -244,7 +244,7 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
                     <AlertDescription>{words.text}</AlertDescription>
                   </Alert>
                 ) : (
-                  <FormError words={words} />
+                  <ErrorNotice error={error} labels={labels} />
                 )
               ) : null}
             </form>

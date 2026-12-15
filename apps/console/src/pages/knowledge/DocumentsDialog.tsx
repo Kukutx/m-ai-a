@@ -20,7 +20,7 @@ import { useQueryKey } from "../../session/session";
 import { ErrorNotice, errorWords, LoadError } from "../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { dateTime, isOne } from "../../words";
-import { AreaField, focusRefused, FormError, labelsIn, refusedOf, TextField } from "./fields";
+import { AreaField, focusRefused, labelsIn, refusedOf, TextField } from "./fields";
 import { useKnowledgeRights } from "./rights";
 
 const PAGE = 500;
@@ -297,7 +297,7 @@ function PushForm({ source: s, onDirty, onSaved }: { source: KnowledgeSource; on
         hint={t("A document with the same title replaces the one there.")}
         refused={refused}
       />
-      {words ? <FormError words={words} /> : null}
+      {save.error ? <ErrorNotice error={save.error} labels={labels} /> : null}
       <p role="status" className="text-sm">
         {saved ? t("Saved.") : ""}
       </p>

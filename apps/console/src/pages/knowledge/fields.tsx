@@ -4,17 +4,14 @@
  * them. The sentences come from the console's error words, with each field called by its own label.
  */
 import * as React from "react";
-import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
 import { Textarea } from "@m-ai-a/ui/components/textarea";
-import { AlertCircle } from "lucide-react";
-import { TechnicalDetails, type ErrorWords } from "../../shell/ErrorNotice";
+import type { ErrorWords } from "../../shell/ErrorNotice";
 
 /** The values a save refused, by API path, each with its sentence. */
 export type Refused = ReadonlyMap<string, string>;
-export const NONE_REFUSED: Refused = new Map();
 
 /** The id of the control for an API path. */
 export const fieldId = (form: string, path: string) => `${form}-${path.replace(/[^\w-]/g, "-")}`;
@@ -38,21 +35,6 @@ export function focusRefused(container: HTMLElement | null, form: string, refuse
   const ids = new Set([...refused.keys()].map((p) => fieldId(form, p)));
   const first = [...container.querySelectorAll<HTMLElement>("input, textarea, select")].find((el) => ids.has(el.id));
   first?.focus();
-}
-
-/** A refused save, under the form: each sentence on its line, the server's own words folded away. */
-export function FormError({ words }: { words: ErrorWords }) {
-  return (
-    <Alert variant="destructive">
-      <AlertCircle />
-      <AlertDescription>
-        {words.text.split("\n").map((line, i) => (
-          <p key={i}>{line}</p>
-        ))}
-        <TechnicalDetails text={words.technical} />
-      </AlertDescription>
-    </Alert>
-  );
 }
 
 interface Common {

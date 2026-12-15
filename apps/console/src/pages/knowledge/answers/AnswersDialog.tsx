@@ -31,7 +31,7 @@ import { useQueryKey } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { dateTime, isOne, listOf } from "../../../words";
-import { AreaField, focusRefused, FormError, labelsIn, refusedOf } from "../fields";
+import { AreaField, focusRefused, labelsIn, refusedOf } from "../fields";
 import { useKnowledgeRights } from "../rights";
 
 const FORM = "answer";
@@ -568,7 +568,7 @@ function AnswerEditor({
           {reload.isError ? <ErrorNotice error={reload.error} /> : null}
         </div>
       ) : words ? (
-        <FormError words={words} />
+        <ErrorNotice error={save.error} labels={labels} />
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={save.isPending}>
