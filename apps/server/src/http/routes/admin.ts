@@ -109,7 +109,7 @@ import { HTML_LIMITS, HTML_LIMITS_TEXT, normalizeDate } from "../../knowledge/ht
 import { documentEvent } from "../../knowledge/eventDates.js";
 import { encrypt } from "../../lib/crypto.js";
 import { ApiPageError, ApiThrottled, openHeaders, previewApi, TEST_MAX_REQUESTS, testLimits } from "../../knowledge/connectors/jsonApi.js";
-import { ApiError, badRequest, conflictBecause, notFound } from "../../lib/errors.js";
+import { ApiError, badRequest, conflictBecause, notFound, refuseOlderRevision } from "../../lib/errors.js";
 import { randomToken } from "../../lib/ids.js";
 import { redactPii } from "../../lib/pii.js";
 import { inSiteConversations, inSites } from "../../lib/siteFilter.js";
@@ -118,7 +118,7 @@ import { MAX_SUGGESTIONS, suggestionKey, textHash } from "../../suggestions/choo
 import { FEED_MAX_SYNC_HOURS, FEED_PREVIEW_ITEMS, FEED_SYNC_HOURS, feedChanged, feedItems, readFeed } from "../../suggestions/feed.js";
 import { suggestionsView } from "../../suggestions/lists.js";
 import { requestSuggestionCheck, sourceChanged } from "../../suggestions/queue.js";
-import { actorName, param, route } from "../define.js";
+import { actorName, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import type { WidgetCache } from "../middleware.js";
 import { publicSuffixWildcard } from "../../auth/origin.js";
@@ -263,8 +263,21 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       return c.json(toAssistant(a));
     });
 
-  route(app, { method: "patch", path: "/v1/admin/assistants/{id}", tag: A, summary: "Update an assistant", auth: "admin", body: AssistantPatch, response: { status: 200, schema: Assistant } },
+  route(app, {
+      method: "patch", path: "/v1/admin/assistants/{id}", tag: A, summary: "Update an assistant",
+      description:
+        `${REVISION_CHECK} An assistant's \`revision\` is its \`version\`: deleting a source, action, MCP server or playbook it lists also raises it. ` +
+        "A source, action, MCP server, playbook or feed it lists that does not exist is a 400 with one entry per field in `details` " +
+        "(`path`: `sourceIds`, `actionIds`, `mcpServerIds`, `playbookIds` or `suggestionSources.feedSourceId`; `reason`: `unknown_source`, `unknown_action`, " +
+        "`unknown_mcp_server`, `unknown_playbook` or `unknown_feed`; `missing`: the ids). A list left out is kept as saved: send only the lists that changed.",
+      auth: "admin", body: AssistantPatch, response: { status: 200, schema: Assistant },
+    },
     async (c, { body }) => {
+      // Saved meanwhile first: a list may name an item deleted since, which a fresh read no longer shows.
+      if (body.revision !== undefined) {
+        const now = await getAssistant(sql, tid(c), param(c, "id"));
+        if (now) refuseOlderRevision("assistant", body.revision, now.version);
+      }
       await validateAssistantRefs(sql, s.models, tid(c), body);
       const { changeNote, ...patch } = body;
       const a = await updateAssistant(sql, tid(c), param(c, "id"), stripUndefined(patch), { by: actorName(c), note: changeNote });
@@ -386,7 +399,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
 
   route(app, {
       method: "post", path: "/v1/admin/assistants/{id}/versions/{version}/restore", tag: A, summary: "Restore a saved configuration",
-      description: "Saves it as a new version (history is never rewritten). Knowledge sources, actions and MCP servers deleted since are left out.",
+      description: `Saves it as a new version (history is never rewritten). Knowledge sources, actions and MCP servers deleted since are left out. ${REVISION_CHECK}`,
       auth: "admin", body: RestoreVersionInput, response: { status: 200, schema: Assistant },
     },
     async (c, { body }) => {
@@ -416,7 +429,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const count = (x: typeof cfg) => x.sourceIds.length + x.actionIds.length + x.mcpServerIds.length + x.playbookIds.length;
       const dropped = count(cfg) - count(next) + (feedId && !feedKept ? 1 : 0);
       const note = body.note ?? `Restored version ${n}${dropped ? ` (left out ${dropped} deleted reference${dropped > 1 ? "s" : ""})` : ""}`;
-      const a = await updateAssistant(sql, tid(c), param(c, "id"), next, { by: actorName(c), note });
+      const a = await updateAssistant(sql, tid(c), param(c, "id"), { ...next, revision: body.revision }, { by: actorName(c), note });
       if (!a) throw notFound("assistant");
       return c.json(toAssistant(a));
     });
@@ -463,7 +476,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       return c.json({ html: snippet(w.id) });
     });
 
-  route(app, { method: "patch", path: "/v1/admin/widgets/{id}", tag: A, summary: "Update a widget", auth: "admin", body: WidgetPatch, response: { status: 200, schema: Widget } },
+  route(app, {
+      method: "patch", path: "/v1/admin/widgets/{id}", tag: A, summary: "Update a widget",
+      description: `${REVISION_CHECK} Pausing, resuming and a new identity secret do not raise it.`,
+      auth: "admin", body: WidgetPatch, response: { status: 200, schema: Widget },
+    },
     async (c, { body }) => {
       if (body.assistantId) await assertWidgetAssistant(sql, tid(c), body.assistantId);
       refusePublicSuffix(body.allowedOrigins);
@@ -609,7 +626,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       return c.json(toSource(src, s.secretsKey, wholeAddress(c, src.type)), 202);
     });
 
-  route(app, { method: "patch", path: "/v1/admin/sources/{id}", tag: A, summary: "Update a knowledge source", auth: "admin", body: KnowledgeSourcePatch, response: { status: 200, schema: KnowledgeSource } },
+  route(app, {
+      method: "patch", path: "/v1/admin/sources/{id}", tag: A, summary: "Update a knowledge source",
+      description: `${REVISION_CHECK} Reads (syncs) and their results do not raise it.`,
+      auth: "admin", body: KnowledgeSourcePatch, response: { status: 200, schema: KnowledgeSource },
+    },
     async (c, { body }) => {
       const saved = await updateSourceChecked(sql, writer(c), param(c, "id"), body);
       if (!saved) throw notFound("source");
@@ -826,7 +847,8 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       method: "put", path: "/v1/admin/sources/{id}/answers", tag: A, summary: "Add or replace a verified answer",
       description:
         "A question (first line; further lines are other ways people ask it) and the answer the team checked. " +
-        "Assistants that read this source follow it over other sources when it answers the visitor's question. Send `id` to replace an answer.",
+        "Assistants that read this source follow it over other sources when it answers the visitor's question. Send `id` to replace an answer. " +
+        `With \`id\`: ${REVISION_CHECK} A save that changes nothing keeps the revision.`,
       auth: "admin", body: VerifiedAnswerInput, response: { status: 200, schema: VerifiedAnswer },
     },
     async (c, { body }) => {

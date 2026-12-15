@@ -230,7 +230,7 @@ export interface WidgetRow {
   paused_at?: Date | null;
   paused_by?: string | null;
   pause_mode?: string | null;
-  /** 064: how many times it was saved (1.0.51). Absent on rows built by older code (= 0). */
+  /** 064: how many times it was saved (1.0.52). Absent on rows built by older code (= 0). */
   revision?: number;
   created_at: Date;
   updated_at: Date;
@@ -368,7 +368,7 @@ export interface SourceRow {
   last_ingested_at: Date | null;
   /** 1.0.43: the first failed read since the last good one; null while reads do not fail. */
   failing_since: Date | null;
-  /** 064: how many times it was saved (1.0.51). Absent on rows built by older code (= 0). */
+  /** 064: how many times it was saved (1.0.52). Absent on rows built by older code (= 0). */
   revision?: number;
   created_at: Date;
   document_count?: number;

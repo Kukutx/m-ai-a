@@ -1,4 +1,4 @@
--- 1.0.51: how many times an editable admin resource was saved, so an edit made from what someone read before another
+-- 1.0.52: how many times an editable admin resource was saved, so an edit made from what someone read before another
 -- save is refused (409 `changed`) instead of writing over it. Each save of what the resource's edit route writes adds 1,
 -- under the row lock the save already takes. Assistants use their `version`, which every save already raises.
 -- Additive: rows there now start at 0; older versions ignore the column. After a rollback their saves leave it as it
@@ -13,3 +13,4 @@ ALTER TABLE verified_answers ADD COLUMN IF NOT EXISTS revision integer NOT NULL 
 ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;
 ALTER TABLE actions ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;
 ALTER TABLE playbooks ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;
+ALTER TABLE saved_replies ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;

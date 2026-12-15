@@ -37,7 +37,7 @@ export interface McpServerRow {
   /** Stable code of last_error (1.0.42); older releases leave it as it was. */
   last_error_code?: string | null;
   refreshed_at: Date | null;
-  /** 064: how many times it was saved (1.0.51). Absent on rows built by older code (= 0). */
+  /** 064: how many times it was saved (1.0.52). Absent on rows built by older code (= 0). */
   revision?: number;
   created_at: Date;
   updated_at: Date;

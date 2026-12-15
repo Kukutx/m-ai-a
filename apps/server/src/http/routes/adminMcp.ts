@@ -19,7 +19,7 @@ import {
   mcpProblem,
   type McpDeps,
 } from "../../mcp/servers.js";
-import { actorName, param, route } from "../define.js";
+import { actorName, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { maskSecrets } from "../../lib/secrets.js";
 
@@ -79,7 +79,9 @@ export function adminMcpRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "patch", path: "/v1/admin/mcp-servers/{id}", tag: A, summary: "Update an MCP server",
-      description: "Leave out `headers` to keep the saved ones; `{}` removes them. Saved headers are sent only to the origin they were saved for: a `url` on another origin without `headers` is a 400 with `details[].reason: \"secret_origin_changed\"` at `headers` (1.0.45).",
+      description:
+        "Leave out `headers` to keep the saved ones; `{}` removes them. Saved headers are sent only to the origin they were saved for: a `url` on another origin without `headers` is a 400 with `details[].reason: \"secret_origin_changed\"` at `headers` (1.0.45). " +
+        `${REVISION_CHECK} Refreshing the tool list and approving tools do not raise it.`,
       auth: "admin", body: McpServerPatch, response: { status: 200, schema: McpServer },
     },
     async (c, { body }) => {

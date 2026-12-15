@@ -2,6 +2,20 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.52 (Unreleased)
+
+### Before you upgrade
+
+- **Migration 064** adds `revision` (integer, `NOT NULL DEFAULT 0`) to `widgets`, `knowledge_sources`, `verified_answers`, `mcp_servers`, `actions`, `playbooks` and `saved_replies`. A constant default is kept in the catalogue, so nothing is rewritten or scanned; each table waits at most 5 s for its lock. A 1.0.51 server still running during the update can fail, once per connection, a request that reads one of these tables whole inside a transaction, such as an admin save (its prepared statement still has the old row type; outside a transaction the database client prepares it again by itself); sent again, it works. Rolling back loses nothing stored: the older version ignores the column, and its saves do not raise it, so a form opened before such a save and saved after the next update is not warned about it.
+
+### New
+
+- **An edit no longer writes over a save made meanwhile.** Widgets, assistants, knowledge sources, verified answers, MCP servers, actions, playbooks and quick replies carry `revision`, which every save of what their edit route writes raises by 1 (an assistant's is its `version`). An edit that sends the `revision` it read is refused with `409 conflict`, `details: { reason: "changed", revision }` when someone saved since, checked under the lock the save takes, so a save that lands between reading and writing is not lost either; nothing of the refused edit is saved. Without `revision` an edit saves as before (API keys, scripts, older clients). Pausing a widget, a new identity secret, syncs, refreshing MCP tools and putting quick replies in order do not raise it; a verified answer saved unchanged keeps it. The consoles send it in a next step; until then they work as before ([api](docs/api.md#concurrent-edits)).
+
+### Changed
+
+- **An assistant that lists an item deleted meanwhile says which, on the list's field.** `PATCH /v1/admin/assistants/{id}` answers `400` with one entry per list in `details` (`path`: `sourceIds`, `actionIds`, `mcpServerIds` or `playbookIds`; `reason`: `unknown_source`, `unknown_action`, `unknown_mcp_server` or `unknown_playbook`; `missing`: the ids), all lists at once, instead of `{ missing }` for the first list only. With `revision`, such a save answers `409 changed` first: deleting the item raised the assistant's version.
+
 ## 1.0.51
 
 ### Before you upgrade

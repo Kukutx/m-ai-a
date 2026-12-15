@@ -12,10 +12,11 @@ const Timestamp = z.string();
 export const AccessTag = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
 
 /**
- * How many times an editable admin resource was saved (1.0.51): it goes up by 1 with every save of what its edit
+ * How many times an editable admin resource was saved (1.0.52): it goes up by 1 with every save of what its edit
  * route writes. Send it back with an edit as it was read: when someone saved meanwhile, the edit is refused with 409
  * `conflict`, `details.reason: changed` and the current `details.revision`, and nothing is saved. Without it an edit
- * saves as before (API keys, scripts, older clients). See docs/api.md, Concurrent edits.
+ * saves as before (API keys, scripts, older clients). Absent from older servers, which check nothing: read as 0. See
+ * docs/api.md, Concurrent edits.
  */
 export const Revision = z.number().int().min(0).max(2_147_483_647);
 /** The field an edit sends its `revision` in. */
@@ -625,8 +626,8 @@ export const Assistant = z.object({
    */
   templateId: z.string().nullable().optional(),
   version: z.number().int(),
-  /** The same number as `version` (1.0.51), under the name every editable resource uses: send it back with an edit. */
-  revision: Revision,
+  /** The same number as `version` (1.0.52), under the name every editable resource uses: send it back with an edit. */
+  revision: Revision.default(0),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -1278,8 +1279,8 @@ export const Widget = z.object({
    * resume does not change `updatedAt`.
    */
   paused: z.object({ at: Timestamp, by: z.string().nullable(), mode: PauseMode }).nullable().default(null),
-  /** See Revision (1.0.51). A pause, a resume and a new identity secret do not change it: a form open meanwhile cannot undo them. */
-  revision: Revision,
+  /** See Revision (1.0.52). A pause, a resume and a new identity secret do not change it: a form open meanwhile cannot undo them. */
+  revision: Revision.default(0),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -1678,8 +1679,8 @@ export const KnowledgeSource = z.object({
    */
   syncNotes: z.array(SourceSyncNote).optional(),
   lastIngestedAt: Timestamp.nullable(),
-  /** See Revision (1.0.51). Reads (syncs) and their results do not change it. */
-  revision: Revision,
+  /** See Revision (1.0.52). Reads (syncs) and their results do not change it. */
+  revision: Revision.default(0),
   createdAt: Timestamp,
 });
 export type KnowledgeSource = z.infer<typeof KnowledgeSource>;
@@ -1863,8 +1864,8 @@ export const VerifiedAnswer = z.object({
    */
   questionFromVisitor: z.boolean().default(false),
   updatedBy: z.string().nullable(),
-  /** See Revision (1.0.51): a save that changes nothing (the same question and answer) keeps it, as it keeps `updatedAt`. */
-  revision: Revision,
+  /** See Revision (1.0.52): a save that changes nothing (the same question and answer) keeps it, as it keeps `updatedAt`. */
+  revision: Revision.default(0),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -2486,8 +2487,8 @@ export const Action = z.object({
   requireUser: z.boolean(),
   timeoutMs: z.number().int(),
   enabled: z.boolean(),
-  /** See Revision (1.0.51). */
-  revision: Revision,
+  /** See Revision (1.0.52). */
+  revision: Revision.default(0),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -2690,8 +2691,8 @@ export const McpServer = z.object({
   /** Why the last connection failed (1.0.42), with `lastError`; null when it worked. */
   lastErrorCode: z.enum(["unreachable", "timeout", "http_error", "tls", "blocked_address", "bad_response", "secret_unreadable"]).nullable().optional(),
   refreshedAt: Timestamp.nullable(),
-  /** See Revision (1.0.51). Refreshing the tool list and approving tools do not change it. */
-  revision: Revision,
+  /** See Revision (1.0.52). Refreshing the tool list and approving tools do not change it. */
+  revision: Revision.default(0),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -3597,6 +3598,8 @@ export const SavedReply = z.object({
   /** The caller's own reply; false: the team's. */
   personal: z.boolean(),
   position: z.number().int(),
+  /** See Revision (1.0.52). Putting replies in order does not raise it. */
+  revision: Revision.default(0),
   updatedAt: Timestamp,
 });
 export type SavedReply = z.infer<typeof SavedReply>;
@@ -3611,7 +3614,7 @@ export const SavedReplyPatch = z.object({
   title: VisibleLine().min(1).max(120),
   body: z.string().trim().min(1).max(4000),
   language: z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/).nullable(),
-}).partial();
+}).partial().extend(EditRevision);
 /** The new order of the replies listed: their ids, first to last (others keep their place after them). */
 export const SavedReplyOrder = z.object({ ids: z.array(Id).min(1).max(500) });
 /** Add the ready-made replies for a public office in one language (1.0.51), as the team's (or the caller's own). */
@@ -4127,8 +4130,8 @@ export const Playbook = z.object({
   /** The steps, conditions and wording to follow. Markdown. May refer to tools by name. */
   instructions: z.string(),
   enabled: z.boolean(),
-  /** See Revision (1.0.51). */
-  revision: Revision,
+  /** See Revision (1.0.52). */
+  revision: Revision.default(0),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

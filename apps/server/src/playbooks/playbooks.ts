@@ -24,7 +24,7 @@ export interface PlaybookRow {
   description: string;
   instructions: string;
   enabled: boolean;
-  /** 064: how many times it was saved (1.0.51). Absent on rows built by older code (= 0). */
+  /** 064: how many times it was saved (1.0.52). Absent on rows built by older code (= 0). */
   revision?: number;
   created_at: Date;
   updated_at: Date;
