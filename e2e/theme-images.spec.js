@@ -41,16 +41,33 @@ test("the console saves the three pictures and previews where each goes; the wid
   await expect(preview.locator(".wl-welcome svg")).toBeVisible();
   await form.locator("fieldset", { has: page.locator("legend", { hasText: "Icon of the button and the header" }) }).screenshot({ path: info.outputPath("console-pictures.png") });
   await form.getByRole("button", { name: "Save" }).click();
-  // Saved as the form showed it: the style of a widget that had no welcome picture (bubble, 1.0.50).
-  await expect.poll(theme).toMatchObject({ headerIconUrl: MARK, messageIconUrl: MARK, welcomeImageUrl: MASCOT, welcomeStyle: "bubble" });
+  await expect.poll(theme).toMatchObject({ headerIconUrl: MARK, messageIconUrl: MARK, welcomeImageUrl: MASCOT });
 
-  // The widget, as an empty chat starts by default (welcomeStyle bubble, 1.0.50): the header's image, the one beside the
-  // greeting, no picture above it; the one beside the answer.
+  // Saved without welcomeStyle, as before 1.0.50, with a welcome picture: hero, the start screen of 1.0.49 with the
+  // header's image and the picture above the greeting.
+  const older = await theme();
+  delete older.welcomeStyle;
+  expect((await request.patch(`/v1/admin/widgets/${w.id}`, { headers, data: { theme: older } })).status()).toBe(200);
+  expect((await theme()).welcomeStyle).toBe("hero");
   await pictures(page);
   await page.goto(`/demo?widget=${w.id}`);
   await page.locator(".ga-launcher").click();
   const loaded = (sel) => page.locator(sel).first().evaluate((img) => img.complete && img.naturalWidth > 0);
   await expect(page.locator(".ga-avatar.ga-avatar-own img")).toHaveAttribute("src", MARK);
+  await expect(page.locator(".ga-welcome > img.ga-welcome-img")).toHaveAttribute("src", MASCOT);
+  await expect(page.locator(".ga-greet")).toHaveCount(0);
+  await expect.poll(() => loaded(".ga-welcome-img")).toBe(true);
+  // After the panel's open scale transition (160ms): 96px where there is room, 11% of a shorter window's height, never
+  // under 56px (1.0.50).
+  const wanted = await page.evaluate(() => Math.min(96, Math.max(56, innerHeight * 0.11)));
+  await expect.poll(async () => Math.abs((await page.locator(".ga-welcome-img").evaluate((img) => img.getBoundingClientRect().height)) - wanted)).toBeLessThan(0.5);
+
+  // welcomeStyle bubble (1.0.50), an empty chat as a conversation: the image beside the greeting, no picture above it;
+  // the one beside the answer.
+  expect((await request.patch(`/v1/admin/widgets/${w.id}`, { headers, data: { theme: { ...(await theme()), welcomeStyle: "bubble" } } })).status()).toBe(200);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/demo?widget=${w.id}`);
+  await page.locator(".ga-launcher").click();
   await expect(page.locator(".ga-greet.ga-with-icon > img.ga-msg-icon")).toHaveAttribute("src", MARK);
   await expect(page.locator(".ga-welcome-img")).toHaveCount(0);
   await page.locator(".ga-suggestion").first().click();
@@ -65,23 +82,6 @@ test("the console saves the three pictures and previews where each goes; the wid
   const [pic, text] = await page.locator(".ga-msg-assistant.ga-with-icon").first().evaluate(boxes);
   expect(pic.width).toBe(28);
   expect(text.x).toBeGreaterThanOrEqual(pic.x + pic.width);
-
-  // Saved without welcomeStyle, as before 1.0.50, with a welcome picture: hero, the start screen of 1.0.49 with the
-  // picture above the greeting.
-  const { welcomeStyle, ...older } = (await (await request.get(`/v1/admin/widgets/${w.id}`, { headers })).json()).theme;
-  expect(welcomeStyle).toBe("bubble");
-  expect((await request.patch(`/v1/admin/widgets/${w.id}`, { headers, data: { theme: older } })).status()).toBe(200);
-  expect((await theme()).welcomeStyle).toBe("hero");
-  await page.evaluate(() => localStorage.clear());
-  await page.goto(`/demo?widget=${w.id}`);
-  await page.locator(".ga-launcher").click();
-  await expect(page.locator(".ga-welcome > img.ga-welcome-img")).toHaveAttribute("src", MASCOT);
-  await expect(page.locator(".ga-greet")).toHaveCount(0);
-  await expect.poll(() => loaded(".ga-welcome-img")).toBe(true);
-  // After the panel's open scale transition (160ms): 96px where there is room, 11% of a shorter window's height, never
-  // under 56px (1.0.50).
-  const wanted = await page.evaluate(() => Math.min(96, Math.max(56, innerHeight * 0.11)));
-  await expect.poll(async () => Math.abs((await page.locator(".ga-welcome-img").evaluate((img) => img.getBoundingClientRect().height)) - wanted)).toBeLessThan(0.5);
 
   // Emptied in the console: left out of the saved theme.
   await page.goto("/admin/");
