@@ -12,7 +12,7 @@ One file holds every value of the look: [`packages/tokens/src/console.ts`](../..
 |---|---|---|
 | `consoleLight`, `consoleDark` | every colour, light and dark | `bg-primary`, `text-muted-foreground`, `border-input`, `bg-overlay` … |
 | `consoleShape.radius` | the base corner radius | `rounded-xs`, `-sm`, `-md`, `-lg`, `-xl`: 0.4, 0.6, 0.8, 1 and 1.4 times it |
-| `consoleShape.radiusPill` | the ends of badges and avatars | `rounded-pill` (round; `0rem` squares them) |
+| `consoleShape.radiusPill` | the ends of badges and avatars | `rounded-pill` (round; `0rem` squares them), from `--pill-radius`, which can be set at run time like `--radius` |
 | `consoleShape.spacing` | density: one step of space | every padding, gap, height and icon size (`p-4`, `gap-2`, `h-9`, `size-4`) |
 | `consoleShape.text` | text sizes and line heights, in rem | `text-xs` … `text-3xl` |
 | `consoleShape.shadow` | depth | `shadow-2xs` … `shadow-lg` |
@@ -37,6 +37,8 @@ of its own; `apps/console/test/catalog.test.ts` fails if one does, in the kit, i
 in a class, in an arbitrary property (`[border-radius:…]`), in a rem size in brackets (`h-[2.3rem]` would ignore the
 density) or in an inline style (a style object may set only custom properties). It also fails on a radius, shadow,
 text size or font name the tokens do not define (`rounded-2xl`, `shadow-xl`, `text-4xl`): those draw nothing.
+The check reads what is written in the files, strings inside a `${…}` of a template included; it cannot follow
+classes kept in a variable (`className={CLS}`), so keep a page's classes written where they are used.
 So a new design is a change of values in that one file, plus layout changes in the screens where the design asks
 for them. Then run `pnpm --filter @m-ai-a/tokens generate` and `pnpm --filter @m-ai-a/tokens test`.
 
@@ -143,7 +145,8 @@ type, border, corner or shadow. A look a page needs becomes a variant here, and 
 Variants added to shadcn's, each marked `m-ai-a:` in the code:
 - `Button`: `variant="quiet"` (a secondary link: muted and underlined), `size="inline"` (a link-style button inside
   text, with no box), `wrap` (a long label wraps instead of running out of the button, its icon beside the first
-  word; the sign-in screens use it).
+  word; the button keeps the box of its size, as tall with an icon or a spinner as without; the sign-in screens use
+  it).
 - `Input`: `variant="otp"` (a one-time code: large, monospaced, spaced) and `variant="code"` (a recovery code).
 - `Label`: `variant="option"` (beside a checkbox or radio button: regular weight, may wrap).
 - `Empty`: `variant="outline"` (the dashed frame).
