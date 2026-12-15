@@ -233,7 +233,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         await audit(c, sso.tenant_id, "auth.login-denied", { id: null, name: identity.email ?? identity.subject }, { reason: result.reason });
         return fail(result.reason);
       }
-      const browser = cfg.CONSOLE_PREVIEW && (await hasLiveCookieSession(sql, result.user.id));
+      const browser = cfg.CONSOLE_PREVIEW && (await hasLiveCookieSession(sql, result.user.id, cfg.CONSOLE_IDLE_MINUTES));
       await audit(c, sso.tenant_id, "auth.login", { id: result.user.id, name: result.user.email }, browser ? { browserSession: true } : null);
       if (result.user.role === "owner") await afterOwnerSignIn(c, sso.tenant_id, identity.issuer, sso.updated_at);
       return c.redirect(consoleUrl({ code: await createLoginCode(sql, result.user.id) }), 302);

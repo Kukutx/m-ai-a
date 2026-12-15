@@ -149,6 +149,39 @@ describe("api() on the browser's console session", () => {
   });
 });
 
+describe("a file of the admin API (downloads, exports, attachments) on the browser's console session", () => {
+  const read = (r: { json: () => unknown }) => r.json();
+
+  it("the same person signed in again elsewhere: it is asked again on the new session", async () => {
+    session.useSession(A);
+    const file = ui.requestFile("/conversations/export?format=json", read);
+    expect(last().url).toBe("/v1/admin/conversations/export?format=json");
+    last().answer(changed({ ...A, id: "ses_a2" }));
+    await tick();
+    expect(sent).toHaveLength(2);
+    expect(last().init.headers).toMatchObject({ "x-m-ai-a-session": "ses_a2" });
+    last().answer({ status: 200, body: { items: [] } });
+    expect(await outcome(file)).toMatchObject({ value: { res: { status: 200 }, data: { items: [] } } });
+    expect(reloads).toBe(0);
+  });
+
+  it("someone else's session: the page forgets, then loads afresh, and the file never comes", async () => {
+    session.useSession(A);
+    const file = ui.requestFile("/conversations/export", read);
+    last().answer(changed({ id: "ses_b", tenantId: "ten_1", actor: { type: "user", id: "usr_b" } }));
+    expect(await outcome(file)).toBe(PENDING);
+    expect([sent.length, reloads]).toEqual([1, 1]);
+  });
+
+  it("another refusal is the answer as it came, asked once", async () => {
+    session.useSession(A);
+    const file = ui.requestFile("/conversations/export", read);
+    last().answer({ status: 403, body: { error: { code: "forbidden" } } });
+    expect(await outcome(file)).toMatchObject({ value: { res: { status: 403 }, data: { error: { code: "forbidden" } } } });
+    expect([sent.length, reloads]).toEqual([1, 0]);
+  });
+});
+
 describe("the keep-alive, when the tab is looked at again", () => {
   const keepAlive = () => sent.filter((s) => s.url === "/v1/admin/session/keep-alive");
 

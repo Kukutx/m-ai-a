@@ -570,6 +570,10 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
       const pk = await handover(p.bearer);
       expect(pk.status).toBe(409);
       expect((await t.call(p.bearer, "GET", "/me")).status).toBe(200);
+      // Each refusal is recorded for its person, though the hand-over itself was rolled back.
+      const denied = await t.sql`SELECT actor_id, changes FROM audit_log WHERE action = 'auth.console-handover-denied' AND actor_id IN (${sso.id}, ${p.id}) ORDER BY at`;
+      expect(denied.map((x) => [x.actor_id, x.changes.reason])).toEqual([[sso.id, "confirm_unavailable"], [p.id, "confirm_unavailable"]]);
+      expect(await t.sql`SELECT 1 FROM audit_log WHERE action = 'auth.console-handover' AND actor_id IN (${sso.id}, ${p.id})`).toHaveLength(0);
     });
 
     it("refuses a session that is no longer alive: ended, expired, a password session after passwords were turned off", async () => {
@@ -629,6 +633,24 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
       expect(s?.publicId).toBe(m.sid);
     });
 
+    it("use never renews the session: a read, a write, the probe and the keep-alive leave its expiry as it was", async () => {
+      const m = await minted("admin");
+      const [{ expires_at: before }] = await t.sql<{ expires_at: Date }[]>`SELECT expires_at FROM console_sessions WHERE token_hash = ${sha256(m.cookie)}`;
+      for (const [what, call] of [
+        ["a read", () => admin(m.cookie, m.sid, "GET", "/me")],
+        ["a write", () => admin(m.cookie, m.sid, "POST", "/assistants", { body: { name: "Kept as it was" } })],
+        ["the probe", () => page(t, m.cookie, "GET", "/auth/console-session")],
+        ["the keep-alive", () => admin(m.cookie, m.sid, "POST", "/session/keep-alive")],
+      ] as const) {
+        // Last used long enough ago that this use is recorded.
+        await t.sql`UPDATE console_sessions SET last_seen_at = now() - interval '5 minutes' WHERE token_hash = ${sha256(m.cookie)}`;
+        expect((await call()).status, what).toBeLessThan(300);
+        const [row] = await t.sql<{ expires_at: Date; recent: boolean }[]>`
+          SELECT expires_at, last_seen_at > now() - interval '1 minute' AS recent FROM console_sessions WHERE token_hash = ${sha256(m.cookie)}`;
+        expect(row, what).toEqual({ expires_at: before, recent: true });
+      }
+    });
+
     it("sign out ends the session and clears the cookie", async () => {
       const m = await minted("viewer");
       const r = await admin(m.cookie, m.sid, "POST", "/logout");
@@ -681,6 +703,11 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
       expect((await t.auth("/auth/password", { email: p.email, password: PW }, { ip: ip() })).body.next).toBe("done");
       const after = await t.sql<{ changes: any }[]>`SELECT changes FROM audit_log WHERE actor_id = ${p.id} AND action = 'auth.login' ORDER BY at`;
       expect(after.map((x) => x.changes)).toEqual([{ method: "password", factor: null }, { method: "password", factor: null, browserSession: true }]);
+      // Past the idle limit that session no longer counts, even before the purge removes it.
+      await t.sql`UPDATE console_sessions SET last_seen_at = now() - interval '61 minutes' WHERE user_id = ${p.id} AND carrier = 'cookie'`;
+      expect((await t.auth("/auth/password", { email: p.email, password: PW }, { ip: ip() })).body.next).toBe("done");
+      const idle = await t.sql<{ changes: any }[]>`SELECT changes FROM audit_log WHERE actor_id = ${p.id} AND action = 'auth.login' ORDER BY at`;
+      expect(idle.at(-1)!.changes).toEqual({ method: "password", factor: null });
     });
   });
 
@@ -732,6 +759,37 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
         expect(out.headers.get("set-cookie")).toBe("ga_console=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict");
       } finally {
         await h.close();
+      }
+    });
+
+    it("in production makes no session in the cookie there, and does on https or on this machine's own address", async () => {
+      const signIns = async (address: string) => {
+        const h = await consoleApp(DB!, { CONSOLE_PREVIEW: "true", NODE_ENV: "production", PUBLIC_BASE_URL: address }, { keepSchema: true });
+        try {
+          const origin = new URL(address).origin;
+          const h1 = { origin, "sec-fetch-site": null };
+          const key = await page(h, null, "POST", "/auth/console-session/key", { body: { key: h.adminKey }, h: h1 });
+          const handedOver = await page(h, null, "POST", "/auth/console-session/handover", { body: {}, h: { ...h1, authorization: `Bearer ${h.adminKey}` } });
+          // The classic console, with its credential in Authorization, is not affected.
+          const classic = await h.call(h.adminKey, "GET", "/me");
+          return { key, handedOver, classic: classic.status };
+        } finally {
+          await h.close();
+        }
+      };
+      const cookies = async () => (await t.sql`SELECT count(*)::int AS n FROM console_sessions WHERE carrier = 'cookie'`)[0]!.n;
+      const before = await cookies();
+      const http = await signIns("http://console.internal.example");
+      for (const r of [http.key, http.handedOver]) {
+        expect(r.status, JSON.stringify(r.body)).toBe(403);
+        expect(r.body.error.details.reason).toBe("https_required");
+        expect(r.headers.get("set-cookie")).toBeNull();
+      }
+      expect(http.classic).toBe(200);
+      expect(await cookies()).toBe(before);
+      for (const address of ["https://console.internal.example", "http://localhost:44209"]) {
+        const r = await signIns(address);
+        expect([r.key.status, r.handedOver.status, r.classic], address).toEqual([200, 200, 200]);
       }
     });
   });

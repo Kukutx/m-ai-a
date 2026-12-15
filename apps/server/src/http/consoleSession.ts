@@ -10,16 +10,19 @@
  * - Every request with it: from the console's own pages (the console header; Sec-Fetch-Site same-origin and Origin
  *   equal to PUBLIC_BASE_URL's when sent), alive, and naming its session's public id (else 409 session_changed, so a
  *   tab left on one account cannot write into another). Its answers are never stored by a cache.
- * - Calls that set it are stricter: POST, JSON only, Origin present and equal.
+ * - Calls that set it are stricter: POST, JSON only, Origin present and equal. In production none is made on a plain
+ *   http address other than this machine's (403 https_required): without Secure and the prefix, the cookie could be read
+ *   on the network and set by another host of the same site.
  */
 import type { Context } from "hono";
 import { setCookie } from "hono/cookie";
 import { CONSOLE_HEADER, CONSOLE_SESSION_HEADER, ErrorCode, type ConfirmAction, type ConfirmProof, type ConsoleSessionInfo } from "@m-ai-a/protocol";
-import type { Config } from "../config.js";
+import { isLocalAddress, type Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { bodyDigest, findCookieSession, proofTarget, restoreProof, takeProof, type CookieSession } from "../auth/cookieSession.js";
 import type { AccountRow } from "../auth/signIn.js";
 import { ApiError, badRequest, forbidden } from "../lib/errors.js";
+import { isJsonType } from "./define.js";
 import type { AppEnv, Services } from "./env.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -28,6 +31,9 @@ type Tx = Sql | import("postgres").TransactionSql<{}>;
 export const sessionCookieName = (cfg: Pick<Config, "PUBLIC_BASE_URL">): string => (secureAddress(cfg) ? "__Host-ga_console" : "ga_console");
 export const secureAddress = (cfg: Pick<Config, "PUBLIC_BASE_URL">): boolean => cfg.PUBLIC_BASE_URL.startsWith("https://");
 export const publicOrigin = (cfg: Pick<Config, "PUBLIC_BASE_URL">): string => new URL(cfg.PUBLIC_BASE_URL).origin;
+/** No session is made in the cookie: production on plain http, at an address other than this machine's (the same test as the name). */
+export const cookieSessionsRefused = (cfg: Pick<Config, "PUBLIC_BASE_URL" | "NODE_ENV">): boolean =>
+  cfg.NODE_ENV === "production" && !secureAddress(cfg) && !isLocalAddress(cfg.PUBLIC_BASE_URL);
 
 /** Every value of the cookie `name` in a Cookie header, in order (a planted second one included). */
 export function cookieValues(header: string | undefined, name: string): string[] {
@@ -93,9 +99,13 @@ export function fromConsolePage(c: Context<AppEnv>, origin: string): void {
   if (from !== undefined && from !== origin) throw forbidden("this request comes from another website", { reason: "origin", expected: origin });
 }
 
-/** The rule for calls that set the cookie (each registered for POST only): check 1, JSON only, and an Origin that is present and equal. */
-export function setsCookie(c: Context<AppEnv>, origin: string): void {
+/** The rule for calls that set the cookie (each registered for POST only): a server where it may be set, check 1, JSON only, and an Origin that is present and equal. */
+export function setsCookie(c: Context<AppEnv>, cfg: Pick<Config, "PUBLIC_BASE_URL" | "NODE_ENV">): void {
   noStore(c);
+  if (cookieSessionsRefused(cfg)) {
+    throw forbidden("the new console signs in only over https on this server: keep using the classic console", { reason: "https_required" });
+  }
+  const origin = publicOrigin(cfg);
   fromConsolePage(c, origin);
   if (!/^application\/json\s*(;|$)/i.test(c.req.header("content-type") ?? "")) {
     throw new ApiError(ErrorCode.BadRequest, "send the request as JSON (content-type: application/json)", { reason: "json_required" }, undefined, 415);
@@ -160,10 +170,13 @@ export async function cookieAdminAuth(c: Context<AppEnv>, s: Services, token: st
 export const confirmRequired = (action: ConfirmAction, methods: ConfirmProof[]) =>
   forbidden("confirm this action again: with a code from your authenticator app, your password, or the key", { reason: "confirm_required", action, methods });
 
-/** The digest of this request's body as a proof names it: its JSON parsed (no JSON body: null). */
+/**
+ * The digest of this request's body as a proof names it: its JSON parsed (no JSON body: null). route() refuses a marked
+ * call on a cookie session whose body is in another type (415), so this is the body the route reads.
+ */
 export async function requestBodyDigest(c: Context<AppEnv>): Promise<Buffer> {
   let body: unknown = null;
-  if (/^application\/(?:[\w.-]+\+)?json\s*(;|$)/i.test(c.req.header("content-type") ?? "")) {
+  if (isJsonType(c.req.header("content-type"))) {
     const text = await c.req.text().catch(() => "");
     if (text.trim()) {
       try {

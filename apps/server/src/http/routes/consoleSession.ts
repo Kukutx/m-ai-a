@@ -132,11 +132,12 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
         "becomes a key's session, as POST /auth/console-session/key. Ends the session of any cookie the request came with. The token is only " +
         "in `Set-Cookie`. POST, JSON (`415 json_required`), the console header and an `Origin` equal to the server's (`403 origin`). " +
         "`401 credential_invalid` for a credential that cannot be handed over; `409 confirm_unavailable` for a sign-in that cannot confirm " +
-        "actions again in this version (single sign-on, or a person whose only second factor is a passkey): it stays as it was. " + PREVIEW,
+        "actions again in this version (single sign-on, or a person whose only second factor is a passkey): it stays as it was. `403 https_required` in " +
+        "production on a plain http address other than localhost: no session is made in the cookie there. " + PREVIEW,
       auth: "none", body: z.object({}), bodyOptional: true, response: { status: 200, schema: ConsoleSessionStarted },
     },
     async (c) => {
-      setsCookie(c, origin);
+      setsCookie(c, cfg);
       const meta = requestMeta(c);
       await s.limiter.hit(`auth:console-cookie:${meta.ipKey}`, PER_IP.cookieSignIn.limit, PER_IP.cookieSignIn.seconds);
       const credential = bearer(c);
@@ -147,18 +148,24 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
         return c.json({ session: info } satisfies ConsoleSessionStarted);
       }
       if (!hasKeyPrefix(credential, CONSOLE_SESSION_PREFIX)) throw credentialInvalid();
+      // A refusal for a known person is recorded after the transaction, which it rolls back (the classic sign-in stays).
+      let refused: { person: AccountRow; method: string } | null = null;
       const out = await sql.begin(async (tx) => {
         const taken = await takeBearerSession(tx, credential);
         if (!taken) throw credentialInvalid();
         const person = (await accounts.account(taken.userId, tx))!;
         // Stage 1: only sessions that can confirm actions again here (a code, or the password without a second factor).
         if (!confirmWith({ method: taken.method }, person).length) {
+          refused = { person, method: taken.method };
           throw conflictBecause("this sign-in cannot confirm changes in the new console yet: keep using the classic console", "confirm_unavailable");
         }
         await endCookieSessions(tx, carried(c));
         const created = await createCookieSession(tx, { userId: taken.userId }, { method: taken.method, factor: taken.factor, expiresAt: taken.expiresAt, ip: meta.ip, userAgent: meta.userAgent });
         await accounts.audit(tx, person, "auth.console-handover", { method: taken.method, factor: taken.factor }, meta);
         return { created, person, taken };
+      }).catch(async (err: unknown) => {
+        if (refused) await accounts.audit(sql, refused.person, "auth.console-handover-denied", { reason: "confirm_unavailable", method: refused.method }, meta);
+        throw err;
       });
       setSessionCookie(c, cfg, out.created.token);
       const p = out.person;
@@ -171,12 +178,12 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "The key is sent once and becomes a key's session in the cookie: it acts as the key (owner), lasts `CONSOLE_SESSION_HOURS` and ends " +
         "at once when the key is revoked or the organization suspended. The browser keeps no key. Ends the session of any cookie the request " +
-        "came with. Every failure is `401 invalid_key`. Same rules as the hand-over (POST, JSON, console header, `Origin`); `429` past the " +
+        "came with. Every failure is `401 invalid_key`. Same rules as the hand-over (POST, JSON, console header, `Origin`, `403 https_required`); `429` past the " +
         "limit per address. " + PREVIEW,
       auth: "none", body: ConsoleKeySignIn, response: { status: 200, schema: ConsoleSessionStarted },
     },
     async (c, { body }) => {
-      setsCookie(c, origin);
+      setsCookie(c, cfg);
       const meta = requestMeta(c);
       await s.limiter.hit(`auth:console-cookie:${meta.ipKey}`, PER_IP.cookieSignIn.limit, PER_IP.cookieSignIn.seconds);
       const info = await keySession(c, body.key, "key", meta);

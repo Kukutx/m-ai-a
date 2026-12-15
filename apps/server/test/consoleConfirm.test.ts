@@ -122,6 +122,37 @@ describe.skipIf(!DB)("confirming again on a console session in the browser (post
       refusedFor(await k.admin(tab, "DELETE", "/sso"), "sso.remove");
     });
 
+    it("binds the body the route reads: a marked call's body in another type than JSON is refused before any proof is used", async () => {
+      const tab = await k.keyTab();
+      const v = await t.user("viewer");
+      // A proof for each request with no body, then the body sent as text or as a form (the route would parse it as JSON).
+      const calls = [
+        ["POST", "/v1/admin/keys", { name: "as-text", scopes: ["admin"] }],
+        ["PATCH", `/v1/admin/users/${v.id}`, { role: "owner" }],
+      ] as const;
+      for (const [method, path, body] of calls) {
+        expect((await k.confirm(tab, { method, path, key: t.adminKey })).status).toBe(204);
+        for (const type of ["text/plain;charset=UTF-8", "application/x-www-form-urlencoded"]) {
+          const r = await k.page(tab.cookie, method, path, { id: tab.id, body, h: { "content-type": type } });
+          expect(r.status, `${method} ${path} as ${type}`).toBe(415);
+          expect(r.body.error.details.reason).toBe("json_required");
+        }
+      }
+      expect((await t.admin("GET", "/keys")).body.map((x: { name: string }) => x.name)).not.toContain("as-text");
+      const [row] = await t.sql<{ role: string }[]>`SELECT role FROM console_users WHERE id = ${v.id}`;
+      expect(row!.role).toBe("viewer");
+      // Neither proof was used; a call that reads no body still goes through without one.
+      expect(await proofs(tab)).toHaveLength(2);
+      expect((await k.admin(tab, "PATCH", `/users/${v.id}`, { name: "Vi" })).status).toBe(200);
+      // In Authorization nothing changes: a body in another type is read as before.
+      const plain = await t.app.request("/v1/admin/keys", {
+        method: "POST",
+        headers: { authorization: `Bearer ${t.adminKey}`, "content-type": "text/plain;charset=UTF-8", "x-forwarded-for": "198.51.100.9" },
+        body: JSON.stringify({ name: "as-text-bearer" }),
+      });
+      expect(plain.status).toBe(201);
+    });
+
     it("belongs to its session: another tab's session cannot spend it", async () => {
       const a = await k.keyTab();
       const b = await k.keyTab();

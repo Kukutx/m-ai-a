@@ -62,6 +62,9 @@ export interface Input<B, Q> {
 
 const registry: RouteSpec<z.ZodType | undefined, z.ZodType | undefined>[] = [];
 
+/** A JSON media type (`application/json`, or a `+json` one), with or without parameters. */
+export const isJsonType = (type: string | null | undefined): boolean => /^application\/(?:[\w.-]+\+)?json\s*(?:;|$)/i.test(type ?? "");
+
 /** Every route declared with route(), for the tests that walk them. */
 export const routeRegistry = (): readonly RouteSpec<z.ZodType | undefined, z.ZodType | undefined>[] => registry;
 
@@ -83,6 +86,11 @@ export function route<B extends z.ZodType | undefined = undefined, Q extends z.Z
     }
     // Fail closed if a session route was mounted without the session middleware.
     if (spec.auth === "session" && !c.get("session")) throw unauthorized();
+    // A marked call on a session in the cookie: its proof binds the request's JSON body (http/consoleSession.ts), so the
+    // body is JSON or nothing. One in another type would be parsed below all the same, without its proof binding it.
+    if (spec.confirm && c.get("cookieSession") && !isJsonType(c.req.header("content-type")) && (await c.req.text()) !== "") {
+      throw new ApiError(ErrorCode.BadRequest, "send the request as JSON (content-type: application/json)", { reason: "json_required" }, undefined, 415);
+    }
     let body: unknown = undefined;
     let query: unknown = undefined;
     // Text no database can store (NUL, unpaired surrogates) is refused wherever it comes from.
@@ -133,7 +141,7 @@ export const SANDBOX_CSP = "default-src 'none'; sandbox";
  */
 function sandboxed(res: Response): Response {
   const type = res.headers.get("content-type");
-  if (!type || /^application\/(?:[\w.-]+\+)?json\s*(?:;|$)/i.test(type)) return res;
+  if (!type || isJsonType(type)) return res;
   try {
     res.headers.set("content-security-policy", SANDBOX_CSP);
     return res;
@@ -151,7 +159,7 @@ function sandboxed(res: Response): Response {
  * these routes took any body before they read one.
  */
 async function optionalBody(c: Context<AppEnv>): Promise<unknown> {
-  if (!/^application\/(?:[\w.-]+\+)?json\s*(?:;|$)/i.test(c.req.header("content-type") ?? "")) return {};
+  if (!isJsonType(c.req.header("content-type"))) return {};
   let value: unknown;
   try {
     value = JSON.parse(await c.req.text());

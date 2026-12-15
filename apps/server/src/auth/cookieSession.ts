@@ -185,10 +185,11 @@ export async function endKeySessions(tx: Tx, keyId: string): Promise<void> {
   await tx`DELETE FROM console_sessions WHERE key_id = ${keyId}`;
 }
 
-/** Whether the person has a live session in the browser's cookie (a bearer sign-in beside it is audited). */
-export async function hasLiveCookieSession(tx: Tx, userId: string): Promise<boolean> {
+/** Whether the person has a live session in the browser's cookie, as findCookieSession counts it (a bearer sign-in beside it is audited). */
+export async function hasLiveCookieSession(tx: Tx, userId: string, idleMinutes: number): Promise<boolean> {
   const [r] = await tx<{ live: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM console_sessions WHERE user_id = ${userId} AND carrier = 'cookie' AND expires_at > now()) AS live`;
+    SELECT EXISTS (SELECT 1 FROM console_sessions WHERE user_id = ${userId} AND carrier = 'cookie' AND expires_at > now()
+      ${idleMinutes > 0 ? tx`AND last_seen_at > now() - make_interval(mins => ${idleMinutes})` : tx``}) AS live`;
   return r?.live ?? false;
 }
 

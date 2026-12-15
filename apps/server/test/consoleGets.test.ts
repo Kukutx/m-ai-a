@@ -2,17 +2,20 @@
  * No GET of the console changes anything (ADR 0008). A page that may not be framed is refused by the browser, but its
  * request still reaches the server, with the console's cookie when whatever frames it may send that. Every GET the
  * console's pages can reach (the admin API, /auth, the console's own files) is requested as an owner, on real data,
- * while a trigger on every table records each row written; HEAD runs the same handlers (Hono). Allowed: the session's
+ * in the browser's cookie and in Authorization, while a trigger on every table records each row written; HEAD runs the
+ * same handlers (Hono). Allowed: the session's
  * time of use (the idle limit) and the audit entry of a read (an export). A GET that writes on purpose is listed with
  * its reason; one this test cannot reach with data is listed with why, and fails once it is reached.
  * Against Postgres (TEST_DATABASE_URL; the schema is dropped and recreated).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { McpServerInput } from "@m-ai-a/protocol";
+import { createCookieSession } from "../src/auth/cookieSession.js";
 import { backgroundIdle } from "../src/lib/background.js";
 import { createMcpServer } from "../src/mcp/servers.js";
 import { installDemoGallery } from "../src/templates/gallery.js";
 import { consoleApp, ORIGIN, type ConsoleApp } from "./fixtures/consoleApp.js";
+import { COOKIE_NAME } from "./fixtures/consoleCookie.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 
@@ -83,14 +86,19 @@ function anywhere(bodies: unknown[], key: string, inArray?: string): string | nu
 
 describe.skipIf(!DB)("every GET of the console (postgres)", () => {
   let t: ConsoleApp;
-  let token: string;
+  /** How each carrier sends the owner's session: the browser's cookie (the console's pages), Authorization (as before). */
+  const carriers: Record<"cookie" | "bearer", Record<string, string>> = { cookie: {}, bearer: {} };
   /** Addresses for routes whose list does not give their id. */
   const given: Record<string, string> = {};
 
   beforeAll(async () => {
     t = await consoleApp(DB!, { CONSOLE_PREVIEW: "true", SERVE_CONSOLE: "true" });
     const { sql } = t;
-    token = (await t.user("owner")).token;
+    const owner = await t.user("owner");
+    const token = owner.token;
+    carriers.bearer = { authorization: `Bearer ${token}` };
+    const jar = await createCookieSession(sql, { userId: owner.id }, { method: "sso", factor: null, hours: 2, ip: null, userAgent: null });
+    carriers.cookie = { cookie: `${COOKIE_NAME}=${jar.token}`, "x-m-ai-a-session": jar.publicId, "sec-fetch-site": "same-origin" };
     // Real data: the demo sites (assistants, widgets, sources with documents, evaluation suites), a visitor's
     // conversation with an answer and an attachment, a webhook.
     const sites = await installDemoGallery({ sql, log: t.s.log, embeddings: null, allowPrivate: false }, t.tenantId, { allowedOrigins: [ORIGIN], secretKey: "test-secret-key-0123456789abcdefghijkl" });
@@ -168,7 +176,7 @@ describe.skipIf(!DB)("every GET of the console (postgres)", () => {
     await t?.close();
   });
 
-  it("writes nothing, on any GET the console's pages can reach", async () => {
+  it.each(["cookie", "bearer"] as const)("writes nothing, on any GET the console's pages can reach (session in %s)", async (carrier) => {
     const { sql } = t;
     const paths = [...new Set(t.app.routes.filter((r) => r.method === "GET" && !OTHERS.test(r.path)).map((r) => r.path))].sort(
       (a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b),
@@ -211,7 +219,7 @@ describe.skipIf(!DB)("every GET of the console (postgres)", () => {
       await sql`UPDATE console_sessions SET last_seen_at = now() - interval '2 minutes' WHERE user_id IS NOT NULL`;
       await sql`TRUNCATE written`;
       const res = await t.app.request(`${url}${QUERY[name] ? `?${QUERY[name]}` : ""}`, {
-        headers: { authorization: `Bearer ${token}`, "x-forwarded-for": "198.51.100.7", "x-m-ai-a-console": "1" },
+        headers: { ...carriers[carrier], "x-forwarded-for": "198.51.100.7", "x-m-ai-a-console": "1" },
       });
       const type = res.headers.get("content-type") ?? "";
       const body = type.includes("json") ? await res.json().catch(() => null) : await res.arrayBuffer().then(() => null);
@@ -233,7 +241,8 @@ describe.skipIf(!DB)("every GET of the console (postgres)", () => {
     expect(Object.keys(UNREACHED).filter((k) => reached.includes(k)), "reached now: take them off UNREACHED").toEqual([]);
     expect(Object.keys(WRITES).filter((k) => !paths.some((p) => `GET ${p.replace(/:(\w+)/g, "{$1}")}` === k)), "no longer registered").toEqual([]);
     expect(reached.length).toBeGreaterThan(60);
-    // Each call of the admin API recorded the session's use (what the allowance lets through does happen).
-    expect(used).toBe(reached.filter((r) => r.startsWith("GET /v1/admin/")).length);
+    // Each call of the admin API recorded the session's use (what the allowance lets through does happen), and so did
+    // the probe on the cookie.
+    expect(used).toBe(reached.filter((r) => r.startsWith("GET /v1/admin/") || (carrier === "cookie" && r === "GET /auth/console-session")).length);
   }, 120_000);
 });

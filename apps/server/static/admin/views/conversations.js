@@ -1,7 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, tx } from "../lib/i18n.js";
-import { requestAs } from "../lib/session.js";
-import { api, authHeaders, busy, confirmAction, errorText, fmtDate, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, modal, notice, safely, showError } from "../lib/ui.js";
+import { api, busy, confirmAction, errorText, fmtDate, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, modal, notice, requestFile, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -231,8 +230,8 @@ export function attachmentThumbs(conversationId, m) {
   if (!m.attachments?.length) return null;
   const row = h("div", { class: "thumbs" });
   const fetchBlob = (a) =>
-    requestAs(`/v1/admin/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(a.id)}`, { headers: authHeaders() }, (r) => (r.ok ? r.blob() : null))
-      .then(({ res, data }) => data ?? Promise.reject(new Error(`HTTP ${res?.status ?? 0}`)));
+    requestFile(`/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(a.id)}`, (r) => r.blob())
+      .then(({ res, data }) => (res?.ok && data ? data : Promise.reject(new Error(`HTTP ${res?.status ?? 0}`))));
   for (const raw of m.attachments) {
     const a = { ...raw, name: attachmentName(raw) };
     if (!a.mediaType.startsWith("image/")) {
@@ -377,7 +376,7 @@ function traceDialog(t) {
 
 /** An export from the server, read with `read`; a failure is thrown with a message for the person. */
 async function fetchExport(path, read) {
-  const { res, data } = await requestAs(`/v1/admin${path}`, { headers: authHeaders() }, (r) => (r.ok ? read(r) : null));
+  const { res, data } = await requestFile(path, read);
   if (res && !res.ok) throw new Error(tx("Export failed (HTTP {0})", res.status));
   // No answer, or one that broke off.
   if (data === null) throw new Error(tx("The server cannot be reached. Check the connection and try again."));
