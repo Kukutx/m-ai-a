@@ -57,7 +57,7 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16-bookworm
@@ -89,13 +89,6 @@ jobs:
               "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/ubuntu-archive.sources >/dev/null
           fi
       - run: pnpm exec playwright install --with-deps chromium
-      # Temporary (fix/theme-images-flake): the pictures test 30 times as on main, then 30 times fixed. Removed before merging.
-      - name: Repeat the pictures test, before and after the fix
-        run: |
-          cp e2e/theme-images-before.txt e2e/theme-images-before.spec.js
-          pnpm exec playwright test e2e/theme-images-before.spec.js --project=desktop --repeat-each=30 --retries=0 --reporter=line || echo "BEFORE THE FIX: failures above"
-          rm e2e/theme-images-before.spec.js
-          pnpm exec playwright test e2e/theme-images.spec.js --project=desktop --repeat-each=30 --retries=0 --reporter=line
       - run: pnpm e2e
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
