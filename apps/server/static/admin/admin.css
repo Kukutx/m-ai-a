@@ -666,12 +666,19 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 @media (max-width:760px){
   dialog.sf-dialog{width:100vw;height:100vh;max-height:100vh;max-width:100vw;border-radius:0}
   dialog.sf-dialog>.dlg-body{overflow:auto}
+  /* The body scrolls the whole form: the form and its categories take their full height (at least the screen's), so
+     the categories' row stays at the top and Save at the bottom all the way down. */
+  .sf-form,.sf{flex:1 0 auto}
   .sf,.sf.with-aside{display:block}
   .sf-nav,.sf-side{position:sticky;top:0;z-index:1;flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--border);padding:8px}
   .sf-side>.sf-nav{position:static;padding:0;border:0}
   .sf-peek,.sf-aside>.sf-aside-close{display:none}
   .sf-group,.sf-panel fieldset.lang-group{padding:14px}
   .sf-tab{width:auto;white-space:nowrap}
+  /* More categories past an edge of the row: that edge fades out (lib/sections.js sets the classes). */
+  .sf-nav.more-end{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}
+  .sf-nav.more-start{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent)}
+  .sf-nav.more-start.more-end{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
   .sf-main{overflow:visible;padding:18px 16px 24px}
   .sf-aside,.sf.peek>.sf-aside{position:static;width:auto;box-shadow:none;max-height:none;border-top:1px solid var(--border);display:grid;grid-template-columns:1fr}
   .sf-foot{position:sticky;bottom:0;padding:10px 16px}

@@ -567,9 +567,12 @@ window.addEventListener("beforeunload", (e) => {
   e.returnValue = "";
 });
 
-/** Shows a form that may not be changed: texts stay readable and copyable, other controls are off (tabs still switch). */
+/**
+ * Shows a form that may not be changed: texts stay readable and copyable, other controls are off. Tabs still switch,
+ * and the preview still opens and closes (its button and its ×, lib/sections.js): they change nothing.
+ */
 export function readOnly(form) {
-  for (const el of form.querySelectorAll("input, textarea, select, button:not([role=tab])")) {
+  for (const el of form.querySelectorAll("input, textarea, select, button:not([role=tab]):not(.sf-peek):not(.sf-aside-close)")) {
     if (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && /^(text|url|email|number|search|tel|)$/.test(el.type))) el.readOnly = true;
     else el.disabled = true;
   }

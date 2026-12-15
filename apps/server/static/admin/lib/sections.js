@@ -4,6 +4,8 @@ import { tx } from "./i18n.js";
 import { h } from "./ui.js";
 
 let sectionIds = 0;
+/** Width of the fade at a side of the categories' row with more categories (admin.css, phones). */
+const FADE = 32;
 
 /**
  * The categories of a form: vertical tabs (WAI-ARIA tabs pattern: one tab stop, arrow keys, Home and End) and a panel
@@ -49,6 +51,7 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
       p.panel.hidden = !on;
     }
     main.scrollTop = 0;
+    inView(page.tab);
     if (!page.shown) {
       page.shown = true;
       page.onShow?.();
@@ -104,10 +107,32 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
   // Marks set or cleared by markField (an attribute change), and the ones cleared by typing.
   new MutationObserver(refreshMarks).observe(main, { attributes: true, attributeFilter: ["aria-invalid"], subtree: true });
 
+  // Phones: the categories are one row that scrolls sideways. The side with more of them fades out, so the row shows that
+  // it goes on, and the chosen one is scrolled into the row (clear of the fade).
+  const edges = () => {
+    const end = list.scrollWidth - list.clientWidth;
+    list.classList.toggle("more-start", end > 1 && list.scrollLeft > 1);
+    list.classList.toggle("more-end", end > 1 && list.scrollLeft < end - 1);
+  };
+  function inView(tab) {
+    if (list.scrollWidth <= list.clientWidth) return;
+    const row = list.getBoundingClientRect();
+    const box = tab.getBoundingClientRect();
+    if (box.left < row.left + FADE) list.scrollLeft -= row.left + FADE - box.left;
+    else if (box.right > row.right - FADE) list.scrollLeft += box.right - (row.right - FADE);
+  }
+  list.addEventListener("scroll", edges, { passive: true });
+  new ResizeObserver(() => {
+    edges();
+    const on = pages.find((p) => !p.panel.hidden);
+    if (on) inView(on.tab);
+  }).observe(list);
+
   const first = pages.find((p) => p.key === start) ?? pages[0];
   if (first) select(first);
 
-  let side = list;
+  // The categories' column (or row, on a phone) carries the background; the list in it scrolls.
+  let side = h("div", { class: "sf-side" }, list);
   let drawer = null;
   if (aside) {
     // Medium screens: the preview over the right of the form, opened and closed by the person.
