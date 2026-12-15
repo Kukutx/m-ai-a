@@ -3748,7 +3748,14 @@ export type SignInStep = z.infer<typeof SignInStep>;
 export const LinkToken = z.string().min(20).max(200);
 export const PasswordLinkCheck = z.object({ token: LinkToken });
 /** What a valid set-password link is for (the link is not used up by checking it). */
-export const PasswordLinkInfo = z.object({ email: z.string(), organisation: z.string(), purpose: z.enum(["invite", "reset"]), expiresAt: Timestamp });
+export const PasswordLinkInfo = z.object({
+  email: z.string(),
+  organisation: z.string(),
+  purpose: z.enum(["invite", "reset"]),
+  expiresAt: Timestamp,
+  /** True when the installation has more than one organization (1.0.51): only then does the page name the account's one. */
+  sharedInstallation: z.boolean().optional(),
+});
 export type PasswordLinkInfo = z.infer<typeof PasswordLinkInfo>;
 export const PasswordLinkUse = z.object({ token: LinkToken, password: PasswordText });
 export const ForgotPassword = z.object({ email: SignInEmail, tenant: TenantChoice });

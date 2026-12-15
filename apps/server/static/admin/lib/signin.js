@@ -411,14 +411,15 @@ function recoveryCodeUsed(left) {
 const backTo = (flow) => backLink(() => flow.back(), flow.backLabel);
 
 /**
- * The step cannot go on (it expired, or too many wrong codes): its fields and buttons go, and the way back is
- * offered as the main button too, with the focus.
+ * The step cannot go on (it expired, or too many wrong codes): its fields and buttons go, and the way back becomes
+ * the main button, with the focus (the link above it goes, so the page has one control of that name).
  */
 function endStep(card, back) {
   for (const b of card.querySelectorAll("button")) if (b !== back) b.hidden = true;
   for (const i of card.querySelectorAll("input")) i.disabled = true;
   const again = h("button", { class: "btn primary block", type: "button", text: back.textContent, onclick: () => back.click() });
   card.append(again);
+  back.hidden = true;
   again.focus();
 }
 
@@ -983,6 +984,8 @@ export async function setPasswordView() {
     return;
   }
   const invite = info.purpose === "invite";
+  // The organization is named only on an installation with several (older servers do not say: named, as before).
+  const org = info.sharedInstallation === false ? null : info.organisation;
   const password = passwordInput("new-password");
   const again = passwordInput("new-password", "again");
   const rules = passwordChecks(password, again, info);
@@ -1029,10 +1032,10 @@ export async function setPasswordView() {
           title: tx("Activate your account"),
           back: back(),
           pic: "account",
-          lead: sentence(tx("You have access to the console of {0}. Choose the password for your first sign-in."), strong(info.organisation)),
+          lead: org ? sentence(tx("You have access to the console of {0}. Choose the password for your first sign-in."), strong(org)) : tx("You have access to the console. Choose the password for your first sign-in."),
           bubble: tx("Hello!"),
         }
-      : { title: tx("Choose a new password"), back: back(), pic: "lock", lead: sentence(tx("For the account {0} of {1}."), strong(info.email), strong(info.organisation)), bubble: tx("Almost done") },
+      : { title: tx("Choose a new password"), back: back(), pic: "lock", lead: org ? sentence(tx("For the account {0} of {1}."), strong(info.email), strong(org)) : sentence(tx("For the account {0}."), strong(info.email)), bubble: tx("Almost done") },
     form,
   );
   password.focus();

@@ -2636,5 +2636,7 @@
 "Start of the conversation": "对话的开始方式",
 "Welcome message: the greeting and the introduction are the chat's first messages, as in most chats. Welcome page: a large picture, the greeting as a heading and the introduction under it.": "欢迎消息：问候语和引导语是聊天的前两条消息，和大多数聊天一样。欢迎页：一张大图片，问候语作为标题，引导语在下面。",
 "Second message after the greeting": "问候语之后的第二条消息",
-"Short, e.g. what the assistant can help with. On the welcome page with picture it is the paragraph under the greeting.": "简短，例如说明助手可以帮忙处理哪些事。在带图片的欢迎页上，它是问候语下方的一段文字。"
+"Short, e.g. what the assistant can help with. On the welcome page with picture it is the paragraph under the greeting.": "简短，例如说明助手可以帮忙处理哪些事。在带图片的欢迎页上，它是问候语下方的一段文字。",
+"You have access to the console. Choose the password for your first sign-in.": "你已获得控制台的访问权限。请为首次登录设置密码。",
+"For the account {0}.": "账户 {0}。"
 }

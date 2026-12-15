@@ -95,6 +95,7 @@ beforeAll(async () => {
     querySelector: () => null,
     querySelectorAll: () => [],
     addEventListener() {},
+    dispatchEvent: () => true,
   };
   g.window = { addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
   g.localStorage = storage();

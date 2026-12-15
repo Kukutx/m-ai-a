@@ -2636,5 +2636,7 @@
 "Start of the conversation": "Inizio della conversazione",
 "Welcome message: the greeting and the introduction are the chat's first messages, as in most chats. Welcome page: a large picture, the greeting as a heading and the introduction under it.": "Messaggio di benvenuto: il saluto e l'introduzione sono i primi messaggi della chat, come nella maggior parte delle chat. Pagina di benvenuto: un'immagine grande, il saluto come titolo e l'introduzione sotto.",
 "Second message after the greeting": "Secondo messaggio dopo il saluto",
-"Short, e.g. what the assistant can help with. On the welcome page with picture it is the paragraph under the greeting.": "Breve, ad esempio in cosa può aiutare l'assistente. Nella pagina di benvenuto con immagine è il paragrafo sotto il saluto."
+"Short, e.g. what the assistant can help with. On the welcome page with picture it is the paragraph under the greeting.": "Breve, ad esempio in cosa può aiutare l'assistente. Nella pagina di benvenuto con immagine è il paragrafo sotto il saluto.",
+"You have access to the console. Choose the password for your first sign-in.": "Hai accesso alla console. Scegli la password per il primo accesso.",
+"For the account {0}.": "Per l'account {0}."
 }
