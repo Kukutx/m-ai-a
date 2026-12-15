@@ -70,6 +70,15 @@ function linkColor(accent: string, tokens: Record<string, string> | undefined, d
   return backgrounds.reduce((color, bg) => (toHex(bg) ? readableOn(color, bg) : color), accent);
 }
 
+/**
+ * The accent for outlines, highlights and dots (--ga-accent-ui): same hue, at least 3:1 on the panel (WCAG 1.4.11), so
+ * a dark brand colour stays visible on the dark theme. Filled parts (buttons, the visitor's messages) keep the accent.
+ */
+function uiColor(accent: string, tokens: Record<string, string> | undefined, defaults: string[]): string {
+  const bg = tokens?.["--ga-bg"] ?? defaults[0]!;
+  return toHex(bg) ? readableOn(accent, bg, 3) : accent;
+}
+
 /** Colour around the focus ring: against the preset's focus colour, else the link colour the ring takes in styles.ts. */
 const ringHalo = (focus: string | undefined, link: string) => contrastText(toHex(focus) ?? link);
 
@@ -85,12 +94,14 @@ export function themeCss(state: ThemeState): string {
       ...stateTokens(state),
       "--ga-z-index-open": String(state.zIndexOpen ?? DEFAULT_Z_INDEX_OPEN),
       "--ga-accent-link": light,
+      "--ga-accent-ui": uiColor(state.accent, preset.tokens, LIGHT),
       "--ga-focus-halo": ringHalo(focus, light),
     }) +
     cssBlock(":host([data-ga-scheme=dark])", {
       ...preset.dark,
       "--ga-focus-halo": ringHalo(preset.dark?.["--ga-focus"] ?? focus, dark),
       "--ga-accent-link": dark,
+      "--ga-accent-ui": uiColor(state.accent, preset.dark, DARK),
     })
   );
 }

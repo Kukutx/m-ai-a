@@ -283,6 +283,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
         tenantId: p.tenantId,
         // A preview or an evaluation counts on a day's counter of its own: tests never use up the visitors' searches.
         assistantId: p.testRun ? `${a.id}:test` : a.id,
+        testRun: p.testRun,
         conversationId: null,
         settings: official,
         alias: officialAlias,

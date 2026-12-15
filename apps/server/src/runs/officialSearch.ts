@@ -7,6 +7,8 @@ import type { OfficialSources } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { embeddingScorer, OFFICIAL_LIMITS, officialPassages, type OfficialPageReader } from "../knowledge/officialSources.js";
 import type { Logger } from "../lib/log.js";
+import { metrics } from "../lib/metrics.js";
+import { PII_PLACEHOLDERS, redactPii } from "../lib/pii.js";
 import type { ModelRegistry } from "../models/registry.js";
 import type { SourcePassage, ToolDef } from "../models/types.js";
 import { messages } from "../i18n/messages.js";
@@ -39,6 +41,114 @@ export function officialToolDef(domains: readonly string[]): ToolDef {
     },
   };
 }
+
+/** A regular expression's text that matches `s` literally. */
+const literally = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A word as names are compared: without accents, in lower case. */
+const folded = (w: string) => w.toLowerCase().normalize("NFD").replace(/\p{M}+/gu, "");
+
+/** The words of a text (runs of letters and digits), each with where it is in the text and its folded form. */
+function wordsOf(text: string): { start: number; end: number; key: string }[] {
+  return [...text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)].map((m) => ({ start: m.index, end: m.index + m[0].length, key: folded(m[0]) }));
+}
+
+/** What may stand between the words of a name: spaces, dashes, a comma («CARTA, Maria»), an apostrophe (D'Angelo). */
+const NAME_GAP = /^[\s\p{Pd},'’]+$/u;
+
+/** The parts of a name up to which any order counts as the name; a longer one only in the order given. */
+const ANY_ORDER_PARTS = 6;
+
+/**
+ * Particles of names (Italian, French, Spanish, Portuguese, German, Dutch, and the Arabic forms), as names are
+ * compared (d' is d). With one surname word they make one surname (Della Corte, Van Dyck, Al Masri), so a run of a
+ * name's parts is masked only when it holds two parts besides them, or is the whole name: «della Corte», «di Stato»,
+ * «della Valle» stay in «sentenza della Corte costituzionale», «certificato di Stato civile», «Valle d'Aosta».
+ */
+const NAME_PARTICLES: ReadonlySet<string> = new Set([
+  "de", "del", "della", "dei", "degli", "delle", "dello", "di", "da", "dal", "dalla", "dalle", "dai", "d", "la", "lo", "le", "li",
+  "van", "von", "der", "den", "du", "des", "dos", "das", "do", "y", "e", "bin", "ibn", "al", "el",
+]);
+
+/** Scripts written without spaces between words: a name in them is found inside the words around it. */
+const UNSPACED_NAME = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー・]{2,}$/u;
+
+/**
+ * The visitor's name taken out of `text`, in the forms people write it, compared word by word in one pass:
+ * - up to six parts, the full name or any two or more of its parts next to each other, in any order («Mario Rossi»,
+ *   «ROSSI, Mario», «Giuseppe Rossi» for Mario Giuseppe Rossi; «Mario Rossi» for ROSSI Mario Giuseppe, as records
+ *   often put the surname first); a longer name only whole and in the order given; in any case, with or without
+ *   accents, apart by spaces, dashes, commas or apostrophes. A place named like the visitor (a street or a hospital
+ *   named after a person) goes too: the name leaves for an outside search engine, so this errs toward privacy;
+ * - a name in a script without spaces (王小明, ≥2 characters) wherever it appears, also inside a longer word;
+ * - a single word that looks like a user name (a digit, «_» or «.»: mrossi85, m.rossi) as a whole word.
+ * Left on purpose: a single ordinary word (Roma), one part of a longer name (Carta, Conti, Casa, Del), since alone it
+ * says little of who asks and is often a word of the question, and an initial with a surname («M. Rossi»), too close
+ * to street and building names («Via G. Garibaldi»).
+ */
+function withoutName(text: string, name: string): string {
+  const whole = name.replace(/\s+/g, " ").trim();
+  if (!whole) return text;
+  const joined = whole.replace(/\s+/g, "");
+  if (UNSPACED_NAME.test(joined)) return text.split(whole).join(" ").split(joined).join(" ");
+  if (!whole.includes(" ") && /[\p{N}_.]/u.test(whole))
+    // One literal, no alternatives: linear in the text.
+    return text.replace(new RegExp(`(?<![\\p{L}\\p{N}\\p{M}_])${literally(whole)}(?![\\p{L}\\p{N}\\p{M}_])`, "giu"), " ");
+  const parts = wordsOf(whole).map((w) => w.key);
+  if (parts.length < 2) return text;
+  const words = wordsOf(text);
+  // Whether the words from i to i + n - 1 are written as one name: only name gaps between them.
+  const joinedAt = (i: number, n: number) => {
+    for (let j = i; j < i + n - 1; j++) if (!NAME_GAP.test(text.slice(words[j]!.end, words[j + 1]!.start))) return false;
+    return true;
+  };
+  const anyOrder = parts.length <= ANY_ORDER_PARTS;
+  // From word i: up to six parts, the longest run of the name's parts with two besides particles, each once, in any order
+  // (Mario Rossi, Rossi Mario, Giuseppe Rossi for Mario Giuseppe Rossi or ROSSI Mario Giuseppe); a longer name, whole
+  // and in the order given. The number of words it takes, or 0.
+  const nameAt = (i: number): number => {
+    if (!anyOrder) return i + parts.length <= words.length && joinedAt(i, parts.length) && parts.every((p, j) => words[i + j]!.key === p) ? parts.length : 0;
+    const rest = [...parts];
+    let n = 0;
+    // The parts of the run that are not particles: two are needed (Francesco Corte, not Della Corte).
+    let named = 0;
+    while (i + n < words.length && (n === 0 || joinedAt(i + n - 1, 2))) {
+      const j = rest.indexOf(words[i + n]!.key);
+      if (j < 0) break;
+      rest.splice(j, 1);
+      if (!NAME_PARTICLES.has(words[i + n]!.key)) named++;
+      n++;
+    }
+    // The whole name always counts: Li, Le and Do are also Chinese and Vietnamese surnames (Li Wei, Le Van Thanh).
+    return named >= 2 || n === parts.length ? n : 0;
+  };
+  const cut: [number, number][] = [];
+  for (let i = 0; i < words.length; ) {
+    const n = nameAt(i);
+    if (n) cut.push([words[i]!.start, words[i + n - 1]!.end]);
+    i += n || 1;
+  }
+  let out = "";
+  let at = 0;
+  for (const [a, b] of cut) (out += `${text.slice(at, a)} `), (at = b);
+  return out + text.slice(at);
+}
+
+/**
+ * The search words as they may leave the server for the provider's search engine, a third party: e-mail addresses,
+ * phone numbers, tax codes and the other personal numbers the server masks everywhere (redactPii) taken out, whatever
+ * the assistant's own masking setting, and so are the signed-in visitor's own e-mail address and name (withoutName).
+ * Other people's names cannot be recognised reliably: the tool's description keeps them out.
+ */
+export function searchWords(raw: string, visitor?: { name?: string | null | undefined; email?: string | null | undefined }): string {
+  let words = raw.replace(/\s+/g, " ");
+  if (visitor?.email?.trim()) words = words.replace(new RegExp(literally(visitor.email.trim()), "gi"), " ");
+  if (visitor?.name) words = withoutName(words, visitor.name);
+  words = redactPii(words);
+  for (const placeholder of Object.values(PII_PLACEHOLDERS)) words = words.split(placeholder).join(" ");
+  return words.replace(/\s+/g, " ").trim().slice(0, 200);
+}
+
 
 /** Country-code endings that are used as generic names (`.io`, `.ai`…): they say nothing of a country. */
 const GENERIC_ENDINGS = new Set(["ai", "co", "io", "me", "tv", "fm", "ly", "to", "cc", "ws", "eu"]);
@@ -105,7 +215,7 @@ export async function takeOfficialSearch(sql: Tx, tenantId: string, assistantId:
 export function officialNote(language: string | null | undefined): string {
   return (
     "These passages come from official public websites outside this organization's own site (official_site names each one). " +
-    `Before what you take from them, say once, in these words: «${messages(language).officialNotOnSite}», with {source} the body that publishes the page (e.g. Normattiva, Ministero dell'Interno) and {link} the page's address as a Markdown link; then cite the passages as usual. ` +
+    `Before what you take from them, say once, in these words: «${messages(language).officialNotOnSite}», with {source} the official_site of the passage you take it from, exactly as written there (e.g. interno.gov.it, normattiva.it), and {link} the page's address as a Markdown link; then cite the passages as usual. ` +
     "When a fee, deadline or requirement has a national part and a local part (e.g. the state fee of an identity card plus the municipality's own fees), never add them into one sum unless this organization's own sources state that sum: give the national part as the official website states it, and say that the local part is set by this organization (give it only as its own sources state it). " +
     "For this organization's own procedures, offices and local rules, its own sources come first: if they differ, follow them and mention the difference."
   );
@@ -136,6 +246,10 @@ export interface OfficialSearchRun {
   answerIn?: string | undefined;
   /** The answer's language (answerLanguage): the clause the answer says comes in it. */
   language: string;
+  /** The signed-in visitor's own name and e-mail address, never sent in the search words (searchWords). */
+  visitor?: { name: string | null; email?: string | null | undefined } | undefined;
+  /** A preview or an evaluation: its searches are not counted in ga_official_searches_total, which shows visitors'. */
+  testRun?: boolean | undefined;
   now?: PromptClock | undefined;
   /** At most this many passages in all (as knowledgeSearch). */
   max?: number;
@@ -152,8 +266,12 @@ export function officialSearch(deps: OfficialSearchDeps, run: OfficialSearchRun)
   let thisAnswer = 0;
   const max = run.max ?? 30;
   const say = (text: string) => withAnswerLanguage(text, run.answerIn);
+  /** Counts a visitor's search of official websites by how it ended (ga_official_searches_total). */
+  const counted = (outcome: "searched" | "no_results" | "failed" | "limit") => {
+    if (!run.testRun) metrics.officialSearches.inc({ outcome });
+  };
   return async (raw: string) => {
-    const query = raw.replace(/\s+/g, " ").trim().slice(0, 200);
+    const query = searchWords(raw, run.visitor);
     if (query.length < 2) return "Not searched: give a few search words.";
     const domains = run.settings.domains;
     if (!run.settings.enabled || !domains.length) return "Not searched: no official websites are set for this assistant.";
@@ -161,10 +279,13 @@ export function officialSearch(deps: OfficialSearchDeps, run: OfficialSearchRun)
     const conversationFull = run.conversationId
       ? !(await takeConversationSearch(deps.sql, run.tenantId, run.conversationId, run.settings.perConversation))
       : thisAnswer >= run.settings.perConversation;
-    if (conversationFull)
+    if (conversationFull) {
+      counted("limit");
       return say("Not searched: this conversation has used all its searches of official websites. Answer from the sources you have; if they do not answer, say so and point to the competent office or the official website by name.");
+    }
     if (!(await takeOfficialSearch(deps.sql, run.tenantId, run.assistantId, run.settings.perDay))) {
       if (run.conversationId) await returnConversationSearch(deps.sql, run.tenantId, run.conversationId);
+      counted("limit");
       return say("Not searched: today's searches of official websites for this assistant are used up. Answer from the sources you have; if they do not answer, say so and point to the competent office or the official website by name.");
     }
     thisAnswer++;
@@ -175,9 +296,14 @@ export function officialSearch(deps: OfficialSearchDeps, run: OfficialSearchRun)
     } catch (err) {
       if (run.signal.aborted) throw err;
       deps.log.warn({ err: (err as Error)?.message ?? String(err), assistantId: run.assistantId }, "official websites search failed");
+      counted("failed");
       return say("The search of official websites failed this time. Answer from the sources you have, and say that official websites could not be checked now if that matters.");
     }
-    if (!results?.length) return say("No page of the official websites matched this search. Do not guess: say what the sources say, or that you could not find it.");
+    if (!results?.length) {
+      counted(results ? "no_results" : "failed");
+      return say(results ? "No page of the official websites matched this search. Do not guess: say what the sources say, or that you could not find it." : "The search of official websites failed this time. Answer from the sources you have, and say that official websites could not be checked now if that matters.");
+    }
+    counted("searched");
     // Passages are compared in meaning by the embedding model the assistant's search may use (none: by their words).
     const meaning = embeddingScorer(deps.models.searchFor(run.modelAlias).embeddings);
     const found = await officialPassages(results, query, {
