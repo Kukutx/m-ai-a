@@ -1,4 +1,4 @@
-import { allowConsoleError, expect, openPage, seed, signIn, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, openCategory, openPage, seed, signIn, test, withTestDatabase } from "./helpers.js";
 
 test("adds a feed of suggested questions, shows it on an assistant, and hides one of its items", async ({ page, request }) => {
   const headers = { authorization: `Bearer ${seed().adminKey}` };
@@ -41,6 +41,7 @@ test("adds a feed of suggested questions, shows it on an assistant, and hides on
     await openPage(page, "assistants");
     await page.locator("tr", { hasText: assistant.name }).getByRole("button", { name: "Edit" }).click();
     const form = page.locator("dialog[open]");
+    await openCategory(page, "Texts for visitors");
     // Not a knowledge source: it is chosen under "Also show".
     await expect(form.getByRole("checkbox", { name })).toHaveCount(0);
     await form.getByLabel("Feed of suggested questions").selectOption({ label: name });
@@ -50,6 +51,7 @@ test("adds a feed of suggested questions, shows it on an assistant, and hides on
     expect(saved.suggestionSources).toEqual({ feedSourceId: feedId, verifiedAnswers: false });
 
     await page.locator("tr", { hasText: assistant.name }).getByRole("button", { name: "Edit" }).click();
+    await openCategory(page, "Texts for visitors");
     await expect(form.getByLabel("Feed of suggested questions")).toHaveValue(feedId);
     await form.getByText("What visitors see now").click();
     const item = form.getByRole("row", { name: /How do I renew my identity card/ });
@@ -135,6 +137,7 @@ test("the assistant form keeps a feed someone else chose after the page loaded, 
     /** Opens the form: the feed it shows (its name, or its id when the form's list does not have it). */
     const open = async (shown) => {
       await page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
+      await openCategory(page, "Texts for visitors");
       await expect(feedField.locator("option:checked")).toHaveText(shown);
       await expect(form.getByRole("checkbox", { name: /The verified answers visitors use most/ })).toBeChecked();
     };

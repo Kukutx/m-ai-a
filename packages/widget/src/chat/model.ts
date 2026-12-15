@@ -123,6 +123,14 @@ export interface PendingFile {
   error?: string;
   /** Already uploaded to this conversation and not sent yet: reused instead of uploading again. */
   uploaded?: { conversationId: string; id: string };
+  /** Uploaded when picked (1.0.50): on its way (with `progress`, 0 to 1), on the server, or refused (`error`). */
+  state?: "uploading" | "ready" | "failed";
+  progress?: number;
+  /** Refused for a reason a retry may get past (the network, a busy server), not for the file itself. */
+  retryable?: boolean;
+  /** The upload on its way, and how to stop it. */
+  uploading?: Promise<void>;
+  abort?: AbortController;
 }
 
 /** Fields of a stored message from newer servers, read when present. */

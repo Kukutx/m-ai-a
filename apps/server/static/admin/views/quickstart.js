@@ -191,7 +191,8 @@ async function create(t, s, name, made, templateLanguage) {
     ...(t.widget
       ? {
           theme: { teaser: t.widget.teaser, ...(t.widget.preset ? { preset: t.widget.preset } : {}) },
-          features: { helpCenter: t.widget.helpCenter, attachments: t.widget.attachments },
+          // Attachments start off whatever the template (1.0.50): the site owner turns them on when they decide to.
+          features: { helpCenter: t.widget.helpCenter, attachments: false },
         }
       : {}),
   });

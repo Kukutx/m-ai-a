@@ -4,7 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Français",
   englishName: "French",
-  address: { default: "formal" },
+  address: { default: "formal", informal: { takeoverGreeting: "Salut, je suis {operator}. Comment je peux t'aider ?" } },
   messages: {
     extractiveIntro: "Voici ce que j'ai trouvé dans la documentation :",
     extractiveNothing:
@@ -17,19 +17,21 @@ export default {
       executor_lost: "La réponse a été interrompue. Veuillez réessayer.",
     },
     paused: "L'assistant est en pause pour le moment. Veuillez réessayer plus tard.",
+    filesOnly: "J'ai envoyé ce(s) fichier(s) sans question. Dis brièvement de quoi il s'agit et demande comment tu peux aider.",
     handoff: "J'ai transmis votre demande à un conseiller. Nous vous répondrons dès que possible.",
     handoffOriginal: "Votre demande a été transmise à l'équipe. Voici son message, dans sa langue d'origine :",
     guardrailRefusal: "Désolé, je ne peux pas vous aider sur ce point. Puis-je vous aider autrement ?",
     guardrailSupport:
       "Vous semblez traverser un moment difficile. Vous n'avez pas à y faire face sans aide : parlez-en à une personne de confiance ou, si vous êtes en danger, appelez une ligne d'écoute ou les services d'urgence.",
     draftPlaceholder: "[à vérifier : date de livraison]",
+    takeoverGreeting: "Bonjour, je suis {operator}. Comment puis-je vous aider ?",
     draftNeedsModel: "Pour rédiger un brouillon, il faut un modèle de langage : connectez-en un dans Modèles d'IA (ou dans la configuration du serveur).",
     draftNoVisitor: "Le visiteur n'a encore rien écrit.",
     draftNothingNew: "Le visiteur n'a rien écrit depuis la dernière réponse de l'équipe.",
     draftFailed: "Le modèle n'a pas renvoyé de brouillon. Réessayez ou vérifiez le modèle dans Modèles d'IA.",
     teamName: "Équipe d'assistance",
     officialStep: "Consultation des sites officiels",
-    officialNotOnSite: "Cette information ne figure pas sur le site : je l'ai prise sur le site de {source} ({link}).",
+    officialNotOnSite: "Cette information ne figure pas sur le site : je l'ai prise sur le site {source} ({link}).",
     quotesModeNotice: "L'assistant répond avec des passages de ses sources, sans rédiger de résumé.",
     handoffCard: {
       question: "Voulez-vous parler à une personne ?",

@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { adminKeyForm, allowConsoleError, expect, expectAccessible, menuViews, openPage, seed, signIn, signInAs, storeUnreadableSecret, test, title, withTestDatabase } from "./helpers.js";
+import { adminKeyForm, allowConsoleError, expect, expectAccessible, menuViews, openCategory, openPage, seed, signIn, signInAs, storeUnreadableSecret, test, title, withTestDatabase } from "./helpers.js";
 
 test("refuses a wrong admin key and stays on the sign-in page", async ({ page }) => {
   await page.goto("/admin/");
@@ -106,6 +106,7 @@ test("writes an assistant's texts in another language, under a language bar, and
   try {
     await page.getByRole("button", { name: "Edit" }).first().click();
     const dialog = page.locator("dialog[open]");
+    await openCategory(page, "Texts for visitors");
     const group = dialog.getByRole("group", { name: "Texts for visitors" });
     const tabs = group.getByRole("tab");
     const mainLanguage = group.getByRole("combobox", { name: /^Language of the main texts/ });
@@ -142,9 +143,14 @@ test("writes an assistant's texts in another language, under a language bar, and
     // The team's own main message reaches them as written, after one line in Italian: the hint follows the main field.
     const mainMessage = dialog.locator('[name="handoff.message"]');
     const builtInMessage = await mainMessage.inputValue();
+    // The main message is in its own category; the hint in the language tab follows it.
+    await openCategory(page, "Human handoff");
     await mainMessage.fill("Request sent. For urgent matters call 0123 456789 between 9 and 12.");
+    await openCategory(page, "Texts for visitors");
     await expect(messageHint).toContainText("Empty: visitors who write in this language read one line in their language, then the main message as written: “Request sent. For urgent matters call 0123 456789 between 9 and 12.”");
+    await openCategory(page, "Human handoff");
     await mainMessage.fill(`Request sent. ${"Our office hours are Monday to Friday. ".repeat(5)}`);
+    await openCategory(page, "Texts for visitors");
     await expect(messageHint).toContainText(`as written: “Request sent. ${"Our office hours are Monday to Friday. ".repeat(5).slice(0, 120 - "Request sent. ".length)}…”`);
     // On a phone (390 px with text at 130 %: 300 px) the sentence takes several lines: the main message still begins.
     const size = page.viewportSize();
@@ -159,7 +165,9 @@ test("writes an assistant's texts in another language, under a language bar, and
       });
     expect(await quoteShows()).toBe(true);
     await page.setViewportSize(size);
+    await openCategory(page, "Human handoff");
     await mainMessage.fill(builtInMessage);
+    await openCategory(page, "Texts for visitors");
     await expect(messageHint).toContainText("Empty: visitors who write in this language read the built-in message, in this language.");
     await expect(messageHint).not.toContainText("as written");
     // The tab counts the main texts it lacks: name, greeting, suggestions, disclaimer.
@@ -173,17 +181,24 @@ test("writes an assistant's texts in another language, under a language bar, and
     await expect(dialog.locator(".notice.lines")).toContainText("Italiano: 3 texts are only in the main language.");
     // As the readiness check counts: a template's refusal message reaches each visitor in their language, one's own does not.
     const refusal = dialog.locator('[name="guardrails.refusalMessage"]');
+    await openCategory(page, "Guardrails");
     const ownRefusal = await refusal.inputValue();
     const [template] = (await adminApi(page, "GET", "/assistant-templates?locale=it")).filter((t) => t.assistant.refusalMessage);
     await refusal.fill(template.assistant.refusalMessage);
+    await openCategory(page, "Texts for visitors");
     await expect(count).toHaveText("3");
+    await openCategory(page, "Guardrails");
     await refusal.fill("We cannot help with this here: please call the office.");
+    await openCategory(page, "Texts for visitors");
     await expect(count).toHaveText("4");
+    await openCategory(page, "Guardrails");
     await refusal.fill(ownRefusal);
+    await openCategory(page, "Texts for visitors");
     await expect(count).toHaveText("3");
     // Texts only the server picks (here the handoff message) need no language for the main texts, and the chat does
     // not offer their language, so none is missing on screen (the tab still counts them); a greeting needs both.
     const notes = dialog.locator(".notice.lines");
+    await openCategory(page, "Texts for visitors");
     await greeting.fill("");
     await tabs.first().click();
     await mainLanguage.selectOption("");
@@ -243,6 +258,7 @@ test("writes an assistant's texts in another language, under a language bar, and
 
     // Opened again: the version is there; removing it asks first, and Cancel keeps it.
     await page.getByRole("button", { name: "Edit" }).first().click();
+    await openCategory(page, "Texts for visitors");
     await expect(tabs).toHaveText(["English", /^Italiano/]);
     await italian.click();
     await expect(greeting).toHaveValue(it.greeting);
@@ -289,6 +305,7 @@ test("counts in the notes above Save only the texts in other languages that the 
     await openPage(page, "assistants");
     await page.getByRole("button", { name: "Edit" }).first().click();
     const dialog = page.locator("dialog[open]");
+    await openCategory(page, "Texts for visitors");
     const group = dialog.getByRole("group", { name: "Texts for visitors" });
     const notes = dialog.locator(".notice.lines");
     const widgetNote = "Widget “Notes e2e” is in Italiano and these texts have none in Italiano: it shows them in English.";
@@ -322,18 +339,23 @@ test("Blank assistant puts back the texts a template replaced and the language t
   const mainLanguage = dialog.getByRole("combobox", { name: /^Language of the main texts/ });
   const start = dialog.getByRole("combobox", { name: /^Start from/ });
   const greeting = dialog.locator('[name="greeting"]');
+  await openCategory(page, "Texts for visitors");
   await expect(mainLanguage).toHaveValue(defaults.language);
   const blank = await greeting.inputValue();
   // Main texts in another language the templates are written in: the template fills them in it.
   const other = defaults.language === "it" ? "en" : "it";
   await mainLanguage.selectOption(other);
   const [template] = await adminApi(page, "GET", `/assistant-templates?locale=${other}`);
+  await openCategory(page, "General");
   await start.selectOption(template.id);
   await expect(greeting).toHaveValue(template.assistant.greeting);
+  await openCategory(page, "Texts for visitors");
   await expect(mainLanguage).toHaveValue(other);
   // Blank: the texts the form started with, in the language they are written in.
+  await openCategory(page, "General");
   await start.selectOption("");
   await expect(greeting).toHaveValue(blank);
+  await openCategory(page, "Texts for visitors");
   await expect(mainLanguage).toHaveValue(defaults.language);
 });
 
@@ -400,6 +422,7 @@ test("a widget form saved after someone else saved the widget asks first, as the
       await openPage(p, "widgets");
       await p.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
       const form = p.getByRole("dialog", { name: `Edit ${name}` });
+      await openCategory(p, "Texts for visitors");
       await form.getByRole("group", { name: "Texts for visitors" }).getByRole("tab", { name: /^Italiano/ }).click();
       return form;
     };
@@ -424,6 +447,7 @@ test("a widget form saved after someone else saved the widget asks first, as the
     await expect(mine).toBeHidden();
     await page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
     mine = page.getByRole("dialog", { name: `Edit ${name}` });
+    await openCategory(page, "Texts for visitors");
     await mine.getByRole("group", { name: "Texts for visitors" }).getByRole("tab", { name: /^Italiano/ }).click();
     await expect(mine.locator('[name="texts.it.privacyUrl"]')).toHaveValue(corrected);
     await mine.locator('[name="texts.it.subtitle"]').fill("Assistenza");
@@ -566,6 +590,7 @@ test("the widget form asks once: refused by the server after Save anyway, the co
     await openPage(page, "widgets");
     await page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
     const form = page.getByRole("dialog", { name: `Edit ${name}` });
+    await openCategory(page, "Texts for visitors");
     await form.getByRole("group", { name: "Texts for visitors" }).getByRole("tab", { name: /^Italiano/ }).click();
     // Saved by someone else meanwhile; this form saves anyway an address the server refuses.
     await adminApi(page, "PATCH", `/widgets/${widgetId}`, { texts: { it: { subtitle: "Supporto" } } });
@@ -598,9 +623,11 @@ test("the assistant form keeps a source someone else attached after the page loa
     /** Opens the form from the Assistants page, changes only the greeting and saves. */
     const saveGreeting = async (greeting, listed) => {
       await page.locator("tr", { hasText: first.name }).first().getByRole("button", { name: "Edit" }).click();
+      await openCategory(page, "Knowledge");
       const box = form.getByRole("checkbox", { name: new RegExp(source) });
       if (listed) await expect(box).toBeChecked();
       else await expect(box).toHaveCount(0);
+      await openCategory(page, "Texts for visitors");
       await form.locator('[name="greeting"]').fill(greeting);
       await form.getByRole("button", { name: "Save" }).click();
       await expect(form).toBeHidden();
@@ -643,6 +670,7 @@ test("the widget form keeps an assistant someone else made and chose after the p
     const saveSubtitle = async (subtitle, shown) => {
       await page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
       await expect(form.locator('[name="assistantId"] option:checked')).toHaveText(shown);
+      await openCategory(page, "Texts for visitors");
       await form.locator('[name="theme.subtitle"]').fill(subtitle);
       await form.getByRole("button", { name: "Save" }).click();
       await expect(form).toBeHidden();
@@ -681,8 +709,9 @@ test("starts a new widget in the installation's language and keeps its texts in 
     await expect(locale).toHaveValue(defaults.language);
     const group = dialog.getByRole("group", { name: "Texts for visitors" });
     const tabs = group.getByRole("tab");
-    await expect(tabs).toHaveText([main.name]);
     await dialog.getByLabel("Name", { exact: true }).fill("Languages e2e");
+    await openCategory(page, "Texts for visitors");
+    await expect(tabs).toHaveText([main.name]);
     await group.getByRole("button", { name: "+ Add a language" }).click();
     await group.locator(".lang-add").getByRole("button", { name: other.name }).click();
     const panel = group.getByRole("tabpanel", { name: new RegExp(`^${other.name}`) });
@@ -721,6 +750,7 @@ test("starts a new widget in the installation's language and keeps its texts in 
     // Opened again: the tab is there; removed with confirmation and saved, the version is gone.
     await page.locator("tr", { hasText: "Languages e2e" }).getByRole("button", { name: "Edit" }).click();
     const edit = page.locator("dialog[open]");
+    await openCategory(page, "Texts for visitors");
     await expect(edit.getByRole("group", { name: "Texts for visitors" }).getByRole("tab")).toHaveText([main.name, new RegExp(`^${other.name}`)]);
     await edit.getByRole("tab", { name: new RegExp(`^${other.name}`) }).click();
     await expect(edit.locator(`[name="texts.${other.code}.subtitle"]`)).toHaveValue("Subtitle in another language");
@@ -745,7 +775,9 @@ test("names the floor for answers without an AI model on its own in the version 
   await openPage(page, "assistants");
   await page.getByRole("button", { name: "Edit" }).first().click();
   const floor = page.locator("dialog[open]").getByRole("combobox", { name: "Answers without an AI model" });
-  // The form opens once Edit has read the assistant and its lists.
+  // In Knowledge, folded while it is the server's setting.
+  await openCategory(page, "Knowledge");
+  await page.locator("dialog[open] summary", { hasText: "Answers without an AI model" }).click();
   await expect(floor).toBeVisible();
   // No floor above 0.5: higher ones refuse nearly every question the sources answer.
   expect(await floor.locator("option").evaluateAll((os) => os.map((o) => [o.value, o.textContent]))).toEqual([
@@ -904,11 +936,11 @@ test("offers an AI draft in the inbox, and says when no model can write one", as
   }, seed().widgetId);
   expect(ok).toBe(true);
   await openPage(page, "inbox");
-  await page.locator(".inbox-item").first().click();
+  await page.locator(".ib-item .ib-open").first().click();
   await page.getByRole("button", { name: "Draft with AI" }).click();
   // The test server has no language model: the console says what is needed instead of failing silently.
   allowConsoleError(page, /status of 409 .*\/draft$/);
-  await expect(page.locator(".inbox-pane .notice.error")).toContainText("needs a language model");
+  await expect(page.locator(".ib-pane .notice.error")).toContainText("needs a language model");
   await expect(page.getByRole("textbox", { name: "Reply" })).toHaveValue("");
 });
 
@@ -942,8 +974,8 @@ test("shows a request for a person handed over at once as such in the inbox and 
     );
     expect(ended).toEqual(["completed", "completed"]);
     await openPage(page, "inbox");
-    await page.locator(".inbox-item", { hasText: "Vorrei parlare con una persona dell'ufficio" }).click();
-    const answers = page.locator(".inbox-thread .bubble.ai");
+    await page.locator(".ib-item .ib-open", { hasText: "Vorrei parlare con una persona dell'ufficio" }).click();
+    const answers = page.locator(".ib-thread .ib-msg.ai");
     await expect(answers).toHaveCount(2);
     const handed = answers.last();
     await expect(handed.locator(".body")).toHaveText("Handed off to a person.");
@@ -1821,6 +1853,7 @@ test("shows the readiness check on Embed and after a save, and records a confirm
   await checked;
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   await assistantRow.getByRole("button", { name: "Edit" }).click();
+  await openCategory(page, "Texts for visitors");
   await page.locator('dialog[open] [name="disclaimer"]').fill("Replies from the front office.");
   await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
   await expect(page.locator("dialog[open] section.readiness")).toContainText("Not ready");
@@ -1933,7 +1966,10 @@ test("shows the readiness again after a save when an item opens again after the 
     const row = page.locator("main tr", { hasText: "Ready again e2e" });
     const save = async (disclaimer) => {
       await row.getByRole("button", { name: "Edit" }).click();
-      if (disclaimer !== undefined) await page.locator("dialog[open]").getByLabel("Disclaimer").fill(disclaimer);
+      if (disclaimer !== undefined) {
+        await openCategory(page, "Texts for visitors");
+        await page.locator("dialog[open]").getByLabel("Disclaimer").fill(disclaimer);
+      }
       const checked = page.waitForResponse((r) => r.url().includes("/v1/admin/readiness?assistantId="));
       await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
       await checked;
@@ -2172,7 +2208,10 @@ test("shows an item again once its widget was found ready, also when that was re
     await openPage(page, "assistants");
     const save = async (disclaimer) => {
       await page.locator("main tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
-      if (disclaimer !== undefined) await page.locator("dialog[open]").getByLabel("Disclaimer").fill(disclaimer);
+      if (disclaimer !== undefined) {
+        await openCategory(page, "Texts for visitors");
+        await page.locator("dialog[open]").getByLabel("Disclaimer").fill(disclaimer);
+      }
       const checked = page.waitForResponse((r) => r.url().includes("/v1/admin/readiness?assistantId="));
       await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
       // In an object: awaiting the save does not wait for the readiness it reads.

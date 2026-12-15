@@ -4,7 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Română",
   englishName: "Romanian",
-  address: { default: "formal" },
+  address: { default: "formal", informal: { takeoverGreeting: "Bună, sunt {operator}. Cu ce te pot ajuta?" } },
   messages: {
     extractiveIntro: "Iată ce am găsit în sursele disponibile:",
     extractiveNothing:
@@ -17,6 +17,7 @@ export default {
       executor_lost: "Răspunsul s-a întrerupt. Încercați din nou.",
     },
     paused: "Asistentul este suspendat momentan. Încercați din nou mai târziu.",
+    filesOnly: "Am trimis aceste fișiere fără o întrebare. Spune pe scurt despre ce este vorba și întreabă cum mă poți ajuta.",
     handoff: "Am transmis solicitarea dumneavoastră unui operator. Vă vom răspunde cât mai curând posibil.",
     handoffOriginal: "Solicitarea dumneavoastră a fost transmisă personalului. Iată mesajul său, în limba originală:",
     guardrailRefusal: "Îmi pare rău, nu vă pot ajuta cu această solicitare. Vă pot fi de folos cu altceva?",
@@ -28,6 +29,7 @@ export default {
     draftNothingNew: "Vizitatorul nu a scris nimic după ultimul răspuns al echipei.",
     draftFailed: "Modelul nu a returnat o ciornă. Încercați din nou sau verificați modelul în Modele de IA.",
     teamName: "Operator",
+    takeoverGreeting: "Bună ziua, sunt {operator}. Cu ce vă pot ajuta?",
     officialStep: "Se consultă site-urile oficiale",
     officialNotOnSite: "Această informație nu se află pe site: am preluat-o de pe site-ul {source} ({link}).",
     quotesModeNotice: "Asistentul răspunde cu pasaje din surse, fără a scrie un rezumat.",

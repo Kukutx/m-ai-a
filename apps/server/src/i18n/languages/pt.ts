@@ -4,7 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Português",
   englishName: "Portuguese",
-  address: { default: "informal" },
+  address: { default: "informal", formal: { takeoverGreeting: "Olá, sou {operator}. Em que posso ajudar?" } },
   messages: {
     extractiveIntro: "Veja o que encontrei na documentação:",
     extractiveNothing:
@@ -17,19 +17,21 @@ export default {
       executor_lost: "A resposta foi interrompida. Tente novamente.",
     },
     paused: "O assistente está em pausa por enquanto. Tente novamente mais tarde.",
+    filesOnly: "Enviei estes arquivos sem uma pergunta. Diga brevemente do que se trata e pergunte como pode ajudar.",
     handoff: "Encaminhei sua solicitação a um atendente. Responderemos o mais breve possível.",
     handoffOriginal: "Sua solicitação foi encaminhada à equipe. Esta é a mensagem dela, no idioma original:",
     guardrailRefusal: "Desculpe, não posso ajudar com isso. Posso ajudar com outra coisa?",
     guardrailSupport:
       "Parece que você está passando por um momento difícil. Você não precisa enfrentar isso sozinho: converse com alguém de confiança ou, se estiver em perigo, ligue para uma linha de apoio ou para os serviços de emergência.",
     draftPlaceholder: "[verificar: data de entrega]",
+    takeoverGreeting: "Oi, sou {operator}. Como posso te ajudar?",
     draftNeedsModel: "Para redigir um rascunho é preciso um modelo de linguagem: conecte um em Modelos de IA (ou na configuração do servidor).",
     draftNoVisitor: "O visitante ainda não escreveu nada.",
     draftNothingNew: "O visitante não escreveu nada desde a última resposta da equipe.",
     draftFailed: "O modelo não retornou um rascunho. Tente novamente ou verifique o modelo em Modelos de IA.",
     teamName: "Equipe de atendimento",
     officialStep: "Consultando sites oficiais",
-    officialNotOnSite: "Esta informação não está no site: eu a peguei no site de {source} ({link}).",
+    officialNotOnSite: "Esta informação não está no site: eu a peguei no site {source} ({link}).",
     quotesModeNotice: "O assistente responde com trechos das suas fontes, sem escrever um resumo.",
     handoffCard: {
       question: "Quer falar com uma pessoa?",

@@ -41,6 +41,12 @@ export interface ChatView {
   syncHandoff(): void;
   /** Assistant or person answering: placeholder, handoff button, attachments. */
   modeChanged(): void;
+  /**
+   * The conversation held behind the question whether to continue (putAside) is held no longer: `continued` (loaded
+   * again), else left (a new chat, a question that started a new one, another visitor). A loaded conversation's mode
+   * comes after this, and the files in the tray wait for it.
+   */
+  unheld(continued: boolean): void;
   /** The conversation was left; `focus` puts the visitor in the input box. */
   cleared(focus: boolean): void;
   /** The assistant is for signed-in users only and the page identifies nobody: the sign-in screen. */
@@ -89,6 +95,8 @@ export interface ChatDeps {
   env: { t: Strings; answers?: "quotes" | "model"; cfg?: PublicWidgetConfig | null; lang?: string };
   /** Resolves once the widget's settings are loaded. */
   ready(): Promise<void>;
+  /** While an open decides whether to ask first about a stored conversation (1.0.50): settles once it has decided. */
+  deciding?(): Promise<void> | null;
   view: ChatView;
   /** The visitor's language, sent with each question unless the page sets one (default: the browser's). */
   locale?(): string | undefined;
@@ -158,8 +166,12 @@ interface Note {
   x?: 1;
 }
 
+/** An upload refused for a reason that is not the file's: a retry may pass (the network, a busy server). A full storage stays full for a while. */
+const retryableUpload = (err: unknown) =>
+  uploadCode(err) !== "storage_full" && (!(err instanceof ApiError) || err.status === 0 || err.status === 429 || err.status >= 500 || err.code === "rate_limited");
+
 /** A refused upload: the files go back to the tray. */
-class UploadFailed extends Error {
+export class UploadFailed extends Error {
   constructor(readonly reason: unknown) {
     super("upload failed");
   }
@@ -263,7 +275,38 @@ export class ChatController {
 
   /** The widget's storage setting applies once the config is loaded: the stored conversation is read again. */
   reread() {
-    if (!this.running && !this.messages.length) this.conversationId = this.d.client.get("conversation");
+    if (!this.running && !this.messages.length && !this.held) this.conversationId = this.d.client.get("conversation");
+  }
+
+  /** The conversation put out of sight by putAside(), until the visitor chooses: its id. */
+  private held: string | null = null;
+  get isHeld(): boolean {
+    return this.held !== null;
+  }
+  /** Its id, while held. */
+  get heldId(): string | null {
+    return this.held;
+  }
+  /** Continue was chosen and its conversation is loading: nothing is sent meanwhile. */
+  get continuing(): boolean {
+    return this.held !== null && this.pendingLoad !== null;
+  }
+
+  /**
+   * The stored conversation out of sight until the visitor chooses (1.0.50, theme.resumeConversation "ask"): nothing of it
+   * is shown or followed; the browser keeps its id, so a question now starts a new one and load() brings it back. Its id.
+   */
+  putAside(): string | null {
+    const id = this.conversationId;
+    this.loadSeq++;
+    this.resets++;
+    this.disconnect();
+    // Held first: the assistant's mode that comes now changes nothing in the tray (see Composer.syncAttach).
+    this.held = id;
+    this.human.reset();
+    this.conversationId = null;
+    this.messages = [];
+    return id;
   }
 
   /** Another visitor: the stored conversation is not theirs (a load of it under way is dropped). */
@@ -326,6 +369,8 @@ export class ChatController {
   }
 
   setConversation(id: string | null) {
+    const held = this.held;
+    this.held = null;
     if (id !== this.conversationId) {
       for (const u of this.imageUrls.values()) void u.then((x) => x && URL.revokeObjectURL(x));
       this.imageUrls.clear();
@@ -334,6 +379,7 @@ export class ChatController {
     this.d.client.set("conversation", id);
     // Loaded or created here: followed while the visitor looks at it.
     if (id && this.human.looking) this.human.follow(id);
+    if (held !== null) this.d.view.unheld(id === held);
   }
 
   /**
@@ -469,14 +515,129 @@ export class ChatController {
     return refused;
   }
 
+  /**
+   * A file picked in the tray is uploaded at once, with its progress, when nothing has to come first (the privacy notice
+   * acknowledged, the widget running): the visitor sees a refusal before sending and can retry it or remove the file.
+   * Otherwise it is uploaded when the question is sent, as before. `changed`: the tray shows its new state.
+   */
+  preupload(p: PendingFile, changed: () => void): void {
+    const { client, env, view } = this.d;
+    if (view.ackNeeded() || view.pausedOnScreen() || p.uploading) return;
+    const abort = new AbortController();
+    p.abort = abort;
+    p.state = "uploading";
+    p.progress = 0;
+    p.error = undefined;
+    changed();
+    const gen = this.resets;
+    /** The file's state once this upload is over. */
+    const upload = async (): Promise<Pick<PendingFile, "state" | "error" | "retryable">> => {
+      let conv: string;
+      try {
+        await this.d.ready();
+        // Held behind the question whether to continue (a retry there): to that conversation, which Continue brings
+        // back; none is started behind the question. The session first, as for any other.
+        const held = this.held;
+        if (held) await client.canStart();
+        conv = held && this.held === held ? held : await this.ensureConversation();
+      } catch {
+        // No conversation now (paused, offline, signed out): the file waits and goes with the question, which says why.
+        return {};
+      }
+      if (abort.signal.aborted || this.resets !== gen) return {};
+      try {
+        const att = await this.withAck(conv, () =>
+          client.uploadAttachment(conv, p.blob, p.name, {
+            signal: abort.signal,
+            onProgress: (f) => {
+              p.progress = f;
+              changed();
+            },
+          }),
+        );
+        // Removed while it was on its way: the stored copy goes too (unsent uploads are purged anyway after a day).
+        if (abort.signal.aborted) {
+          void client.deleteAttachment(conv, att.id).catch(() => {});
+          return {};
+        }
+        p.uploaded = { conversationId: conv, id: att.id };
+        return { state: "ready" };
+      } catch (err) {
+        // Something to do first (sign in, the notice, a pause): the file waits and goes with the question, which shows it.
+        if (abort.signal.aborted || needsSignIn(err) || privacyAckVersion(err) !== null || (err instanceof ApiError && err.code === "widget_paused")) return {};
+        return { state: "failed", error: uploadErrorText(env.t, err, p.image), retryable: retryableUpload(err) };
+      }
+    };
+    p.uploading = upload().then((r) => {
+      Object.assign(p, { state: undefined, error: undefined, retryable: undefined }, r);
+      p.uploading = undefined;
+      p.abort = undefined;
+      if (!abort.signal.aborted) changed();
+    });
+  }
+
+  /** A picked file removed from the tray: its upload stops, or its stored copy goes (best effort). */
+  unupload(p: PendingFile): void {
+    p.abort?.abort();
+    if (p.uploaded) void this.d.client.deleteAttachment(p.uploaded.conversationId, p.uploaded.id).catch(() => {});
+    p.uploaded = undefined;
+  }
+
+  /** Uploads the files not on the server for `conv` yet (waiting for those on their way); a refusal keeps them for the tray. */
+  async uploadFiles(conv: string, files: PendingFile[]): Promise<string[]> {
+    const { client, env } = this.d;
+    const ids: string[] = [];
+    for (const p of files) {
+      if (p.uploading) await p.uploading;
+      if (p.uploaded?.conversationId !== conv) {
+        // Uploaded to a conversation left since (another one opened): that copy goes.
+        if (p.uploaded) void client.deleteAttachment(p.uploaded.conversationId, p.uploaded.id).catch(() => {});
+        p.uploaded = undefined;
+        try {
+          p.uploaded = { conversationId: conv, id: (await client.uploadAttachment(conv, p.blob, p.name)).id };
+          p.error = undefined;
+          p.state = "ready";
+        } catch (err) {
+          // The conversation is gone, the visitor must sign in, or acknowledge the privacy notice first (the file
+          // waits in the tray meanwhile): handled like any other request.
+          if (needsSignIn(err) || (err instanceof ApiError && err.status === 404) || privacyAckVersion(err) !== null) throw err;
+          p.error = uploadErrorText(env.t, err, p.image);
+          p.state = "failed";
+          p.retryable = retryableUpload(err);
+          throw new UploadFailed(err);
+        }
+      }
+      ids.push(p.uploaded.id);
+    }
+    return ids;
+  }
+
+  /** How a question shows the files sent with it. */
+  shownFiles(files: PendingFile[]): NonNullable<ViewMessage["images"]> {
+    return files.map((p) => (p.image ? { url: p.url ?? undefined, name: p.name } : { blob: p.blob, name: p.name, file: true, size: p.blob.size }));
+  }
+
   /** Asks a question (or, while a person handles the conversation, sends them a message). `retried`: the failed answer asked again. */
   async send(text: string, retried: ViewMessage | false = false, files: PendingFile[] = []): Promise<void> {
     if (this.answering || this.sendWaiting || this.d.view.pausedOnScreen()) return;
+    // Asked while the open decides whether to ask first (1.0.50): it waits, so nothing goes to a conversation the
+    // visitor is asked about; asked, the question starts a new one, as a question instead of an answer does.
+    const deciding = this.d.deciding?.();
+    if (deciding) {
+      this.sendWaiting = true;
+      try {
+        await deciding;
+      } finally {
+        this.sendWaiting = false;
+      }
+      if (this.answering || this.d.view.pausedOnScreen()) return;
+    }
     const { client, ctx, env, view } = this.d;
     // A question asked while the conversation is still loading waits for it, so it shows after
     // the history it continues; anything loading after that is then out of date.
     if (this.pendingLoad) {
-      const conversation = this.conversationId;
+      // Held behind the question: Continue loads that one, the same conversation.
+      const conversation = this.conversationId ?? this.held;
       const resets = this.resets;
       this.sendWaiting = true;
       try {
@@ -485,11 +646,12 @@ export class ChatController {
         this.sendWaiting = false;
       }
       if (this.answering) return;
-      if (this.resets !== resets || (this.conversationId !== conversation && this.conversationId)) {
+      if (this.resets !== resets || this.held || (this.conversationId !== conversation && this.conversationId)) {
         // The visitor left that conversation meanwhile (a new chat, another one, another identity from the
-        // page): the question goes nowhere else; it is put back in the box to send again. A conversation found
-        // to be someone else's (see forget) is left for a new one, with the question.
-        if (!retried) view.restore(text);
+        // page), or it is still held (Continue failed to load it): the question goes nowhere else; it is put back,
+        // with its files, to send again. A conversation found to be someone else's (see forget) is left for a new
+        // one, with the question.
+        if (!retried) void (files.length ? view.filesBack(files, text, false) : view.restore(text));
         return;
       }
       view.showChat();
@@ -514,14 +676,8 @@ export class ChatController {
         this.remove(m);
         view.free(m, files);
       }
-    if (this.human.mode === "human" && this.conversationId) return this.human.sendToPerson(content);
-    const user = localMessage(
-      "user",
-      content,
-      files.length
-        ? { images: files.map((p) => (p.image ? { url: p.url ?? undefined, name: p.name } : { blob: p.blob, name: p.name, file: true, size: p.blob.size })) }
-        : undefined,
-    );
+    if (this.human.mode === "human" && this.conversationId) return this.human.sendToPerson(content, files);
+    const user = localMessage("user", content, files.length ? { images: this.shownFiles(files) } : undefined);
     // A failed answer asked again: its question is shown already.
     const shown = retried && this.messages.at(-1)?.content === content ? this.messages.at(-1)! : user;
     if (shown === user) this.append(user);
@@ -547,26 +703,6 @@ export class ChatController {
       let conversationId = await this.ensureConversation();
       if (left()) return;
       const key = client.newIdempotencyKey();
-      /** Uploads what is not on the server yet; a refusal keeps the files for the tray. */
-      const upload = async (conv: string): Promise<string[]> => {
-        const ids: string[] = [];
-        for (const p of files) {
-          if (p.uploaded?.conversationId !== conv) {
-            try {
-              p.uploaded = { conversationId: conv, id: (await client.uploadAttachment(conv, p.blob, p.name)).id };
-              p.error = undefined;
-            } catch (err) {
-              // The conversation is gone, the visitor must sign in, or acknowledge the privacy notice first (the file
-              // waits in the tray meanwhile): handled like any other request.
-              if (needsSignIn(err) || (err instanceof ApiError && err.status === 404) || privacyAckVersion(err) !== null) throw err;
-              p.error = uploadErrorText(env.t, err);
-              throw new UploadFailed(err);
-            }
-          }
-          ids.push(p.uploaded.id);
-        }
-        return ids;
-      };
       /**
        * Asks; while another answer is being written in this conversation (one at a time on the server), waits
        * for it and asks again. Its follow-up questions do not hold the question back where the server allows.
@@ -586,7 +722,7 @@ export class ChatController {
         }
       };
       /** Asks in `conv`, with the visitor's acknowledgement of the privacy notice (nothing, once left or stopped). */
-      const asked = (conv: string) => this.withAck(conv, async () => (left() || abort.signal.aborted ? null : ask(conv, await upload(conv))));
+      const asked = (conv: string) => this.withAck(conv, async () => (left() || abort.signal.aborted ? null : ask(conv, await this.uploadFiles(conv, files))));
       let created;
       try {
         created = await asked(conversationId);
@@ -602,7 +738,7 @@ export class ChatController {
           view.busy();
           this.human.setMode("human", conv.agentName ?? null, true);
           this.human.follow(conversationId);
-          return this.human.sendToPerson(content);
+          return this.human.sendToPerson(content, files);
         }
         if (!(err instanceof ApiError && err.status === 404)) throw err;
         // Conversation was deleted elsewhere: start a new one transparently.

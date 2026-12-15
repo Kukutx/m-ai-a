@@ -4,7 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Deutsch",
   englishName: "German",
-  address: { default: "formal" },
+  address: { default: "formal", informal: { takeoverGreeting: "Hallo, ich bin {operator}. Wie kann ich dir helfen?" } },
   messages: {
     extractiveIntro: "Das habe ich in der Dokumentation gefunden:",
     extractiveNothing:
@@ -17,19 +17,21 @@ export default {
       executor_lost: "Die Antwort wurde unterbrochen. Bitte versuchen Sie es noch einmal.",
     },
     paused: "Der Assistent ist vorübergehend pausiert. Bitte versuchen Sie es später noch einmal.",
+    filesOnly: "Ich habe diese Datei(en) ohne Frage geschickt. Sag kurz, worum es darin geht, und frag, wobei du helfen kannst.",
     handoff: "Ich habe Ihre Anfrage an einen Mitarbeiter weitergeleitet. Wir melden uns so schnell wie möglich.",
     handoffOriginal: "Ihre Anfrage wurde an das Team weitergeleitet. Hier ist seine Nachricht in der Originalsprache:",
     guardrailRefusal: "Entschuldigung, dabei kann ich nicht helfen. Kann ich Ihnen anders weiterhelfen?",
     guardrailSupport:
       "Es klingt, als gingen Sie gerade durch eine schwere Zeit. Sie müssen das nicht allein bewältigen: Sprechen Sie mit einer Person, der Sie vertrauen, oder wenden Sie sich an eine Krisenhotline oder den Notruf, wenn Sie in Gefahr sind.",
     draftPlaceholder: "[prüfen: Lieferdatum]",
+    takeoverGreeting: "Guten Tag, ich bin {operator}. Wie kann ich Ihnen helfen?",
     draftNeedsModel: "Für einen Entwurf wird ein Sprachmodell benötigt: Verbinden Sie eines unter KI-Modelle (oder in der Serverkonfiguration).",
     draftNoVisitor: "Der Besucher hat noch nichts geschrieben.",
     draftNothingNew: "Der Besucher hat seit der letzten Antwort des Teams nichts geschrieben.",
     draftFailed: "Das Modell hat keinen Entwurf geliefert. Versuchen Sie es erneut oder prüfen Sie das Modell unter KI-Modelle.",
     teamName: "Support-Team",
     officialStep: "Offizielle Websites werden geprüft",
-    officialNotOnSite: "Diese Information steht nicht auf der Website: Ich habe sie der Website von {source} ({link}) entnommen.",
+    officialNotOnSite: "Diese Information steht nicht auf der Website: Ich habe sie der Website {source} ({link}) entnommen.",
     quotesModeNotice: "Der Assistent antwortet mit Auszügen aus seinen Quellen, ohne eine Zusammenfassung zu schreiben.",
     handoffCard: {
       question: "Möchten Sie mit einer Person sprechen?",

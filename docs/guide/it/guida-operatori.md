@@ -2,13 +2,13 @@
 
 Per chi risponde ai visitatori che hanno chiesto di parlare con una persona. Non servono competenze tecniche: basta un account della console con il ruolo **Operatore** (possono rispondere anche proprietari e amministratori).
 
-Indice: [Come funziona](#come-funziona-in-un-minuto) · [Prima di cominciare](#prima-di-cominciare) · [La pagina delle richieste](#la-pagina-richieste-alloperatore) · [Passo per passo](#passo-per-passo) · [La bozza con l'IA](#la-bozza-con-lia) · [Che cosa vede il visitatore](#che-cosa-vede-il-visitatore) · [Buone pratiche](#buone-pratiche-e-tono) · [Che cosa non fare](#che-cosa-non-fare) · [Domande frequenti](#domande-frequenti)
+Indice: [Come funziona](#come-funziona-in-un-minuto) · [Prima di cominciare](#prima-di-cominciare) · [La pagina delle richieste](#la-pagina-richieste-alloperatore) · [Passo per passo](#passo-per-passo) · [La bozza con l'IA](#la-bozza-con-lia) · [Risposte rapide](#risposte-rapide) · [Che cosa vede il visitatore](#che-cosa-vede-il-visitatore) · [Buone pratiche](#buone-pratiche-e-tono) · [Che cosa non fare](#che-cosa-non-fare) · [Domande frequenti](#domande-frequenti)
 
 ## Come funziona, in un minuto
 
 1. Nella chat il visitatore preme **Parla con un operatore** o lo chiede con parole sue («Vorrei parlare con un operatore»), oppure è l'assistente a proporlo perché non riesce ad aiutarlo. Se l'amministratore non l'ha disattivata, la chat chiede prima «Vuoi parlare con un operatore?» con **Sì** e **No**: prima del Sì non ti arriva nulla, e nella conversazione il turno dell'assistente riporta «Ha chiesto al visitatore se vuole parlare con un operatore.» Con la domanda disattivata, un messaggio che chiede soltanto un operatore viene inoltrato subito e il turno dell'assistente riporta «Passata a un operatore».
 2. Il visitatore legge il messaggio impostato dall'amministratore (ad esempio «Ho inoltrato la tua richiesta a un operatore. Ti risponderemo il prima possibile.») e, sopra il campo di scrittura, la scritta «In attesa di un operatore» (dopo un minuto con i minuti: «In attesa di un operatore da 2 min») con sotto «Intanto puoi scrivere all'assistente: la risposta dell'operatore comparirà qui.», e **Annulla la richiesta**.
-3. La richiesta compare nella console, in **Richieste all'operatore**, scheda **In attesa**. Finché nessuno la prende in carico, l'assistente continua a rispondere ai nuovi messaggi del visitatore. Se nessuno la prende in carico entro l'**Attesa massima** dell'assistente (3 minuti, se l'amministratore non l'ha cambiata), la richiesta si chiude: il visitatore legge che gli operatori sono tutti occupati e riceve i contatti dell'ufficio.
+3. La richiesta compare nella console, in **Richieste all'operatore**, vista **In attesa**. Finché nessuno la prende in carico, l'assistente continua a rispondere ai nuovi messaggi del visitatore. Se nessuno la prende in carico entro l'**Attesa massima** dell'assistente (3 minuti, se l'amministratore non l'ha cambiata), la richiesta si chiude: il visitatore legge che gli operatori sono tutti occupati e riceve i contatti dell'ufficio.
 4. Tu **prendi in carico** la conversazione e scrivi. Il visitatore vede subito le tue risposte, con il tuo nome.
 5. Quando hai finito, **segni la richiesta come risolta** e l'assistente torna a rispondere.
 
@@ -16,43 +16,46 @@ Indice: [Come funziona](#come-funziona-in-un-minuto) · [Prima di cominciare](#p
 
 - **Accedi con il tuo account personale** (e-mail e password, oppure single sign-on), non con una chiave di amministrazione condivisa: il registro delle attività annota chi ha fatto che cosa, e i visitatori vedono il tuo nome.
 - **Il tuo ruolo.** Possono rispondere **Operatore**, **Amministratore** e **Proprietario**. **Redattore** e **Analista** vedono le richieste ma non possono rispondere.
-- **Tieni aperta la console.** L'elenco delle richieste si aggiorna circa ogni 8 secondi e la conversazione aperta ogni pochi secondi. In ogni pagina della console il numero di visitatori in attesa compare sulla voce di menu **Richieste all'operatore** e nel titolo della scheda del browser, ad esempio «(2) …» (controllato circa ogni 25 secondi). Sotto le schede delle richieste puoi attivare **Suono quando un visitatore si mette in attesa** e **Notifica del browser quando un visitatore si mette in attesa**: all'inizio sono spente, valgono solo per questo browser e funzionano solo finché la console è aperta in una scheda (la prima volta il browser chiede il permesso di mostrare notifiche). Non ci sono e-mail: se nessuno guarda, il visitatore aspetta.
+- **Tieni aperta la console.** L'elenco delle richieste si aggiorna circa ogni 8 secondi e la conversazione aperta ogni pochi secondi. In ogni pagina della console il numero di visitatori in attesa compare sulla voce di menu **Richieste all'operatore** e nel titolo della scheda del browser, ad esempio «(2) …» (controllato circa ogni 25 secondi). In **Avvisi**, in fondo alla colonna di sinistra delle richieste, puoi attivare **Suono quando un visitatore si mette in attesa** e **Notifica del browser quando un visitatore si mette in attesa**: all'inizio sono spente, valgono solo per questo browser e funzionano solo finché la console è aperta in una scheda (la prima volta il browser chiede il permesso di mostrare notifiche). Non ci sono e-mail: se nessuno guarda, il visitatore aspetta.
 - **L'assistente deve proporre l'inoltro.** Se non arriva mai nessuna richiesta, chiedi all'amministratore se il pulsante **Parla con un operatore** è attivo.
 
 ## La pagina «Richieste all'operatore»
 
-In alto ci sono quattro schede:
+Tre colonne, come negli altri help desk: a sinistra le viste, al centro l'elenco della vista aperta, a destra la conversazione (sul telefono una alla volta, con **← Richieste** per tornare indietro).
 
-| Scheda | Mostra |
+| Vista | Mostra |
 | --- | --- |
-| **In attesa** | I visitatori che hanno chiesto un operatore e che nessuno ha ancora preso in carico |
-| **In corso** | Le conversazioni gestite da una persona; un'etichetta verde indica da chi |
+| **In attesa** | I visitatori che hanno chiesto un operatore e che nessuno ha ancora preso in carico. Il numero rosso dice quanti |
+| **Senza risposta** | In attesa da più di **Senza risposta dopo** (24 ore, se non è stato cambiato): in ambra, perché non restino lì per giorni. Nulla viene chiuso per il tempo trascorso |
 | **Assegnate a me** | Quelle che stai gestendo tu |
-| **Risolte** | Le richieste concluse, anche quelle finite senza un operatore: «Nessuno ha risposto in tempo» o «Annullata dal visitatore» |
+| **In corso** | Le conversazioni gestite da una persona; un'etichetta verde indica da chi |
+| **Risolte** | Le richieste concluse negli ultimi 30 giorni, anche quelle finite senza un operatore: «Nessuno ha risposto in tempo» o «Annullata dal visitatore» |
 
-A sinistra c'è l'elenco. Ogni voce riporta il titolo (di solito la prima domanda del visitatore), il motivo indicato dal visitatore oppure chi è («Visitatore anonimo (a1b2c3)», o l'identificativo di un utente autenticato), il nome di chi la sta gestendo e l'ora. In **In attesa** il visitatore che aspetta da più tempo è in cima, e ogni voce indica da quanto aspetta («in attesa da 12 min»; dopo una restituzione all'assistente, da quel momento, o da quando ha chiesto di nuovo). Se il visitatore chiede di nuovo un operatore mentre aspetta, mantiene il suo posto e il motivo indicato la prima volta. Nelle altre schede ogni voce indica quanto il visitatore ha atteso («ha atteso 2 min»). In alto nella conversazione aperta leggi lo stesso: in **In attesa**, da quanto aspetta e quando la richiesta si chiude se nessuno risponde («in attesa da 2 min · si chiude alle 10:42 se nessuno risponde»).
+Sotto le viste, **Siti** elenca ogni sito con le sue richieste in attesa: con un clic vedi solo quel sito. Se l'amministratore ti ha assegnato solo alcuni siti, vedi solo i loro. **Filtri**, sopra l'elenco, lo restringe per sito e assistente; **Salva come vista** conserva la scelta in **Le mie viste** (in questo browser). La ricerca guarda nei titoli, nei motivi e nei messaggi.
 
-A destra c'è la conversazione aperta: i messaggi del **Visitatore**, dell'**Assistente** e delle persone del tuo ufficio, gli eventuali file allegati e i pulsanti **Prendi in carico**, **Restituisci all'assistente** e **Segna come risolta**. Sotto trovi il campo **Il tuo nome per i visitatori**, il campo di risposta, **Invia** e **Bozza con l'IA**.
+Nell'elenco ogni voce riporta il titolo (di solito la prima domanda del visitatore), il motivo indicato dal visitatore oppure chi è («Visitatore anonimo (a1b2c3)», o l'identificativo di un utente autenticato), un punto colorato con il sito e l'assistente, il nome di chi la sta gestendo e l'ora. Spunta più voci per prenderle in carico o risolverle insieme. In **In attesa** il visitatore che aspetta da più tempo è in cima, e ogni voce indica da quanto aspetta («in attesa da 12 min»; dopo una restituzione all'assistente, da quel momento, o da quando ha chiesto di nuovo). Se il visitatore chiede di nuovo un operatore mentre aspetta, mantiene il suo posto e il motivo indicato la prima volta. Nelle altre viste ogni voce indica l'ultima attività (l'ora se è di oggi, altrimenti il giorno); una richiesta finita senza un operatore indica anche quanto il visitatore ha atteso («ha atteso 2 min»; per le altre, passa sopra l'ora). In alto nella conversazione aperta leggi lo stesso: in **In attesa**, da quanto aspetta e quando la richiesta si chiude se nessuno risponde («in attesa da 2 min · si chiude alle 10:42 se nessuno risponde»).
+
+A destra c'è la conversazione aperta: i messaggi del **Visitatore**, dell'**Assistente** e delle persone del tuo ufficio, gli eventuali file allegati e i pulsanti **Prendi in carico**, **Restituisci all'assistente** e **Segna come risolta**. Sotto trovi il campo di risposta, **Risposte rapide**, **Bozza con l'IA** e **Invia**.
 
 ## Passo per passo
 
 ### 1. Apri una richiesta
 
-Nella scheda **In attesa** apri la prima: è quella che aspetta da più tempo. **Leggi prima tutta la conversazione**: che cosa ha chiesto il visitatore, che cosa ha risposto l'assistente e con quali fonti, che cosa manca ancora. Così non dovrà ripetersi.
+Nella vista **In attesa** apri la prima: è quella che aspetta da più tempo. **Leggi prima tutta la conversazione**: che cosa ha chiesto il visitatore, che cosa ha risposto l'assistente e con quali fonti, che cosa manca ancora. Così non dovrà ripetersi.
 
 ### 2. Controlla il tuo nome
 
-Il campo **Il tuo nome per i visitatori**, sopra il campo di risposta, contiene il nome che il visitatore leggerà («Ti risponde …»). All'inizio riporta il nome del tuo account e viene ricordato in questo browser. Puoi scrivere solo il nome, senza cognome, oppure il nome del tuo ufficio. Se lo lasci vuoto, il visitatore vede il nome del tuo account. Se il tuo account non ha un nome, o rispondi senza un account personale, il visitatore vede il nome del team impostato dall'amministratore, oppure «Operatore». Il tuo indirizzo e-mail non viene mai mostrato.
+**Il mio account** → **Risposte ai visitatori** → **Nome visto dai visitatori** contiene il nome che il visitatore leggerà («Ti risponde …»). Resta legato al tuo account, quindi è lo stesso su ogni computer e telefono. Puoi scrivere il nome con l'iniziale del cognome, oppure il nome del tuo ufficio. Se lo lasci vuoto, il visitatore vede solo il tuo nome, mai nome e cognome; accanto a **Prendi in carico** vedi il nome che sarà usato, con il link per cambiarlo. Se il tuo account non ha un nome, o rispondi senza un account personale, il visitatore vede il nome del team impostato dall'amministratore, oppure «Operatore». Il tuo indirizzo e-mail non viene mai mostrato.
 
 ### 3. Prendi in carico
 
-Premi **Prendi in carico**. Puoi anche inviare direttamente una risposta: rispondendo prendi in carico la conversazione al posto dell'assistente. Da quel momento l'assistente smette di rispondere a quel visitatore (una risposta che stava ancora scrivendo viene interrotta) e la conversazione passa in **In corso** e in **Assegnate a me**.
+Premi **Prendi in carico**. Puoi anche inviare direttamente una risposta: rispondendo prendi in carico la conversazione al posto dell'assistente. Da quel momento l'assistente smette di rispondere a quel visitatore (una risposta che stava ancora scrivendo viene interrotta) e la conversazione passa in **In corso** e in **Assegnate a me**. Se l'amministratore non l'ha disattivato, **Prendi in carico** manda anche al visitatore un saluto a tuo nome, nella sua lingua, ad esempio «Ciao, sono Marco di Servizi demografici. Come posso aiutarti?» (non quando prendi in carico rispondendo, né di nuovo se la richiesta era già tua).
 
 Se l'etichetta verde riporta già il nome di un collega, lascia la conversazione a chi la segue. Se un collega l'ha presa in carico un attimo prima di te, quando premi **Prendi in carico** o invii una risposta la console ti dice chi è e ti chiede se vuoi prenderla in carico comunque: scegli **Annulla**, a meno che non vi siate accordati (la tua risposta resta nel campo). **Prendi in carico comunque** prende la conversazione e invia la tua risposta.
 
 ### 4. Rispondi
 
-Scrivi nel campo di risposta oppure premi **Bozza con l'IA** (vedi [più avanti](#la-bozza-con-lia)). Invia con **Invia** o con **Ctrl+Invio**. Il visitatore vede subito la tua risposta (per una richiesta conclusa senza un operatore, solo se ha ancora la chat aperta: il campo lo ricorda); le sue repliche compaiono nella conversazione entro pochi secondi. Se apri un'altra richiesta mentre il campo contiene ancora del testo (scritto da te o dalla bozza), la console ti chiede conferma prima di perderlo.
+Scrivi nel campo di risposta, scegli una delle [risposte rapide](#risposte-rapide) oppure premi **Bozza con l'IA** (vedi [più avanti](#la-bozza-con-lia)). Invia con **Invia** o con **Ctrl+Invio**. Il visitatore vede subito la tua risposta (per una richiesta conclusa senza un operatore, solo se ha ancora la chat aperta: il campo lo ricorda); le sue repliche compaiono nella conversazione entro pochi secondi. Se apri un'altra richiesta mentre il campo contiene ancora del testo (scritto da te o dalla bozza), la console ti chiede conferma prima di perderlo.
 
 ### 5. Concludi
 
@@ -66,13 +69,19 @@ Anche **Restituisci all'assistente** fa tornare a rispondere l'assistente (il vi
 **Bozza con l'IA** scrive una risposta che tu controlli, modifichi e invii.
 
 - Risponde all'ultimo messaggio del visitatore tenendo conto di tutta la conversazione (anche di ciò che hai già scritto tu) e delle stesse fonti che usa l'assistente, con i permessi di accesso del visitatore.
-- È scritta nella lingua del visitatore e con il tono dell'assistente.
+- È scritta nella lingua del visitatore e a nome tuo: una persona dell'ufficio, mai l'assistente o un'IA, in poche frasi brevi. Quando le fonti non bastano, dice che verificherai oppure fa al visitatore una sola domanda.
 - Finisce nel campo di risposta. **Non viene inviato né salvato nulla** finché non premi **Invia**.
-- Dove le fonti non permettono di dare un'informazione certa, lascia un **segnaposto tra parentesi quadre**, ad esempio `[da verificare: data di consegna]` (nella lingua del visitatore: per un visitatore inglese sarà `[check: …]`). Sostituisci ogni segnaposto con l'informazione corretta oppure elimina la frase. **Non inviare mai una risposta che contiene ancora parentesi quadre.** Se ne restano quando premi **Invia**, ti chiede conferma (**Invia comunque**) e seleziona la prima.
+- Quando un solo dato deve venire da te, lascia un **segnaposto tra parentesi quadre**, ad esempio `[da verificare: data di consegna]` (nella lingua del visitatore: per un visitatore inglese sarà `[check: …]`). Sostituisci ogni segnaposto con l'informazione corretta oppure elimina la frase. **Non inviare mai una risposta che contiene ancora parentesi quadre.** Se ne restano quando premi **Invia**, ti chiede conferma (**Invia comunque**) e seleziona la prima.
 - Sotto il campo, **Fonti:** elenca i documenti usati: aprili per controllare. «Non sono stati trovati contenuti pertinenti.» significa che la bozza non si basa su nessuna fonte: verifica ogni affermazione.
 - Se l'ultimo messaggio è del tuo ufficio (per esempio «Verifico e ti rispondo»), il visitatore non ha scritto nulla di nuovo: ti chiede se preparare comunque il messaggio successivo (**Prepara il messaggio successivo**).
 - Se avevi già scritto qualcosa, ti chiede **Sostituire quello che hai scritto con una bozza?**. Se continui a scrivere mentre la bozza è in preparazione, la bozza viene scartata («La bozza non è stata usata…»), così il tuo testo non viene mai sovrascritto.
 - Serve un modello linguistico. Se non ce n'è uno collegato compare un errore: scrivi tu la risposta e avvisa l'amministratore.
+
+## Risposte rapide
+
+Le risposte che l'ufficio dà spesso, pronte da inserire. Premi **Risposte rapide** sotto il campo di risposta, oppure scrivi `/` all'inizio della risposta, poi scrivi per cercare; con le frecce e **Invio** ne inserisci una, **Esc** chiude. `{operator}` diventa il tuo nome per i visitatori; una parte tra parentesi quadre viene selezionata, così la sostituisci scrivendo. Modifica il testo se serve, poi invia.
+
+**Gestisci**, nell'elenco (oppure **Risposte rapide** in fondo alla colonna di sinistra delle richieste), apre la pagina dove le aggiungi, modifichi, ordini ed elimini: quelle dell'ufficio, che cambiano gli amministratori, e le tue, ognuna per una lingua o per tutte. Una pagina vuota propone sette risposte pronte per un ufficio pubblico, in italiano, inglese o cinese. In fondo alla stessa pagina gli amministratori impostano il saluto mandato con **Prendi in carico**, o lo disattivano. Di base dice «Ciao, sono Marco. Come posso aiutarti?», oppure «Buongiorno, sono Marco. Come posso aiutarla?» se gli assistenti danno del Lei ai visitatori (o se non tutti lo danno allo stesso modo: allora saluto e risposte pronte usano il Lei), una volta per persona nella stessa conversazione, e solo quando rispondi con il tuo nome.
 
 ## Che cosa vede il visitatore
 
@@ -125,7 +134,7 @@ Sul registro: molte amministrazioni e aziende usano il «Lei» con il pubblico; 
 
 **«Bozza con l'IA» dà errore.** Non c'è un modello linguistico disponibile, oppure non ha risposto. Scrivi tu la risposta e avvisa l'amministratore.
 
-**Il visitatore ha inviato un file.** Lo vedi nella conversazione: fai clic per aprire un'immagine o scaricare un file. Trattalo come riservato.
+**Il visitatore ha inviato un file.** Lo vedi nella conversazione: fai clic per aprire un'immagine o scaricare un file. Mentre segui tu la conversazione, il visitatore può inviare file anche a te, se il widget consente i file agli operatori. Trattali come riservati.
 
 **Posso vedere le conversazioni precedenti dello stesso visitatore?** Sì, in **Conversazioni**, se il tuo ruolo lo consente, cercando l'identificativo che compare nella richiesta.
 

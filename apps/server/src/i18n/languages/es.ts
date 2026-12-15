@@ -4,7 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Español",
   englishName: "Spanish",
-  address: { default: "informal" },
+  address: { default: "informal", formal: { takeoverGreeting: "Buenos días, soy {operator}. ¿En qué puedo ayudarle?" } },
   messages: {
     extractiveIntro: "Esto es lo que he encontrado en la documentación:",
     extractiveNothing:
@@ -17,19 +17,21 @@ export default {
       executor_lost: "La respuesta se ha interrumpido. Inténtalo de nuevo.",
     },
     paused: "El asistente está en pausa por ahora. Inténtalo más tarde.",
+    filesOnly: "He enviado estos archivos sin una pregunta. Di brevemente de qué tratan y pregunta en qué puedes ayudar.",
     handoff: "He pasado tu solicitud a un agente. Te responderemos lo antes posible.",
     handoffOriginal: "Tu solicitud se ha enviado al equipo. Este es su mensaje, en el idioma original:",
     guardrailRefusal: "Lo siento, no puedo ayudarte con eso. ¿Puedo ayudarte en algo más?",
     guardrailSupport:
       "Parece que estás pasando por un momento difícil. No tienes que afrontarlo sin ayuda: habla con alguien de confianza o, si estás en peligro, llama a una línea de crisis o a los servicios de emergencia.",
     draftPlaceholder: "[comprobar: fecha de entrega]",
+    takeoverGreeting: "Hola, soy {operator}. ¿En qué puedo ayudarte?",
     draftNeedsModel: "Para redactar un borrador hace falta un modelo de lenguaje: conecta uno en Modelos de IA (o en la configuración del servidor).",
     draftNoVisitor: "El visitante aún no ha escrito nada.",
     draftNothingNew: "El visitante no ha escrito nada desde la última respuesta del equipo.",
     draftFailed: "El modelo no ha devuelto un borrador. Inténtalo de nuevo o revisa el modelo en Modelos de IA.",
     teamName: "Equipo de atención",
     officialStep: "Consultando sitios web oficiales",
-    officialNotOnSite: "Esta información no está en el sitio: la he tomado del sitio de {source} ({link}).",
+    officialNotOnSite: "Esta información no está en el sitio: la he tomado del sitio {source} ({link}).",
     quotesModeNotice: "El asistente responde con fragmentos de sus fuentes, sin redactar un resumen.",
     handoffCard: {
       question: "¿Quieres hablar con una persona?",

@@ -1043,7 +1043,7 @@ const ThemeExtras = {
   offsetY: z.number().int().min(0).max(400).nullable().optional(),
   /** A line under the title in the header. */
   subtitle: OneLine().max(80).nullable().optional(),
-  /** A paragraph under the greeting. */
+  /** A paragraph under the greeting (a second message after it, with `welcomeStyle: bubble`). */
   intro: z.string().trim().max(300).nullable().optional(),
   /** Headings over the suggested questions and the links, instead of the built-in texts. */
   suggestionsTitle: OneLine().max(60).nullable().optional(),
@@ -1056,6 +1056,23 @@ const ThemeExtras = {
   feedbackStyle: z.enum(["icons", "text"]).optional(),
   /** Author and time over each message. */
   messageMeta: z.enum(["none", "name-time"]).optional(),
+  /**
+   * When the line under each message shows (1.0.50). `hover` (absent): when the pointer, the keyboard focus or a tap
+   * reaches the message, laid over the space under it (screen readers always read it; a reply by a person on the team
+   * and a question not sent keep theirs in view). `always`: always in view, as before 1.0.50.
+   */
+  messageMetaShow: z.enum(["hover", "always"]).optional(),
+  /** The assistant's picture (`messageIconUrl`) beside its answers (1.0.50): `show` (absent) or `hide`. */
+  messageAvatar: z.enum(["show", "hide"]).optional(),
+  /**
+   * When the visitor opens the chat again after closing it, with a conversation on this device (1.0.50). `ask` (absent):
+   * a question first, nothing of the conversation shown until they choose to continue it (a shared computer).
+   * `continue`: it shows, as before 1.0.50. `new`: a new conversation. The chat staying open while the visitor moves to
+   * another page is not a reopening.
+   */
+  resumeConversation: z.enum(["ask", "continue", "new"]).optional(),
+  /** Minutes without activity after which the next opening starts a new conversation without asking (1.0.50); absent = 30, 0 = never. */
+  resumeAfterMinutes: z.number().int().min(0).max(1440).optional(),
   /** Headings on the start screen. */
   sections: z.boolean().optional(),
   /** Floating button shape; absent = the preset's (round in every built-in preset). */
@@ -1100,8 +1117,16 @@ const ThemeExtras = {
   headerIconUrl: HttpsImageUrl(),
   /** A small round image beside each answer of the assistant (https, 1.0.49), not beside a person's replies; absent = none. */
   messageIconUrl: HttpsImageUrl(),
-  /** A picture above the greeting on the start screen (https, 1.0.49), decorative; absent = none. */
+  /** A picture above the greeting on the start screen (https, 1.0.49), decorative, with `welcomeStyle: hero`; absent = none. */
   welcomeImageUrl: HttpsImageUrl(),
+  /**
+   * How an empty chat starts (1.0.50). `bubble`: as a conversation, the greeting as the assistant's first message,
+   * `intro` as a second one, the suggested questions as quick replies under them. `hero`: the start screen of 1.0.49,
+   * `welcomeImageUrl` above the greeting as a heading, the suggested questions and links under headings. Not saved
+   * (widgets saved before 1.0.50): `hero` with a `welcomeImageUrl`, else `bubble`; the admin API and the public config
+   * return that value.
+   */
+  welcomeStyle: z.enum(["bubble", "hero"]).optional(),
   /** The chat's typeface (1.0.49): FONT_CHOICES; absent = `preset`. */
   font: z.enum(FONT_CHOICES).optional(),
   /**
@@ -1201,6 +1226,12 @@ export const Widget = z.object({
      * for the team. Off by default: turn it on once the privacy notice covers it.
      */
     contactForm: z.boolean(),
+    /**
+     * Files to a person of the team (1.0.50): while someone from the team handles the conversation, visitors can send
+     * them images and documents, whatever the assistant's model can read. They are kept with the conversation. Off by
+     * default: turn it on once the privacy notice covers it.
+     */
+    attachmentsToPerson: z.boolean(),
     /** Absent = local. */
     storage: WidgetStorage.optional(),
     /**
@@ -1301,6 +1332,8 @@ const FeaturesInput = z.object({
   helpCenter: z.boolean().default(false),
   /** The leave-a-contact form (1.0.49); off by default. */
   contactForm: z.boolean().default(false),
+  /** Files to a person of the team (1.0.50); off by default. */
+  attachmentsToPerson: z.boolean().default(false),
   /** Absent = local. */
   storage: WidgetStorage.optional(),
   /** Visitors may keep a conversation on their device (with `storage: "session"`, 1.0.49). Absent = false. */
@@ -1340,7 +1373,7 @@ export const WidgetInput = z.object({
   allowedOrigins: WidgetFields.allowedOrigins.default([]),
   theme: ThemeInput.default({ preset: "default", accentColor: "#2563eb", mode: "auto", position: "bottom-right", radius: 16, icon: "chat", iconUrl: null, launcherLabel: null, teaser: null, teaserDelay: 8, notice: null, noticeUrl: null, links: [] }),
   defaultLocale: WidgetFields.defaultLocale.default(null),
-  features: FeaturesInput.default({ feedback: true, sources: true, history: true, voice: false, attachments: false, helpCenter: false, contactForm: false }),
+  features: FeaturesInput.default({ feedback: true, sources: true, history: true, voice: false, attachments: false, attachmentsToPerson: false, helpCenter: false, contactForm: false }),
   dailyTokenBudget: WidgetFields.dailyTokenBudget.default(null),
   access: WidgetFields.access.default("everyone"),
   signInUrl: WidgetFields.signInUrl.default(null),
@@ -2247,10 +2280,32 @@ export type AdminConversation = z.infer<typeof AdminConversation>;
 export const HandoffState = z.enum(["waiting", "active", "resolved", "any"]);
 /** Conversation list order (1.0.42): `recent` = most recently active first; `waiting_oldest` = longest waiting first (with `handoff=waiting` only). */
 export const ConversationSort = z.enum(["recent", "waiting_oldest"]);
+/** With `handoff=waiting` (1.0.51): `only` the requests waiting longer than the organization's `inboxStaleHours`, or `exclude` them. */
+export const StaleFilter = z.enum(["only", "exclude"]);
+
+/** How many handoff requests each inbox view holds (1.0.51), with the same site, assistant and search filters as the list. */
+export const InboxCounts = z.object({
+  /** Waiting for a person, the unanswered ones included. */
+  waiting: z.number().int(),
+  /** Waiting longer than `staleHours`. */
+  unanswered: z.number().int(),
+  /** A person is handling them. */
+  active: z.number().int(),
+  /** Handled by the caller. */
+  mine: z.number().int(),
+  /** Closed in the last 30 days. */
+  resolved: z.number().int(),
+  /** Waiting requests per site (widget id), for the sites with any. */
+  waitingBySite: z.record(z.string(), z.number().int()),
+  /** The organization's `inboxStaleHours`. */
+  staleHours: z.number().int(),
+});
+export type InboxCounts = z.infer<typeof InboxCounts>;
 export const AssignRequest = z.object({
   /**
-   * Name shown to the visitor. Default: a console user's own name, else the assistant's
-   * `handoff.agentName`, else a localized "Support team". An API key's label is never shown.
+   * Name shown to the visitor. Default: a console user's name for visitors (`Me.visitorName`: the one set in My account,
+   * else their first name, 1.0.51), else the assistant's `handoff.agentName`, else a localized "Support team". An API
+   * key's label is never shown.
    */
   displayName: VisibleLine().min(1).max(80).optional(),
   /** Take over from another person. */
@@ -2263,6 +2318,11 @@ export const AgentDraft = z.object({
   sources: z.array(z.object({ title: z.string(), url: z.string().nullable() })),
   /** Parts in square brackets the person still has to fill in or remove: "[check: …]" notes, masked data such as "[email]". */
   toFill: z.array(z.string()),
+  /**
+   * Sentences left out because they spoke as the AI assistant or about the search (1.0.51), for the person to check
+   * nothing needed went with them; absent when none.
+   */
+  removed: z.number().int().positive().optional(),
 });
 export type AgentDraft = z.infer<typeof AgentDraft>;
 export const DraftQuery = z.object({
@@ -2822,6 +2882,11 @@ export const TenantSettings = z.object({
    * (`owner_only`, action `settings.local-passwords`); turning it off needs single sign-on enabled with an owner linked to it.
    */
   localPasswords: z.boolean().optional(),
+  /**
+   * A handoff request nobody took within this many hours is shown as unanswered (1.0.51): its own view and count in the
+   * inbox, longest first. Nothing is closed by itself: the request may hold a contact to call back. Default 24.
+   */
+  inboxStaleHours: z.number().int().min(1).max(720).optional(),
 });
 export type TenantSettings = z.infer<typeof TenantSettings>;
 export const TenantSettingsPatch = TenantSettings.omit({ serverDefaults: true })
@@ -3371,18 +3436,95 @@ export const ConsoleUser = z.object({
   secondFactorDueAt: Timestamp.nullable().optional(),
   /** Password sign-in attempts are held off from some address, or slowed for everyone (Unlock clears it). */
   signInHeld: z.boolean().optional(),
+  /**
+   * The sites (widgets) this person works on (1.0.51): their conversations, handoff requests and visitor quotes only;
+   * those of other sites are hidden, as if they did not exist. null (or absent, from older servers): every site.
+   */
+  widgetScope: z.array(Id).nullable().optional(),
 });
 export type ConsoleUser = z.infer<typeof ConsoleUser>;
+/** At most this many sites in one person's scope. */
+export const MAX_WIDGET_SCOPE = 500;
+const WidgetScope = z.array(Id).min(1).max(MAX_WIDGET_SCOPE).nullable();
 export const ConsoleUserInput = z.object({
   email: Email,
   name: z.string().trim().min(1).max(200).nullable().default(null),
   role: Role,
+  /** See `ConsoleUser.widgetScope`; ids of this organization's widgets (`400 unknown_widget` otherwise). Default: every site. */
+  widgetScope: WidgetScope.default(null),
 });
 export const ConsoleUserPatch = z.object({
   name: z.string().trim().min(1).max(200).nullable(),
   role: Role,
   disabled: z.boolean(),
+  widgetScope: WidgetScope,
 }).partial();
+
+/**
+ * A quick reply for the inbox (1.0.51): text a person inserts into a reply and edits before sending. `{operator}` is
+ * filled in by the console when inserted (the name visitors see); any other text stays as written. Team replies are
+ * shared; personal ones belong to one person.
+ */
+export const SavedReply = z.object({
+  id: Id,
+  title: z.string(),
+  body: z.string(),
+  /** A language code (`it`, `en`…), or null for every language. */
+  language: z.string().nullable(),
+  /** The caller's own reply; false: the team's. */
+  personal: z.boolean(),
+  position: z.number().int(),
+  updatedAt: Timestamp,
+});
+export type SavedReply = z.infer<typeof SavedReply>;
+export const SavedReplyInput = z.object({
+  title: VisibleLine().min(1).max(120),
+  body: z.string().trim().min(1).max(4000),
+  language: z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/).nullable().default(null),
+  /** A person's own reply (default); false: for the whole team (needs `config:write`). An API key writes team replies only. */
+  personal: z.boolean().default(true),
+});
+export const SavedReplyPatch = z.object({
+  title: VisibleLine().min(1).max(120),
+  body: z.string().trim().min(1).max(4000),
+  language: z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/).nullable(),
+}).partial();
+/** The new order of the replies listed: their ids, first to last (others keep their place after them). */
+export const SavedReplyOrder = z.object({ ids: z.array(Id).min(1).max(500) });
+/** Add the ready-made replies for a public office in one language (1.0.51), as the team's (or the caller's own). */
+export const SavedReplyExamples = z.object({ language: z.enum(["it", "en", "zh"]), personal: z.boolean().default(false) });
+
+/** At most this long, a greeting sent on taking a request over. */
+export const MAX_TAKEOVER_GREETING = 500;
+/** A greeting's only variable: `{operator}`; any other `{…}` would reach visitors as written. */
+const GREETING_VARIABLES = /\{(?!operator\})[^{}\n]*\}/;
+/**
+ * What a person says to the visitor by themselves on taking a request over (1.0.51), as that person: one text per
+ * language (`it`, `en`…), with `{operator}` for the name visitors see (else 400 `greeting_variable`); a language
+ * without one gets the built-in text (`defaults`). Off: nothing is sent.
+ */
+export const TakeoverGreetingInput = z.object({
+  enabled: z.boolean(),
+  texts: z
+    .record(
+      z.string().regex(/^[a-z]{2,3}$/),
+      z.string().trim().min(1).max(MAX_TAKEOVER_GREETING).refine((t) => !GREETING_VARIABLES.test(t), because("no variable but {operator}", "greeting_variable")),
+    )
+    .default({}),
+});
+export const TakeoverGreeting = TakeoverGreetingInput.extend({
+  /**
+   * The built-in text of each language the server speaks, in the form of address (tu or Lei) of the organization's
+   * assistants when they all use one, else in each language's usual form. Each take-over uses its own assistant's.
+   */
+  defaults: z.record(z.string(), z.string()),
+});
+export type TakeoverGreeting = z.infer<typeof TakeoverGreeting>;
+
+
+/** `PUT /v1/admin/me/public-name` (1.0.51): the name visitors see when this person answers; null: their first name. */
+export const PublicNameInput = z.object({ publicName: VisibleLine().min(1).max(80).nullable() });
+export type PublicNameInput = z.infer<typeof PublicNameInput>;
 
 /** Who is calling the admin API. */
 export const Me = z.object({
@@ -3393,6 +3535,17 @@ export const Me = z.object({
   role: Role,
   permissions: z.array(Permission),
   tenantId: Id,
+  /** The organization's name (1.0.51), shown in the console so people with several organizations know where they are. */
+  tenantName: z.string().optional(),
+  /** See `ConsoleUser.widgetScope` (1.0.51); null or absent: every site. Always null for an API key. */
+  widgetScope: z.array(Id).nullable().optional(),
+  /** The name visitors see when this person answers, as they set it in My account (1.0.51); null: none set. Null for an API key. */
+  publicName: z.string().nullable().optional(),
+  /**
+   * The name visitors see when this person answers (1.0.51): `publicName`, else the first word of `name`; null when
+   * neither gives one (and for an API key): the assistant's team name is shown then.
+   */
+  visitorName: z.string().nullable().optional(),
   /** How the console looks for the caller's organization (every role sees it). */
   brand: ConsoleBrand,
 });

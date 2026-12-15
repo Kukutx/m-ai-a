@@ -35,10 +35,11 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 // m-ai-a: titles and figures in the heading font and colour (the designer's Outfit 600 for titles, 700 for figures).
-const cardTitleVariants = cva("font-heading leading-tight font-semibold text-heading", {
+// The line height comes after the size in each variant: tailwind-merge drops a `leading-*` that a later `text-*` follows.
+const cardTitleVariants = cva("font-heading font-semibold text-heading", {
   variants: {
     variant: {
-      default: "text-lg",
+      default: "text-lg leading-tight",
       /** A figure on a dashboard card: large, digits of equal width. */
       figure: "text-2xl leading-none font-bold tabular-nums",
       /**

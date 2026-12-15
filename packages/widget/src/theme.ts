@@ -6,11 +6,12 @@
  *   data-ga-scheme        light | dark
  *   data-ga-header        plain | solid          header in the brand colour
  *   data-ga-suggestions   cards | list           suggested questions as cards or as rows
- *   data-ga-messages      bubble | boxed         answers in a bubble, or in a box with a coloured rule
+ *   data-ga-messages      bubble | boxed         answers as plain text, or in a soft box
  *   data-ga-feedback      icons | text           answer feedback as icons or as text buttons
  *   data-ga-meta          none | name-time       author and time over each message
+ *   data-ga-meta-show     hover | always         that line on hover, focus or a tap, or always in view
  *   data-ga-sections      true | false           headings on the start screen
- * Variants come from the saved theme when it sets them (feedbackStyle, messageMeta, sections), else from the
+ * Variants come from the saved theme when it sets them (feedbackStyle, messageMeta, messageMetaShow, sections), else from the
  * preset: resolveVariants. Tokens are :host rules in two stylesheets written with setStyle: "base-theme" (loader,
  * theme-base.ts) and "theme" (here, written last); --ga-z-index, --ga-z-index-open (in "theme" only: the loader never shows the
  * panel) and --ga-offset-x/-y come from the state, and --ga-focus-halo from the colour the focus ring uses. Host page rules
@@ -39,6 +40,8 @@ export interface Variants {
   messages: "bubble" | "boxed";
   feedback: "icons" | "text";
   meta: "none" | "name-time";
+  /** The line under each message: on hover, focus or a tap (default), or always in view (1.0.50). */
+  metaShow: "hover" | "always";
   sections: boolean;
 }
 
@@ -52,6 +55,7 @@ export function resolveVariants(state: ThemeState): Variants {
     messages: p.messages ?? "bubble",
     feedback: t?.feedbackStyle === "icons" || t?.feedbackStyle === "text" ? t.feedbackStyle : (p.feedback ?? "icons"),
     meta: t?.messageMeta === "none" || t?.messageMeta === "name-time" ? t.messageMeta : (p.meta ?? "none"),
+    metaShow: t?.messageMetaShow === "always" ? "always" : "hover",
     sections: typeof t?.sections === "boolean" ? t.sections : (p.sections ?? false),
   };
 }
@@ -64,6 +68,15 @@ const DARK = ["#17181b", "#25272c"];
 function linkColor(accent: string, tokens: Record<string, string> | undefined, defaults: string[]): string {
   const backgrounds = [tokens?.["--ga-bg"] ?? defaults[0]!, tokens?.["--ga-surface"] ?? defaults[1]!];
   return backgrounds.reduce((color, bg) => (toHex(bg) ? readableOn(color, bg) : color), accent);
+}
+
+/**
+ * The accent for outlines, highlights and dots (--ga-accent-ui): same hue, at least 3:1 on the panel (WCAG 1.4.11), so
+ * a dark brand colour stays visible on the dark theme. Filled parts (buttons, the visitor's messages) keep the accent.
+ */
+function uiColor(accent: string, tokens: Record<string, string> | undefined, defaults: string[]): string {
+  const bg = tokens?.["--ga-bg"] ?? defaults[0]!;
+  return toHex(bg) ? readableOn(accent, bg, 3) : accent;
 }
 
 /** Colour around the focus ring: against the preset's focus colour, else the link colour the ring takes in styles.ts. */
@@ -81,12 +94,14 @@ export function themeCss(state: ThemeState): string {
       ...stateTokens(state),
       "--ga-z-index-open": String(state.zIndexOpen ?? DEFAULT_Z_INDEX_OPEN),
       "--ga-accent-link": light,
+      "--ga-accent-ui": uiColor(state.accent, preset.tokens, LIGHT),
       "--ga-focus-halo": ringHalo(focus, light),
     }) +
     cssBlock(":host([data-ga-scheme=dark])", {
       ...preset.dark,
       "--ga-focus-halo": ringHalo(preset.dark?.["--ga-focus"] ?? focus, dark),
       "--ga-accent-link": dark,
+      "--ga-accent-ui": uiColor(state.accent, preset.dark, DARK),
     })
   );
 }
@@ -97,6 +112,7 @@ export function applyTheme(root: ShadowRoot, state: ThemeState): Variants {
   const host = root.host as HTMLElement;
   const variants = resolveVariants(state);
   setHostAttr(host, "scheme", state.dark ? "dark" : "light");
-  for (const [k, v] of Object.entries(variants)) setHostAttr(host, k, String(v));
+  // metaShow: data-ga-meta-show.
+  for (const [k, v] of Object.entries(variants)) setHostAttr(host, k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`), String(v));
   return variants;
 }

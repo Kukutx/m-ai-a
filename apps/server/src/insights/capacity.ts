@@ -15,6 +15,7 @@ import { invalidVectorIndexes } from "../knowledge/ingest.js";
 import { keywordOnlySearches } from "../knowledge/searchHealth.js";
 import { refusedList, syncNotes } from "../knowledge/apiSyncState.js";
 import type { SourceRow } from "../db/store.js";
+import { inSiteConversations, inSites, type Sites } from "../lib/siteFilter.js";
 import { iso } from "../lib/time.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { unreadableSecrets, type SecretKind, type UnreadableSecret } from "../ops/rotateSecrets.js";
@@ -354,12 +355,18 @@ function datesBetween(from: Date, to: Date, tz: string): string[] {
 
 const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 
-export async function capacity(d: CapacityDeps, tenantId: string, days: number, timeZone: string, now = new Date()): Promise<CapacityReport> {
+/**
+ * For a person limited to some sites (`sites`, 1.0.51): their sites' answers, budgets and conversation files; the
+ * knowledge base, models and settings are shared, so they stay whole. The organization's file cap and its count of
+ * searches by words only are left out: they are about every site.
+ */
+export async function capacity(d: CapacityDeps, tenantId: string, days: number, timeZone: string, now = new Date(), sites: Sites = null): Promise<CapacityReport> {
   const { sql } = d;
   const tz = validTimeZone(timeZone) ? timeZone : "UTC";
   const { from, to, prevFrom, prevTo } = await periodBounds(sql, days, tz);
   const utcToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const inPeriods = sql`tenant_id = ${tenantId} AND created_at >= ${prevFrom} AND created_at < ${to} AND (created_at >= ${from} OR created_at < ${prevTo})`;
+  const site = inSites(sql, sites, sql`widget_id`);
+  const inPeriods = sql`tenant_id = ${tenantId} AND created_at >= ${prevFrom} AND created_at < ${to} AND (created_at >= ${from} OR created_at < ${prevTo})${site}`;
   const failoverList = sql`CASE WHEN jsonb_typeof(timings->'failovers') = 'array' THEN timings->'failovers' ELSE '[]'::jsonb END`;
   const helperList = sql`CASE WHEN jsonb_typeof(timings->'helpers') = 'array' THEN timings->'helpers' ELSE '[]'::jsonb END`;
   // Failovers without a phase (before 1.0.42) were answers.
@@ -394,24 +401,24 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
       FROM runs WHERE ${inPeriods} GROUP BY 1`,
     () => sql<{ dep: string; p95: number | null }[]>`
       SELECT deployment_id AS dep, percentile_cont(0.95) WITHIN GROUP (ORDER BY first_token_ms) AS p95
-      FROM runs WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND created_at < ${to} AND deployment_id IS NOT NULL
+      FROM runs WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND created_at < ${to} AND deployment_id IS NOT NULL${site}
       GROUP BY 1`,
     () => sql<{ dep: string; error: string | null; helper: boolean; n: number }[]>`
       SELECT f->>'deployment' AS dep, f->>'error' AS error, ${isHelper} AS helper, count(*)::int AS n
       FROM runs, jsonb_array_elements(${failoverList}) f
-      WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND created_at < ${to} AND timings IS NOT NULL
+      WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND created_at < ${to} AND timings IS NOT NULL${site}
       GROUP BY 1, 2, 3`,
     () => sql<{ id: string; name: string; widget_budget: number | null; tenant_budget: number | null; allowed_origins: string[] }[]>`
       SELECT w.id, w.name, w.daily_token_budget AS widget_budget, t.daily_token_budget AS tenant_budget, w.allowed_origins
       FROM widgets w JOIN tenants t ON t.id = w.tenant_id
-      WHERE w.tenant_id = ${tenantId} ORDER BY w.created_at, w.id`,
+      WHERE w.tenant_id = ${tenantId}${inSites(sql, sites, sql`w.id`)} ORDER BY w.created_at, w.id`,
     // Budgets from the usage ledger, as they are enforced: deleted conversations still count.
     () => sql<{ widget_id: string; day: number; tokens: number }[]>`
       SELECT widget_id, day - (${utcToday}::timestamptz AT TIME ZONE 'UTC')::date AS day, (input_tokens + output_tokens)::float8 AS tokens
       FROM usage_ledger
-      WHERE tenant_id = ${tenantId} AND day >= (${utcToday}::timestamptz AT TIME ZONE 'UTC')::date - ${BUDGET_HISTORY_DAYS}::int`,
+      WHERE tenant_id = ${tenantId} AND day >= (${utcToday}::timestamptz AT TIME ZONE 'UTC')::date - ${BUDGET_HISTORY_DAYS}::int${site}`,
     () => sql<{ bytes: number; sources: number; documents: number; chunks: number }[]>`
-      SELECT (SELECT coalesce(sum(size), 0)::float8 FROM attachments WHERE tenant_id = ${tenantId}) AS bytes,
+      SELECT (SELECT coalesce(sum(size), 0)::float8 FROM attachments WHERE tenant_id = ${tenantId}${inSiteConversations(sql, tenantId, sites, sql`conversation_id`)}) AS bytes,
         (SELECT count(*)::int FROM knowledge_sources WHERE tenant_id = ${tenantId}) AS sources,
         (SELECT count(*)::int FROM documents WHERE tenant_id = ${tenantId}
            AND source_id IN (SELECT id FROM knowledge_sources WHERE tenant_id = ${tenantId})) AS documents,
@@ -614,7 +621,8 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
 
   const storage: CapacityReport["storage"] = {
     attachmentBytes: store?.bytes ?? 0,
-    attachmentCap: d.cfg.UPLOAD_STORAGE_PER_TENANT || null,
+    // The organization's cap: compared with every site's files, never with some sites'.
+    attachmentCap: sites ? null : d.cfg.UPLOAD_STORAGE_PER_TENANT || null,
     sources: store?.sources ?? 0,
     documents: store?.documents ?? 0,
     chunks: store?.chunks ?? 0,
@@ -651,7 +659,8 @@ export async function capacity(d: CapacityDeps, tenantId: string, days: number, 
         const list = refusedList(r);
         return list ? [{ id: r.id, name: r.name, list }] : [];
       }),
-      keywordOnly: { failures: keyword.failures, lastAt: keyword.lastAt, target: keyword.deploymentId ? { id: keyword.deploymentId, name: nameOf(keyword.deploymentId) } : null },
+      // Searches of every site: not a figure of some sites.
+      ...(sites ? {} : { keywordOnly: { failures: keyword.failures, lastAt: keyword.lastAt, target: keyword.deploymentId ? { id: keyword.deploymentId, name: nameOf(keyword.deploymentId) } : null } }),
       // The assistants' aliases; for a model that cannot be called, every alias that lists it.
       aliasProblems: models
         .aliasProblems([...aliasRows.map((x) => x.model_alias), ...models.aliasNames()])
