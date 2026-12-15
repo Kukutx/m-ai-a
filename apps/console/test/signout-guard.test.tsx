@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Signing out from the account menu drops what a page's form holds: it asks first when something is not saved, and
-// "Keep editing" keeps the text; a page with nothing typed signs out at once.
+// "Keep editing" keeps the text; a page with nothing typed signs out at once. And the shell's landmarks: one main, the
+// page's content, where "Skip to content" lands.
 import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -97,5 +98,18 @@ describe("signing out with a form open", () => {
     await chooseSignOut();
     await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
     expect(prompt()).toBeNull();
+  });
+});
+
+describe("the shell's landmarks", () => {
+  it("has one main, the page's content, where Skip to content lands; the phone's bar is outside it", async () => {
+    show();
+    await screen.findByLabelText("Greeting");
+    const mains = screen.getAllByRole("main");
+    expect(mains).toHaveLength(1);
+    expect(mains[0]!.id).toBe("main");
+    expect(mains[0]!.contains(screen.getByLabelText("Greeting"))).toBe(true);
+    expect(screen.getByRole("link", { name: "Skip to content" }).getAttribute("href")).toBe("#main");
+    expect(mains[0]!.contains(screen.getByRole("button", { name: "Open the menu" }))).toBe(false);
   });
 });
