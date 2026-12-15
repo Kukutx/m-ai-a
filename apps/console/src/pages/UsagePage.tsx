@@ -4,7 +4,7 @@
  * overview ("Usage and performance", "Health and forecast"), from GET /usage, /capacity and /usage/export.
  */
 import * as React from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { USAGE_EXPORT_MAX_DAYS, type CapacityBudget, type CapacityDeployment, type CapacityReport, type ModelKind, type UsageBucket, type UsageGroup, type UsageSummary } from "@m-ai-a/protocol";
 import { Alert, AlertDescription, AlertTitle } from "@m-ai-a/ui/components/alert";
@@ -31,9 +31,9 @@ import { withZone } from "../zone";
 
 const KIND: Record<ModelKind, string> = { cloud: msg("Cloud model"), local: msg("Local model"), extractive: msg("Quotes only"), other: msg("No longer configured") };
 const BUCKETS: readonly [UsageBucket, string][] = [
-  ["hour", msg("One row per hour")],
-  ["day", msg("One row per day")],
-  ["month", msg("One row per month")],
+  ["hour", msg("Hour")],
+  ["day", msg("Day")],
+  ["month", msg("Month")],
 ];
 const GROUPS: readonly [UsageGroup, string][] = [
   ["organisation", msg("For the whole organization")],
@@ -48,11 +48,18 @@ export function UsagePage() {
   const days: Period = useSearch({ strict: false }).days ?? DEFAULT_PERIOD;
   const navigate = useNavigate();
   const key = useQueryKey();
-  const usage = useQuery({ queryKey: key("usage", days), queryFn: ({ signal }) => api<UsageSummary>(`/v1/admin/usage?days=${days}`, { signal }) });
+  // Another period keeps the figures shown until its own arrive, so the page does not jump.
+  const usage = useQuery({
+    queryKey: key("usage", days),
+    queryFn: ({ signal }) => api<UsageSummary>(`/v1/admin/usage?days=${days}`, { signal }),
+    placeholderData: keepPreviousData,
+  });
   const capacity = useQuery({
     queryKey: key("capacity", days),
     queryFn: ({ signal }) => withZone((tz) => api<CapacityReport>(`/v1/admin/capacity?days=${days}&tz=${encodeURIComponent(tz)}`, { signal })),
+    placeholderData: keepPreviousData,
   });
+  const updating = usage.isPlaceholderData || capacity.isPlaceholderData;
 
   return (
     <>
@@ -62,22 +69,32 @@ export function UsagePage() {
         actions={<ExportDialog days={days} />}
       />
       <div className="flex flex-col gap-8">
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          value={String(days)}
-          onValueChange={(v) => {
-            // A second click on the chosen period would clear it: the period stays.
-            if (v) void navigate({ to: "/$pageId", params: { pageId: "usage" }, search: { days: Number(v) as Period } });
-          }}
-          aria-label={t("Period")}
-        >
-          {PERIODS.map((d) => (
-            <ToggleGroupItem key={d} value={String(d)}>
-              {t("{0} days", d)}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            value={String(days)}
+            onValueChange={(v) => {
+              // A second click on the chosen period would clear it: the period stays.
+              if (v) void navigate({ to: "/$pageId", params: { pageId: "usage" }, search: { days: Number(v) as Period } });
+            }}
+            aria-label={t("Period")}
+          >
+            {PERIODS.map((d) => (
+              <ToggleGroupItem key={d} value={String(d)}>
+                {t("{0} days", d)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+            {updating ? (
+              <>
+                <Spinner aria-hidden="true" />
+                {t("Updating…")}
+              </>
+            ) : null}
+          </p>
+        </div>
 
         {usage.isPending ? (
           <Loading />
@@ -130,25 +147,27 @@ function LoadError({ title, retry }: { title: string; retry: () => void }) {
   );
 }
 
-/** One figure of the period, with a line or two that explain it. */
-function Figure({ title, value, lines }: { title: string; value: string; lines?: (string | null)[] }) {
+/** One figure of the period, with a line or two that explain it; a long one (`fit`) stays on one line. */
+function Figure({ title, value, lines, fit = false }: { title: string; value: string; lines?: (string | null)[]; fit?: boolean }) {
   const shown = (lines ?? []).filter((l): l is string => Boolean(l));
   return (
-    <Card size="sm">
-      <CardHeader>
-        <CardDescription>{title}</CardDescription>
-        <CardTitle variant="figure">{value}</CardTitle>
-      </CardHeader>
-      {shown.length ? (
-        <CardFooter>
-          <div className="flex flex-col gap-1 text-sm text-muted-foreground">
-            {shown.map((l) => (
-              <p key={l}>{l}</p>
-            ))}
-          </div>
-        </CardFooter>
-      ) : null}
-    </Card>
+    <div className="@container">
+      <Card size="sm" className="h-full">
+        <CardHeader>
+          <CardDescription>{title}</CardDescription>
+          <CardTitle variant={fit ? "figure-fit" : "figure"}>{value}</CardTitle>
+        </CardHeader>
+        {shown.length ? (
+          <CardFooter>
+            <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+              {shown.map((l) => (
+                <p key={l}>{l}</p>
+              ))}
+            </div>
+          </CardFooter>
+        ) : null}
+      </Card>
+    </div>
   );
 }
 
@@ -158,7 +177,7 @@ function Figures({ usage: u, cost, f }: { usage: UsageSummary; cost: CapacityRep
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {/* From the usage ledger: answers of deleted conversations count too. */}
       <Figure title={t("Answers (deleted ones too)")} value={f.num(u.runs)} lines={[u.runs ? t("Failed: {0} ({1})", f.num(u.failedRuns), f.share(u.failedRuns, u.runs)) : null]} />
-      <Figure title={t("Tokens in / out")} value={`${f.num(u.inputTokens)} / ${f.num(u.outputTokens)}`} />
+      <Figure title={t("Tokens in / out")} value={`${f.num(u.inputTokens)} / ${f.num(u.outputTokens)}`} fit />
       <Figure
         title={t("Time to the first words")}
         value={u.p50FirstTokenMs === null ? "—" : f.duration(u.p50FirstTokenMs)}
@@ -222,7 +241,8 @@ function WhoAnswered({ report, days, f }: { report: CapacityReport; days: Period
       head: t("Model"),
       cell: (d) => (
         <>
-          <span className="font-medium">{d.kind === "extractive" ? t("Quotes only") : d.name}</span>
+          {/* Quotes only: no model wrote these answers; the kind says so, the name does not repeat it. */}
+          <span className="font-medium">{d.kind === "extractive" ? t("No model") : d.name}</span>
           {d.model && d.kind !== "extractive" ? <span className="block font-mono text-xs text-muted-foreground">{d.model}</span> : null}
         </>
       ),
@@ -331,16 +351,19 @@ function ExportDialog({ days }: { days: Period }) {
           <FieldSet>
             <FieldLegend variant="label">{t("One row per")}</FieldLegend>
             <RadioGroup value={rows} onValueChange={(v) => setBucket(v as UsageBucket)}>
-              {BUCKETS.map(([value, label]) => (
-                <div key={value} className="flex items-center gap-2">
-                  <RadioGroupItem id={`${id}-bucket-${value}`} value={value} disabled={value === "hour" && !hourly} />
-                  <Label htmlFor={`${id}-bucket-${value}`} variant="option">
-                    {t(label)}
-                  </Label>
-                </div>
-              ))}
+              {BUCKETS.map(([value, label]) => {
+                const off = value === "hour" && !hourly;
+                return (
+                  <div key={value} className="group flex items-center gap-2" data-disabled={off || undefined}>
+                    <RadioGroupItem id={`${id}-bucket-${value}`} value={value} disabled={off} aria-describedby={off ? `${id}-hourly` : undefined} />
+                    <Label htmlFor={`${id}-bucket-${value}`} variant="option">
+                      {t(label)}
+                    </Label>
+                  </div>
+                );
+              })}
             </RadioGroup>
-            {hourly ? null : <FieldDescription>{t("Rows per hour cover at most {0} days: choose a shorter period for them.", USAGE_EXPORT_MAX_DAYS.hour)}</FieldDescription>}
+            {hourly ? null : <FieldDescription id={`${id}-hourly`}>{t("Rows per hour cover at most {0} days: choose a shorter period for them.", USAGE_EXPORT_MAX_DAYS.hour)}</FieldDescription>}
           </FieldSet>
           <FieldSet>
             <FieldLegend variant="label">{t("Split by")}</FieldLegend>

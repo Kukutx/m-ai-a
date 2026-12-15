@@ -11,10 +11,11 @@ const toggleVariants = cva(
     variants: {
       variant: {
         default: "bg-transparent",
-        // m-ai-a: the chosen one has a border in the primary colour (3:1 and more, WCAG 1.4.11); shadcn's grey fill
-        // alone is about 1.1:1 against the others.
+        // m-ai-a: the chosen one is filled with the primary colour, its text in primary-foreground: 3:1 and more
+        // against the other options, not only against the page (WCAG 1.4.1, 1.4.11). shadcn's grey fill is about
+        // 1.1:1 against them, and a primary border alone about 1.6:1.
         outline:
-          "border border-input bg-transparent shadow-xs hover:bg-accent hover:text-accent-foreground data-[state=on]:border-primary data-[state=on]:bg-primary/10",
+          "border border-input bg-transparent shadow-xs hover:bg-accent hover:text-accent-foreground data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground",
       },
       size: {
         default: "h-9 min-w-9 px-2",
