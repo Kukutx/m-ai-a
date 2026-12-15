@@ -6,7 +6,7 @@ export const PRESETS: Record<PresetName, Preset> = {
 
   /**
    * Public administration / Bootstrap Italia: flat header in the brand colour, 4px radii, list rows. Calm inside the
-   * panel (1.0.50): the greeting and the small headings in the text colours, feedback as icons.
+   * panel (1.0.50): greeting in the text colour, feedback as icons, section titles in capitals in the primary colour.
    */
   institutional: {
     ...PRESET_BASE.institutional,
@@ -32,6 +32,11 @@ export const PRESETS: Record<PresetName, Preset> = {
       "--ga-heading-weight": "600",
       "--ga-user-bg": "var(--ga-accent)",
       "--ga-user-fg": "var(--ga-accent-text)",
+      "--ga-label-color": "var(--ga-accent-link)",
+      "--ga-label-weight": "700",
+      "--ga-label-case": "uppercase",
+      "--ga-label-spacing": ".04em",
+      "--ga-label-size": "var(--ga-fs-xs)",
       "--ga-disclaimer-align": "start",
     },
     dark: {

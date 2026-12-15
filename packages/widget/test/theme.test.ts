@@ -103,18 +103,35 @@ describe("presets", () => {
     }
   });
 
-  it("institutional: icon feedback (1.0.50), author and time, headings, z-index 1035, 16px title", () => {
+  it("institutional: icon feedback (1.0.50), author and time, section titles in the primary colour, z-index 1035, 16px title", () => {
     expect(PRESETS.institutional).toMatchObject({ meta: "name-time", sections: true, zIndex: 1035 });
     expect(PRESETS.institutional.feedback).toBeUndefined();
-    // The greeting and the small headings in the text colours (1.0.50).
+    // The greeting in the text colour (1.0.50); section titles in capitals in the primary colour (the institutional look).
     expect(PRESETS.institutional.tokens).not.toHaveProperty("--ga-heading-color");
-    expect(PRESETS.institutional.tokens).not.toHaveProperty("--ga-label-color");
+    expect(PRESETS.institutional.tokens).toMatchObject({
+      "--ga-label-color": "var(--ga-accent-link)",
+      "--ga-label-weight": "700",
+      "--ga-label-case": "uppercase",
+      "--ga-label-spacing": ".04em",
+      "--ga-label-size": "var(--ga-fs-xs)",
+    });
+    // Other presets keep the quiet, sentence-case titles.
+    expect(PRESETS.default.tokens?.["--ga-label-color"]).toBeUndefined();
     expect(PRESETS.institutional.tokens?.["--ga-title-size"]).toBe("16px");
     expect(PRESET_BASE.institutional.tokens).toMatchObject({ "--ga-focus": "#c46a00", "--ga-launcher-pill-radius": "4px" });
   });
 });
 
 describe("styles", () => {
+  it("section, source and related-question titles take the label tokens, size included", () => {
+    for (const sel of [".ga-section-title", ".ga-sources-label", ".ga-followups-label"]) {
+      const rule = STYLES.match(new RegExp(`\\${sel}\\{([^}]*)\\}`))?.[1] ?? "";
+      for (const decl of ["font-size:var(--ga-label-size)", "color:var(--ga-label-color)", "text-transform:var(--ga-label-case)"]) {
+        expect(rule, `${sel} ${decl}`).toContain(decl);
+      }
+    }
+  });
+
   it("every token used has a default (or is set by the theme)", () => {
     const declared = new Set([...STYLES.matchAll(/(--ga-[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
     // Written by the theme from the state (theme-base.ts stateTokens), always present.
