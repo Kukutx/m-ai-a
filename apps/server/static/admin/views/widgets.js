@@ -694,7 +694,7 @@ function widgetLook(f, t, assistantsList) {
   const welcomeField = field(
     tx("Picture in the welcome message (optional)"),
     f.welcomeImageUrl,
-    tx("An https:// address of a still picture shown above the greeting on the start screen (for example the mascot, square, shown 120 px high). If it cannot be loaded, the start screen shows without it."),
+    tx("An https:// address of a still picture shown above the greeting on the start screen (for example the mascot, square, shown at most 96 px high). If it cannot be loaded, the start screen shows without it."),
   );
   const shapeField = field(tx("Button shape"), f.launcherShape);
   const labelModeField = field(tx("Show button text"), f.launcherLabelMode, tx("On hover and focus: keeps only the button visible until the pointer rests on it."));

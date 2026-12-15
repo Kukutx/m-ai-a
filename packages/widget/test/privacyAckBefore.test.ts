@@ -57,7 +57,7 @@ function server(o: { config: Json | null; search?: boolean; searchVersion?: stri
         return json({
           widgetId: "wgt_1",
           assistant: { name: "Assistente", greeting: "Buongiorno", suggestions: ["Orari dell'anagrafe"], placeholder: null, disclaimer: "Risposte automatiche." },
-          theme: { accentColor: "#0066cc", mode: "light", position: "bottom-right", radius: 16, privacyUrl: NOTICE },
+          theme: { accentColor: "#0066cc", mode: "light", position: "bottom-right", radius: 16, privacyUrl: NOTICE, resumeConversation: "continue" },
           defaultLocale: "it",
           features: { feedback: true, sources: true, history: true, attachments: false, files: true, helpCenter: !!o.search },
           privacyAck: o.config,

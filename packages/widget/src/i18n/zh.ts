@@ -4,6 +4,10 @@ import type { Strings } from "./types.js";
 export default {
   closeChat: "关闭聊天",
   newChat: "新对话",
+  resumeQuestion: "要继续之前的对话吗？",
+  resumeContinue: "继续",
+  clearChat: "删除对话",
+  chatCleared: "已从此设备删除对话。",
   history: "对话记录",
   back: "返回",
   placeholder: "输入你的问题…",

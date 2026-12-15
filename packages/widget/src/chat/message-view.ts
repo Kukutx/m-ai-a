@@ -9,7 +9,7 @@ import { DOTS, I, LINK_ICONS, fileLabel, h, link, markdownOptions, themeImage } 
 import { clock, formatDate, maskedData } from "../format.js";
 import type { Strings } from "../i18n/types.js";
 import { webUrl } from "../links.js";
-import { citationNumbers, plainText, renderMarkdown, safeUrl } from "../markdown.js";
+import { citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../markdown.js";
 import { safeImageUrl, type MountContext } from "../shared.js";
 import { tabsOn, type Env, type Nav } from "../state.js";
 import { pausedScreen } from "../views/paused.js";
@@ -56,6 +56,17 @@ export class MessageView {
     body.addEventListener("wheel", (e) => e.deltaY < 0 && stopFollowing(), { passive: true });
     body.addEventListener("touchmove", stopFollowing, { passive: true });
     body.addEventListener("keydown", (e) => ["ArrowUp", "PageUp", "Home"].includes(e.key) && stopFollowing());
+    // Touch has no hover: with the line under messages on hover (1.0.50), a tap on a message shows its line and the buttons
+    // under it, a tap elsewhere hides them. Not a tap on a link or a button in it, which does what it does.
+    let touch = false;
+    body.addEventListener("pointerdown", (e) => (touch = e.pointerType !== "mouse"), { passive: true });
+    body.addEventListener("click", (e) => {
+      if (!touch || this.d.env.vars?.metaShow !== "hover") return;
+      const target = e.target as Element;
+      const msg = target.closest(".ga-msg");
+      body.querySelectorAll(".ga-meta-on").forEach((m) => m !== msg && m.classList.remove("ga-meta-on"));
+      if (msg && !target.closest("a,button,input,textarea,select,summary,label")) msg.classList.toggle("ga-meta-on");
+    });
   }
 
   /** True when there is no conversation yet (empty or only plain notices, so the start screen still belongs below). */
@@ -84,11 +95,18 @@ export class MessageView {
     const under = this.d.nav.view === "paused" ? this.body.querySelector(":scope > .ga-paused-under") : null;
     if (this.d.nav.view !== "chat" && !under) return;
     const passive = !under && this.passiveOnly();
+    // A question asked instead of answering "continue the previous conversation?" (1.0.50): the question goes.
+    if (!passive) this.body.querySelector(":scope > .ga-resume")?.remove();
     const welcome = this.body.querySelector(".ga-welcome");
     if (!passive && welcome) {
       // Removing the focused question would send Escape and Tab to the host page.
       if (welcome.querySelector(".ga-suggestion:focus")) this.body.focus({ preventScroll: true });
-      welcome.remove();
+      // Started as a conversation (1.0.50): the greeting stays as its first message; the rest of the start goes.
+      const greet = welcome.querySelector(":scope > .ga-greet");
+      if (greet) {
+        for (const el of [...welcome.children]) if (el !== greet) el.remove();
+        welcome.className = "ga-start ga-started";
+      } else welcome.remove();
     }
     const el = this.body.insertBefore(this.messageEl(vm), passive ? welcome : under);
     if (passive) {
@@ -182,9 +200,10 @@ function metaLine(env: Env, vm: ViewMessage): HTMLElement {
   const time = clock(env.lang, vm.createdAt);
   const named = vm.role !== "user" || env.vars!.meta === "name-time";
   const when = vm.unsent ? h("span", { text: env.t.notSent }) : time && h("time", { datetime: vm.createdAt, text: time });
+  // A reply by a person on the team, and a question not sent, keep their line in view whatever messageMetaShow says.
   return h(
     "div",
-    { class: "ga-meta" },
+    { class: vm.author || vm.unsent ? "ga-meta ga-meta-keep" : "ga-meta" },
     vm.author && h("span", { class: "ga-author-dot" }),
     named && h("b", { text: speaker(env, vm), "aria-hidden": "true" }),
     // The assistant, not a person: the fixed AI tag (EU AI Act, art. 50).
@@ -236,7 +255,9 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   }
   wrap.appendChild(speakerLabel(env, vm));
   if (vm.tools.length) {
-    const list = h("div", { class: "ga-tools" });
+    // Once the answer is complete and every step went well, the steps are a quiet line (1.0.50), not chips.
+    const quiet = done && vm.tools.every((x) => x.state === "done");
+    const list = h("div", { class: quiet ? "ga-tools ga-tools-done" : "ga-tools" });
     for (const { state, title } of vm.tools) {
       const icon = state === "running" ? h("span", { class: "ga-spin" }) : h("span", { html: state === "error" || state === "declined" || state === "stopped" ? I.x : state === "waiting" ? I.tool : I.ok });
       const label = state === "declined" ? `${title} · ${t.declined}` : title;
@@ -252,9 +273,11 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const busyTool = vm.tools.some((x) => x.state === "running" || x.state === "waiting");
   const content = h("div", { class: `ga-content${streaming && vm.content && !vm.phase && !vm.offline && !busyTool ? " ga-caret" : ""}`, dir: "auto" });
   const byIndex = new Map(vm.citations.map((c) => [c.index, c]));
-  const shown = citationNumbers(vm.content, streaming ? undefined : new Set(byIndex.keys()));
+  // One marker per source in a paragraph or list, numbered in the order they show (1.0.50).
+  const md = collapseCitations(vm.content);
+  const shown = citationNumbers(md, streaming ? undefined : new Set(byIndex.keys()));
   if (vm.content) {
-    content.appendChild(renderMarkdown(maskedData(t, vm.content), markdownOptions(t, { citation: (n) => citationChip(d, shown.get(n) ?? n, byIndex.get(n), wrap) })));
+    content.appendChild(renderMarkdown(maskedData(t, md), markdownOptions(t, { citation: (n) => citationChip(d, shown.get(n) ?? n, byIndex.get(n), wrap) })));
   }
   // Never an empty box while the answer is on its way.
   if (streaming && !busyTool && (vm.phase || !vm.content)) {
@@ -299,8 +322,9 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   // An offer of a person alone is not an answer (1.0.47): nothing to copy or rate; the assistant's words with it are.
   if (done && vm.content && !vm.author && !(said && text === said)) wrap.appendChild(actions(d, vm));
   if (done && vm.suggestions.length && !chat.answering && last && d.nav.view !== "paused") {
-    const box = h("div", { class: "ga-followups" }, h("div", { class: "ga-followups-label", text: t.related }));
-    for (const q of vm.suggestions) {
+    // Quick replies (1.0.50), at most 3: small chips named as a group, the heading read out only.
+    const box = h("div", { class: "ga-followups", role: "group", "aria-labelledby": `ga-related-${vm.key}` }, h("div", { class: "ga-followups-label ga-sr", id: `ga-related-${vm.key}`, text: t.related }));
+    for (const q of vm.suggestions.slice(0, 3)) {
       const b = h("button", { class: "ga-followup", type: "button", text: q });
       b.addEventListener("click", () => void chat.send(q));
       box.appendChild(b);
@@ -320,6 +344,8 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
  * cannot be loaded goes from every answer, which then reads as without it.
  */
 function answerIcon(d: MessageDeps, kept: HTMLImageElement | null): HTMLImageElement | null {
+  // Hidden in the settings (theme.messageAvatar, 1.0.50): the answers take the whole width.
+  if (d.env.cfg?.theme.messageAvatar === "hide") return null;
   const url = d.env.cfg?.theme.messageIconUrl;
   if (kept && kept.dataset.src === safeImageUrl(url, d.client.base)) return kept;
   return themeImage(url, d.client.base, "ga-msg-icon", 28, (img) => {

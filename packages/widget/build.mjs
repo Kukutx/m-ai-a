@@ -311,7 +311,14 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // picture viewer, files to a person. Each stays off unless the widget turns it on; the loader is unchanged.
 // App 212.5 KB (2026-12-15, 1.0.50; measured 217,422 B, rounded up to the next 256 B): the files and dictation above with
 // #163's destroy() that also removes the chat's own listeners.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 212.5 * 1024, look: 21.25 * 1024 };
+// App 210 KB (2026-12-15, 1.0.50; measured 214,076 / 65,068 B gzip, 10,229 B more than 203,847): a calm chat. The line under
+// messages on hover or tap, one source marker per paragraph, quick replies, an empty chat that starts as a conversation
+// (or the start screen as before), asking before showing a conversation the visitor closed (not while another tab shows
+// it), deleting it from the menu.
+// App 211 KB (2026-12-15, 1.0.50; measured 215,230 B with main's five more languages and the calm chat together).
+// App 222.5 KB (2026-12-15, 1.0.50; measured 227,744 / 69,187 B gzip, rounded up to the next 256 B): the calm chat with
+// the dictation, files and picture viewer above, together.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 222.5 * 1024, look: 21.25 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
