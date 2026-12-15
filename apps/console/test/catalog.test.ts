@@ -90,8 +90,18 @@ describe("the look lives in the tokens", () => {
     return out;
   };
   const lineOf = (src: string, at: number) => src.slice(0, at).split("\n").length;
-  /** The class names written in a string, a className expression or a cva call: every literal's words. */
-  const literalClasses = (expr: string) => [...expr.matchAll(/"([^"]*)"|'([^']*)'|`([^`]*)`/g)].flatMap((m) => (m[1] ?? m[2] ?? m[3]!).replace(/\$\{[^}]*\}/g, " ").split(/\s+/)).filter(Boolean);
+  /**
+   * The class names written in a string, a className expression or a cva call: every literal's words. In a template
+   * literal, the strings inside each ${…} count too (`mt-2 ${busy ? "px-8" : ""}` writes px-8).
+   */
+  const literalClasses = (expr: string): string[] =>
+    [...expr.matchAll(/"([^"]*)"|'([^']*)'|`([^`]*)`/g)]
+      .flatMap((m) => {
+        if (m[3] === undefined) return (m[1] ?? m[2]!).split(/\s+/);
+        const inside = [...m[3].matchAll(/\$\{([^}]*)\}/g)].flatMap((i) => literalClasses(i[1]!));
+        return [...m[3].replace(/\$\{[^}]*\}/g, " ").split(/\s+/), ...inside];
+      })
+      .filter(Boolean);
 
   it("writes no colour in a component or a page", () => {
     const colour =

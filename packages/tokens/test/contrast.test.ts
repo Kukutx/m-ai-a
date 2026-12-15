@@ -58,7 +58,7 @@ describe("the console's shape", () => {
     const css = consoleCss();
     for (const k of Object.keys(consoleShape.text)) expect(css).toContain(`--text-${k}:`);
     for (const k of Object.keys(consoleShape.shadow)) expect(css).toContain(`--shadow-${k}:`);
-    for (const k of ["--spacing:", "--focus-width:", "--focus-offset:", "--focus-halo:", "--tracking-code:", "--radius-xs:", "--radius-pill:", "--target-min:", "--sidebar-width:", "--sidebar-width-icon:", "--sidebar-width-mobile:"])
+    for (const k of ["--spacing:", "--focus-width:", "--focus-offset:", "--focus-halo:", "--tracking-code:", "--radius-xs:", "--radius-pill:", "--pill-radius:", "--target-min:", "--sidebar-width:", "--sidebar-width-icon:", "--sidebar-width-mobile:"])
       expect(css).toContain(k);
   });
 });

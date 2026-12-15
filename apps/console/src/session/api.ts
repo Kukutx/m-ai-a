@@ -12,19 +12,20 @@
 /** Fixed console header (§2.3 check 1). Its name is a placeholder until the server reads it. */
 export const CONSOLE_HEADER = "X-M-AI-A-Console";
 
-let bridgeCredential: string | null = null;
+/** One sign-in's credential. A new sign-in is a new object, even with the same text (a typed admin key). */
+let bridge: { credential: string } | null = null;
 
 /** Development bridge: the credential today's sign-in returned, in memory. */
 export function bridgeSignIn(credential: string): void {
-  bridgeCredential = credential;
+  bridge = { credential };
 }
 
 export function bridgeSignOut(): void {
-  bridgeCredential = null;
+  bridge = null;
 }
 
 export function bridgeSignedIn(): boolean {
-  return bridgeCredential !== null;
+  return bridge !== null;
 }
 
 /** An error the server answered, with its stable code and reason (AGENTS.md: errors carry a code). */
@@ -50,13 +51,17 @@ export interface CallOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
+  /** Development bridge: a credential to check before it is signed in (its refusal ends no session). */
+  credential?: string;
 }
 
-export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json", [CONSOLE_HEADER]: "1" };
+/** One request, refused or not: the response when the server agreed, else an ApiError with its code. */
+async function request(path: string, opts: CallOptions, accept: string): Promise<Response> {
+  const headers: Record<string, string> = { Accept: accept, [CONSOLE_HEADER]: "1" };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
-  const signedIn = bridgeCredential !== null && path.startsWith("/v1/");
-  if (signedIn) headers.Authorization = `Bearer ${bridgeCredential}`;
+  // The sign-in this request is sent for: a refusal ends that sign-in only, never one made since.
+  const sentFor = opts.credential !== undefined ? { credential: opts.credential } : path.startsWith("/v1/") ? bridge : null;
+  if (sentFor) headers.Authorization = `Bearer ${sentFor.credential}`;
   let res: Response;
   try {
     res = await fetch(path, {
@@ -71,16 +76,55 @@ export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
     if ((err as Error).name === "AbortError") throw err;
     throw new ApiError(0, "network", undefined, undefined, "network");
   }
-  if (res.status === 204 || res.status === 202) return undefined as T;
+  if (res.ok) return res;
   const body: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    const e = (body as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error;
-    const err = new ApiError(res.status, e?.code ?? "unknown", e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText);
-    if (res.status === 401 && signedIn) {
-      bridgeCredential = null;
-      onEnded?.();
-    }
-    throw err;
+  const e = (body as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error;
+  const err = new ApiError(res.status, e?.code ?? "unknown", e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText);
+  if (res.status === 401 && sentFor !== null && sentFor === bridge) {
+    bridge = null;
+    onEnded?.();
   }
-  return body as T;
+  throw err;
+}
+
+export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
+  const res = await request(path, opts, "application/json");
+  if (res.status === 204 || res.status === 202) return undefined as T;
+  return (await res.json().catch(() => null)) as T;
+}
+
+/** Files still on their way; `abortDownloads` stops them when the person changes. */
+const downloads = new Set<AbortController>();
+
+/** Between two people: a file the last one asked for is never saved once they are gone. */
+export function abortDownloads(): void {
+  for (const c of downloads) c.abort();
+  downloads.clear();
+}
+
+/**
+ * A file the server makes (a CSV export), saved by the browser under the server's name for it, else `fallbackName`.
+ * It is stopped only when the person changes (`abortDownloads`).
+ */
+export async function download(path: string, fallbackName: string, opts: Omit<CallOptions, "signal"> = {}): Promise<void> {
+  const own = new AbortController();
+  downloads.add(own);
+  const { signal } = own;
+  try {
+    const res = await request(path, { ...opts, signal }, "*/*");
+    const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
+    const blob = await res.blob();
+    // The answer can be whole before the abort reaches it: check again before anything is saved.
+    signal.throwIfAborted();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } finally {
+    downloads.delete(own);
+  }
 }

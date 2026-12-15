@@ -12,7 +12,7 @@ One file holds every value of the look: [`packages/tokens/src/console.ts`](../..
 |---|---|---|
 | `consoleLight`, `consoleDark` | every colour, light and dark | `bg-primary`, `text-muted-foreground`, `border-input`, `bg-overlay` … |
 | `consoleShape.radius` | the base corner radius | `rounded-xs`, `-sm`, `-md`, `-lg`, `-xl`: 0.4, 0.6, 0.8, 1 and 1.4 times it |
-| `consoleShape.radiusPill` | the ends of badges and avatars | `rounded-pill` (round; `0rem` squares them) |
+| `consoleShape.radiusPill` | the ends of badges and avatars | `rounded-pill` (round; `0rem` squares them), from `--pill-radius`, which can be set at run time like `--radius` |
 | `consoleShape.spacing` | density: one step of space | every padding, gap, height and icon size (`p-4`, `gap-2`, `h-9`, `size-4`) |
 | `consoleShape.text` | text sizes and line heights, in rem | `text-xs` … `text-3xl` |
 | `consoleShape.shadow` | depth | `shadow-2xs` … `shadow-lg` |
@@ -37,6 +37,8 @@ of its own; `apps/console/test/catalog.test.ts` fails if one does, in the kit, i
 in a class, in an arbitrary property (`[border-radius:…]`), in a rem size in brackets (`h-[2.3rem]` would ignore the
 density) or in an inline style (a style object may set only custom properties). It also fails on a radius, shadow,
 text size or font name the tokens do not define (`rounded-2xl`, `shadow-xl`, `text-4xl`): those draw nothing.
+The check reads what is written in the files, strings inside a `${…}` of a template included; it cannot follow
+classes kept in a variable (`className={CLS}`), so keep a page's classes written where they are used.
 So a new design is a change of values in that one file, plus layout changes in the screens where the design asks
 for them. Then run `pnpm --filter @m-ai-a/tokens generate` and `pnpm --filter @m-ai-a/tokens test`.
 
@@ -132,7 +134,7 @@ menu beside it under `/console/platform/`; the gallery has its own frame at `/co
 
 The components themselves are in `packages/ui/src/components/ui/` (button, input, field, card, alert, badge, table,
 dialog, sheet, dropdown menu, sidebar, empty, skeleton, spinner, checkbox, radio group, avatar, breadcrumb, tooltip,
-separator). A new one is added from shadcn's registry and then held to the same rules: tokens only, looks as variants.
+separator, toggle, toggle group). A new one is added from shadcn's registry and then held to the same rules: tokens only, looks as variants.
 
 ## Components and variants
 
@@ -143,10 +145,19 @@ type, border, corner or shadow. A look a page needs becomes a variant here, and 
 Variants added to shadcn's, each marked `m-ai-a:` in the code:
 - `Button`: `variant="quiet"` (a secondary link: muted and underlined), `size="inline"` (a link-style button inside
   text, with no box), `wrap` (a long label wraps instead of running out of the button, its icon beside the first
-  word; the sign-in screens use it).
+  word; the button keeps the box of its size, as tall with an icon or a spinner as without; the sign-in screens use
+  it).
 - `Input`: `variant="otp"` (a one-time code: large, monospaced, spaced) and `variant="code"` (a recovery code).
 - `Label`: `variant="option"` (beside a checkbox or radio button: regular weight, may wrap).
 - `Empty`: `variant="outline"` (the dashed frame).
+- `Card`: `size="sm"` (less space inside, for a figure; as shadcn's newer card); `CardTitle variant="figure"` (a
+  large figure with digits of equal width) and `variant="figure-fit"` (a long figure, such as two numbers, kept on one
+  line: as large as its card's wrapper, `@container/figure`, allows, up to the figure's size).
+- `Toggle`, `ToggleGroup` (a choice of a few, such as the period of a page with figures): with `variant="outline"`
+  the chosen item is filled with the primary colour and its text is primary-foreground, 3:1 and more against the other
+  options, not only against the page, so it differs in lightness and not by hue alone (shadcn's grey fill is about
+  1.1:1 against them, a primary border alone about 1.6:1); outlined items overlap by their border so the chosen one
+  shows all of it.
 
 Other changes to shadcn's components, each marked `m-ai-a:` in the code:
 - Every fixed value moved to the tokens: the focus halo and ring widths, the checkbox and tooltip-arrow radii, the
@@ -157,6 +168,19 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   dark mode is 60 % at rest and 50 % under the pointer (shadcn's turns it 90 %, below 4.5:1). `xs` and `icon-xs` are
   never smaller than `--target-min`, even at a compact density.
 - `alert.tsx`: the title wraps instead of being cut to one line.
+- `dialog.tsx`: a dialog is never taller than the screen (less a margin); a taller one (a phone held sideways, large
+  text, 400 % zoom) scrolls inside, so its title, its close button and its actions can always be reached. On a screen
+  at least 18rem high (the kit's `tall` variant, `packages/ui/src/styles.css`) its footer (the actions) stays in view
+  at its foot while the rest scrolls, on the dialog's own background; below that the whole dialog scrolls, because
+  the footer (about 120 px with its buttons stacked) would leave almost nothing of a dialog at 400 % zoom on a 720 px
+  screen (180 px high). A media query reads rem at the person's text size, as the footer's height follows it: 18rem
+  is 288 px at 16 px text and 360 px at 125 %, so a phone held sideways (390 px) keeps the footer at both. While
+  more content is below the footer, a hairline on its top shows it goes on underneath (scroll-state queries, where
+  the browser has them); the dialog's scroll padding keeps a focused item above the footer (WCAG 2.4.11), and the
+  footer keeps clear of the focus ring of the control just above it. `DialogFooter` must be a direct child of
+  `DialogContent`: the scroll padding finds it with `has-[>[data-slot=dialog-footer]]`, and its margins assume the
+  dialog's `gap-4` and `p-6`. A footer inside a `<form>` would lose the scroll padding and overlap the last field:
+  keep it after the form and link its submit button with `form="…"`.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
 - Menus, dialogs, drawers and tooltips open inside a `PortalContainer` when there is one (`packages/ui/src/lib/portal.ts`),
