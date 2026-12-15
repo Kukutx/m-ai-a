@@ -7,10 +7,11 @@
 -- is locked for a moment; the wait for each lock stops after 5 s (then nothing changes and the server stops, to be
 -- started again).
 SET LOCAL lock_timeout = '5s';
-ALTER TABLE widgets ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;
 ALTER TABLE knowledge_sources ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;
 ALTER TABLE verified_answers ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;
 ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;
 ALTER TABLE actions ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;
 ALTER TABLE playbooks ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;
 ALTER TABLE saved_replies ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;
+-- Last: every visitor message reads its widget, so its lock is held for the shortest time, until the commit.
+ALTER TABLE widgets ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;

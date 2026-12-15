@@ -4,6 +4,8 @@
  * holds, and nothing of it is saved; without one it saves as before. Needs TEST_DATABASE_URL (the schema is dropped and
  * recreated); skipped otherwise.
  */
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { ActionInput, McpServerInput, PlaybookInput } from "@m-ai-a/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAction } from "../src/actions/actions.js";
@@ -15,6 +17,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
+import { ingestSource } from "../src/knowledge/ingest.js";
 import { createLogger } from "../src/lib/log.js";
 import { createMcpServer } from "../src/mcp/servers.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -39,6 +42,25 @@ class EchoModel implements ChatModel {
   }
 }
 
+/** A local site for the syncs and MCP refreshes below, so nothing leaves the machine: one page and a stateless MCP server. */
+function localSite() {
+  return createServer((rq, rs) => {
+    if (rq.method === "GET") {
+      if (rq.url !== "/page") return rs.writeHead(404).end();
+      return rs.writeHead(200, { "content-type": "text/html" }).end("<html><head><title>Opening hours</title></head><body><main><p>The office is open from 9 to 12.</p></main></body></html>");
+    }
+    let raw = "";
+    rq.on("data", (c) => (raw += c));
+    rq.on("end", () => {
+      const m = JSON.parse(raw) as { id?: string; method: string };
+      const reply = (result: unknown) => rs.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }));
+      if (m.method === "server/discover") return reply({ supportedVersions: ["2026-07-28"], capabilities: { tools: {} }, _meta: { "io.modelcontextprotocol/serverInfo": { name: "desk", version: "1" } } });
+      if (m.method === "tools/list") return reply({ tools: [{ name: "lookup", description: "Find a case by its number.", inputSchema: { type: "object", properties: { id: { type: "string" } } } }] });
+      rs.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id ?? null, error: { code: -32601, message: "Method not found" } }));
+    });
+  });
+}
+
 /**
  * One kind of editable resource: how to read it, save one field of it, and what a save by someone else does in the
  * database meanwhile (that field and the revision, as a save of this version does).
@@ -53,6 +75,8 @@ interface Kind {
   field(r: Record<string, unknown>): unknown;
   /** Takes the lock the save waits for, in `tx`. */
   lock(tx: Tx, id: string): Promise<unknown>;
+  /** The statement of the save that waits for that lock, as a LIKE pattern of its text. */
+  waits: string;
   /** Someone else's save, in `tx` (which holds the lock): `value` and one revision more. */
   savedMeanwhile(tx: Tx, id: string, value: string): Promise<unknown>;
 }
@@ -69,6 +93,8 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
   let answersSourceId: string;
   /** Names that must be unique get a number each. */
   let kindCount = 0;
+  const site = localSite();
+  let siteUrl: string;
 
   const request = (method: string, path: string, token: string, body?: unknown) =>
     app.request(`/v1/admin${path}`, {
@@ -109,12 +135,12 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
     };
   }
 
-  /** Until another session of this database waits for a lock (the save, at the lock its write takes). */
-  async function someoneWaits(ms = 5000): Promise<void> {
+  /** Until the save waits for a lock in the statement `waits` matches (the lock its write takes), not any other wait. */
+  async function someoneWaits(waits: string, ms = 5000): Promise<void> {
     for (const until = Date.now() + ms; Date.now() < until; ) {
       const [r] = await sql<{ n: number }[]>`
         SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`;
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid() AND query LIKE ${waits}`;
       if (r!.n > 0) return;
       await new Promise((ok) => setTimeout(ok, 10));
     }
@@ -123,6 +149,8 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
 
   const rowLock = (table: string, mode: "FOR UPDATE" | "FOR NO KEY UPDATE") => (tx: Tx, id: string) =>
     tx`SELECT 1 FROM ${tx(table)} WHERE tenant_id = ${tenantId} AND id = ${id} ${tx.unsafe(mode)}`;
+  /** The save's own locked read of the row. */
+  const lockedRead = (table: string, mode: "FOR UPDATE" | "FOR NO KEY UPDATE") => `%FROM ${table} WHERE%${mode}%`;
   const savedBy = (table: string, column: string, counter = "revision") => (tx: Tx, id: string, value: string) =>
     tx`UPDATE ${tx(table)} SET ${tx(column)} = ${value}, ${tx(counter)} = ${tx(counter)} + 1 WHERE tenant_id = ${tenantId} AND id = ${id}`;
 
@@ -134,6 +162,7 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
       save: (id, v, rev, as) => request("PATCH", `/widgets/${id}`, as, withRevision({ name: v }, rev)),
       field: (r) => r.name,
       lock: rowLock("widgets", "FOR NO KEY UPDATE"),
+      waits: lockedRead("widgets", "FOR NO KEY UPDATE"),
       savedMeanwhile: savedBy("widgets", "name"),
     },
     {
@@ -143,6 +172,7 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
       save: (id, v, rev, as) => request("PATCH", `/assistants/${id}`, as, withRevision({ greeting: v }, rev)),
       field: (r) => r.greeting,
       lock: rowLock("assistants", "FOR NO KEY UPDATE"),
+      waits: lockedRead("assistants", "FOR NO KEY UPDATE"),
       savedMeanwhile: savedBy("assistants", "greeting", "version"),
     },
     {
@@ -152,6 +182,7 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
       save: (id, v, rev, as) => request("PATCH", `/sources/${id}`, as, withRevision({ name: v }, rev)),
       field: (r) => r.name,
       lock: rowLock("knowledge_sources", "FOR UPDATE"),
+      waits: lockedRead("knowledge_sources", "FOR UPDATE"),
       savedMeanwhile: savedBy("knowledge_sources", "name"),
     },
     {
@@ -162,6 +193,7 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
       field: (r) => r.answer,
       // The answer's own lock, which saves and deletes of one answer take.
       lock: (tx, id) => tx`SELECT pg_advisory_xact_lock(hashtext(${`answer:${id}`}))`,
+      waits: "%pg_advisory_xact_lock(hashtext(%",
       savedMeanwhile: savedBy("verified_answers", "answer"),
     },
     {
@@ -171,6 +203,7 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
       save: (id, v, rev, as) => request("PATCH", `/mcp-servers/${id}`, as, withRevision({ title: v }, rev)),
       field: (r) => r.title,
       lock: rowLock("mcp_servers", "FOR NO KEY UPDATE"),
+      waits: lockedRead("mcp_servers", "FOR NO KEY UPDATE"),
       savedMeanwhile: savedBy("mcp_servers", "title"),
     },
     {
@@ -181,6 +214,7 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
       save: (id, v, rev, as) => request("PATCH", `/actions/${id}`, as, withRevision({ title: v }, rev)),
       field: (r) => r.title,
       lock: rowLock("actions", "FOR NO KEY UPDATE"),
+      waits: lockedRead("actions", "FOR NO KEY UPDATE"),
       savedMeanwhile: savedBy("actions", "title"),
     },
     {
@@ -191,6 +225,7 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
       save: (id, v, rev, as) => request("PATCH", `/playbooks/${id}`, as, withRevision({ title: v }, rev)),
       field: (r) => r.title,
       lock: rowLock("playbooks", "FOR NO KEY UPDATE"),
+      waits: lockedRead("playbooks", "FOR NO KEY UPDATE"),
       savedMeanwhile: savedBy("playbooks", "title"),
     },
     {
@@ -200,15 +235,27 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
       save: (id, v, rev, as) => request("PATCH", `/saved-replies/${id}`, as, withRevision({ body: v }, rev)),
       field: (r) => r.body,
       lock: rowLock("saved_replies", "FOR UPDATE"),
+      waits: lockedRead("saved_replies", "FOR UPDATE"),
       savedMeanwhile: savedBy("saved_replies", "body"),
     },
   ];
 
   beforeAll(async () => {
+    await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
+    siteUrl = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
     sql = createSql(DB!, 8);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
+    const cfg = loadConfig({
+      SECRET_KEY: "test-secret-key-0123456789abcdefghijkl",
+      DATABASE_URL: DB,
+      LOG_LEVEL: "silent",
+      SERVE_WIDGET: "false",
+      SERVE_CONSOLE: "false",
+      // The local site only.
+      INGEST_ALLOW_PRIVATE_NETWORKS: "true",
+      OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true",
+    });
     const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
     models.register(new EchoModel(), ["standard"]);
     s = createServices(cfg, { sql, log: createLogger("silent"), models });
@@ -226,6 +273,7 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
   });
 
   afterAll(async () => {
+    site.close();
     if (!sql) return;
     await s.executor.shutdown(1000);
     await sql.end({ timeout: 5 });
@@ -257,7 +305,7 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
       let save: Promise<Response> | undefined;
       try {
         save = kind.save(id, "Late text", r, people.ada!);
-        await someoneWaits();
+        await someoneWaits(kind.waits);
         await other.finish((tx) => kind.savedMeanwhile(tx, id, "Saved meanwhile"));
       } finally {
         await other.finish(async () => {}).catch(() => {});
@@ -314,6 +362,52 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
       const a = await admin("PUT", `/sources/${answersSourceId}/answers`, { question: "Taxes?", answer: "At the desk.", revision: 7 });
       expect(a.revision).toBe(0);
     });
+
+    it("a change of the visitor's-words mark alone raises it, and keeps the date", async () => {
+      const a = await admin("PUT", `/sources/${answersSourceId}/answers`, { question: "Waste collection?", answer: "On Mondays." });
+      expect(a.questionFromVisitor).toBe(false);
+      const marked = await admin("PUT", `/sources/${answersSourceId}/answers`, { id: a.id, question: "Waste collection?", answer: "On Mondays.", questionFromVisitor: true, revision: a.revision });
+      expect(marked).toMatchObject({ questionFromVisitor: true, revision: a.revision + 1, updatedAt: a.updatedAt });
+      // A form opened before the mark is refused.
+      await admin("PUT", `/sources/${answersSourceId}/answers`, { id: a.id, question: "Waste collection?", answer: "On Tuesdays.", revision: a.revision }, 409);
+    });
+  });
+
+  describe("knowledge source", () => {
+    it("a sync and its result do not raise it", async () => {
+      const id = (await admin("POST", "/sources", { name: "Office page", type: "url", url: `${siteUrl}/page` }, 201)).id as string;
+      const r = (await kinds[2]!.read(id)).revision;
+      await ingestSource(s.ingest, tenantId, id);
+      expect((await kinds[2]!.read(id)).status).toBe("succeeded");
+      await admin("POST", `/sources/${id}/sync`, undefined, 202);
+      await ingestSource(s.ingest, tenantId, id);
+      expect((await kinds[2]!.read(id)).revision).toBe(r);
+      await json(kinds[2]!.save(id, "Saved after the syncs", r, people.ada!), 200);
+    });
+  });
+
+  describe("MCP server", () => {
+    it("refreshing its tools and approving them do not raise it", async () => {
+      const id = (await admin("POST", "/mcp-servers", { name: `desk_${kindCount++}`, title: "Desk", url: `${siteUrl}/mcp`, confirm: true }, 201)).id as string;
+      const r = (await kinds[4]!.read(id)).revision;
+      await admin("POST", `/mcp-servers/${id}/refresh`);
+      const lookup = (await admin("GET", `/mcp-servers/${id}/tools`)).tools.find((t: { name: string }) => t.name === "lookup");
+      await json(request("POST", `/mcp-servers/${id}/approve`, people.ada!, { tools: [{ name: "lookup", digest: lookup.current.digest }] }), 200);
+      const now = await kinds[4]!.read(id);
+      expect(now.pendingTools).toBe(0);
+      expect(now.revision).toBe(r);
+      await json(kinds[4]!.save(id, "Saved after the approval", r, people.ada!), 200);
+    });
+  });
+
+  describe("quick reply", () => {
+    it("putting quick replies in order does not raise theirs", async () => {
+      const [a, b] = [await kinds[7]!.create(), await kinds[7]!.create()];
+      const before = { a: (await kinds[7]!.read(a)).revision, b: (await kinds[7]!.read(b)).revision };
+      const listed = ((await admin("PUT", "/saved-replies/order", { ids: [b, a] })) as { id: string }[]).map((x) => x.id);
+      expect(listed.slice(0, 2)).toEqual([b, a]);
+      expect({ a: (await kinds[7]!.read(a)).revision, b: (await kinds[7]!.read(b)).revision }).toEqual(before);
+    });
   });
 
   describe("assistant", () => {
@@ -368,6 +462,19 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
       await json(request("PATCH", `/assistants/${assistantId}`, people.ada!, { name: "Main", revision: a.revision }), 409);
     });
 
+    it("a list sent empty clears it: sent and empty is not left out", async () => {
+      const { source, action } = await linked();
+      const mcp = (await createMcpServer(sql, s.secretsKey, tenantId, McpServerInput.parse({ name: `cleared_${kindCount++}`, title: "Cleared", url: "https://mcp.example.com/mcp" }))).id;
+      const playbook = (await createPlaybook(sql, tenantId, PlaybookInput.parse({ name: `cleared-${kindCount++}`, title: "Cleared", description: "A playbook to clear.", instructions: "Say so." }))).id;
+      const id = (await admin("POST", "/assistants", { name: "Cleared", followUps: false, queryRewrite: false }, 201)).id;
+      const lists = { sourceIds: [source], actionIds: [action], mcpServerIds: [mcp], playbookIds: [playbook] };
+      const full = await admin("PATCH", `/assistants/${id}`, lists);
+      expect(full).toMatchObject(lists);
+      const empty = { sourceIds: [], actionIds: [], mcpServerIds: [], playbookIds: [] };
+      expect(await admin("PATCH", `/assistants/${id}`, { ...empty, revision: full.revision })).toMatchObject(empty);
+      expect(await admin("GET", `/assistants/${id}`)).toMatchObject(empty);
+    });
+
     it("restoring a version checks the revision too", async () => {
       const a = await admin("PATCH", `/assistants/${assistantId}`, { greeting: "Hello" });
       await admin("PATCH", `/assistants/${assistantId}`, { greeting: "Good morning" });
@@ -378,11 +485,16 @@ describe.skipIf(!DB)("revision check (postgres)", () => {
     });
   });
 
-  it("refuses a revision that is not a whole number from 0", async () => {
+  it("refuses a revision that is not a whole number from 0, and one ahead of the stored one", async () => {
     const id = await kinds[0]!.create();
     for (const revision of [-1, 1.5, "3", 2_147_483_648]) {
       const res = await json(request("PATCH", `/widgets/${id}`, adminKey, { name: "x", revision }), 400);
       expect(res.error.code).toBe("bad_request");
     }
+    // Any revision but the stored one is refused, also a newer one: it was never read from this server.
+    const r = (await kinds[0]!.read(id)).revision;
+    const ahead = await json(kinds[0]!.save(id, "From nowhere", r + 1, people.ada!), 409);
+    expect(ahead.error.details).toEqual({ reason: "changed", revision: r });
+    expect((await kinds[0]!.read(id)).revision).toBe(r);
   });
 });

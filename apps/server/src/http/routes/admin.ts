@@ -266,10 +266,12 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   route(app, {
       method: "patch", path: "/v1/admin/assistants/{id}", tag: A, summary: "Update an assistant",
       description:
-        `${REVISION_CHECK} An assistant's \`revision\` is its \`version\`: deleting a source, action, MCP server or playbook it lists also raises it. ` +
-        "A source, action, MCP server, playbook or feed it lists that does not exist is a 400 with one entry per field in `details` " +
-        "(`path`: `sourceIds`, `actionIds`, `mcpServerIds`, `playbookIds` or `suggestionSources.feedSourceId`; `reason`: `unknown_source`, `unknown_action`, " +
-        "`unknown_mcp_server`, `unknown_playbook` or `unknown_feed`; `missing`: the ids). A list left out is kept as saved: send only the lists that changed.",
+        `${REVISION_CHECK} An assistant's \`revision\` is its \`version\`: deleting a source, action, MCP server or playbook it lists also raises it, ` +
+        "and `revision` is checked before the items the lists name. A suggestions feed that does not exist is checked first and refused on its own: " +
+        "a 400 with one entry in `details` (`path`: `suggestionSources.feedSourceId`; `reason`: `unknown_feed`; `missing`). Then every source, action, " +
+        "MCP server or playbook listed that does not exist, all lists at once: a 400 with one entry per list (`path`: `sourceIds`, `actionIds`, " +
+        "`mcpServerIds` or `playbookIds`; `reason`: `unknown_source`, `unknown_action`, `unknown_mcp_server` or `unknown_playbook`; `missing`: the ids). " +
+        "A list left out is kept as saved and a list sent empty is cleared: send only the lists that changed.",
       auth: "admin", body: AssistantPatch, response: { status: 200, schema: Assistant },
     },
     async (c, { body }) => {
