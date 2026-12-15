@@ -6,6 +6,7 @@ export default {
   newChat: "新しいチャット",
   resumeQuestion: "前回の会話を続けますか？",
   resumeContinue: "続ける",
+  resumeFirst: "ファイルを添付するには、先に「{continue}」か「{new}」を選んでください。",
   clearChat: "会話を削除",
   chatCleared: "この端末から会話を削除しました。",
   history: "会話履歴",
