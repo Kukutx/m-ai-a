@@ -1599,6 +1599,63 @@ export const SourceSyncNote = z.discriminatedUnion("code", [
 ]);
 export type SourceSyncNote = z.infer<typeof SourceSyncNote>;
 
+/**
+ * Why the site, the API or the feed gave no answer (SourceSyncError `site_unreachable`): no answer in time, the
+ * connection refused, the name not found or not looked up for now (a passing DNS fault), the connection closed, no
+ * route to it, its TLS certificate or secure connection, or another cause.
+ */
+export const SourceNoAnswerReason = z.enum(["timeout", "refused", "not_found", "lookup_failed", "closed", "no_route", "tls", "other"]);
+export type SourceNoAnswerReason = z.infer<typeof SourceNoAnswerReason>;
+
+/**
+ * Why the last sync of a source failed (1.0.51, C08): a code with its figures, for clients to word in their own
+ * language with what to do; `lastError` keeps the server's own words, for "Technical details". Null when the last
+ * sync did not fail, and when the server could not tell why (clients then say only that it failed). Addresses are
+ * shown as `url` is to the caller (only the origin for roles that may not see the whole of it).
+ * - `site_unreachable`: the site, the API or the feed gave no answer at `url` (its origin for a website), `reason` why;
+ * - `private_network`: `url` is on a private network, which the server does not call unless
+ *   INGEST_ALLOW_PRIVATE_NETWORKS=true; `reserved_address`: `url` is reserved (a cloud metadata service), never called;
+ * - `http_status`: `url` (the sitemap, llms.txt, the single page, the API or the feed) answered HTTP `status`;
+ * - `robots_unreachable`: the website's robots.txt at `url` answered HTTP `status` (a server error or 429), so its
+ *   rules are unknown and no page was read;
+ * - `throttled`: the API or the feed kept asking to wait (HTTP `status`, 429 or 503) after the sync waited and tried again;
+ * - `no_pages`: no page gave a document: `failed` pages failed, for different reasons (when all failed alike, that
+ *   cause is the code: `site_unreachable`, `http_status`, `private_network`); 0: the pages read have no text to keep
+ *   (too short, marked noindex, or not a document);
+ * - `not_json`: the API or the feed did not answer JSON; `items_not_found`: no list of items at `path` (empty: the
+ *   response itself was to be the list);
+ * - `no_text`: `items` of `total` items read have no text in the content fields (a renamed field?): nothing was changed;
+ * - `list_empty`: the list (`listedBy`: an API, a sitemap or llms.txt) is empty, so nothing was removed (see
+ *   `shorterList` to accept it); `list_incomplete`: a page of the list could not be read and the pages read listed nothing;
+ * - `feed_empty`: the feed answered no items, so its last items were kept; `feed_no_text`: none of its `items` items
+ *   has a usable text at `field`, so its last items were kept;
+ * - `settings_missing`: the source has no address or settings to read it with;
+ * - `headers_unreadable`: its saved headers were saved under another SECRET_KEY: enter them again;
+ * - `headers_need_https`: headers are set and the address is plain http, so they would go in clear text: nothing was sent;
+ * - `stopped`: the sync stopped without finishing (its worker stopped, or it ran longer than JOB_MAX_RUN_MS).
+ */
+export const SourceSyncError = z.discriminatedUnion("code", [
+  z.object({ code: z.literal("site_unreachable"), params: z.object({ url: z.string(), reason: SourceNoAnswerReason }) }),
+  z.object({ code: z.literal("private_network"), params: z.object({ url: z.string() }) }),
+  z.object({ code: z.literal("reserved_address"), params: z.object({ url: z.string() }) }),
+  z.object({ code: z.literal("http_status"), params: z.object({ status: z.number().int(), url: z.string() }) }),
+  z.object({ code: z.literal("robots_unreachable"), params: z.object({ status: z.number().int(), url: z.string() }) }),
+  z.object({ code: z.literal("throttled"), params: z.object({ status: z.number().int() }) }),
+  z.object({ code: z.literal("no_pages"), params: z.object({ failed: z.number().int() }) }),
+  z.object({ code: z.literal("not_json"), params: z.object({}) }),
+  z.object({ code: z.literal("items_not_found"), params: z.object({ path: z.string() }) }),
+  z.object({ code: z.literal("no_text"), params: z.object({ items: z.number().int(), total: z.number().int() }) }),
+  z.object({ code: z.literal("list_empty"), params: z.object({ listedBy: z.enum(["api", "sitemap", "llms_txt"]) }) }),
+  z.object({ code: z.literal("list_incomplete"), params: z.object({}) }),
+  z.object({ code: z.literal("feed_empty"), params: z.object({}) }),
+  z.object({ code: z.literal("feed_no_text"), params: z.object({ items: z.number().int(), field: z.string() }) }),
+  z.object({ code: z.literal("settings_missing"), params: z.object({}) }),
+  z.object({ code: z.literal("headers_unreadable"), params: z.object({}) }),
+  z.object({ code: z.literal("headers_need_https"), params: z.object({}) }),
+  z.object({ code: z.literal("stopped"), params: z.object({}) }),
+]);
+export type SourceSyncError = z.infer<typeof SourceSyncError>;
+
 export const KnowledgeSource = z.object({
   id: Id,
   name: z.string(),
@@ -1608,7 +1665,10 @@ export const KnowledgeSource = z.object({
   url: z.string().nullable(),
   access: z.array(AccessTag),
   status: IngestStatus,
+  /** What the last sync had to say, in the server's own words: why it failed, or what it read only in part. */
   lastError: z.string().nullable(),
+  /** Why the last sync failed, as a code with its figures (1.0.51, see SourceSyncError); null otherwise. Left out before 1.0.51. */
+  syncError: SourceSyncError.nullable().optional(),
   documentCount: z.number().int(),
   /** Pages fetched at most per crawl (sitemap, llms.txt and website sources). */
   maxPages: z.number().int(),

@@ -2,6 +2,16 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.51 (Unreleased)
+
+### Before you upgrade
+
+- **Migration 064** adds the nullable `knowledge_sources.last_error_code` and `knowledge_sources.last_error_params` (no default; it applies in a moment on any size of table and waits at most 5 s for it). A 1.0.50 server still running during the update keeps working: it reads neither. Rolling back loses only the codes of failed syncs: the console then shows the server's words of each failure, as before.
+
+### New
+
+- **A failed sync says why as a code.** A source whose last sync failed carries `syncError`, `{ code, params }` (`site_unreachable` with the `url` and the `reason` it gave no answer, `http_status` with the `status` and the `url` that answered it, `private_network`, `robots_unreachable`, `items_not_found`, `feed_empty` and others), for the console to word in each language with what to do; `lastError` keeps the server's own words for the technical details. Addresses in it are shown as the source's own: the origin only to roles that may not see an API's whole address. `null` when the sync did not fail or the cause cannot be told ([knowledge](docs/knowledge.md#why-a-sync-failed)).
+
 ## 1.0.50 (Unreleased)
 
 ### Before you upgrade
