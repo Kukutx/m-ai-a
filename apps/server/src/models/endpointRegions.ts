@@ -58,6 +58,10 @@ export const ENDPOINT_FAMILIES: EndpointFamily[] = [
   },
   // The global endpoint: `locations/global` may process anywhere; another location on it is not read.
   { family: "Google Vertex AI (global endpoint)", hosts: ["aiplatform.googleapis.com"], name: { path: "/locations/([a-z0-9-]+)(?:/|$)" }, nonEu: ["global"] },
+  // Multi-region endpoints: `eu` keeps the processing in EU member states (the United Kingdom and Switzerland excluded).
+  { family: "Google Vertex AI (multi-region endpoint)", hostPattern: "^aiplatform\\.([a-z0-9-]+)\\.rep\\.googleapis\\.com$", eu: ["eu"], nonEu: ["us"] },
+  // Google documents no processing region for the Gemini API (AI Studio keys).
+  { family: "Google Gemini API", hosts: ["generativelanguage.googleapis.com"], region: "unknown" },
   {
     // Serverless models and machine-learning endpoints name their region just before the suffix (<endpoint>.<region>.…;
     // the endpoint's name is its owner's choice). An Azure OpenAI or AI Foundry resource address (<name>.openai.azure.com)
