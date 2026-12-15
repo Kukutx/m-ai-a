@@ -73,6 +73,7 @@ export default {
   voiceUnavailable: "此浏览器不支持语音输入。",
   voiceNetwork: "语音输入暂时不可用，请稍后再试。",
   uploading: "正在上传 {name}",
+  uploadFailed: "上传失败。",
   filesNotReady: "请重试或移除没有上传成功的文件。",
   imageUnreadable: "无法读取这张图片。",
   imageDamaged: "图片已损坏：请重新拍摄或重新保存。",

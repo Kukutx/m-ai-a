@@ -73,6 +73,7 @@ export default {
   voiceUnavailable: "Narekovanje v tem brskalniku ni na voljo.",
   voiceNetwork: "Narekovanje trenutno ni na voljo. Poskusite znova pozneje.",
   uploading: "Nalaganje {name}",
+  uploadFailed: "Nalaganje ni uspelo.",
   filesNotReady: "Poskusite znova ali odstranite datoteke, ki se niso naložile.",
   imageUnreadable: "slike ni mogoče prebrati.",
   imageDamaged: "Slika je poškodovana: poskusite jo znova posneti ali shraniti.",

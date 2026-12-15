@@ -73,6 +73,7 @@ export default {
   voiceUnavailable: "Dettatura non disponibile in questo browser.",
   voiceNetwork: "Dettatura non disponibile ora. Riprova più tardi.",
   uploading: "Caricamento di {name}",
+  uploadFailed: "Caricamento non riuscito.",
   filesNotReady: "Riprova o rimuovi i file non caricati.",
   imageUnreadable: "l'immagine non si può leggere.",
   imageDamaged: "L'immagine è danneggiata: prova a scattarla o salvarla di nuovo.",

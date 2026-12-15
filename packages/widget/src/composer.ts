@@ -832,7 +832,8 @@ export class Composer {
       ...this.pending
         .filter((p) => p.error)
         .map((p) => {
-          const line = h("p", {}, `${p.name}: ${p.error}`);
+          // With a retry beside it, what happened only: the error's own "try again" would say it twice.
+          const line = h("p", {}, `${p.name}: ${p.retryable ? t.uploadFailed : p.error}`);
           if (p.retryable) {
             const retry = h("button", { class: "ga-tray-retry", type: "button", text: t.retry, "aria-label": `${t.retry}: ${p.name}` });
             retry.addEventListener("click", () => {

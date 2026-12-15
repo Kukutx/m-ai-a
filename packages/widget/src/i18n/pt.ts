@@ -73,6 +73,7 @@ export default {
   voiceUnavailable: "O ditado não está disponível neste navegador.",
   voiceNetwork: "O ditado não está disponível agora. Tente mais tarde.",
   uploading: "Enviando {name}",
+  uploadFailed: "Falha no envio.",
   filesNotReady: "Tente novamente ou remova os arquivos não enviados.",
   imageUnreadable: "não é possível ler a imagem.",
   imageDamaged: "A imagem está danificada: tente tirá-la ou salvá-la de novo.",

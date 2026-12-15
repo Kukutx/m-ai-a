@@ -73,6 +73,7 @@ export default {
   voiceUnavailable: "Dictarea nu este disponibilă în acest browser.",
   voiceNetwork: "Dictarea nu este disponibilă acum. Încercați din nou mai târziu.",
   uploading: "Se încarcă {name}",
+  uploadFailed: "Încărcarea nu a reușit.",
   filesNotReady: "Reîncercați sau eliminați fișierele care nu s-au încărcat.",
   imageUnreadable: "imaginea nu poate fi citită.",
   imageDamaged: "Imaginea este deteriorată: încercați s-o fotografiați sau s-o salvați din nou.",

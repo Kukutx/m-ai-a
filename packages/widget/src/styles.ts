@@ -182,7 +182,7 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-link-text span{color:var(--ga-muted);font-size:var(--ga-fs-sm);line-height:1.4}
 .ga-suggestions{display:flex;flex-direction:column;gap:8px;margin-top:4px}
 .ga-suggestion{text-align:start;font:inherit;color:var(--ga-fg);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);padding:10px 14px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ga-suggestion:hover{background:var(--ga-surface-2);border-color:var(--ga-faint)}
+@media (hover:hover){.ga-suggestion:hover{background:var(--ga-surface-2);border-color:var(--ga-faint)}}
 .ga-suggestion svg{flex:none;color:var(--ga-faint)}
 .ga-panel[dir=rtl] :is(.ga-suggestion,.ga-link-card,.ga-notice,.ga-source,.ga-help-row,.ga-menu-item,.ga-content a) svg.ga-dir{transform:scaleX(-1)}
 
@@ -366,6 +366,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-dict-ok{color:var(--ga-accent-text);background:var(--ga-accent)}
 .ga-dict-ok:hover{color:var(--ga-accent-text);background:var(--ga-accent);filter:brightness(1.08)}
 .ga-dictation .ga-icon-btn:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-accent));outline-offset:2px}
+@media (pointer:coarse),(max-width:640px){.ga-dictation .ga-icon-btn{width:44px;height:44px}.ga-tray-retry{min-height:44px;margin-block:0}}
 .ga-count{margin:4px 4px 0;font-size:var(--ga-fs-xs);color:var(--ga-muted);text-align:end;font-variant-numeric:tabular-nums}
 .ga-images{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:85%;margin-bottom:4px}
 .ga-image{display:block;width:120px;height:90px;border-radius:var(--ga-radius-md);overflow:hidden;border:1px solid var(--ga-border);background:var(--ga-surface)}
@@ -528,7 +529,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 :host([data-ga-suggestions=list]) :is(.ga-suggestions,.ga-links){gap:0}
 :host([data-ga-suggestions=list]) .ga-suggestion{align-self:stretch;border:0;border-bottom:1px solid var(--ga-border);
   border-radius:0;background:transparent;padding:11px 4px;color:var(--ga-accent-link);font-weight:400}
-:host([data-ga-suggestions=list]) .ga-suggestion:hover{background:var(--ga-surface-2);text-decoration:underline;text-underline-offset:3px}
+@media (hover:hover){:host([data-ga-suggestions=list]) .ga-suggestion:hover{background:var(--ga-surface-2);text-decoration:underline;text-underline-offset:3px}}
 :host([data-ga-suggestions=list]) .ga-suggestion svg{color:var(--ga-accent-link)}
 /* Link cards become rows aligned with the suggestion rows. */
 :host([data-ga-suggestions=list]) .ga-links .ga-link-card{gap:10px;border:0;border-bottom:1px solid var(--ga-border);border-radius:0;background:transparent;padding:12px 4px;color:var(--ga-accent-link)}
@@ -543,7 +544,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-start .ga-intro{margin:0;color:inherit}
 :host .ga-start .ga-suggestions{flex-direction:row;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:0}
 :host .ga-start .ga-suggestion{display:block;max-width:100%;font-size:var(--ga-fs-sm);line-height:1.35;color:var(--ga-accent-link);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-bubble);padding:8px 14px;text-decoration:none}
-:host .ga-start .ga-suggestion:hover{background:var(--ga-surface-2);border-color:var(--ga-accent-ui,var(--ga-accent));text-decoration:none}
+@media (hover:hover){:host .ga-start .ga-suggestion:hover{background:var(--ga-surface-2);border-color:var(--ga-accent-ui,var(--ga-accent));text-decoration:none}}
 /* A soft box, no coloured rule (1.0.50: the rule made every answer loud). */
 :host([data-ga-messages=boxed]) :is(.ga-msg-assistant,.ga-greet) .ga-content{background:var(--ga-surface);padding:10px 14px;border-radius:var(--ga-radius-md)}
 /* Very short viewports (400% zoom, landscape phones): compact header, notes behind a button. */
