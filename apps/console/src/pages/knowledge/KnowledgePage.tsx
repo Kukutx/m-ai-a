@@ -199,8 +199,11 @@ function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show 
       <ul className="flex flex-col gap-3 lg:hidden" aria-label={t("Knowledge sources")}>
         {sources.map((s) => (
           <li key={s.id} className="rounded-lg border bg-card p-4 text-card-foreground">
-            <div className="flex items-start justify-between gap-3">
-              <SourceName source={s} />
+            {/* The actions go under the name when both do not fit (large text on a phone). */}
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 grow basis-48">
+                <SourceName source={s} />
+              </div>
               <RowActions source={s} show={show} />
             </div>
             <dl className="mt-3 grid gap-2 text-sm">
