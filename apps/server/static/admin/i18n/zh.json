@@ -2418,5 +2418,7 @@
 "Font names": "字体名称",
 "As on the site: the chat takes the font of the page it is on. Other fonts: font names separated by commas; the site must load them, and the device's own font is used for any it does not have.": "与网站相同：聊天使用所在页面的字体。其他字体：用逗号分隔的字体名称；字体须由网站自行加载，设备上没有的字体用设备自带字体代替。",
 "Applies to all the chat's text, on top of the text size each visitor has set in the browser, which the chat always follows.": "作用于聊天中的全部文字，并叠加在每位访客在浏览器中设置的文字大小之上（聊天始终跟随该设置）。",
-"E.g. \"Titillium Web\", Arial. Letters, digits, spaces, hyphens and quotes only.": "例如 \"Titillium Web\", Arial。只能包含字母、数字、空格、连字符和引号。"
+"E.g. \"Titillium Web\", Arial. Letters, digits, spaces, hyphens and quotes only.": "例如 \"Titillium Web\", Arial。只能包含字母、数字、空格、连字符和引号。",
+"Files to the team": "发给团队的文件",
+"While someone from the team handles a conversation, visitors can send them images and documents (PDF, Word, text), also ones the assistant cannot read. The files reach the team and are kept with the conversation. Turn it on only once your privacy notice covers it.": "团队成员接手对话期间，访客可以向其发送图片和文档（PDF、Word、文本），包括助手读不了的文件。文件会送达团队，并随对话一起保存。请在隐私声明涵盖此项后再开启。"
 }

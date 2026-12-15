@@ -163,6 +163,42 @@ const subOf = (t: string): string => {
 /** How long a page that kept a signed-in user's state waits for identify() before it goes on without it. */
 export const IDENTIFY_GRACE_MS = 3000;
 
+/** How an upload reports its progress (0 to 1) and is stopped. */
+export interface Transfer {
+  onProgress?: (share: number) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * A request sent with XMLHttpRequest, the only way a browser reports how much of a body is sent, read back as a Response
+ * so its answer is handled like any other.
+ */
+function withProgress(url: string, method: string, headers: Record<string, string>, body: BodyInit | undefined, progress: (share: number) => void, signal?: AbortSignal): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException("aborted", "AbortError"));
+    const x = new XMLHttpRequest();
+    x.open(method, url);
+    for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v);
+    x.responseType = "blob";
+    x.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) progress(Math.min(1, e.loaded / e.total));
+    };
+    x.onload = () => {
+      const h = new Headers();
+      for (const line of x.getAllResponseHeaders().trim().split(/[\r\n]+/)) {
+        const i = line.indexOf(":");
+        if (i > 0) h.append(line.slice(0, i).trim(), line.slice(i + 1).trim());
+      }
+      const empty = x.status === 204 || x.status === 205 || x.status === 304;
+      resolve(new Response(empty ? null : (x.response as Blob), { status: x.status, statusText: x.statusText, headers: h }));
+    };
+    x.onerror = x.ontimeout = () => reject(new TypeError("network error"));
+    x.onabort = () => reject(new DOMException("aborted", "AbortError"));
+    signal?.addEventListener("abort", () => x.abort(), { once: true });
+    x.send((body as XMLHttpRequestBodyInit | undefined) ?? null);
+  });
+}
+
 /** Typed client for the public /v1 API, with session management and resumable SSE. */
 export class Client {
   private session: Session | null = null;
@@ -560,27 +596,34 @@ export class Client {
     return s;
   }
 
-  private async request<T>(method: string, path: string, body?: unknown, auth = true, retried = false, as: "json" | "blob" = "json", cache?: RequestCache): Promise<T> {
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    auth = true,
+    retried = false,
+    as: "json" | "blob" = "json",
+    cache?: RequestCache,
+    o?: Transfer,
+  ): Promise<T> {
     const headers: Record<string, string> = {};
     const raw = typeof Blob !== "undefined" && body instanceof Blob;
     if (body !== undefined) headers["content-type"] = raw ? (body as Blob).type || "application/octet-stream" : "application/json";
     if (auth) headers.authorization = `Bearer ${(await this.ensureSession()).token}`;
     let res: Response;
+    const payload = body === undefined ? undefined : raw ? (body as Blob) : JSON.stringify(body);
     try {
-      res = await fetch(this.base + path, {
-        method,
-        headers,
-        body: body === undefined ? undefined : raw ? (body as Blob) : JSON.stringify(body),
-        credentials: "omit",
-        cache,
-      });
+      res =
+        o?.onProgress && typeof XMLHttpRequest !== "undefined"
+          ? await withProgress(this.base + path, method, headers, payload, o.onProgress, o.signal)
+          : await fetch(this.base + path, { method, headers, body: payload, credentials: "omit", cache, signal: o?.signal });
     } catch {
       throw new ApiError(0, "network", "network error");
     }
     if (res.status === 401 && auth && !retried) {
       this.session = null;
       this.set("session", null);
-      return this.request<T>(method, path, body, auth, true, as, cache);
+      return this.request<T>(method, path, body, auth, true, as, cache, o);
     }
     // A visitor's own answers only: no cache keeps them, so their time is now.
     if (auth) this.clock(res);
@@ -669,9 +712,14 @@ export class Client {
   helpArticle(id: string): Promise<HelpArticle> {
     return this.request("GET", `/v1/help/articles/${encodeURIComponent(id)}`);
   }
-  uploadAttachment(conversationId: string, file: Blob, name?: string): Promise<Attachment> {
+  /** `o.onProgress`: the share sent so far (0 to 1), where the browser tells it; `o.signal` stops the upload. */
+  uploadAttachment(conversationId: string, file: Blob, name?: string, o?: Transfer): Promise<Attachment> {
     const q = name ? `?name=${encodeURIComponent(name.slice(0, 200))}` : "";
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/attachments${q}`, file);
+    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/attachments${q}`, file, true, false, "json", undefined, o);
+  }
+  /** An upload not sent yet, removed. */
+  deleteAttachment(conversationId: string, id: string): Promise<void> {
+    return this.request("DELETE", `/v1/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(id)}`);
   }
   /** The image or file bytes (sent with the session token, so they cannot be loaded with a plain <img src> or link). */
   attachmentBlob(conversationId: string, id: string): Promise<Blob> {
@@ -696,8 +744,9 @@ export class Client {
     return this.request("GET", `/v1/conversations/${encodeURIComponent(id)}`);
   }
   /** A message to the person handling the conversation (human mode). */
-  sendMessage(conversationId: string, content: string): Promise<Message> {
-    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/messages`, { content });
+  /** A message to the person handling the conversation, with files uploaded for it (1.0.50). */
+  sendMessage(conversationId: string, content: string, attachmentIds?: string[]): Promise<Message> {
+    return this.request("POST", `/v1/conversations/${encodeURIComponent(conversationId)}/messages`, { content, ...(attachmentIds?.length ? { attachmentIds } : {}) });
   }
   cancelRun(runId: string): Promise<unknown> {
     return this.request("POST", `/v1/runs/${encodeURIComponent(runId)}/cancel`);
