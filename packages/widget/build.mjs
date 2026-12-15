@@ -301,7 +301,12 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // privacy acknowledgement's version per language. Measured loader 21,199 / 8,989 B gzip (8,995 with the hash; the button
 // texts of each language are in it), app 204,918 / 63,248 B, that file 19,737 / 7,290 B: loader gzip 8.9 KB, app 201 KB,
 // that file 19.5 KB.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 201 * 1024, look: 19.5 * 1024 };
+// That file 21 KB (2026-12-15, 1.0.50; measured 21,449 / 7,712 B gzip, rounded up to the next 256 B): #153's button
+// texts and hint descriptions in five more languages, with #157's one pill for the button text and the hint, the accent
+// line clear of the text, and a press on the text that always opens the chat.
+// That file 21.25 KB (2026-12-15, 1.0.50; measured 21,548 B, rounded up to the next 256 B): #163's destroy() that also
+// removes the file's own key listener, with #157's pill.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 201 * 1024, look: 21.25 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

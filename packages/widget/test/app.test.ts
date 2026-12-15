@@ -166,6 +166,25 @@ describe("header icon", () => {
   });
 });
 
+describe("theme before the settings arrive", () => {
+  it("opened before its settings arrive, the chat keeps the site's colours the loader set: no default theme over them (no flash of blue)", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const w = mount(undefined, { accentColor: "#305631" }, (path) => (path.endsWith("/config") ? gate.then(() => json(config({ accentColor: "#305631" }))) : undefined));
+    type Named = CSSStyleSheet & { gaName?: string };
+    const themeSheet = () =>
+      ((w.root as ShadowRoot & { adoptedStyleSheets?: Named[] }).adoptedStyleSheets ?? []).find((s) => s.gaName === "theme") ?? w.root.querySelector("style[data-ga-theme]");
+    w.handle.open();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(themeSheet()).toBeFalsy();
+    release();
+    await until(() => themeSheet());
+    const css = [...((themeSheet() as Named).cssRules ?? [])].map((r) => r.cssText).join("") || (themeSheet() as HTMLStyleElement).textContent || "";
+    expect(css.toLowerCase()).toContain("#305631");
+    expect(css.toLowerCase()).not.toContain("#2563eb");
+  });
+});
+
 describe("variants", () => {
   it("institutional: sections, text feedback, name and time under messages", async () => {
     const w = mount("institutional");

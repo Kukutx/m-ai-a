@@ -46,7 +46,7 @@ import {
 } from "./shared.js";
 import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
-import { applyTheme, resolveTheme, setStyle } from "./theme.js";
+import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
 import { linkList, welcome, type HomeDeps } from "./views/home.js";
@@ -1106,6 +1106,9 @@ class App {
   private applyTheme() {
     const state = resolveTheme(this.ctx.options, this.env.cfg?.theme, Boolean(this.mediaDark?.matches), DEFAULT_ACCENT);
     this.panel.classList.toggle("ga-dark", state.dark);
+    // Before the settings arrive (a click right after the page loads), the loader's theme in the site's colours stays:
+    // written now, the defaults would show for a frame (a flash of blue before the site's green).
+    if (!this.env.cfg) return void (this.env.vars ??= resolveVariants(state));
     const before = this.env.vars;
     const v = (this.env.vars = applyTheme(this.ctx.root, state));
     // Pictures drawn in the site's colour follow a new one.

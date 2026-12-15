@@ -8,3 +8,8 @@
 coverage
 docs
 examples
+# The new console is a preview (CONSOLE_PREVIEW, off by default) and not in the image yet; its packages are not
+# installed in the image either (see the Dockerfile's install step), so `pnpm -r build` there must not see them.
+apps/console
+packages/ui
+packages/tokens
