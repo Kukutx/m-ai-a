@@ -107,8 +107,8 @@ describe("which addresses may be read", () => {
     expect(officialDomainOf("fakeinterno.gov.it", domains)).toBeNull();
     expect(officialDomainOf("interno.gov.it.evil.example", domains)).toBeNull();
     expect(officialDomainOf("gov.it", domains)).toBeNull();
-    // A public suffix listed covers nothing (saved before it was refused), nor does a platform's ending.
-    expect(officialDomainOf("www.interno.gov.it", ["gov.it"])).toBeNull();
+    // A government's own suffix listed whole covers its names; a platform's ending never covers the sites under it.
+    expect(officialDomainOf("www.interno.gov.it", ["gov.it"])).toBe("gov.it");
     expect(officialDomainOf("someone.github.io", ["github.io"])).toBeNull();
     expect(officialDomainOf("bucket.s3.amazonaws.com", ["amazonaws.com"])).toBeNull();
     // A Google Site or Doc under google.com is anyone's, and a site on a platform is never official, even listed.
@@ -138,6 +138,14 @@ describe("which addresses may be read", () => {
     expect(officialDomainOf("comune.x.go.it", ["o.it", "ego.it", "y.go.it", "x.g.it"])).toBeNull();
     expect(officialDomainOf("comune.x.go.it", ["go.it"])).toBeNull();
     expect(officialDomainOf("comune.x.go.it", ["x.go.it"])).toBe("x.go.it");
+    // gov.it, whose names only public administrations can register, covers them at any depth; not a platform's
+    // ending inside a government's suffix, nor the suffix itself.
+    expect(officialDomainOf("interno.gov.it", ["gov.it"])).toBe("gov.it");
+    expect(officialDomainOf("a.b.interno.gov.it", ["gov.it"])).toBe("gov.it");
+    expect(officialDomainOf("www.gov.uk", ["gov.uk"])).toBe("gov.uk");
+    expect(officialDomainOf("x.service.gov.uk", ["gov.uk"])).toBeNull();
+    expect(officialDomainOf("gov.it", ["gov.it"])).toBeNull();
+    expect(officialDomainOf("interno.gov.it.evil.example", ["gov.it"])).toBeNull();
   });
 
   it("never takes a platform where anyone can have a site for an official website", () => {
@@ -148,11 +156,10 @@ describe("which addresses may be read", () => {
     expect(officialDomainOf("medium.com", ["medium.com"])).toBeNull();
   });
 
-  it("refuses endings where anyone can have a site or register a name, a government's own too", () => {
+  it("refuses endings where anyone can have a site or register a name, but those only public bodies can register under", () => {
     const listed = ["inps.it", "github.io", "gov.it", "blogspot.com", "co.uk", "com.br", "roma.it", "wordpress.com", "sites.google.com", "netlify.app", "vercel.app", "pages.dev", "gouv.fr", "comune.roma.it", "interno.gov.it"];
     expect(refusedDomains(listed).map(({ index, reason }) => `${listed[index]} ${reason}`)).toEqual([
       "github.io official_domain_platform",
-      "gov.it official_domain_public_suffix",
       "blogspot.com official_domain_platform",
       "co.uk official_domain_public_suffix",
       "com.br official_domain_public_suffix",
@@ -162,10 +169,17 @@ describe("which addresses may be read", () => {
       "netlify.app official_domain_platform",
       "vercel.app official_domain_platform",
       "pages.dev official_domain_platform",
-      "gouv.fr official_domain_public_suffix",
     ]);
-    // Which names under an ending belong to a government cannot be told from its letters: go.it is Gorizia's.
-    expect(refusedDomains(["go.it", "go.jp", "gob.es", "x.go.it"]).map(({ index }) => index)).toEqual([0, 1, 2]);
+    // Which names under an ending belong to a government cannot be told from its letters (go.it is Gorizia's, as
+    // roma.it is Rome's): only the suffixes whose registry reserves them to public bodies may be listed whole.
+    const endings = ["gov.it", "go.it", "roma.it", "it", "gov.uk", "gouv.fr", "gob.es", "govt.nz", "go.jp", "gv.at", "go.kr", "x.go.it"];
+    expect(refusedDomains(endings).map(({ index, reason }) => `${endings[index]} ${reason}`)).toEqual([
+      "go.it official_domain_public_suffix",
+      "roma.it official_domain_public_suffix",
+      "it official_domain_public_suffix",
+      "gv.at official_domain_public_suffix",
+      "go.kr official_domain_public_suffix",
+    ]);
     const more = ["weebly.com", "medium.com", "blogspot.it", "docs.google.com", "comune.weebly.com", "intranet.local", "metadata.google.internal", "localhost.localdomain", "inps.it"];
     expect(refusedDomains(more).map(({ index, reason }) => `${more[index]} ${reason}`)).toEqual([
       "weebly.com official_domain_platform",
@@ -763,6 +777,17 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     // part is never one sum the organization did not state.
     expect(tool.role === "tool" && tool.results[0]!.content).toContain("in these words: «Questa informazione non è presente nel sito: l'ho presa dal sito {source} ({link}).»");
     expect(tool.role === "tool" && tool.results[0]!.content).toContain("never add them into one sum");
+  });
+
+  it("answers from a page of gov.it saved whole, whose names only public administrations can register", async () => {
+    const refused = await admin("PATCH", `/assistants/${assistantId}`, { officialSources: { ...DEFAULT_OFFICIAL_SOURCES, enabled: true, domains: ["go.it"] } }, 400);
+    expect(refused.error.details).toEqual([expect.objectContaining({ path: "officialSources.domains.0", reason: "official_domain_public_suffix" })]);
+    const a = await setOfficial({ enabled: true, domains: ["gov.it"], perConversation: 2, perDay: 100 });
+    expect(a.officialSources.domains).toEqual(["gov.it"]);
+    const m = await ask(await conversation(), "Quanto costa la CIE?");
+    expect(model.searches[0]).toMatchObject({ domains: ["gov.it"] });
+    expect(reader.asked).toEqual([CIE_URL]);
+    expect(m.citations[0]).toMatchObject({ url: CIE_URL, official: "www.interno.gov.it" });
   });
 
   it("stops at the conversation's limit, counting its earlier answers", async () => {

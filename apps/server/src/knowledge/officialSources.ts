@@ -47,6 +47,26 @@ export const PLATFORM_HOSTS: readonly string[] = [
   "weeblysite.com", "medium.com", "netlify.app", "vercel.app", "pages.dev", "github.io",
 ];
 
+/**
+ * Public suffixes under which, by their registry's own rules, only public bodies can register a name: listed whole,
+ * an official website covers every name registered under them. Any other public suffix is refused (refusedDomains),
+ * since which names under an ending belong to a government cannot be told from its letters (go.it is Gorizia's
+ * geographic ending, as roma.it is Rome's). Add one only with its registry's source.
+ * - gov.it: AgID, reserved to the public administrations of D.Lgs. 165/2001 art. 1 c. 2
+ *   (https://www.agid.gov.it/it/piattaforme/registrazione-al-dominio-govit).
+ * - gov.uk: Cabinet Office, only listed public sector bodies
+ *   (https://www.gov.uk/guidance/check-if-your-organisation-can-get-a-govuk-domain-name).
+ * - gouv.fr: Afnic naming charter art. 2.5, reserved to the French government
+ *   (https://www.afnic.fr/wp-media/uploads/2026/07/afnic-charte-de-nommage-06-07-2026.pdf).
+ * - gob.es: Orden ITC/1542/2005, Spanish public administrations and the public-law bodies under them
+ *   (https://www.boe.es/eli/es/o/2005/05/19/itc1542).
+ * - govt.nz: moderated, reserved to statutory entities and government programmes
+ *   (https://dns.govt.nz/standards-and-guidance/technology-and-architecture/domain-names/policy-for-moderation-and-registration-of-govt-nz-internet-domain-names).
+ * - go.jp: JPRS, Japanese government authorities and the bodies under their jurisdiction
+ *   (https://jprs.co.jp/en/jpdomain.html).
+ */
+export const GOVERNMENT_SUFFIXES: ReadonlySet<string> = new Set(["gov.it", "gov.uk", "gouv.fr", "gob.es", "govt.nz", "go.jp"]);
+
 /** A host as visitors read it: an internationalised name in its own letters (xn--mnchen-3ya.de: münchen.de). */
 export const shownHost = (host: string): string => domainToUnicode(host) || host.toLowerCase();
 
@@ -83,18 +103,20 @@ export function platformOf(host: string): string | null {
 /**
  * The domain of `domains` that `host` is, or is under, label by label; null when none. Decided with the public suffix
  * list: the host must be on a public suffix it knows, and a listed domain covers only the registrable domain it names
- * (its subdomains included). A public suffix listed (gov.it, go.it, saved before it was refused) covers nothing, a
- * site under a platform's ending inside a listed domain (bucket.s3.amazonaws.com under amazonaws.com) is never
- * covered, nor a platform where anyone can have a site (a Google Site or Doc under google.com).
+ * (its subdomains included). A government's own suffix listed whole (GOVERNMENT_SUFFIXES: gov.it) covers the names
+ * registered right under it, at any depth; any other public suffix listed (go.it, saved before it was refused) covers
+ * nothing. A site under a platform's ending inside a listed domain (bucket.s3.amazonaws.com under amazonaws.com, or
+ * x.service.gov.uk under gov.uk) is never covered, nor a platform where anyone can have a site (a Google Site or Doc
+ * under google.com).
  */
 export function officialDomainOf(host: string, domains: readonly string[]): string | null {
   const p = publicHost(host);
   if (!p || platformOf(p.host)) return null;
   for (const d of domains) {
     if (!under(p.host, d)) continue;
-    // A public suffix listed has no registrable domain (null): it covers nothing.
+    // A public suffix listed has no registrable domain (null): it covers nothing, but for a government's own.
     const listed = parse(d, { allowPrivateDomains: true });
-    if (listed.domain !== null && listed.domain === p.domain) return d;
+    if (listed.domain !== null ? listed.domain === p.domain : GOVERNMENT_SUFFIXES.has(d) && p.suffix === d) return d;
   }
   return null;
 }

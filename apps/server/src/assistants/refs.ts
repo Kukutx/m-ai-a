@@ -6,7 +6,7 @@
 import { parse } from "tldts";
 import type { Sql } from "../db/pool.js";
 import { getAssistant } from "../db/store.js";
-import { platformOf } from "../knowledge/officialSources.js";
+import { GOVERNMENT_SUFFIXES, platformOf } from "../knowledge/officialSources.js";
 import { badRequest } from "../lib/errors.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { templateById } from "../templates/assistants.js";
@@ -32,15 +32,15 @@ export type RefusedDomain = { index: number; reason: "official_domain_platform" 
  * Official websites refused, by their index in `domains`: a platform where anyone can have a site, or a site on one
  * (github.io, blogspot.com, sites.google.com, medium.com: `platform`), a name that is not on a public suffix the
  * public suffix list knows (intranet.local, metadata.google.internal: `not_public`), or an ending names are registered
- * under (co.uk, com.br, roma.it, go.it: `public_suffix`), a government's own too (gov.it): which names under an ending
- * belong to a government cannot be told from its letters, so each body's website is listed (interno.gov.it).
+ * under (co.uk, com.br, roma.it, go.it: `public_suffix`), but for one only public bodies can register under by its
+ * registry's rules (GOVERNMENT_SUFFIXES: gov.it).
  */
 export function refusedDomains(domains: readonly string[]): RefusedDomain[] {
   return domains.flatMap((d, index): RefusedDomain[] => {
     const p = parse(d, { allowPrivateDomains: true });
     if ((p.isPrivate && p.publicSuffix === d) || platformOf(d)) return [{ index, reason: "official_domain_platform" }];
     if (p.isIp || (!p.isIcann && !p.isPrivate)) return [{ index, reason: "official_domain_not_public" }];
-    if (p.publicSuffix === d) return [{ index, reason: "official_domain_public_suffix" }];
+    if (p.publicSuffix === d && !GOVERNMENT_SUFFIXES.has(d)) return [{ index, reason: "official_domain_public_suffix" }];
     return [];
   });
 }

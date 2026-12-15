@@ -96,23 +96,27 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   in the run's totals and the daily budget like a helper call's.
 - **Cost.** A search is one short call of the searching model plus the provider's search fee (Anthropic: 10 USD per
   1,000 searches at the time of writing), and the passages are read by the answer as tokens (about 2,500 at most).
-- **Domains.** Host names only, at most 40: a pasted address keeps its host without `www.` (`https://www.Inps.it/x`
-  is kept as `inps.it`, which covers `servizi2.inps.it` too), a name in another script its ASCII form. A platform
-  where anyone can have a site or publish pages (`github.io`, `blogspot.com` and Blogger's other endings such as
+- **Domains.** Host names only, at most 40: a pasted address keeps its host without `www.` (`https://www.Inps.it/x` is
+  kept as `inps.it`, which covers `servizi2.inps.it` too), a name in another script its ASCII form. A platform where
+  anyone can have a site or publish pages (`github.io`, `blogspot.com` and Blogger's other endings such as
   `blogspot.it`, `wordpress.com`, `sites.google.com`, `docs.google.com`, `drive.google.com`, `weebly.com`,
   `weeblysite.com`, `medium.com`, `netlify.app`, `vercel.app`, `pages.dev`, or a site on one) is refused (`400`,
   `reason: official_domain_platform`); so is a name that is not on a public ending (`intranet.local`,
-  `metadata.google.internal`, an IP address: `reason: official_domain_not_public`) and an ending names are
-  registered under (`co.uk`, `com.br`, `roma.it`: `reason: official_domain_public_suffix`), a government's own too
-  (`gov.it`, `gouv.fr`): which names under an ending belong to a government cannot be told from its letters (`go.it`
-  is Gorizia's, as `roma.it` is Rome's), so list each body's website (`interno.gov.it`). Addresses are matched with
-  the Public Suffix List, label by label: a listed website covers its subdomains within the same registered name, a
-  page on a platform is never read (a Google Site or Google Doc when `google.com` is listed), and a host the list does
-  not know is never read. An address in a list of results that is not on one of the listed websites is never read. `PUBLIC_ADMINISTRATION_DOMAINS` in `@m-ai-a/protocol` is a
-  starter list for Italian public administration (Normattiva, Gazzetta Ufficiale, Governo, Ministero dell'Interno,
-  ANPR, Agenzia delle Entrate, INPS, INAIL, Ministero della Salute, MIT, Portale dell'Automobilista, Esteri, Polizia
-  di Stato, Ministero del Lavoro, Ministero dell'Istruzione e del Merito, AgID, Garante privacy); add the region's own
-  site. Normattiva addresses that search indexes rewrite (the URN cut at its `;`) are read as Normattiva serves them.
+  `metadata.google.internal`, an IP address: `reason: official_domain_not_public`) and an ending names are registered
+  under (`co.uk`, `com.br`, `roma.it`, `go.it`: `reason: official_domain_public_suffix`). Whether an ending belongs to a
+  government cannot be told from its letters (`go.it` is Gorizia's, as `roma.it` is Rome's), so only the endings whose
+  registry lets public bodies alone register under them may be listed whole, and then cover every name under them:
+  `gov.it` (AgID: public administrations only), `gov.uk`, `gouv.fr`, `gob.es`, `govt.nz` and `go.jp`
+  (`GOVERNMENT_SUFFIXES` in the server, each with its registry's source; others, such as `gv.at`, are added once their
+  registry's rule is confirmed). Otherwise list each body's website (`interno.gov.it`). Addresses are matched with the
+  Public Suffix List, label by label: a listed website covers its subdomains within the same registered name, a page on
+  a platform is never read (a Google Site or Google Doc when `google.com` is listed), and a host the list does not know
+  is never read. An address in a list of results that is not on one of the listed websites is never read.
+  `PUBLIC_ADMINISTRATION_DOMAINS` in `@m-ai-a/protocol` is a starter list for Italian public administration (Normattiva,
+  Gazzetta Ufficiale, Governo, Ministero dell'Interno, ANPR, Agenzia delle Entrate, INPS, INAIL, Ministero della Salute,
+  MIT, Portale dell'Automobilista, Esteri, Polizia di Stato, Ministero del Lavoro, Ministero dell'Istruzione e del
+  Merito, AgID, Garante privacy); add the region's own site. Normattiva addresses that search indexes rewrite (the URN
+  cut at its `;`) are read as Normattiva serves them.
 - **Privacy.** The search words the model writes go to the model provider (as any tool call), which passes them to
   its search engine. Before they leave the server, e-mail addresses, phone numbers, tax codes, IBANs, VAT and card
   numbers are taken out of them, whatever the assistant's masking setting, and so are a signed-in visitor's own
