@@ -46,10 +46,12 @@ import {
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
+import { Toggle } from "@m-ai-a/ui/components/toggle";
+import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@m-ai-a/ui/components/tooltip";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { PortalContainer } from "@m-ai-a/ui/lib/portal";
-import { AlertCircle, ArrowLeft, Bot, Inbox, LayoutGrid, Plus, Settings, SquareMousePointer } from "lucide-react";
+import { AlertCircle, ArrowLeft, Bold, Bot, Inbox, LayoutGrid, Plus, Settings, SquareMousePointer } from "lucide-react";
 import { useSession } from "../session/session";
 import { AppShell } from "../shell/AppShell";
 import { PrefsMenu } from "../shell/PrefsMenu";
@@ -390,7 +392,52 @@ function Components({ scheme }: { scheme: Scheme }) {
           </AlertDescription>
         </Alert>
       </Group>
+      <Group title="Toggle · ToggleGroup">
+        <Row>
+          <ToggleGroup type="single" variant="outline" defaultValue="30" aria-label={t("Period")}>
+            {[7, 30, 90].map((d) => (
+              <ToggleGroupItem key={d} value={String(d)}>
+                {t("{0} days", d)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <ToggleGroup type="single" defaultValue="7" aria-label="ToggleGroup default">
+            {[7, 30, 90].map((d) => (
+              <ToggleGroupItem key={d} value={String(d)}>
+                {t("{0} days", d)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <ToggleGroup type="single" variant="outline" size="sm" defaultValue="7" aria-label="ToggleGroup sm">
+            {[7, 30].map((d) => (
+              <ToggleGroupItem key={d} value={String(d)}>
+                {t("{0} days", d)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <Toggle aria-label="Toggle" defaultPressed>
+            <Bold aria-hidden="true" />
+          </Toggle>
+          <Toggle variant="outline" aria-label="Toggle outline">
+            <Bold aria-hidden="true" />
+          </Toggle>
+          <Toggle disabled aria-label="Toggle disabled">
+            <Bold aria-hidden="true" />
+          </Toggle>
+        </Row>
+      </Group>
       <Group title="Card">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>{t("Answers (deleted ones too)")}</CardDescription>
+              <CardTitle variant="figure">1.284</CardTitle>
+            </CardHeader>
+            <CardFooter>
+              <p className="text-sm text-muted-foreground">{t("Failed: {0} ({1})", 12, "1%")}</p>
+            </CardFooter>
+          </Card>
+        </div>
         <Card>
           <CardHeader>
             <CardTitle>{t("Widgets")}</CardTitle>

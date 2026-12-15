@@ -52,8 +52,9 @@ export interface CallOptions {
   signal?: AbortSignal;
 }
 
-export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json", [CONSOLE_HEADER]: "1" };
+/** One request, refused or not: the response when the server agreed, else an ApiError with its code. */
+async function request(path: string, opts: CallOptions, accept: string): Promise<Response> {
+  const headers: Record<string, string> = { Accept: accept, [CONSOLE_HEADER]: "1" };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
   const signedIn = bridgeCredential !== null && path.startsWith("/v1/");
   if (signedIn) headers.Authorization = `Bearer ${bridgeCredential}`;
@@ -71,16 +72,33 @@ export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
     if ((err as Error).name === "AbortError") throw err;
     throw new ApiError(0, "network", undefined, undefined, "network");
   }
-  if (res.status === 204 || res.status === 202) return undefined as T;
+  if (res.ok) return res;
   const body: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    const e = (body as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error;
-    const err = new ApiError(res.status, e?.code ?? "unknown", e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText);
-    if (res.status === 401 && signedIn) {
-      bridgeCredential = null;
-      onEnded?.();
-    }
-    throw err;
+  const e = (body as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error;
+  const err = new ApiError(res.status, e?.code ?? "unknown", e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText);
+  if (res.status === 401 && signedIn) {
+    bridgeCredential = null;
+    onEnded?.();
   }
-  return body as T;
+  throw err;
+}
+
+export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
+  const res = await request(path, opts, "application/json");
+  if (res.status === 204 || res.status === 202) return undefined as T;
+  return (await res.json().catch(() => null)) as T;
+}
+
+/** A file the server makes (a CSV export), saved by the browser under the server's name for it, else `fallbackName`. */
+export async function download(path: string, fallbackName: string, opts: CallOptions = {}): Promise<void> {
+  const res = await request(path, opts, "*/*");
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }

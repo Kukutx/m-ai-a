@@ -132,7 +132,7 @@ menu beside it under `/console/platform/`; the gallery has its own frame at `/co
 
 The components themselves are in `packages/ui/src/components/ui/` (button, input, field, card, alert, badge, table,
 dialog, sheet, dropdown menu, sidebar, empty, skeleton, spinner, checkbox, radio group, avatar, breadcrumb, tooltip,
-separator). A new one is added from shadcn's registry and then held to the same rules: tokens only, looks as variants.
+separator, toggle, toggle group). A new one is added from shadcn's registry and then held to the same rules: tokens only, looks as variants.
 
 ## Components and variants
 
@@ -147,6 +147,11 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
 - `Input`: `variant="otp"` (a one-time code: large, monospaced, spaced) and `variant="code"` (a recovery code).
 - `Label`: `variant="option"` (beside a checkbox or radio button: regular weight, may wrap).
 - `Empty`: `variant="outline"` (the dashed frame).
+- `Card`: `size="sm"` (less space inside, for a figure; as shadcn's newer card); `CardTitle variant="figure"` (a
+  large figure with digits of equal width).
+- `Toggle`, `ToggleGroup` (a choice of a few, such as the period of a page with figures): with `variant="outline"`
+  the chosen item has a border in the primary colour, 3:1 and more against the others (shadcn's grey fill alone is
+  about 1.1:1), and outlined items overlap by their border so the chosen one shows all of it.
 
 Other changes to shadcn's components, each marked `m-ai-a:` in the code:
 - Every fixed value moved to the tokens: the focus halo and ring widths, the checkbox and tooltip-arrow radii, the

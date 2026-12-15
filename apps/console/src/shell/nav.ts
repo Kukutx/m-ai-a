@@ -10,6 +10,7 @@ import {
   ChartLine,
   Clock,
   FlaskConical,
+  Gauge,
   Inbox,
   LayoutDashboard,
   ListChecks,
@@ -76,6 +77,7 @@ export const GROUPS: readonly Group[] = [
     pages: [
       { id: "team", title: msg("Team and sign-in"), icon: Users, perm: "security:manage", built: false },
       { id: "audit", title: msg("Audit log"), icon: ScrollText, perm: "security:manage", built: false },
+      { id: "usage", title: msg("Usage"), icon: Gauge, perm: "analytics:read", built: true },
       { id: "settings", title: msg("Settings"), icon: Settings, perm: "security:manage", built: false },
     ],
   },
