@@ -129,6 +129,8 @@ export interface ChatModel {
   readonly model: string;
   /** Accepts images in user turns. The router strips them (with a note) for models that do not. */
   readonly vision?: boolean;
+  /** With vision, the image formats it reads, when not all: the router strips the others (with a note). */
+  readonly imageTypes?: ReadonlySet<ImageInput["mediaType"]>;
   /** Context window in tokens, when known to be small; long inputs (files) are cut to fit it. */
   readonly contextTokens?: number | undefined;
   /** API address, when not the provider's default (reports tell local servers from cloud ones). */
@@ -187,4 +189,16 @@ export const isRetryableStatus = (status: number): boolean => status === 408 || 
 export function failsOver(status: number, message = ""): boolean {
   if (isRetryableStatus(status) || [401, 402, 403, 404].includes(status)) return true;
   return status === 400 && /credit balance|billing|quota|insufficient (funds|credit)|no models? (is |are )?loaded|model .{0,80}not (found|loaded)|model_not_found/i.test(message);
+}
+
+/**
+ * A provider's content filter refused the prompt with an error rather than with a refusal in the answer (see
+ * promptFiltered in openaiCompatible.ts): the request is at fault, and another deployment must not get round a filter
+ * the operator chose, so the router ends the call with it (no failover, nothing counted against the deployment).
+ */
+export class PromptFiltered extends ModelError {
+  constructor(status: number, detail: string) {
+    super(`upstream ${status}`, false, status, detail);
+    this.name = "PromptFiltered";
+  }
 }
