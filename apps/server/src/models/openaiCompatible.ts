@@ -1,6 +1,6 @@
 import type { Region } from "@m-ai-a/protocol";
 import type { ChatChunk, ChatModel, ChatRequest, ChatTurn, EmbeddingModel } from "./types.js";
-import { ModelError, failsOver, isRetryableStatus } from "./types.js";
+import { ModelError, PromptFiltered, failsOver, isRetryableStatus } from "./types.js";
 import { readSseData } from "./sse.js";
 import { errorText, readText, ResponseTooLarge, responseLimits } from "./limits.js";
 import { callDeadline, DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, streamError, type CallDeadline } from "./deadline.js";
@@ -107,6 +107,7 @@ export class OpenAICompatibleChat implements ChatModel {
     }
     if (!res.ok || !res.body) {
       const text = await errorText(res);
+      if (promptFiltered(res.status, text)) throw new PromptFiltered(res.status, text.slice(0, 300));
       throw new ModelError(`upstream ${res.status}`, failsOver(res.status, text), res.status, text.slice(0, 300));
     }
     const calls = new Map<number, { id: string; name: string; args: string }>();
@@ -229,6 +230,39 @@ export function toOpenAIMessages(turns: ChatTurn[]): Record<string, unknown>[] {
     }
   }
   return out;
+}
+
+/**
+ * `error.code` of a 400 with which a content filter refuses the prompt: Azure OpenAI and Foundry Models (`content_filter`,
+ * "Content filtering", scenario "Inappropriate input prompt"), OpenAI (the policy codes of its ResponseError, which its
+ * Chat Completions errors carry too: `invalid_prompt` is the usage-policy flag).
+ */
+const FILTERED_PROMPT_CODES = new Set(["content_filter", "invalid_prompt", "bio_policy", "misalignment_policy_violation", "image_content_policy_violation"]);
+
+/** OpenRouter's `error.metadata.error_type` of a 403 that a content filter or the model's refusal caused. */
+const FILTERED_PROMPT_TYPES = new Set(["content_policy_violation", "refusal"]);
+
+/**
+ * Whether an error answer is a content filter refusing the prompt, as the provider documents it (Anthropic and Gemini
+ * refuse inside the answer instead): a 400 with one of FILTERED_PROMPT_CODES, or from LiteLLM's proxy its
+ * `ContentPolicyViolationError` or a guardrail's "Violated guardrail policy"; a 403 from OpenRouter with one of
+ * FILTERED_PROMPT_TYPES, or the input its moderation flagged (`flagged_input`). OpenRouter's guardrails answer
+ * `permission_denied`, as does an account without access: that 403 still fails over.
+ */
+export function promptFiltered(status: number, body: string): boolean {
+  if (status !== 400 && status !== 403) return false;
+  let error: { code?: unknown; message?: unknown; metadata?: { error_type?: unknown; flagged_input?: unknown } } | null;
+  try {
+    error = (JSON.parse(body) as { error?: typeof error } | null)?.error ?? null;
+  } catch {
+    return false;
+  }
+  if (!error || typeof error !== "object") return false;
+  if (status === 403) return FILTERED_PROMPT_TYPES.has(String(error.metadata?.error_type)) || typeof error.metadata?.flagged_input === "string";
+  if (typeof error.code === "string" && FILTERED_PROMPT_CODES.has(error.code)) return true;
+  const message = error.message;
+  if (typeof message === "string") return message.startsWith("litellm.ContentPolicyViolationError");
+  return (message as { error?: unknown } | null)?.error === "Violated guardrail policy";
 }
 
 /**

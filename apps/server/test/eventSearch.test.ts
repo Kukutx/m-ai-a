@@ -14,7 +14,7 @@ import { eventsInRange, type PeriodEvents } from "../src/knowledge/retrieve.js";
 import { createLogger } from "../src/lib/log.js";
 import type { SourcePassage } from "../src/models/types.js";
 import { INVALID_PERIOD, knowledgeSearch, periodOf } from "../src/runs/answer.js";
-import { sourcesBlock } from "../src/runs/prompt.js";
+import { citedAnswer, sourcesBlock } from "../src/runs/prompt.js";
 import { searchToolDef } from "../src/runs/tools.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -276,6 +276,28 @@ describe.skipIf(!DB)("events of a period (postgres)", () => {
     expect(titles(await list("2026-12-18", "2026-12-18"))).toEqual(["Portale Digital City - Restyling Demo"]);
     expect((await list("2026-12-20", "2026-12-20", ["public"], [pages])).events.map((e) => e.url)).toEqual(["https://example.com/natale-in-jazz"]);
     expect(await list("2026-12-20", "2026-12-20", ["public"], [])).toEqual({ total: 0, events: [] });
+  });
+
+  it("cites two events of one source that link to one calendar page under their own numbers", async () => {
+    const calendar = (await createSource(sql, tenant, { name: "Calendario", type: "manual", url: null, access: ["public"], maxPages: 100 })).id;
+    for (const [externalId, title] of [["c1", "Mostra di fotografia"], ["c2", "Concerto di primavera"]] as const) {
+      await upsertDocument(deps(), { id: calendar, tenant_id: tenant, access: ["public"] }, { externalId, title, url: "https://example.com/calendario", content: `${title}. Programma e informazioni.`, eventStart: "2027-03-20" });
+    }
+    const sources: SourcePassage[] = [];
+    const search = knowledgeSearch(sources, async () => [], { period: (p) => eventsInRange(sql, { tenantId: tenant, sourceIds: [calendar], access: ["public"] }, p) });
+    await search("eventi", { from: "2027-03-20", to: "2027-03-20" });
+    expect(sources.map((s) => [s.index, s.title])).toEqual([
+      [1, "Mostra di fotografia"],
+      [2, "Concerto di primavera"],
+    ]);
+    const r = citedAnswer("Sabato apre la mostra [1] e c'è il concerto [2].", sources);
+    expect(r.text).toBe("Sabato apre la mostra [1] e c'è il concerto [2].");
+    expect(r.citations.map((c) => [c.index, c.title])).toEqual([
+      [1, "Mostra di fotografia"],
+      [2, "Concerto di primavera"],
+    ]);
+    // The list says which source each event is in.
+    expect(sources.map((s) => s.sourceId)).toEqual([calendar, calendar]);
   });
 
   it("updates the days of an unchanged document without splitting it again, and forgets them when the source drops them", async () => {
