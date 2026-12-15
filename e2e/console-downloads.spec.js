@@ -79,7 +79,8 @@ test("a visitor's image shows and its PDF downloads, and the conversations expor
   const [ndjson, exported] = await Promise.all([
     page.waitForEvent("download"),
     page.waitForResponse((r) => r.url().includes("/v1/admin/conversations/export")),
-    page.getByRole("button", { name: "Export last 30 days (NDJSON)" }).click(),
+    // 1.0.51: the formats in a group named "Export the last 30 days:".
+    page.getByRole("group", { name: "Export the last 30 days:" }).getByRole("button", { name: "NDJSON", exact: true }).click(),
   ]);
   expect(exported.headers()["content-security-policy"]).toBe(SANDBOX);
   expect(ndjson.suggestedFilename()).toBe("conversations.ndjson");
