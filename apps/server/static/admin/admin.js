@@ -1,6 +1,6 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules, no build step; talks only to /v1/admin/*. Pages live in views/, shared code in lib/.
-import { allowed, finishSso, loginView, me, signedIn, signOut } from "./lib/auth.js";
+import { allowed, finishSso, loginView, me, sessionEnded, signedIn, signOut } from "./lib/auth.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
@@ -168,7 +168,8 @@ function render(error) {
   if (!me) {
     signedIn().catch((err) => {
       sessionStorage.removeItem(KEY);
-      render(errorText(err));
+      // The tab's session ended meanwhile (it expired or was revoked): sign in again, without an error.
+      render(err?.status === 401 ? sessionEnded() : errorText(err));
     });
     return;
   }

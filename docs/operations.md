@@ -55,6 +55,22 @@ Answers stream as Server-Sent Events. Proxies in front of the server must not
 buffer responses and must allow long-lived requests (ingress-nginx:
 `proxy-buffering: "off"`, `proxy-read-timeout: "3600"`).
 
+### Images of the sign-in page
+
+The sign-in page's logos, picture and background (*Settings → Theme and sign-in
+page*, 1.0.51) are addresses on the console's own server, such as
+`/immagini/logo.png`: the console loads images from there only
+(`img-src 'self'`). The server has no folder for them, so the reverse proxy in
+front of it publishes them on the same name, under a path the server does not
+use: `/immagini/` is fine; not `/admin/`, `/console/`, `/v1/`, `/auth/`,
+`/widget/`, `/demo`, `/mcp`, `/healthz`, `/readyz` or `/metrics`. With the
+single-server Caddy, mount the folder into the `caddy` service and serve it
+with a `handle_path /immagini/*` block (`root` and `file_server`) before the
+`reverse_proxy` of the site. Then check that
+`curl -I https://<your host>/immagini/logo.png` answers `200` with an image
+type, and save the addresses in the settings. An image that does not load is
+left out of the page.
+
 ### Checking a deployment
 
 After installing on a new server and after every upgrade, check the server
@@ -641,6 +657,7 @@ operators manage them over the platform API:
 | `POST /v1/platform/tenants/{id}/keys` `{ name }` | Recovery admin key for a tenant locked out of its console. |
 | `DELETE /v1/platform/tenants/{id}` | Delete the tenant and all its data. Only after suspending it. |
 | `GET`, `PATCH /v1/platform/vendor` | The vendor settings of the installation (1.0.45): who supplies and runs it, shown to every tenant. With the platform API on, or more than one tenant, only the operator changes them, here; each change is in every tenant's audit log ([API](api.md#vendor-settings)). |
+| `GET`, `PATCH /v1/platform/sign-in-page`, `/v1/platform/console-theme` | The console's sign-in page (texts, images, who provides the service) and the consoles' theme (1.0.51), by the same rules as the vendor settings ([API](api.md#sign-in-page-and-console-theme)). |
 
 A **suspended** tenant keeps its data, but its widgets disappear (within
 5 seconds), and its admin keys, MCP keys, console sessions and single sign-on

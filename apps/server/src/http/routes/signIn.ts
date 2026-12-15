@@ -146,7 +146,14 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       const link = await usableLink(body.token, requestMeta(c).ipKey);
-      const info: PasswordLinkInfo = { email: link.account.email, organisation: link.account.tenant_name, purpose: link.purpose, expiresAt: link.expires_at.toISOString() };
+      const [tenants] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM (SELECT 1 FROM tenants LIMIT 2) t`;
+      const info: PasswordLinkInfo = {
+        email: link.account.email,
+        organisation: link.account.tenant_name,
+        purpose: link.purpose,
+        expiresAt: link.expires_at.toISOString(),
+        sharedInstallation: tenants!.n > 1,
+      };
       return c.json(info);
     });
 

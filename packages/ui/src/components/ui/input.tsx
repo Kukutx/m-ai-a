@@ -3,6 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "../../lib/utils"
 
 // m-ai-a: `code` is a field for a recovery code, `otp` for a one-time code (spaced digits); both large and monospaced.
+// `inputSize="lg"`: the sign-in pages' fields (the designer's 50 px; a one-time code 64 px, in large heading digits).
 const inputVariants = cva("", {
   variants: {
     variant: {
@@ -10,24 +11,40 @@ const inputVariants = cva("", {
       code: "h-11 font-mono text-lg md:text-lg",
       otp: "h-11 font-mono text-lg tracking-code md:text-lg",
     },
+    inputSize: {
+      default: "",
+      lg: "h-12.5 rounded-xl px-3.5 text-base md:text-base",
+    },
   },
+  compoundVariants: [
+    { variant: "otp", inputSize: "lg", class: "h-16 text-center font-heading text-3xl font-semibold md:text-3xl" },
+    { variant: "code", inputSize: "lg", class: "h-14 text-center md:text-lg" },
+  ],
   defaultVariants: {
     variant: "default",
+    inputSize: "default",
   },
 })
 
-function Input({ className, type, variant = "default", ...props }: React.ComponentProps<"input"> & VariantProps<typeof inputVariants>) {
+function Input({
+  className,
+  type,
+  variant = "default",
+  inputSize = "default",
+  ...props
+}: React.ComponentProps<"input"> & VariantProps<typeof inputVariants>) {
   return (
     <input
       type={type}
       data-slot="input"
       data-variant={variant}
+      data-size={inputSize}
       className={cn(
         // m-ai-a: the designer's field: the field surface, the theme's control border (at 3:1), a larger radius.
         "h-9 w-full min-w-0 rounded-lg border-(length:--control-border) border-input bg-field px-3 py-1 text-base transition-[color,box-shadow] outline-none selection:bg-primary selection:text-primary-foreground file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-placeholder disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
         "focus-visible:border-ring focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50",
         "aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40",
-        inputVariants({ variant }),
+        inputVariants({ variant, inputSize }),
         className
       )}
       {...props}

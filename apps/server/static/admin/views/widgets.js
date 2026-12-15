@@ -1,5 +1,6 @@
 import { allowed, isOwner } from "../lib/auth.js";
-import { contrast, currentBrand, shadeForWhite } from "../lib/brand.js";
+import { currentBrand, shadeForWhite } from "../lib/brand.js";
+import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { address, api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readOnly, safely, savedMeanwhile, showError, THEMES } from "../lib/ui.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";

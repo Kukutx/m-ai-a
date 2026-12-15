@@ -192,9 +192,11 @@ organisation if it works with any accent; the contrast test runs every pair with
 
 | Screen | File |
 |---|---|
-| Sign-in (e-mail and password, single sign-on, admin key, forgot password) | `src/signin/SignIn.tsx` |
-| Frame of every sign-in step (brand, card, language and theme, help) | `src/signin/AuthLayout.tsx` |
-| Two-step verification: code, recovery code | `src/signin/SignIn.tsx` (`SecondFactorStep`), `src/signin/CodeField.tsx` |
+| Sign-in, joined to the session (e-mail and password, single sign-on, admin key, forgot password) | `src/signin/SignIn.tsx` |
+| Every sign-in step in the designer's sign-in look, drawn from what it is given: sign-in with the other ways folded, two-step verification, set up two-step, forgot password and its e-mail, a set-password link (invitation, new password), a link no longer valid, a recovery code used | `src/signin/screens.tsx` |
+| Their shared pieces: e-mail and password fields ("Show"), the account after a right password, the new password's rules, the other ways | `src/signin/parts.tsx` |
+| Frame of every sign-in step (the installation's texts, logo, picture and mascot; card; language and theme; help) | `src/signin/AuthLayout.tsx` |
+| Two-step verification: code, recovery code | `src/signin/screens.tsx` (`SecondFactorStep`), `src/signin/CodeField.tsx` |
 | Set up the authenticator app (QR code, key, code) | `src/signin/TotpEnrolment.tsx` |
 | Recovery codes, shown once | `src/signin/RecoveryCodes.tsx` |
 | The frame of the console: side menu by category with the organisation's mark, a bar on phones that opens it as a sheet, account menu | `src/shell/AppShell.tsx`, menu entries in `src/shell/nav.ts` |
@@ -202,10 +204,12 @@ organisation if it works with any accent; the contrast test runs every pair with
 | Widgets (read-only list; cards on phones, a table on computers) | `src/pages/WidgetsPage.tsx` |
 | A page not moved yet ("still in the classic console"), page not found | `src/pages/ClassicPage.tsx` |
 | The component gallery | `src/gallery/Gallery.tsx` |
+| Every sign-in step in each state, the installation's page tried from the address (`?screen=`, texts, images, theme, colour) | `src/gallery/SignInGallery.tsx` |
 
 Addresses (`src/router.tsx`): the organisation's pages at `/console/<page>` inside its frame (`AppShell`, the
 organisation's menu and brand). The platform area, Proxima's view of every organisation, will get its own frame and
-menu beside it under `/console/platform/`; the gallery has its own frame at `/console/gallery`.
+menu beside it under `/console/platform/`; the gallery has its own frame at `/console/gallery`, and the sign-in steps
+at `/console/gallery/sign-in`.
 
 The components themselves are in `packages/ui/src/components/ui/` (button, input, field, card, alert, badge, table,
 dialog, sheet, dropdown menu, sidebar, empty, skeleton, spinner, checkbox, radio group, switch, avatar, breadcrumb,
@@ -224,8 +228,17 @@ Variants added to shadcn's, each marked `m-ai-a:` in the code:
   text, with no box), `wrap` (a long label wraps instead of running out of the button, its icon beside the first
   word; the button keeps the box of its size, as tall with an icon or a spinner as without; the sign-in screens use
   it).
-- `Input`: `variant="otp"` (a one-time code: large, monospaced, spaced) and `variant="code"` (a recovery code).
-- `Label`: `variant="option"` (beside a checkbox or radio button: regular weight, may wrap).
+- `Button`: `size="xl"` (the sign-in pages' main actions, 52 px tall at the normal density) and `variant="field"`
+  (drawn like a field: the language menu at the foot of the sign-in card).
+- `Input`: `variant="otp"` (a one-time code: large, monospaced, spaced) and `variant="code"` (a recovery code);
+  `inputSize="lg"` (the sign-in pages' fields, 50 px tall, a 64 px code). `InputGroup` puts an icon before a field
+  and an action in it (`InputGroupButton`, such as "Show").
+- `Label`: `variant="option"` (beside a checkbox or radio button: regular weight, may wrap) and `variant="strong"`
+  (a field's name on the sign-in pages: semibold, in the heading colour).
+- `Alert`: `variant="warning"` (a session that ended: her warning colour with a line at the start) and
+  `variant="info"` (the tint, text in the primary).
+- `Badge`: `variant="eyebrow"` (the line above the sign-in page's title: the primary, upper case, label tracking).
+- `IconTile`: a step's icon on a soft square (`brand`, `success`, `warning`, `destructive`; `size="sm"` in a row).
 - `Empty`: `variant="outline"` (the dashed frame).
 - `Card`: `size="sm"` (less space inside, for a figure; as shadcn's newer card); `CardTitle variant="figure"` (a
   large figure with digits of equal width) and `variant="figure-fit"` (a long figure, such as two numbers, kept on one

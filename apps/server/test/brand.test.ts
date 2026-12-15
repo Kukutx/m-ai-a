@@ -1,5 +1,5 @@
 /** Console brand: validation, the settings API, the caller's brand and the public sign-in brand; renaming API keys. */
-import { BRAND_LOGO_MAX_BYTES, ConsoleBrand, ConsoleBrandPatch, isSafeContact } from "@m-ai-a/protocol";
+import { BRAND_LOGO_MAX_BYTES, ConsoleBrand, ConsoleBrandPatch, isSafeContact, SignInPage } from "@m-ai-a/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { routePermission } from "../src/auth/permissions.js";
@@ -7,6 +7,12 @@ import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
+
+/**
+ * What the sign-in page reads besides the organization's brand (1.0.51): the installation's sign-in page (nothing set:
+ * every field null) and the theme it is drawn in. Both belong to the installation, so a shared one sends them too.
+ */
+const SIGN_IN_PAGE = { page: Object.fromEntries(Object.keys(SignInPage.shape).map((k) => [k, null])), theme: "m-ai-a" };
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { defaultLanguage, setDefaultLanguage } from "../src/i18n/messages.js";
@@ -153,11 +159,12 @@ describe.skipIf(!DB)("console brand (postgres)", () => {
 
   it("starts with the product default everywhere", async () => {
     expect((await admin("GET", "/settings", undefined, 200)).brand).toEqual(DEFAULT_BRAND);
-    expect((await admin("GET", "/me", undefined, 200)).brand).toEqual(DEFAULT_BRAND);
+    // The signed-in console also gets the installation's theme with the brand.
+    expect((await admin("GET", "/me", undefined, 200)).brand).toEqual({ ...DEFAULT_BRAND, theme: "m-ai-a" });
     const r = await app.request("/auth/brand");
     expect(r.status).toBe(200);
     // The installation language (DEFAULT_LANGUAGE, 1.0.43) comes with it, for the console before sign-in.
-    expect(await r.json()).toEqual({ ...DEFAULT_BRAND, logoUrl: null, language: "en" });
+    expect(await r.json()).toEqual({ ...DEFAULT_BRAND, logoUrl: null, language: "en", ...SIGN_IN_PAGE });
     expect(r.headers.get("cache-control")).toBe("public, max-age=60");
   });
 
@@ -187,7 +194,7 @@ describe.skipIf(!DB)("console brand (postgres)", () => {
     expect(two.brand).toEqual({ ...DEFAULT_BRAND, accentColor: "#1a5fb4", logo: png, supportContact: "IT help desk, ext. 1234" });
     const three = await admin("PATCH", "/settings", { weeklyDigest: true }, 200);
     expect(three.brand).toEqual(two.brand);
-    expect((await admin("GET", "/me")).brand).toEqual(two.brand);
+    expect((await admin("GET", "/me")).brand).toEqual({ ...two.brand, theme: "m-ai-a" });
     const log = await admin("GET", "/audit-log?action=settings.update", undefined, 200);
     expect(log.items).toHaveLength(3);
     expect(log.items[2].changes.brand).toMatchObject({ name: "City of Example", accentColor: "#1A5FB4" });
@@ -216,9 +223,9 @@ describe.skipIf(!DB)("console brand (postgres)", () => {
     const own = (await admin("GET", "/settings")).brand;
     const r = await app.request("/auth/brand");
     const body = await r.json();
-    expect(body).toEqual({ ...own, logoUrl: expect.stringMatching(/^\/auth\/brand\/logo\?v=/), language: "en" });
-    // The brand and the installation language, nothing else.
-    expect(Object.keys(body).sort()).toEqual(["accentColor", "language", "logo", "logoUrl", "name", "subtitle", "supportContact"]);
+    expect(body).toEqual({ ...own, logoUrl: expect.stringMatching(/^\/auth\/brand\/logo\?v=/), language: "en", ...SIGN_IN_PAGE });
+    // The brand, the installation language and what the sign-in page shows (its texts and images, its theme), nothing else.
+    expect(Object.keys(body).sort()).toEqual(["accentColor", "language", "logo", "logoUrl", "name", "page", "subtitle", "supportContact", "theme"]);
     const etag = r.headers.get("etag")!;
     expect(etag).toMatch(/^W\/"/);
     expect((await app.request("/auth/brand", { headers: { "if-none-match": etag } })).status).toBe(304);
@@ -226,9 +233,20 @@ describe.skipIf(!DB)("console brand (postgres)", () => {
     const changed = await app.request("/auth/brand", { headers: { "if-none-match": etag } });
     expect(changed.status).toBe(200);
     expect((await changed.json()).subtitle).toBe("Back office");
+    // A set-password link says whether the installation has several organizations (the page names the link's only then).
+    const person = await admin("POST", "/users", { email: "link@brand.example", role: "editor" }, 201);
+    const linkCheck = async () => {
+      const { url } = await admin("POST", `/users/${person.id}/password-link`, { purpose: "invite", send: false }, 200);
+      const token = new URL(url.replace("#/set-password", "set-password")).searchParams.get("token");
+      const r = await app.request("/auth/password-link/check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) });
+      expect(r.status).toBe(200);
+      return (await r.json()) as { organisation: string; sharedInstallation: boolean };
+    };
+    expect(await linkCheck()).toMatchObject({ organisation: "Brand", sharedInstallation: false });
     // A second organization: the sign-in page cannot know whose it is.
     await createTenant(sql, "Other");
-    expect(await (await app.request("/auth/brand")).json()).toEqual({ ...DEFAULT_BRAND, logoUrl: null, language: "en" });
+    expect(await linkCheck()).toMatchObject({ organisation: "Brand", sharedInstallation: true });
+    expect(await (await app.request("/auth/brand")).json()).toEqual({ ...DEFAULT_BRAND, logoUrl: null, language: "en", ...SIGN_IN_PAGE });
     expect((await admin("GET", "/me")).brand.subtitle).toBe("Back office");
   });
 
