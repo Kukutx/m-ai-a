@@ -414,7 +414,7 @@ describe("how the model sees and cites them", () => {
   it("is told the fixed clause in the answer's language, in every language", () => {
     expect(officialNote("it")).toContain("«Questa informazione non è presente nel sito: l'ho presa dal sito {source} ({link}).»");
     expect(officialNote("en")).toContain("«This information is not on the site: I took it from the website of {source} ({link}).»");
-    for (const l of ["de", "en", "es", "fr", "it", "ja", "pt", "zh"]) {
+    for (const l of ["ar", "de", "en", "es", "fr", "it", "ja", "pt", "ro", "sl", "sq", "uk", "zh"]) {
       const clause = messages(l).officialNotOnSite;
       expect(clause, l).toContain("{source}");
       expect(clause, l).toContain("{link}");

@@ -102,6 +102,11 @@ describe("AI notice: says the answers come from AI", () => {
       fr: "Les réponses sont générées par une intelligence artificielle.",
       de: "Die Antworten stammen von künstlicher Intelligenz.",
       pt: "As respostas são geradas por inteligência artificial.",
+      sl: "Odgovore pripravlja umetna inteligenca.",
+      ro: "Acest asistent folosește inteligență artificială.",
+      sq: "Ky asistent përdor inteligjencë artificiale.",
+      ar: "يستخدم المساعد الذكاء الاصطناعي.",
+      uk: "Відповіді створює штучний інтелект.",
       zh: "回答由人工智能生成，可能有误。",
       ja: "回答は人工知能によって生成されます。",
     };
@@ -234,9 +239,10 @@ describe("confirmations hold for what they covered", () => {
       const offConfirmed = confirmedOn(off, "privacy_review");
       expect(itemIn(withAck({ enabled: true }), "privacy_review", offConfirmed).state).toBe("todo");
       expect(itemIn(withAck({ enabled: false, texts: { it: "Altro testo, non mostrato" }, reaskDays: 30 }), "privacy_review", offConfirmed).state).toBe("confirmed");
-      // A widget confirmed on 1.0.45 keeps its confirmation after the upgrade: the same fingerprint, computed with the
-      // 1.0.45 code for this context.
-      expect(fingerprint(checkById("privacy_review")!, ready(), null)).toBe("vENzL0xgq5MukYiKroj8YpEMv7wHwIz4yUWikeL-qQA");
+      // Adding built-in acknowledgement texts changes what visitors can read and reopens the review.
+      const current = fingerprint(checkById("privacy_review")!, ready(), null);
+      expect(current).not.toBe("vENzL0xgq5MukYiKroj8YpEMv7wHwIz4yUWikeL-qQA"); // 1.0.45
+      expect(current).toBe("-Ev4ttpfK06bXo0zqG480N7qSgRcuYTQF_F5--eiYnk"); // 1.0.49
       // Nothing else asked before it (1.0.46), said or not: a widget confirmed before keeps its confirmation.
       expect(itemIn(withAck({ alsoBefore: [] }), "privacy_review", c).state).toBe("confirmed");
       const both = confirmedOn(withAck({ alsoBefore: ["search", "conversation"] }), "privacy_review");

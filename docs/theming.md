@@ -239,8 +239,8 @@ hint on hover included.
 
 ## Languages
 
-The widget's own texts (buttons, labels, notices) exist in eight languages: `en`, `it`, `zh`, `es`, `fr`, `de`,
-`ja`, `pt`. English is in the chat UI file. Each other language is a file next to it, `i18n/<code>.json`, fetched
+The widget's own texts (buttons, labels, notices) exist in thirteen languages: `en`, `it`, `zh`, `es`, `fr`, `de`,
+`ja`, `pt`, `sl`, `ro`, `sq`, `ar`, `uk`. English is in the chat UI file. Each other language is a file next to it, `i18n/<code>.json`, fetched
 only for the language in use: the loader asks for it together with the chat UI, so the panel opens in that
 language. If the file cannot be read, the widget's own texts are in English; nothing else changes.
 

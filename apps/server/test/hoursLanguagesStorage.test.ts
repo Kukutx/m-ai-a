@@ -110,7 +110,7 @@ describe("nothing changes while nothing new is set", () => {
 describe("server texts and forms of address", () => {
   it("records each language's usual form", () => {
     const forms = Object.fromEntries(LANGUAGES.map((l) => [l, (LANGUAGE_FILES[l].address as LanguageAddress).default]));
-    expect(forms).toEqual({ en: undefined, it: "informal", zh: "informal", es: "informal", fr: "formal", de: "formal", ja: "formal", pt: "informal" });
+    expect(forms).toEqual({ en: undefined, it: "informal", zh: "informal", es: "informal", fr: "formal", de: "formal", ja: "formal", pt: "informal", sl: "formal", ro: "formal", sq: "formal", ar: "formal", uk: "formal" });
     expect(LANGUAGE_FILES.en.address).toEqual({});
   });
 

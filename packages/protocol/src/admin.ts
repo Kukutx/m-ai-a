@@ -994,6 +994,11 @@ export const PRIVACY_ACK_TEXTS: Readonly<Record<string, string>> = {
   de: "Ich habe die [Datenschutzhinweise] gelesen",
   ja: "[プライバシーポリシー]を読みました",
   pt: "Li o [aviso de privacidade]",
+  sl: "Prebral/-a sem [obvestilo o varstvu osebnih podatkov]",
+  ro: "Am citit [informarea privind confidențialitatea]",
+  sq: "Kam lexuar [njoftimin për privatësinë]",
+  ar: "لقد قرأت [سياسة الخصوصية]",
+  uk: "Підтверджую ознайомлення з [політикою конфіденційності]",
 };
 
 /** Styles of the floating button (1.0.48): see `launcherStyle`. */

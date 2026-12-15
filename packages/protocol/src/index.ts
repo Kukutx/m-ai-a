@@ -301,9 +301,14 @@ export const PublicWidgetConfig = z.object({
   /**
    * The privacy acknowledgement asked before the first question (1.0.43); absent or null = none. Texts are
    * as saved, per language (`[words]` link `url`, `[words](https://…)` another page); a language without
-   * one uses the widget's built-in text. Keep `version` (and when it was given, for `reaskDays`) with the
-   * visitor's other stored data: a new version is asked again. `url` is the main notice; a language whose `texts`
-   * version has its own `privacyUrl` (1.0.43) links that one, and the version covers it.
+   * one uses the widget's built-in text. Keep the version acknowledged (and when it was given, for `reaskDays`) with
+   * the visitor's other stored data: a new version is asked again. `url` is the main notice; a language whose `texts`
+   * version has its own `privacyUrl` (1.0.43) links that one.
+   *
+   * Each visitor acknowledges the version of the notice they are shown (1.0.50): `version` is the main notice's (the
+   * widget's main language, and every language without a text or an address of its own), `versions[L]` that of a
+   * language L shown another one. A text or an address of one language changes only its own version. The refusal
+   * (428 `privacy_ack_required`) always carries the version of the session's language.
    */
   privacyAck: z
     .object({
@@ -312,6 +317,14 @@ export const PublicWidgetConfig = z.object({
       texts: z.record(z.string(), z.string()),
       /** Ask again after this many days; null = only when the version changes. */
       reaskDays: z.number().int().nullable(),
+      /** The version of each language whose visitors are shown another notice than the main one (1.0.50); absent = none. */
+      versions: z.record(z.string(), z.string()).optional(),
+      /**
+       * Until 1.1 (1.0.50): the one version 1.0.49 gave these settings, and the languages whose visitors are still shown
+       * the notice it covered (a visitor shown the main notice counts as one in the main language). An acknowledgement of it
+       * kept by such a visitor counts as one of their current version; absent = none counts.
+       */
+      earlier: z.object({ version: z.string(), languages: z.array(z.string()) }).optional(),
     })
     .nullable()
     .optional(),
