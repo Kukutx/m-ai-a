@@ -128,7 +128,7 @@ export const ChannelConnection = z.object({
   secrets: z.record(z.string(), z.boolean()),
   /** Secret fields saved under another SECRET_KEY: enter them again. */
   secretsUnreadable: z.boolean(),
-  /** Generated fields the console shows to copy at the provider (a verify token, say). */
+  /** Generated fields the console shows to copy at the provider (a verify token, say); empty for a role without config:write. */
   generated: z.record(z.string(), z.string()),
   /** The address the provider calls (this server's PUBLIC_BASE_URL). */
   webhookUrl: z.string(),

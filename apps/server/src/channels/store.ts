@@ -231,13 +231,18 @@ export async function noteConnection(sql: Tx, widgetId: string, what: { in?: tru
     WHERE widget_id = ${widgetId}`;
 }
 
-/** The connection for the admin API: secrets as set or not, generated values shown only where the provider needs them. */
+/**
+ * The connection for the admin API: secrets as set or not, generated values shown only where the provider needs them,
+ * and only to those who may change the connection (`showGenerated`: config:write). A verify token can be what checks a
+ * gateway's calls, and the simulator's signing secret plays incoming messages: a role that only reads must not hold them.
+ */
 export async function toChannelConnection(
   sql: Tx,
   row: ConnectionRow,
   adapter: ChannelAdapter,
   widget: Pick<WidgetRow, "paused_at">,
   deps: { key: Buffer; publicBaseUrl: string },
+  showGenerated: boolean,
 ): Promise<ChannelConnection> {
   const secrets = secretsOf(deps.key, row);
   const settings = settingsOf(adapter, row.settings ?? {});
@@ -253,7 +258,7 @@ export async function toChannelConnection(
     settings,
     secrets: Object.fromEntries(adapter.fields.filter((f) => f.kind === "secret").map((f) => [f.name, Boolean(secrets?.[f.name])])),
     secretsUnreadable: isUnreadable(deps.key, row.secrets_enc),
-    generated: Object.fromEntries(adapter.fields.filter((f) => f.kind === "generated" && f.shown && secrets?.[f.name]).map((f) => [f.name, secrets![f.name]!])),
+    generated: showGenerated ? Object.fromEntries(adapter.fields.filter((f) => f.kind === "generated" && f.shown && secrets?.[f.name]).map((f) => [f.name, secrets![f.name]!])) : {},
     webhookUrl: webhookUrlOf(deps.publicBaseUrl, row.widget_id),
     missing: missingFields(adapter, settings, secrets),
     status: {

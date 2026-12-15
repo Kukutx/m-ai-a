@@ -255,7 +255,8 @@ function connectionForm(w, c, assistants, adapters) {
       // Write-only: the saved value is never shown, only that there is one.
       input = h("input", { name: `secrets.${f.name}`, type: "password", autocomplete: "off", placeholder: c?.secrets?.[f.name] ? tx("Saved: leave empty to keep it") : "" });
     } else if (f.kind === "generated") {
-      if (!f.shown) return null;
+      // Shown only to those who may change the channel (the server sends it to them alone).
+      if (!f.shown || !write) return null;
       return readout(label, c?.generated?.[f.name] ?? "", hint);
     } else if (f.kind === "readonly") {
       return value ? readout(label, String(value), hint, false) : null;

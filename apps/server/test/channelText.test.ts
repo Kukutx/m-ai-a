@@ -46,11 +46,11 @@ describe("channel text", () => {
 
   it("escapes everything the HTML markup does not use, also inside links and code", () => {
     const out = toChannelText('A <script>alert("x")</script> & [x](https://example.com/?q="a"<b>) `<i>`', "html");
-    expect(out).not.toMatch(/<script|<\/script|<i>(?!<)/);
+    expect(out).not.toMatch(/<script|<\/script|<i>(?!<)/i);
     expect(out).toContain("&lt;script&gt;");
     expect(out).toContain("<code>&lt;i&gt;</code>");
     // Only the tags the converter writes, all closed.
-    const tags = [...out.matchAll(/<\/?([a-z]+)[^>]*>/g)].map((m) => m[1]);
+    const tags = [...out.matchAll(/<\/?([a-z]+)[^>]*>/gi)].map((m) => m[1]);
     expect(new Set(tags)).toEqual(new Set(["code"]));
   });
 

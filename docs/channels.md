@@ -146,7 +146,7 @@ Each feature of the website chat, as a text-only client shows it:
 - **WhatsApp:** every call must carry `X-Hub-Signature-256`, an HMAC-SHA256 of the **raw body** with the app secret, compared in constant time. The `GET` handshake answers `hub.challenge` only with the server's verify token. With `verification: header` (a gateway), the verify token in the header you name, in constant time.
 - **The simulator:** `X-Simulator-Signature`, the same HMAC with its own signing secret; an empty secret never passes.
 - A call that does not pass gets `401` before anything is stored; an unknown or not connected channel `404`; secrets that cannot be read `503` (the provider tries again later).
-- **Secrets** (tokens, app secrets, signing secrets) are encrypted with `SECRET_KEY`, never returned (only whether each is set), never logged, and redacted from the audit log. Error messages of the providers are stored without them.
+- **Secrets** (tokens, app secrets, signing secrets) are encrypted with `SECRET_KEY`, never returned (only whether each is set), never logged, and redacted from the audit log. Generated values to copy at the provider (WhatsApp's verify token, the simulator's signing secret) are returned only to roles with `config:write`: with a gateway the verify token is what checks its calls. Error messages of the providers are stored without them.
 - **Dedupe and retries:** Telegram's `update_id` and WhatsApp's message id are unique per channel, so a repeated call is dropped. Outgoing texts are tried again with backoff; `429` waits for `retry_after` (Telegram) or `Retry-After` (WhatsApp).
 - **Rate limits per person:** 30 incoming messages a minute (more are not stored; the provider still gets its `200`), the same question limits as the website (`run:sub`, `run:ip`), 30 messages a minute to a person handling the conversation, 10 requests for a person an hour, 3 left requests an hour.
 - **Off by default:** every channel starts off; Telegram groups are off until switched on.
@@ -184,7 +184,7 @@ All under the admin API (see [API](api.md)); the console uses nothing else.
 | --- | --- | --- |
 | `GET /v1/admin/channels` | Every channel widget with its connection (`null`: not connected yet) | `config:read` |
 | `GET /v1/admin/channels/adapters` | Adapters: fields, capabilities and evidence | `config:read` |
-| `GET /v1/admin/widgets/{id}/channel` | The connection: settings, which secrets are set, generated values to copy, the address to paste, missing fields, status | `config:read` |
+| `GET /v1/admin/widgets/{id}/channel` | The connection: settings, which secrets are set, generated values to copy (only with `config:write`), the address to paste, missing fields, status | `config:read` |
 | `PUT /v1/admin/widgets/{id}/channel` | Create or change it (`provider`, `settings`, `secrets`: a value replaces, `null` clears, left out keeps) | `config:write` |
 | `POST /v1/admin/widgets/{id}/pause`, `/resume` | Switch off, switch on | `config:write` |
 | `POST /v1/admin/widgets/{id}/channel/register` | Set the server's address at the provider (Telegram) | `config:write` |

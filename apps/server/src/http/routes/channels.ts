@@ -49,6 +49,8 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
   const deps = () => ({ key: s.secretsKey, publicBaseUrl: s.cfg.PUBLIC_BASE_URL, allowPrivate: s.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS, log: s.log });
   /** Only people who may reply to visitors see a person's address (a phone number). */
   const mayReply = (c: Context<AppEnv>) => can(c.get("actor").role, "conversations:reply");
+  /** Only people who may change a connection see its generated values (a verify token, a signing secret). */
+  const mayWrite = (c: Context<AppEnv>) => can(c.get("actor").role, "config:write");
   const toThread = (r: ThreadRowLite, showAddress: boolean): ChannelThread => ({
     id: r.id,
     widgetId: r.widget_id,
@@ -140,7 +142,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       if (!row) throw notFound("channel connection");
       const adapter = adapterOf(row.provider);
       if (!adapter) throw conflictBecause(`this server has no adapter "${row.provider}"`, "unknown_provider");
-      return c.json(await toChannelConnection(sql, row, adapter, widget, deps()));
+      return c.json(await toChannelConnection(sql, row, adapter, widget, deps(), mayWrite(c)));
     });
 
   route(app, {
@@ -158,7 +160,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       const adapter = adapterOf(body.provider);
       if (!adapter) throw badRequest("invalid body", [{ path: "provider", message: `one of ${ADAPTERS.map((a) => a.id).join(", ")}`, code: "custom", reason: "channel_provider" }]);
       const row = await sql.begin((tx) => saveConnection(tx, s.secretsKey, widget, adapter, body, s.log));
-      return c.json(await toChannelConnection(sql, row, adapter, widget, deps()));
+      return c.json(await toChannelConnection(sql, row, adapter, widget, deps(), mayWrite(c)));
     });
 
   route(app, {
@@ -290,7 +292,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
         widgetRows.map(async (w) => {
           const row = await getConnection(sql, w.tenant_id, w.id);
           const adapter = row ? adapterOf(row.provider) : null;
-          return { widget: toWidget(w, s.secretsKey), connection: row && adapter ? await toChannelConnection(sql, row, adapter, w, deps()) : null };
+          return { widget: toWidget(w, s.secretsKey), connection: row && adapter ? await toChannelConnection(sql, row, adapter, w, deps(), mayWrite(c)) : null };
         }),
       );
       return c.json({ items });
