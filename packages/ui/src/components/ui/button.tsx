@@ -3,8 +3,9 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "../../lib/utils"
 import { Slot } from "radix-ui"
 
+// m-ai-a: relative touch-target: on a touch screen a finger reaches it within --target-touch, at the same look.
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "relative touch-target inline-flex shrink-0 items-center justify-center gap-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -22,6 +23,8 @@ const buttonVariants = cva(
         ghost:
           "hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50",
         link: "text-primary underline-offset-4 hover:underline",
+        // m-ai-a: a control that opens a choice, drawn like a field (the language on the sign-in pages).
+        field: "border-(length:--control-border) border-input bg-card text-foreground hover:bg-accent hover:text-accent-foreground",
         // m-ai-a: a secondary link (the admin key, "and 3 others"): muted, underlined so colour is not the only cue.
         quiet: "text-muted-foreground underline underline-offset-4 hover:text-foreground",
       },
@@ -31,12 +34,16 @@ const buttonVariants = cva(
         xs: "h-6 min-h-(--target-min) gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
         sm: "h-7 gap-1.5 rounded-md px-3 text-xs has-[>svg]:px-2.5",
         lg: "h-10 px-6 has-[>svg]:px-4",
+        // m-ai-a: the sign-in pages' main actions (the designer's 52 px at the normal density).
+        xl: "h-13 rounded-xl px-6 text-base has-[>svg]:px-5",
         icon: "size-8.5",
         "icon-xs": "size-6 min-h-(--target-min) min-w-(--target-min) rounded-md [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-8",
         "icon-lg": "size-10",
         // m-ai-a: a link-style button inside text or a row of text, with no box around it.
-        inline: "h-auto p-0 has-[>svg]:px-0",
+        // Underlined (a link among text is not told by its colour alone), with a little room so the focus ring
+        // does not touch the letters, taken back by negative margins so the text stays in line.
+        inline: "-mx-1 -my-0.5 h-auto rounded-sm px-1 py-0.5 underline underline-offset-4 has-[>svg]:px-1",
       },
       // m-ai-a: a long label wraps onto more lines instead of running out of the button (large text, phones). The
       // icon and the text flow as one line of text (Button wraps them in a span), so the icon stays beside the first
@@ -53,6 +60,7 @@ const buttonVariants = cva(
       { wrap: true, size: "xs", class: "min-h-6 has-[>[data-slot=button-label]>svg]:px-1.5" },
       { wrap: true, size: "sm", class: "min-h-7 has-[>[data-slot=button-label]>svg]:px-2.5" },
       { wrap: true, size: "lg", class: "min-h-10 has-[>[data-slot=button-label]>svg]:px-4" },
+      { wrap: true, size: "xl", class: "min-h-13 has-[>[data-slot=button-label]>svg]:px-5" },
     ],
     defaultVariants: {
       variant: "default",

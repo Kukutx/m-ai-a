@@ -35,6 +35,7 @@ export function consoleCss(): string {
     `  --focus-offset: ${focus.offset};`,
     `  --focus-halo: ${focus.halo};`,
     `  --target-min: ${consoleShape.targetMin};`,
+    `  --target-touch: ${consoleShape.targetTouch};`,
     `  --sidebar-width: ${consoleShape.sidebar.width};`,
     `  --sidebar-width-icon: ${consoleShape.sidebar.widthIcon};`,
     `  --sidebar-width-mobile: ${consoleShape.sidebar.widthMobile};`,
@@ -91,12 +92,13 @@ export function consoleCss(): string {
       .map((k) => `  --shadow-${k}: var(--elevation-${k});`)
       .join("\n"),
     names.map((n) => `  --color-${n}: var(--${n});`).join("\n"),
-    // In proportion to the base, so 0 squares every corner (at 0.625rem: 4, 6, 8, 10, 14 px).
+    // In proportion to the base, so 0 squares every corner (at 0.625rem: 4, 6, 8, 10, 14, 24 px; 2xl: a panel).
     "  --radius-xs: calc(var(--radius) * 0.4);",
     "  --radius-sm: calc(var(--radius) * 0.6);",
     "  --radius-md: calc(var(--radius) * 0.8);",
     "  --radius-lg: var(--radius);",
     "  --radius-xl: calc(var(--radius) * 1.4);",
+    "  --radius-2xl: calc(var(--radius) * 2.4);",
     "  --radius-pill: var(--pill-radius);",
     "}",
     "",

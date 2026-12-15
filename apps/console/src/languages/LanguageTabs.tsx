@@ -61,11 +61,11 @@ export function useLanguageTabs() {
 
 export function LanguageTabs(props: LanguageTabsProps) {
   const { legend, installation, mainLanguage, codes, main, version, missing, onAdd, onRemove, addBlocked = null, tab, onTab, readOnly = false } = props;
-  const { t, plural } = useI18n();
+  const { t, plural, lang } = useI18n();
   const [removing, setRemoving] = React.useState<string | null>(null);
   const tabs = React.useRef<HTMLDivElement>(null);
   const shown = tab === MAIN || codes.includes(tab) ? tab : MAIN;
-  const left = languagesToAdd(installation, codes, mainLanguage);
+  const left = languagesToAdd(installation, codes, mainLanguage, lang);
   // The language just added: once the menu has closed, the focus goes to its first field (not back to the button).
   const added = React.useRef<string | null>(null);
   // A form's check fires on every refused field in order, then the browser points at the first: only that one's tab shows.
@@ -140,9 +140,19 @@ export function LanguageTabs(props: LanguageTabsProps) {
                 ) : left.length ? (
                   <>
                     <DropdownMenuLabel>{t("Add the texts in:")}</DropdownMenuLabel>
+                    {/* By the name the person reads ("Albanese"), then its own ("Shqip"). */}
                     {left.map((l) => (
-                      <DropdownMenuItem key={l.code} lang={l.code} onSelect={() => add(l.code)}>
-                        {l.name}
+                      <DropdownMenuItem key={l.code} onSelect={() => add(l.code)}>
+                        {l.local ? (
+                          <>
+                            {l.local}{" "}
+                            <span lang={l.code} className="text-muted-foreground">
+                              {l.name}
+                            </span>
+                          </>
+                        ) : (
+                          <span lang={l.code}>{l.name}</span>
+                        )}
                       </DropdownMenuItem>
                     ))}
                   </>
@@ -153,7 +163,11 @@ export function LanguageTabs(props: LanguageTabsProps) {
             </DropdownMenu>
           )}
         </div>
-        <p className="text-sm text-muted-foreground">{t("Visitors whose language has its own texts read them; everyone else reads the main texts.")}</p>
+        <p className="text-sm text-muted-foreground">
+          {t("Visitors whose language has its own texts read them; everyone else reads the main texts.")}
+          {/* What the number on a tab counts, said on screen (its tooltip is not there on a touch screen). */}
+          {codes.some((code) => missing(code) > 0) ? ` ${t("The number beside a language counts the main texts not yet written in it: there its visitors read the main text.")}` : null}
+        </p>
         <TabsContent value={MAIN} forceMount hidden={shown !== MAIN} data-language-tab={MAIN}>
           {main}
         </TabsContent>

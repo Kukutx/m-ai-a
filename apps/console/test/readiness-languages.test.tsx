@@ -185,9 +185,21 @@ describe("versions as data", () => {
   });
 
   it("offers the interface languages not used yet, not the main texts' own", () => {
-    expect(languagesToAdd(installation, ["en"], "it").map((l) => l.code)).toEqual(["de"]);
+    expect(languagesToAdd(installation, ["en"], "it", "en").map((l) => l.code)).toEqual(["de"]);
     // Automatic main language: the installation's counts as the main texts'.
-    expect(languagesToAdd(installation, [], null).map((l) => l.code)).toEqual(["en", "de"]);
+    expect(languagesToAdd(installation, [], null, "en").map((l) => l.code)).toEqual(["en", "de"]);
+  });
+
+  it("names the languages to add as the person reads them, then by their own name, in that order", () => {
+    const many = { ...installation, languages: [{ code: "zh", name: "中文" }, { code: "de", name: "Deutsch" }, { code: "sq", name: "Shqip" }, { code: "it", name: "Italiano" }] };
+    // Italian: albanese, cinese, tedesco; Italiano is its own name, so it is said once.
+    expect(languagesToAdd(many, [], "en", "it")).toEqual([
+      { code: "sq", name: "Shqip", local: "Albanese" },
+      { code: "zh", name: "中文", local: "Cinese" },
+      { code: "it", name: "Italiano", local: null },
+      { code: "de", name: "Deutsch", local: "Tedesco" },
+    ]);
+    expect(languagesToAdd(many, [], "en", "en").map((l) => l.local)).toEqual(["Albanian", "Chinese", "German", "Italian"]);
   });
 });
 
@@ -231,6 +243,12 @@ describe("language tabs", () => {
     expect(main!.getAttribute("aria-selected")).toBe("true");
     expect(english!.textContent).toBe("English1, 1 main text not yet in this language");
     expect((screen.getByLabelText("Greeting (en)").closest("[role=tabpanel]") as HTMLElement).hidden).toBe(true);
+    // The number is said on screen too, while a version lacks texts.
+    const said = /The number beside a language counts the main texts not yet written in it/;
+    expect(screen.getByText(said)).toBeTruthy();
+    cleanup();
+    wrap(<Texts initial={[]} />);
+    expect(screen.queryByText(said)).toBeNull();
   });
 
   it("adds a language from those left, and removes one after asking", async () => {
@@ -238,7 +256,8 @@ describe("language tabs", () => {
     wrap(<Texts onRemove={removed} />);
     fireEvent.keyDown(screen.getByRole("button", { name: "Add a language" }), { key: "Enter" });
     const choices = await screen.findAllByRole("menuitem");
-    expect(choices.map((c) => c.textContent)).toEqual(["Deutsch"]);
+    expect(choices.map((c) => c.textContent)).toEqual(["German Deutsch"]);
+    expect(choices[0]!.querySelector("[lang=de]")!.textContent).toBe("Deutsch");
     fireEvent.click(choices[0]!);
     await waitFor(() => expect(screen.getByRole("tab", { name: "Deutsch" }).getAttribute("aria-selected")).toBe("true"));
     // The new language's first field takes the focus, not the button that opened the list.

@@ -8,7 +8,7 @@ import type { AdminDefaults, WidgetReadiness } from "@m-ai-a/protocol";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { ProgressRing, Sparkline, TrendChart, TrendLegend } from "@m-ai-a/ui/components/chart";
-import { Field, FieldDescription, FieldLabel } from "@m-ai-a/ui/components/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@m-ai-a/ui/components/field";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@m-ai-a/ui/components/tabs";
 import { Textarea } from "@m-ai-a/ui/components/textarea";
@@ -108,7 +108,8 @@ function FormControls() {
         </Field>
         <Field data-invalid>
           <FieldLabel htmlFor="gallery-textarea-invalid">Textarea · aria-invalid</FieldLabel>
-          <Textarea id="gallery-textarea-invalid" aria-invalid defaultValue="" />
+          <Textarea id="gallery-textarea-invalid" aria-invalid aria-describedby="gallery-textarea-invalid-error" defaultValue="" />
+          <FieldError id="gallery-textarea-invalid-error">FieldError: says what is wrong, beside the red border.</FieldError>
         </Field>
         <Field data-disabled>
           <FieldLabel htmlFor="gallery-select-disabled">NativeSelect · disabled</FieldLabel>
@@ -201,7 +202,7 @@ function Errors() {
   const refused = new ApiError(400, "bad_request", undefined, [{ path: "name", code: "too_big", origin: "string", maximum: 80, message: "Too big" }] as unknown as Record<string, unknown>, "Invalid");
   return (
     <Group title="ErrorNotice">
-      <ErrorNotice title="ErrorNotice · 409 changed" error={changed} retry={() => {}} />
+      <ErrorNotice title="ErrorNotice · 409 changed" error={changed} />
       <ErrorNotice title="ErrorNotice · labels" error={refused} labels={{ name: "Widget name" }} />
       <ErrorNotice error={new ApiError(0, "network", undefined, undefined, "Failed to fetch")} />
     </Group>

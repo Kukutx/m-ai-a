@@ -72,7 +72,8 @@ export function ReadinessList({ readiness: r }: { readiness: WidgetReadiness }) 
         </strong>
         {advice ? <span className="text-muted-foreground"> {advice}</span> : null}
       </p>
-      <ul className="flex flex-col divide-y rounded-lg border bg-card">
+      {/* From the phone's width up, the states are one column: every title starts at the same place. */}
+      <ul className="flex flex-col divide-y rounded-lg border bg-card sm:grid sm:grid-cols-[auto_1fr]">
         {r.items.map((item) => (
           <ReadinessRow key={item.id} widgetId={r.widgetId} item={item} />
         ))}
@@ -113,8 +114,8 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
   };
 
   return (
-    <li className="flex flex-col gap-2 p-4 sm:flex-row sm:items-start sm:gap-4" data-check={item.id}>
-      <Badge variant={tone} className="shrink-0">
+    <li className="flex flex-col gap-2 p-4 sm:col-span-2 sm:grid sm:grid-cols-subgrid sm:items-start sm:gap-x-4" data-check={item.id}>
+      <Badge variant={tone} className="shrink-0 self-start sm:justify-self-start">
         <BadgeDot />
         {t(label)}
       </Badge>

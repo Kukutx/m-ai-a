@@ -17,7 +17,7 @@ writeFileSync(join(dir, "icon.svg"), "<svg/>");
 const appWith = (preview: boolean) => {
   const app = new Hono<AppEnv>();
   const s = { cfg: { CONSOLE_PREVIEW: preview }, log: { warn: () => {} } } as never;
-  newConsoleRoutes(app, s, dir);
+  newConsoleRoutes(app, s, dir, async () => "m-ai-a");
   return app;
 };
 

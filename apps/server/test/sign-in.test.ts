@@ -849,7 +849,8 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
       expect(row!.token_hash.equals(sha256(token))).toBe(true);
       expect(await t.sql`SELECT 1 FROM console_password_links WHERE position(${token}::bytea in token_hash) > 0`).toHaveLength(0);
       const check = await t.auth("/auth/password-link/check", { token }, { ip: ip() });
-      expect(check.body).toEqual({ email: u.email, organisation: "Acme", purpose: "invite", expiresAt: r.body.expiresAt });
+      // This database holds several organizations: the page names the link's (brand.test.ts has one, then two).
+      expect(check.body).toEqual({ email: u.email, organisation: "Acme", purpose: "invite", expiresAt: r.body.expiresAt, sharedInstallation: true });
       const set = await t.auth("/auth/password-link", { token, password: PW }, { ip: ip() });
       expect(set.body).toMatchObject({ next: "done", user: { id: u.id, password: true } });
       // Setting it ended the session single sign-on had opened.

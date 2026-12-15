@@ -6,13 +6,15 @@
  */
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { CreatedApiKey, ErrorCode, CreatedTenant, PlatformKeyInput, Tenant, TenantInput, TenantList, TenantPatch, TenantStatus, VendorSettingsPatch, VendorSettingsView } from "@m-ai-a/protocol";
+import { CreatedApiKey, ErrorCode, CreatedTenant, PlatformKeyInput, Tenant, TenantInput, TenantList, TenantPatch, TenantStatus, ConsoleThemePatch, ConsoleThemeView, SignInPagePatch, SignInPageView, VendorSettingsPatch, VendorSettingsView } from "@m-ai-a/protocol";
 import { recordAudit, redactForAudit } from "../../lib/audit.js";
 import { safeEqual, sha256 } from "../../lib/crypto.js";
 import { ApiError, conflictBecause, notFound, unauthorized } from "../../lib/errors.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
 import { createTenantWithKey, deleteTenant, getTenant, issueAdminKey, listTenants, toTenant, updateTenant } from "../../platform/tenants.js";
 import { PLATFORM_OPERATOR, readVendor, vendorView, writeVendor } from "../../lib/vendor.js";
+import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signInPage.js";
+import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleTheme } from "../../lib/consoleTheme.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { bearer } from "../middleware.js";
@@ -148,6 +150,51 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
         }
       }
       return c.json(vendorView(saved, true, null));
+    });
+
+  route(app, { method: "get", path: "/v1/platform/sign-in-page", tag: "Platform: vendor", summary: "The console's sign-in page", auth: "platform", response: { status: 200, schema: SignInPageView } },
+    async (c) => c.json(signInPageView(await readSignInPage(sql), true, null)));
+
+  route(app, {
+      method: "patch", path: "/v1/platform/sign-in-page", tag: "Platform: vendor", summary: "Update the console's sign-in page",
+      description:
+        "The texts, images and service lines of the console's sign-in page, shown before anyone signs in (`GET /auth/brand`, `page`). Fields left out " +
+        "stay; `null` clears one. Images are addresses on this server that start with `/`. A change is recorded in every tenant's audit log as " +
+        "`sign-in-page.update`; a request that changes nothing records nothing and keeps `updatedAt`.",
+      auth: "platform", body: SignInPagePatch, response: { status: 200, schema: SignInPageView },
+    },
+    async (c, { body }) => {
+      const saved = (await writeSignInPage(sql, body, { name: PLATFORM_OPERATOR, tenantId: null }))!;
+      if (saved.changed) {
+        s.log.info({ fields: Object.keys(body) }, "platform: sign-in page changed");
+        const changes = redactForAudit(body);
+        for (const t of await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY id`) {
+          await audit(c, t.id, "sign-in-page.update", 200, changes, { type: "sign-in-page", id: null });
+        }
+      }
+      return c.json(signInPageView(saved, true, null));
+    });
+
+  route(app, { method: "get", path: "/v1/platform/console-theme", tag: "Platform: vendor", summary: "The consoles' theme", auth: "platform", response: { status: 200, schema: ConsoleThemeView } },
+    async (c) => c.json(consoleThemeView(await readConsoleTheme(sql), true, null)));
+
+  route(app, {
+      method: "patch", path: "/v1/platform/console-theme", tag: "Platform: vendor", summary: "Change the consoles' theme",
+      description:
+        "`name`: one of `themes` (400 with `reason: \"theme_unknown\"` otherwise); `null` goes back to the default. A change is recorded in every " +
+        "tenant's audit log as `console-theme.update`; a request that changes nothing records nothing and keeps `updatedAt`.",
+      auth: "platform", body: ConsoleThemePatch, response: { status: 200, schema: ConsoleThemeView },
+    },
+    async (c, { body }) => {
+      const saved = (await writeConsoleTheme(sql, body, { name: PLATFORM_OPERATOR, tenantId: null }))!;
+      forgetConsoleTheme();
+      if (saved.changed) {
+        s.log.info({ theme: saved.name }, "platform: console theme changed");
+        for (const t of await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY id`) {
+          await audit(c, t.id, "console-theme.update", 200, redactForAudit(body), { type: "console-theme", id: null });
+        }
+      }
+      return c.json(consoleThemeView(saved, true, null));
     });
 
   route(app, {

@@ -11,6 +11,11 @@ const alertVariants = cva(
         // m-ai-a: the designer's error message: her error colour on its soft surface, no frame.
         destructive:
           "border-transparent bg-destructive-soft text-destructive *:data-[slot=alert-description]:text-destructive [&>svg]:text-current",
+        // m-ai-a: a warning (the session ended): her warning colour on its soft surface, with a line at the start.
+        warning:
+          "border-transparent border-s-4 border-s-warning-line bg-warning-soft text-warning *:data-[slot=alert-description]:text-warning [&>svg]:text-current",
+        // m-ai-a: a hint that helps (where a mail may have gone): the primary on the quiet tinted surface.
+        info: "border-transparent bg-accent text-primary *:data-[slot=alert-description]:text-primary [&>svg]:text-current",
       },
     },
     defaultVariants: {
