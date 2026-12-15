@@ -304,8 +304,8 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // That file 21 KB (2026-12-15, 1.0.50; measured 21,449 / 7,712 B gzip, rounded up to the next 256 B): #153's button
 // texts and hint descriptions in five more languages, with #157's one pill for the button text and the hint, the accent
 // line clear of the text, and a press on the text that always opens the chat.
-// App 212 KB (2026-12-15, 1.0.50; measured 217,078 / 66,606 B gzip, rounded up to the next 256 B; 12,094 / 3,326 B more
-// than the 204,918 / 63,248 above, before #157): dictation until the visitor stops it, files uploaded when picked, the
+// App 212 KB (2026-12-15, 1.0.50; measured 217,078 / 66,606 B gzip, rounded up to the next 256 B; 12,011 / 3,308 B more
+// than without them, 205,067 / 63,298 with #157): dictation until the visitor stops it, files uploaded when picked, the
 // picture viewer, files to a person. Each stays off unless the widget turns it on; the loader is unchanged.
 const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 212 * 1024, look: 21 * 1024 };
 const HASH_GZIP = 8;
