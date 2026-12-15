@@ -6,6 +6,7 @@ export default {
   newChat: "Nouvelle discussion",
   resumeQuestion: "Reprendre la conversation précédente ?",
   resumeContinue: "Reprendre",
+  resumeFirst: "Pour joindre un fichier, choisissez d’abord « {continue} » ou « {new} ».",
   clearChat: "Supprimer la conversation",
   chatCleared: "Conversation supprimée de cet appareil.",
   history: "Conversations",

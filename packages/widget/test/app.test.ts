@@ -2703,7 +2703,9 @@ describe("phones", () => {
       expect(winningFontSize(STYLES, field, () => false), field).toBe("inherit");
     }
     // The bug this guards against: the same rule before the one that resets the font loses.
-    const rule = /@media \(pointer:coarse\)[^{]*\{[^}]*\}\}/.exec(STYLES)![0];
+    // The rule found by what it sets, wherever it is among the other rules for touch screens.
+    const rule = STYLES.match(/@media \(pointer:coarse\)[^{]*\{[^}]*\}\}/g)!.find((r) => /\.ga-input[,{]/.test(r))!;
+    expect(rule).toContain("font-size");
     expect(winningFontSize(rule + STYLES.replace(rule, ""), ".ga-input", phone)).toBe("inherit");
   });
 });
@@ -3665,7 +3667,7 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     expect(w.$$(".ga-msg").length).toBe(2);
   });
 
-  it("Continue, then a question at once: it waits for the conversation and goes on in it, not back into the box", async () => {
+  it("Continue, then a question at once: Send waits for the conversation, the question kept in the box, then goes on in it", async () => {
     device();
     const w = mount(undefined, ASK, stored);
     w.handle.open();
@@ -3674,6 +3676,11 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     const input = w.$<HTMLTextAreaElement>(".ga-input")!;
     input.value = "E il sabato?";
     input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    // Nothing goes while it loads (1.0.50): what was held comes back on screen first.
+    expect(w.sent.some((r) => r.path.endsWith("/runs"))).toBe(false);
+    await until(() => w.$$(".ga-msg-user").length === 1 && !w.$<HTMLButtonElement>(".ga-send")!.disabled);
+    expect(input.value).toBe("E il sabato?");
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await until(() => w.sent.some((r) => r.path === "/v1/conversations/conv_1/runs"));
     await until(() => w.$(".ga-msg-assistant .ga-actions") && w.$$(".ga-msg").length === 4);
@@ -4167,6 +4174,31 @@ describe("dictation (1.0.50)", () => {
     later.mockRestore();
     expect(input.value).toBe("orari anagrafe");
   });
+
+  it("words dictated as the chat closes go with the conversation held behind the question: back with Continue, gone with New conversation", async () => {
+    for (const choice of ["Continua", "Nuova conversazione"]) {
+      sessionStorage.clear();
+      const { w, input, listen } = await start((path, method) => {
+        if (path.endsWith("/config")) return json({ ...config({ resumeConversation: "ask" }), features: { feedback: true, sources: true, history: true, voice: true } });
+        if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
+        if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD });
+        return undefined;
+      });
+      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      await until(() => w.$(".ga-msg-assistant .ga-actions"));
+      listen().hear(["e il sabato", false]);
+      w.handle.close();
+      w.handle.open();
+      await until(() => w.$(".ga-resume"));
+      // Out of sight while the question shows (a shared computer).
+      expect(input.value, choice).toBe("");
+      (w.$$(".ga-resume .ga-btn").find((b) => b.textContent === choice) as HTMLButtonElement).click();
+      await until(() => !w.$(".ga-resume"));
+      await tick();
+      expect(input.value, choice).toBe(choice === "Continua" ? "e il sabato" : "");
+      w.handle.destroy();
+    }
+  });
 });
 
 describe("files picked (1.0.50)", () => {
@@ -4366,6 +4398,267 @@ describe("files picked (1.0.50)", () => {
     expect(v.$(".ga-tray-error")!.textContent).toContain(`modulo.pdf: ${IT.filesUnavailable}`);
     expect(input.value).toBe("Ecco");
     expect(v.$<HTMLButtonElement>(".ga-attach")!.hidden).toBe(true);
+  });
+
+  /**
+   * A person handles conv_1 (this tab had it open, so the first open shows it); a picture picked for them and words in
+   * the box; the chat closed and opened again: the question shows. `pictures`: the assistant's model sees pictures too.
+   * `route` answers first; `upload` answers the picture's upload (default: stored as att_8).
+   */
+  const heldWithPicture = async (opts: { pictures?: boolean; route?: Route; upload?: () => Response } = {}) => {
+    sessionStorage.clear();
+    sessionStorage.setItem("m-ai-a:wgt_1:open", "1");
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    const w = mount(undefined, { resumeConversation: "ask" }, (path, method, body, init) => {
+      const own = opts.route?.(path, method, body, init);
+      if (own) return own;
+      if (path.endsWith("/config")) return json({ ...config({ resumeConversation: "ask" }), mainLocale: "it", texts: { en: { name: "Town office", greeting: "Good morning", suggestions: [], links: [] } }, languages: { it: { name: "Italiano" }, en: { name: "English" } }, features: { ...(config().features as Json), attachments: !!opts.pictures, files: false, attachmentsToPerson: true } });
+      if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
+      if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode: "human", agentName: "Maria Rossi" });
+      if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return opts.upload?.() ?? stored("att_8", "foto.png");
+      if (path === "/v1/conversations/conv_1/attachments/att_8" && method === "DELETE") return json(undefined, 204);
+      if (path === "/v1/conversations/conv_1/messages" && method === "POST")
+        return json({ id: "msg_r", conversationId: "conv_1", role: "user", content: "Ecco la foto", citations: [], status: "complete", feedback: null, createdAt: OLD, attachments: [{ id: "att_8", mediaType: "image/png", name: "foto.png", size: 3 }] }, 201);
+      if (path === "/v1/conversations" && method === "POST") return json({ id: "conv_2", title: null, createdAt: OLD, updatedAt: OLD });
+      return undefined;
+    });
+    const attach = () => w.$<HTMLButtonElement>(".ga-attach")!;
+    w.handle.open();
+    await until(() => attach() && !attach().hidden && w.$<HTMLTextAreaElement>(".ga-input")!.placeholder.includes("Maria Rossi"));
+    pick(w, png("foto.png"));
+    await until(() => w.$(".ga-tray-item") && !w.$(".ga-tray-busy"));
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    input.value = "Ecco la foto";
+    input.dispatchEvent(new Event("input"));
+    w.handle.close();
+    w.handle.open();
+    await until(() => w.$(".ga-resume"));
+    await tick();
+    const choose = (text: string) => (w.$$(".ga-resume .ga-btn").find((b) => b.textContent === text) as HTMLButtonElement).click();
+    const toPerson = () => w.sent.filter((r) => r.path === "/v1/conversations/conv_1/messages" && r.method === "POST");
+    const created = () => w.sent.filter((r) => r.path === "/v1/conversations" && r.method === "POST");
+    return { w, input, attach, choose, toPerson, created };
+  };
+  const CHOOSE_FIRST = "Per allegare un file, scegli prima «Continua» o «Nuova conversazione».";
+  /** Nothing of the held draft on screen or read out: no picture, no file name, no words. */
+  const draftHidden = (w: ReturnType<typeof mount>, label: string) => {
+    expect(w.$$(".ga-tray-item"), label).toHaveLength(0);
+    expect(w.$<HTMLElement>(".ga-tray")!.hidden, label).toBe(true);
+    expect(w.$<HTMLTextAreaElement>(".ga-input")!.value, label).toBe("");
+    expect(w.root.textContent, label).not.toContain("foto.png");
+    expect(w.root.textContent, label).not.toContain("Ecco la foto");
+    expect(w.$$("img").filter((i) => i.getAttribute("src")?.startsWith("blob:")), label).toEqual([]);
+  };
+
+  it("closed with a picture picked for the person and asked whether to continue: out of sight until Continue brings it back; New conversation deletes it", async () => {
+    for (const [choice, pictures] of [
+      ["Continua", false],
+      ["Nuova conversazione", false],
+      ["Continua", true],
+    ] as const) {
+      const label = `${choice}, pictures ${pictures}`;
+      const { w, input, attach, choose, toPerson, created } = await heldWithPicture({ pictures });
+      // While the question shows: nothing of the draft (a shared computer), still uploaded; the "+" waits for the choice.
+      draftHidden(w, label);
+      expect(w.sent.some((r) => r.method === "DELETE"), label).toBe(false);
+      expect(attach().hidden, label).toBe(true);
+      // The hidden draft counts nowhere: Send with the box empty does nothing.
+      expect(w.$<HTMLButtonElement>(".ga-send")!.disabled, label).toBe(true);
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await tick();
+      expect(created(), label).toEqual([]);
+      expect(toPerson(), label).toEqual([]);
+      choose(choice);
+      if (choice === "Continua") {
+        // The person and the "+" back, the words and the picture with them, ready: sent, not uploaded again.
+        await until(() => !attach().hidden && w.$(".ga-tray-item"));
+        expect(input.value, label).toBe("Ecco la foto");
+        expect(w.$(".ga-tray-error"), label).toBeNull();
+        expect(toPerson(), label).toEqual([]);
+        w.$<HTMLButtonElement>(".ga-send")!.click();
+        await until(() => toPerson().length);
+        expect(toPerson()[0]!.body, label).toEqual({ content: "Ecco la foto", attachmentIds: ["att_8"] });
+        expect(w.sent.filter((r) => r.method === "POST" && r.path.endsWith("/attachments")), label).toHaveLength(1);
+        expect(w.sent.some((r) => r.method === "DELETE"), label).toBe(false);
+      } else {
+        // The draft goes with the old conversation: its upload deleted, its words dropped.
+        await until(() => w.sent.some((r) => r.method === "DELETE" && r.path === "/v1/conversations/conv_1/attachments/att_8"));
+        draftHidden(w, label);
+      }
+      w.handle.destroy();
+    }
+  });
+
+  it("words typed while the question shows: sent, they start a new conversation and the held draft goes; with Continue they follow its words", async () => {
+    for (const how of ["send", "continue"] as const) {
+      const { w, input, choose, toPerson, created } = await heldWithPicture();
+      input.value = "Che orari avete?";
+      input.dispatchEvent(new Event("input"));
+      // Typing alone discards nothing.
+      expect(w.sent.some((r) => r.method === "DELETE"), how).toBe(false);
+      if (how === "send") {
+        w.$<HTMLButtonElement>(".ga-send")!.click();
+        await until(() => created().length && w.sent.some((r) => r.method === "DELETE" && r.path === "/v1/conversations/conv_1/attachments/att_8"));
+        expect(toPerson(), how).toEqual([]);
+        expect(w.$$(".ga-tray-item"), how).toHaveLength(0);
+        expect(w.root.textContent, how).not.toContain("Ecco la foto");
+      } else {
+        choose("Continua");
+        await until(() => w.$(".ga-tray-item") && !w.$(".ga-resume"));
+        expect(input.value, how).toBe("Ecco la foto\nChe orari avete?");
+        expect(toPerson(), how).toEqual([]);
+        expect(created(), how).toEqual([]);
+      }
+      w.handle.destroy();
+    }
+  });
+
+  it("while Continue loads, Send does nothing; failed, the question is back, the draft still out of sight, words typed meanwhile kept", async () => {
+    let release!: () => void;
+    let gate = new Promise<void>((r) => (release = r));
+    let slow = false;
+    let fails = true;
+    const { w, input, choose, toPerson, created } = await heldWithPicture({
+      route: (path, method) =>
+        slow && path === "/v1/conversations/conv_1/messages" && method === "GET" ? gate.then(() => (fails ? json({ error: { code: "internal_error", message: "x" } }, 503) : json({ items: [], nextCursor: null }))) : undefined,
+    });
+    slow = true;
+    choose("Continua");
+    await tick();
+    expect(w.$(".ga-resume .ga-btn-primary")!.getAttribute("aria-busy")).toBe("true");
+    input.value = "Ancora";
+    input.dispatchEvent(new Event("input"));
+    expect(w.$<HTMLButtonElement>(".ga-send")!.disabled).toBe(true);
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await tick();
+    release();
+    await until(() => w.$(".ga-banner") && w.$(".ga-resume"));
+    await tick(300);
+    expect(created()).toEqual([]);
+    expect(toPerson()).toEqual([]);
+    expect(w.sent.some((r) => r.method === "DELETE")).toBe(false);
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+    expect(w.$$(".ga-tray-item")).toHaveLength(0);
+    expect(input.value).toBe("Ancora");
+    expect(w.root.textContent).not.toContain("Ecco la foto");
+    // Loaded this time: the draft back with the words typed meanwhile; nothing sent by itself.
+    fails = false;
+    gate = new Promise<void>((r) => (release = r));
+    choose("Continua");
+    await tick();
+    release();
+    await until(() => !w.$(".ga-resume") && w.$(".ga-tray-item"));
+    await tick(100);
+    expect(input.value).toBe("Ecco la foto\nAncora");
+    expect(toPerson()).toEqual([]);
+    expect(created()).toEqual([]);
+  });
+
+  it("a picture whose upload failed comes back with Continue, its Riprova to the same conversation: none started, nothing lost", async () => {
+    let fail = true;
+    const { w, input, choose, toPerson, created } = await heldWithPicture({
+      upload: () => (fail ? json({ error: { code: "internal_error", message: "busy" } }, 503) : stored("att_8", "foto.png")),
+    });
+    // Out of sight while the question shows, its retry too.
+    expect(w.$(".ga-tray-retry")).toBeNull();
+    choose("Continua");
+    await until(() => w.$(".ga-tray-retry") && !w.$(".ga-resume"));
+    fail = false;
+    w.$<HTMLButtonElement>(".ga-tray-retry")!.click();
+    await until(() => !w.$(".ga-tray-retry") && !w.$(".ga-tray-busy"));
+    expect(created()).toEqual([]);
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+    expect(input.value).toBe("Ecco la foto");
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => toPerson().length);
+    expect(toPerson()[0]!.body).toEqual({ content: "Ecco la foto", attachmentIds: ["att_8"] });
+    expect(w.sent.filter((r) => r.method === "POST" && r.path.endsWith("/attachments")).map((r) => r.path)).toEqual([
+      "/v1/conversations/conv_1/attachments",
+      "/v1/conversations/conv_1/attachments",
+    ]);
+  });
+
+  it("the question stays until the visitor chooses, nothing of the draft with it: opened again, History and back, another language, a Continue that failed", async () => {
+    let down = false;
+    const { w, input, choose, toPerson } = await heldWithPicture({
+      route: (path, method) => (down && path === "/v1/conversations/conv_1/messages" && method === "GET" ? json({ error: { code: "internal_error", message: "x" } }, 503) : undefined),
+    });
+    // Another person at the same computer, the same page: closed and opened again, the question, nothing of the draft.
+    w.handle.close();
+    w.handle.open();
+    await until(() => w.$(".ga-resume"));
+    await tick(200);
+    expect(w.root.activeElement).toBe(w.$(".ga-resume .ga-btn-primary"));
+    draftHidden(w, "opened again");
+    // To History and back: the question again, not an empty chat.
+    w.$$("[role=menuitem]")[1]!.click();
+    await until(() => !w.$(".ga-resume") && !w.$<HTMLButtonElement>("[data-role=back]")!.hidden);
+    draftHidden(w, "History");
+    w.$<HTMLButtonElement>("[data-role=back]")!.click();
+    await until(() => w.$(".ga-resume"));
+    draftHidden(w, "back");
+    // Another language: the question in it, still nothing of the draft.
+    w.$<HTMLButtonElement>("[aria-haspopup=menu]")!.click();
+    w.$$("[role=menuitemradio]")[1]!.click();
+    await until(() => w.$(".ga-panel")!.lang === "en" && w.$(".ga-resume"));
+    draftHidden(w, "English");
+    w.$<HTMLButtonElement>("[aria-haspopup=menu]")!.click();
+    w.$$("[role=menuitemradio]")[0]!.click();
+    await until(() => w.$(".ga-panel")!.lang === "it" && w.$(".ga-resume"));
+    // Continue, and the server fails: the reason, and the question again with the focus on Continue; the draft still hidden.
+    down = true;
+    choose("Continua");
+    await until(() => w.$(".ga-resume") && w.$(".ga-banner"));
+    await until(() => w.root.activeElement === w.$(".ga-resume .ga-btn-primary"));
+    expect(w.$(".ga-banner")!.textContent).not.toBe("");
+    draftHidden(w, "Continue failed");
+    expect(w.sent.some((r) => r.method === "DELETE")).toBe(false);
+    // The banner closed with its ×: the focus back on Continue, not in the box (a phone's keyboard).
+    w.$<HTMLButtonElement>(".ga-banner button")!.click();
+    expect(w.root.activeElement).toBe(w.$(".ga-resume .ga-btn-primary"));
+    // Tried again: the conversation, the person, the words and the picture.
+    down = false;
+    choose("Continua");
+    await until(() => !w.$(".ga-resume") && !w.$<HTMLButtonElement>(".ga-attach")!.hidden && w.$(".ga-tray-item"));
+    expect(input.value).toBe("Ecco la foto");
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => toPerson().length);
+    expect(toPerson()[0]!.body).toEqual({ content: "Ecco la foto", attachmentIds: ["att_8"] });
+  });
+
+  it("a picture pasted or dropped while the question shows: a note to choose first; a file dropped where none is taken never leaves the page", async () => {
+    const { w, input } = await heldWithPicture();
+    const files = [png("altra.png")];
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { files, getData: () => "" } });
+    input.dispatchEvent(paste);
+    expect(paste.defaultPrevented).toBe(true);
+    // Guidance, not an error.
+    expect(w.$(".ga-banner")!.textContent).toContain(CHOOSE_FIRST);
+    expect(w.$(".ga-banner")!.classList.contains("ga-banner-info")).toBe(true);
+    w.$<HTMLButtonElement>(".ga-banner button")?.click();
+    const drag = (v: ReturnType<typeof mount>, type: string) => {
+      const dataTransfer = { types: ["Files"], files, dropEffect: "copy" };
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(e, "dataTransfer", { value: dataTransfer });
+      v.$(".ga-panel")!.dispatchEvent(e);
+      return { prevented: e.defaultPrevented, effect: dataTransfer.dropEffect };
+    };
+    // The pointer does not promise a copy.
+    expect(drag(w, "dragover")).toEqual({ prevented: true, effect: "none" });
+    expect(drag(w, "drop").prevented).toBe(true);
+    expect(w.$(".ga-banner")!.textContent).toContain(CHOOSE_FIRST);
+    expect(w.$$(".ga-tray-item")).toHaveLength(0);
+    w.handle.destroy();
+    // A chat that takes no files: the browser does not open the file, and the visitor reads why.
+    const v = mount();
+    v.handle.open();
+    await until(() => v.$(".ga-suggestion"));
+    expect(v.$<HTMLButtonElement>(".ga-attach")!.hidden).toBe(true);
+    expect(drag(v, "dragover")).toEqual({ prevented: true, effect: "none" });
+    expect(drag(v, "drop").prevented).toBe(true);
+    expect(v.$(".ga-banner")!.textContent).toContain(IT.filesUnavailable);
   });
 
   it("opens a sent picture inside the chat, and closes it with Esc, focus back on the picture", async () => {
