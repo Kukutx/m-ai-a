@@ -1,0 +1,216 @@
+// The console session in the browser's cookie (ADR 0008), against the server with CONSOLE_PREVIEW on (e2e/preview.js):
+// the classic console hands its sign-in over ("Try the new console"), runs on the cookie (a read, a write, a call that
+// asks to confirm again), a copy of a tab whose sign-in moved goes on with the cookie, the remembered choice forwards a
+// new sign-in, and signing out clears the cookie. The page never holds the cookie's token. When someone else's session
+// is in the cookie, or it ended, a tab learns it when looked at again and keeps nothing of the one before.
+import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, seed, test, title, withTestDatabase } from "./helpers.js";
+import { preview } from "./preview.js";
+
+const PW = "a quiet bookshelf in the corner";
+const KEY = "m-ai-a-admin-key";
+const key = () => seed(preview.state).adminKey;
+const english = (page) => page.addInitScript(() => localStorage.getItem("m-ai-a-admin-lang") || localStorage.setItem("m-ai-a-admin-lang", "en"));
+const admin = (request, method, path, data) => request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${key()}` }, data });
+/** The cookie as the browser keeps it (http here: `ga_console`; `__Host-ga_console` on https). */
+const consoleCookie = async (context) => (await context.cookies()).find((c) => c.name === "ga_console");
+/** The classic console's own api(), in the page: the same module the console uses, so the same session. */
+const pageApi = (page, method, path, body) => page.evaluate(([m, p, b]) => import("/admin/lib/ui.js").then((ui) => ui.api(m, p, b)), [method, path, body]);
+
+test.beforeEach(() => clearSignInLimits(preview.database));
+
+async function keySignIn(page, typed = key()) {
+  await english(page);
+  await page.goto("/admin/");
+  // The sign-in page comes after the console asked the server for a session in the cookie.
+  await expect(page.locator(".login")).toBeVisible();
+  const form = await adminKeyForm(page);
+  await form.locator("input").fill(typed);
+  await form.locator('button[type="submit"]').click();
+  await expect(title(page)).toBeVisible();
+}
+
+async function tryNewConsole(page) {
+  await page.locator("details.account summary").click();
+  const entry = page.getByRole("button", { name: "Try the new console" });
+  await expect(entry).toBeVisible();
+  await entry.click();
+  await page.waitForURL(/\/console\//);
+}
+
+/** A person with a password and no second factor (an editor: not asked to set one up). */
+async function editorWithPassword(request, baseURL) {
+  const email = `cookie-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+  const res = await admin(request, "POST", "/users", { email, name: "Carla Bianchi", role: "editor" });
+  expect(res.status(), await res.text()).toBe(201);
+  const link = await (await admin(request, "POST", `/users/${(await res.json()).id}/password-link`, { purpose: "invite", send: false })).json();
+  const token = new URL(link.url.replace("#/set-password", "set-password")).searchParams.get("token");
+  const set = await request.post("/auth/password-link", { headers: { origin: baseURL }, data: { token, password: PW } });
+  expect(set.status(), await set.text()).toBe(200);
+  return email;
+}
+
+/** An admin key of the organization made for one test (it may be revoked), as { apiKey, key }. */
+async function freshKey(request) {
+  const res = await admin(request, "POST", "/keys", { name: `Cookie test ${Date.now()}` });
+  expect(res.status(), await res.text()).toBe(201);
+  return res.json();
+}
+
+/**
+ * Elsewhere in the browser (another tab, the new console) this person signs in with their password and the sign-in moves
+ * into the cookie: the browser's session is theirs now. The browser's own requests, so the cookie lands in its jar.
+ */
+async function cookieOf(context, baseURL, email) {
+  const signedIn = await context.request.post("/auth/password", { headers: { origin: baseURL }, data: { email, password: PW } });
+  expect(signedIn.status(), await signedIn.text()).toBe(200);
+  const { token } = await signedIn.json();
+  const moved = await context.request.post("/auth/console-session/handover", {
+    headers: { authorization: `Bearer ${token}`, origin: baseURL, "x-m-ai-a-console": "1", "content-type": "application/json" },
+    data: {},
+  });
+  expect(moved.status(), await moved.text()).toBe(200);
+}
+
+/** Who the classic console's menu names. */
+const named = (page) => page.locator("details.account summary .name");
+/** The tab is looked at again. */
+const lookAgain = (page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+async function passwordSignIn(page, email) {
+  await english(page);
+  await page.goto("/admin/");
+  await page.locator(".login input[type=email]").first().fill(email);
+  await page.locator('.login input[autocomplete="current-password"]').fill(PW);
+  await page.locator(".login form.signin-form button[type=submit]").click();
+  await expect(title(page)).toBeVisible();
+}
+
+test("an admin key moves into the cookie; the classic console runs on it, and a new key asks for the key again", async ({ page, context }) => {
+  // What the page still waits for when the key is handed over is cancelled before: it would come back refused.
+  // The order is the page's own (fetch as the page calls it), held over the move to the new console.
+  const order = [];
+  await page.exposeFunction("__step", (step) => order.push(step));
+  await page.addInitScript(() => {
+    const fetchNow = window.fetch;
+    window.fetch = (url, init) => {
+      const path = String(url);
+      if (path.endsWith("/auth/console-session/handover")) window.__step("handover");
+      if (/handoff=waiting/.test(path) && init?.headers?.authorization) init.signal?.addEventListener("abort", () => window.__step("cancelled"));
+      return fetchNow(url, init);
+    };
+  });
+  const held = [];
+  await page.route(/\/v1\/admin\/conversations\?handoff=waiting/, (route) => (route.request().headers().authorization ? held.push(route) : route.continue()));
+  await keySignIn(page);
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await tryNewConsole(page);
+  expect(order.slice(0, 2)).toEqual(["cancelled", "handover"]);
+  await page.unroute(/\/v1\/admin\/conversations\?handoff=waiting/);
+  const cookie = await consoleCookie(context);
+  expect(cookie).toMatchObject({ httpOnly: true, sameSite: "Strict", path: "/", secure: false });
+  expect(cookie.value).toMatch(/^ga_cc_/);
+  expect(await page.evaluate((k) => [sessionStorage.getItem(k), localStorage.getItem("m-ai-a-console")], KEY)).toEqual([null, "new"]);
+
+  // The classic console again, with nothing in the tab: it finds the session in the cookie (no forward: no sign-in here).
+  await page.goto("/admin/#/assistants");
+  await expect(title(page)).toHaveText(/Assistants/);
+  await expect(page.locator(".login")).toHaveCount(0);
+  expect(await page.evaluate((k) => sessionStorage.getItem(k), KEY)).toBeNull();
+  // A write that gives no way in.
+  const made = await pageApi(page, "POST", "/assistants", { name: "Cookie assistant" });
+  expect(made.name).toBe("Cookie assistant");
+
+  // A write that does: the console asks for the key, a wrong one is refused, then the same request goes through.
+  allowConsoleError(page, /status of 403 .*\/v1\/admin\/(keys|session\/confirm)/);
+  // Not awaited here: it answers once the dialog below is done.
+  await page.evaluate(() => {
+    window.__made = import("/admin/lib/ui.js").then((ui) => ui.api("POST", "/keys", { name: "from the cookie" }));
+  });
+  const dialog = page.locator("dialog.confirm-again");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('input[name="adminKey"]')).toBeFocused();
+  await dialog.locator('input[name="adminKey"]').fill("ga_admin_wrong");
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await expect(dialog.locator('input[aria-invalid="true"]')).toBeVisible();
+  await dialog.locator('input[name="adminKey"]').fill(key());
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await expect(dialog).toBeHidden();
+  const created = await page.evaluate(() => window.__made);
+  expect(created.key).toMatch(/^ga_admin_/);
+
+  // Sign out: the server ends the session and clears the cookie; the page is signed out after a reload too.
+  await page.locator("details.account summary").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.locator(".login")).toBeVisible();
+  expect(await consoleCookie(context)).toBeUndefined();
+  await page.reload();
+  await expect(page.locator(".login")).toBeVisible();
+});
+
+test("a password sign-in moves into the cookie; a copy of its tab goes on there; the choice forwards the next sign-in", async ({ page, context, request, baseURL }) => {
+  const email = await editorWithPassword(request, baseURL);
+  await passwordSignIn(page, email);
+  const token = await page.evaluate((k) => sessionStorage.getItem(k), KEY);
+  expect(token).toMatch(/^ga_cs_/);
+  await tryNewConsole(page);
+  expect((await consoleCookie(context))?.value).toMatch(/^ga_cc_/);
+  // The token it had is dead now: a copy of the old tab finds the session in the cookie and goes on.
+  const stale = await context.newPage();
+  allowConsoleError(stale, /status of 401 .*\/v1\/admin\/me/);
+  await english(stale);
+  await stale.addInitScript(([k, t]) => sessionStorage.getItem(k) || sessionStorage.setItem(k, t), [KEY, token]);
+  await stale.goto("/admin/#/overview");
+  await expect(title(stale)).toBeVisible();
+  await expect(stale.locator(".login")).toHaveCount(0);
+  expect((await stale.request.get("/v1/admin/me", { headers: { authorization: `Bearer ${token}` } })).status()).toBe(401);
+  await stale.close();
+
+  // Signed out, then in again with the password: the browser chose the new console, so the sign-in goes there.
+  await page.goto("/admin/");
+  await page.locator("details.account summary").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.locator(".login")).toBeVisible();
+  await page.locator(".login input[type=email]").first().fill(email);
+  await page.locator('.login input[autocomplete="current-password"]').fill(PW);
+  await page.locator(".login form.signin-form button[type=submit]").click();
+  await page.waitForURL(/\/console\//);
+  expect((await consoleCookie(context))?.value).toMatch(/^ga_cc_/);
+  expect(await page.evaluate((k) => sessionStorage.getItem(k), KEY)).toBeNull();
+});
+
+test("a tab on the cookie checks when looked at again: someone else's session reloads it for them, an ended one asks to sign in again", async ({ page, context, request, baseURL }) => {
+  allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
+  const mine = await freshKey(request);
+  await keySignIn(page, mine.key);
+  await tryNewConsole(page);
+  await page.goto("/admin/#/overview");
+  await expect(title(page)).toBeVisible();
+  await expect(named(page)).toHaveText(mine.apiKey.name);
+
+  // Someone else signs in elsewhere in the browser: this tab, looked at again, is drawn afresh for them.
+  const email = await editorWithPassword(request, baseURL);
+  await cookieOf(context, baseURL, email);
+  await lookAgain(page);
+  await expect(named(page)).toHaveText(email);
+
+  // Their session ends (expired, say): looked at again, the tab asks to sign in again.
+  await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE carrier = 'cookie' AND user_id = (SELECT id FROM console_users WHERE email = ${email})`, preview.database);
+  await lookAgain(page);
+  await expect(page.getByRole("dialog", { name: "Sign in again" })).toBeVisible();
+});
+
+test("a tab whose key ended and that finds someone else of the organization in the cookie starts afresh for them", async ({ page, context, request, baseURL }) => {
+  allowConsoleError(page, /status of 401 .*\/v1\/admin\//);
+  const mine = await freshKey(request);
+  await keySignIn(page, mine.key);
+  await expect(named(page)).toHaveText(mine.apiKey.name);
+  const email = await editorWithPassword(request, baseURL);
+  await cookieOf(context, baseURL, email);
+
+  // The key is revoked: the next page finds the editor's session in the cookie. Nothing drawn for the key stays.
+  expect((await admin(request, "DELETE", `/keys/${mine.apiKey.id}`)).status()).toBe(204);
+  await page.locator(".nav [data-view]").nth(1).click();
+  await expect(named(page)).toHaveText(email);
+  await expect(page.getByRole("dialog", { name: "Sign in again" })).toHaveCount(0);
+  expect(await page.evaluate((k) => sessionStorage.getItem(k), KEY)).toBeNull();
+});

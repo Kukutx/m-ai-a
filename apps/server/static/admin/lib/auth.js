@@ -4,7 +4,8 @@ import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
 import { WAY_KEY, passwordForm, signInCard } from "./signin.js";
-import { KEY, announce, api, busySubmit, errorNotice, field, getKey, h, hasUnsaved, mayLeave, modal, notice, onSessionEnd, quietAnnouncements, setBrand } from "./ui.js";
+import { changeIdentity, cookieSession, handOver, onSessionGone, preferNew, prefersNew, previewOn, probe, sessionHeaders, signInMethods, useSession } from "./session.js";
+import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, quietAnnouncements, setBrand, showError, signedInHere } from "./ui.js";
 
 export let me = null;
 export const allowed = (perm) => !perm || (me?.permissions ?? []).includes(perm);
@@ -12,7 +13,16 @@ export const allowed = (perm) => !perm || (me?.permissions ?? []).includes(perm)
 export const isOwner = () => me?.role === "owner";
 
 export async function signedIn() {
+  // Whoever was here before: their requests on the way are cancelled and what was kept for them forgotten, first.
+  changeIdentity();
+  me = null;
   me = await api("GET", "/me");
+  // This browser chose the new console: what the address asked is done (a sign-in), so the sign-in moves there.
+  if (getKey() && prefersNew() && (await newConsoleOffered()) && (await handOver(getKey())).ok) {
+    sessionStorage.removeItem(KEY);
+    location.assign(`/console/${location.hash}`);
+    return;
+  }
   setBrand(me.brand, "console");
   const first = Object.entries(VIEWS).find(([, v]) => allowed(v.perm));
   const current = location.hash.replace(/^#\//, "").split(/[/?]/)[0];
@@ -117,15 +127,13 @@ export function loginView(error) {
       others.replaceChildren(otherWays(form));
       firstEmpty(methods)?.focus();
     };
-    fetch("/auth/methods")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then(show, () => {
-        // The page cannot tell which ways this server offers: say so, and keep the key where it usually is.
-        const retry = h("button", { class: "btn primary block", type: "button", text: tx("Try again"), onclick: () => load(true) });
-        methods.replaceChildren(notice(tx("The ways to sign in could not be loaded. Check the connection and try again."), true), retry);
-        others.replaceChildren(otherWays(form));
-        if (again) retry.focus();
-      });
+    signInMethods().then(show, () => {
+      // The page cannot tell which ways this server offers: say so, and keep the key where it usually is.
+      const retry = h("button", { class: "btn primary block", type: "button", text: tx("Try again"), onclick: () => load(true) });
+      methods.replaceChildren(notice(tx("The ways to sign in could not be loaded. Check the connection and try again."), true), retry);
+      others.replaceChildren(otherWays(form));
+      if (again) retry.focus();
+    });
   };
   load();
   return signInCard(null, msg, methods, others);
@@ -157,17 +165,20 @@ export function signInBrand(title = tx("Sign in")) {
   readSignInBrand()
     .then((b) => {
       // Signed in meanwhile: the organization's own brand applies.
-      if (b && !getKey()) setBrand(b, "signin");
+      if (b && !signedInHere()) setBrand(b, "signin");
     })
     .catch(() => {});
 }
 
 /** Leaves the console for the sign-in page: dialogs close, the key is forgotten. */
 function toSignInPage(error) {
+  // Nothing asked for the one leaving answers on the sign-in page, or for whoever signs in next.
+  changeIdentity();
   // A refresh still waiting (a source that syncs, say) would draw a page over the sign-in card.
   cancelRefresh();
   sessionStorage.removeItem(KEY);
   sessionStorage.removeItem(WAY_KEY);
+  useSession(null);
   me = null;
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
   render(error);
@@ -176,50 +187,170 @@ function toSignInPage(error) {
 export async function signOut() {
   if (!(await mayLeave())) return;
   const key = getKey();
-  if (key?.startsWith("ga_cs_") || key?.startsWith("ea_cs_")) await api("POST", "/logout").catch(() => {}); // alias until 1.0.48
+  // The page's requests still on their way are cancelled before the session ends (they would come back refused).
+  changeIdentity();
+  // On the browser's console session: the server ends it and clears the cookie.
+  if (!key && cookieSession()) await api("POST", "/logout").catch(() => {});
+  else if (key?.startsWith("ga_cs_") || key?.startsWith("ea_cs_")) await api("POST", "/logout").catch(() => {}); // alias until 1.0.48
   toSignInPage();
 }
+
+/**
+ * "Try the new console", offered where the new console can confirm a change in this version: on the browser's
+ * console session already, with an admin key, or a password sign-in with an authenticator app or no second factor.
+ */
+export async function newConsoleOffered() {
+  if (!(await previewOn())) return false;
+  if (!getKey()) return !!cookieSession();
+  if (me?.type === "api_key") return true;
+  const sec = await api("GET", "/me/security").catch(() => null);
+  if (sec?.sessions.find((x) => x.current)?.method !== "password") return false;
+  return sec.secondFactors.includes("totp") || (sec.password && !sec.secondFactors.includes("passkey"));
+}
+
+/** Hands this tab's sign-in over to the browser's console session, remembers the choice and opens the new console. */
+export async function tryNewConsole() {
+  if (!(await mayLeave())) return;
+  const key = getKey();
+  if (key) {
+    // The requests still on their way carry the credential the hand-over ends: cancelled first.
+    changeIdentity();
+    const r = await handOver(key);
+    if (!r.ok) {
+      // Still signed in here: the console is drawn again, then says why.
+      render();
+      return showError(new ApiError(r.status, r.data));
+    }
+    sessionStorage.removeItem(KEY);
+  }
+  preferNew();
+  location.assign("/console/");
+}
+
+// ------------------------------------------------------------------ confirming again
+// On the browser's console session, a call that gives a way in (a key, an invitation, single sign-on...) asks the
+// person to confirm it: a code from the authenticator app, the password of a person without a second factor, or the
+// key typed again. The proof is for that exact request, once; then the call is sent again.
+onConfirmRequired(({ method, path, body, methods }) => {
+  const how = methods[0];
+  if (!how) {
+    showError(tx("This sign-in cannot confirm this change yet. Sign in to the classic console with your password or the admin key to make it."));
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    let confirmed = false;
+    const input =
+      how === "totp"
+        ? h("input", { name: "code", autocomplete: "one-time-code", inputmode: "numeric", maxlength: 7, spellcheck: "false", required: true })
+        : h("input", { type: "password", name: how === "key" ? "adminKey" : "current", autocomplete: how === "key" ? "off" : "current-password", required: true });
+    const label = { totp: tx("Code from your authenticator app"), password: tx("Current password"), key: tx("Admin key") }[how];
+    const msg = h("div");
+    const form = h(
+      "form",
+      {
+        onsubmit: (e) =>
+          busySubmit(e, async () => {
+            msg.replaceChildren();
+            const value = input.value.trim();
+            if (how === "totp" && !/^\d{6}$/.test(value.replace(/\s/g, ""))) return msg.replaceChildren(notice(tx("The code must have 6 digits."), true));
+            const proof = how === "totp" ? { code: value.replace(/\s/g, "") } : how === "key" ? { key: value } : { password: input.value };
+            const res = await fetch("/v1/admin/session/confirm", {
+              method: "POST",
+              headers: { ...sessionHeaders(), "content-type": "application/json" },
+              body: JSON.stringify({ method, path: `/v1/admin${path}`, ...(body !== undefined ? { body } : {}), ...proof }),
+            }).catch(() => null);
+            if (res?.status === 204) {
+              confirmed = true;
+              dlg.close();
+              return;
+            }
+            const data = await res?.json().catch(() => null);
+            input.setAttribute("aria-invalid", "true");
+            input.select();
+            msg.replaceChildren(res?.status === 403 && data?.error?.details?.reason === "step_up" ? notice(tx("The current password or code is wrong."), true) : errorNotice(new ApiError(res?.status ?? 0, data)));
+          }),
+      },
+      notice(tx("This change gives a way in to the console or to restricted content. Confirm it is you to go on.")),
+      field(label, input),
+      msg,
+      h("div", { class: "row end" }, h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => dlg.close() }), h("button", { class: "btn primary", type: "submit", text: tx("Confirm") })),
+    );
+    input.addEventListener("input", () => input.removeAttribute("aria-invalid"));
+    const dlg = modal(tx("Confirm it is you"), form);
+    dlg.classList.add("narrow", "confirm-again");
+    dlg.addEventListener("close", () => resolve(confirmed));
+    input.focus();
+  });
+});
 
 // ------------------------------------------------------------------ session ended
 // When the server refuses the key of a signed-in session (it expired or was revoked), the page and
 // any open form stay as they are and a dialog asks to sign in again (the password, or a key): after that, Save works.
 let asking = false;
-onSessionEnd((key) => {
+function ended(key) {
   // Not signed in yet: this is the sign-in itself, which shows its own message.
   if (!me) return false;
   // A late answer to a request sent with an older key (before "Sign in again"): the session in use is fine.
   if (key !== getKey()) return true;
+  if (!key) {
+    // The browser's console session ended (signed out in another tab, expired, unused too long). A late answer of one
+    // already handled: nothing more to do.
+    if (!cookieSession()) return true;
+    useSession(null);
+    if (!asking) signInAgain();
+    return true;
+  }
   sessionStorage.removeItem(KEY);
-  if (!asking) signInAgain();
+  if (asking) return true;
+  // The sign-in of this tab may have moved into the browser's cookie (another tab of it opened the new console):
+  // then it goes on there.
+  asking = true;
+  probe()
+    .catch(() => null)
+    .then((session) => {
+      asking = false;
+      if (session) resumed(me).catch(() => signInAgain());
+      else signInAgain();
+    });
   return true;
-});
+}
+onSessionEnd(ended);
+// The keep-alive found the browser's console session ended: as a refused request.
+onSessionGone(() => ended(null));
+
+/** The same person; for admin keys, a key of the same organization and role (a new one after a revoked one, say). */
+const sameIdentity = (a, b) => a.tenantId === b.tenantId && a.type === b.type && (a.id === b.id || (a.type === "api_key" && a.role === b.role));
+
+/** Signed in again (in the dialog, or found on the browser's console session): the page goes on where it was. */
+async function resumed(before, dlg) {
+  const next = await api("GET", "/me");
+  // Someone else, or another organization: what is on screen is not theirs, so start afresh (signedIn forgets it first).
+  if (!sameIdentity(before, next)) {
+    for (const d of document.querySelectorAll("dialog[open]")) d.close();
+    // Not drawn for them after all: the sign-in page, not the page of the one before.
+    return signedIn().catch((err) => toSignInPage(errorText(err)));
+  }
+  me = next;
+  setBrand(next.brand, "console");
+  dlg?.close();
+  // The messages that asked to sign in again are answered now: they go, and so do error dialogs that only said that.
+  for (const el of document.querySelectorAll("[data-session-ended]")) {
+    const shown = el.closest("dialog.shown-error");
+    if (shown) shown.close();
+    else el.remove();
+  }
+  const open = document.querySelector("dialog[open]");
+  // Nothing typed is waiting: show the page again with fresh data.
+  if (!open && !hasUnsaved()) route();
+  announce(open || hasUnsaved() ? tx("Signed in again. You can save now.") : tx("Signed in again."));
+}
 
 function signInAgain() {
   asking = true;
   const before = me;
   // Signed in with a password: the same person signs in again here, with the second factor if they have one.
   const withPassword = before.type === "user" && !!before.email && sessionStorage.getItem(WAY_KEY) === "password";
-  const done = async () => {
-    const next = await api("GET", "/me");
-    // Another organization: what is on screen belongs to the previous one, so start afresh.
-    if (next.tenantId && before.tenantId && next.tenantId !== before.tenantId) {
-      for (const d of document.querySelectorAll("dialog[open]")) d.close();
-      return signedIn();
-    }
-    me = next;
-    setBrand(next.brand, "console");
-    dlg.close();
-    // The messages that asked to sign in again are answered now: they go, and so do error dialogs that only said that.
-    for (const el of document.querySelectorAll("[data-session-ended]")) {
-      const shown = el.closest("dialog.shown-error");
-      if (shown) shown.close();
-      else el.remove();
-    }
-    const open = document.querySelector("dialog[open]");
-    // Nothing typed is waiting: show the page again with fresh data.
-    if (!open && !hasUnsaved()) route();
-    announce(open || hasUnsaved() ? tx("Signed in again. You can save now.") : tx("Signed in again."));
-  };
+  const done = () => resumed(before, dlg);
   const body = h("div");
   // The steps after the password (a second factor, its setup) show in this dialog, not on the page.
   const flow = {

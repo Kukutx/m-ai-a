@@ -2418,5 +2418,9 @@
 "Font names": "Nomi dei caratteri",
 "As on the site: the chat takes the font of the page it is on. Other fonts: font names separated by commas; the site must load them, and the device's own font is used for any it does not have.": "Come nel sito: la chat usa il carattere della pagina in cui si trova. Altri caratteri: nomi dei caratteri separati da virgole; il sito deve caricarli, e dove mancano si usa il carattere del dispositivo.",
 "Applies to all the chat's text, on top of the text size each visitor has set in the browser, which the chat always follows.": "Vale per tutto il testo della chat, in aggiunta alla dimensione del testo che ogni visitatore ha impostato nel browser, che la chat segue sempre.",
-"E.g. \"Titillium Web\", Arial. Letters, digits, spaces, hyphens and quotes only.": "Per esempio \"Titillium Web\", Arial. Solo lettere, cifre, spazi, trattini e virgolette."
+"E.g. \"Titillium Web\", Arial. Letters, digits, spaces, hyphens and quotes only.": "Per esempio \"Titillium Web\", Arial. Solo lettere, cifre, spazi, trattini e virgolette.",
+"Try the new console": "Prova la nuova console",
+"This sign-in cannot confirm this change yet. Sign in to the classic console with your password or the admin key to make it.": "Con questo accesso non puoi ancora confermare questa modifica. Per farla, accedi alla console classica con la password o con la chiave di amministrazione.",
+"This change gives a way in to the console or to restricted content. Confirm it is you to go on.": "Questa modifica apre un accesso alla console o a contenuti riservati. Conferma che sei tu per continuare.",
+"Confirm it is you": "Conferma che sei tu"
 }

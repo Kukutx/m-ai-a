@@ -1,0 +1,177 @@
+// The console session in the browser's cookie (CONSOLE_PREVIEW, ADR 0008). The cookie is HttpOnly: this page never sees
+// its token, only the session's public id, which every request names. With the preview off nothing here is used: the
+// console signs in, stores and sends its own credential as before.
+
+/** "new": this browser opens the new console after signing in here (the new console's way back clears it). */
+export const CHOICE_KEY = "m-ai-a-console";
+/** This tab runs on the cookie (no credential in it: a hint for theme.js before the page paints). */
+const ON_COOKIE = "m-ai-a-admin-cookie";
+const CONSOLE_HEADER = "x-m-ai-a-console";
+const SESSION_HEADER = "x-m-ai-a-session";
+
+let current = null;
+let preview = null;
+let timer = null;
+let listening = false;
+let checking = null;
+let gone = () => {};
+
+// ------------------------------------------------------------------ whose page this is
+// Every request of the console belongs to whoever was signed in when it was sent. When that changes (signed out, signed
+// in, someone else or another organization), the requests still on their way are cancelled and their answers never
+// reach the page, and each module forgets what it kept for the one before: all of it before anything is drawn for the
+// next one.
+let identity = new AbortController();
+const forgetters = new Set();
+/** The answer of a cancelled request: it never comes, so nothing after it runs. */
+export const NEVER = new Promise(() => {});
+
+/** Registers what a module forgets when whoever is signed in changes. */
+export const onIdentityChange = (forget) => void forgetters.add(forget);
+
+/** Aborted once whoever is signed in changes. */
+export const identitySignal = () => identity.signal;
+
+/** Whoever is signed in changes: their requests on their way are cancelled, then every module forgets what it kept. */
+export function changeIdentity() {
+  identity.abort();
+  identity = new AbortController();
+  for (const forget of forgetters) forget();
+}
+
+/**
+ * A request of whoever is signed in now, its answer read with `read`: resolves to { res, data } (res null: no answer at
+ * all; data null: nothing read). When they change before the answer is read, it is cancelled and never resolves.
+ */
+export async function requestAs(url, init, read) {
+  const signal = identity.signal;
+  let res = null;
+  let data = null;
+  try {
+    res = await fetch(url, { ...init, signal });
+    data = await read(res);
+  } catch {
+    // No answer, an answer that could not be read, or cancelled.
+  }
+  if (signal.aborted) return NEVER;
+  return { res, data };
+}
+// A keep-alive cancelled with the one before never answers: the next one does not wait for it.
+onIdentityChange(() => (checking = null));
+
+/** The session this tab runs on (ConsoleSessionInfo), or null when it runs on its own credential or is signed out. */
+export const cookieSession = () => current;
+
+let methodsAtLoad = null;
+let methodsTaken = false;
+let probing = null;
+const fetchMethods = () => fetch("/auth/methods").then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
+/** GET /auth/methods as the page asked for it first: it says whether the preview is on, and the ways to sign in. */
+const firstMethods = () => (methodsAtLoad ??= fetchMethods());
+
+/** Whether the server offers the new console (CONSOLE_PREVIEW); asked once per page. */
+export function previewOn() {
+  preview ??= firstMethods().then((m) => m?.consolePreview === true, () => false);
+  return preview;
+}
+
+/**
+ * The ways to sign in, for the sign-in page. The first time, the answer the page already asked for, once the browser's
+ * session was looked for where the preview is on (a console found there shows without the form first); then a new one.
+ */
+export function signInMethods() {
+  if (methodsTaken) return fetchMethods();
+  methodsTaken = true;
+  return firstMethods().then((m) => (m?.consolePreview && probing ? probing.then(() => m, () => m) : m));
+}
+
+/** Runs this tab on the session, or (null) no longer. */
+export function useSession(session) {
+  current = session ?? null;
+  try {
+    if (current) sessionStorage.setItem(ON_COOKIE, "1");
+    else sessionStorage.removeItem(ON_COOKIE);
+  } catch {}
+  // While a console page is open on the cookie it says so every few minutes, so the session ends CONSOLE_IDLE_MINUTES
+  // after the last console page closed, not while someone reads or types.
+  clearInterval(timer);
+  timer = current ? setInterval(checkSession, 4 * 60_000) : null;
+  // A tab looked at again asks at once: one left open while its session ended or changed in another tab clears before
+  // it is read.
+  if (current && !listening) {
+    listening = true;
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && checkSession());
+    window.addEventListener("focus", checkSession);
+  }
+}
+
+/** What happens when the keep-alive finds this tab's session ended; auth.js sets it (as for a refused request). */
+export const onSessionGone = (handler) => (gone = handler);
+
+/** The keep-alive, one at a time: the session ended (401) goes to `gone`; another person's session reloads the page. */
+function checkSession() {
+  if (!current) return;
+  checking ??= requestAs("/v1/admin/session/keep-alive", { method: "POST", headers: sessionHeaders() }, (r) => (r.status === 204 ? null : r.json()))
+    .then(({ res, data }) => {
+      const details = data?.error?.details;
+      if (!current) return;
+      if (res?.status === 401) gone();
+      else if (res?.status === 409 && details?.reason === "session_changed" && !sameOwner(details.session)) {
+        changeIdentity();
+        location.reload();
+      }
+    })
+    .finally(() => (checking = null));
+}
+
+/** Asks the server who the browser's session is, and runs on it if there is one. */
+export function probe() {
+  probing = (async () => {
+    if (!(await previewOn())) return null;
+    const res = await fetch("/auth/console-session", { headers: { [CONSOLE_HEADER]: "1" } }).catch(() => null);
+    const data = res?.ok ? await res.json().catch(() => null) : null;
+    useSession(data?.session ?? null);
+    return current;
+  })();
+  return probing;
+}
+
+/** The headers of a request on the cookie: from the console's page, naming its session. */
+export const sessionHeaders = () => ({ [CONSOLE_HEADER]: "1", [SESSION_HEADER]: current?.id ?? "" });
+
+/**
+ * Another session is in the cookie now (signed in again in another tab). The same person of the same organization
+ * goes on with it (true); anyone else is not this page's (false).
+ */
+export function sameOwner(next) {
+  const same = !!next && !!current && next.tenantId === current.tenantId && next.actor.type === current.actor.type && next.actor.id === current.actor.id;
+  if (same) useSession(next);
+  return same;
+}
+
+/** Moves this tab's sign-in into the cookie: the credential stops working at once. Resolves to { ok, status, data }. */
+export async function handOver(credential) {
+  const res = await fetch("/auth/console-session/handover", {
+    method: "POST",
+    headers: { authorization: `Bearer ${credential}`, "content-type": "application/json", [CONSOLE_HEADER]: "1" },
+    body: "{}",
+  });
+  const data = await res.json().catch(() => null);
+  if (res.ok) useSession(data.session);
+  return { ok: res.ok, status: res.status, data };
+}
+
+/** The new console is the one this browser opens. */
+export function prefersNew() {
+  try {
+    return localStorage.getItem(CHOICE_KEY) === "new";
+  } catch {
+    return false;
+  }
+}
+
+export function preferNew() {
+  try {
+    localStorage.setItem(CHOICE_KEY, "new");
+  } catch {}
+}

@@ -1,0 +1,124 @@
+// Whoever signs in next sees nothing of the one before. An answer the console asked for while one organization was
+// signed in arrives after the next one signed in (Sign out then Sign in, or "Sign in again" with another organization's
+// key): it is dropped, and the next one's own answers show (lib/session.js changeIdentity). The late answer is the
+// Inbox count of visitors waiting, which the console asks for on its own after signing in.
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { adminKeyForm, allowConsoleError, expect, seed, test, title, withTestDatabase } from "./helpers.js";
+
+const WAITING = /\/v1\/admin\/conversations\?handoff=waiting/;
+const count = (page) => page.locator('.nav [data-view="inbox"] .nav-count [aria-hidden="true"]');
+
+/** A second organization with its own admin key, as the platform API makes one. */
+async function otherOrganization() {
+  const { createTenantWithKey } = await import(pathToFileURL(join(import.meta.dirname, "..", "apps", "server", "dist", "platform", "tenants.js")).href);
+  const { tenant, key } = await withTestDatabase((sql) => createTenantWithKey(sql, { name: "Second organization", externalId: null, metadata: {}, adminKeyName: "e2e" }));
+  return { tenantId: tenant.id, key };
+}
+
+/**
+ * Holds the waiting check of the first key (A) until the test answers it, with one visitor of A's waiting; the other
+ * key's (B) is answered at once, with two of B's.
+ */
+async function holdFirst(page, keyA) {
+  const held = [];
+  await page.route(WAITING, (route) => {
+    if (route.request().headers().authorization === `Bearer ${keyA}`) held.push(route);
+    else void route.fulfill({ json: { items: [{ id: "cnv_b_waiting_1" }, { id: "cnv_b_waiting_2" }], nextCursor: null } });
+  });
+  return held;
+}
+
+/** A's answer, late. Nothing to answer once the page cancelled the request. */
+async function answerLate(page, held) {
+  for (const route of held) await route.fulfill({ json: { items: [{ id: "cnv_a_waiting" }], nextCursor: null } }).catch(() => {});
+  // What the page would do with it takes a moment: then nothing of A's shows.
+  await page.waitForTimeout(500);
+}
+
+async function keySignIn(page, key) {
+  const form = await adminKeyForm(page);
+  await form.locator("input").fill(key);
+  await form.locator('button[type="submit"]').click();
+  await expect(title(page)).toBeVisible();
+}
+
+/** B's count of visitors waiting, and none of A's: on the menu, in the tab title, in what the tabs share. */
+async function onlyB(page, tenantId) {
+  await expect(count(page)).toHaveText("2");
+  await expect(page).toHaveTitle(/^\(2\) /);
+  const shared = await page.evaluate((t) => localStorage.getItem(`m-ai-a-admin-waiting:${t}`), tenantId);
+  expect(shared).not.toContain("cnv_a_waiting");
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.getItem("m-ai-a-admin-lang") || localStorage.setItem("m-ai-a-admin-lang", "en"));
+});
+
+test("an answer asked for before Sign out does not show for whoever signs in next", async ({ page }) => {
+  const a = seed().adminKey;
+  const b = await otherOrganization();
+  const held = await holdFirst(page, a);
+  await page.goto("/admin/");
+  await keySignIn(page, a);
+  await expect.poll(() => held.length).toBe(1);
+
+  // Signing out cancels what the page still waits for.
+  const cancelled = page.waitForEvent("requestfailed", (r) => WAITING.test(r.url()));
+  await page.locator("details.account summary").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.locator(".login")).toBeVisible();
+  await cancelled;
+
+  await keySignIn(page, b.key);
+  await onlyB(page, b.tenantId);
+  await answerLate(page, held);
+  await onlyB(page, b.tenantId);
+});
+
+test("an answer asked for before Sign in again with another organization's key does not show for it", async ({ page, request }) => {
+  allowConsoleError(page, /status of 401/);
+  const seedKey = { authorization: `Bearer ${seed().adminKey}` };
+  const made = await request.post("/v1/admin/keys", { headers: seedKey, data: { name: "Revoked while signed in" } });
+  expect(made.status(), await made.text()).toBe(201);
+  const a = await made.json();
+  const b = await otherOrganization();
+  const held = await holdFirst(page, a.key);
+  await page.goto("/admin/");
+  await keySignIn(page, a.key);
+  await expect.poll(() => held.length).toBe(1);
+
+  // A's key is revoked: the next page asks to sign in again, and B's key is typed there.
+  expect((await request.delete(`/v1/admin/keys/${a.apiKey.id}`, { headers: seedKey })).status()).toBe(204);
+  await page.locator(".nav [data-view]").nth(1).click();
+  const dlg = page.getByRole("dialog", { name: "Sign in again" });
+  await expect(dlg).toBeVisible();
+  await dlg.locator('input[name="adminKey"]').fill(b.key);
+  await dlg.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(dlg).toHaveCount(0);
+
+  await onlyB(page, b.tenantId);
+  await answerLate(page, held);
+  await onlyB(page, b.tenantId);
+});
+
+test("Go to the sign-in page from Sign in again cancels what the page still waits for", async ({ page, request }) => {
+  allowConsoleError(page, /status of 401/);
+  const seedKey = { authorization: `Bearer ${seed().adminKey}` };
+  const made = await request.post("/v1/admin/keys", { headers: seedKey, data: { name: "Revoked, then the sign-in page" } });
+  expect(made.status(), await made.text()).toBe(201);
+  const a = await made.json();
+  const held = await holdFirst(page, a.key);
+  await page.goto("/admin/");
+  await keySignIn(page, a.key);
+  await expect.poll(() => held.length).toBe(1);
+
+  expect((await request.delete(`/v1/admin/keys/${a.apiKey.id}`, { headers: seedKey })).status()).toBe(204);
+  await page.locator(".nav [data-view]").nth(1).click();
+  const dlg = page.getByRole("dialog", { name: "Sign in again" });
+  await expect(dlg).toBeVisible();
+  const cancelled = page.waitForEvent("requestfailed", (r) => WAITING.test(r.url()));
+  await dlg.getByRole("button", { name: "Go to the sign-in page" }).click();
+  await expect(page.locator(".login")).toBeVisible();
+  await cancelled;
+});

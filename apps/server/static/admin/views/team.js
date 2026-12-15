@@ -3,6 +3,7 @@ import { isOwner, me } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { address, announce, api, busySubmit, confirmAction, copyButton, csv, errorNotice, field, fmtDate, guardUnsaved, h, headRow, modal, notice, ownerNote, readOnly, roleName, safely, showError } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
+import { onIdentityChange } from "../lib/session.js";
 
 const ROLES = [
   ["owner", tx("Owner: everything, including other owners")],
@@ -277,6 +278,7 @@ function passwordsCard(sso, { on, users }) {
 
 /** What the invite card says once the page shows again after an invitation (an Admin who invited an Admin). */
 let invited = null;
+onIdentityChange(() => (invited = null));
 
 function inviteForm({ mail, passwords, sso, firstOwner }) {
   const email = h("input", { name: "email", type: "email", required: true, maxlength: 320, placeholder: tx("name@company.com") });

@@ -2418,5 +2418,9 @@
 "Font names": "字体名称",
 "As on the site: the chat takes the font of the page it is on. Other fonts: font names separated by commas; the site must load them, and the device's own font is used for any it does not have.": "与网站相同：聊天使用所在页面的字体。其他字体：用逗号分隔的字体名称；字体须由网站自行加载，设备上没有的字体用设备自带字体代替。",
 "Applies to all the chat's text, on top of the text size each visitor has set in the browser, which the chat always follows.": "作用于聊天中的全部文字，并叠加在每位访客在浏览器中设置的文字大小之上（聊天始终跟随该设置）。",
-"E.g. \"Titillium Web\", Arial. Letters, digits, spaces, hyphens and quotes only.": "例如 \"Titillium Web\", Arial。只能包含字母、数字、空格、连字符和引号。"
+"E.g. \"Titillium Web\", Arial. Letters, digits, spaces, hyphens and quotes only.": "例如 \"Titillium Web\", Arial。只能包含字母、数字、空格、连字符和引号。",
+"Try the new console": "试用新版控制台",
+"This sign-in cannot confirm this change yet. Sign in to the classic console with your password or the admin key to make it.": "以这种方式登录暂时无法确认此更改。请用密码或管理员密钥登录经典控制台后再进行。",
+"This change gives a way in to the console or to restricted content. Confirm it is you to go on.": "此更改会开放进入控制台或受限内容的途径。请确认是你本人后继续。",
+"Confirm it is you": "确认是你本人"
 }

@@ -1,12 +1,13 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules, no build step; talks only to /v1/admin/*. Pages live in views/, shared code in lib/.
-import { allowed, finishSso, loginView, me, signedIn, signOut } from "./lib/auth.js";
+import { allowed, finishSso, loginView, me, newConsoleOffered, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
+import { probe, useSession } from "./lib/session.js";
 import { setPasswordView } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
-import { KEY, app, brand, errorText, field, getKey, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { KEY, app, brand, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 
 // ------------------------------------------------------------------ shell + router
@@ -160,14 +161,18 @@ function keepFocus(oldPages, page) {
 }
 
 function render(error) {
-  if (!getKey()) {
+  if (!signedInHere()) {
     stopWaiting();
     app.replaceChildren(loginView(error));
     return;
   }
   if (!me) {
-    signedIn().catch((err) => {
+    signedIn().catch(async (err) => {
+      const handedOver = !!sessionStorage.getItem(KEY) && err.status === 401;
       sessionStorage.removeItem(KEY);
+      useSession(null);
+      // A copy of a tab whose sign-in moved into the browser's cookie (the new console was tried): it goes on there.
+      if (handedOver && (await probe().catch(() => null))) return render();
       render(errorText(err));
     });
     return;
@@ -186,6 +191,9 @@ function render(error) {
   const isKey = me.type === "api_key";
   const who = isKey ? (me.name ?? "—") : (me.email ?? me.name ?? "—");
   const role = isKey ? `${tx("Admin key")} · ${roleName(me.role)}` : roleName(me.role);
+  // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW).
+  const tryNew = h("button", { class: "btn ghost", type: "button", hidden: true, onclick: tryNewConsole }, icon("external"), tx("Try the new console"));
+  newConsoleOffered().then((offered) => (tryNew.hidden = !offered), () => {});
   const openNav = () => {
     document.body.classList.add("nav-open");
     document.querySelector(".mobilebar .btn")?.setAttribute("aria-expanded", "true");
@@ -219,6 +227,7 @@ function render(error) {
             me.type === "user"
               ? h("button", { class: "btn ghost", type: "button", onclick: () => (document.querySelector("details.account")?.removeAttribute("open"), (location.hash = "#/account")) }, icon("account"), tx("My account"))
               : null,
+            tryNew,
             h("a", { class: "btn ghost", href: "/openapi.json", target: "_blank", rel: "noopener" }, icon("external"), tx("API reference (OpenAPI)")),
             h("button", { class: "btn ghost", type: "button", onclick: signOut }, icon("signout"), tx("Sign out")),
             supportLine(),
@@ -280,7 +289,7 @@ window.addEventListener("hashchange", async (e) => {
     else history.pushState(null, "", e.oldURL);
     return;
   }
-  if (!getKey() || !me) return;
+  if (!signedInHere() || !me) return;
   // Another change (Back, Forward) while the question is open: that answer decides.
   if (leaving) return;
   leaving = mayLeave();
@@ -296,5 +305,9 @@ window.addEventListener("hashchange", async (e) => {
 if (location.hash.startsWith("#/login")) finishSso().then((error) => error !== undefined && render(error || undefined), (err) => render(errorText(err)));
 // A set-password link opens its own page, signed in or not (it is for one person's account).
 else if (location.hash.startsWith("#/set-password")) void setPasswordView();
-else render();
+else {
+  render();
+  // Nothing signed in in this tab: the browser's console session, where the server offers it (CONSOLE_PREVIEW).
+  if (!sessionStorage.getItem(KEY)) probe().then((session) => session && render(), () => {});
+}
 

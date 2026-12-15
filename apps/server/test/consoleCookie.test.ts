@@ -302,6 +302,7 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
           expect(r.status, `${id} ${method} ${path}`).toBe(409);
           expect(r.body.error.details).toMatchObject({ reason: "session_changed", session: { id: m.sid, actor: { type: "user", email: m.email, role: "editor" }, tenantId: t.tenantId } });
           expect(r.headers.get("cache-control")).toBe("no-store");
+          expect(r.headers.get("set-cookie")).toBeNull();
         }
       }
       expect(await t.sql`SELECT 1 FROM assistants WHERE name = 'x'`).toHaveLength(0);
@@ -322,6 +323,9 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
         expect(r.status, what).toBe(401);
         expect(r.body.error.details.reason, what).toBe("session_ended");
         expect(r.headers.get("cache-control"), what).toBe("no-store");
+        // The page clears what it holds and asks to sign in again; the cookie stays: a late answer to a request sent
+        // with an old cookie would otherwise delete the one of a session started meanwhile in another tab.
+        expect(r.headers.get("set-cookie"), what).toBeNull();
       }
     });
 

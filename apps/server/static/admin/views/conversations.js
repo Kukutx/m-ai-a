@@ -1,6 +1,7 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, tx } from "../lib/i18n.js";
-import { api, busy, confirmAction, errorText, fmtDate, fmtDuration, fmtElapsed, fmtNumber, getKey, h, headRow, maskedText, modal, notice, safely, showError } from "../lib/ui.js";
+import { requestAs } from "../lib/session.js";
+import { api, authHeaders, busy, confirmAction, errorText, fmtDate, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, modal, notice, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -201,8 +202,8 @@ export function attachmentThumbs(conversationId, m) {
   if (!m.attachments?.length) return null;
   const row = h("div", { class: "thumbs" });
   const fetchBlob = (a) =>
-    fetch(`/v1/admin/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(a.id)}`, { headers: { authorization: `Bearer ${getKey()}` } })
-      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))));
+    requestAs(`/v1/admin/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(a.id)}`, { headers: authHeaders() }, (r) => (r.ok ? r.blob() : null))
+      .then(({ res, data }) => data ?? Promise.reject(new Error(`HTTP ${res?.status ?? 0}`)));
   for (const a of m.attachments) {
     if (!a.mediaType.startsWith("image/")) {
       // A file: its name and size; clicking downloads it.
@@ -344,17 +345,17 @@ function traceDialog(t) {
   );
 }
 
-/** An export from the server; a failure is thrown with a message for the person. */
-async function fetchExport(path) {
-  const res = await fetch(`/v1/admin${path}`, { headers: { authorization: `Bearer ${getKey()}` } }).catch(() => {
-    throw new Error(tx("The server cannot be reached. Check the connection and try again."));
-  });
-  if (!res.ok) throw new Error(tx("Export failed (HTTP {0})", res.status));
-  return res;
+/** An export from the server, read with `read`; a failure is thrown with a message for the person. */
+async function fetchExport(path, read) {
+  const { res, data } = await requestAs(`/v1/admin${path}`, { headers: authHeaders() }, (r) => (r.ok ? read(r) : null));
+  if (res && !res.ok) throw new Error(tx("Export failed (HTTP {0})", res.status));
+  // No answer, or one that broke off.
+  if (data === null) throw new Error(tx("The server cannot be reached. Check the connection and try again."));
+  return data;
 }
 
 async function download(path, filename) {
-  const blob = await (await fetchExport(path)).blob();
+  const blob = await fetchExport(path, (r) => r.blob());
   const url = URL.createObjectURL(blob);
   const a = h("a", { href: url, download: filename });
   document.body.append(a);
@@ -365,7 +366,7 @@ async function download(path, filename) {
 
 /** The last 30 days as a spreadsheet: one row per message, masked personal data in words. */
 async function exportCsv() {
-  const text = await (await fetchExport("/conversations/export?days=30")).text();
+  const text = await fetchExport("/conversations/export?days=30", (r) => r.text());
   const rows = [[tx("Conversation"), tx("Visitor"), tx("When"), tx("Written by"), tx("Message"), tx("Rating"), tx("Comment")]];
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
