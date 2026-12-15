@@ -55,6 +55,22 @@ Answers stream as Server-Sent Events. Proxies in front of the server must not
 buffer responses and must allow long-lived requests (ingress-nginx:
 `proxy-buffering: "off"`, `proxy-read-timeout: "3600"`).
 
+### Images of the sign-in page
+
+The sign-in page's logos, picture and background (*Settings → Theme and sign-in
+page*, 1.0.51) are addresses on the console's own server, such as
+`/immagini/logo.png`: the console loads images from there only
+(`img-src 'self'`). The server has no folder for them, so the reverse proxy in
+front of it publishes them on the same name, under a path the server does not
+use: `/immagini/` is fine; not `/admin/`, `/console/`, `/v1/`, `/auth/`,
+`/widget/`, `/demo`, `/mcp`, `/healthz`, `/readyz` or `/metrics`. With the
+single-server Caddy, mount the folder into the `caddy` service and serve it
+with a `handle_path /immagini/*` block (`root` and `file_server`) before the
+`reverse_proxy` of the site. Then check that
+`curl -I https://<your host>/immagini/logo.png` answers `200` with an image
+type, and save the addresses in the settings. An image that does not load is
+left out of the page.
+
 ### Checking a deployment
 
 After installing on a new server and after every upgrade, check the server
