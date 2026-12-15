@@ -4,6 +4,10 @@
   --focus-width: 2px;
   --focus-offset: 2px;
   --focus-halo: 3px;
+  --target-min: 1.5rem;
+  --sidebar-width: 16rem;
+  --sidebar-width-icon: 3rem;
+  --sidebar-width-mobile: 18rem;
 }
 
 :root,
@@ -133,4 +137,5 @@
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
+  --radius-pill: 9999rem;
 }

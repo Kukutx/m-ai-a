@@ -49,6 +49,9 @@ describe("protocol", () => {
   it("validates run requests", () => {
     expect(CreateRunRequest.parse({ content: "  hi  " }).content).toBe("hi");
     expect(CreateRunRequest.safeParse({ content: "" }).success).toBe(false);
+    expect(CreateRunRequest.safeParse({ content: "  ", attachmentIds: [] }).success).toBe(false);
+    // Files sent alone (1.0.50): no words, at least one file.
+    expect(CreateRunRequest.safeParse({ content: "", attachmentIds: ["att_1"] }).success).toBe(true);
     expect(CreateRunRequest.safeParse({ content: "x".repeat(4001) }).success).toBe(false);
     expect(CreateRunRequest.safeParse({ content: "x", context: { attributes: Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`k${i}`, "v"])) } }).success).toBe(false);
   });

@@ -187,8 +187,10 @@ Choose the second option for assistants that deal with personal data or reserved
 - **Feedback buttons**, **Show sources**, **Conversation history**.
 - **Where the conversation is kept**: **In the browser (also after closing)**, or **Only in the open tab**, which forgets the conversation when the tab closes. Use the second on shared computers (libraries, public counters, kiosks).
   - With **Only in the open tab**, **Visitors can keep a conversation on their device** (off by default) adds **Keep for 7 days** to the chat's menu: only that conversation reopens after the browser is closed, for **Days kept on the device** (1 to 30 calendar days, 7 by default) from when the visitor chose it; the menu shows the end date. It ends earlier if they choose **Stop keeping** or delete it. Meanwhile anyone using the same browser can open it, so leave this off on kiosks and other public computers. Not offered to signed-in visitors. The server keeps conversations for the retention period in **Settings**, whatever visitors choose.
-- **Voice input**: a microphone button. The browser does the recognition: Chrome and Edge send the audio to their maker's online service.
-- **Attachments**: visitors can add files (PDF, Word, text) and screenshots. Images need a model that can see them. With personal data masking on, the text of files is masked; images are not.
+- **Voice input** (off by default): a microphone button. The browser does the recognition: Chrome and Edge send the audio to their maker's online service. The chat listens until the visitor presses **Done** or **Cancel** (Esc), stops by itself after 8 seconds of silence or 2 minutes, and keeps what they type meanwhile.
+- **Attachments** (off by default, also in every ready-made assistant of **Quick setup**): visitors can add files (PDF, Word, text) and screenshots for the assistant. Images need a model that can see them. Pictures are stored without their location and camera details. With personal data masking on, the text of files is masked; images are not.
+- **Files to the team** (off by default, also for widgets made before 1.0.50): while someone from your team handles a conversation, visitors can send them images and documents, also ones the assistant cannot read (a scanned PDF). The files reach the team and are kept with the conversation. Turning it on opens the **Review by the data protection officer** item of the **Readiness check** (in **Embed**) again.
+- Whether to offer voice input, attachments and files to the team is decided by your organization (the site owner, with the data protection officer): turn them on only once your privacy notice covers them.
 - **Help center tabs**: Home, Messages and Help tabs; Help lets visitors browse your knowledge as articles.
 - **Leave-a-contact form** (off by default): when nobody from the team can answer (after the **Maximum wait (minutes)**, or outside **Operator hours** with **Show the contacts**), visitors may leave an e-mail or a phone number and a short message, with a line on why and the widget's privacy notice link. It reaches the Inbox (**Contact left**) and the `handoff.requested` webhook, and is deleted with the conversation. Turn it on only once your privacy notice covers it.
 
@@ -198,6 +200,12 @@ Choose the second option for assistants that deal with personal data or reserved
 - **Try** opens a sample page on the assistant server with this widget, so you can test before the site has the code. The page uses the widget's default language or, if none is set, the console's.
 
 **What you should see.** Every live widget has at least one allowed website; **Try** shows the chat with your look and answers with sources.
+
+### Admin panels built with React
+
+For an internal app built with React (an admin panel, a back office) developers can use the `@m-ai-a/react` package instead of the line of code: the chat shows in a side panel of the page, always open, or as the button, and the assistant can open the app's records. Nothing changes in the console: the app needs a widget as a site does, with the panel's address under **Allowed websites** (for example `https://admin.example.com`), and the widget's look and features apply. If the panel knows who is signed in, give the developers the widget's identity secret (shown when it was created), as for a site with sign-in.
+
+The package is downloaded from the assistant server at `/widget/m-ai-a-react.tgz` (for example `https://assistant.example.com/widget/m-ai-a-react.tgz`), always the installed version; each version is also among the files of its GitHub release. Technical instructions: [React](../../react.md).
 
 ### Pause the chat
 

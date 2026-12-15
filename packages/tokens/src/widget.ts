@@ -54,6 +54,9 @@ export const widgetLight: Readonly<Record<string, string>> = {
   "--ga-radius-pill": "999px",
   "--ga-avatar-radius": "50%",
   "--ga-composer-focus": "var(--ga-focus)",
+  // the frame of an inline chat: 0 and none for one docked to the edges of a side panel
+  "--ga-inline-radius": "var(--ga-radius)",
+  "--ga-inline-border": "1px solid var(--ga-border)",
   // layout
   "--ga-width": "400px",
   "--ga-max-height": "680px",

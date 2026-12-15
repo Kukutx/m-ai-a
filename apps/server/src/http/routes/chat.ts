@@ -59,6 +59,7 @@ import { cancelRequest } from "../../runs/handoffWaits.js";
 import {
   claimAttachments,
   cleanName,
+  storedName,
   readFileText,
   createAttachment,
   StorageFullError,
@@ -67,6 +68,8 @@ import {
   attachmentResponse,
   sniffImage,
 } from "../../attachments/attachments.js";
+import { ImageRefused, MAX_IMAGE_PIXELS, withoutMetadata } from "../../attachments/metadata.js";
+import { messages } from "../../i18n/messages.js";
 import { emitWebhook } from "../../webhooks/webhooks.js";
 import { iso } from "../../lib/time.js";
 import { param, route } from "../define.js";
@@ -400,7 +403,10 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const widget = c.get("widget");
       const conv = await ownedConversationOr404(c, param(c, "id"));
       const assistant = await getAssistant(sql, conv.tenant_id, conv.assistant_id);
-      if (!assistant || widget.features.attachments !== true) throw new ApiError(ErrorCode.FilesUnavailable, "attachments are not enabled for this assistant");
+      // While a person handles the conversation, with files to a person on (1.0.50), the person sees what is sent: no
+      // model has to read it.
+      const toPerson = conv.mode === "human" && widget.features.attachmentsToPerson === true;
+      if (!assistant || (widget.features.attachments !== true && !toPerson)) throw new ApiError(ErrorCode.FilesUnavailable, "attachments are not enabled for this assistant");
       // Before the file is read or stored, or counted against the visitor's allowance.
       requireAck(c, conv);
       await s.limiter.hit(`att:sub:${sess.widgetId}:${sess.subjectId}`, 30, 3600);
@@ -410,23 +416,34 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const name = cleanName(query.name);
       const image = sniffImage(data);
       if (image) {
-        if (!imagesOn(widget, assistant.model_alias)) throw new ApiError(ErrorCode.FilesUnavailable, "this assistant cannot read images");
+        if (!toPerson && !imagesOn(widget, assistant.model_alias)) throw new ApiError(ErrorCode.FilesUnavailable, "this assistant cannot read images");
         if (data.byteLength > ATTACHMENT_MAX_BYTES) throw tooLarge("image larger than 3.75 MiB", ATTACHMENT_MAX_BYTES);
-        await storageQuota(conv.tenant_id, data.byteLength);
+        // Stored without what the picture says about where and when it was taken, or the camera (EXIF, XMP, text
+        // chunks); a damaged picture, or one too large to draw, is refused before it counts.
+        let clean: Uint8Array;
+        try {
+          clean = withoutMetadata(data, image);
+        } catch (err) {
+          if (!(err instanceof ImageRefused)) throw err;
+          if (err.reason === "too_large") throw new ApiError(ErrorCode.FileTooLarge, err.message, { pixels: MAX_IMAGE_PIXELS });
+          throw new ApiError(ErrorCode.FileUnreadable, "the image is damaged: take or save it again");
+        }
+        await storageQuota(conv.tenant_id, clean.byteLength);
         await dailyUploadBytes(c, data.byteLength);
-        const att = await storeAttachment({ tenantId: conv.tenant_id, conversationId: conv.id, mediaType: image, name, data });
+        const att = await storeAttachment({ tenantId: conv.tenant_id, conversationId: conv.id, mediaType: image, name: storedName(name, image), data: clean });
         return c.json(att, 201);
       }
-      if (!filesOn(widget, assistant.model_alias)) throw new ApiError(ErrorCode.FilesUnavailable, "this assistant cannot read files: attach an image (PNG, JPEG, GIF or WebP)");
+      if (!toPerson && !filesOn(widget, assistant.model_alias)) throw new ApiError(ErrorCode.FilesUnavailable, "this assistant cannot read files: attach an image (PNG, JPEG, GIF or WebP)");
       if (data.byteLength > ATTACHMENT_FILE_MAX_BYTES) throw tooLarge("file larger than 10 MiB", ATTACHMENT_FILE_MAX_BYTES);
       await storageQuota(conv.tenant_id, data.byteLength);
       // A visitor who leaves (closes the page, cancels the upload) frees their place in the reading queue.
-      const file = await readFileText(data, { name, contentType: c.req.header("content-type") ?? "", signal: c.req.raw.signal });
+      // To a person, a scanned or password-protected document still goes (without text: they open it themselves).
+      const file = await readFileText(data, { name, contentType: c.req.header("content-type") ?? "", signal: c.req.raw.signal, textOptional: toPerson });
       // Only a file that could be read counts towards the visitor's daily bytes.
       await dailyUploadBytes(c, data.byteLength);
       // With PII masking on, the model and the stored copy only ever see the masked text.
       const text = assistant.redact_pii ? redactPii(file.text) : file.text;
-      const att = await storeAttachment({ tenantId: conv.tenant_id, conversationId: conv.id, mediaType: file.mediaType, name: name ?? "file", data, text, truncated: file.truncated });
+      const att = await storeAttachment({ tenantId: conv.tenant_id, conversationId: conv.id, mediaType: file.mediaType, name: storedName(name ?? "file", file.mediaType), data, text, truncated: file.truncated });
       return c.json(att, 201);
     },
   );
@@ -560,7 +577,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
                     ${assistant.model_alias}, ${assistant.version}, ${body.idempotencyKey ?? null},
                     ${context ? tx.json(context as never) : null})
             RETURNING *`;
-          await touchConversation(tx, conv.tenant_id, conv.id, titleFrom(userMessage.content));
+          await touchConversation(tx, conv.tenant_id, conv.id, titleFrom(userMessage.content || filesTitle(userMessage.attachments)));
           // Last, in this transaction: only a question that gets its answer started counts towards the network's
           // hourly allowance (offices and mobile carriers share an IP), not one refused as busy or for another reason.
           await s.limiter.hit(`run:ip:${c.get("clientIp")}`, s.cfg.RATE_LIMIT_RUNS_PER_HOUR_IP, 3600, tx);
@@ -583,7 +600,10 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
           tenantId: conv.tenant_id,
           widgetId: widget.id,
           conversationId: conv.id,
-          userMessage: created.userMessage,
+          // Files sent without words: the message stays empty (the visitor wrote nothing), the model is asked about them.
+          userMessage: created.userMessage.content
+            ? created.userMessage
+            : { ...created.userMessage, content: messages(sess.locale ?? widget.default_locale).filesOnly },
           assistant,
           access: sess.access,
           subject: { id: sess.subjectId, kind: sess.subjectKind, name: sess.subjectName, email: sess.subjectEmail ?? null },
@@ -1032,6 +1052,9 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       const conv = await ownedConversationOr404(c, param(c, "id"));
       requireAck(c, conv);
       if (conv.mode !== "human") throw conflictBecause("nobody from the team has joined; ask with POST /v1/conversations/{id}/runs", "assistant_mode", { mode: "assistant" });
+      if (body.attachmentIds?.length && c.get("widget").features.attachmentsToPerson !== true) {
+        throw new ApiError(ErrorCode.FilesUnavailable, "files to a person are not enabled for this widget");
+      }
       await s.limiter.hit(`msg:sub:${sess.widgetId}:${sess.subjectId}`, 30, 60);
       const assistant = await getAssistant(sql, conv.tenant_id, conv.assistant_id);
       const msg = await sql.begin(async (tx) => {
@@ -1042,7 +1065,9 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
           content: assistant?.redact_pii ? redactPii(body.content) : body.content,
           status: "complete",
         });
-        await touchConversation(tx, conv.tenant_id, conv.id, titleFrom(m.content));
+        // Files for the person (1.0.50): uploads of this conversation not sent yet, as with a question.
+        if (body.attachmentIds?.length) m.attachments = await claimAttachments(tx, { tenantId: conv.tenant_id, conversationId: conv.id, messageId: m.id, ids: body.attachmentIds });
+        await touchConversation(tx, conv.tenant_id, conv.id, titleFrom(m.content || filesTitle(m.attachments)));
         return m;
       });
       const message = toMessage(msg);
@@ -1128,6 +1153,11 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       });
     },
   );
+}
+
+/** A conversation's title from files sent without words: their names. */
+function filesTitle(atts: { name: string | null }[] | null | undefined): string {
+  return (atts ?? []).map((a) => a.name ?? "file").join(", ");
 }
 
 function titleFrom(content: string): string {

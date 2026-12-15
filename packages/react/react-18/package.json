@@ -1,0 +1,18 @@
+{
+  "name": "@m-ai-a/react-test-react-18",
+  "private": true,
+  "description": "Runs the tests of @m-ai-a/react with React 18, the oldest React it supports.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "happy-dom": "^21.0.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vitest": "^5.1.2"
+  }
+}

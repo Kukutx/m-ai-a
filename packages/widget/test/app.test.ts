@@ -667,6 +667,23 @@ it("a widget removed stops listening to the page", () => {
   expect(signal.aborted).toBe(true);
 });
 
+it("a widget removed leaves no listeners on the colour scheme or the screen size (started again by the React package)", () => {
+  const listening = new Map<string, Set<unknown>>();
+  vi.stubGlobal("matchMedia", (q: string) => ({
+    matches: false,
+    media: q,
+    addEventListener: (_: string, fn: unknown) => (listening.get(q) ?? listening.set(q, new Set()).get(q)!).add(fn),
+    removeEventListener: (_: string, fn: unknown) => listening.get(q)?.delete(fn),
+    addListener() {},
+    removeListener() {},
+  }));
+  const w = mount(undefined);
+  w.handle.open();
+  expect([...listening.values()].some((fns) => fns.size > 0)).toBe(true);
+  w.handle.destroy();
+  expect([...listening].filter(([, fns]) => fns.size > 0).map(([q]) => q)).toEqual([]);
+});
+
 describe("signed-in users only", () => {
   it("anonymous visitors see the sign-in screen, with no input and no session request", async () => {
     const w = mount(undefined, {}, signedIn());
@@ -3456,5 +3473,441 @@ describe("answers only as quotes (1.0.43)", () => {
     newChat(old);
     await until(() => old.$(".ga-welcome"));
     expect(shown(old)).toEqual([]);
+  });
+});
+
+describe("dictation (1.0.50)", () => {
+  /** A speech recognizer the test drives: what it hears, and how it ends. */
+  class Recognizer {
+    static all: Recognizer[] = [];
+    lang = "";
+    interimResults = false;
+    continuous = false;
+    onresult: ((e: unknown) => void) | null = null;
+    onend: (() => void) | null = null;
+    onerror: ((e: { error: string }) => void) | null = null;
+    calls: string[] = [];
+    heard: [string, boolean][] = [];
+    constructor() {
+      Recognizer.all.push(this);
+    }
+    start() {
+      this.calls.push("start");
+    }
+    stop() {
+      this.calls.push("stop");
+    }
+    abort() {
+      this.calls.push("abort");
+    }
+    /** Results so far (each final or not), as the browser sends all of them each time. */
+    hear(...words: [string, boolean][]) {
+      this.heard.push(...words);
+      const results = this.heard.map(([text, isFinal]) => Object.assign([{ transcript: text }], { isFinal }));
+      this.onresult?.({ resultIndex: 0, results });
+    }
+    /** The interim result becomes final with these words. */
+    settle(text: string) {
+      this.heard[this.heard.length - 1] = [text, true];
+      this.hear();
+    }
+  }
+  const voiceOn = (path: string) => (path.endsWith("/config") ? json({ ...config(), features: { feedback: true, sources: true, history: true, voice: true } }) : undefined);
+  const start = async (route: Route = voiceOn) => {
+    Recognizer.all = [];
+    (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition = Recognizer;
+    const w = mount(undefined, {}, route);
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    const mic = w.$<HTMLButtonElement>(".ga-mic")!;
+    const bar = w.$(".ga-dictation")!;
+    return { w, input, mic, bar, listen: () => (mic.click(), Recognizer.all.at(-1)!) };
+  };
+  afterEach(() => void delete (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition);
+
+  it("listens across pauses, shows the words as heard, and keeps them with Done", async () => {
+    const { w, input, mic, bar, listen } = await start();
+    expect(bar.hidden).toBe(true);
+    const rec = listen();
+    expect([rec.continuous, rec.interimResults, rec.lang]).toEqual([true, true, "it"]);
+    expect(bar.hidden).toBe(false);
+    expect(w.$(".ga-dict-status")!.textContent).toBe(IT.listening);
+    expect(w.$(".ga-dict-status")!.getAttribute("role")).toBe("status");
+    expect(w.$(".ga-dict-time")!.textContent).toBe("0:00");
+    expect(mic.getAttribute("aria-pressed")).toBe("true");
+    rec.hear(["come pago", false]);
+    expect(input.value).toBe("come pago");
+    rec.settle("come pago la");
+    rec.hear([" tari", false]);
+    expect(input.value).toBe("come pago la tari");
+    w.$<HTMLButtonElement>(".ga-dict-ok")!.click();
+    expect(rec.calls).toEqual(["start", "stop"]);
+    expect(w.$(".ga-dict-status")!.textContent).toBe(IT.voiceFinishing);
+    // The last words the browser sends after stop are taken, then it ends.
+    rec.settle(" tari?");
+    rec.onend!();
+    expect(input.value).toBe("come pago la tari?");
+    expect(bar.hidden).toBe(true);
+    expect(mic.getAttribute("aria-pressed")).toBe("false");
+    expect(w.$(".ga-dict-ok")!.getAttribute("aria-label")).toBe(IT.voiceKeep);
+    expect(w.$(".ga-dict-x")!.getAttribute("aria-label")).toBe(IT.voiceDiscard);
+  });
+
+  it("sends what is in the box: words the browser hands over after that go nowhere", async () => {
+    const { w, input, listen } = await start();
+    const rec = listen();
+    rec.hear(["come pago la tari", false]);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(rec.calls).toEqual(["start", "abort"]);
+    expect(input.value).toBe("");
+    // Chrome still delivers the final words of a stopped recognition.
+    rec.settle("come pago la tari");
+    rec.onend!();
+    expect(input.value).toBe("");
+    await until(() => w.$(".ga-msg-user"));
+    expect(w.$(".ga-msg-user .ga-bubble")!.textContent).toBe("come pago la tari");
+  });
+
+  it("Cancel and Esc take the dictated words away and keep what was there before", async () => {
+    const { w, input, listen } = await start();
+    input.value = "Buongiorno,";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    let rec = listen();
+    rec.hear(["vorrei sapere", false]);
+    expect(input.value).toBe("Buongiorno, vorrei sapere");
+    w.$<HTMLButtonElement>(".ga-dict-x")!.click();
+    expect(rec.calls).toEqual(["start", "abort"]);
+    expect(input.value).toBe("Buongiorno,");
+    expect(w.$(".ga-dictation")!.hidden).toBe(true);
+    rec = listen();
+    rec.hear(["orari", false]);
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    input.dispatchEvent(esc);
+    expect(esc.defaultPrevented).toBe(true);
+    expect(input.value).toBe("Buongiorno,");
+    expect(w.$(".ga-panel")!.classList.contains("ga-open")).toBe(true);
+  });
+
+  it("keeps what the visitor types while it listens", async () => {
+    const { input, listen } = await start();
+    const rec = listen();
+    rec.hear(["certificato di", false]);
+    // Typed after the words: they stay as they are; what is heard next comes after the typing.
+    input.value = "certificato di residenza per";
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    rec.settle("certificato di");
+    expect(input.value).toBe("certificato di residenza per");
+    rec.hear(["mio figlio", false]);
+    expect(input.value).toBe("certificato di residenza per mio figlio");
+    // Typed before the words: they move along.
+    input.value = "Un certificato di residenza per mio figlio";
+    input.setSelectionRange(3, 3);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    rec.settle("mio figlio minorenne");
+    expect(input.value).toBe("Un certificato di residenza per mio figlio minorenne");
+  });
+
+  it("says why it stopped, briefly, and hides the button only where there is no speech service", async () => {
+    const { w, mic, listen } = await start();
+    const banner = () => w.$(".ga-banner")?.textContent ?? "";
+    let rec = listen();
+    rec.onerror!({ error: "not-allowed" });
+    expect(banner()).toContain(IT.voiceDenied);
+    expect(mic.hidden).toBe(false);
+    rec = listen();
+    rec.onerror!({ error: "audio-capture" });
+    expect(banner()).toContain(IT.voiceNoMic);
+    rec = listen();
+    rec.onerror!({ error: "no-speech" });
+    expect(banner()).toContain(IT.voiceNoSpeech);
+    rec = listen();
+    rec.onerror!({ error: "network" });
+    expect(banner()).toContain(IT.voiceNetwork);
+    rec = listen();
+    rec.onerror!({ error: "service-not-allowed" });
+    expect(banner()).toContain(IT.voiceUnavailable);
+    expect(mic.hidden).toBe(true);
+    expect(w.$(".ga-dictation")!.hidden).toBe(true);
+  });
+
+  it("words typed before where the dictated words go move them; phrases a phone repeats count once", async () => {
+    const { input, listen } = await start();
+    input.value = "Ciao";
+    input.dispatchEvent(new Event("input"));
+    input.setSelectionRange(4, 4);
+    const rec = listen();
+    // Typed at the start before a word is heard.
+    input.value = "Buongiorno. Ciao";
+    input.setSelectionRange(12, 12);
+    input.dispatchEvent(new Event("input"));
+    rec.hear(["come stai", true]);
+    expect(input.value).toBe("Buongiorno. Ciao come stai");
+    // Chrome on Android: each new result repeats the ones before.
+    rec.hear(["come stai bene", true]);
+    expect(input.value).toBe("Buongiorno. Ciao come stai bene");
+  });
+
+  it("stops by itself after a silence, keeping the words", async () => {
+    const { input, listen } = await start();
+    const rec = listen();
+    rec.hear(["orari anagrafe", true]);
+    const now = Date.now.bind(Date);
+    const later = vi.spyOn(Date, "now").mockImplementation(() => now() + 9000);
+    await until(() => rec.calls.includes("stop"), 2000);
+    later.mockRestore();
+    expect(input.value).toBe("orari anagrafe");
+  });
+});
+
+describe("files picked (1.0.50)", () => {
+  const PNG_BYTES = new Uint8Array([1, 2, 3]);
+  /** The upload answers when the test says. */
+  const gate = () => {
+    let open!: (r: Response) => void;
+    return { wait: new Promise<Response>((r) => (open = r)), open };
+  };
+  const filesOn = (route?: Route): Route => (path, method, body, init) =>
+    route?.(path, method, body, init) ??
+    (path.endsWith("/config") ? json({ ...config(), features: { ...(config().features as Json), attachments: true, files: true } }) : undefined);
+  const stored = (id: string, name: string) => json({ id, conversationId: "conv_1", name, mediaType: "image/png", size: 3, createdAt: OLD }, 201);
+  const pick = (w: ReturnType<typeof mount>, ...files: File[]) => {
+    const input = w.$<HTMLInputElement>("input[type=file]")!;
+    Object.defineProperty(input, "files", { configurable: true, get: () => files });
+    input.dispatchEvent(new Event("change"));
+  };
+  const png = (name: string) => new File([PNG_BYTES], name, { type: "image/png" });
+
+  it("uploads a file as soon as it is picked, with its progress; Send waits for it, then sends it without uploading again", async () => {
+    const up = gate();
+    let uploads = 0;
+    const w = mount(undefined, {}, filesOn((path, method) => (path === "/v1/conversations/conv_1/attachments" && method === "POST" ? (uploads++, up.wait) : undefined)));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("ricevuta.png"));
+    await until(() => w.$(".ga-tray-bar"));
+    expect(uploads).toBe(1);
+    expect(w.$(".ga-tray-bar")!.getAttribute("aria-label")).toBe(IT.uploading.replace("{name}", "ricevuta.png"));
+    const send = w.$<HTMLButtonElement>(".ga-send")!;
+    expect(send.disabled).toBe(true);
+    up.open(stored("att_1", "ricevuta.png"));
+    await until(() => !w.$(".ga-tray-bar"));
+    expect(send.disabled).toBe(false);
+    // Sent alone: no words made up for the visitor.
+    send.click();
+    await until(() => w.sent.some((r) => r.path === "/v1/conversations/conv_1/runs"));
+    expect(w.sent.find((r) => r.path === "/v1/conversations/conv_1/runs")!.body).toMatchObject({ content: "", attachmentIds: ["att_1"] });
+    expect(uploads).toBe(1);
+    await until(() => w.$(".ga-msg-user .ga-images"));
+    expect(w.$(".ga-msg-user .ga-bubble")).toBeNull();
+  });
+
+  it("names each refused file, with a retry where it may help; Send says what to do meanwhile", async () => {
+    let fail = true;
+    const w = mount(undefined, {}, filesOn((path, method) =>
+      path === "/v1/conversations/conv_1/attachments" && method === "POST" ? (fail ? json({ error: { code: "internal_error", message: "x" } }, 503) : stored("att_2", "foto.png")) : undefined,
+    ));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("foto.png"), new File([new Uint8Array([0, 1])], "setup.exe", { type: "application/x-msdownload" }));
+    await until(() => w.$(".ga-tray-retry"));
+    const errors = w.$(".ga-tray-error")!;
+    expect(errors.getAttribute("role")).toBe("alert");
+    expect(errors.textContent).toContain("foto.png: ");
+    expect(errors.textContent).toContain(`setup.exe: ${IT.fileUnsupported}`);
+    // The accepted formats show once a file was refused.
+    expect(w.$(".ga-attach-hint")!.hidden).toBe(false);
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    expect(w.$(".ga-banner")!.textContent).toContain(IT.filesNotReady);
+    expect(w.sent.some((r) => r.path.endsWith("/runs"))).toBe(false);
+    fail = false;
+    w.$<HTMLButtonElement>(".ga-tray-retry")!.click();
+    await until(() => !w.$(".ga-tray-retry"));
+    expect(w.$(".ga-tray-bad")).toBeNull();
+  });
+
+  it("says a picture the server cannot read is damaged, and that an SVG is a type not accepted (1.0.50)", async () => {
+    const w = mount(undefined, {}, filesOn((path, method) =>
+      path === "/v1/conversations/conv_1/attachments" && method === "POST" ? json({ error: { code: "file_unreadable", message: "the image is damaged" } }, 400) : undefined,
+    ));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("foto.png"), new File(["<svg xmlns='http://www.w3.org/2000/svg'/>"], "logo.svg", { type: "image/svg+xml" }));
+    await until(() => w.$(".ga-tray-bad"));
+    const errors = w.$(".ga-tray-error")!.textContent!;
+    expect(errors).toContain(`foto.png: ${IT.imageDamaged}`);
+    expect(errors).toContain(`logo.svg: ${IT.fileUnsupported}`);
+    expect(w.$(".ga-tray-retry")).toBeNull();
+  });
+
+  it("a file taken off the tray stops its upload, or is removed from the server", async () => {
+    const up = gate();
+    let signal: AbortSignal | undefined;
+    const w = mount(undefined, {}, filesOn((path, method, _b, init) => {
+      if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return (signal = init?.signal ?? undefined), up.wait;
+      if (path === "/v1/conversations/conv_1/attachments/att_3" && method === "DELETE") return json(undefined, 204);
+      return undefined;
+    }));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("a.png"));
+    await until(() => signal);
+    w.$<HTMLButtonElement>(".ga-tray-x")!.click();
+    expect(signal!.aborted).toBe(true);
+    const up2 = gate();
+    w.handle.destroy();
+    const v = mount(undefined, {}, filesOn((path, method) => {
+      if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return up2.wait;
+      if (path === "/v1/conversations/conv_1/attachments/att_3" && method === "DELETE") return json(undefined, 204);
+      return undefined;
+    }));
+    v.handle.open();
+    await until(() => v.$(".ga-suggestion"));
+    pick(v, png("b.png"));
+    up2.open(stored("att_3", "b.png"));
+    await until(() => v.sent.some((r) => r.method === "POST" && r.path.endsWith("/attachments")) && v.$(".ga-tray-item") && !v.$(".ga-tray-busy"));
+    v.$<HTMLButtonElement>(".ga-tray-x")!.click();
+    await until(() => v.sent.some((r) => r.method === "DELETE" && r.path.endsWith("/att_3")));
+  });
+
+  it("sends files to the person handling the chat", async () => {
+    const w = mount(undefined, {}, filesOn((path, method) => {
+      if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return stored("att_4", "documento.png");
+      if (path === "/v1/conversations/conv_1/runs") return json({ error: { code: "conflict", message: "human mode", details: { mode: "human" } } }, 409);
+      if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode: "human", agentName: "Maria Rossi" });
+      if (path === "/v1/conversations/conv_1/messages" && method === "POST")
+        return json({ id: "msg_p", conversationId: "conv_1", role: "user", content: "", citations: [], status: "complete", feedback: null, createdAt: OLD, attachments: [{ id: "att_4", mediaType: "image/png", name: "documento.png", size: 3 }] }, 201);
+      return undefined;
+    }));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("documento.png"));
+    await until(() => w.$(".ga-tray-item") && !w.$(".ga-tray-bar"));
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => w.sent.some((r) => r.path === "/v1/conversations/conv_1/messages" && r.method === "POST"));
+    expect(w.sent.find((r) => r.path === "/v1/conversations/conv_1/messages" && r.method === "POST")!.body).toEqual({ content: "", attachmentIds: ["att_4"] });
+  });
+
+  it("to a person who took over: pictures and files, also when the assistant's model reads neither", async () => {
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    let mode = "assistant";
+    const w = mount(undefined, {}, (path, method) => {
+      if (path.endsWith("/config")) return json({ ...config(), features: { ...(config().features as Json), attachments: false, files: false, attachmentsToPerson: true } });
+      if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
+      if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode, agentName: mode === "human" ? "Maria Rossi" : null });
+      if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return json({ id: "att_6", conversationId: "conv_1", name: "modulo.pdf", mediaType: "application/pdf", size: 3, createdAt: OLD }, 201);
+      if (path === "/v1/conversations/conv_1/messages" && method === "POST")
+        return json({ id: "msg_q", conversationId: "conv_1", role: "user", content: "Ecco", citations: [], status: "complete", feedback: null, createdAt: OLD, attachments: [{ id: "att_6", mediaType: "application/pdf", name: "modulo.pdf", size: 3 }] }, 201);
+      return undefined;
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-input"));
+    await tick();
+    // With the assistant, whose model reads no files: no "+".
+    expect(w.$<HTMLButtonElement>(".ga-attach")!.hidden).toBe(true);
+    w.handle.destroy();
+    mode = "human";
+    const v = mount(undefined, {}, (path, method) => {
+      if (path.endsWith("/config")) return json({ ...config(), features: { ...(config().features as Json), attachments: false, files: false, attachmentsToPerson: true } });
+      if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
+      if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode, agentName: "Maria Rossi" });
+      if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return json({ id: "att_6", conversationId: "conv_1", name: "modulo.pdf", mediaType: "application/pdf", size: 3, createdAt: OLD }, 201);
+      if (path === "/v1/conversations/conv_1/messages" && method === "POST")
+        return json({ id: "msg_q", conversationId: "conv_1", role: "user", content: "Ecco", citations: [], status: "complete", feedback: null, createdAt: OLD, attachments: [{ id: "att_6", mediaType: "application/pdf", name: "modulo.pdf", size: 3 }] }, 201);
+      return undefined;
+    });
+    v.handle.open();
+    await until(() => v.$<HTMLButtonElement>(".ga-attach") && !v.$<HTMLButtonElement>(".ga-attach")!.hidden);
+    const accept = v.$<HTMLInputElement>("input[type=file]")!.accept;
+    expect(accept).toContain("image/png");
+    expect(accept).toContain("application/pdf");
+    pick(v, new File(["pdf"], "modulo.pdf", { type: "application/pdf" }));
+    await until(() => v.$(".ga-tray-item") && !v.$(".ga-tray-busy"));
+    const input = v.$<HTMLTextAreaElement>(".ga-input")!;
+    input.value = "Ecco";
+    input.dispatchEvent(new Event("input"));
+    v.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => v.sent.some((r) => r.path === "/v1/conversations/conv_1/messages" && r.method === "POST"));
+    expect(v.sent.find((r) => r.path === "/v1/conversations/conv_1/messages" && r.method === "POST")!.body).toEqual({ content: "Ecco", attachmentIds: ["att_6"] });
+    expect(v.sent.filter((r) => r.path === "/v1/conversations/conv_1/runs")).toEqual([]);
+  });
+
+  it("handed back as the files were sent: nothing goes to the assistant by itself; files it cannot read leave the tray, named", async () => {
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    const v = mount(undefined, {}, (path, method) => {
+      if (path.endsWith("/config")) return json({ ...config(), features: { ...(config().features as Json), attachments: false, files: false, attachmentsToPerson: true } });
+      if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
+      if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode: "human", agentName: "Maria Rossi" });
+      if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return json({ id: "att_7", conversationId: "conv_1", name: "modulo.pdf", mediaType: "application/pdf", size: 3, createdAt: OLD }, 201);
+      if (path === "/v1/conversations/conv_1/attachments/att_7" && method === "DELETE") return json(undefined, 204);
+      if (path === "/v1/conversations/conv_1/messages" && method === "POST") return json({ error: { code: "conflict", message: "assistant mode", details: { mode: "assistant" } } }, 409);
+      return undefined;
+    });
+    v.handle.open();
+    await until(() => v.$<HTMLButtonElement>(".ga-attach") && !v.$<HTMLButtonElement>(".ga-attach")!.hidden);
+    pick(v, new File(["pdf"], "modulo.pdf", { type: "application/pdf" }));
+    await until(() => v.$(".ga-tray-item") && !v.$(".ga-tray-busy"));
+    const input = v.$<HTMLTextAreaElement>(".ga-input")!;
+    input.value = "Ecco";
+    input.dispatchEvent(new Event("input"));
+    v.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => v.sent.some((r) => r.method === "DELETE" && r.path.endsWith("/att_7")));
+    expect(v.sent.filter((r) => r.path === "/v1/conversations/conv_1/runs")).toEqual([]);
+    expect(v.$(".ga-tray-item")).toBeNull();
+    expect(v.$(".ga-tray-error")!.textContent).toContain(`modulo.pdf: ${IT.filesUnavailable}`);
+    expect(input.value).toBe("Ecco");
+    expect(v.$<HTMLButtonElement>(".ga-attach")!.hidden).toBe(true);
+  });
+
+  it("opens a sent picture inside the chat, and closes it with Esc, focus back on the picture", async () => {
+    const w = mount(undefined, {}, filesOn((path, method) => (path === "/v1/conversations/conv_1/attachments" && method === "POST" ? stored("att_5", "foto.png") : undefined)));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("foto.png"));
+    await until(() => w.$(".ga-tray-item") && !w.$(".ga-tray-bar"));
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => w.$<HTMLButtonElement>(".ga-msg-user button.ga-image:not([disabled])"));
+    const thumb = w.$<HTMLButtonElement>(".ga-msg-user button.ga-image")!;
+    thumb.click();
+    const viewer = w.$(".ga-viewer")!;
+    expect(viewer.getAttribute("role")).toBe("dialog");
+    expect(viewer.getAttribute("aria-modal")).toBe("true");
+    expect(w.root.activeElement).toBe(w.$(".ga-viewer-x"));
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    w.$(".ga-viewer-x")!.dispatchEvent(esc);
+    expect(w.$(".ga-viewer")).toBeNull();
+    expect(w.root.activeElement).toBe(thumb);
+    expect(w.$(".ga-panel")!.classList.contains("ga-open")).toBe(true);
+  });
+
+  it("on a phone's full-screen chat, keeps Tab and Esc inside the picture, and closes the picture with the chat", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width: 640px"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+    const w = mount(undefined, {}, filesOn((path, method) => (path === "/v1/conversations/conv_1/attachments" && method === "POST" ? stored("att_5", "foto.png") : undefined)));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    pick(w, png("foto.png"));
+    await until(() => w.$(".ga-tray-item") && !w.$(".ga-tray-bar"));
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => w.$<HTMLButtonElement>(".ga-msg-user button.ga-image:not([disabled])"));
+    w.$<HTMLButtonElement>(".ga-msg-user button.ga-image")!.click();
+    // What the panel sees of the keys pressed in the picture (its focus trap moves the focus on Tab, Esc closes it).
+    const seen: string[] = [];
+    w.$(".ga-panel")!.addEventListener("keydown", (e) => seen.push((e as KeyboardEvent).key));
+    const key = (k: string, shiftKey = false) => w.$(".ga-viewer-x")!.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true, cancelable: true, composed: true }));
+    key("Tab");
+    key("Tab", true);
+    expect(w.root.activeElement).toBe(w.$(".ga-viewer-x"));
+    key("Escape");
+    expect(seen).toEqual([]);
+    expect(w.$(".ga-viewer")).toBeNull();
+    expect(w.$(".ga-panel")!.classList.contains("ga-open")).toBe(true);
+    // Closed with the picture open: reopened, the chat shows the conversation, not the picture.
+    w.$<HTMLButtonElement>(".ga-msg-user button.ga-image")!.click();
+    expect(w.$(".ga-viewer")).not.toBeNull();
+    w.handle.close();
+    expect(w.$(".ga-viewer")).toBeNull();
+    w.handle.open();
+    expect(w.$(".ga-viewer")).toBeNull();
   });
 });
