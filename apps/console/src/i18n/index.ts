@@ -5,6 +5,7 @@
 import type { Catalog, Lang } from "@m-ai-a/ui/i18n";
 import kitIt from "@m-ai-a/ui/texts/it.json";
 import itCommon from "./it/common.json";
+import itGallery from "./it/gallery.json";
 import itShell from "./it/shell.json";
 import itSignin from "./it/signin.json";
 import itWidgets from "./it/widgets.json";
@@ -12,11 +13,12 @@ import itWidgets from "./it/widgets.json";
 export const FILES: Record<string, Catalog> = {
   "ui/it.json": kitIt,
   "it/common.json": itCommon,
+  "it/gallery.json": itGallery,
   "it/shell.json": itShell,
   "it/signin.json": itSignin,
   "it/widgets.json": itWidgets,
 };
 
 export const CATALOGS: Partial<Record<Lang, Catalog>> = {
-  it: { ...kitIt, ...itCommon, ...itShell, ...itSignin, ...itWidgets },
+  it: { ...kitIt, ...itCommon, ...itShell, ...itSignin, ...itWidgets, ...itGallery },
 };

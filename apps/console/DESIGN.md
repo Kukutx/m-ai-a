@@ -1,24 +1,57 @@
 # The new console: notes for its designer
 
-The new console is built from [shadcn/ui](https://ui.shadcn.com) components as they come (style "new-york", Radix
-primitives, Tailwind CSS 4, Lucide icons). Tonight's look is shadcn's neutral theme with the product's blue accent: a
-starting point, meant to be replaced by your design without rewriting screens.
+The new console is built from [shadcn/ui](https://ui.shadcn.com) components (style "new-york", Radix primitives,
+Tailwind CSS 4, Lucide icons), copied into the repository and owned here. Today's look is shadcn's neutral theme with
+the product's blue accent: a starting point, meant to be replaced by your design without rewriting screens.
 
 ## Where the look lives
 
-One file holds every colour, the radius and the fonts: [`packages/tokens/src/console.ts`](../../packages/tokens/src/console.ts).
+One file holds every value of the look: [`packages/tokens/src/console.ts`](../../packages/tokens/src/console.ts).
+
+| In console.ts | What it sets | Tailwind names the components use |
+|---|---|---|
+| `consoleLight`, `consoleDark` | every colour, light and dark | `bg-primary`, `text-muted-foreground`, `border-input`, `bg-overlay` … |
+| `consoleShape.radius` | the base corner radius | `rounded-xs`, `-sm`, `-md`, `-lg`, `-xl`: 0.4, 0.6, 0.8, 1 and 1.4 times it |
+| `consoleShape.spacing` | density: one step of space | every padding, gap, height and icon size (`p-4`, `gap-2`, `h-9`, `size-4`) |
+| `consoleShape.text` | text sizes and line heights, in rem | `text-xs` … `text-3xl` |
+| `consoleShape.shadow` | depth | `shadow-2xs` … `shadow-lg` |
+| `consoleShape.focus` | the keyboard focus line and the halo around fields | used by every control |
+| `consoleShape.fontSans`, `fontMono` | type | `font-sans`, `font-mono` |
+| `consoleShape.trackingCode` | letter spacing of one-time codes | `tracking-code` |
 
 ```
-packages/tokens/src/console.ts   (data: light and dark colours, radius, fonts)
+packages/tokens/src/console.ts   (data)
         │  pnpm --filter @m-ai-a/tokens generate
         ▼
 packages/tokens/generated/console.css   (CSS variables + the Tailwind theme; never edited by hand)
         ▼
-components use Tailwind names only: bg-primary, text-muted-foreground, border-input, rounded-md, font-sans …
+components use the Tailwind names only
 ```
 
-No component writes a colour, a radius or a font of its own; a test fails if one does (`apps/console/test/catalog.test.ts`).
-So a new design is a change of values in that one file, plus layout changes in the screens where the design asks for them.
+Tailwind's own text sizes, radii, shadows and fonts are cleared in the generated theme, so a component can use only
+what the tokens define. No component or page writes a colour, a pixel size, a radius, a font, a text size or a shadow
+of its own; `apps/console/test/catalog.test.ts` fails if one does, in the kit, in every page and in the gallery.
+So a new design is a change of values in that one file, plus layout changes in the screens where the design asks
+for them. Then run `pnpm --filter @m-ai-a/tokens generate` and `pnpm --filter @m-ai-a/tokens test`.
+
+### Changing the brand colour, the density, the radius
+
+- **Brand colour:** `DEFAULT_ACCENT` and `DEFAULT_ACCENT_DARK` in `packages/tokens/src/roles.ts`; they become
+  `primary` and `ring` (made readable, see below). Any other colour: its entry in `consoleLight` / `consoleDark`.
+- **Density:** `consoleShape.spacing`. 0.25rem is shadcn's; about 0.225rem is compact, 0.275rem roomy. Every
+  control, gap and padding follows; text sizes do not (they are `consoleShape.text`).
+- **Radius:** `consoleShape.radius`. The other radii are in proportion to it, so 0 makes every corner square
+  (pills and avatars stay round: `rounded-full`).
+- **Text sizes, shadows, focus:** their entries in `consoleShape`, in rem for sizes.
+
+The gallery (below) lets you try a brand colour, a density and a radius on every component before changing the file.
+
+## The gallery: every component in one place
+
+`/console/gallery`, for owners and admins (not in the menu): every component in every variant, light and dark side by
+side, with the colours, text sizes, radii and shadows they are drawn from. Menus and dialogs open in the theme of the
+side they belong to. Three controls try an organisation's colour, a density and a radius without saving anything.
+The page is `src/gallery/Gallery.tsx`; a new component or variant is added there too.
 
 ## From a Figma or shadcn theme to the tokens
 
@@ -34,29 +67,34 @@ tokens use. Copy each value across, light into `consoleLight` and dark into `con
 | `secondary`, `secondary-foreground` | secondary buttons, step numbers |
 | `muted`, `muted-foreground` | quiet surfaces; hints and secondary text |
 | `accent`, `accent-foreground` | hover and selected rows of menus (a quiet surface, not the brand colour) |
-| `destructive` | errors and dangerous actions |
+| `destructive`, `destructive-foreground` | errors and dangerous actions; the text on a destructive button |
 | `border` | dividers |
 | `input` | the border of fields and checkboxes |
 | `ring` | the focus ring |
+| `overlay` | the dimming behind dialogs and the phone menu |
 | `sidebar`, `sidebar-*` | the side menu |
-| `radius` (`consoleShape`) | the base radius; `rounded-sm/md/lg/xl` derive from it |
-| `fontSans`, `fontMono` (`consoleShape`) | type; the system's own fonts today |
+| `radius` (`consoleShape`) | the base radius |
 
-Then run `pnpm --filter @m-ai-a/tokens generate` and `pnpm --filter @m-ai-a/tokens test`.
+## The organisation's brand
+
+Each organisation brings its name, its logo and its colour (Settings, branding; the server sends them as `brand` with
+the signed-in person and with the sign-in page). Name and logo are shown as they come. The colour goes through
+`brandVars` (`packages/tokens/src/brand.ts`): it replaces `primary`, `ring` and their sidebar twins at run time, on top
+of the same tokens, darkened or lightened until it stays readable. Nothing else changes per organisation, so a design
+works for every organisation if it works with any primary colour. Per-organisation choices beyond these three are not
+built yet; they would be more entries for `brandVars`, never values in a component.
 
 ## What the design keeps, whatever it looks like
 
 - **Contrast, WCAG 2.2 AA, tested on every pair:** text 4.5:1 on its background; the border of a field and the focus
   ring 3:1. shadcn's own neutral theme misses this in two places, which is why `muted-foreground` and `input` differ
   from it today. A theme below AA fails the test with the pair and its ratio.
-- **The organisation's colour:** each organisation can set an accent colour (Settings, branding). It replaces
-  `primary` and `ring` at run time, darkened or lightened until it stays readable as text, as a button and as a
-  button under the pointer (shadcn draws it at 90 % then). The product's own `primary` goes through the same rule
-  (`packages/tokens/src/accent.ts`), so a slightly different shade may come out than the one written. Design with any
-  primary colour in mind.
-- **Keyboard focus you can see:** a 2 px line in the `ring` colour around the focused control
-  (`packages/ui/src/styles.css`), because shadcn's own ring, the ring colour at 50 %, is about 2.3:1 on white. A
-  design may change how focus looks, as long as it stays at 3:1 against what is around it.
+- **Any primary colour stays readable:** the organisation's colour and the product's own `primary` are darkened or
+  lightened until they are readable as text, as a button and as a button under the pointer (shadcn draws it at 90 %
+  then; `packages/tokens/src/accent.ts`), so a slightly different shade may come out than the one written.
+- **Keyboard focus you can see:** a line in the `ring` colour around the focused control (`consoleShape.focus`, 2 px
+  today; `packages/ui/src/styles.css`), because shadcn's own ring, the ring colour at 50 %, is about 2.3:1 on white.
+  A design may change how focus looks, as long as it stays at 3:1 against what is around it.
 - **Light, dark and the system's choice,** chosen by each person.
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
   laptop (1366 × 768).
@@ -76,14 +114,40 @@ Then run `pnpm --filter @m-ai-a/tokens generate` and `pnpm --filter @m-ai-a/toke
 | Page title and description | `src/shell/PageHeading.tsx` |
 | Widgets (read-only list; cards on phones, a table on computers) | `src/pages/WidgetsPage.tsx` |
 | A page not moved yet ("still in the classic console"), page not found | `src/pages/ClassicPage.tsx` |
+| The component gallery | `src/gallery/Gallery.tsx` |
+
+Addresses (`src/router.tsx`): the organisation's pages at `/console/<page>` inside its frame (`AppShell`, the
+organisation's menu and brand). The platform area, Proxima's view of every organisation, will get its own frame and
+menu beside it under `/console/platform/`; the gallery has its own frame at `/console/gallery`.
 
 The components themselves are in `packages/ui/src/components/ui/` (button, input, field, card, alert, badge, table,
 dialog, sheet, dropdown menu, sidebar, empty, skeleton, spinner, checkbox, radio group, avatar, breadcrumb, tooltip,
-separator). A new one is added from shadcn's registry as it comes.
+separator). A new one is added from shadcn's registry and then held to the same rules: tokens only, looks as variants.
 
-## Changes to shadcn's components
+## Components and variants
 
-Kept to what the product needs, each marked `m-ai-a:` in the code:
+The components are owned: their looks are variants (`cva`), and a page gives a component only its place (margins,
+width, grid, alignment), never its look; the catalogue test fails on a page that sets a component's colour, padding,
+type, border, corner or shadow. A look a page needs becomes a variant here, and the gallery shows it.
+
+Variants added to shadcn's, each marked `m-ai-a:` in the code:
+- `Button`: `variant="quiet"` (a secondary link: muted and underlined), `size="inline"` (a link-style button inside
+  text, with no box), `wrap` (a long label wraps instead of running out of the button; the sign-in screens use it).
+- `Input`: `variant="otp"` (a one-time code: large, monospaced, spaced) and `variant="code"` (a recovery code).
+- `Label`: `variant="option"` (beside a checkbox or radio button: regular weight, may wrap).
+- `Empty`: `variant="outline"` (the dashed frame).
+
+Other changes to shadcn's components, each marked `m-ai-a:` in the code:
+- Every fixed value moved to the tokens: the focus halo and ring widths, the checkbox and tooltip-arrow radii, the
+  text colour of destructive buttons and badges (`destructive-foreground`), the overlay behind dialogs (`overlay`),
+  pixel nudges (now steps of `spacing`).
+- `button.tsx`: `outline` sets its text colour, so it stays readable inside a coloured alert; a destructive button in
+  dark mode keeps its 60 % background under the pointer (shadcn's turns it 90 %, below 4.5:1).
+- `alert.tsx`: the title wraps instead of being cut to one line.
+- `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
+- `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
+- Menus, dialogs, drawers and tooltips open inside a `PortalContainer` when there is one (`packages/ui/src/lib/portal.ts`),
+  so in the gallery they take their side's theme.
 - `sidebar.tsx` does not write its `sidebar_state` cookie: the console's only cookie is its session.
 - `sidebar.tsx`: the phone drawer is at most 85 % of the screen wide (`min(18rem, 85vw)`), so it can be closed by
   tapping beside it at 130 % text on a 320 px phone.

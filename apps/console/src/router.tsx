@@ -1,6 +1,15 @@
-/** Addresses under /console/: one per page, so a page can be bookmarked and Back works. */
+/**
+ * Addresses under /console/: one per page, so a page can be bookmarked and Back works.
+ *
+ * Areas, each with its own frame, side by side under the root:
+ * - the organisation's area (`tenantRoute`): its pages at /console/<page>, in AppShell with the organisation's
+ *   menu and brand;
+ * - the platform area, Proxima's view of every organisation, gets its own layout route here at /console/platform/…,
+ *   beside the organisation's, with its own frame and menu (not built yet);
+ * - the component gallery at /console/gallery, for owners and admins, outside both.
+ */
 import type { ComponentType } from "react";
-import { Navigate, Outlet, createRootRoute, createRoute, createRouter, useParams } from "@tanstack/react-router";
+import { Navigate, Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
 import { AppShell } from "./shell/AppShell";
 import { homePage, findPage } from "./shell/nav";
 import { useSession } from "./session/session";
@@ -8,12 +17,23 @@ import { ClassicPage, NotFoundPage } from "./pages/ClassicPage";
 import { WidgetsPage } from "./pages/WidgetsPage";
 
 const rootRoute = createRootRoute({
+  component: Outlet,
+  notFoundComponent: () => (
+    <AppShell>
+      <NotFoundPage />
+    </AppShell>
+  ),
+});
+
+/** The organisation's area: its frame around its pages. */
+const tenantRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: "tenant",
   component: () => (
     <AppShell>
       <Outlet />
     </AppShell>
   ),
-  notFoundComponent: NotFoundPage,
 });
 
 function Home() {
@@ -22,13 +42,13 @@ function Home() {
   return home ? <Navigate to="/$pageId" params={{ pageId: home.id }} replace /> : <NotFoundPage />;
 }
 
-const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Home });
+const indexRoute = createRoute({ getParentRoute: () => tenantRoute, path: "/", component: Home });
 
 /** Built pages by id; every other known page says it is still in the classic console. */
 const BUILT: Record<string, ComponentType> = { widgets: WidgetsPage };
 
 function PageById() {
-  const { pageId } = useParams({ from: "/$pageId" });
+  const { pageId } = pageRoute.useParams();
   const { can } = useSession();
   const found = findPage(pageId);
   if (!found || !can(found.page.perm)) return <NotFoundPage />;
@@ -36,10 +56,17 @@ function PageById() {
   return Built ? <Built /> : <ClassicPage page={found.page} />;
 }
 
-const pageRoute = createRoute({ getParentRoute: () => rootRoute, path: "/$pageId", component: PageById });
+const pageRoute = createRoute({ getParentRoute: () => tenantRoute, path: "$pageId", component: PageById });
+
+/** Every component in every variant, light and dark: its own frame, loaded only when opened. */
+const galleryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "gallery",
+  component: lazyRouteComponent(() => import("./gallery/Gallery"), "Gallery"),
+});
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, pageRoute]),
+  routeTree: rootRoute.addChildren([tenantRoute.addChildren([indexRoute, pageRoute]), galleryRoute]),
   basepath: "/console",
   defaultPreload: false,
   scrollRestoration: true,
