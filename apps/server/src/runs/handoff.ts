@@ -237,18 +237,29 @@ const SECOND_NAMES = new Set([
 /** First words that are hardly ever a name by themselves: «Gian Luca», «Pier Paolo». */
 const NAME_PREFIXES = new Set(["gian", "pier"]);
 
+/** A word in capitals, as Italian records write a surname before the first name («ROSSI», «D'ANGELO»). */
+const CAPITALS = /^\p{Lu}[\p{Lu}'’-]*\p{Lu}$/u;
+
 /**
  * A person's first name (1.0.51), never an e-mail address: the first word, or the first two of a compound name
  * («Maria Grazia Rossi», «Gian Luca Bianchi»). Two words are taken only where a surname still follows, or after «Gian» or
- * «Pier», so «Carla Rosa» stays «Carla». The person sees it before visitors do and can set their own.
+ * «Pier», so «Carla Rosa» stays «Carla». A surname first in capitals and the rest not («ROSSI Maria Grazia», «DE LUCA
+ * Gian Marco») is passed over: the first name follows it. The person sees it before visitors do and can set their own.
  */
 export function firstName(name: string | null | undefined): string | null {
-  const [first, second, ...rest] = name?.trim().split(/\s+/) ?? [];
+  const words = name?.trim().split(/\s+/) ?? [];
+  const start = words.findIndex((w) => !CAPITALS.test(w));
+  const after = start > 0 && words.slice(start).every((w) => !CAPITALS.test(w)) ? givenName(words.slice(start), true) : null;
+  return after ?? givenName(words, false);
+}
+
+/** The first one or two of `words` (see firstName); `surnameBefore`: the surname came before them. */
+function givenName([first, second, ...rest]: string[], surnameBefore: boolean): string | null {
   if (!first || first.includes("@")) return null;
   if (!second || second.includes("@")) return first;
   const known = SECOND_NAMES.has(second.toLowerCase());
   const prefix = NAME_PREFIXES.has(first.toLowerCase());
-  return (rest.length > 0 && (known || prefix)) || (prefix && known) ? `${first} ${second}` : first;
+  return ((rest.length > 0 || surnameBefore) && (known || prefix)) || (prefix && known) ? `${first} ${second}` : first;
 }
 
 /**

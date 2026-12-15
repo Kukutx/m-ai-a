@@ -34,6 +34,17 @@ export function teamForm(forms: readonly AddressForm[], language: string): Addre
   return used.size > 1 ? "formal" : ([...used][0] ?? "default");
 }
 
+/**
+ * The form of address the team uses in `language` (teamForm) as that language has it, for the AI draft's prompt: null
+ * where the language has only one.
+ */
+export function teamAddress(forms: readonly AddressForm[], language: string): "formal" | "informal" | null {
+  const own: LanguageAddress = LANGUAGE_FILES[languageOf(language) ?? defaultLanguage()].address;
+  const form = teamForm(forms, language);
+  const used = form === "default" ? own.default : form;
+  return used === "formal" || used === "informal" ? used : null;
+}
+
 /** The stored setting as the API shows it; null or unreadable = on, with the built-in texts in the team's `forms`. */
 export function readGreeting(raw: unknown, forms: readonly AddressForm[] = []): TakeoverGreeting {
   const v = (raw && typeof raw === "object" ? raw : {}) as { enabled?: unknown; texts?: unknown };

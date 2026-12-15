@@ -9,10 +9,16 @@ import { styleOf, type AssistantRow, type ConversationRow } from "../db/store.js
 import { retrieve } from "../knowledge/retrieve.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { latestLanguage, messages as texts } from "../i18n/messages.js";
+import { assistantForms, teamAddress } from "../inbox/greeting.js";
 import { visitorTurns } from "./visitorText.js";
 import { voiceProblems, withoutWrongVoice } from "./draftVoice.js";
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+/** The team's form of address, as the draft's prompt states it (teamAddress). */
+const ADDRESS = {
+  formal: "formally (for example Lei in Italian, Sie in German, vous in French, usted in Spanish)",
+  informal: "informally (for example tu in Italian, du in German, tu in French, tú in Spanish)",
+} as const;
 
 export interface DraftResult {
   draft: string;
@@ -73,6 +79,8 @@ export async function draftReply(
     FROM conversations c LEFT JOIN widgets w ON w.id = c.widget_id
     WHERE c.tenant_id = ${p.conversation.tenant_id} AND c.id = ${p.conversation.id}`;
   const language = latestLanguage(visitor.slice(-3).map((m) => m.content).reverse(), where?.locale, where?.default_locale);
+  // The team's one form of address (tu or Lei), as its greeting and quick replies: the transcript may hold the AI's other one.
+  const address = teamAddress(await assistantForms(sql, p.conversation.tenant_id), language);
 
   // Search with the visitor's last two messages, as the visitor would see it: a signed-in user
   // also reads `users` knowledge; their other groups are not kept with the conversation.
@@ -102,6 +110,7 @@ export async function draftReply(
     "Be short and direct: answer the visitor's latest message in two to four sentences, or a short list of steps when there are steps, " +
     "with the facts and the links from the documents. No apologies for earlier answers unless the visitor complains, no filler. " +
     "Answer in the light of the whole conversation, including what the team already wrote; do not repeat a greeting the team already gave. " +
+    (address ? `Address the visitor ${ADDRESS[address]}, as the team does in every message, even where the conversation uses the other form. ` : "") +
     (teamLast
       ? "The team wrote last and the visitor has not replied since: write the team's next message, continuing from its last one " +
         "(for example the answer it said it would check), without repeating it. "
