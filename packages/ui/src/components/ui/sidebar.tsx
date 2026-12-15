@@ -471,8 +471,10 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
   )
 }
 
+// m-ai-a: relative touch-target: on a touch screen an entry also answers a finger in the gaps around it (its overflow
+// shows the area then, except folded to its icon, where the label must stay clipped).
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button flex w-full items-center gap-2.75 overflow-hidden rounded-lg px-2.5 py-2 text-left text-sm font-medium ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-(length:--focus-width) active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-(image:--tint-fill) data-[active=true]:font-semibold data-[active=true]:text-sidebar-primary data-[active=true]:[&>svg]:text-sidebar-primary data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground [&>span:last-child]:truncate [&>svg]:size-4.25 [&>svg]:shrink-0 [&>svg]:text-icon",
+  "peer/menu-button relative touch-target pointer-coarse:overflow-visible pointer-coarse:group-data-[collapsible=icon]:overflow-hidden flex w-full items-center gap-2.75 overflow-hidden rounded-lg px-2.5 py-2 text-left text-sm font-medium ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-(length:--focus-width) active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-(image:--tint-fill) data-[active=true]:font-semibold data-[active=true]:text-sidebar-primary data-[active=true]:[&>svg]:text-sidebar-primary data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground [&>span:last-child]:truncate [&>svg]:size-4.25 [&>svg]:shrink-0 [&>svg]:text-icon",
   {
     variants: {
       variant: {

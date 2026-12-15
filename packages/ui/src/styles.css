@@ -20,16 +20,15 @@
    screen (180 px) does not. */
 @custom-variant tall (@media (min-height: 18rem));
 
-/* touch-target: on a touch screen the control also answers a finger within --target-touch around its middle (44 px
-   at 100 % text), as phones' own controls do; it looks the same. Its box must be positioned (relative). Two controls
-   closer than that share the gap, the later one taking it. */
+/* touch-target: on a touch screen the control also answers a finger around it, up to --target-touch across (44 px at
+   100 % text), as phones' own controls do; it looks the same. How far on each side is measured against its neighbours
+   (lib/touch-reach.ts: never past the middle of a gap), none until then. Its box must be positioned (relative). */
 @utility touch-target {
   @media (pointer: coarse) {
     &::after {
       content: "";
       position: absolute;
-      inset-block: min(0rem, calc((100% - var(--target-touch)) / 2));
-      inset-inline: min(0rem, calc((100% - var(--target-touch)) / 2));
+      inset: calc(var(--reach-top, 0rem) * -1) calc(var(--reach-right, 0rem) * -1) calc(var(--reach-bottom, 0rem) * -1) calc(var(--reach-left, 0rem) * -1);
     }
   }
 }
