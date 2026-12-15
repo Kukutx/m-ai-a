@@ -1,4 +1,6 @@
 {
+"The topics of the questions cover every site: people with access to every site see them.": "I temi delle domande riguardano tutti i siti: li vede chi ha accesso a tutti i siti.",
+"Files of your sites only.": "Solo i file dei tuoi siti.",
 "{0}: a person answers under this name: not a name for the AI assistant or a bot.": "{0}: con questo nome risponde una persona, non può essere il nome dell'assistente IA o di un bot.",
 "{0}: visitors would see this e-mail address: write a name.": "{0}: i visitatori vedrebbero questo indirizzo e-mail: scrivi un nome.",
 "One sentence that spoke as the assistant or about the search was left out: check nothing is missing.": "È stata tolta una frase che parlava come l'assistente o della ricerca: controlla che non manchi nulla.",
@@ -110,7 +112,7 @@
 "{0} sites": "{0} siti",
 "Choose at least one site, or every site.": "Scegli almeno un sito, oppure tutti.",
 "Sites of {0} saved.": "Siti di {0} salvati.",
-"They see only the requests, conversations and insights of these sites. Erasing a visitor's data across every site is not available to them.": "Vedrà solo le richieste, le conversazioni e le analisi di questi siti. Non potrà cancellare i dati di un visitatore su tutti i siti.",
+"They see only the requests, conversations, insights and figures of these sites, without the question topics, which cover every site. Erasing a visitor's data across every site is not available to them.": "Vedrà solo le richieste, le conversazioni, le analisi e le statistiche di questi siti, senza i temi delle domande, che riguardano tutti i siti. Non potrà cancellare i dati di un visitatore su tutti i siti.",
 "Every site": "Tutti i siti",
 "Only these sites": "Solo questi siti",
 "Sites of {0}": "Siti di {0}",

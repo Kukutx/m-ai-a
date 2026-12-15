@@ -1,4 +1,6 @@
 {
+"The topics of the questions cover every site: people with access to every site see them.": "问题主题涵盖所有站点：只有能访问所有站点的人才能看到。",
+"Files of your sites only.": "仅含你负责的站点的文件。",
 "{0}: a person answers under this name: not a name for the AI assistant or a bot.": "{0}：以这个名字回复的是真人，不能用 AI 助手或机器人的名字。",
 "{0}: visitors would see this e-mail address: write a name.": "{0}：访客会看到这个邮箱地址，请填写名字。",
 "One sentence that spoke as the assistant or about the search was left out: check nothing is missing.": "删掉了一句以助手口吻或谈论检索的话：请检查没有遗漏。",
@@ -110,7 +112,7 @@
 "{0} sites": "{0} 个站点",
 "Choose at least one site, or every site.": "请至少选择一个站点，或选择全部站点。",
 "Sites of {0} saved.": "已保存 {0} 的站点。",
-"They see only the requests, conversations and insights of these sites. Erasing a visitor's data across every site is not available to them.": "此人只能看到这些站点的请求、对话和分析，不能删除访客在所有站点的数据。",
+"They see only the requests, conversations, insights and figures of these sites, without the question topics, which cover every site. Erasing a visitor's data across every site is not available to them.": "此人只能看到这些站点的请求、对话、分析和统计数据，看不到涉及所有站点的问题主题，也不能删除访客在所有站点的数据。",
 "Every site": "所有站点",
 "Only these sites": "仅以下站点",
 "Sites of {0}": "{0} 的站点",
