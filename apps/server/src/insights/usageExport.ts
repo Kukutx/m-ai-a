@@ -7,6 +7,7 @@
 import { isCalendarDay, USAGE_EXPORT_MAX_DAYS, type UsageBucket, type UsageExport, type UsageExportRow, type UsageGroup } from "@m-ai-a/protocol";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
+import { csvCell, csvSeparator } from "../lib/csv.js";
 import { badRequest } from "../lib/errors.js";
 import { inSites, type Sites } from "../lib/siteFilter.js";
 import type { ModelRegistry } from "../models/registry.js";
@@ -300,8 +301,8 @@ const CSV_GROUP: Record<UsageGroup, string> = { organisation: "organisation", as
  * shows it as text. `semicolon` separates with ";" and writes decimals with a comma.
  */
 export function usageCsv(e: UsageExport, separator: "comma" | "semicolon"): string {
-  const sep = separator === "semicolon" ? ";" : ",";
-  const text = (v: string | null) => (v === null ? "" : `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`);
+  const sep = csvSeparator(separator);
+  const text = (v: string | null) => (v === null ? "" : csvCell(v));
   const num = (v: number | null) => (v === null ? "" : separator === "semicolon" ? String(v).replace(".", ",") : String(v));
   const g = CSV_GROUP[e.by];
   const head = ["bucket", "bucket_start", "bucket_end", `${g}_id`, `${g}_name`, "conversations", "handoffs", "resolved_by_assistant", "runs", "failed_runs", "input_tokens", "output_tokens", "estimated_cost", "cost_partial"];

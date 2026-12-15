@@ -1909,6 +1909,12 @@ export type VerifiedAnswer = z.infer<typeof VerifiedAnswer>;
 
 export const VERIFIED_QUESTION_MAX = 2000;
 export const VERIFIED_ANSWER_MAX = 20_000;
+/** Rows saved at most by one import, in one transaction: a JSON request's `items`, a file's valid rows (1.0.51). */
+export const VERIFIED_IMPORT_ROWS_MAX = 1000;
+/** Largest file of verified answers the server reads (1.0.51): 5 MB. */
+export const ANSWERS_FILE_MAX_BYTES = 5 * 1024 * 1024;
+/** Longest column name of an export of verified answers (1.0.51). */
+export const ANSWERS_EXPORT_HEADER_MAX = 60;
 
 export const VerifiedAnswerInput = z.object({
   /** Omit to add a new answer; set to replace an existing one. */
@@ -1945,7 +1951,7 @@ export const VerifiedAnswerImport = z.object({
       }),
     )
     .min(1)
-    .max(1000),
+    .max(VERIFIED_IMPORT_ROWS_MAX),
   /** The file line of items[0] when each row is one line (1.0.42): a row without `line` is then at firstLine + its index. */
   firstLine: z.number().int().min(1).optional(),
 });
@@ -1969,6 +1975,51 @@ export const VerifiedAnswerImportResult = z.object({
   errors: z.array(VerifiedAnswerImportError).optional(),
 });
 export type VerifiedAnswerImportResult = z.infer<typeof VerifiedAnswerImportResult>;
+
+/**
+ * Export of a source's verified answers as a CSV file (1.0.51): `separator` (`semicolon` for spreadsheets that expect
+ * `;`, as Excel in languages with a decimal comma) and the column names of the first row, in the person's language
+ * (default `question` and `answer`).
+ */
+export const AnswersExportQuery = z.object({
+  separator: z.enum(["comma", "semicolon"]).default("comma"),
+  question: z.string().trim().max(ANSWERS_EXPORT_HEADER_MAX).optional(),
+  answer: z.string().trim().max(ANSWERS_EXPORT_HEADER_MAX).optional(),
+});
+export type AnswersExportQuery = z.infer<typeof AnswersExportQuery>;
+
+/**
+ * Why a row of an imported file was left out (1.0.51): `unclosed_quote` (a quotation mark is not closed, so the rest
+ * of the file was read as one cell), `question_missing`, `answer_missing`, `question_too_long` and `answer_too_long`
+ * (with `params.length` and `params.max`, in characters), `not_text` (control characters a text has not).
+ */
+export const VerifiedAnswerFileSkipCode = z.enum(["unclosed_quote", "question_missing", "answer_missing", "question_too_long", "answer_too_long", "not_text"]);
+export type VerifiedAnswerFileSkipCode = z.infer<typeof VerifiedAnswerFileSkipCode>;
+
+/**
+ * A row of an imported file left out: `row` as a spreadsheet numbers it (the first row is 1, a header row too) and
+ * `line`, the file line it starts on (later than `row` when cells above hold line breaks); null when not known.
+ */
+export const VerifiedAnswerFileSkip = z.object({
+  row: z.number().int().nullable(),
+  line: z.number().int().nullable(),
+  code: VerifiedAnswerFileSkipCode,
+  params: z.object({ length: z.number().int(), max: z.number().int() }).optional(),
+});
+export type VerifiedAnswerFileSkip = z.infer<typeof VerifiedAnswerFileSkip>;
+
+/**
+ * An imported file of verified answers (1.0.51): its valid rows were saved in one transaction (`created`, `updated`,
+ * `unchanged`); `skippedCount` rows were left out, of which `skipped` lists the first 1000 in the file's order.
+ */
+export const VerifiedAnswerFileImportResult = z.object({
+  created: z.number().int(),
+  updated: z.number().int(),
+  unchanged: z.number().int(),
+  skipped: z.array(VerifiedAnswerFileSkip),
+  skippedCount: z.number().int(),
+});
+export type VerifiedAnswerFileImportResult = z.infer<typeof VerifiedAnswerFileImportResult>;
 
 export const KnowledgeDocument = z.object({
   id: Id,

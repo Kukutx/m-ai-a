@@ -65,6 +65,10 @@ export const ErrorCode = {
   InvalidKey: "invalid_key",
   /** An imported file is not text (NUL or other control characters): 400. */
   FileBinary: "file_binary",
+  /** An imported file is a spreadsheet (.xlsx, .ods or .xls), not CSV text: 400 (1.0.51). Save it as CSV UTF-8. */
+  FileSpreadsheet: "file_spreadsheet",
+  /** An imported file has more valid rows than one import saves: 400 (1.0.51), `details: { limit, rows }`. Split it. */
+  FileTooManyRows: "file_too_many_rows",
   /**
    * 428 (1.0.43): the widget asks visitors to acknowledge its privacy notice first. `details` (PrivacyAckNotice)
    * has the text and the links; send POST /v1/conversations/{id}/privacy-ack with its `version`, then ask again.
