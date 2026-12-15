@@ -43,6 +43,15 @@ async function openKnowledge(page, { credential = key(), lang = "en" } = {}) {
 }
 
 async function expectScreenOk(page) {
+  // A dialog that is still fading in has text at part of its colour: axe reads the screen once it has settled.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => {})),
+    ),
+  );
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   const serious = violations
     .filter((v) => v.impact === "serious" || v.impact === "critical")
@@ -222,7 +231,8 @@ test.describe("Knowledge, computer", () => {
     await page.getByRole("menuitem", { name: "Upload files" }).click();
     const dialog = page.getByRole("dialog", { name: "Upload to Getting started (demo)" });
     await dialog.getByLabel("Files").setInputFiles([
-      { name: "e2e-faq.md", mimeType: "text/markdown", buffer: Buffer.from("# E2E FAQ\n\nThe e2e office opens at nine and closes at five, every working day of the week.\n") },
+      // Its own text each run, so the file is saved again (the same text would be "unchanged").
+      { name: "e2e-faq.md", mimeType: "text/markdown", buffer: Buffer.from(`# E2E FAQ\n\nThe e2e office opens at nine and closes at five, every working day of the week (run ${Date.now()}).\n`) },
       { name: "e2e-empty.txt", mimeType: "text/plain", buffer: Buffer.from("") },
     ]);
     await dialog.getByRole("button", { name: "Upload" }).click();
