@@ -4,13 +4,15 @@ import { PRESET_BASE, type Preset, type PresetName } from "./presets.js";
 export const PRESETS: Record<PresetName, Preset> = {
   default: {},
 
-  /** Public administration / Bootstrap Italia: flat header in the brand colour, 4px radii, list rows. */
+  /**
+   * Public administration / Bootstrap Italia: flat header in the brand colour, 4px radii, list rows. Calm inside the
+   * panel (1.0.50): the greeting and the small headings in the text colours, feedback as icons.
+   */
   institutional: {
     ...PRESET_BASE.institutional,
     header: "solid",
     suggestions: "list",
     messages: "boxed",
-    feedback: "text",
     meta: "name-time",
     sections: true,
     tokens: {
@@ -27,12 +29,9 @@ export const PRESETS: Record<PresetName, Preset> = {
       // 16px: at 18px a long assistant name wraps when the header also shows its buttons.
       "--ga-title-size": "16px",
       "--ga-title-weight": "700",
-      "--ga-heading-color": "var(--ga-accent-link)",
-      "--ga-heading-weight": "700",
+      "--ga-heading-weight": "600",
       "--ga-user-bg": "var(--ga-accent)",
       "--ga-user-fg": "var(--ga-accent-text)",
-      "--ga-label-color": "var(--ga-accent-link)",
-      "--ga-label-weight": "700",
       "--ga-disclaimer-align": "start",
     },
     dark: {

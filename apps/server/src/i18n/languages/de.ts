@@ -17,6 +17,7 @@ export default {
       executor_lost: "Die Antwort wurde unterbrochen. Bitte versuchen Sie es noch einmal.",
     },
     paused: "Der Assistent ist vorübergehend pausiert. Bitte versuchen Sie es später noch einmal.",
+    filesOnly: "Ich habe diese Datei(en) ohne Frage geschickt. Sag kurz, worum es darin geht, und frag, wobei du helfen kannst.",
     handoff: "Ich habe Ihre Anfrage an einen Mitarbeiter weitergeleitet. Wir melden uns so schnell wie möglich.",
     handoffOriginal: "Ihre Anfrage wurde an das Team weitergeleitet. Hier ist seine Nachricht in der Originalsprache:",
     guardrailRefusal: "Entschuldigung, dabei kann ich nicht helfen. Kann ich Ihnen anders weiterhelfen?",
