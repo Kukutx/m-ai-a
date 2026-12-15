@@ -169,8 +169,14 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   never smaller than `--target-min`, even at a compact density.
 - `alert.tsx`: the title wraps instead of being cut to one line.
 - `dialog.tsx`: a dialog is never taller than the screen (less a margin); a taller one (a phone held sideways, large
-  text, 400 % zoom) scrolls inside, so its title, its close button and its actions can always be reached. Its footer
-  (the actions) stays in view at its foot while the rest scrolls, on the dialog's own background.
+  text, 400 % zoom) scrolls inside, so its title, its close button and its actions can always be reached. On a screen
+  at least 18rem high (the kit's `tall` variant, `packages/ui/src/styles.css`) its footer (the actions) stays in view
+  at its foot while the rest scrolls, on the dialog's own background; below that the whole dialog scrolls, because
+  the footer (about 120 px with its buttons stacked) would leave almost nothing of a dialog at 400 % zoom on a 720 px
+  screen (180 px high). A media query reads rem at the person's text size, as the footer's height follows it: 18rem
+  is 288 px at 16 px text and 360 px at 125 %, so a phone held sideways (390 px) keeps the footer at both. While
+  more content is below the footer, a hairline on its top shows it goes on underneath (scroll-state queries, where
+  the browser has them); the dialog's scroll padding keeps a focused item above the footer (WCAG 2.4.11).
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
 - Menus, dialogs, drawers and tooltips open inside a `PortalContainer` when there is one (`packages/ui/src/lib/portal.ts`),

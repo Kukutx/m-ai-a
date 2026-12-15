@@ -37,6 +37,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
    */
   const forget = React.useCallback(async () => {
     abortDownloads();
+    // clear() would cancel them too (TanStack removes each query): cancelling first says so and waits for it.
     await queryClient.cancelQueries();
     queryClient.clear();
   }, [queryClient]);
