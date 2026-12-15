@@ -207,7 +207,7 @@ function Tokens() {
         <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {Object.keys(consoleLight).map((n) => (
             <li key={n} className="flex min-w-0 items-center gap-2">
-              <span aria-hidden="true" className="size-6 shrink-0 rounded-sm border" style={{ background: `var(--${n})` }} />
+              <span aria-hidden="true" className="size-6 shrink-0 rounded-sm border bg-(--swatch)" style={{ "--swatch": `var(--${n})` } as React.CSSProperties} />
               <code className="truncate font-mono text-xs">{n}</code>
             </li>
           ))}
