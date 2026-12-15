@@ -134,6 +134,18 @@ export function contrast(a, b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+/**
+ * The nearest darker shade of the colour (same hue) that white text reaches `min`:1 on (WCAG AA), the colour itself
+ * when it already does: for a brand colour that should carry white text, where the widget would write dark text.
+ */
+export function shadeForWhite(color, min = 4.5) {
+  for (let w = 1; w > 0; w -= 0.02) {
+    const c = mix(color, "#000000", w);
+    if (contrast(c, "#ffffff") >= min) return c;
+  }
+  return "#000000";
+}
+
 /** The colour, or the nearest darker (light background) or lighter (dark background) shade readable on `bg`. */
 function readableOn(color, bg, min = 4.5) {
   const towards = luminance(bg) > 0.5 ? "#000000" : "#ffffff";

@@ -1,0 +1,256 @@
+// A long settings form in categories, as mature consoles show them (Intercom's Messenger settings, Stripe's settings):
+// a list of categories beside one category at a time, an optional live preview, one Save for the whole form.
+import { tx } from "./i18n.js";
+import { h } from "./ui.js";
+
+let sectionIds = 0;
+/** Width of the fade at a side of the categories' row with more categories (admin.css, phones). */
+const FADE = 32;
+
+/**
+ * The categories of a form: vertical tabs (WAI-ARIA tabs pattern: one tab stop, arrow keys, Home and End) and a panel
+ * per category with its title and a one-line description. Every control stays in the form (hidden panels too), so one
+ * Save sends them all; a value the browser or the server refuses brings its category on screen (`reveal`). A category
+ * with a change not saved yet, or with a refused value, says so beside its name. Help texts under fields show one
+ * line; the rest opens with the «?» after it or when the field has the focus.
+ *
+ * items: [{ key, label, intro, content, hidden }] (`hidden`: a category not offered, e.g. the code of a widget not
+ * created yet); `aside`: shown beside the panels on a wide screen; on a medium one it opens over them with a button
+ * named `asideLabel`, so the form keeps its width; on a phone it follows the panels. `start`: the key shown first (a
+ * link to a category), else the first.
+ */
+export function sections({ items, aside = null, asideLabel = tx("Preview"), start = null, label = tx("Settings categories") }) {
+  const id = `sf-${++sectionIds}`;
+  const list = h("div", { class: "sf-nav", role: "tablist", "aria-orientation": "vertical", "aria-label": label });
+  const main = h("div", { class: "sf-main" });
+  const pages = [];
+  for (const item of items) {
+    if (item.hidden) continue;
+    const mark = h("span", { class: "sf-mark", "aria-hidden": "true" });
+    const said = h("span", { class: "sr-only" });
+    const tab = h("button", { type: "button", role: "tab", class: "sf-tab", id: `${id}-tab-${item.key}`, "aria-controls": `${id}-panel-${item.key}`, "data-section": item.key }, h("span", { class: "sf-tab-name", text: item.label }), mark, said);
+    const panel = h(
+      "section",
+      // `fullHelp`: the help texts stay whole (choices whose consequences must be read, as the privacy ones).
+      { role: "tabpanel", class: "sf-panel", id: `${id}-panel-${item.key}`, "aria-labelledby": tab.id, tabindex: "-1", hidden: true, "data-section": item.key, ...(item.fullHelp ? { "data-full-help": "" } : {}) },
+      h("header", { class: "sf-head" }, h("h3", { text: item.label }), item.intro ? h("p", { class: "muted", text: item.intro }) : null),
+      h("div", { class: "sf-body" }, item.content),
+    );
+    const page = { key: item.key, tab, panel, mark, said, onShow: item.onShow, shown: false };
+    tab.addEventListener("click", () => select(page));
+    list.append(tab);
+    main.append(panel);
+    pages.push(page);
+  }
+
+  function select(page, focus = false) {
+    for (const p of pages) {
+      const on = p === page;
+      p.tab.setAttribute("aria-selected", String(on));
+      p.tab.tabIndex = on ? 0 : -1;
+      p.panel.hidden = !on;
+    }
+    main.scrollTop = 0;
+    inView(page.tab);
+    if (!page.shown) {
+      page.shown = true;
+      page.onShow?.();
+    }
+    if (!page.panel.hasAttribute("data-full-help")) shortHelp(page.panel);
+    if (focus) page.tab.focus();
+  }
+
+  // Arrow keys, Home and End move between the categories.
+  list.addEventListener("keydown", (e) => {
+    const at = pages.findIndex((p) => p.tab === document.activeElement);
+    if (at < 0) return;
+    const to = { ArrowDown: at + 1, ArrowRight: at + 1, ArrowUp: at - 1, ArrowLeft: at - 1, Home: 0, End: pages.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    select(pages[(to + pages.length) % pages.length], true);
+  });
+
+  // A value the browser refuses in a hidden category: that category is shown, so the browser can point at it (only the
+  // first of one check counts: the browser points at the first).
+  let checking = false;
+  main.addEventListener(
+    "invalid",
+    (e) => {
+      if (checking) return;
+      checking = true;
+      setTimeout(() => (checking = false));
+      const page = pages.find((p) => p.panel.contains(e.target));
+      if (page?.panel.hidden) select(page);
+      unfold(e.target);
+    },
+    true,
+  );
+
+  /** Marks beside the names: a change not saved yet (•), a refused value (!). */
+  function refreshMarks() {
+    for (const p of pages) {
+      const bad = !!p.panel.querySelector('[aria-invalid="true"]');
+      const changed = p.panel.dataset.changed === "1";
+      p.mark.textContent = bad ? "!" : changed ? "•" : "";
+      p.mark.className = `sf-mark${bad ? " bad" : changed ? " changed" : ""}`;
+      p.said.textContent = bad ? `, ${tx("has a value to correct")}` : changed ? `, ${tx("changed, not saved yet")}` : "";
+    }
+  }
+  const changed = (e) => {
+    const page = pages.find((p) => p.panel.contains(e.target));
+    if (!page) return;
+    page.panel.dataset.changed = "1";
+    refreshMarks();
+  };
+  main.addEventListener("input", changed);
+  main.addEventListener("change", changed);
+  // Marks set or cleared by markField (an attribute change), and the ones cleared by typing.
+  new MutationObserver(refreshMarks).observe(main, { attributes: true, attributeFilter: ["aria-invalid"], subtree: true });
+
+  // Phones: the categories are one row that scrolls sideways. The side with more of them fades out, so the row shows that
+  // it goes on, and the chosen one is scrolled into the row (clear of the fade).
+  const edges = () => {
+    const end = list.scrollWidth - list.clientWidth;
+    list.classList.toggle("more-start", end > 1 && list.scrollLeft > 1);
+    list.classList.toggle("more-end", end > 1 && list.scrollLeft < end - 1);
+  };
+  function inView(tab) {
+    if (list.scrollWidth <= list.clientWidth) return;
+    const row = list.getBoundingClientRect();
+    const box = tab.getBoundingClientRect();
+    if (box.left < row.left + FADE) list.scrollLeft -= row.left + FADE - box.left;
+    else if (box.right > row.right - FADE) list.scrollLeft += box.right - (row.right - FADE);
+  }
+  list.addEventListener("scroll", edges, { passive: true });
+  new ResizeObserver(() => {
+    edges();
+    const on = pages.find((p) => !p.panel.hidden);
+    if (on) inView(on.tab);
+  }).observe(list);
+
+  const first = pages.find((p) => p.key === start) ?? pages[0];
+  if (first) select(first);
+
+  // The categories' column (or row, on a phone) carries the background; the list in it scrolls.
+  let side = h("div", { class: "sf-side" }, list);
+  let drawer = null;
+  if (aside) {
+    // Medium screens: the preview over the right of the form, opened and closed by the person.
+    const asideId = `${id}-aside`;
+    const peek = h("button", { type: "button", class: "btn sf-peek", "aria-expanded": "false", "aria-controls": asideId, text: asideLabel });
+    const close = h("button", { type: "button", class: "btn sf-aside-close", "aria-label": tx("Close preview"), title: tx("Close preview"), text: "×" });
+    drawer = h("aside", { class: "sf-aside", id: asideId, "aria-label": asideLabel }, close, aside);
+    const show = (on) => {
+      el.classList.toggle("peek", on);
+      peek.setAttribute("aria-expanded", String(on));
+      (on ? close : peek).focus();
+    };
+    peek.addEventListener("click", () => show(!el.classList.contains("peek")));
+    close.addEventListener("click", () => show(false));
+    // Escape closes the preview first, not the whole editor.
+    drawer.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !el.classList.contains("peek") || getComputedStyle(close).display === "none") return;
+      e.preventDefault();
+      e.stopPropagation();
+      show(false);
+    });
+    // The aside's own controls (the assistant's test chat) are not settings: typing there changes nothing to save.
+    for (const type of ["input", "change"]) drawer.addEventListener(type, (e) => e.stopPropagation());
+    side = h("div", { class: "sf-side" }, list, peek);
+  }
+  const el = h("div", { class: `sf${aside ? " with-aside" : ""}` }, side, main, drawer);
+  return {
+    el,
+    select: (key, focus = false) => {
+      const page = pages.find((p) => p.key === key);
+      if (page) select(page, focus);
+    },
+    /** Shows the category of a control (one the server refused, say); with `focus`, the control gets the focus. */
+    reveal: (control, focus = true) => {
+      const page = control && pages.find((p) => p.panel.contains(control));
+      if (!page) return false;
+      if (page.panel.hidden) select(page);
+      unfold(control);
+      if (focus) control.focus();
+      refreshMarks();
+      return true;
+    },
+    current: () => pages.find((p) => !p.panel.hidden)?.key ?? null,
+    refreshMarks,
+  };
+}
+
+/** Opens the folded groups around a control, so it can be seen and focused. */
+function unfold(control) {
+  for (let d = control?.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
+}
+
+/**
+ * Help texts under fields in one line, with «?» to read the rest (also open while the field has the focus): measured
+ * once the category is on screen (a hidden one has no size). Error messages and warnings are never shortened.
+ */
+function shortHelp(panel) {
+  requestAnimationFrame(() => {
+    for (const hint of panel.querySelectorAll(".hint:not(.bad):not([data-field-error]), .check-hint, .row-hint")) {
+      if (hint.dataset.short || !hint.textContent.trim() || hint.querySelector("a, button, input, .notice")) continue;
+      hint.dataset.short = "1";
+      hint.classList.add("one-line");
+      if (hint.scrollHeight <= hint.clientHeight + 1) {
+        hint.classList.remove("one-line");
+        continue;
+      }
+      const more = h("button", { type: "button", class: "hint-more", "aria-expanded": "false", title: tx("Read more"), "aria-label": tx("Read more"), text: "?" });
+      more.addEventListener("click", (e) => {
+        // Inside a label: the click opens the text, it does not go to the field.
+        e.preventDefault();
+        const open = more.getAttribute("aria-expanded") !== "true";
+        more.setAttribute("aria-expanded", String(open));
+        hint.classList.toggle("open", open);
+      });
+      // The «?» at the end of the line: the hint and it in one row.
+      const line = h("span", { class: "hint-line" });
+      hint.before(line);
+      line.append(hint, more);
+    }
+  });
+}
+
+/**
+ * The footer of a form in categories: the notes before saving, the error of the last save, a line while changes are
+ * not saved yet, and the Save button (`save`, null for a role that may only read), always in view.
+ */
+export function sectionFoot(notes, msg, save, extra = null) {
+  const unsaved = h("span", { class: "sf-unsaved", role: "status", hidden: true, text: tx("Changes not saved yet") });
+  // `extra`: a field that goes with the save itself, such as the change note of a version.
+  const foot = h("div", { class: "sf-foot" }, notes?.el ?? null, msg, extra ? h("div", { class: "sf-extra" }, extra) : null, h("div", { class: "sf-actions" }, unsaved, save && notes ? notes.for(save) : save));
+  // The form holding it exists once it is drawn: a change anywhere in it shows the line.
+  requestAnimationFrame(() => {
+    const form = foot.closest("form");
+    const show = (e) => {
+      if (e.target.closest?.(".sf-foot")) return;
+      unsaved.hidden = false;
+    };
+    form?.addEventListener("input", show);
+    form?.addEventListener("change", show);
+  });
+  return foot;
+}
+
+/** A group of related fields in a category: a card with an optional title and one line saying what it is for. */
+export function group(title, intro, ...content) {
+  return h(
+    "div",
+    { class: "sf-group", ...(title ? { role: "group", "aria-label": title } : {}) },
+    title ? h("h4", { text: title }) : null,
+    intro ? h("p", { class: "muted small sf-group-intro", text: intro }) : null,
+    ...content,
+  );
+}
+
+/**
+ * A group most people never change, folded under its title (the advanced settings): open by itself when one of its
+ * values is set (`open`), or when a value in it must be corrected.
+ */
+export function fold(title, open, ...content) {
+  return h("details", { class: "sf-group sf-fold", open: !!open }, h("summary", {}, h("span", { text: title })), h("div", { class: "sf-fold-body" }, ...content));
+}

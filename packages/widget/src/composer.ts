@@ -122,6 +122,8 @@ export interface ComposerDeps {
   labels(): void;
   /** The panel is open (or inline): dictation hands focus back to the input. */
   isOpen(): boolean;
+  /** While the question whether to continue is on screen (1.0.50): the visitor is told to choose first, and true; else false. */
+  chooseFirst(): boolean;
 }
 
 export class Composer {
@@ -214,6 +216,8 @@ export class Composer {
         void this.addFiles(files);
         return;
       }
+      // A picture pasted while the question whether to continue shows: said so, not dropped without a word.
+      if (files.length && this.d.chooseFirst() && !e.clipboardData?.getData("text")) return e.preventDefault();
       // Longer than the box takes (the browser cuts it without a word): the visitor is told.
       const room = QUESTION_MAX_CHARS - input.value.length + (input.selectionEnd - input.selectionStart);
       if ((e.clipboardData?.getData("text") ?? "").length > room) this.cutNotice();
@@ -239,20 +243,24 @@ export class Composer {
 
   /** Files dropped anywhere on the panel. */
   dropZone(panel: HTMLElement) {
+    // Files dropped where none can be taken are not opened by the browser either (it would leave the page).
     panel.addEventListener("dragover", (e) => {
-      if (this.canAttach() && e.dataTransfer?.types.includes("Files")) {
-        e.preventDefault();
-        panel.classList.add("ga-drop");
-      }
+      if (!e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      if (this.canAttach()) panel.classList.add("ga-drop");
+      // The pointer does not promise a copy.
+      else e.dataTransfer.dropEffect = "none";
     });
     panel.addEventListener("dragleave", (e) => {
       if (e.target === panel || !panel.contains(e.relatedTarget as Node | null)) panel.classList.remove("ga-drop");
     });
     panel.addEventListener("drop", (e) => {
       panel.classList.remove("ga-drop");
-      if (!this.canAttach() || !e.dataTransfer?.files.length) return;
+      if (!e.dataTransfer?.files.length) return;
       e.preventDefault();
-      void this.addFiles([...e.dataTransfer.files]);
+      if (this.canAttach()) void this.addFiles([...e.dataTransfer.files]);
+      // Why not: choose first while the question whether to continue shows, else this chat takes no files.
+      else if (!this.d.chooseFirst() && this.d.nav.view === "chat") this.d.banner(this.d.env.t.filesUnavailable);
     });
   }
 
@@ -342,8 +350,9 @@ export class Composer {
     const btn = this.sendBtn;
     const busy = this.d.chat.answering;
     btn.innerHTML = busy ? I.stop : I.send;
-    // Nothing to send, or a file still on its way (sent once it is on the server).
-    const off = !busy && ((!this.input.value.trim() && !this.pending.length) || this.pending.some((p) => p.state === "uploading"));
+    // Nothing to send, a file still on its way (sent once it is on the server), or Continue loading its conversation.
+    const off =
+      !busy && ((!this.input.value.trim() && !this.pending.length) || this.pending.some((p) => p.state === "uploading") || this.d.chat.continuing);
     // Turned off while it has the focus (Stop pressed, the answer ended, a question sent from it): a disabled button
     // would drop the focus to the page, so it stays focusable, marked unavailable, until the focus moves on.
     const keep = off && this.sendFocused;
@@ -546,7 +555,8 @@ export class Composer {
 
   private submit() {
     const { chat, env } = this.d;
-    if (chat.answering || chat.sendWaiting) return;
+    // Nothing while Continue loads its conversation (1.0.50): its draft comes back first, to be seen before it is sent.
+    if (chat.answering || chat.sendWaiting || chat.continuing) return;
     const images = this.pending;
     if (!this.input.value.trim() && !images.length) return;
     // Sent once every file is on the server (Send is off meanwhile): the tray shows their progress.
@@ -578,9 +588,16 @@ export class Composer {
 
   // ---------------------------------------------------------------- images and files
   private canAttach(): boolean {
-    // To the assistant and, from 1.0.50, to the person handling the chat.
+    // To the assistant and, from 1.0.50, to the person handling the chat. Not while the question whether to continue
+    // shows (1.0.50): like the quick replies, new files wait for the choice (one is uploaded when picked, which would
+    // start a new conversation behind the question).
     const k = this.kinds();
-    return (k.images || k.files) && !this.filesOff && this.d.nav.view === "chat";
+    return (k.images || k.files) && !this.filesOff && this.d.nav.view === "chat" && !this.d.chat.isHeld;
+  }
+
+  /** The "+" where files can be attached now. */
+  syncAttachButton() {
+    this.attachBtn.hidden = !this.canAttach();
   }
 
   /** What this chat takes now: images when the model can see them, files when it reads text; anything to a person (1.0.50). */
@@ -615,14 +632,16 @@ export class Composer {
   syncAttach() {
     const f = this.kinds();
     const t = this.d.env.t;
-    this.attachBtn.hidden = !this.canAttach();
+    this.syncAttachButton();
     this.fileInput.accept = [...(f.images ? ATTACHMENT_IMAGE_TYPES : []), ...(f.files ? [...ATTACHMENT_FILE_TYPES, ...ATTACHMENT_FILE_EXTENSIONS] : [])].join(",");
     // Named by what this widget accepts: images only when the model can see them.
     label(this.attachBtn, f.images && f.files ? t.attachAny : f.files ? t.attachDocument : t.attachImage);
     this.attachHint.textContent = this.attachHintText();
     // Files this chat no longer takes (the person handed back to an assistant that cannot read them, or the reverse):
-    // out of the tray, each named, their uploads deleted.
-    const gone = this.pending.filter((p) => this.filesOff || !(p.image ? f.images : f.files));
+    // out of the tray, each named, their uploads deleted. Not while the conversation is held behind the question
+    // whether to continue (1.0.50): its files stay as they were; Continue brings its mode back, New conversation
+    // deletes them.
+    const gone = this.d.chat.isHeld ? [] : this.pending.filter((p) => this.filesOff || !(p.image ? f.images : f.files));
     if (gone.length) {
       for (const p of gone) {
         this.d.chat.unupload(p);
@@ -709,6 +728,47 @@ export class Composer {
     for (const i of m.images ?? []) if (![...files, ...this.pending].some((p) => p.url === i.url)) this.revoke(i);
   }
 
+  /**
+   * The draft of the conversation held behind the question whether to continue (1.0.50): its words and files, out of
+   * sight (a shared computer: nothing of it shows until Continue), still uploaded.
+   */
+  private draft: { text: string; files: PendingFile[] } | null = null;
+
+  /** The question whether to continue shows: the box and the tray put away for the conversation held (once). */
+  hold() {
+    if (this.draft) return;
+    this.stopVoice();
+    this.draft = { text: this.input.value, files: this.pending };
+    this.input.value = "";
+    this.pending = [];
+    this.rejected = [];
+    this.renderTray();
+    this.onInput();
+  }
+
+  /**
+   * The conversation is held no longer. `continued`: its draft back, its words first and any typed since on a new line,
+   * its files before any in the tray; else (a new chat, a question sent, another visitor) gone, its uploads deleted.
+   */
+  unhold(continued: boolean) {
+    const d = this.draft;
+    if (!d) return;
+    this.draft = null;
+    if (!continued) {
+      for (const p of d.files) {
+        this.d.chat.unupload(p);
+        this.revoke(p);
+      }
+      return;
+    }
+    this.input.value = [d.text, this.input.value].filter((s) => s.trim()).join("\n");
+    const back = [...d.files, ...this.pending];
+    for (const p of back.slice(ATTACHMENTS_PER_MESSAGE)) this.revoke(p);
+    this.pending = back.slice(0, ATTACHMENTS_PER_MESSAGE);
+    this.renderTray();
+    this.onInput();
+  }
+
   clearPending() {
     for (const p of this.pending) {
       this.d.chat.unupload(p);
@@ -772,7 +832,8 @@ export class Composer {
       ...this.pending
         .filter((p) => p.error)
         .map((p) => {
-          const line = h("p", {}, `${p.name}: ${p.error}`);
+          // With a retry beside it, what happened only: the error's own "try again" would say it twice.
+          const line = h("p", {}, `${p.name}: ${p.retryable ? t.uploadFailed : p.error}`);
           if (p.retryable) {
             const retry = h("button", { class: "ga-tray-retry", type: "button", text: t.retry, "aria-label": `${t.retry}: ${p.name}` });
             retry.addEventListener("click", () => {

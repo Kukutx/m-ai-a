@@ -31,7 +31,7 @@ export default {
     teamName: "Operator",
     takeoverGreeting: "Mirëdita, jam {operator}. Si mund t'ju ndihmoj?",
     officialStep: "Po kontrollohen faqet zyrtare",
-    officialNotOnSite: "Ky informacion nuk gjendet në faqe: e kam marrë nga faqja e {source} ({link}).",
+    officialNotOnSite: "Ky informacion nuk gjendet në faqe: e kam marrë nga faqja {source} ({link}).",
     quotesModeNotice: "Asistenti përgjigjet me pjesë nga burimet, pa shkruar një përmbledhje.",
     handoffCard: {
       question: "Dëshironi të flisni me një operator?",

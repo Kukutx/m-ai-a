@@ -284,7 +284,7 @@ export function attachmentThumbs(conversationId, m) {
       .then((b) => {
         const url = URL.createObjectURL(b);
         img.src = url;
-        btn.onclick = () => modal(a.name || tx("Attached image"), h("img", { src: url, alt: a.name || tx("Attached image"), style: "max-width:100%;height:auto" }), { wide: true });
+        btn.onclick = () => modal(a.name || tx("Attached image"), h("img", { class: "picture-view", src: url, alt: a.name || tx("Attached image") }), { wide: true });
       })
       .catch(() => btn.replaceChildren(h("span", { class: "small muted", text: tx("image unavailable") })));
   }

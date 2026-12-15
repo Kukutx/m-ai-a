@@ -31,7 +31,7 @@ export default {
     teamName: "موظف الدعم",
     takeoverGreeting: "مرحبًا، أنا {operator}. كيف يمكنني مساعدتك؟",
     officialStep: "جارٍ الاطلاع على المواقع الرسمية",
-    officialNotOnSite: "هذه المعلومة غير موجودة على الموقع: أخذتها من موقع {source} ({link}).",
+    officialNotOnSite: "هذه المعلومة غير موجودة على الموقع: أخذتها من الموقع {source} ({link}).",
     quotesModeNotice: "يجيب المساعد بمقتطفات من المصادر، دون كتابة ملخص.",
     handoffCard: {
       question: "هل تريد التحدث إلى موظف؟",
