@@ -73,11 +73,32 @@ export function versionNotes({ t, lang }: Pick<I18n, "t" | "lang">, installation
   return notes;
 }
 
+/** A language's name in the console's language, with a capital ("Albanese" for sq in Italian), or null when unknown. */
+export function nameIn(lang: string, code: string): string | null {
+  try {
+    const name = new Intl.DisplayNames([lang], { type: "language" }).of(code);
+    if (name && name !== code) return name.charAt(0).toLocaleUpperCase(lang) + name.slice(1);
+  } catch {}
+  return null;
+}
+
 /**
  * The languages a version can be added in: those the chat has an interface for, less the ones that have a version
- * and the main texts' own (the installation's when the main language is automatic).
+ * and the main texts' own (the installation's when the main language is automatic). Each by its name in the
+ * console's language (`local`, null when that is its own name) and its own, in the order of the first.
  */
-export function languagesToAdd(installation: AdminDefaults | null | undefined, taken: readonly string[], mainLanguage: string | null): { code: string; name: string }[] {
+export function languagesToAdd(
+  installation: AdminDefaults | null | undefined,
+  taken: readonly string[],
+  mainLanguage: string | null,
+  lang: string,
+): { code: string; name: string; local: string | null }[] {
   const used = new Set([...taken, mainLanguage ?? installation?.language ?? ""]);
-  return (installation?.languages ?? []).filter((l) => !used.has(l.code));
+  return (installation?.languages ?? [])
+    .filter((l) => !used.has(l.code))
+    .map((l) => {
+      const local = nameIn(lang, l.code);
+      return { code: l.code, name: l.name, local: local && local.toLocaleLowerCase(lang) !== l.name.toLocaleLowerCase(lang) ? local : null };
+    })
+    .sort((a, b) => (a.local ?? a.name).localeCompare(b.local ?? b.name, lang));
 }

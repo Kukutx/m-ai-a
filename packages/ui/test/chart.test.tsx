@@ -3,7 +3,7 @@
 // readers, and a trend whose days are reached and read with the keyboard.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { countAxis, dayLabels, monotonePath, ProgressRing, Sparkline, TrendChart } from "../src/components/ui/chart";
+import { boxStart, countAxis, dayLabels, monotonePath, ProgressRing, Sparkline, TrendChart } from "../src/components/ui/chart";
 
 afterEach(cleanup);
 
@@ -38,6 +38,17 @@ describe("day labels", () => {
             expect(((shown.at(-1)! - shown[k]!) * w) / (n - 1)).toBeGreaterThanOrEqual(slot);
           }
         }
+  });
+});
+
+describe("day box", () => {
+  it("stays inside the chart, centred over its day where there is room", () => {
+    expect(boxStart(150, 100, 300)).toBe(100);
+    // The last day of a phone's chart, with the text at 125 %: the box ends at the chart's edge.
+    expect(boxStart(240, 190, 245)).toBe(55);
+    expect(boxStart(10, 100, 300)).toBe(0);
+    // Wider than the chart: it starts at the chart's start (it wraps its words there).
+    expect(boxStart(100, 400, 300)).toBe(0);
   });
 });
 

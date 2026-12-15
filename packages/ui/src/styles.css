@@ -20,6 +20,32 @@
    screen (180 px) does not. */
 @custom-variant tall (@media (min-height: 18rem));
 
+/* touch-target: on a touch screen the control also answers a finger within --target-touch around its middle (44 px
+   at 100 % text), as phones' own controls do; it looks the same. Its box must be positioned (relative). Two controls
+   closer than that share the gap, the later one taking it. */
+@utility touch-target {
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      inset-block: min(0rem, calc((100% - var(--target-touch)) / 2));
+      inset-inline: min(0rem, calc((100% - var(--target-touch)) / 2));
+    }
+  }
+}
+
+/* scroll-cue: a popover list that scrolls shows a soft shade at an edge where more of it is hidden (a long menu cut
+   by the screen), and none at an end it has reached: covers in the popover's colour move with the list and hide
+   each shade at its own end. */
+@utility scroll-cue {
+  background:
+    linear-gradient(var(--popover) 30%, transparent) top / 100% 2.5rem no-repeat local,
+    linear-gradient(transparent, var(--popover) 70%) bottom / 100% 2.5rem no-repeat local,
+    radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--foreground) 24%, transparent), transparent) top / 100% 0.75rem no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--foreground) 24%, transparent), transparent) bottom / 100% 0.75rem no-repeat scroll,
+    var(--popover);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
