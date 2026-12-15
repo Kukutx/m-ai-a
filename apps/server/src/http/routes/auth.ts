@@ -12,7 +12,7 @@ import type { Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
-import { ConsoleLogin, ConsoleUser, ConsoleUserInput, ConsoleUserPatch, Me, SignInBrand, SsoConfig, SsoConfigInput } from "@m-ai-a/protocol";
+import { ConsoleLogin, ConsoleUser, ConsoleUserInput, ConsoleUserPatch, Me, PublicNameInput, SignInBrand, SsoConfig, SsoConfigInput } from "@m-ai-a/protocol";
 import {
   createLoginCode,
   createUser,
@@ -44,7 +44,7 @@ import {
   wouldLeaveNoSsoOwner,
 } from "../../auth/localPasswords.js";
 import { authorizationUrl, completeLogin, discover, newAuthRequest, OidcError, type AuthRequest } from "../../auth/oidc.js";
-import { canManageRole, permissionsOf, requireOwner } from "../../auth/permissions.js";
+import { canManageRole, permissionsOf, requireOwner, scopable } from "../../auth/permissions.js";
 import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
 import { readSignInPage } from "../../lib/signInPage.js";
@@ -53,6 +53,8 @@ import { deriveKey, oldSaltKey } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
 import { defaultLanguage } from "../../i18n/messages.js";
+import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
+import { visitorNameOf } from "../../runs/handoff.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { matchesEtag } from "../middleware.js";
@@ -248,8 +250,38 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, { method: "get", path: "/v1/admin/me", tag: A, summary: "The caller: API key or console user, role, permissions and the console brand", auth: "admin", response: { status: 200, schema: Me } },
     async (c) => {
       const a = c.get("actor");
-      const brand = { ...(await readBrand(sql, a.tenantId)), theme: (await readConsoleTheme(sql)).name };
-      return c.json({ type: a.type, id: a.id, name: a.name, email: a.email, role: a.role, permissions: permissionsOf(a.role), tenantId: a.tenantId, brand });
+      const [orgBrand, theme, [t], [u]] = await Promise.all([
+        readBrand(sql, a.tenantId),
+        readConsoleTheme(sql),
+        sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${a.tenantId}`,
+        a.type === "user" ? sql<{ public_name: string | null; name: string | null }[]>`SELECT public_name, name FROM console_users WHERE tenant_id = ${a.tenantId} AND id = ${a.id}` : [],
+      ]);
+      return c.json({
+        type: a.type, id: a.id, name: a.name, email: a.email, role: a.role, permissions: permissionsOf(a.role), tenantId: a.tenantId,
+        tenantName: t?.name ?? "", widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
+        brand: { ...orgBrand, theme: theme.name },
+      });
+    });
+
+  route(app, {
+      method: "put", path: "/v1/admin/me/public-name", tag: A, summary: "Set the name visitors see when I answer",
+      description:
+        "1.0.51. Stored with the account, so it follows the person to every device. null: their first name. Visitors never see the whole " +
+        "account name unless it is set here, nor the e-mail address. An admin key has no account: `400`, `reason: not_a_user`. A person answers " +
+        "under it, so a name for an AI assistant or a bot is refused (`400`, `details[0].reason: speaks_as_ai`), and so is an e-mail address (`name_is_email`).",
+      auth: "admin", body: PublicNameInput, response: { status: 200, schema: Me.pick({ publicName: true, visitorName: true }) },
+    },
+    async (c, { body }) => {
+      const a = c.get("actor");
+      if (a.type !== "user") throw badRequest("an admin key has no account of its own: sign in to the console as a person", { reason: "not_a_user" });
+      const name = body.publicName;
+      if (name !== null && (mentionsAi(name) || voiceProblems(`Sono ${name}.`, null).includes("speaks_as_ai")))
+        throw badRequest("visitors are answered by a person under this name: not a name for the AI assistant", [{ code: "custom", path: "publicName", reason: "speaks_as_ai", message: "names an AI assistant" }]);
+      if (name?.includes("@")) throw badRequest("visitors would see this e-mail address: use a name", [{ code: "custom", path: "publicName", reason: "name_is_email", message: "an e-mail address" }]);
+      const [u] = await sql<{ public_name: string | null; name: string | null }[]>`
+        UPDATE console_users SET public_name = ${body.publicName} WHERE tenant_id = ${a.tenantId} AND id = ${a.id} RETURNING public_name, name`;
+      if (!u) throw notFound("user");
+      return c.json({ publicName: u.public_name, visitorName: visitorNameOf(u) });
     });
 
   route(app, { method: "post", path: "/v1/admin/logout", tag: A, summary: "End the console session", auth: "admin", response: { status: 204 } },
@@ -276,12 +308,28 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       if (!canManageRole(c.get("actor").role, body.role)) throw forbidden("only owners can add owners");
-      const u = await createUser(sql, c.get("tenantId"), body);
+      if (body.widgetScope && !scopable(body.role)) throw scopeRefused(body.role);
+      const widgetScope = await knownSites(c.get("tenantId"), body.widgetScope);
+      const u = await createUser(sql, c.get("tenantId"), { ...body, widgetScope });
       if (!u) throw conflictBecause("a user with this e-mail already exists", "user_exists");
       return c.json(toConsoleUser(u), 201);
     });
 
   const LAST_OWNER = "the organization needs an enabled owner: make someone else an owner first";
+
+  /** A person's sites (1.0.51): this organization's widgets, each once; `400 unknown_widget` for any other id. */
+  const scopeRefused = (role: string) =>
+    badRequest(`the ${role} role manages settings and people of every site, so it cannot be limited to some sites`, { reason: "scope_role" });
+
+  async function knownSites(tenantId: string, ids: string[] | null | undefined): Promise<string[] | null | undefined> {
+    if (!ids) return ids;
+    const unique = [...new Set(ids)];
+    const found = await sql<{ id: string }[]>`SELECT id FROM widgets WHERE tenant_id = ${tenantId} AND id IN ${sql(unique)}`;
+    const known = new Set(found.map((r) => r.id));
+    const unknown = unique.filter((id) => !known.has(id));
+    if (unknown.length) throw badRequest("these sites are not in this organization", { reason: "unknown_widget", widgets: unknown.slice(0, 20) });
+    return unique;
+  }
 
   route(app, {
       method: "patch", path: "/v1/admin/users/{id}", tag: A, summary: "Change a user's name, role or status",
@@ -292,6 +340,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       const u = await manageable(c, sql);
       if (body.role && !canManageRole(c.get("actor").role, body.role)) throw forbidden("only owners can grant the owner role");
       const tenantId = c.get("tenantId");
+      const widgetScope = await knownSites(tenantId, body.widgetScope);
       const updated = await sql.begin(async (tx) => {
         // Two owners demoting each other at once: the second sees the first one's change.
         await lockTenantUsers(tx, tenantId);
@@ -300,9 +349,12 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         // The role read before the lock may have changed meanwhile (promoted to owner).
         if (!canManageRole(c.get("actor").role, now.role)) throw forbidden("only owners can manage owners");
         const next = { role: body.role ?? now.role, disabled: body.disabled ?? now.disabled };
+        // A site limit only for roles that change no settings. One already stored stays, unused while the role reaches
+        // every site anyway: a person made admin for a while and then agent again keeps their sites, not every site.
+        if (body.widgetScope && !scopable(next.role)) throw scopeRefused(next.role);
         if (await wouldRemoveLastOwner(tx, now, next)) throw conflictBecause(LAST_OWNER, "last_owner");
         if (await wouldLeaveNoSsoOwner(tx, tenantId, now.id, next)) throw lastSsoOwnerRefusal();
-        return updateUser(tx, tenantId, u.id, { ...body, ...(body.role === now.role ? { role: undefined } : {}) });
+        return updateUser(tx, tenantId, u.id, { ...body, ...(body.role === now.role ? { role: undefined } : {}), widgetScope });
       });
       return c.json(toConsoleUser(updated!));
     });

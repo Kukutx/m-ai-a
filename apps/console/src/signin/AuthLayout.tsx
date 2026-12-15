@@ -56,7 +56,7 @@ export function AuthLayout({
   }, [title, name]);
 
   return (
-    <div className="flex min-h-svh flex-col bg-muted/40">
+    <div className="flex min-h-svh flex-col bg-background">
       <header className="flex items-center justify-end p-3 sm:p-4">
         <PrefsMenu />
       </header>

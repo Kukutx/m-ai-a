@@ -306,7 +306,33 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // line clear of the text, and a press on the text that always opens the chat.
 // That file 21.25 KB (2026-12-15, 1.0.50; measured 21,548 B, rounded up to the next 256 B): #163's destroy() that also
 // removes the file's own key listener, with #157's pill.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 201 * 1024, look: 21.25 * 1024 };
+// App 212 KB (2026-12-15, 1.0.50; measured 217,078 / 66,606 B gzip, rounded up to the next 256 B; 12,011 / 3,308 B more
+// than without them, 205,067 / 63,298 with #157): dictation until the visitor stops it, files uploaded when picked, the
+// picture viewer, files to a person. Each stays off unless the widget turns it on; the loader is unchanged.
+// App 212.5 KB (2026-12-15, 1.0.50; measured 217,422 B, rounded up to the next 256 B): the files and dictation above with
+// #163's destroy() that also removes the chat's own listeners.
+// App 210 KB (2026-12-15, 1.0.50; measured 214,076 / 65,068 B gzip, 10,229 B more than 203,847): a calm chat. The line under
+// messages on hover or tap, one source marker per paragraph, quick replies, an empty chat that starts as a conversation
+// (or the start screen as before), asking before showing a conversation the visitor closed (not while another tab shows
+// it), deleting it from the menu.
+// App 211 KB (2026-12-15, 1.0.50; measured 215,230 B with main's five more languages and the calm chat together).
+// App 222.5 KB (2026-12-15, 1.0.50; measured 227,744 / 69,187 B gzip, rounded up to the next 256 B): the calm chat with
+// the dictation, files and picture viewer above, together.
+// App 222.75 KB (2026-12-15, 1.0.50; measured 227,911 / 69,210 B gzip, rounded up to the next 256 B): the console's
+// settings in categories, with the accent for outlines and dots kept at 3:1 on the panel (`uiColor` in theme.ts, 167 B).
+// App 223 KB (2026-12-15, 1.0.50; measured 228,212 / 69,296 B gzip, rounded up to the next 256 B): with the above, files
+// picked for a person stay in the tray while the question whether to continue shows, until the visitor chooses.
+// App 223.75 KB (2026-12-15, 1.0.50; measured 228,982 / 69,513 B gzip, rounded up to the next 256 B): with the above, the
+// question shown whenever the chat opens while it waits (also after a Continue that failed), a retry there that starts no
+// conversation, and Send, a pasted or a dropped file there that ask to choose first (one more text in each language).
+// App 224.75 KB (2026-12-15, 1.0.50; measured 229,928 / 69,743 B gzip, rounded up to the next 256 B): with the above, the
+// draft of the conversation held behind the question kept out of sight until Continue brings it back, and Send waiting
+// while Continue loads.
+// App 225.5 KB (2026-12-15, 1.0.50; measured 230,672 / 69,892 B gzip, rounded up to the next 256 B): with the above, the
+// interaction review's fixes (44 px dictation buttons and retry on phones, quick-reply hover only with a hovering pointer,
+// "Upload failed." beside the retry in each language), the message box, the tray and who answers out of sight while
+// an open decides whether to ask first, and the institutional preset's section titles in the primary colour.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 225.5 * 1024, look: 21.25 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

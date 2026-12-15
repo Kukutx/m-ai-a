@@ -54,7 +54,9 @@ export function signInErrorText(err) {
     case "account_disabled":
       return tx("Your access has been deactivated: ask an owner or administrator.");
     case "tenant_required":
-      return tx("This e-mail and password work in more than one organization: enter the organization id.");
+      return err.details?.organizations?.length
+        ? tx("This e-mail and password work in more than one organization: choose one, then sign in.")
+        : tx("This e-mail and password work in more than one organization: enter the organization id.");
     case "link_invalid":
       return tx("This link has expired, was used or was replaced. Ask whoever invited you for a new one.");
     case "passwords_off":
@@ -310,6 +312,44 @@ function redrawSignIn() {
 /** The e-mail typed for the sign-in under way: "Back to sign-in" puts it back (this tab's memory only). */
 let typedEmail = "";
 let prefillEmail = "";
+/** The organization chosen in "Switch organization" (1.0.51): the sign-in page opens with it chosen. */
+let prefillTenant = null;
+
+/** Prepares the sign-in page for another organization of the same e-mail; the caller then signs out. */
+const ORGS_KEY = "m-ai-a-admin-orgs";
+/**
+ * The organizations this e-mail and password opened at sign-in (1.0.51), kept for this tab: the account menu offers
+ * them to switch to. The server names them only after the password, never by e-mail alone.
+ */
+function rememberOrganizations(email, orgs) {
+  try {
+    sessionStorage.setItem(ORGS_KEY, JSON.stringify({ email: email.toLowerCase(), orgs: orgs.map((o) => ({ id: o.id, name: o.name })) }));
+  } catch {
+    // Storage refused: the menu offers no switch.
+  }
+}
+/** An organization's name to show; its id when the server gave none. */
+export const organizationName = (o) => o.name || o.id;
+/** Keeps the name of the organization signed in to, for the switch menu. */
+export function learnOrganizationName(email, id, name) {
+  const orgs = knownOrganizations(email);
+  if (!name || !orgs.some((o) => o.id === id && o.name !== name)) return;
+  rememberOrganizations(email, orgs.map((o) => (o.id === id ? { ...o, name } : o)));
+}
+/** The organizations remembered for this e-mail at sign-in, or none. */
+export function knownOrganizations(email) {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(ORGS_KEY) ?? "null");
+    return kept && email && kept.email === email.toLowerCase() && Array.isArray(kept.orgs) ? kept.orgs : [];
+  } catch {
+    return [];
+  }
+}
+
+export function signInTo(email, organization) {
+  prefillEmail = email;
+  prefillTenant = organization;
+}
 
 /**
  * Where the steps after the password show, and what ends them. The page: each step on its own card, and
@@ -739,6 +779,21 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
   const tenant = h("input", { name: "tenant", placeholder: "ten_…", maxlength: 100, autocomplete: "off" });
   const tenantField = field(tx("Organization id"), tenant, tx("Ask your administrator."));
   tenantField.hidden = true;
+  // The organizations this e-mail and password open (1.0.51), to choose by name; the id field for older servers.
+  const choice = h("fieldset", { class: "box org-choice", hidden: true });
+  const chosen = () => choice.querySelector("input:checked")?.value ?? "";
+  const offer = (orgs, current = null) => {
+    choice.replaceChildren(
+      h("legend", { text: tx("Organization") }),
+      ...orgs.map((o) => h("label", { class: "check" }, h("input", { type: "radio", name: "organization", value: o.id, checked: o.id === current }), h("span", { dir: "auto", text: organizationName(o) }))),
+    );
+    choice.hidden = false;
+    tenantField.hidden = true;
+  };
+  if (prefillTenant) {
+    offer([prefillTenant], prefillTenant.id);
+    prefillTenant = null;
+  }
   const msg = h("div");
   const form = h(
     "form",
@@ -749,19 +804,27 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
           msg.replaceChildren();
           try {
             typedEmail = email.value.trim();
-            const org = account?.tenantId ?? (tenantField.hidden ? "" : tenant.value.trim());
+            const org = account?.tenantId ?? (!choice.hidden ? chosen() : tenantField.hidden ? "" : tenant.value.trim());
             const step = await authPost("/auth/password", { email: typedEmail, password: password.value, ...(org ? { tenant: org } : {}) });
             password.value = "";
             await continueSignIn(step, flow);
           } catch (err) {
             if (reason(err) === "tenant_required") {
-              tenantField.hidden = false;
-              tenant.focus();
+              const orgs = err.details?.organizations;
+              if (Array.isArray(orgs) && orgs.length) {
+                rememberOrganizations(typedEmail, orgs);
+                offer(orgs, chosen() || null);
+                choice.querySelector("input")?.focus();
+              } else {
+                tenantField.hidden = false;
+                tenant.focus();
+              }
             } else if (reason(err) === "sign_in_failed") {
               password.select();
               password.focus();
             }
-            msg.replaceChildren(failure(err));
+            // Choosing is the next step, not a mistake: said plainly, not as an error.
+            msg.replaceChildren(reason(err) === "tenant_required" ? notice(signInErrorText(err)) : failure(err));
           }
         }),
     },
@@ -770,6 +833,7 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
     field(tx("E-mail"), email),
     passwordField(tx("Password"), password),
     forgotPassword ? h("p", { class: "login-forgot" }, h("button", { class: "login-link", type: "button", text: tx("Forgot password?"), onclick: () => forgotView(email.value.trim()) })) : null,
+    choice,
     tenantField,
     h("button", { class: "btn primary block", type: "submit", text: tx("Sign in") }),
   );

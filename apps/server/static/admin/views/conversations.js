@@ -4,6 +4,7 @@ import { api, busy, confirmAction, errorText, fmtDate, fmtDuration, fmtElapsed, 
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
+import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
 
 /** Visitor kinds and answer states as the API names them. */
 const SUBJECT_KINDS = { user: tx("signed in"), anonymous: tx("anonymous") };
@@ -47,26 +48,38 @@ export async function conversations(main) {
   let cursor = null;
   /** Conversations on screen, each with its table row (a deleted one's row is no longer connected). */
   const loaded = [];
-  // Searches the conversations loaded so far: the API has no search.
-  const search = h("input", { type: "search", placeholder: tx("Search titles and visitors"), "aria-label": tx("Search titles and visitors"), oninput: () => filter() });
+  // Site, assistant and search (1.0.51) go to the server, in the URL, so a filtered list can be shared and reloaded;
+  // the period filters what is loaded.
+  const f = urlFilters();
+  const src = await sources();
+  const go = (change) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries({ site: f.site, assistant: f.assistant, q: f.q, ...change })) if (v) p.set(k, v);
+    location.hash = `#/conversations${p.size ? `?${p}` : ""}`;
+  };
+  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and visitors"), "aria-label": tx("Search titles and visitors") });
+  let typing;
+  search.addEventListener("input", () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => go({ q: search.value.trim() }), 500);
+  });
+  search.addEventListener("keydown", (e) => e.key === "Enter" && (clearTimeout(typing), go({ q: search.value.trim() })));
   const period = h("select", { "aria-label": tx("Last activity"), onchange: () => filter() }, PERIODS().map(([v, t]) => h("option", { value: v, text: t })));
   const status = h("span", { class: "small muted", "aria-live": "polite" });
   const emptyCell = h("td", { colspan: 5, class: "muted" });
   const empty = h("tr", {}, emptyCell);
   const filter = () => {
-    const q = search.value.trim().toLowerCase();
     const days = Number(period.value);
     const since = days === 1 ? new Date().setHours(0, 0, 0, 0) : days ? Date.now() - days * DAY : 0;
     const rows = loaded.filter((x) => x.row.isConnected);
     let shown = 0;
     for (const { c, row } of rows) {
-      const text = `${c.title ? maskedText(c.title) : ""}\n${c.subjectId}`.toLowerCase();
-      row.hidden = !((!q || text.includes(q)) && (!since || Date.parse(c.updatedAt) >= since));
+      row.hidden = !(!since || Date.parse(c.updatedAt) >= since);
       if (!row.hidden) shown++;
     }
     empty.hidden = shown > 0;
-    emptyCell.textContent = rows.length ? tx("No conversation matches.") : tx("No conversations yet.");
-    status.textContent = !q && !days
+    emptyCell.textContent = rows.length || f.query ? tx("No conversation matches.") : tx("No conversations yet.");
+    status.textContent = !days
       ? ""
       : `${tx("{0} of {1} loaded conversations.", fmtNumber(shown), fmtNumber(rows.length))}${cursor ? ` ${tx("Use Load more to search older ones.")}` : ""}`;
   };
@@ -79,8 +92,9 @@ export async function conversations(main) {
         { "data-label": tx("Conversation") },
         h("button", { class: "btn cell-btn", type: "button", title: c.title ? maskedText(c.title).slice(0, 500) : undefined, onclick: () => transcript(c) }, h("span", { class: "clamp", dir: "auto", text: c.title ? maskedText(c.title) : tx("(untitled)") })),
         c.handoffRequestedAt ? [" ", h("span", { class: endedBadge(c), text: endedText(c) ?? tx("Handoff requested") })] : null,
+        h("div", { class: "small muted ellipsis", title: c.subjectId, dir: "ltr" }, `${SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind} · `, h("span", { class: "mono", text: c.subjectId })),
       ),
-      h("td", { "data-label": tx("Visitor") }, h("span", { class: "badge", text: SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind }), " ", h("span", { class: "small mono muted ellipsis", title: c.subjectId, dir: "ltr", text: c.subjectId })),
+      h("td", { "data-label": tx("Site") }, fromText(src, c) ? h("span", { class: "row", style: "gap:6px;flex-wrap:nowrap" }, siteDot(c.widgetId), h("span", { class: "small", dir: "auto", text: fromText(src, c) })) : null),
       h("td", { "data-label": tx("Messages"), text: fmtNumber(c.messageCount) }),
       h("td", { class: "small", "data-label": tx("Last activity"), text: fmtDate(c.updatedAt) }),
       h(
@@ -109,7 +123,7 @@ export async function conversations(main) {
       ),
     );
   const load = async () => {
-    const page = await api("GET", `/conversations?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    const page = await api("GET", `/conversations?limit=50${f.query ? `&${f.query}` : ""}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
     for (const c of page.items) {
       const tr = row(c);
       loaded.push({ c, row: tr });
@@ -126,20 +140,34 @@ export async function conversations(main) {
       "div",
       { class: "row toolbar", style: "margin-bottom:12px" },
       search,
+      ...sourceSelects(src, f, go),
       period,
+      f.query ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "" }) }) : null,
       status,
       allowed("conversations:export")
         ? [
             h("span", { style: "flex:1" }),
-            h("button", { class: "btn", type: "button", text: tx("Export last 30 days (CSV)"), onclick: exportBusy(exportCsv) }),
-            h("button", { class: "btn", type: "button", title: tx("One JSON object per line, with every message: for developers and data requests."), text: tx("Export last 30 days (NDJSON)"), onclick: exportBusy(() => download("/conversations/export?days=30", "conversations.ndjson")) }),
+            // One short group, so it stays on the filters' row: the formats named, the period said once.
+            h(
+              "span",
+              { class: "row", role: "group", "aria-labelledby": "cv-export-label", style: "gap:6px;flex-wrap:nowrap;white-space:nowrap" },
+              h("span", { id: "cv-export-label", class: "small muted", text: tx("Export the last 30 days:") }),
+              h("button", { class: "btn", type: "button", text: "CSV", onclick: exportBusy(exportCsv) }),
+              h("button", {
+                class: "btn",
+                type: "button",
+                title: tx("One JSON object per line, with every message: for developers and data requests."),
+                text: "NDJSON",
+                onclick: exportBusy(() => download("/conversations/export?days=30", "conversations.ndjson")),
+              }),
+            ),
           ]
         : null,
     ),
     h(
       "div",
       { class: "card" },
-      h("table", { class: "stacked" }, headRow([tx("Conversation"), tx("Visitor"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
+      h("table", { class: "stacked" }, headRow([tx("Conversation"), tx("Site"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
       more,
     ),
   );
@@ -196,6 +224,35 @@ export function messageBody(m, trace) {
   return h("div", { class: "body", dir: "auto", text: maskedText(m.content) });
 }
 
+/** The extensions each stored type may keep (attachments/names.ts); the first is the one a name gets otherwise. */
+const FILE_EXTENSIONS = {
+  "image/png": ["png"],
+  "image/jpeg": ["jpg", "jpeg", "jpe", "jfif"],
+  "image/gif": ["gif"],
+  "image/webp": ["webp"],
+  "application/pdf": ["pdf"],
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ["docx"],
+  "text/markdown": ["md", "markdown"],
+  "text/csv": ["csv"],
+  "text/plain": ["txt", "text", "log", "tsv", "json", "yaml", "yml", "rst", "adoc"],
+};
+
+/**
+ * A visitor's file name as shown and saved here, as the server serves it (1.0.50): no control characters or marks that
+ * reverse the text ("Fattura_<U+202E>fdp.exe" would show as "Fattura_exe.pdf"), and the extension of the stored type,
+ * so the copy saved opens as what the server checked.
+ */
+export function attachmentName(a) {
+  // eslint-disable-next-line no-control-regex
+  const n = String(a.name ?? "").replace(/[\\/]+/g, "_").replace(/[\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim().replace(/[.\s]+$/, "");
+  const allowed = FILE_EXTENSIONS[a.mediaType];
+  if (!n || !allowed) return n;
+  const ext = /\.([^.]*)$/.exec(n);
+  if (ext && allowed.includes(ext[1].toLowerCase())) return n;
+  const base = ext && /^[a-z0-9]{1,10}$/i.test(ext[1]) && /[a-z]/i.test(ext[1]) ? n.slice(0, ext.index) : n;
+  return `${base || "file"}.${allowed[0]}`;
+}
+
 /** Images and files a visitor attached, fetched with the admin key (an <img src> or a plain link cannot send it). */
 export function attachmentThumbs(conversationId, m) {
   if (!m.attachments?.length) return null;
@@ -203,7 +260,8 @@ export function attachmentThumbs(conversationId, m) {
   const fetchBlob = (a) =>
     fetch(`/v1/admin/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(a.id)}`, { headers: { authorization: `Bearer ${getKey()}` } })
       .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))));
-  for (const a of m.attachments) {
+  for (const raw of m.attachments) {
+    const a = { ...raw, name: attachmentName(raw) };
     if (!a.mediaType.startsWith("image/")) {
       // A file: its name and size; clicking downloads it.
       const btn = h("button", { class: "thumb-file", type: "button", title: tx("Download {0}", a.name || "file") }, h("b", { text: a.name || tx("File") }), h("span", { class: "small muted", text: ` ${Math.max(1, Math.round(a.size / 1024))} KB` }));
@@ -211,7 +269,7 @@ export function attachmentThumbs(conversationId, m) {
         fetchBlob(a)
           .then((b) => {
             const url = URL.createObjectURL(b);
-            const link = h("a", { href: url, download: a.name || "file" });
+            const link = h("a", { href: url, download: a.name || attachmentName({ name: "file", mediaType: a.mediaType }) });
             link.click();
             setTimeout(() => URL.revokeObjectURL(url), 10_000);
           })
@@ -226,7 +284,7 @@ export function attachmentThumbs(conversationId, m) {
       .then((b) => {
         const url = URL.createObjectURL(b);
         img.src = url;
-        btn.onclick = () => modal(a.name || tx("Attached image"), h("img", { src: url, alt: a.name || tx("Attached image"), style: "max-width:100%;height:auto" }), { wide: true });
+        btn.onclick = () => modal(a.name || tx("Attached image"), h("img", { class: "picture-view", src: url, alt: a.name || tx("Attached image") }), { wide: true });
       })
       .catch(() => btn.replaceChildren(h("span", { class: "small muted", text: tx("image unavailable") })));
   }

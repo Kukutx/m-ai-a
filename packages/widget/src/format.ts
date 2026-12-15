@@ -75,8 +75,10 @@ export function uploadCode(err: unknown): string | null {
   return /unsupported|cannot read/i.test(m) ? "file_type" : err.code;
 }
 
-/** Why a file could not be attached, in words for the visitor. */
-export function uploadErrorText(t: Strings, err: unknown): string {
-  const key = UPLOAD[uploadCode(err) ?? ""];
+/** Why a file could not be attached, in words for the visitor; a picture the server cannot read is damaged (1.0.50). */
+export function uploadErrorText(t: Strings, err: unknown, image = false): string {
+  const code = uploadCode(err);
+  if (image && code === "file_unreadable") return t.imageDamaged;
+  const key = UPLOAD[code ?? ""];
   return key ? t[key] : errorText(t, err);
 }

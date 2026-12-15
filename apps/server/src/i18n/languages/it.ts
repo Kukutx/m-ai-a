@@ -4,7 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Italiano",
   englishName: "Italian",
-  address: { default: "informal" },
+  address: { default: "informal", formal: { takeoverGreeting: "Buongiorno, sono {operator}. Come posso aiutarla?" } },
   messages: {
     extractiveIntro: "Ecco cosa ho trovato nelle fonti disponibili:",
     extractiveNothing:
@@ -17,12 +17,14 @@ export default {
       executor_lost: "La risposta si è interrotta. Riprova.",
     },
     paused: "L'assistente è sospeso per il momento. Riprova più tardi.",
+    filesOnly: "Ho inviato questi file senza una domanda. Di' in breve di cosa si tratta e chiedi come puoi aiutarmi.",
     handoff: "Ho inoltrato la tua richiesta a un operatore. Ti risponderemo il prima possibile.",
     handoffOriginal: "La tua richiesta è stata inoltrata al personale. Ecco il suo messaggio, nella lingua originale:",
     guardrailRefusal: "Mi dispiace, non posso aiutarti con questa richiesta. Posso esserti utile in altro modo?",
     guardrailSupport:
       "Sembra che tu stia attraversando un momento difficile. Non devi affrontarlo senza aiuto: parlane con una persona di cui ti fidi oppure, se sei in pericolo, chiama il 112 o un servizio di ascolto.",
     draftPlaceholder: "[da verificare: data di consegna]",
+    takeoverGreeting: "Ciao, sono {operator}. Come posso aiutarti?",
     draftNeedsModel: "Per preparare una bozza serve un modello linguistico: collegane uno in Modelli di IA (o nella configurazione del server).",
     draftNoVisitor: "Il visitatore non ha ancora scritto nulla.",
     draftNothingNew: "Il visitatore non ha scritto nulla dopo l'ultima risposta del team.",

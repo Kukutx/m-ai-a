@@ -3,7 +3,7 @@
 // The last brand is cached so theme.js can apply it before the page paints (no flash of the default).
 import { tx } from "./i18n.js";
 import { accentVars } from "./themeVars.js";
-import { ACCENT_COLORS, contrast, THEME_ATTRIBUTE, themeColors, themeOf } from "./tokens.js";
+import { ACCENT_COLORS, contrast, mix, THEME_ATTRIBUTE, themeColors, themeOf } from "./tokens.js";
 
 export const PRODUCT_NAME = "m-ai-a";
 export const LOGO_MAX_BYTES = 200 * 1024;
@@ -137,6 +137,18 @@ export const currentTheme = () => themeOf(document.documentElement.getAttribute(
 export function accentTokens(hex, theme = currentTheme()) {
   const vars = (scheme) => accentVars(themeColors(themeOf(theme), scheme, hex), ACCENT_COLORS);
   return { light: vars("light"), dark: vars("dark") };
+}
+
+/**
+ * The nearest darker shade of the colour (same hue) that white text reaches `min`:1 on (WCAG AA), the colour itself
+ * when it already does: for a brand colour that should carry white text, where the widget would write dark text.
+ */
+export function shadeForWhite(color, min = 4.5) {
+  for (let w = 1; w > 0; w -= 0.02) {
+    const c = mix(color, "#000000", w);
+    if (contrast(c, "#ffffff") >= min) return c;
+  }
+  return "#000000";
 }
 
 /**

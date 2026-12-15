@@ -3,6 +3,8 @@
  * theme's own rules, light and dark, through the tokens' functions (consoleTheme.test.ts checks the copy of them and
  * the contrast of what they give on the console's surfaces).
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import * as tokens from "@m-ai-a/tokens";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -13,6 +15,9 @@ let accentContrast: (hex: string, theme?: string) => { page: number; text: numbe
 let currentTheme: () => string;
 let accentVars: (colors: Vars, names: readonly string[]) => Vars;
 let attribute: string | null = null;
+let shadeForWhite: (hex: string) => string;
+
+const ADMIN = join(import.meta.dirname, "..", "static", "admin");
 
 beforeAll(async () => {
   // The console modules are plain browser modules: give them the little they read when loaded, in English.
@@ -20,7 +25,7 @@ beforeAll(async () => {
   g.document ??= { documentElement: { getAttribute: (name: string) => (name === "data-console-theme" ? attribute : null) } };
   Object.defineProperty(globalThis, "navigator", { value: { languages: ["en"], language: "en" }, configurable: true });
   // @ts-expect-error plain browser module without types
-  ({ accentTokens, brandCss, accentContrast, currentTheme } = await import("../static/admin/lib/brand.js"));
+  ({ accentTokens, brandCss, accentContrast, currentTheme, shadeForWhite } = await import("../static/admin/lib/brand.js"));
   // @ts-expect-error plain browser module without types
   ({ accentVars } = await import("../static/admin/lib/themeVars.js"));
 });
@@ -32,6 +37,33 @@ function block(text: string, selector: string): Vars {
   const body = text.slice(at + selector.length + 1, text.indexOf("}", at));
   return Object.fromEntries(body.split(";").filter(Boolean).map((d) => [d.slice(0, d.indexOf(":")), d.slice(d.indexOf(":") + 1)]));
 }
+
+describe("the widget colour's darker shade (1.0.50)", () => {
+  // Colours white text fails on, where the chat writes dark text: the button offers a shade that carries white text.
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  it("darkens a light colour until white text reaches 4.5:1, in the same hue, and no further", () => {
+    for (const color of ["#a7f3d0", "#f59e0b", "#60a5fa", "#ffe600", "#ffffff"]) {
+      const shade = shadeForWhite(color);
+      expect(shade, color).not.toBe(color);
+      expect(tokens.contrast(shade, "#ffffff"), color).toBeGreaterThanOrEqual(4.5);
+      // The nearest: one step lighter does not reach it.
+      const k = Math.max(...rgb(shade).map((v, i) => v / (rgb(color)[i]! || 1)));
+      const lighter = "#" + rgb(color).map((v) => Math.min(255, Math.round(v * Math.min(1, k + 0.03))).toString(16).padStart(2, "0")).join("");
+      if (color !== "#ffffff") expect(tokens.contrast(lighter, "#ffffff"), color).toBeLessThan(4.5);
+      // Same hue: the channels keep their order.
+      const order = (hex: string) => rgb(hex).map((v, i) => [v, i] as const).sort((a, b) => b[0] - a[0]).map(([, i]) => i).join();
+      if (color !== "#ffffff") expect(order(shade), color).toBe(order(color));
+    }
+    expect(shadeForWhite("#1d4ed8")).toBe("#1d4ed8");
+  });
+
+  it("is what the Appearance note's button sets", () => {
+    const view = readFileSync(join(ADMIN, "views", "widgets.js"), "utf8");
+    expect(view).toMatch(/f\.accent\.value = shadeForWhite\(f\.accent\.value\)/);
+    // A press keeps the focus in the field: the field's help does not fold and move the button from under the pointer.
+    expect(view).toMatch(/text: tx\("Use a darker shade"\),[\s\S]{0,300}onmousedown: \(e\) => e\.preventDefault\(\),\s*onclick:/);
+  });
+});
 
 describe("an organisation's colour in the classic console", () => {
   it("sets the accent's variables by the theme's rules, light, dark picked and dark from the system", () => {

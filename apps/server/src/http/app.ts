@@ -10,6 +10,7 @@ import { ApiError } from "../lib/errors.js";
 import { UnreadableSecretError } from "../lib/storedSecrets.js";
 import type { AppEnv, Services } from "./env.js";
 import { adminAuth, publicCors, requestContext, sessionAuth, WidgetCache } from "./middleware.js";
+import { siteScope } from "./siteScope.js";
 import { adminRoutes } from "./routes/admin.js";
 import { authRoutes } from "./routes/auth.js";
 import { accountRoutes } from "./routes/accounts.js";
@@ -24,6 +25,7 @@ import { mcpRoutes } from "../mcp/server.js";
 import { adminMcpRoutes } from "./routes/adminMcp.js";
 import { adminModelRoutes } from "./routes/adminModels.js";
 import { operatorHoursRoutes } from "./routes/operatorHours.js";
+import { savedReplyRoutes } from "./routes/savedReplies.js";
 import { chatRoutes } from "./routes/chat.js";
 import { memoryRoutes } from "./routes/memory.js";
 import { helpRoutes } from "./routes/help.js";
@@ -52,6 +54,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   adminMcpRoutes(app, s);
   adminModelRoutes(app, s);
   operatorHoursRoutes(app, s);
+  savedReplyRoutes(app, s);
   authRoutes(app, s);
   signInRoutes(app, s);
   secondFactorRoutes(app, s);
@@ -205,6 +208,7 @@ export function createApp(s: Services): Hono<AppEnv> {
   app.use("/v1/platform/*", bodyLimit({ maxSize: 64 * 1024, onError: tooLarge }));
   app.use("/v1/platform/*", platformAuth(s));
   app.use("/v1/admin/*", adminAuth(s));
+  app.use("/v1/admin/*", siteScope(s));
   app.use("/v1/admin/*", auditTrail(s));
 
   registerRoutes(app, s, widgets);
