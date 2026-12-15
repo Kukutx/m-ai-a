@@ -133,6 +133,16 @@ export function missingFields(adapter: ChannelAdapter, settings: Connection["set
     .map((f) => f.name);
 }
 
+/** Whether an address carries a user name or password (`https://user:pass@host`). */
+function hasUserInfo(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return Boolean(u.username || u.password);
+  } catch {
+    return false;
+  }
+}
+
 function checkValue(f: ChannelField, v: string | number | boolean | null, hosts: readonly string[] | null): string | number | boolean | null {
   if (v === null) return null;
   const bad = (why: string, reason = "channel_setting") => badRequest("invalid settings", [{ path: `settings.${f.name}`, message: why, code: "custom", reason }]);
@@ -148,10 +158,13 @@ function checkValue(f: ChannelField, v: string | number | boolean | null, hosts:
       return v;
     case "url":
       if (typeof v !== "string" || !/^https?:\/\/[^\s/]+\S*$/.test(v)) throw bad("an http:// or https:// address");
+      // A user name or password in the address: no call could be made with it (fetch refuses one), and a secret has
+      // a field of its own, sent only where it was saved for.
+      if (hasUserInfo(v)) throw bad("an address without a user name or password: a secret goes in its own field", "channel_credentials");
       // In production: https:// to the provider's own host, or one the server's operator listed (CHANNEL_PROVIDER_HOSTS).
       if (!hostAllowed(v, hosts)) {
         throw bad(
-          `an https:// address of ${[...new Set([...(f.hosts ?? []), ...(hosts ?? [])])].join(", ") || "a host listed in CHANNEL_PROVIDER_HOSTS"}; another host needs the server's CHANNEL_PROVIDER_HOSTS`,
+          `an https:// address of ${[...new Set([...(f.hosts ?? []), ...(hosts ?? [])])].join(", ") || "a host listed in CHANNEL_PROVIDER_HOSTS"} on the default port; another host or port needs the server's CHANNEL_PROVIDER_HOSTS`,
           "channel_host",
         );
       }
@@ -266,12 +279,15 @@ export async function connectionsToUnregister(
   });
 }
 
-/** Take deleted channels' addresses off their providers (Telegram's deleteWebhook), best effort: failures are logged only. */
+/**
+ * Take this server's address off providers a channel no longer uses (deleted, or moved to another provider): Telegram's
+ * deleteWebhook. Best effort: failures are logged only.
+ */
 export async function unregisterAll(list: { adapter: ChannelAdapter; conn: Connection }[], log?: Logger): Promise<void> {
   await Promise.all(
     list.map(async ({ adapter, conn }) => {
       const r = await adapter.unregister!(conn, AbortSignal.timeout(15_000)).catch(() => null);
-      if (!r?.ok) log?.warn({ widgetId: conn.widgetId, provider: adapter.id, code: r?.code ?? "failed" }, "a deleted channel's address could not be removed at its provider");
+      if (!r?.ok) log?.warn({ widgetId: conn.widgetId, provider: adapter.id, code: r?.code ?? "failed" }, "a channel's address could not be removed at a provider it no longer uses");
     }),
   );
 }

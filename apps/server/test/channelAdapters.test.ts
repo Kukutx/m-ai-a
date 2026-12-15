@@ -371,6 +371,70 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       expect(telegramApi.calls.find((c) => c.path.endsWith("/deleteWebhook"))!.body).toEqual({ drop_pending_updates: true });
       expect(webhookSet).toBe("");
     });
+
+    it("tells two bots' updates apart: the same update_id from the bot that replaced another is a new message", async () => {
+      const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name: "Two bots", defaultLocale: "en" }, 201);
+      const id = w.widget.id;
+      await admin("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: { apiBaseUrl: `http://127.0.0.1:${TELEGRAM_PORT}` }, secrets: { botToken: BOT_TOKEN } }, 200);
+      await admin("POST", `/widgets/${id}/channel/register`, undefined, 200);
+      const secret = String(telegramApi.calls.filter((c) => c.path.endsWith("/setWebhook")).at(-1)!.body!.secret_token);
+      await admin("POST", `/widgets/${id}/resume`, undefined, 200);
+      const post = (body: unknown) => req("POST", `/v1/channels/${id}/webhook`, { raw: JSON.stringify(body), headers: { "x-telegram-bot-api-secret-token": secret } });
+      const first = text(4242, "Question to the first bot");
+      expect((await post(first)).status).toBe(200);
+      await waitFor(() => model.questions.includes("Question to the first bot"), 10_000, "the first bot's question");
+      // Another bot on the same channel (a new token, same address): its update_ids start their own count.
+      await admin("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: {}, secrets: { botToken: "999999:AAH-other-token-abcdefghijklmnopq" } }, 200);
+      const second = { update_id: first.update_id, message: { ...first.message, message_id: first.message.message_id + 1, text: "Question to the second bot" } };
+      expect((await post(second)).status).toBe(200);
+      await waitFor(() => model.questions.includes("Question to the second bot"), 10_000, "the second bot's question, with the first bot's update_id");
+      await admin("DELETE", `/widgets/${id}`, undefined, 204);
+    });
+
+    it("takes its address off Telegram when the channel moves to another provider, while the bot still points here", async () => {
+      const deletes = () => telegramApi.calls.filter((c) => c.path === `/bot${BOT_TOKEN}/deleteWebhook`).length;
+      const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name: "Moves on", defaultLocale: "en" }, 201);
+      const id = w.widget.id;
+      await admin("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: { apiBaseUrl: `http://127.0.0.1:${TELEGRAM_PORT}` }, secrets: { botToken: BOT_TOKEN } }, 200);
+      await admin("POST", `/widgets/${id}/channel/register`, undefined, 200);
+      expect(webhookSet).toBe(`https://assistant.example.com/v1/channels/${id}/webhook`);
+      // The bot was set to another server since: moving on leaves that address alone.
+      webhookSet = "https://elsewhere.example/hook";
+      const looked = telegramApi.calls.filter((c) => c.path.endsWith("/getWebhookInfo")).length;
+      await admin("PUT", `/widgets/${id}/channel`, { provider: "simulator", settings: {}, secrets: {} }, 200);
+      await waitFor(() => telegramApi.calls.filter((c) => c.path.endsWith("/getWebhookInfo")).length === looked + 1, 10_000, "getWebhookInfo");
+      await sleep(200);
+      expect(webhookSet).toBe("https://elsewhere.example/hook");
+      // Back on Telegram and registered here: moving on takes the address off.
+      await admin("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: { apiBaseUrl: `http://127.0.0.1:${TELEGRAM_PORT}` }, secrets: { botToken: BOT_TOKEN } }, 200);
+      await admin("POST", `/widgets/${id}/channel/register`, undefined, 200);
+      const before = deletes();
+      await admin("PUT", `/widgets/${id}/channel`, { provider: "simulator", settings: {}, secrets: {} }, 200);
+      await waitFor(() => deletes() === before + 1, 10_000, "deleteWebhook");
+      expect(webhookSet).toBe("");
+      await admin("DELETE", `/widgets/${id}`, undefined, 204);
+    });
+
+    it("does not follow a provider's redirect: the call fails and the token goes nowhere else", async () => {
+      const other = provider(() => ({ status: 200, body: { ok: true, result: { id: 1, is_bot: true, username: "elsewhere_bot" } } }));
+      const otherPort = await other.start();
+      const redirector = createServer((rq: IncomingMessage, rs: ServerResponse) => rs.writeHead(302, { location: `http://127.0.0.1:${otherPort}${rq.url ?? "/"}` }).end());
+      await new Promise<void>((ok) => redirector.listen(0, "127.0.0.1", () => ok()));
+      try {
+        const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name: "Redirected", defaultLocale: "en" }, 201);
+        const id = w.widget.id;
+        await admin("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: { apiBaseUrl: `http://127.0.0.1:${(redirector.address() as AddressInfo).port}` }, secrets: { botToken: BOT_TOKEN } }, 200);
+        const r = await admin("POST", `/widgets/${id}/channel/check`, undefined, 200);
+        expect(r).toMatchObject({ ok: false });
+        expect(r.detail).toContain("redirect");
+        expect(await admin("POST", `/widgets/${id}/channel/test`, { to: "8888", text: "x" }, 200)).toMatchObject({ ok: false });
+        expect(other.calls).toEqual([]);
+        await admin("DELETE", `/widgets/${id}`, undefined, 204);
+      } finally {
+        redirector.close();
+        other.close();
+      }
+    });
   });
 
   describe("WhatsApp", () => {
@@ -516,14 +580,26 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
     const put = (api: typeof prod, apiBaseUrl: string | undefined, status: number) =>
       api("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: apiBaseUrl ? { apiBaseUrl } : {}, secrets: { botToken: BOT_TOKEN } }, status);
     expect((await put(prod, undefined, 200)).settings.apiBaseUrl).toBe("https://api.telegram.org");
-    for (const bad of ["http://api.telegram.org", "https://bot-api.example.com", `http://127.0.0.1:${TELEGRAM_PORT}`, "https://api.telegram.org.example.com"]) {
+    for (const bad of ["http://api.telegram.org", "https://bot-api.example.com", `http://127.0.0.1:${TELEGRAM_PORT}`, "https://api.telegram.org.example.com", "https://api.telegram.org:8443"]) {
       expect((await put(prod, bad, 400)).error.details[0], bad).toMatchObject({ path: "settings.apiBaseUrl", reason: "channel_host" });
+    }
+    // The default port written out is the same address.
+    await put(prod, "https://api.telegram.org:443", 200);
+    // A user name or password in the address: refused everywhere, rather than every call failing later.
+    for (const api of [prod, admin]) {
+      expect((await put(api, "https://user:pass@api.telegram.org", 400)).error.details[0]).toMatchObject({ path: "settings.apiBaseUrl", reason: "channel_credentials" });
     }
     expect((await put(listed, "https://bot-api.example.com", 200)).settings.apiBaseUrl).toBe("https://bot-api.example.com");
     expect((await put(listed, "http://bot-api.example.com", 400)).error.details[0].reason).toBe("channel_host");
+    // Private networks allowed (for actions on an intranet) do not open the channel list.
+    const intranet = adminOn(server({ OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true" }));
+    expect((await put(intranet, `http://127.0.0.1:${TELEGRAM_PORT}`, 400)).error.details[0].reason).toBe("channel_host");
     // Saved where the server's settings allowed it (a test server): a production server does not call it.
     await put(admin, `http://127.0.0.1:${TELEGRAM_PORT}`, 200);
     const before = telegramApi.calls.length;
+    // Where the network lets the call through (private networks allowed), the host check alone stops it.
+    expect(await intranet("POST", `/widgets/${id}/channel/check`, undefined, 200)).toMatchObject({ ok: false, code: "unreachable" });
+    expect(telegramApi.calls.length).toBe(before);
     const r = await prod("POST", `/widgets/${id}/channel/check`, undefined, 200);
     expect(r).toMatchObject({ ok: false, code: "unreachable" });
     expect(r.detail).toContain("CHANNEL_PROVIDER_HOSTS");

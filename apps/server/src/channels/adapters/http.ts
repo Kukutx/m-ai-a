@@ -35,7 +35,17 @@ export class ProviderAddressRefused extends Error {
   }
 }
 
-/** One call to the provider. Throws on a network failure (the caller turns it into a retry). */
+/**
+ * A provider answered with a redirect. Not followed: the token would go with the call to an address nobody checked, so
+ * the address saved must be the one that answers.
+ */
+export class ProviderRedirected extends Error {
+  constructor(status: number) {
+    super(`the provider address answered with a redirect (HTTP ${status}), which is not followed: save the address that answers itself`);
+  }
+}
+
+/** One call to the provider. Throws on a network failure (the caller turns it into a retry) and on a redirect. */
 export async function callProvider(
   conn: Pick<Connection, "allowPrivate" | "hosts">,
   url: string,
@@ -48,6 +58,7 @@ export async function callProvider(
     allowPrivate: conn.allowPrivate,
     method: init.method,
     timeoutMs: PROVIDER_TIMEOUT_MS,
+    maxRedirects: 0,
     maxBytes: 256 * 1024,
     accept: "application/json",
     userAgent: "m-ai-a-channels/1.0",
@@ -55,6 +66,7 @@ export async function callProvider(
     ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
     ...(signal ? { signal } : {}),
   });
+  if (res.status >= 300 && res.status < 400) throw new ProviderRedirected(res.status);
   let json: unknown = null;
   try {
     json = res.body ? JSON.parse(res.body) : null;
@@ -66,7 +78,7 @@ export async function callProvider(
 
 /** A network failure as a send result: worth trying again; the message names the kind of failure, never a secret. */
 export function networkFailure(err: unknown, allowPrivate: boolean): SendResult {
-  if (err instanceof ProviderAddressRefused) return { ok: false, retry: false, error: err.message };
+  if (err instanceof ProviderAddressRefused || err instanceof ProviderRedirected) return { ok: false, retry: false, error: err.message };
   const p = outboundProblem(err, allowPrivate);
   return { ok: false, retry: p.code !== "blocked_address", error: p.message };
 }

@@ -554,6 +554,27 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     }
   });
 
+  it("says a person joined before their first reply, also when they take over and reply while a pass is under way", async () => {
+    await play([msg("+390085", "A question first")]);
+    await waitFor(() => sentTo("+390085").length === 1);
+    const t = await threadOf("+390085");
+    const conv = t!.conversation_id!;
+    await s.channels!.idle();
+    // The order is forced: a pass reads the conversation (no one has joined), then, before it reads the messages, a
+    // person takes the conversation over and replies (one transaction), then the pass goes on.
+    const core = s.channels as unknown as { collect: (ctx: unknown) => Promise<void> };
+    const collect = Object.getPrototypeOf(core).collect as (ctx: unknown) => Promise<void>;
+    core.collect = async (ctx: unknown) => {
+      delete (core as { collect?: unknown }).collect;
+      await admin("POST", `/conversations/${conv}/reply`, { content: "I will look into it.", displayName: "Marco" }, 201);
+      return collect.call(core, ctx);
+    };
+    s.channels!.wake(t!.id);
+    await waitFor(() => sentTo("+390085").length === 3, 10_000, "the joined line and the reply");
+    expect(Object.hasOwn(core, "collect")).toBe(false);
+    expect(sentTo("+390085").slice(1)).toEqual([T.joined.replace("{name}", "Marco"), "Marco: I will look into it."]);
+  });
+
   it("returns a conversation a person took and where nobody wrote for 72 hours to the assistant, in the audit log", async () => {
     await play([msg("+390080", "A question first")]);
     await waitFor(() => sentTo("+390080").length === 1);

@@ -23,7 +23,17 @@ import type { Connection } from "../../channels/adapter.js";
 import { adapterInfo, adapterOf, ADAPTERS } from "../../channels/adapters/index.js";
 import { hmacSha256Hex } from "../../channels/adapters/http.js";
 import { SIMULATOR_SIGNATURE } from "../../channels/adapters/simulator.js";
-import { connectionDeps, getConnection, noteConnection, resolveConnection, saveConnection, saveLearned, toChannelConnection, type ConnectionRow } from "../../channels/store.js";
+import {
+  connectionDeps,
+  getConnection,
+  noteConnection,
+  resolveConnection,
+  saveConnection,
+  saveLearned,
+  toChannelConnection,
+  unregisterAll,
+  type ConnectionRow,
+} from "../../channels/store.js";
 import { channelSubject, getWidget, listWidgets, toWidget, type WidgetRow } from "../../db/store.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { iso, isoOrNull } from "../../lib/time.js";
@@ -155,15 +165,22 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
         "sent to the address it was saved for: changing an address field (`url`) to another origin clears each secret sent there (the field's " +
         "`sentTo` in GET /v1/admin/channels/adapters) that the same request does not send again, and a generated one is made again; `secrets` " +
         "and `missing` in the answer show what to enter. In production (NODE_ENV=production) an address must be https:// to the provider's own " +
-        "host (`hosts`) or one listed in CHANNEL_PROVIDER_HOSTS, unless OUTBOUND_ALLOW_PRIVATE_NETWORKS=true (400 `channel_host`). The switch " +
-        "is the widget's pause: POST /v1/admin/widgets/{id}/resume switches the channel on once no required field is missing (`missing`), …/pause off.",
+        "host (`hosts`) on the default port, or one listed in CHANNEL_PROVIDER_HOSTS (400 `channel_host`); an address with a user name or " +
+        "password is refused everywhere (400 `channel_credentials`). Changing the provider takes this server's address off the old one where " +
+        "it can (Telegram's deleteWebhook, only while the bot still points here). The switch is the widget's pause: " +
+        "POST /v1/admin/widgets/{id}/resume switches the channel on once no required field is missing (`missing`), …/pause off.",
       auth: "admin", body: ChannelConnectionInput, response: { status: 200, schema: ChannelConnection },
     },
     async (c, { body }) => {
       const widget = await channelWidget(c);
       const adapter = adapterOf(body.provider);
       if (!adapter) throw badRequest("invalid body", [{ path: "provider", message: `one of ${ADAPTERS.map((a) => a.id).join(", ")}`, code: "custom", reason: "channel_provider" }]);
+      // Another provider: this server's address comes off the old one afterwards (Telegram's webhook), as on delete.
+      const before = await getConnection(sql, widget.tenant_id, widget.id);
+      const old = before && before.provider !== body.provider ? adapterOf(before.provider) : null;
+      const oldConn = old?.unregister ? resolveConnection(old, before!, deps()) : null;
       const row = await sql.begin((tx) => saveConnection(tx, s.secretsKey, widget, adapter, body, deps().policy, s.log));
+      if (old && oldConn) void unregisterAll([{ adapter: old, conn: oldConn }], s.log);
       return c.json(await toChannelConnection(sql, row, adapter, widget, deps(), mayWrite(c)));
     });
 

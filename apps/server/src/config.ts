@@ -262,8 +262,9 @@ const EnvSchema = z.object({
   OUTBOUND_ALLOW_PRIVATE_NETWORKS: bool.default(false),
   /**
    * Channels (1.0.51): hosts a channel's provider address may use in production besides the providers' own
-   * (api.telegram.org, graph.facebook.com), comma-separated: a partner gateway, your own Bot API server. Empty: only
-   * the providers' own. Not needed in development or with OUTBOUND_ALLOW_PRIVATE_NETWORKS=true, where any host is taken.
+   * (api.telegram.org, graph.facebook.com), comma-separated: a partner gateway, your own Bot API server; `host:port` for
+   * a port other than 443. Empty: only the providers' own. OUTBOUND_ALLOW_PRIVATE_NETWORKS does not widen this list.
+   * Not needed outside production, where any host is taken.
    */
   CHANNEL_PROVIDER_HOSTS: z
     .string()

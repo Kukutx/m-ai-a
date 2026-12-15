@@ -2639,5 +2639,7 @@
 "Start of the conversation": "Inizio della conversazione",
 "Welcome message: the greeting and the introduction are the chat's first messages, as in most chats. Welcome page: a large picture, the greeting as a heading and the introduction under it.": "Messaggio di benvenuto: il saluto e l'introduzione sono i primi messaggi della chat, come nella maggior parte delle chat. Pagina di benvenuto: un'immagine grande, il saluto come titolo e l'introduzione sotto.",
 "Second message after the greeting": "Secondo messaggio dopo il saluto",
-"Short, e.g. what the assistant can help with. On the welcome page with picture it is the paragraph under the greeting.": "Breve, ad esempio in cosa può aiutare l'assistente. Nella pagina di benvenuto con immagine è il paragrafo sotto il saluto."
+"Short, e.g. what the assistant can help with. On the welcome page with picture it is the paragraph under the greeting.": "Breve, ad esempio in cosa può aiutare l'assistente. Nella pagina di benvenuto con immagine è il paragrafo sotto il saluto.",
+"{0}: write the address without a user name or password. Tokens and keys go in their own fields.": "{0}: scrivi l'indirizzo senza nome utente né password. Token e chiavi vanno nei rispettivi campi.",
+"{0}: this server calls only the provider's own https:// address. Another address or port must first be allowed by whoever runs the server.": "{0}: questo server chiama solo l'indirizzo https:// del fornitore. Un altro indirizzo o un'altra porta va prima autorizzato da chi gestisce il server."
 }

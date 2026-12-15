@@ -140,7 +140,9 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/conversations/{id}/reply", tag: A, summary: "Reply to the visitor as a person",
       description:
         "Takes the conversation over first if nobody is handling it. 409 (`details.reason: already_handled`) when someone else is: " +
-        "take it over first (assign with `force: true`). The reply reaches the widget immediately.",
+        "take it over first (assign with `force: true`). On a website the reply reaches the widget immediately. On a channel it is " +
+        "sent to the person's messaging app; where the provider has a reply window (WhatsApp: 24 hours after the person's last message) " +
+        "and it is closed, the reply waits for the person to write again: GET /v1/admin/conversations/{id}/channel shows its state.",
       auth: "admin", body: AgentReplyRequest, response: { status: 201, schema: Message },
     },
     async (c, { body }) => {
