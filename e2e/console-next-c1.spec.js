@@ -46,6 +46,8 @@ async function expectScreenOk(page) {
     .filter((v) => v.impact === "serious" || v.impact === "critical")
     .map((v) => `${v.id}: ${v.help} — ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(", ")}`);
   expect(serious, "accessibility violations").toEqual([]);
+  // One main, landmarks not nested: whatever impact axe gives them.
+  expect(violations.filter((v) => v.id.startsWith("landmark")).map((v) => v.id), "landmarks").toEqual([]);
   const sideways = await page.evaluate(() => document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth);
   expect(sideways, "the page scrolls sideways").toBeLessThanOrEqual(0);
 }
@@ -96,6 +98,13 @@ test.describe("the Overview in the new console", () => {
     await expect(page).toHaveURL(/\/console\/overview$/);
     // The menu marks the page as here, not in the classic console.
     await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+    // One main landmark, the page's content: the first Tab offers to skip to it.
+    await expect(page.getByRole("main")).toHaveCount(1);
+    const firstStop = await page.evaluate(() => document.querySelector("a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])")?.textContent);
+    expect(firstStop).toBe("Skip to content");
+    await page.getByRole("link", { name: "Skip to content" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("main")).toBeFocused();
 
     // The welcome: the period in a sentence, the visitor waiting, and the way to them (the inbox is still classic: a new tab).
     const welcome = page.getByRole("heading", { level: 2, name: /^Good (morning|afternoon|evening)/ });
@@ -161,7 +170,8 @@ test.describe("the Overview in the new console", () => {
     await expect(page.locator("#main")).toContainText(/In the last 90 days your assistants had/);
     // The figures of usage and health are on Usage, for the same period.
     await page.getByRole("link", { name: "Answers, speed, daily budgets and storage are on Usage." }).click();
-    await expect(page.getByRole("heading", { name: "Usage", level: 1 })).toBeVisible();
+    // The new page's title takes the focus.
+    await expect(page.getByRole("heading", { name: "Usage", level: 1 })).toBeFocused();
     await expect(page).toHaveURL(/\/console\/usage\?days=90$/);
     await page.goBack();
     await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
