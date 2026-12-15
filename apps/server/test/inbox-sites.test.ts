@@ -484,13 +484,19 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     expect((await greeting(c5)).map((m: { content: string }) => m.content)).toEqual(["Buongiorno, verifico subito."]);
     await as(laptop)("PUT", "/me/public-name", { publicName: null });
     // Two colleagues with one first name are two people: the second greets too.
-    const marcoRossi = await session((await createUser(sql, tenantId, { email: "marco.rossi@comune.example", name: "Marco Rossi", role: "agent" })).id);
-    const marcoVerdi = await session((await createUser(sql, tenantId, { email: "marco.verdi@comune.example", name: "Marco Verdi", role: "agent" })).id);
+    const rossi = await createUser(sql, tenantId, { email: "marco.rossi@comune.example", name: "Marco Rossi", role: "agent" });
+    const verdi = await createUser(sql, tenantId, { email: "marco.verdi@comune.example", name: "Marco Verdi", role: "agent" });
+    const marcoRossi = await session(rossi.id);
+    const marcoVerdi = await session(verdi.id);
     const c6 = await asked("twoMarcos", ITALIAN);
     await as(marcoRossi)("POST", `/conversations/${c6}/assign`, {}, 200);
     await as(marcoRossi)("POST", `/conversations/${c6}/release`, { resolve: false }, 200);
     await as(marcoVerdi)("POST", `/conversations/${c6}/assign`, {}, 200);
     expect((await greeting(c6)).map((m: { content: string }) => m.content)).toEqual(["Ciao, sono Marco. Come posso aiutarti?", "Ciao, sono Marco. Come posso aiutarti?"]);
+    // Who wrote is kept beside the messages (message_authors: messages keeps its row type), and goes with the conversation.
+    expect((await sql<{ author_id: string }[]>`SELECT author_id FROM message_authors WHERE conversation_id = ${c6} ORDER BY author_id`).map((r) => r.author_id)).toEqual([rossi.id, verdi.id].sort());
+    await sql`DELETE FROM conversations WHERE id = ${c6}`;
+    expect(await sql`SELECT 1 FROM message_authors WHERE conversation_id = ${c6}`).toHaveLength(0);
     // A reply from before 1.0.51 carries only the name: under that name, no hello either.
     const c7 = await asked("olderReply", ITALIAN);
     await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: c7, role: "assistant", content: "Buongiorno, la aiuto io.", status: "complete", author_name: "Carla" })}`;

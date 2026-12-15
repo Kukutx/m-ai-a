@@ -318,7 +318,6 @@ export interface MessageRow {
   tool_calls: { name: string; isError: boolean }[];
   author_name: string | null;
   /** Who wrote a person's message: the console user or API key (1.0.51; null on older rows). Never shown. */
-  author_id?: string | null;
   attachments: Attachment[];
   /** The run that writes the answer (1.0.42; null on older rows and on replies by a person). */
   run_id?: string | null;
@@ -1126,9 +1125,13 @@ export async function insertMessage(
 ): Promise<MessageRow> {
   const id = newId("msg");
   const rows = await sql<MessageRow[]>`
-    INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, author_name, author_id, run_id)
-    VALUES (${id}, ${m.tenantId}, ${m.conversationId}, ${m.role}, ${m.content}, ${m.status}, ${m.authorName ?? null}, ${m.authorId ?? null}, ${m.runId ?? null})
+    INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, author_name, run_id)
+    VALUES (${id}, ${m.tenantId}, ${m.conversationId}, ${m.role}, ${m.content}, ${m.status}, ${m.authorName ?? null}, ${m.runId ?? null})
     RETURNING *`;
+  // Who wrote it, in a table of its own (061): messages keeps its row type for the servers of the previous version.
+  if (m.authorId) {
+    await sql`INSERT INTO message_authors (message_id, conversation_id, tenant_id, author_id) VALUES (${id}, ${m.conversationId}, ${m.tenantId}, ${m.authorId})`;
+  }
   return rows[0]!;
 }
 

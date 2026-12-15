@@ -223,9 +223,9 @@ test("files go to the person who took over; a photo is stored without its locati
     await signIn(page);
     await openPage(page, "inbox");
     // Someone handles it: under Active.
-    await page.getByRole("button", { name: "Active", exact: true }).click();
-    await page.locator(".inbox-item", { hasText: "Ecco la foto del contatore" }).first().click();
-    const pic = page.locator(".inbox-thread .thumbs img").first();
+    await page.locator('.ib-view[data-view="active"]').click();
+    await page.locator(".ib-item .ib-open", { hasText: "Ecco la foto del contatore" }).first().click();
+    const pic = page.locator(".ib-thread .thumbs img").first();
     await expect(pic).toBeVisible();
     await expect.poll(() => pic.evaluate((img) => img.naturalWidth)).toBe(40);
   } finally {
