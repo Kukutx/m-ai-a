@@ -21,9 +21,17 @@ const OLD = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "loade
  */
 const SCALED = ["font-size: calc(15px * var(--ga-text-scale,var(--ea-text-scale,1)));", "font-size: calc(14px * var(--ga-text-scale,var(--ea-text-scale,1)));"];
 const withoutSizes = (s: string) => SCALED.reduce((t, x) => t.replace(`${x} `, ""), s).replace(/font-size: 1[45]px; /g, "");
+/**
+ * And (1.0.50) the hint's text and the button's label read in their own words' direction (dir="auto"): the same for
+ * left-to-right words, so both sides are compared without it, and it is checked on its own.
+ */
+const withoutAuto = (s: string) => {
+  for (const x of ["ga-launcher-label", "ga-teaser-text"]) if (s.includes(`class="${x}"`)) expect(s).toContain(`class="${x}" dir="auto"`);
+  return s.replaceAll(' dir="auto"', "");
+};
 const sameAs146 = (now: string, old: string) => {
   for (const x of SCALED) expect(now).toContain(x);
-  expect(withoutSizes(now)).toBe(withoutSizes(old));
+  expect(withoutSizes(withoutAuto(now))).toBe(withoutSizes(old));
 };
 const realTimeout = globalThis.setTimeout.bind(globalThis);
 /** Lets the config request, the styles' file and the promises after them run (real time, also with fake timers). */
