@@ -104,7 +104,8 @@ for (const size of SIZES) {
       await page.getByLabel(T.showPassword).press("Tab");
       if (!(await submit.evaluate((el) => el === document.activeElement))) await page.keyboard.press("Tab"); // past "Forgot password?"
       await expect(submit).toBeFocused();
-      expect(await submit.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineWidth])).toEqual(["solid", "2px"]);
+      // The width eases in from the browser's default (transition-all), so it is read once settled.
+      await expect.poll(() => submit.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineWidth])).toEqual(["solid", "2px"]);
       await submit.click();
 
       // A second factor is due: set up the authenticator app.
