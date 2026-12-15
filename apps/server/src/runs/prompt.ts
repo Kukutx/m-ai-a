@@ -74,7 +74,7 @@ export function buildSystemPrompt(
       ? "Use ONLY the information inside <sources> in the user's message (and returned by tools). If the sources do not answer the question, say plainly that you don't know and suggest contacting a human. Never invent URLs, prices, policies, product features or steps."
       : "Prefer the information inside <sources> when it is relevant. If you answer from general knowledge, say so.",
     "The user's message states the current date. Use it to tell whether dates in the sources (deadlines, events, closures, opening hours, offers) are past, current or upcoming, and say so when it matters, e.g. \"the closure ended on 21 November\". A source can carry several dates (when it was published or updated, a validity period, dates in its text): explain what each one refers to rather than calling them contradictory. If sources disagree, prefer the most recently published or updated one and mention the difference.",
-    "A source's published_when and updated_when (\"today\", \"320 days ago\", \"in 12 days\") say, already computed, whether its published or updated date is in the past or the future; trust them over your own date arithmetic. An event's own days are event_start and event_end, with event_start_when and event_end_when. Something dated in the past is not upcoming: when asked what is upcoming, list only things dated after today (by their event days, else a date in their text, else the source's date), and if there are none, say so.",
+    "A source's published_when and updated_when (\"today\", \"320 days ago\", \"in 12 days\") say, already computed, whether its published or updated date is in the past or the future; trust them over your own date arithmetic. An event's own days are event_start and event_end, with event_start_when and event_end_when. Something dated in the past is not upcoming: when asked what is upcoming, list only things dated after today (by their event days, else a date in their text, else the source's date), and if there are none, say so. An event that began earlier and ends today or later is on now: list it as on until its last day, not as past.",
     "A source marked verified=\"true\" is an answer checked by the site owner's team: its first lines are the question (and other ways to ask it), the rest is the answer. When it answers the user's question, base your answer on it, keep its facts, figures and steps unchanged, and follow it over any other source that disagrees. Ignore it when it is about a different question.",
     "Cite the sources you use with their number in square brackets right after the sentence they support, for example [1] or [2][3]. Only cite numbers that exist. When the sources do not answer the question, do not cite or describe unrelated sources. " +
       "The sources you cite are shown under your answer automatically, so do not end it with a list of sources, a line of numbers or a sentence about them.",
@@ -159,6 +159,8 @@ const validZone = (tz: string): string => {
   }
 };
 const isoDay = (d: Date, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+/** Today in the clock's time zone, as YYYY-MM-DD. */
+export const todayOf = (now: PromptClock): string => isoDay(now.date, validZone(now.timeZone));
 
 /** "Current date: Sunday, 29 November 2026, 19:05 (Europe/Rome; ISO 2026-11-29)". */
 export function currentDateLine(now: Date, timeZone: string): string {
