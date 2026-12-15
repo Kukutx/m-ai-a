@@ -411,6 +411,38 @@ function under(color: string, text: string, min = 4.5): string {
 }
 
 /**
+ * The least move of `color` in OKLCH lightness (hue and chroma kept) towards `dir` after which `ok` holds, found by
+ * halving; `ok` turns true once along the way and stays true. The last point before and the first after; null if never.
+ */
+function edge(color: string, dir: 1 | -1, ok: (c: string) => boolean): { before: string; after: string } | null {
+  if (ok(color)) return { before: color, after: color };
+  const o = hexToOklch(color);
+  const at = (t: number) => oklchToHex({ l: Math.min(1, Math.max(0, o.l + dir * t)), c: o.c, h: o.h });
+  let lo = 0;
+  let hi = dir > 0 ? 1 - o.l : o.l;
+  if (!ok(at(hi))) return null;
+  for (let i = 0; i < 20; i++) {
+    const m = (lo + hi) / 2;
+    if (ok(at(m))) hi = m;
+    else lo = m;
+  }
+  return { before: at(lo), after: at(hi) };
+}
+
+/**
+ * A filled control kept apart from the surfaces it sits on (3:1, WCAG 1.4.11: a switch that is on, a button's
+ * shape), moved towards its text's lightness as far as the text allows (never under `min` with it). A dark
+ * organisation colour under white text on a dark page would otherwise all but vanish into the card.
+ */
+function apart(color: string, surfaces: readonly string[], text: string, min: number): string {
+  const dir = luminance(text) > 0.5 ? 1 : -1;
+  const reads = (c: string) => contrast(text, c) >= min;
+  const shown = edge(color, dir, (c) => surfaces.every((s) => contrast(c, s) >= 3));
+  if (shown && reads(shown.after)) return shown.after;
+  return edge(color, dir, (c) => !reads(c))?.before ?? color;
+}
+
+/**
  * Text on a gradient is held to a little more than 4.5:1 at its stops, so that no point between them, as the
  * browser rounds and dithers the blend, falls under 4.5 (contrast.ts measures the whole gradient).
  */
@@ -429,6 +461,12 @@ export function gradientSamples(from: string, via: string, to: string, viaAt: nu
 /** The lowest contrast of `text` anywhere on a three-stop gradient. */
 export function worstOnGradient(text: string, from: string, via: string, to: string, viaAt: number): number {
   return Math.min(...gradientSamples(from, via, to, viaAt).map((c) => contrast(text, c)));
+}
+
+/** Text moved in OKLCH lightness away from its backgrounds until it reaches `min` on each of them. */
+function beyond(text: string, backgrounds: readonly string[], min: number): string {
+  const dir = luminance(backgrounds[0]!) > 0.18 ? -1 : 1;
+  return edge(text, dir, (c) => backgrounds.every((b) => contrast(c, b) >= min))?.after ?? (dir < 0 ? "#000000" : "#ffffff");
 }
 
 /** How far a control moves away from its text under the pointer (towards black under light text). */
@@ -453,12 +491,15 @@ export function themeColors(name: ThemeName, scheme: Scheme, accent?: string | n
   const away = (text: string) => (luminance(text) > 0.5 ? "#000000" : "#ffffff");
   const decor = g ? decorBase : [primary, primary, primary];
   const buttonText = theme.buttonText[scheme];
-  const button = (buttonBase ?? decor).map((c) => under(c, buttonText, g ? ON_GRADIENT : 4.5));
+  const textMin = g ? ON_GRADIENT : 4.5;
+  const button = (buttonBase ?? decor).map((c) => apart(under(c, buttonText, textMin), [fixed.card, fixed.background], buttonText, textMin));
   const hover = button.map((c) => mix(c, away(buttonText), HOVER_SHIFT));
   const [tintFrom, tintTo] = theme.activeTint
     ? [mix(base, fixed.sidebar, theme.activeTint[scheme][0]), mix(decorBase[2]!, fixed.sidebar, theme.activeTint[scheme][g ? 1 : 0])]
     : [fixed["sidebar-accent"], fixed["sidebar-accent"]];
   const side = consoleAccent(base, [fixed.sidebar, tintFrom, tintTo, fixed["sidebar-accent"]], theme.onAccent[scheme], null);
+  // The chosen entry's text on its tint, a gradient too: held to the same margin at both ends (ON_GRADIENT).
+  const sidePrimary = beyond(side.primary, [tintFrom, tintTo], ON_GRADIENT);
   return {
     ...fixed,
     accent: tint,
@@ -466,9 +507,9 @@ export function themeColors(name: ThemeName, scheme: Scheme, accent?: string | n
     "primary-foreground": foreground,
     "primary-hover": mix(primary, away(foreground), HOVER_SHIFT),
     ring: primary,
-    "sidebar-primary": side.primary,
+    "sidebar-primary": sidePrimary,
     "sidebar-primary-foreground": side.foreground,
-    "sidebar-ring": side.primary,
+    "sidebar-ring": sidePrimary,
     "chart-1": primary,
     "button-foreground": buttonText,
     "button-from": button[0]!,
@@ -523,7 +564,8 @@ export function themeShape(name: ThemeName): Record<string, string> {
     "decor-fill": "linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to))",
     "tint-fill": "linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to))",
     // The designer's coloured shadow under main buttons (0 6px 14px, the primary at 22 %); none on a flat theme.
-    "button-shadow": g ? "0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent)" : "none",
+    // Flat: an empty shadow, not "none", which would void the focus and error rings Tailwind lists with it.
+    "button-shadow": g ? "0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent)" : "0 0 #0000",
   };
   for (const [k, v] of Object.entries(t.shadow)) out[`elevation-${k}`] = v;
   for (const [k, v] of Object.entries(t.text)) {

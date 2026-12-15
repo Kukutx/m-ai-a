@@ -3,6 +3,7 @@ import { consoleCss } from "../src/generate.ts";
 import {
   BRAND_FONT_FILES,
   consolePairs,
+  contrast,
   DEFAULT_THEME,
   FILL_VARS,
   gradientPairs,
@@ -77,15 +78,32 @@ describe("the gradient", () => {
   it("is the designer's on the default theme: buttons #0A6A71 → #0B7F86 at 55 % → #0E7F62, decoration #0B6F7A → #0E8F86 → #22B27F, at 120°", () => {
     for (const s of ["light", "dark"] as const) {
       const c = themeColors("m-ai-a", s);
-      expect([c["button-from"], c["button-via"], c["button-to"]], s).toEqual(["#0a6a71", "#0b7f86", "#0e7f62"]);
       expect([c["decor-from"], c["decor-via"], c["decor-to"]], s).toEqual(["#0b6f7a", "#0e8f86", "#22b27f"]);
+      expect([c["button-via"], c["button-to"]], s).toEqual(["#0b7f86", "#0e7f62"]);
     }
+    expect(themeColors("m-ai-a", "light")["button-from"]).toBe("#0a6a71");
+    // She drew no dark page: on the dark card her darkest stop (2.6:1) is lifted just enough to stand apart, same hue.
+    const dark = themeColors("m-ai-a", "dark");
+    expect(dark["button-from"]).not.toBe("#0a6a71");
+    expect(Math.abs(hexToOklch(dark["button-from"]).h - hexToOklch("#0a6a71").h)).toBeLessThan(3);
+    expect(contrast(dark["button-from"], dark.card)).toBeGreaterThanOrEqual(3);
+    expect(contrast(dark["button-from"], dark.card)).toBeLessThan(3.1);
     expect(THEMES["m-ai-a"].gradient).toMatchObject({ angle: 120, via: 55 });
   });
 
-  it("carries the main button's text at 4.5:1 at every point, at rest and under the pointer, in every theme", () => {
+  it("stands a filled button apart from the card and the page (3:1), a dark organisation colour on a dark page too", () => {
+    for (const name of THEME_NAMES)
+      for (const s of ["light", "dark"] as const)
+        for (const accent of [null, "#003366", "#06357a", "#1a237e", "#000000", "#ffeb3b", "#ffffff"]) {
+          const c = themeColors(name, s, accent);
+          for (const k of ["button-from", "button-via", "button-to"] as const)
+            for (const surface of [c.card, c.background]) expect(contrast(c[k], surface), `${name} ${s} ${accent} ${k}`).toBeGreaterThanOrEqual(3);
+        }
+  });
+
+  it("carries the main button's text at 4.5:1 at every point, at rest and under the pointer, and the chosen menu entry's on its tint, in every theme", () => {
     const worst = measureAll().filter((m) => m.bg.includes(">"));
-    expect(worst.length).toBe(THEME_NAMES.length * 2 * 2);
+    expect(worst.length).toBe(THEME_NAMES.length * 2 * 3);
     expect(worst.filter((m) => m.ratio < 4.5).map((m) => `${m.key}: ${m.ratio}`)).toEqual([]);
   });
 
@@ -117,7 +135,7 @@ describe("the gradient", () => {
       expect(new Set([c["decor-from"], c["decor-via"], c["decor-to"]]).size).toBe(1);
       expect(c["tint-from"]).toBe(c["tint-to"]);
     }
-    expect(consoleCss()).toMatch(/\[data-console-theme="institutional"\] \.light \{[^}]*--button-shadow: none;/);
+    expect(consoleCss()).toMatch(/\[data-console-theme="institutional"\] \.light \{[^}]*--button-shadow: 0 0 #0000;/);
   });
 });
 

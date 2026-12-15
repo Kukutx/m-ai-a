@@ -70,9 +70,9 @@
   --primary-foreground: #ffffff;
   --primary-hover: #0a6e74;
   --ring: #0b7a81;
-  --sidebar-primary: #0a757b;
+  --sidebar-primary: #06747a;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-ring: #0a757b;
+  --sidebar-ring: #06747a;
   --chart-1: #0b7a81;
   --button-foreground: #ffffff;
   --button-from: #0a6a71;
@@ -144,10 +144,10 @@
   --sidebar-ring: #54a5aa;
   --chart-1: #54a5aa;
   --button-foreground: #ffffff;
-  --button-from: #0a6a71;
+  --button-from: #1c747b;
   --button-via: #0b7f86;
   --button-to: #0e7f62;
-  --button-hover-from: #095f66;
+  --button-hover-from: #19686f;
   --button-hover-via: #0a7279;
   --button-hover-to: #0d7258;
   --decor-from: #0b6f7a;
@@ -265,7 +265,7 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
-  --button-shadow: none;
+  --button-shadow: 0 0 #0000;
 }
 
 [data-console-theme="institutional"].dark,
@@ -314,9 +314,9 @@
   --primary-foreground: #0b1530;
   --primary-hover: #599cde;
   --ring: #4791da;
-  --sidebar-primary: #4791da;
+  --sidebar-primary: #4892db;
   --sidebar-primary-foreground: #0b1530;
-  --sidebar-ring: #4791da;
+  --sidebar-ring: #4892db;
   --chart-1: #4791da;
   --button-foreground: #0b1530;
   --button-from: #4791da;
@@ -335,7 +335,7 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
-  --button-shadow: none;
+  --button-shadow: 0 0 #0000;
 }
 
 @theme {

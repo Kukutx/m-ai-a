@@ -34,11 +34,13 @@ describe("an organisation's colour", () => {
           need(c, "button", worstOnGradient(x("button-foreground"), x("button-from"), x("button-via"), x("button-to"), via));
           need(c, "button under the pointer", worstOnGradient(x("button-foreground"), x("button-hover-from"), x("button-hover-via"), x("button-hover-to"), via));
           for (const s of [t.sidebar, t["sidebar-accent"], x("tint-from"), x("tint-to")]) need(c, `menu entry on ${s}`, contrast(x("sidebar-primary"), s));
+          need(c, "menu entry along its tint", worstOnGradient(x("sidebar-primary"), x("tint-from"), x("tint-from"), x("tint-to"), 0));
+          for (const k of ["button-from", "button-via", "button-to"]) for (const s of [t.card, t.background]) need(c, `${k} apart from ${s}`, contrast(x(k), s), 3);
           need(c, "sidebar ring", contrast(x("sidebar-ring"), t.sidebar), 3);
           need(c, "chart line", contrast(x("chart-1"), t.card), 3);
         }
         expect(fails.slice(0, 20)).toEqual([]);
-      });
+      }, 60_000); // 4096 colours: a few seconds on CI, more on a busy machine
     }
 
   it("follows the theme's rules: a flat theme stays flat, a gradient theme gets a gradient of the colour", () => {

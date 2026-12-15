@@ -40,6 +40,13 @@ export const consolePairs: readonly Pair[] = [
   text("button-foreground", "button-hover-from"),
   text("button-foreground", "button-hover-via"),
   text("button-foreground", "button-hover-to"),
+  // The main button and a switch that is on stand apart from the card and the page they sit on.
+  ui("button-from", "card"),
+  ui("button-via", "card"),
+  ui("button-to", "card"),
+  ui("button-from", "background"),
+  ui("button-via", "background"),
+  ui("button-to", "background"),
   text("secondary-foreground", "secondary"),
   text("muted-foreground", "background"),
   text("muted-foreground", "card"),
@@ -100,11 +107,15 @@ export const consolePairs: readonly Pair[] = [
 export interface GradientPair {
   fg: string;
   stops: readonly [string, string, string];
+  /** Where the middle stop sits, in percent; the theme's when not given (0: a two-stop gradient, from the first). */
+  via?: number;
 }
 
 export const gradientPairs: readonly GradientPair[] = [
   { fg: "button-foreground", stops: ["button-from", "button-via", "button-to"] },
   { fg: "button-foreground", stops: ["button-hover-from", "button-hover-via", "button-hover-to"] },
+  // The chosen menu entry's text on its tint (--tint-fill: from one stop to the other).
+  { fg: "sidebar-primary", stops: ["tint-from", "tint-from", "tint-to"], via: 0 },
 ];
 
 export const widgetPairs: readonly Pair[] = [
@@ -176,7 +187,7 @@ function measure(prefix: string, map: Readonly<Record<string, string>>, pairs: r
 export function measureGradients(prefix: string, map: Readonly<Record<string, string>>, viaAt: number): Measured[] {
   return gradientPairs.map((g) => {
     const [a, b, c] = g.stops.map((s) => map[s]!) as [string, string, string];
-    return { fg: g.fg, bg: g.stops.join(">"), min: 4.5, key: `${prefix} ${g.fg}|${g.stops.join(">")}`, ratio: round2(worstOnGradient(map[g.fg]!, a, b, c, viaAt)) };
+    return { fg: g.fg, bg: g.stops.join(">"), min: 4.5, key: `${prefix} ${g.fg}|${g.stops.join(">")}`, ratio: round2(worstOnGradient(map[g.fg]!, a, b, c, g.via ?? viaAt)) };
   });
 }
 
