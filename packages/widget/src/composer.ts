@@ -547,6 +547,9 @@ export class Composer {
   private submit() {
     const { chat, env } = this.d;
     if (chat.answering || chat.sendWaiting) return;
+    // Sent while the question whether to continue shows, it starts a new conversation (1.0.50): files kept for the one
+    // held that this one does not take leave first, each named, and nothing is sent by itself.
+    if (chat.isHeld && this.dropUntaken()) return;
     const images = this.pending;
     if (!this.input.value.trim() && !images.length) return;
     // Sent once every file is on the server (Send is off meanwhile): the tray shows their progress.
@@ -578,9 +581,16 @@ export class Composer {
 
   // ---------------------------------------------------------------- images and files
   private canAttach(): boolean {
-    // To the assistant and, from 1.0.50, to the person handling the chat.
+    // To the assistant and, from 1.0.50, to the person handling the chat. Not while the question whether to continue
+    // shows (1.0.50): like the quick replies, new files wait for the choice (one is uploaded when picked, which would
+    // start a new conversation behind the question).
     const k = this.kinds();
-    return (k.images || k.files) && !this.filesOff && this.d.nav.view === "chat";
+    return (k.images || k.files) && !this.filesOff && this.d.nav.view === "chat" && !this.d.chat.isHeld;
+  }
+
+  /** The "+" where files can be attached now. */
+  syncAttachButton() {
+    this.attachBtn.hidden = !this.canAttach();
   }
 
   /** What this chat takes now: images when the model can see them, files when it reads text; anything to a person (1.0.50). */
@@ -615,25 +625,35 @@ export class Composer {
   syncAttach() {
     const f = this.kinds();
     const t = this.d.env.t;
-    this.attachBtn.hidden = !this.canAttach();
+    this.syncAttachButton();
     this.fileInput.accept = [...(f.images ? ATTACHMENT_IMAGE_TYPES : []), ...(f.files ? [...ATTACHMENT_FILE_TYPES, ...ATTACHMENT_FILE_EXTENSIONS] : [])].join(",");
     // Named by what this widget accepts: images only when the model can see them.
     label(this.attachBtn, f.images && f.files ? t.attachAny : f.files ? t.attachDocument : t.attachImage);
     this.attachHint.textContent = this.attachHintText();
-    // Files this chat no longer takes (the person handed back to an assistant that cannot read them, or the reverse):
-    // out of the tray, each named, their uploads deleted.
-    const gone = this.pending.filter((p) => this.filesOff || !(p.image ? f.images : f.files));
-    if (gone.length) {
-      for (const p of gone) {
-        this.d.chat.unupload(p);
-        this.revoke(p);
-        this.rejected.push(`${p.name}: ${t.filesUnavailable}`);
-      }
-      this.pending = this.pending.filter((p) => !gone.includes(p));
-      this.renderTray();
-      this.syncSendButton();
-    }
+    // While the conversation is held behind the question whether to continue (1.0.50), its files stay as they were:
+    // Continue brings its mode back (then this decides), New conversation deletes them.
+    if (!this.d.chat.isHeld) this.dropUntaken();
     this.syncHint();
+  }
+
+  /**
+   * Files this chat no longer takes (the person handed back to an assistant that cannot read them, or the reverse): out
+   * of the tray, each named, their uploads deleted. True when one went.
+   */
+  private dropUntaken(): boolean {
+    const f = this.kinds();
+    const t = this.d.env.t;
+    const gone = this.pending.filter((p) => this.filesOff || !(p.image ? f.images : f.files));
+    if (!gone.length) return false;
+    for (const p of gone) {
+      this.d.chat.unupload(p);
+      this.revoke(p);
+      this.rejected.push(`${p.name}: ${t.filesUnavailable}`);
+    }
+    this.pending = this.pending.filter((p) => !gone.includes(p));
+    this.renderTray();
+    this.syncSendButton();
+    return true;
   }
 
   /** The accepted formats show only when a file was refused (nothing to read before that). */

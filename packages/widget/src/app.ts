@@ -356,6 +356,9 @@ class App {
         // paused view, at once (as the settings last said; read again for the notice).
         this.syncPaused();
       },
+      unheld: () => {
+        if (this.built) this.composer.syncAttachButton();
+      },
       signIn: () => this.showSignIn(),
       paused: (keep) => this.pausedByServer(keep),
       // Unreadable now: as the settings last said. The view follows what they say.

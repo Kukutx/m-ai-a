@@ -2703,7 +2703,9 @@ describe("phones", () => {
       expect(winningFontSize(STYLES, field, () => false), field).toBe("inherit");
     }
     // The bug this guards against: the same rule before the one that resets the font loses.
-    const rule = /@media \(pointer:coarse\)[^{]*\{[^}]*\}\}/.exec(STYLES)![0];
+    // The rule found by what it sets, wherever it is among the other rules for touch screens.
+    const rule = STYLES.match(/@media \(pointer:coarse\)[^{]*\{[^}]*\}\}/g)!.find((r) => /\.ga-input[,{]/.test(r))!;
+    expect(rule).toContain("font-size");
     expect(winningFontSize(rule + STYLES.replace(rule, ""), ".ga-input", phone)).toBe("inherit");
   });
 });
@@ -4167,6 +4169,30 @@ describe("dictation (1.0.50)", () => {
     later.mockRestore();
     expect(input.value).toBe("orari anagrafe");
   });
+
+  it("words dictated as the chat closes stay in the box through the question whether to continue, and after either answer", async () => {
+    for (const choice of ["Continua", "Nuova conversazione"]) {
+      sessionStorage.clear();
+      const { w, input, listen } = await start((path, method) => {
+        if (path.endsWith("/config")) return json({ ...config({ resumeConversation: "ask" }), features: { feedback: true, sources: true, history: true, voice: true } });
+        if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
+        if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD });
+        return undefined;
+      });
+      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      await until(() => w.$(".ga-msg-assistant .ga-actions"));
+      listen().hear(["e il sabato", false]);
+      w.handle.close();
+      w.handle.open();
+      await until(() => w.$(".ga-resume"));
+      expect(input.value, choice).toBe("e il sabato");
+      (w.$$(".ga-resume .ga-btn").find((b) => b.textContent === choice) as HTMLButtonElement).click();
+      await until(() => !w.$(".ga-resume"));
+      await tick();
+      expect(input.value, choice).toBe("e il sabato");
+      w.handle.destroy();
+    }
+  });
 });
 
 describe("files picked (1.0.50)", () => {
@@ -4366,6 +4392,104 @@ describe("files picked (1.0.50)", () => {
     expect(v.$(".ga-tray-error")!.textContent).toContain(`modulo.pdf: ${IT.filesUnavailable}`);
     expect(input.value).toBe("Ecco");
     expect(v.$<HTMLButtonElement>(".ga-attach")!.hidden).toBe(true);
+  });
+
+  it("closed with a picture picked for the person and asked whether to continue: kept as it was until the visitor chooses", async () => {
+    // `pictures`: the assistant's model sees pictures too. "a question": one sent instead of an answer starts a new conversation.
+    const cases = [
+      ["Continua", false],
+      ["Nuova conversazione", false],
+      ["a question", false],
+      ["Continua", true],
+      ["a question", true],
+    ] as const;
+    for (const [choice, pictures] of cases) {
+      const label = `${choice}, pictures ${pictures}`;
+      // This tab had the chat open on its last page: shown as before at the first open, asked about once closed.
+      sessionStorage.clear();
+      sessionStorage.setItem("m-ai-a:wgt_1:open", "1");
+      vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+      const w = mount(undefined, { resumeConversation: "ask" }, (path, method) => {
+        if (path.endsWith("/config")) return json({ ...config({ resumeConversation: "ask" }), features: { ...(config().features as Json), attachments: pictures, files: false, attachmentsToPerson: true } });
+        if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
+        if (path === "/v1/conversations/conv_1" && method === "GET") return json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode: "human", agentName: "Maria Rossi" });
+        if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return stored("att_8", "foto.png");
+        if (path === "/v1/conversations/conv_1/attachments/att_8" && method === "DELETE") return json(undefined, 204);
+        if (path === "/v1/conversations/conv_1/messages" && method === "POST")
+          return json({ id: "msg_r", conversationId: "conv_1", role: "user", content: "Ecco la foto", citations: [], status: "complete", feedback: null, createdAt: OLD, attachments: [{ id: "att_8", mediaType: "image/png", name: "foto.png", size: 3 }] }, 201);
+        if (path === "/v1/conversations" && method === "POST") return json({ id: "conv_2", title: null, createdAt: OLD, updatedAt: OLD });
+        if (path === "/v1/conversations/conv_2/attachments" && method === "POST") return json({ id: "att_9", conversationId: "conv_2", name: "foto.png", mediaType: "image/png", size: 3, createdAt: OLD }, 201);
+        return undefined;
+      });
+      const attach = () => w.$<HTMLButtonElement>(".ga-attach")!;
+      w.handle.open();
+      await until(() => attach() && !attach().hidden && w.$<HTMLTextAreaElement>(".ga-input")!.placeholder.includes("Maria Rossi"));
+      pick(w, png("foto.png"));
+      await until(() => w.$(".ga-tray-item") && !w.$(".ga-tray-busy"));
+      const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+      input.value = "Ecco la foto";
+      input.dispatchEvent(new Event("input"));
+      w.handle.close();
+      w.handle.open();
+      await until(() => w.$(".ga-resume"));
+      await tick();
+      // While the question shows: the picture stays, uploaded, and nothing says files are not allowed; the words too.
+      expect(w.$$(".ga-tray-item"), label).toHaveLength(1);
+      expect(w.$(".ga-tray-busy"), label).toBeNull();
+      expect(w.$(".ga-tray-error"), label).toBeNull();
+      expect(w.sent.some((r) => r.method === "DELETE"), label).toBe(false);
+      expect(input.value, label).toBe("Ecco la foto");
+      // No new file until the visitor chose, as no quick reply (one picked would start a new conversation behind the question).
+      expect(attach().hidden, label).toBe(true);
+      const toPerson = () => w.sent.filter((r) => r.path === "/v1/conversations/conv_1/messages" && r.method === "POST");
+      if (choice === "a question" && pictures) {
+        // Sent instead of an answer, to a new conversation with an assistant that sees pictures: the picture goes with it
+        // (its copy in the held one deleted), and the "+" is back.
+        w.$<HTMLButtonElement>(".ga-send")!.click();
+        await until(() => w.sent.some((r) => r.path === "/v1/conversations/conv_2/runs"));
+        expect(w.sent.find((r) => r.path === "/v1/conversations/conv_2/runs")!.body, label).toMatchObject({ content: "Ecco la foto", attachmentIds: ["att_9"] });
+        expect(w.sent.some((r) => r.method === "DELETE" && r.path === "/v1/conversations/conv_1/attachments/att_8"), label).toBe(true);
+        await until(() => !attach().hidden);
+        expect(toPerson(), label).toEqual([]);
+      } else if (choice === "a question") {
+        // Sent instead of an answer, to a new conversation with the assistant, which takes no pictures here: the picture
+        // leaves first, named, its upload deleted; nothing is sent by itself, the words and the question stay.
+        w.$<HTMLButtonElement>(".ga-send")!.click();
+        await until(() => w.sent.some((r) => r.method === "DELETE" && r.path === "/v1/conversations/conv_1/attachments/att_8"));
+        expect(w.$(".ga-tray-item"), label).toBeNull();
+        expect(w.$(".ga-tray-error")!.textContent, label).toContain(`foto.png: ${IT.filesUnavailable}`);
+        expect(input.value, label).toBe("Ecco la foto");
+        expect(w.$(".ga-resume"), label).not.toBeNull();
+        expect(w.sent.some((r) => r.path === "/v1/conversations" && r.method === "POST"), label).toBe(false);
+        // Sent again: the words alone, into a new conversation.
+        w.$<HTMLButtonElement>(".ga-send")!.click();
+        await until(() => w.sent.some((r) => r.path === "/v1/conversations/conv_2/runs"));
+        expect(w.sent.find((r) => r.path === "/v1/conversations/conv_2/runs")!.body, label).toMatchObject({ content: "Ecco la foto" });
+        expect(toPerson(), label).toEqual([]);
+      } else {
+        (w.$$(".ga-resume .ga-btn").find((b) => b.textContent === choice) as HTMLButtonElement).click();
+        if (choice === "Continua") {
+          // The person and the "+" back, the picture still ready: sent with the words, not uploaded again.
+          await until(() => !attach().hidden);
+          expect(w.$$(".ga-tray-item"), label).toHaveLength(1);
+          expect(w.$(".ga-tray-error"), label).toBeNull();
+          w.$<HTMLButtonElement>(".ga-send")!.click();
+          await until(() => toPerson().length);
+          expect(toPerson()[0]!.body, label).toEqual({ content: "Ecco la foto", attachmentIds: ["att_8"] });
+          expect(w.sent.filter((r) => r.method === "POST" && r.path.endsWith("/attachments")), label).toHaveLength(1);
+          expect(w.sent.some((r) => r.method === "DELETE"), label).toBe(false);
+        } else {
+          // The picture goes with the old conversation: its upload deleted as a removed file's is, the new chat's tray empty.
+          await until(() => w.sent.some((r) => r.method === "DELETE" && r.path === "/v1/conversations/conv_1/attachments/att_8"));
+          expect(w.$(".ga-tray-item"), label).toBeNull();
+          expect(w.$(".ga-tray-error"), label).toBeNull();
+          expect(w.$<HTMLElement>(".ga-tray")!.hidden, label).toBe(true);
+          // What the visitor wrote stays in the box, as before.
+          expect(input.value, label).toBe("Ecco la foto");
+        }
+      }
+      w.handle.destroy();
+    }
   });
 
   it("opens a sent picture inside the chat, and closes it with Esc, focus back on the picture", async () => {

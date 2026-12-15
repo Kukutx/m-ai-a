@@ -41,6 +41,12 @@ export interface ChatView {
   syncHandoff(): void;
   /** Assistant or person answering: placeholder, handoff button, attachments. */
   modeChanged(): void;
+  /**
+   * The conversation held behind the question whether to continue (putAside) is held no longer: continued, left, or a
+   * question started a new one. Only the attach button follows now: a loaded conversation's mode comes after this, and
+   * the files in the tray wait for it.
+   */
+  unheld(): void;
   /** The conversation was left; `focus` puts the visitor in the input box. */
   cleared(focus: boolean): void;
   /** The assistant is for signed-in users only and the page identifies nobody: the sign-in screen. */
@@ -287,10 +293,11 @@ export class ChatController {
     this.loadSeq++;
     this.resets++;
     this.disconnect();
+    // Held first: the assistant's mode that comes now changes nothing in the tray (see Composer.syncAttach).
+    this.held = id;
     this.human.reset();
     this.conversationId = null;
     this.messages = [];
-    this.held = id;
     return id;
   }
 
@@ -354,6 +361,7 @@ export class ChatController {
   }
 
   setConversation(id: string | null) {
+    const held = this.held !== null;
     this.held = null;
     if (id !== this.conversationId) {
       for (const u of this.imageUrls.values()) void u.then((x) => x && URL.revokeObjectURL(x));
@@ -363,6 +371,7 @@ export class ChatController {
     this.d.client.set("conversation", id);
     // Loaded or created here: followed while the visitor looks at it.
     if (id && this.human.looking) this.human.follow(id);
+    if (held) this.d.view.unheld();
   }
 
   /**

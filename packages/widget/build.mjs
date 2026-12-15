@@ -318,7 +318,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 211 KB (2026-12-15, 1.0.50; measured 215,230 B with main's five more languages and the calm chat together).
 // App 222.5 KB (2026-12-15, 1.0.50; measured 227,744 / 69,187 B gzip, rounded up to the next 256 B): the calm chat with
 // the dictation, files and picture viewer above, together.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 222.5 * 1024, look: 21.25 * 1024 };
+// App 222.75 KB (2026-12-15, 1.0.50; measured 228,045 B, rounded up to the next 256 B): files picked for a person stay in
+// the tray while the question whether to continue shows, until the visitor chooses.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 222.75 * 1024, look: 21.25 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

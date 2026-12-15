@@ -164,6 +164,7 @@ function setup(o: Setup = {}) {
     banner: vi.fn(),
     syncHandoff: vi.fn(),
     modeChanged: vi.fn(),
+    unheld: vi.fn(),
     cleared: vi.fn(),
     signIn: vi.fn(),
     paused: vi.fn(),
