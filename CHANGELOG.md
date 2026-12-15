@@ -29,7 +29,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 
 ### Fixes
 
-- Citations: a source number written as a link to its own page («[12](https://…)», as a model sometimes writes it) counts as source 12 and shows as its marker. Before, that page was missing from the sources under the answer and from what evaluations count for «Must cite», and the number showed as a link. A link to another page, or with a number no passage has, stays a link. The answer instructions also ask for source numbers as plain text, never as a link's text.
+- Citations: a source number written as a link to its own page («[12](https://…)», as a model sometimes writes it) counts as source 12 and shows as its marker. Before, that page was missing from the sources under the answer and from what evaluations count for «Must cite», and the number showed as a link. A link to another page, to another item's own address on that page (told apart by its `#` fragment), or with a number no passage has, stays a link. Where a widget hides sources (`features.sources` off) such a number is hidden like every marker, its link included. The answer instructions also ask for source numbers as plain text, never as a link's text.
 
 ### Known issues
 

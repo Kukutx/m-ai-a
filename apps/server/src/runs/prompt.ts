@@ -407,9 +407,23 @@ const LOOSE_MARKS = new RegExp(
 const RANGE_MOST = 10;
 /** A number as a link's text ("[2](https://…)"): the number in group 1, the address (without a title) in group 2. */
 const LINKED = /^\[(\d{1,2})\]\(((?:[^()\s]|\([^()\s]*\))+)/u;
-/** Each passage's page (pageAddress of its address), by its number: what a number written as a link's text must lead to. */
-const pagesOf = (sources: readonly Pick<SourcePassage, "index" | "url">[]): Map<number, string> =>
-  new Map(sources.flatMap((s) => (s.url ? [[s.index, pageAddress(s.url)] as const] : [])));
+/** An address as pageAddress reads it, with its fragment ("#imu"): what tells apart items that share one page. */
+const exactAddress = (url: string): string => {
+  const page = pageAddress(url);
+  const raw = url.trim();
+  if (!URL.canParse(raw)) return page;
+  const { protocol, hash } = new URL(raw);
+  return (protocol === "http:" || protocol === "https:") && hash && !/^#[!/]/u.test(hash) ? page + hash : page;
+};
+/** What a number written as a link's text must lead to: each passage's page (pageAddress) and its own address (exactAddress), by number. */
+interface PageLinks {
+  page: ReadonlyMap<number, string>;
+  exact: ReadonlyMap<number, string>;
+}
+const pagesOf = (sources: readonly Pick<SourcePassage, "index" | "url">[]): PageLinks => {
+  const linked = sources.filter((s) => s.url);
+  return { page: new Map(linked.map((s) => [s.index, pageAddress(s.url!)])), exact: new Map(linked.map((s) => [s.index, exactAddress(s.url!)])) };
+};
 
 /**
  * Citations actually referenced in the answer, in index order: markers as the widget shows them. Invalid numbers are
@@ -446,17 +460,21 @@ const sourceLike = (n: string) => !n.startsWith("0");
  * number that names no source would be removed with the markers made up. A range ("[1-3]") becomes "[1][2][3]" only
  * when it goes up, has at most RANGE_MOST numbers and each is one of `indexes`. A number written as a link's text
  * ("[2](https://…)", as a model may write a marker) becomes the marker "[2]" when the link leads to the page of passage
- * 2 (`pages`, pagesOf): the source list gives that page's link. A link elsewhere, and without `pages` every link, stays
- * as written, as do code and addresses.
+ * 2 (`pages`, pagesOf): the source list gives that page's link. A link elsewhere stays as written: to another page, or
+ * to another passage's own address at that page (another item of one list, told apart by its fragment). Without
+ * `pages` every link stays, as do code and addresses.
  */
-export function normalizeCitationMarks(answer: string, indexes: ReadonlySet<number>, pages?: ReadonlyMap<number, string>): string {
+export function normalizeCitationMarks(answer: string, indexes: ReadonlySet<number>, pages?: PageLinks): string {
   return answer.replace(LOOSE_MARKS, (match: string, ...rest: unknown[]) => {
     const g = rest.at(-1) as { kept?: string; linked?: string; list?: string; lo?: string; hi?: string };
     if (g.kept !== undefined) return match;
     if (g.linked !== undefined) {
       const [, n, address] = LINKED.exec(match)!;
-      const page = pages?.get(Number(n));
-      return sourceLike(n!) && page !== undefined && pageAddress(address!) === page ? `[${n}]` : match;
+      const page = pages?.page.get(Number(n));
+      if (!sourceLike(n!) || page === undefined || pageAddress(address!) !== page) return match;
+      const exact = exactAddress(address!);
+      const other = pages!.exact.get(Number(n)) !== exact && [...pages!.exact.values()].includes(exact);
+      return other ? match : `[${n}]`;
     }
     if (g.list !== undefined) {
       const numbers = [...match.matchAll(/\d{1,2}/gu)].map((m) => m[0]);
@@ -991,7 +1009,8 @@ function openLabel(text: string, skips: { start: number; end: number }[]): numbe
  * the numbers in it show as written only at the end), a marker that names no passage as it reads then (left out), a
  * run of markers up to where it can be cut between two markers (the part after the cut read on in its group, as
  * stored), and a link's title whose quote is not closed as text (if it closes later, the numbers in it show as written
- * only at the end). A label's text held that long goes as written; what follows it is still read as a label's.
+ * only at the end). A number written as a link to its page (normalizeCitationMarks) after more than HOLD_MOST spaces,
+ * or with a title longer than that, may show as the link while it streams, and as its marker at the end. A label's text held that long goes as written; what follows it is still read as a label's.
  */
 export function streamedMarks(passages: () => SourcePassage[], holdMost = HOLD_MOST): { take(piece: string, all?: boolean): string } {
   let raw = "";
@@ -1001,7 +1020,7 @@ export function streamedMarks(passages: () => SourcePassage[], holdMost = HOLD_M
   const refs = { labels: new Set<number>(), defined: new Set<number>() };
   /** Every number read so far, in order: to read the parts after it again when the passages or the pinned numbers change. */
   const order: number[] = [];
-  let read: { of: SourcePassage[]; count: number; pinned: string; indexes: Set<number>; addresses: Map<number, string>; pages: PageNumbers } | null = null;
+  let read: { of: SourcePassage[]; count: number; pinned: string; indexes: Set<number>; addresses: PageLinks; pages: PageNumbers } | null = null;
   /** Where a label's text held longer than holdMost starts in `raw` (settled, for show), or -1. */
   let longLabel = -1;
   /** The group of markers the part shown last ended with, cut in a long run: the next part reads on in it. */

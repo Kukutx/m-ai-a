@@ -414,6 +414,8 @@ describe("citations of one page", () => {
     );
     expect(r.text).toBe("Si richiede all'anagrafe [1]. Si accede con SPID [3]. La TARI si paga in due rate [4].");
     expect(indexes(r)).toEqual([1, 3, 4]);
+    // Two sections at one address: the link leads to each of them.
+    expect(citedAnswer("Si richiede [1]. Costa [2](https://comune.example/servizi/carta-identita).", card).text).toBe("Si richiede [1]. Costa [1].");
     // The page as pageAddress reads it (a fragment, a title), and its other number goes to its first, as a marker's does.
     expect(citedAnswer('Si richiede [1]. Costa [2](https://comune.example/servizi/carta-identita#costi "Costi").', card).text).toBe("Si richiede [1]. Costa [1].");
     // Kept as written, citing nothing: a link to another page, a number no passage has, a leading zero, one in code.
@@ -430,6 +432,17 @@ describe("citations of one page", () => {
     expect(citedAnswer("Non lo so: vedi [3](https://comune.example/servizi/spid).", card, false).text).toBe("Non lo so: vedi [3](https://comune.example/servizi/spid).");
     // What an evaluation's "Must cite" counts.
     expect(citedPassages("Si accede con SPID [3](https://comune.example/servizi/spid).", card).map((c) => c.index)).toEqual([3]);
+    // Items of one list at one page, told apart by a fragment: a link to another item's own address cites nothing.
+    const list: SourcePassage[] = [
+      { index: 1, documentId: "imu", sourceId: "faq", title: "IMU", url: "https://comune.example/notizie#imu", heading: null, content: "L'IMU si paga a giugno." },
+      { index: 2, documentId: "festa", sourceId: "eventi", title: "Festa di primavera", url: "https://comune.example/notizie", heading: null, content: "La festa è a maggio." },
+    ];
+    for (const answer of ["L'IMU si paga a giugno [2](https://comune.example/notizie#imu).", "La festa è a maggio [1](https://comune.example/notizie)."]) {
+      expect(citedAnswer(answer, list).text, answer).toBe(answer);
+      expect(indexes(citedAnswer(answer, list)), answer).toEqual([]);
+    }
+    expect(citedAnswer("L'IMU si paga a giugno [1](https://comune.example/notizie#imu).", list).text).toBe("L'IMU si paga a giugno [1].");
+    expect(citedAnswer("La festa è a maggio [2](https://comune.example/notizie#programma).", list).text).toBe("La festa è a maggio [2].");
   });
 
   it("reads a marker once as written: one that goes never joins the text around it into an address, a label or a definition", () => {
