@@ -75,6 +75,8 @@ describe("channel text", () => {
     };
     for (const md of ["**a _b ~~c** d_ e~~", "_x **y_ z** and **q**", "~~s **t~~ u**"]) expect(nests(toChannelText(md, "html")), md).toBe(true);
     expect(htmlToPlain('<b>A</b> &amp; <i>b</i> &lt;c&gt; <a href="https://example.com/?a=1&amp;b=2">page</a>')).toBe("A & b <c> page (https://example.com/?a=1&b=2)");
+    expect(htmlToPlain('<a href="https://example.com/"><b>bold</b> page</a> and <a href="https://example.com/">https://example.com/</a>')).toBe("bold page (https://example.com/) and https://example.com/");
+    expect(htmlToPlain("&lt;script&gt;x&lt;/script&gt; 1 < 2")).toBe("<script>x</script> 1 < 2");
   });
 
   it("turns tables into lines", () => {

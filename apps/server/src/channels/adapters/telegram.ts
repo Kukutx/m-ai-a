@@ -259,15 +259,30 @@ export const telegram: ChannelAdapter = {
   },
 };
 
-/** Telegram's HTML subset as plain text: the tags dropped, the entities read back. */
-export const htmlToPlain = (html: string) =>
-  html
-    .replace(/<a\s+href="([^"]*)"\s*>([\s\S]*?)<\/a>/gi, (_, href: string, label: string) => (label === href ? label : `${label} (${href})`))
-    .replace(/<\/?[a-z][^>]*>/gi, "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, "&");
+const ENTITIES: Record<string, string> = { lt: "<", gt: ">", quot: '"', amp: "&" };
+const unescapeHtml = (text: string) => text.replace(/&(lt|gt|quot|amp);/g, (_, name: string) => ENTITIES[name]!);
+
+/**
+ * Telegram's HTML subset as plain text, read token by token: the words kept with their entities read back, the tags
+ * left out, a link as "label (address)". The result goes without parse_mode, so nothing in it is read as markup.
+ */
+export function htmlToPlain(html: string): string {
+  const out: string[] = [];
+  let link: { href: string; at: number } | null = null;
+  for (const m of html.matchAll(/<a\s+href="([^"]*)"\s*>|(<\/a\s*>)|<\/?[a-z][^>]*>|[^<]+|</gi)) {
+    if (m[1] !== undefined) {
+      link = { href: unescapeHtml(m[1]), at: out.length };
+    } else if (m[2] !== undefined) {
+      if (!link) continue;
+      const label = out.splice(link.at).join("");
+      out.push(label === link.href ? label : `${label} (${link.href})`);
+      link = null;
+    } else if (m[0] === "<" || !m[0].startsWith("<")) {
+      out.push(unescapeHtml(m[0]));
+    }
+  }
+  return out.join("");
+}
 
 /** The language of the person's Telegram app (an IETF tag such as "it" or "pt-br"), when Telegram says it. */
 function localeOf(from: Obj): string | null {
