@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { consoleLight, contrast, HOVER_ALPHA, mix, toHex } from "@m-ai-a/tokens";
+import { consoleLight, contrast, THEME_ATTRIBUTE, toHex, worstOnGradient } from "@m-ai-a/tokens";
 import { I18nProvider, format, langOf, useI18n } from "../src/i18n";
-import { applyTheme, setBrandAccent } from "../src/lib/theme";
+import { applyTheme, currentThemeName, setBrandAccent, setThemeName } from "../src/lib/theme";
 
 function Probe() {
   const { t, plural, setLang, lang } = useI18n();
@@ -21,6 +21,9 @@ function Probe() {
 const catalogs = { it: { "Hello {0}": "Ciao {0}", "{0} widget": "{0} widget", "{0} widgets": "{0} widget (plurale)" } };
 
 afterEach(() => localStorage.clear());
+
+/** A colour the page's own style sets (the organisation's, painted by setBrandAccent). */
+const v = (n: string) => toHex(document.documentElement.style.getPropertyValue(`--${n}`))!;
 
 describe("texts", () => {
   it("translates, fills placeholders, falls back to English and picks one/other", () => {
@@ -67,12 +70,32 @@ describe("theme", () => {
   it("makes an organisation's light accent readable as text and as a button", () => {
     setBrandAccent("#ffd700", "light"); // gold: unreadable on white as it is
     const style = document.documentElement.style;
-    const primary = toHex(style.getPropertyValue("--primary"))!;
-    const fg = toHex(style.getPropertyValue("--primary-foreground"))!;
+    const primary = v("primary");
+    const fg = v("primary-foreground");
     expect(contrast(primary, consoleLight.background)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(primary, fg)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(mix(primary, consoleLight.background, HOVER_ALPHA), fg), "hovered button").toBeGreaterThanOrEqual(4.5);
+    expect(contrast(v("primary-hover"), fg), "hovered flat button").toBeGreaterThanOrEqual(4.5);
+    // The main button's gradient, derived from gold, at its worst point, at rest and hovered.
+    for (const h of ["", "hover-"])
+      expect(worstOnGradient(v("button-foreground"), v(`button-${h}from`), v(`button-${h}via`), v(`button-${h}to`), 55), `button ${h}`).toBeGreaterThanOrEqual(4.5);
     setBrandAccent(null, "light");
     expect(style.getPropertyValue("--primary")).toBe("");
+  });
+
+  it("names the installation's theme on the page and paints the organisation's colour by its rules", () => {
+    const root = document.documentElement;
+    setBrandAccent("#b71c1c", "light");
+    expect(v("button-from")).not.toBe(v("button-to")); // the default theme: a gradient
+    setThemeName("institutional");
+    expect(root.getAttribute(THEME_ATTRIBUTE)).toBe("institutional");
+    expect(currentThemeName()).toBe("institutional");
+    expect(v("button-from")).toBe(v("button-to")); // flat
+    expect(v("button-from")).toBe(v("primary"));
+    setThemeName(undefined); // the server did not say: unchanged
+    expect(root.getAttribute(THEME_ATTRIBUTE)).toBe("institutional");
+    setThemeName("no-such-theme"); // unknown: the default, which needs no attribute
+    expect(root.hasAttribute(THEME_ATTRIBUTE)).toBe(false);
+    expect(v("button-from")).not.toBe(v("button-to"));
+    setBrandAccent(null, "light");
   });
 });

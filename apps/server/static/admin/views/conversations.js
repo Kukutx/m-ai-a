@@ -4,6 +4,7 @@ import { api, busy, confirmAction, errorText, fmtDate, fmtDuration, fmtElapsed, 
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
+import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
 
 /** Visitor kinds and answer states as the API names them. */
 const SUBJECT_KINDS = { user: tx("signed in"), anonymous: tx("anonymous") };
@@ -47,26 +48,38 @@ export async function conversations(main) {
   let cursor = null;
   /** Conversations on screen, each with its table row (a deleted one's row is no longer connected). */
   const loaded = [];
-  // Searches the conversations loaded so far: the API has no search.
-  const search = h("input", { type: "search", placeholder: tx("Search titles and visitors"), "aria-label": tx("Search titles and visitors"), oninput: () => filter() });
+  // Site, assistant and search (1.0.51) go to the server, in the URL, so a filtered list can be shared and reloaded;
+  // the period filters what is loaded.
+  const f = urlFilters();
+  const src = await sources();
+  const go = (change) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries({ site: f.site, assistant: f.assistant, q: f.q, ...change })) if (v) p.set(k, v);
+    location.hash = `#/conversations${p.size ? `?${p}` : ""}`;
+  };
+  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and visitors"), "aria-label": tx("Search titles and visitors") });
+  let typing;
+  search.addEventListener("input", () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => go({ q: search.value.trim() }), 500);
+  });
+  search.addEventListener("keydown", (e) => e.key === "Enter" && (clearTimeout(typing), go({ q: search.value.trim() })));
   const period = h("select", { "aria-label": tx("Last activity"), onchange: () => filter() }, PERIODS().map(([v, t]) => h("option", { value: v, text: t })));
   const status = h("span", { class: "small muted", "aria-live": "polite" });
   const emptyCell = h("td", { colspan: 5, class: "muted" });
   const empty = h("tr", {}, emptyCell);
   const filter = () => {
-    const q = search.value.trim().toLowerCase();
     const days = Number(period.value);
     const since = days === 1 ? new Date().setHours(0, 0, 0, 0) : days ? Date.now() - days * DAY : 0;
     const rows = loaded.filter((x) => x.row.isConnected);
     let shown = 0;
     for (const { c, row } of rows) {
-      const text = `${c.title ? maskedText(c.title) : ""}\n${c.subjectId}`.toLowerCase();
-      row.hidden = !((!q || text.includes(q)) && (!since || Date.parse(c.updatedAt) >= since));
+      row.hidden = !(!since || Date.parse(c.updatedAt) >= since);
       if (!row.hidden) shown++;
     }
     empty.hidden = shown > 0;
-    emptyCell.textContent = rows.length ? tx("No conversation matches.") : tx("No conversations yet.");
-    status.textContent = !q && !days
+    emptyCell.textContent = rows.length || f.query ? tx("No conversation matches.") : tx("No conversations yet.");
+    status.textContent = !days
       ? ""
       : `${tx("{0} of {1} loaded conversations.", fmtNumber(shown), fmtNumber(rows.length))}${cursor ? ` ${tx("Use Load more to search older ones.")}` : ""}`;
   };
@@ -79,8 +92,9 @@ export async function conversations(main) {
         { "data-label": tx("Conversation") },
         h("button", { class: "btn cell-btn", type: "button", title: c.title ? maskedText(c.title).slice(0, 500) : undefined, onclick: () => transcript(c) }, h("span", { class: "clamp", dir: "auto", text: c.title ? maskedText(c.title) : tx("(untitled)") })),
         c.handoffRequestedAt ? [" ", h("span", { class: endedBadge(c), text: endedText(c) ?? tx("Handoff requested") })] : null,
+        h("div", { class: "small muted ellipsis", title: c.subjectId, dir: "ltr" }, `${SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind} · `, h("span", { class: "mono", text: c.subjectId })),
       ),
-      h("td", { "data-label": tx("Visitor") }, h("span", { class: "badge", text: SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind }), " ", h("span", { class: "small mono muted ellipsis", title: c.subjectId, dir: "ltr", text: c.subjectId })),
+      h("td", { "data-label": tx("Site") }, fromText(src, c) ? h("span", { class: "row", style: "gap:6px;flex-wrap:nowrap" }, siteDot(c.widgetId), h("span", { class: "small", dir: "auto", text: fromText(src, c) })) : null),
       h("td", { "data-label": tx("Messages"), text: fmtNumber(c.messageCount) }),
       h("td", { class: "small", "data-label": tx("Last activity"), text: fmtDate(c.updatedAt) }),
       h(
@@ -109,7 +123,7 @@ export async function conversations(main) {
       ),
     );
   const load = async () => {
-    const page = await api("GET", `/conversations?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    const page = await api("GET", `/conversations?limit=50${f.query ? `&${f.query}` : ""}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
     for (const c of page.items) {
       const tr = row(c);
       loaded.push({ c, row: tr });
@@ -126,20 +140,34 @@ export async function conversations(main) {
       "div",
       { class: "row toolbar", style: "margin-bottom:12px" },
       search,
+      ...sourceSelects(src, f, go),
       period,
+      f.query ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "" }) }) : null,
       status,
       allowed("conversations:export")
         ? [
             h("span", { style: "flex:1" }),
-            h("button", { class: "btn", type: "button", text: tx("Export last 30 days (CSV)"), onclick: exportBusy(exportCsv) }),
-            h("button", { class: "btn", type: "button", title: tx("One JSON object per line, with every message: for developers and data requests."), text: tx("Export last 30 days (NDJSON)"), onclick: exportBusy(() => download("/conversations/export?days=30", "conversations.ndjson")) }),
+            // One short group, so it stays on the filters' row: the formats named, the period said once.
+            h(
+              "span",
+              { class: "row", role: "group", "aria-labelledby": "cv-export-label", style: "gap:6px;flex-wrap:nowrap;white-space:nowrap" },
+              h("span", { id: "cv-export-label", class: "small muted", text: tx("Export the last 30 days:") }),
+              h("button", { class: "btn", type: "button", text: "CSV", onclick: exportBusy(exportCsv) }),
+              h("button", {
+                class: "btn",
+                type: "button",
+                title: tx("One JSON object per line, with every message: for developers and data requests."),
+                text: "NDJSON",
+                onclick: exportBusy(() => download("/conversations/export?days=30", "conversations.ndjson")),
+              }),
+            ),
           ]
         : null,
     ),
     h(
       "div",
       { class: "card" },
-      h("table", { class: "stacked" }, headRow([tx("Conversation"), tx("Visitor"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
+      h("table", { class: "stacked" }, headRow([tx("Conversation"), tx("Site"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
       more,
     ),
   );
@@ -296,7 +324,7 @@ function modelValue(t) {
 function traceDialog(t) {
   // Values start under their labels, so they line up when one card holds more (a second line, a detail).
   const stat = (k, [v, detail] = [], title = undefined) =>
-    h("div", { class: "card stat kpi", title }, h("div", {}, h("div", { class: "v", style: "font-size:18px", text: v }), detail), h("div", { class: "k", text: k }));
+    h("div", { class: "card stat kpi", title }, h("div", {}, h("div", { class: "v", style: "font-size:1.125rem", text: v }), detail), h("div", { class: "k", text: k }));
   const section = (title, content) => h("div", { style: "margin-top:16px" }, h("h3", { style: "margin:0 0 6px", text: title }), content);
   modal(
     tx("Answer details"),

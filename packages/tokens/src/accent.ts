@@ -17,15 +17,16 @@ export interface ConsoleAccent {
 
 /**
  * `surfaces`: the colours the primary sits on (page, card); `text`: a fixed text colour for buttons, otherwise
- * white or near-black, whichever reads better.
+ * white or near-black, whichever reads better; `hoverAlpha`: how opaque a hovered button draws the primary over
+ * those surfaces, or null where hovering darkens it instead (the themes' `primary-hover`, themes.ts).
  */
-export function consoleAccent(accent: string, surfaces: readonly string[], text?: string): ConsoleAccent {
+export function consoleAccent(accent: string, surfaces: readonly string[], text?: string, hoverAlpha: number | null = HOVER_ALPHA): ConsoleAccent {
   const hex = toHex(accent);
   const base = surfaces.map((s) => toHex(s)).filter((s): s is string => Boolean(s));
   if (!hex || base.length === 0) return { primary: accent, foreground: text ?? contrastText(accent) };
   const towards = luminance(base[0]!) > 0.5 ? "#000000" : "#ffffff";
   const fits = (c: string, fg: string) =>
-    contrast(fg, c) >= 4.5 && base.every((s) => contrast(c, s) >= 4.5 && contrast(fg, mix(c, s, HOVER_ALPHA)) >= 4.5);
+    contrast(fg, c) >= 4.5 && base.every((s) => contrast(c, s) >= 4.5 && (hoverAlpha === null || contrast(fg, mix(c, s, hoverAlpha)) >= 4.5));
   for (let w = 1; w >= 0; w -= 0.02) {
     const c = w === 1 ? hex : mix(hex, towards, w);
     const fg = text ?? contrastText(c);

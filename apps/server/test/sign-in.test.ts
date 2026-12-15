@@ -532,7 +532,21 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
       const r = await signIn(email, PW);
       expect(r.status).toBe(409);
       expect(r.body.error.details.reason).toBe("tenant_required");
+      // Named only to whoever knows the password of each (1.0.51); not a third organization where it is another.
+      await account("editor", OTHER, await createTenant(t.sql, "Gamma elsewhere"), email);
+      expect(r.body.error.details.organizations.map((o: { name: string }) => o.name).sort()).toEqual(["Acme", "Beta"]);
+      const again = await signIn(email, PW);
+      expect(again.body.error.details.organizations.map((o: { id: string }) => o.id).sort()).toEqual([t.tenantId, beta].sort());
+      expect(JSON.stringify((await signIn(email, "no password of theirs at all 42")).body)).not.toContain("Beta");
       expect((await signIn(email, PW, ip(), beta)).body).toMatchObject({ next: "done", user: { id: b.id } });
+      // Where one of the accounts has a second factor, the password alone learns nothing about the organizations, not
+      // even how many or their ids: the person enters the id.
+      await t.sql`UPDATE console_users SET totp_secret_enc = 'v1.x.y.z' WHERE id = ${b.id}`;
+      const guarded = await signIn(email, PW);
+      expect(guarded.status).toBe(409);
+      expect(guarded.body.error.details).toEqual({ reason: "tenant_required" });
+      for (const word of ["Beta", "Acme", beta, t.tenantId]) expect(JSON.stringify(guarded.body)).not.toContain(word);
+      expect((await signIn(email, PW, ip(), beta)).body).toMatchObject({ next: "second-factor" });
     });
 
     it("writes the sign-in's audit entry with the session: no entry, no session", async () => {
@@ -835,7 +849,8 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
       expect(row!.token_hash.equals(sha256(token))).toBe(true);
       expect(await t.sql`SELECT 1 FROM console_password_links WHERE position(${token}::bytea in token_hash) > 0`).toHaveLength(0);
       const check = await t.auth("/auth/password-link/check", { token }, { ip: ip() });
-      expect(check.body).toEqual({ email: u.email, organisation: "Acme", purpose: "invite", expiresAt: r.body.expiresAt });
+      // This database holds several organizations: the page names the link's (brand.test.ts has one, then two).
+      expect(check.body).toEqual({ email: u.email, organisation: "Acme", purpose: "invite", expiresAt: r.body.expiresAt, sharedInstallation: true });
       const set = await t.auth("/auth/password-link", { token, password: PW }, { ip: ip() });
       expect(set.body).toMatchObject({ next: "done", user: { id: u.id, password: true } });
       // Setting it ended the session single sign-on had opened.

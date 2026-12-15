@@ -6,6 +6,7 @@ import { isOwner, me } from "../lib/auth.js";
 import { secretBox } from "./widgets.js";
 import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
+import { appearanceCard } from "./appearanceSettings.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
 const SCOPES = () => ({ mcp: tx("Knowledge for AI tools (MCP)"), admin: tx("Full admin access") });
@@ -13,7 +14,13 @@ const SCOPES = () => ({ mcp: tx("Knowledge for AI tools (MCP)"), admin: tx("Full
 const ownerOnly = (scopes) => scopes.includes("admin") && !isOwner();
 
 export async function settings(main) {
-  const [st, keys, vendor] = await Promise.all([api("GET", "/settings"), api("GET", "/keys"), api("GET", "/settings/vendor")]);
+  const [st, keys, vendor, theme, signInPage] = await Promise.all([
+    api("GET", "/settings"),
+    api("GET", "/keys"),
+    api("GET", "/settings/vendor"),
+    api("GET", "/settings/console-theme"),
+    api("GET", "/settings/sign-in-page"),
+  ]);
   // Empty fields use the server's defaults: show them, so an empty field is never a guess.
   const defaults = st.serverDefaults ?? {};
   const days = (n) => plural(n, tx("{0} day", n), tx("{0} days", n));
@@ -94,6 +101,7 @@ export async function settings(main) {
   main.append(
     h("div", { class: "card" }, h("h2", { text: tx("Data and usage") }), dataForm),
     brandCard(st.brand),
+    appearanceCard(theme, signInPage),
     vendorCard(vendor),
     keysCard(keys),
     eraseCard(),

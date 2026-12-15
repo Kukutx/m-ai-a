@@ -78,12 +78,17 @@ export const GROUPS: readonly Group[] = [
       { id: "team", title: msg("Team and sign-in"), icon: Users, perm: "security:manage", built: false },
       { id: "audit", title: msg("Audit log"), icon: ScrollText, perm: "security:manage", built: false },
       { id: "usage", title: msg("Usage"), icon: Gauge, perm: "analytics:read", built: true },
-      { id: "settings", title: msg("Settings"), icon: Settings, perm: "security:manage", built: false },
+      { id: "settings", title: msg("Settings"), icon: Settings, perm: "security:manage", built: true },
     ],
   },
 ];
 
 export const ACCOUNT_PAGE: Page = { id: "account", title: msg("My account"), icon: Activity, perm: null, built: false };
+
+/** The page id of an address inside the console ("/console/widgets" or the router's "/widgets"). */
+export function currentPageId(pathname: string): string {
+  return pathname.replace(/^\/(console(\/|$))?/, "").split("/")[0] ?? "";
+}
 
 export function findPage(id: string): { page: Page; group: Group | null } | null {
   for (const group of GROUPS) {

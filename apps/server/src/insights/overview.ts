@@ -7,6 +7,7 @@
 import { isTimeZone, type Overview, type OverviewPeriod } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { pauseOf, type WidgetRow } from "../db/store.js";
+import { inSiteConversations, inSites, type Sites } from "../lib/siteFilter.js";
 import { iso } from "../lib/time.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "./fewAtATime.js";
 import { availabilityOf, dayOf } from "../models/expiry.js";
@@ -36,31 +37,34 @@ export async function databaseTimeZone(sql: Sql, tz: string): Promise<boolean> {
   return (await databaseZones).has(tz.trim().toLowerCase());
 }
 
-/** Per-conversation outcome flags, with the same "resolved" rule as Insights (the usage export counts with it too). */
-export const conversationsIn = (sql: Sql, tenantId: string, from: Date, to: Date) => sql`
+/**
+ * Per-conversation outcome flags, with the same "resolved" rule as Insights (the usage export counts with it too); for a
+ * person limited to some sites, of those sites only.
+ */
+export const conversationsIn = (sql: Sql, tenantId: string, from: Date, to: Date, sites: Sites = null) => sql`
   SELECT cv.id, cv.created_at, cv.assistant_id, cv.widget_id, cv.handoff_at IS NOT NULL AS handed,
     EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = cv.id AND r.status = 'completed' AND ${countedRun(sql)}) AS engaged,
     EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = cv.id AND m.feedback = 'down') AS down,
     coalesce((SELECT ${unansweredRun(sql)} FROM runs r
               WHERE r.conversation_id = cv.id AND r.status = 'completed' AND ${countedRun(sql)} ORDER BY r.created_at DESC LIMIT 1), false) AS gap
   FROM conversations cv
-  WHERE cv.tenant_id = ${tenantId} AND cv.created_at >= ${from} AND cv.created_at < ${to}`;
+  WHERE cv.tenant_id = ${tenantId} AND cv.created_at >= ${from} AND cv.created_at < ${to}${inSites(sql, sites, sql`cv.widget_id`)}`;
 
-async function period(sql: Sql, tenantId: string, from: Date, to: Date): Promise<OverviewPeriod> {
+async function period(sql: Sql, tenantId: string, from: Date, to: Date, sites: Sites): Promise<OverviewPeriod> {
   // One at a time: the overview runs two periods side by side and shares the pool with visitors.
   const [[c], [r], [f]] = await fewAtATime(1, [
     () => sql<{ conversations: number; engaged: number; resolved: number; handoffs: number }[]>`
-      WITH c AS (${conversationsIn(sql, tenantId, from, to)})
+      WITH c AS (${conversationsIn(sql, tenantId, from, to, sites)})
       SELECT count(*)::int AS conversations, count(*) FILTER (WHERE engaged)::int AS engaged,
         count(*) FILTER (WHERE engaged AND NOT handed AND NOT down AND NOT gap)::int AS resolved,
         count(*) FILTER (WHERE handed)::int AS handoffs
       FROM c`,
     () => sql<{ questions: number; unanswered: number }[]>`
       SELECT count(*)::int AS questions, count(*) FILTER (WHERE ${unansweredRun(sql)})::int AS unanswered
-      FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND r.created_at < ${to} AND ${countedRun(sql)}`,
+      FROM runs r WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND r.created_at < ${to} AND ${countedRun(sql)}${inSites(sql, sites, sql`r.widget_id`)}`,
     () => sql<{ up: number; down: number }[]>`
       SELECT count(*) FILTER (WHERE feedback = 'up')::int AS up, count(*) FILTER (WHERE feedback = 'down')::int AS down
-      FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND created_at < ${to} AND feedback IS NOT NULL`,
+      FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND created_at < ${to} AND feedback IS NOT NULL${inSiteConversations(sql, tenantId, sites, sql`conversation_id`)}`,
   ]);
   return {
     from: iso(from),
@@ -91,15 +95,16 @@ export async function periodBounds(sql: Sql, days: number, tz: string): Promise<
 }
 
 /** `warnDays`: MODEL_EXPIRY_WARNING_DAYS, from when a model connection's end date is shown. */
-export async function overview(sql: Sql, tenantId: string, days: number, timeZone: string, warnDays = 60): Promise<Overview> {
+/** For a person limited to some sites (`sites`), the figures and paused sites are theirs; shared settings (sources, tools, models) stay. */
+export async function overview(sql: Sql, tenantId: string, days: number, timeZone: string, warnDays = 60, sites: Sites = null): Promise<Overview> {
   const tz = validTimeZone(timeZone) ? timeZone : "UTC";
   const { from, to, prevFrom, prevTo } = await periodBounds(sql, days, tz);
   const [current, previous, daily, [attention], failedSources, failedMcpServers, ending, paused] = await fewAtATime(REPORT_QUERY_WIDTH, [
-    () => period(sql, tenantId, from, to),
-    () => period(sql, tenantId, prevFrom, prevTo),
+    () => period(sql, tenantId, from, to, sites),
+    () => period(sql, tenantId, prevFrom, prevTo, sites),
     // `to` is exclusive: the last day is that of its last millisecond.
     () => sql<{ date: string; conversations: number; resolved: number; handoffs: number }[]>`
-      WITH c AS (${conversationsIn(sql, tenantId, from, to)}),
+      WITH c AS (${conversationsIn(sql, tenantId, from, to, sites)}),
       d AS (SELECT generate_series((${from}::timestamptz AT TIME ZONE ${tz})::date,
         ((${to}::timestamptz - interval '1 millisecond') AT TIME ZONE ${tz})::date, interval '1 day')::date AS date)
       SELECT to_char(d.date, 'YYYY-MM-DD') AS date,
@@ -111,12 +116,12 @@ export async function overview(sql: Sql, tenantId: string, days: number, timeZon
     () => sql<{ waiting: number; gaps: number; down: number; failed: number }[]>`
       SELECT
         (SELECT count(*) FROM conversations WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL
-           AND handoff_resolved_at IS NULL AND mode = 'assistant' AND deleted_at IS NULL)::int AS waiting,
+           AND handoff_resolved_at IS NULL AND mode = 'assistant' AND deleted_at IS NULL${inSites(sql, sites, sql`widget_id`)})::int AS waiting,
         (SELECT count(DISTINCT lower(regexp_replace(btrim(m.content), '\\s+', ' ', 'g')))
            FROM runs r JOIN messages m ON m.id = r.user_message_id
-           WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)})::int AS gaps,
-        (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'down')::int AS down,
-        (SELECT count(*) FROM runs WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND status = 'failed')::int AS failed`,
+           WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${inSites(sql, sites, sql`r.widget_id`)})::int AS gaps,
+        (SELECT count(*) FROM messages WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND feedback = 'down'${inSiteConversations(sql, tenantId, sites, sql`conversation_id`)})::int AS down,
+        (SELECT count(*) FROM runs WHERE tenant_id = ${tenantId} AND created_at >= ${from} AND status = 'failed'${inSites(sql, sites, sql`widget_id`)})::int AS failed`,
     () => sql<{ id: string; name: string; error: string | null }[]>`
       SELECT id, name, last_error AS error FROM knowledge_sources WHERE tenant_id = ${tenantId} AND status = 'failed' ORDER BY name`,
     () => sql<{ id: string; name: string; error: string | null }[]>`
@@ -126,7 +131,7 @@ export async function overview(sql: Sql, tenantId: string, days: number, timeZon
       SELECT id, name, model, available_until FROM model_connections
       WHERE tenant_id = ${tenantId} AND enabled AND available_until IS NOT NULL ORDER BY available_until, name`,
     () => sql<Pick<WidgetRow, "id" | "name" | "paused_at" | "paused_by" | "pause_mode">[]>`
-      SELECT id, name, paused_at, paused_by, pause_mode FROM widgets WHERE tenant_id = ${tenantId} AND paused_at IS NOT NULL ORDER BY paused_at, name`,
+      SELECT id, name, paused_at, paused_by, pause_mode FROM widgets WHERE tenant_id = ${tenantId} AND paused_at IS NOT NULL${inSites(sql, sites, sql`id`)} ORDER BY paused_at, name`,
   ]);
   const expiringModels = ending
     .map((m) => {

@@ -1,75 +1,53 @@
 /**
- * Console accent colours: whatever colour an organization picks, text, outlines and charts in it stay readable
- * on every background of admin.css, light and dark. The backgrounds are read from admin.css itself.
+ * An organisation's colour in the classic console (lib/brand.js): it replaces the theme's accent by the active
+ * theme's own rules, light and dark, through the tokens' functions (consoleTheme.test.ts checks the copy of them and
+ * the contrast of what they give on the console's surfaces).
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isServerImagePath } from "@m-ai-a/protocol";
+import * as tokens from "@m-ai-a/tokens";
 import { beforeAll, describe, expect, it } from "vitest";
 
-type Tokens = Record<string, string>;
-let accentTokens: (hex: string) => { light: Tokens; dark: Tokens };
-let brandCss: (hex: string) => string;
-let contrast: (a: string, b: string) => number;
-let THEME_COLORS: Record<"light" | "dark", Tokens>;
+type Vars = Record<string, string>;
+let accentTokens: (hex: string, theme?: string) => { light: Vars; dark: Vars };
+let brandCss: (hex: string | null, theme?: string) => string;
+let accentContrast: (hex: string, theme?: string) => { page: number; text: number };
+let currentTheme: () => string;
+let accentVars: (colors: Vars, names: readonly string[]) => Vars;
+let attribute: string | null = null;
 let shadeForWhite: (hex: string) => string;
+let cleanBrand: (b: unknown) => { page: Record<string, string> | null };
 
 const ADMIN = join(import.meta.dirname, "..", "static", "admin");
-const css = readFileSync(join(ADMIN, "admin.css"), "utf8");
-const ACCENTS = ["#ffe600", "#a3e635", "#00ffff", "#ff69b4", "#e30613", "#2563eb", "#111111", "#000000", "#ffffff"];
 
 beforeAll(async () => {
   // The console modules are plain browser modules: give them the little they read when loaded, in English.
   const g = globalThis as Record<string, unknown>;
-  g.document ??= { documentElement: {} };
+  g.document ??= { documentElement: { getAttribute: (name: string) => (name === "data-console-theme" ? attribute : null) } };
   Object.defineProperty(globalThis, "navigator", { value: { languages: ["en"], language: "en" }, configurable: true });
   // @ts-expect-error plain browser module without types
-  ({ accentTokens, brandCss, contrast, THEME_COLORS, shadeForWhite } = await import("../static/admin/lib/brand.js"));
+  ({ accentTokens, brandCss, accentContrast, currentTheme, shadeForWhite, cleanBrand } = await import("../static/admin/lib/brand.js"));
+  // @ts-expect-error plain browser module without types
+  ({ accentVars } = await import("../static/admin/lib/themeVars.js"));
 });
 
-/** `--name:value` pairs of a declaration block; short hex colours made long. */
-function vars(block: string): Tokens {
-  const out: Tokens = {};
-  for (const m of block.matchAll(/--([\w-]+)\s*:\s*([^;]+)/g)) {
-    const v = m[2]!.trim().toLowerCase();
-    out[m[1]!] = /^#[0-9a-f]{3}$/.test(v) ? `#${[...v.slice(1)].map((c) => c + c).join("")}` : v;
-  }
-  return out;
+/** The declarations of the block `selector` in a stylesheet. */
+function block(text: string, selector: string): Vars {
+  const at = text.indexOf(`${selector}{`);
+  if (at < 0) throw new Error(`no block ${selector}`);
+  const body = text.slice(at + selector.length + 1, text.indexOf("}", at));
+  return Object.fromEntries(body.split(";").filter(Boolean).map((d) => [d.slice(0, d.indexOf(":")), d.slice(d.indexOf(":") + 1)]));
 }
-const block = (text: string, selector: RegExp) => {
-  const m = selector.exec(text);
-  if (!m) throw new Error(`no block ${selector}`);
-  return vars(m[1]!);
-};
-/** The theme blocks of a stylesheet: light, dark picked in the menu, dark from the system. */
-const themes = (text: string) => ({
-  light: block(text, /(?:^|\n):root\{([^}]*)\}/),
-  dark: block(text, /:root\[data-theme="dark"\]\{([^}]*)\}/),
-  system: block(text, /:root:not\(\[data-theme="light"\]\)\{([^}]*)\}/),
+
+describe("the sign-in page's images", () => {
+  // The console keeps its own copy of the server's rule (no build step): both take and refuse the same addresses.
+  it("are taken by the console exactly when the server takes them", () => {
+    const paths = ["/immagini/logo.png", "/m@2x.png?v=2", "/a/b-c_d.svg", "//x.example/a.png", "/\\x.png", "/a/../b.png", "/a/..", "/a/%2e%2e/b.png", "/.%2E/x.png", "/a%2Fb.png", "/a%5cb.png", "javascript:alert(1)", "https://x.example/a.png", "/a b.png", "logo.png"];
+    for (const path of paths) expect(cleanBrand({ page: { logo: path } }).page?.logo === path, path).toBe(isServerImagePath(path));
+    expect(paths.filter(isServerImagePath)).toEqual(["/immagini/logo.png", "/m@2x.png?v=2", "/a/b-c_d.svg"]);
+  });
 });
-const CSS = themes(css);
-
-/** color-mix(in srgb, a w%, b), as browsers compute it. */
-const mix = (a: string, b: string, w: number) => {
-  const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-  const [x, y] = [rgb(a), rgb(b)];
-  return `#${x.map((v, i) => Math.round(v * w + y[i]! * (1 - w)).toString(16).padStart(2, "0")).join("")}`;
-};
-/** Share of a colour in a tinted notice, as admin.css writes it. */
-const tint = (name: string) => Number(new RegExp(`\\.notice\\.${name}\\{[^}]*color-mix\\(in srgb,var\\(--(?:warn|danger)\\) (\\d+)%,var\\(--panel\\)\\)`).exec(css)?.[1]) / 100;
-
-/** Every background of admin.css where accent-coloured text, outlines or charts appear. */
-function backgrounds(theme: Tokens, active: string) {
-  return {
-    panel: theme.panel!, bg: theme.bg!, side: theme.side!, hover: theme.hover!, code: theme.code!, active,
-    "warning notice": mix(theme.warn!, theme.panel!, tint("warn")),
-    "error notice": mix(theme.danger!, theme.panel!, tint("error")),
-  };
-}
-function expectReadable(ink: string, theme: Tokens, active: string, what: string) {
-  for (const [name, bg] of Object.entries(backgrounds(theme, active))) {
-    expect(contrast(ink, bg), `${what}: ${ink} on ${name} ${bg}`).toBeGreaterThanOrEqual(4.5);
-  }
-}
 
 describe("the widget colour's darker shade (1.0.50)", () => {
   // Colours white text fails on, where the chat writes dark text: the button offers a shade that carries white text.
@@ -78,11 +56,11 @@ describe("the widget colour's darker shade (1.0.50)", () => {
     for (const color of ["#a7f3d0", "#f59e0b", "#60a5fa", "#ffe600", "#ffffff"]) {
       const shade = shadeForWhite(color);
       expect(shade, color).not.toBe(color);
-      expect(contrast(shade, "#ffffff"), color).toBeGreaterThanOrEqual(4.5);
+      expect(tokens.contrast(shade, "#ffffff"), color).toBeGreaterThanOrEqual(4.5);
       // The nearest: one step lighter does not reach it.
       const k = Math.max(...rgb(shade).map((v, i) => v / (rgb(color)[i]! || 1)));
       const lighter = "#" + rgb(color).map((v) => Math.min(255, Math.round(v * Math.min(1, k + 0.03))).toString(16).padStart(2, "0")).join("");
-      if (color !== "#ffffff") expect(contrast(lighter, "#ffffff"), color).toBeLessThan(4.5);
+      if (color !== "#ffffff") expect(tokens.contrast(lighter, "#ffffff"), color).toBeLessThan(4.5);
       // Same hue: the channels keep their order.
       const order = (hex: string) => rgb(hex).map((v, i) => [v, i] as const).sort((a, b) => b[0] - a[0]).map(([, i]) => i).join();
       if (color !== "#ffffff") expect(order(shade), color).toBe(order(color));
@@ -98,55 +76,50 @@ describe("the widget colour's darker shade (1.0.50)", () => {
   });
 });
 
-describe("console accent", () => {
-  it("computes the tokens from the colours admin.css uses", () => {
-    expect(tint("warn")).toBeGreaterThan(0);
-    expect(tint("error")).toBeGreaterThan(0);
-    for (const [theme, colors] of Object.entries(THEME_COLORS)) {
-      const sheets = theme === "light" ? [CSS.light] : [CSS.dark, CSS.system];
-      for (const sheet of sheets) for (const [k, v] of Object.entries(colors)) expect(sheet[k], `--${k} (${theme})`).toBe(v);
-    }
-  });
-
-  it("gives links, focus outlines and charts a readable shade of any accent, light and dark", () => {
-    for (const hex of ACCENTS) {
-      // What the browser gets: the brand's CSS, read back.
-      const out = themes(`\n${brandCss(hex)}`);
-      for (const [name, theme] of [["light", CSS.light], ["dark", CSS.dark], ["system dark", CSS.system]] as const) {
-        const t = name === "light" ? out.light : name === "dark" ? out.dark : out.system;
-        expect(t["accent-ink"], `${hex} ${name}: --accent-ink`).toMatch(/^#[0-9a-f]{6}$/);
-        expectReadable(t["accent-ink"]!, theme!, t.active!, `${hex} ${name}`);
-        expect(contrast(t["accent"]!, t["accent-fg"]!), `${hex} ${name} button text`).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(t["active-fg"]!, t.active!), `${hex} ${name} selected item text`).toBeGreaterThanOrEqual(4.5);
+describe("an organisation's colour in the classic console", () => {
+  it("sets the accent's variables by the theme's rules, light, dark picked and dark from the system", () => {
+    for (const theme of tokens.THEME_NAMES) {
+      for (const hex of ["#8a1538", "#ffe600", "#2563eb"]) {
+        const out = brandCss(hex, theme);
+        const want = (scheme: "light" | "dark") => accentVars(tokens.themeColors(theme, scheme, hex), tokens.ACCENT_COLORS);
+        expect(block(out, ":root"), `${theme} ${hex} light`).toEqual(want("light"));
+        expect(block(out, ':root[data-theme="dark"]'), `${theme} ${hex} dark`).toEqual(want("dark"));
+        expect(block(out, ':root:not([data-theme="light"])'), `${theme} ${hex} system dark`).toEqual(want("dark"));
+        expect(accentTokens(hex, theme)).toEqual({ light: want("light"), dark: want("dark") });
       }
     }
   });
 
-  it("has a readable accent ink in the default theme", () => {
-    for (const [name, theme] of Object.entries(CSS)) expectReadable(theme["accent-ink"]!, theme, theme.active!, `default ${name}`);
+  it("follows the gradient of a theme that has one, and stays flat on one that has none", () => {
+    const vars = (theme: string) => accentTokens("#8a1538", theme).light;
+    // The designer's rule for an organisation: a darker shade of its colour into the colour itself.
+    const maia = vars("m-ai-a");
+    expect(maia["--fill-from"]).not.toBe(maia["--fill-via"]);
+    expect(maia["--fill-via"]).toBe(maia["--fill-to"]);
+    const flat = vars("institutional");
+    expect(new Set([flat["--fill-from"], flat["--fill-via"], flat["--fill-to"]]).size).toBe(1);
   });
 
-  it("keeps an accent that is already readable", () => {
-    expect(accentTokens("#111111").light["--accent-ink"]).toBe("#111111");
-    expect(accentTokens("#1d4ed8").light["--accent-ink"]).toBe("#1d4ed8");
+  it("uses the theme the server wrote on the page, and the default without one", () => {
+    attribute = null;
+    expect(currentTheme()).toBe(tokens.DEFAULT_THEME);
+    attribute = "institutional";
+    expect(currentTheme()).toBe("institutional");
+    expect(brandCss("#8a1538")).toBe(brandCss("#8a1538", "institutional"));
+    attribute = "no-such-theme";
+    expect(currentTheme()).toBe(tokens.DEFAULT_THEME);
+    attribute = null;
   });
 
-  it("draws text, outlines, borders and charts in --accent-ink, not --accent", () => {
-    expect(css).toMatch(/(?:^|\n|\})a\{color:var\(--accent-ink\)/);
-    expect(css).toMatch(/:focus-visible\{outline:2px solid var\(--accent-ink\)/);
-    // --accent only as a fill (a button, the logo mark), with its border in the same colour.
-    const misuse: string[] = [];
-    for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      const decls = body!.split(";").map((d) => d.split(":")).map(([p, ...v]) => [p!.trim(), v.join(":").trim()] as const);
-      const filled = decls.some(([p, v]) => /^background(-color)?$/.test(p) && v === "var(--accent)");
-      for (const [p, v] of decls) {
-        if (!/var\(--accent\)/.test(v) || /^background(-color)?$/.test(p) || (filled && /^border(-color)?$/.test(p))) continue;
-        misuse.push(`${selector!.trim()} { ${p}: ${v} }`);
-      }
-    }
-    expect(misuse).toEqual([]);
-    // Inline styles in the console's scripts.
-    const scripts = readdirSync(ADMIN, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".js"));
-    for (const f of scripts) expect(readFileSync(join(ADMIN, f), "utf8"), f).not.toMatch(/var\(--accent\)/);
+  it("sets nothing without a colour or for one that is not a colour", () => {
+    for (const v of [null, "", "red", "#12345", "#1234567", "#GGGGGG"]) expect(brandCss(v)).toBe("");
+  });
+
+  it("measures the colour as chosen against the theme's page and button text", () => {
+    const light = tokens.themeColors(tokens.DEFAULT_THEME, "light", "#ffe600");
+    const c = accentContrast("#ffe600", tokens.DEFAULT_THEME);
+    expect(c.page).toBeCloseTo(Math.min(tokens.contrast("#ffe600", light.background), tokens.contrast("#ffe600", light.card)), 5);
+    expect(c.page).toBeLessThan(4.5);
+    expect(c.text).toBeCloseTo(tokens.contrast("#ffe600", light["primary-foreground"]), 5);
   });
 });

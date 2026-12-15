@@ -1,7 +1,10 @@
 /* The console's stylesheet: Tailwind 4, shadcn's animations, and the theme generated from @m-ai-a/tokens.
-   No colour, size, radius, shadow or font is written here or in a component: change packages/tokens/src/console.ts. */
+   No colour, size, radius, shadow or font is written here or in a component: change packages/tokens/src/themes.ts
+   (a theme's values) or console.ts (what every theme shares). */
 @import "tailwindcss";
 @import "tw-animate-css";
+/* The brand's fonts: declared here, downloaded only when the theme's stacks name them. */
+@import "@m-ai-a/tokens/fonts.css";
 @import "@m-ai-a/tokens/console.css";
 
 /* The kit's own files are part of the app's build. */
