@@ -1,9 +1,16 @@
 /**
- * A source's stored sync error as the API returns it (SourceSyncError, 1.0.51). Kept apart from syncErrors.ts, which
+ * A source's stored sync error as the API returns it (SourceSyncError, 1.0.52). Kept apart from syncErrors.ts, which
  * reads the errors of the readers, so the store needs nothing of them.
  */
+import { createHash } from "node:crypto";
 import { SourceSyncError } from "@m-ai-a/protocol";
 import { originOnly } from "../lib/addresses.js";
+
+/**
+ * The key of the words a code was made for (stored beside it, `last_error_code_for`): a server that writes the words
+ * alone (1.0.51, during a rolling update or after a rollback) leaves a code that no longer matches them.
+ */
+export const syncErrorKey = (lastError: string | null): string => createHash("sha256").update(lastError ?? "").digest("base64url").slice(0, 22);
 
 /**
  * A stored code with its figures, as the API returns it (SourceSyncError); null for none, and for one this version

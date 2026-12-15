@@ -1,5 +1,5 @@
 /**
- * Why a sync failed, as a code with its figures (SourceSyncError, 1.0.51, C08): the console words it in the person's
+ * Why a sync failed, as a code with its figures (SourceSyncError, 1.0.52, C08): the console words it in the person's
  * language with what to do, and the server's own words stay in lastError. The classification without a database,
  * then real syncs against sites on this machine that fail in each way.
  */
@@ -64,6 +64,11 @@ describe("the code of a failed sync", () => {
   it("tells a private address from a reserved one, and stores no code for what it cannot tell", () => {
     expect(syncErrorOf(new Error("x", { cause: new FetchBlockedError("blocked address 10.0.0.1 (private or reserved)") }), api)).toEqual({ code: "private_network", params: { url: api.url } });
     expect(syncErrorOf(new FetchBlockedError("blocked address 169.254.169.254", true), api)).toEqual({ code: "reserved_address", params: { url: api.url } });
+    // The guard's other refusals whatever the setting are not a metadata service: credentials in the address, or not http(s).
+    const site = { url: "https://www.example.com/sitemap.xml" };
+    expect(syncErrorOf(new TypeError("fetch failed", { cause: new FetchBlockedError("credentials in URL are not allowed", true) }), site)).toEqual({ code: "address_not_allowed", params: { reason: "credentials" } });
+    expect(pageErrorOf(new FetchBlockedError("unsupported protocol ftp:", true), "https://www.example.com/a", null)).toEqual({ code: "address_not_allowed", params: { reason: "protocol" } });
+    expect(syncErrorOf(new FetchBlockedError("too many redirects"), site)).toBeNull();
     expect(syncErrorOf(new Error("the response is nested more than 64 levels deep"), api)).toBeNull();
     expect(syncErrorOf(new ApiPageError("page 3: the limit of 500 requests per sync was reached"), api)).toBeNull();
   });
@@ -75,6 +80,18 @@ describe("the code of a failed sync", () => {
       params: { url: "https://www.example.invalid", reason: "not_found" },
     });
     expect(pageErrorOf(new Error("unsupported document"), "https://www.example.com/a", null)).toBeNull();
+    // Node's own errors with a code are not the site's.
+    const tooLong = Object.assign(new Error("Cannot create a string longer than 0x1fffffe8 characters"), { code: "ERR_STRING_TOO_LONG" });
+    expect(pageErrorOf(tooLong, "https://www.example.com/big.html", null)).toBeNull();
+    expect(pageErrorOf(Object.assign(new Error("bad"), { code: "EINVAL" }), "https://www.example.com/a", null)).toBeNull();
+  });
+
+  it("names a network error no reader classified (a sitemap's or llms.txt's own address) as the site giving no answer", () => {
+    expect(syncErrorOf(fetchFailed("ECONNREFUSED", "connect ECONNREFUSED 127.0.0.1:9"), { url: "https://www.example.com/sitemap.xml" })).toEqual({
+      code: "site_unreachable",
+      params: { url: "https://www.example.com", reason: "refused" },
+    });
+    expect(syncErrorOf(Object.assign(new Error("x"), { code: "ERR_STRING_TOO_LONG" }), { url: "https://www.example.com/sitemap.xml" })).toBeNull();
   });
 
   it("is read back only when this version knows it, with addresses as the caller may see them", () => {
@@ -192,6 +209,24 @@ describe.skipIf(!DB)("failed syncs store their code (postgres)", () => {
     expect((await failed({ type: "url", url: `${closed}/page.html` })).syncError).toEqual({ code: "site_unreachable", params: { url: closed, reason: "refused" } });
     expect((await failed({ type: "url", url: `${base}/gone.html` })).syncError).toEqual({ code: "http_status", params: { status: 404, url: `${base}/gone.html` } });
     expect((await failed({ type: "url", url: `${base}/hidden.html` })).syncError).toEqual({ code: "no_pages", params: { failed: 0 } });
+  });
+
+  it("a sitemap and an llms.txt on a server that refuses the connection: the site gave no answer", async () => {
+    for (const path of ["sitemap.xml", "llms.txt"]) {
+      const src = await failed({ type: "sitemap", url: `${closed}/${path}` });
+      expect(src.status).toBe("failed");
+      expect(src.syncError).toEqual({ code: "site_unreachable", params: { url: closed, reason: "refused" } });
+    }
+  });
+
+  it("a code is not shown beside the words of a later failure written by a server that knows no codes (1.0.51)", async () => {
+    const src = await failed({ type: "url", url: `${base}/gone.html` });
+    expect(src.syncError).toMatchObject({ code: "http_status", params: { status: 404 } });
+    // A 1.0.51 server (a rolling update, or after a rollback) syncs it again with its own SQL, which writes the words only.
+    await sql`UPDATE knowledge_sources SET status = 'queued', last_error = NULL, updated_at = now() WHERE id = ${src.id}`;
+    await sql`UPDATE knowledge_sources SET status = 'failed', last_error = 'robots.txt answered HTTP 503', updated_at = now() WHERE id = ${src.id}`;
+    const later = await admin("GET", `/sources/${src.id}`, undefined, 200);
+    expect([later.lastError, later.syncError]).toEqual(["robots.txt answered HTTP 503", null]);
   });
 
   it("llms.txt that answers an error, and a sitemap on a private network the server does not call", async () => {

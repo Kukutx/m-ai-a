@@ -185,13 +185,14 @@ Each news item becomes a document titled after the news, with the text, the furt
 
 ## Why a sync failed
 
-A source whose last sync failed carries `syncError` (1.0.51), why, as a code with its figures that the console words in its language with what to do, while `lastError` keeps the server's own words for the technical details. It is `null` while a sync is queued or running, after one that did not fail, and when the server cannot tell why (the console then says only that the sync failed). Addresses in it are shown as the source's `url` is: only the origin to roles that may not see the whole address of an `api` or `suggestions` source.
+A source whose last sync failed carries `syncError` (1.0.52), why, as a code with its figures that the console words in its language with what to do, while `lastError` keeps the server's own words for the technical details. It is `null` while a sync is queued or running, after one that did not fail, and when the server cannot tell why (the console then says only that the sync failed). Addresses in it are shown as the source's `url` is: only the origin to roles that may not see the whole address of an `api` or `suggestions` source.
 
 | `code` | `params` | The sync failed because |
 | --- | --- | --- |
 | `site_unreachable` | `url`, `reason` | the site, the API or the feed gave no answer at `url` (a website's origin). `reason`: `timeout`, `refused` (nothing listens there), `not_found` (no such name), `lookup_failed` (the name could not be looked up now), `closed` (the connection was cut), `no_route`, `tls` (its certificate or secure connection), `other` |
 | `private_network` | `url` | `url` is on a private network, which the server does not call unless `INGEST_ALLOW_PRIVATE_NETWORKS=true` |
 | `reserved_address` | `url` | `url` is reserved (a cloud metadata service): never called |
+| `address_not_allowed` | `reason` | the source's address, or one the site redirected to, has a user name and password in it (`credentials`) or is not `http` or `https` (`protocol`): never called |
 | `http_status` | `status`, `url` | `url` (the single page, the sitemap, llms.txt, the API or the feed) answered HTTP `status` |
 | `robots_unreachable` | `status`, `url` | the website's `robots.txt` at `url` answered HTTP `status` (a server error or `429`): its rules are unknown, so no page was read |
 | `throttled` | `status` | the API or the feed kept asking to wait (`429` or `503`) after the sync waited and tried again |
@@ -208,7 +209,7 @@ A source whose last sync failed carries `syncError` (1.0.51), why, as a code wit
 | `headers_need_https` | | headers are set and the address is plain `http`, so they would travel in clear: nothing was sent |
 | `stopped` | | the sync stopped without finishing (its worker stopped, or it ran longer than `JOB_MAX_RUN_MS`) |
 
-A client meets codes it does not know (a later server's) and reads `params` by code; servers before 1.0.51 leave `syncError` out.
+A client meets codes it does not know (a later server's) and reads `params` by code; servers before 1.0.52 leave `syncError` out.
 
 ## Suggested questions and the sources
 

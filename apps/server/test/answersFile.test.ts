@@ -1,10 +1,10 @@
 /**
- * Verified answers as files on the server (1.0.51): the CSV cell every export writes, the reading of an imported file
+ * Verified answers as files on the server (1.0.52): the CSV cell every export writes, the reading of an imported file
  * (encodings, separators, quotes, header words, places, formula apostrophes) as the classic console reads it, and the
  * two routes: export for every role that reads answers, import from a file for roles that write knowledge.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ANSWERS_FILE_MAX_BYTES, VERIFIED_ANSWER_MAX, VERIFIED_IMPORT_ROWS_MAX, VERIFIED_QUESTION_MAX } from "@m-ai-a/protocol";
+import { ANSWERS_FILE_MAX_BYTES, ANSWERS_FILE_ROWS_MAX, VERIFIED_ANSWER_MAX, VERIFIED_IMPORT_ROWS_MAX, VERIFIED_QUESTION_MAX } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, redeemLoginCode } from "../src/auth/console.js";
 import { loadConfig } from "../src/config.js";
@@ -13,7 +13,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { answerRows, answersFileDisposition, answersFileText, AnswersFileError, cellText, isHeader, parseDelimited, readAnswersFile } from "../src/knowledge/answersFile.js";
+import { answerRows, answersFileDisposition, answersFileText, AnswersFileError, cellText, headerColumns, isHeader, parseDelimited, readAnswersFile, SKIPPED_KEPT } from "../src/knowledge/answersFile.js";
 import { csvCell, csvFile } from "../src/lib/csv.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -49,17 +49,24 @@ describe("a CSV cell", () => {
     expect(csvCell('=HYPERLINK("https://example.com","x")')).toBe(`"'=HYPERLINK(""https://example.com"",""x"")"`);
     // Inside the text, the same characters are text.
     expect(csvCell("1+1=2")).toBe('"1+1=2"');
-    expect(csvFile([["question", "answer"], ["Q?", "A."]], "semicolon")).toBe('﻿"question";"answer"\r\n"Q?";"A."\r\n');
+    // An apostrophe before a formula sign gets one more (an import removes one); before anything else it stays alone.
+    expect(csvCell("'=A1")).toBe(`"''=A1"`);
+    expect(csvCell("'Ciao")).toBe(`"'Ciao"`);
+    expect(csvFile([["question", "answer"], ["Q?", "A."]], "semicolon")).toBe('\uFEFF"question";"answer"\r\n"Q?";"A."\r\n');
   });
 });
 
 describe("a file of verified answers", () => {
   it("is read as UTF-8, UTF-16 by its byte order mark, else Windows-1252", () => {
-    expect(answersFileText(utf8("﻿domanda;risposta\r\nCittà?;Sì\r\n"))).toBe("domanda;risposta\r\nCittà?;Sì\r\n");
+    expect(answersFileText(utf8("\uFEFFdomanda;risposta\r\nCittà?;Sì\r\n"))).toBe("domanda;risposta\r\nCittà?;Sì\r\n");
     expect(answersFileText(utf16le("Città?\tSì\n"))).toBe("Città?\tSì\n");
     expect(answersFileText(utf16be("Città?\tSì\n"))).toBe("Città?\tSì\n");
     // "Città?;Sì €" as an older Excel saves it (Windows-1252), not valid UTF-8.
     expect(answersFileText(new Uint8Array([0x43, 0x69, 0x74, 0x74, 0xe0, 0x3f, 0x3b, 0x53, 0xec, 0x20, 0x80]))).toBe("Città?;Sì €");
+    // UTF-8 by its byte order mark with one stray Windows-1252 apostrophe pasted in: the rest stays UTF-8, the header too.
+    const stray = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8("question;answer\nDov"), 0x92, ...utf8("è?;Qui\n")]);
+    expect(answersFileText(stray)).toBe("question;answer\nDov’è?;Qui\n");
+    expect(readAnswersFile(stray).ok.map((r) => r.question)).toEqual(["Dov’è?"]);
   });
 
   it("refuses an empty file, a spreadsheet and what is not text", () => {
@@ -72,13 +79,40 @@ describe("a file of verified answers", () => {
     expect(problem(() => answersFileText(utf8(`a,b\u0001\n${"x".repeat(100)}`)))).toBeNull();
   });
 
-  it("guesses the separator from the first row, outside quoted cells", () => {
+  it("takes the separator that gives a question and an answer on most of the first rows, outside quoted cells", () => {
     const sep = (text: string) => parseDelimited(text)[0]!.cells;
     expect(sep("q;a\n")).toEqual(["q", "a"]);
     expect(sep("q\ta\n")).toEqual(["q", "a"]);
     expect(sep("q|a\n")).toEqual(["q", "a"]);
     expect(sep('"a; b; c",d\n')).toEqual(["a; b; c", "d"]);
     expect(sep("one cell\n")).toEqual(["one cell"]);
+    // As Italian Excel saves it: ";" separates, and a first question with commas is not quoted.
+    const { ok } = readAnswersFile(utf8("Quali documenti servono, e dove si portano, per la carta?;All'anagrafe, con foto\nOrari?;Dalle 9 alle 12\n"));
+    expect(ok.map((r) => [r.question, r.answer])).toEqual([
+      ["Quali documenti servono, e dove si portano, per la carta?", "All'anagrafe, con foto"],
+      ["Orari?", "Dalle 9 alle 12"],
+    ]);
+  });
+
+  it("reads the columns a first row names; without one, a row of more than two cells is left out", () => {
+    expect(headerColumns(["id", "domanda", "risposta"])).toEqual({ question: 1, answer: 2 });
+    expect(headerColumns(["Answer", "Question"])).toEqual({ question: 1, answer: 0 });
+    expect(headerColumns(["Domanda", "Testo"])).toEqual({ question: 0, answer: 1 });
+    expect(readAnswersFile(utf8("id;domanda;risposta\n17;Orari?;Dalle 9 alle 12\n")).ok.map((r) => [r.question, r.answer])).toEqual([["Orari?", "Dalle 9 alle 12"]]);
+    // No header: the id would be read as the question.
+    const plain = readAnswersFile(utf8("17;Orari?;Dalle 9 alle 12\n18;Dove?;In piazza\nCome?;Così;\n"));
+    expect(plain.ok.map((r) => r.question)).toEqual(["Come?"]);
+    expect(plain.skipped).toEqual([
+      { row: 1, line: 1, code: "extra_columns" },
+      { row: 2, line: 2, code: "extra_columns" },
+    ]);
+  });
+
+  it("keeps the first rows left out and counts the rest, and builds no valid row past the limit", () => {
+    const tiny = readAnswersFile(utf8("x\n".repeat(SKIPPED_KEPT * 3)));
+    expect([tiny.skipped.length, tiny.skippedCount, tiny.skipped.at(-1)?.row]).toEqual([SKIPPED_KEPT, SKIPPED_KEPT * 3, SKIPPED_KEPT]);
+    const many = readAnswersFile(utf8(Array.from({ length: 30 }, (_, i) => `Q${i}?;A${i}`).join("\n")), 10);
+    expect([many.ok.length, many.okCount, many.ok.at(-1)?.question]).toEqual([10, 30, "Q9?"]);
   });
 
   it("reads quoted cells with separators, doubled quotes and line breaks, and numbers rows and lines", () => {
@@ -106,6 +140,10 @@ describe("a file of verified answers", () => {
     // What an export writes is read back as it was.
     const back = answerRows(parseDelimited(csvFile([["question", "answer"], ["=1+1?", "@Ufficio \"Anagrafe\"\n-2"]], "semicolon").slice(1)));
     expect(back.ok).toEqual([{ question: "=1+1?", answer: '@Ufficio "Anagrafe"\n-2', row: 2, line: 2 }]);
+    // A text that starts with the apostrophe itself keeps it.
+    expect(cellText("''=A1")).toBe("'=A1");
+    const kept = answerRows(parseDelimited(csvFile([["question", "answer"], ["'=Q?", "'=A1 is how you write it"]], "comma").slice(1)));
+    expect(kept.ok.map((r) => [r.question, r.answer])).toEqual([["'=Q?", "'=A1 is how you write it"]]);
   });
 
   it("lists each row left out with its place and a code, with the figures of a text too long", () => {
@@ -201,7 +239,8 @@ describe.skipIf(!DB)("verified answers as files (postgres)", () => {
       ["Orari?", "=Dalle 9 alle 12"],
     ]);
     // The same first line replaces; the same row again changes nothing.
-    expect((await importFile("Orari?;Dalle 9 alle 13\nOrari?;Dalle 9 alle 13\n")).body).toEqual({ created: 0, updated: 1, unchanged: 1, skipped: [], skippedCount: 0 });
+    expect((await importFile("Orari?;Dalle 9 alle 13\n")).body).toEqual({ created: 0, updated: 1, unchanged: 0, skipped: [], skippedCount: 0 });
+    expect((await importFile("Orari?;Dalle 9 alle 13\n")).body).toEqual({ created: 0, updated: 0, unchanged: 1, skipped: [], skippedCount: 0 });
     expect((await admin("GET", `/sources/${sourceId}`)).status).toBe("succeeded");
   });
 
@@ -220,8 +259,8 @@ describe.skipIf(!DB)("verified answers as files (postgres)", () => {
     expect(await code(new Uint8Array())).toEqual([400, "file_empty", null]);
     expect(await code(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00]))).toEqual([400, "file_spreadsheet", null]);
     expect(await code(new Uint8Array([0x61, 0x2c, 0x62, 0x00, 0x0a]))).toEqual([400, "file_binary", null]);
-    const many = Array.from({ length: VERIFIED_IMPORT_ROWS_MAX + 1 }, (_, i) => `Domanda ${i}?,Risposta ${i}.`).join("\n");
-    expect(await code(many)).toEqual([400, "file_too_many_rows", { limit: VERIFIED_IMPORT_ROWS_MAX, rows: VERIFIED_IMPORT_ROWS_MAX + 1 }]);
+    const many = Array.from({ length: ANSWERS_FILE_ROWS_MAX + 1 }, (_, i) => `Domanda ${i}?,Risposta ${i}.`).join("\n");
+    expect(await code(many)).toEqual([400, "file_too_many_rows", { limit: ANSWERS_FILE_ROWS_MAX, rows: ANSWERS_FILE_ROWS_MAX + 1 }]);
     // Over the limit by a byte: the file's own check; far over it: the request's, before the form is read.
     expect(await code(`a,b\n${"x".repeat(ANSWERS_FILE_MAX_BYTES - 3)}`)).toEqual([413, "file_too_large", { limit: ANSWERS_FILE_MAX_BYTES }]);
     expect(await code("x".repeat(ANSWERS_FILE_MAX_BYTES + 100 * 1024))).toEqual([413, "file_too_large", { limit: ANSWERS_FILE_MAX_BYTES }]);
@@ -230,6 +269,25 @@ describe.skipIf(!DB)("verified answers as files (postgres)", () => {
     // A request without a file says how to send it.
     const none = await request(adminKey, "POST", `/sources/${sourceId}/answers/import-file`, { form: new FormData() });
     expect(none.status).toBe(400);
+  });
+
+  it("saves a file of more rows than one transaction holds in batches, all of them", async () => {
+    const src = (await admin("POST", "/sources", { name: "Batches", type: "answers" }, 201)).id;
+    const rows = VERIFIED_IMPORT_ROWS_MAX + 2;
+    const text = Array.from({ length: rows }, (_, i) => `Batch question ${i}?;Batch answer ${i}.`).join("\n");
+    const r = await request(adminKey, "POST", `/sources/${src}/answers/import-file`, { form: fileForm(text) });
+    expect(await r.json()).toEqual({ created: rows, updated: 0, unchanged: 0, skipped: [], skippedCount: 0 });
+    expect(await admin("GET", `/sources/${src}/answers`)).toHaveLength(rows);
+    // Importing it again changes nothing: a stopped import is completed this way.
+    const again = await request(adminKey, "POST", `/sources/${src}/answers/import-file`, { form: fileForm(text) });
+    expect(await again.json()).toEqual({ created: 0, updated: 0, unchanged: rows, skipped: [], skippedCount: 0 });
+  });
+
+  it("lists the earlier of two rows with the same first question line, and imports the later", async () => {
+    const src = (await admin("POST", "/sources", { name: "Dups", type: "answers" }, 201)).id;
+    const r = await request(adminKey, "POST", `/sources/${src}/answers/import-file`, { form: fileForm("Orari?;Anagrafe: 9-12\nDove?;Qui\n orari? ;Biblioteca: 14-18\n") });
+    expect(await r.json()).toEqual({ created: 2, updated: 0, unchanged: 0, skipped: [{ row: 1, line: 1, code: "duplicate_question", params: { row: 3 } }], skippedCount: 1 });
+    expect((await admin("GET", `/sources/${src}/answers`)).map((a: { answer: string }) => a.answer).sort()).toEqual(["Biblioteca: 14-18", "Qui"]);
   });
 
   it("exports the answers as a CSV file named after the source, with the columns named as asked", async () => {

@@ -96,6 +96,8 @@ describe("sources in words", () => {
     expect(syncProblem(w, { code: "no_pages", params: { failed: 1200 } }, "website")?.said).toBe("No page could be read: 1,200 failed, for different reasons.");
     expect(syncProblem(w, { code: "no_pages", params: { failed: 0 } }, "website")?.said).toMatch(/no text to keep/);
     expect(syncProblem(w, { code: "list_empty", params: { listedBy: "llms_txt" } }, "sitemap")?.said).toBe("llms.txt listed no pages, so nothing was removed.");
+    expect(syncProblem(w, { code: "address_not_allowed", params: { reason: "credentials" } }, "sitemap")?.said).toMatch(/user name and password/);
+    expect(syncProblem(w, { code: "address_not_allowed", params: { reason: "protocol" } }, "website")?.url).toBeUndefined();
     expect(syncProblem(w, null, "website")).toBeNull();
     // A code from a newer server: no sentence, so the page shows the technical details only.
     expect(syncProblem(w, { code: "brand_new", params: {} } as never, "website")).toBeNull();
@@ -193,5 +195,7 @@ describe("verified answers", () => {
     expect(rowPlace(w, { row: null, line: 9 })).toBe("Line 9 of the file");
     expect(skipReason(w, { code: "answer_too_long", params: { length: 25000, max: 20000 } })).toBe("the answer is too long (25,000 of 20,000 characters)");
     expect(skipReason(w, { code: "question_missing" })).toBe("no question");
+    expect(skipReason(w, { code: "duplicate_question", params: { row: 1200 } })).toBe("the same question is in row 1,200, which was imported instead");
+    expect(skipReason(w, { code: "extra_columns" })).toMatch(/^more than two columns/);
   });
 });

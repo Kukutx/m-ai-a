@@ -165,6 +165,10 @@ export function syncProblem({ t, lang }: Words, e: SourceSyncError | null | unde
       return { said: t("The address is on a private or local network, which this server does not read."), todo: t("Ask whoever manages the server to allow it."), url: e.params.url };
     case "reserved_address":
       return { said: t("The address is reserved for the server's own services and is never read."), todo: t("Enter the address of the site, the API or the feed (Edit)."), url: e.params.url };
+    case "address_not_allowed":
+      return e.params.reason === "credentials"
+        ? { said: t("The address, or one the site sent the sync on to, has a user name and password in it, which are never sent."), todo: t("Enter the address without them (Edit): a site that needs a sign-in cannot be read this way.") }
+        : { said: t("The address, or one the site sent the sync on to, is not a web address (http or https)."), todo: t("Check the address (Edit); if it is right, ask whoever runs the site.") };
     case "http_status": {
       const { status, url } = e.params;
       if (status === 401 || status === 403)

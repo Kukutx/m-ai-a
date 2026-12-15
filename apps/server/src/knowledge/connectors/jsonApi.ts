@@ -251,7 +251,7 @@ export function bodyFieldsLabel(cfg: Pick<ApiReadConfig, "fields">): string {
 export class ApiNoText extends Error {
   constructor(
     message: string,
-    /** Items without text, of the items read (1.0.51). */
+    /** Items without text, of the items read (1.0.52). */
     readonly noBody?: number,
     readonly total?: number,
   ) {
@@ -259,7 +259,7 @@ export class ApiNoText extends Error {
   }
 }
 
-/** Headers are set and the API's address is plain http (not this machine): they are never sent in clear text (1.0.51). */
+/** Headers are set and the API's address is plain http (not this machine): they are never sent in clear text (1.0.52). */
 export class ApiHeadersNeedHttps extends ApiPageError {}
 
 /** Whether `noBody` of `total` items is most of them. */

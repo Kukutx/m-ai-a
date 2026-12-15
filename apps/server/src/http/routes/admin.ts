@@ -4,6 +4,7 @@ import {
   AddSuggestion,
   ANSWERS_EXPORT_HEADER_MAX,
   ANSWERS_FILE_MAX_BYTES,
+  ANSWERS_FILE_ROWS_MAX,
   AnswersExportQuery,
   SuggestionFeedTestInput,
   SuggestionFeedTestResult,
@@ -108,7 +109,7 @@ import {
 import { seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { isListSource, refusedState, shorterListId } from "../../knowledge/apiSyncState.js";
 import { embedSourceDescriptions, organizationTimeZone, upsertDocument, type ShorterListAcceptance } from "../../knowledge/ingest.js";
-import { checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
+import { answerKey, checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
 import { AnswersFileError, answersFileDisposition, NOT_TEXT_CHARS, readAnswersFile } from "../../knowledge/answersFile.js";
 import { createSourceChecked, updateSourceChecked, type SourceWriter } from "../../knowledge/sources.js";
 import { documentProblem, DocumentWithoutTextError, extractDocument } from "../../knowledge/extract.js";
@@ -896,15 +897,20 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       method: "post", path: "/v1/admin/sources/{id}/answers/import-file", tag: A, summary: "Import verified answers from a CSV file",
       description:
         `multipart/form-data with one \`file\` field: a CSV or TSV file of two columns, question and answer (up to ${ANSWERS_FILE_MAX_BYTES / 1024 / 1024} MB), ` +
-        "as spreadsheet apps save it: UTF-8, UTF-16 with its byte order mark, or Windows-1252; the separator (comma, semicolon, tab or `|`) is " +
-        "guessed from the first row; quoted cells may hold separators, quotes and line breaks (a question's other wordings). A first row naming " +
-        "the columns (Question/Answer, Domanda/Risposta, Q/A…) is skipped, and the apostrophe an export put before a formula-like cell is " +
-        `removed. The valid rows, up to ${VERIFIED_IMPORT_ROWS_MAX}, are saved in one transaction; a row whose first question line matches an ` +
-        "existing answer replaces it. The rows left out are listed in `skipped` with their place in the file (`row` as a spreadsheet numbers " +
-        "it, `line` in the file) and a `code`: `unclosed_quote`, `question_missing`, `answer_missing`, `question_too_long` and `answer_too_long` " +
-        "(`params.length`, `params.max`), `not_text`. A file with no valid row answers 200 with zero counts. The file is refused whole with 400 " +
-        "`file_empty`, `file_spreadsheet` (an .xlsx, .ods or .xls file: save it as CSV UTF-8), `file_binary` (not text), `file_too_many_rows` " +
-        `(\`details: { limit, rows }\`: split it), and 413 \`file_too_large\` (\`details.limit\`, in bytes).`,
+        "as spreadsheet apps save it: UTF-8 (a stray byte after its byte order mark read as Windows-1252), UTF-16 with its byte order mark, or " +
+        "Windows-1252; the separator (comma, semicolon, tab or `|`) is the one that gives two cells on most of the first rows; quoted cells may " +
+        "hold separators, quotes and line breaks (a question's other wordings). A first row naming the columns (Question/Answer, " +
+        "Domanda/Risposta, Q/A, or id;domanda;risposta…) is skipped and says which columns are read; without one the first two are, and a row " +
+        "with more cells is left out. The apostrophe an export put before a formula-like cell is removed. The valid rows, up to " +
+        `${ANSWERS_FILE_ROWS_MAX}, are saved in batches of ${VERIFIED_IMPORT_ROWS_MAX}, each in its own transaction; a row whose first question ` +
+        "line matches an existing answer replaces it, so an import stopped midway is completed by importing the same file again. The rows left " +
+        "out are listed in `skipped` (the first 1000, all counted in `skippedCount`) with their place in the file (`row` as a spreadsheet " +
+        "numbers it, `line` in the file) and a `code`: `unclosed_quote`, `extra_columns`, `question_missing`, `answer_missing`, " +
+        "`question_too_long` and `answer_too_long` (`params.length`, `params.max`), `not_text`, `duplicate_question` (a later row, " +
+        "`params.row`, has the same first question line and is imported instead). A file with no valid row answers 200 with zero counts. The " +
+        "file is refused whole with 400 `file_empty`, `file_spreadsheet` (an .xlsx, .ods or .xls file: save it as CSV UTF-8), `file_binary` " +
+        `(not text), \`file_too_many_rows\` (more than ${ANSWERS_FILE_ROWS_MAX} valid rows, \`details: { limit, rows }\`: split it; each new or ` +
+        "changed row costs one embeddings request), and 413 `file_too_large` (`details.limit`, in bytes).",
       auth: "admin", rawBody: ["multipart/form-data"], response: { status: 200, schema: VerifiedAnswerFileImportResult },
     },
     async (c) => {
@@ -928,18 +934,36 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         throw err;
       }
       const { ok } = read;
-      if (ok.length > VERIFIED_IMPORT_ROWS_MAX) {
-        throw new ApiError(ErrorCode.FileTooManyRows, `the file has ${ok.length} rows to import, more than ${VERIFIED_IMPORT_ROWS_MAX}: split it`, { limit: VERIFIED_IMPORT_ROWS_MAX, rows: ok.length });
+      if (read.okCount > ANSWERS_FILE_ROWS_MAX) {
+        throw new ApiError(ErrorCode.FileTooManyRows, `the file has ${read.okCount} rows to import, more than ${ANSWERS_FILE_ROWS_MAX}: split it`, { limit: ANSWERS_FILE_ROWS_MAX, rows: read.okCount });
       }
       // The server's own checks (a question of "#" marks only has no line): what they leave out is listed by its row too.
       const { rows, errors } = checkImportRows(ok.map(({ question, answer, line }) => ({ question, answer, line })));
-      const skipped: VerifiedAnswerFileSkip[] = [...read.skipped, ...errors.map((e) => ({ row: ok[e.index]!.row, line: ok[e.index]!.line, code: e.code }))].sort(
-        (a, b) => (a.row ?? Infinity) - (b.row ?? Infinity),
-      );
-      const r = rows.length ? await importAnswers(s.ingest, src, rows, actorName(c)) : { created: 0, updated: 0, unchanged: 0 };
-      if (rows.length) await setSourceStatus(sql, tid(c), src.id, "succeeded");
-      if (r.created || r.updated) await sourceChanged(sql, tid(c), src.id);
-      return c.json({ ...r, skipped: skipped.slice(0, SKIPPED_LISTED), skippedCount: skipped.length } satisfies VerifiedAnswerFileImportResult);
+      const more: VerifiedAnswerFileSkip[] = errors.map((e) => ({ row: ok[e.index]!.row, line: ok[e.index]!.line, code: e.code }));
+      // Two rows of one file with the same first question line: the later one is imported, the earlier listed.
+      const last = new Map<string, number>();
+      rows.forEach((r, i) => last.set(answerKey(r.lines.join("\n")), i));
+      const kept = rows.filter((r, i) => {
+        const later = last.get(answerKey(r.lines.join("\n")))!;
+        if (later !== i) more.push({ row: ok[r.index]!.row, line: ok[r.index]!.line, code: "duplicate_question", params: { row: ok[rows[later]!.index]!.row } });
+        return later === i;
+      });
+      // read.skipped holds the first rows left out by the reading, so the first of all are among it and the others.
+      const skipped = [...read.skipped, ...more].sort((a, b) => (a.row ?? Infinity) - (b.row ?? Infinity)).slice(0, SKIPPED_LISTED);
+      // Batches, each its own transaction: a large file holds no lock for long, and one stopped midway keeps what was saved.
+      const r = { created: 0, updated: 0, unchanged: 0 };
+      try {
+        for (let i = 0; i < kept.length; i += VERIFIED_IMPORT_ROWS_MAX) {
+          const done = await importAnswers(s.ingest, src, kept.slice(i, i + VERIFIED_IMPORT_ROWS_MAX), actorName(c));
+          r.created += done.created;
+          r.updated += done.updated;
+          r.unchanged += done.unchanged;
+        }
+      } finally {
+        if (r.created || r.updated || r.unchanged) await setSourceStatus(sql, tid(c), src.id, "succeeded");
+        if (r.created || r.updated) await sourceChanged(sql, tid(c), src.id);
+      }
+      return c.json({ ...r, skipped, skippedCount: read.skippedCount + more.length } satisfies VerifiedAnswerFileImportResult);
     });
 
   route(app, { method: "delete", path: "/v1/admin/sources/{id}/answers/{answerId}", tag: A, summary: "Delete a verified answer", auth: "admin", response: { status: 204 } },

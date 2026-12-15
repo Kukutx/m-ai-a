@@ -38,7 +38,9 @@ const toAnswer = (r: AnswerRow): VerifiedAnswer => ({
   updatedAt: iso(r.updated_at),
 });
 
-const key = (question: string) => (questionLines(question)[0] ?? "").toLowerCase().replace(/\s+/g, " ");
+/** What makes two answers the same one: the first question line, in any case and spacing. */
+export const answerKey = (question: string) => (questionLines(question)[0] ?? "").toLowerCase().replace(/\s+/g, " ");
+const key = answerKey;
 
 /** How a save marks the first question line as a visitor's words (1.0.43). */
 export interface VisitorMark {

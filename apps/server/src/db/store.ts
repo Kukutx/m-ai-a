@@ -55,7 +55,7 @@ import { newId } from "../lib/ids.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
 import { shownAddress } from "../lib/addresses.js";
 import { refusedList, syncNotes } from "../knowledge/apiSyncState.js";
-import { storedSyncError } from "../knowledge/syncErrorView.js";
+import { storedSyncError, syncErrorKey } from "../knowledge/syncErrorView.js";
 import { checkedFields, forgetChecks, requestSuggestionCheck, resultFields } from "../suggestions/queue.js";
 import type { Sql } from "./pool.js";
 
@@ -364,9 +364,11 @@ export interface SourceRow {
   sync_state?: unknown;
   status: KnowledgeSource["status"];
   last_error: string | null;
-  /** 1.0.51: why the last sync failed, as a code with its figures (SourceSyncError); null when it did not fail or could not be told. */
+  /** 1.0.52: why the last sync failed, as a code with its figures (SourceSyncError); null when it did not fail or could not be told. */
   last_error_code?: string | null;
   last_error_params?: unknown;
+  /** The hash of the last_error the code was made for (syncErrorKey): a code left beside a later error is not shown. */
+  last_error_code_for?: string | null;
   last_ingested_at: Date | null;
   /** 1.0.43: the first failed read since the last good one; null while reads do not fail. */
   failing_since: Date | null;
@@ -597,7 +599,7 @@ export const toSource = (r: SourceRow, key: Buffer, whole = true): KnowledgeSour
   access: r.access,
   status: r.status,
   lastError: r.last_error,
-  syncError: r.status === "failed" ? storedSyncError(r.last_error_code, r.last_error_params, whole) : null,
+  syncError: r.status === "failed" && r.last_error_code_for === syncErrorKey(r.last_error) ? storedSyncError(r.last_error_code, r.last_error_params, whole) : null,
   documentCount: Number(r.document_count ?? 0),
   maxPages: r.max_pages,
   syncIntervalHours: r.sync_interval_hours,
@@ -1494,7 +1496,7 @@ export async function deleteSource(sql: Tx, tenantId: string, id: string, by: st
 export async function queueSourceSync(sql: Tx, tenantId: string, id: string, payload: Record<string, unknown> = {}, exclusive = false): Promise<boolean> {
   const rows = await sql`
     WITH queued AS (
-      UPDATE knowledge_sources SET status = 'queued', last_error = NULL, last_error_code = NULL, last_error_params = NULL, updated_at = now()
+      UPDATE knowledge_sources SET status = 'queued', last_error = NULL, last_error_code = NULL, last_error_params = NULL, last_error_code_for = NULL, updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${id} AND status NOT IN ('queued', 'running')
         AND NOT (${exclusive} AND EXISTS (
           SELECT 1 FROM jobs
@@ -1519,6 +1521,7 @@ export async function setSourceStatus(
   await sql`
     UPDATE knowledge_sources SET status = ${status}, last_error = ${error}, updated_at = now(),
       last_error_code = ${failed?.code ?? null}, last_error_params = ${failed ? sql.json(failed.params as never) : null},
+      last_error_code_for = ${failed ? syncErrorKey(error) : null},
       last_ingested_at = CASE WHEN ${status} = 'succeeded' THEN now() ELSE last_ingested_at END,
       -- Kept through retries until a good read; one older than the last good read (left by an older version) restarts.
       failing_since = CASE

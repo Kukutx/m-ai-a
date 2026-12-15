@@ -73,9 +73,9 @@ describe.skipIf(!DB)("migration 044: when a source's reads started failing, on d
     expect(await hasColumn()).toBe(true);
     const tenantId = await createTenant(sql, "Comune");
     const failing = await feed(tenantId);
-    // Failing for 30 hours, last tried now.
-    await setSourceStatus(sql, tenantId, failing, "failed", "HTTP 500");
-    await sql`UPDATE knowledge_sources SET failing_since = now() - interval '30 hours' WHERE id = ${failing}`;
+    // Failing for 30 hours, last tried now, as that version wrote it (this version's setSourceStatus also writes columns
+    // of later migrations).
+    await sql`UPDATE knowledge_sources SET status = 'failed', last_error = 'HTTP 500', updated_at = now(), failing_since = now() - interval '30 hours' WHERE id = ${failing}`;
     const before = await since(tenantId, failing);
 
     expect(await migrate(sql)).toEqual(FROM_ADDED);

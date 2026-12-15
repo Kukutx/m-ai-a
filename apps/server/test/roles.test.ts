@@ -97,7 +97,7 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/sources",
   "GET /v1/admin/sources/{id}",
   "GET /v1/admin/sources/{id}/answers",
-  // The same answers as a CSV file (1.0.51).
+  // The same answers as a CSV file (1.0.52).
   "GET /v1/admin/sources/{id}/answers/export",
   "GET /v1/admin/sources/{id}/documents",
   "GET /v1/admin/usage",

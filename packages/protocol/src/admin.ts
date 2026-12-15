@@ -1641,13 +1641,15 @@ export const SourceNoAnswerReason = z.enum(["timeout", "refused", "not_found", "
 export type SourceNoAnswerReason = z.infer<typeof SourceNoAnswerReason>;
 
 /**
- * Why the last sync of a source failed (1.0.51, C08): a code with its figures, for clients to word in their own
+ * Why the last sync of a source failed (1.0.52, C08): a code with its figures, for clients to word in their own
  * language with what to do; `lastError` keeps the server's own words, for "Technical details". Null when the last
  * sync did not fail, and when the server could not tell why (clients then say only that it failed). Addresses are
  * shown as `url` is to the caller (only the origin for roles that may not see the whole of it).
  * - `site_unreachable`: the site, the API or the feed gave no answer at `url` (its origin for a website), `reason` why;
  * - `private_network`: `url` is on a private network, which the server does not call unless
  *   INGEST_ALLOW_PRIVATE_NETWORKS=true; `reserved_address`: `url` is reserved (a cloud metadata service), never called;
+ * - `address_not_allowed`: the source's address, or one the site redirected to, has a user name and password in it
+ *   (`reason` `credentials`) or is not http or https (`protocol`), so it was not called;
  * - `http_status`: `url` (the sitemap, llms.txt, the single page, the API or the feed) answered HTTP `status`;
  * - `robots_unreachable`: the website's robots.txt at `url` answered HTTP `status` (a server error or 429), so its
  *   rules are unknown and no page was read;
@@ -1671,6 +1673,7 @@ export const SourceSyncError = z.discriminatedUnion("code", [
   z.object({ code: z.literal("site_unreachable"), params: z.object({ url: z.string(), reason: SourceNoAnswerReason }) }),
   z.object({ code: z.literal("private_network"), params: z.object({ url: z.string() }) }),
   z.object({ code: z.literal("reserved_address"), params: z.object({ url: z.string() }) }),
+  z.object({ code: z.literal("address_not_allowed"), params: z.object({ reason: z.enum(["credentials", "protocol"]) }) }),
   z.object({ code: z.literal("http_status"), params: z.object({ status: z.number().int(), url: z.string() }) }),
   z.object({ code: z.literal("robots_unreachable"), params: z.object({ status: z.number().int(), url: z.string() }) }),
   z.object({ code: z.literal("throttled"), params: z.object({ status: z.number().int() }) }),
@@ -1700,7 +1703,7 @@ export const KnowledgeSource = z.object({
   status: IngestStatus,
   /** What the last sync had to say, in the server's own words: why it failed, or what it read only in part. */
   lastError: z.string().nullable(),
-  /** Why the last sync failed, as a code with its figures (1.0.51, see SourceSyncError); null otherwise. Left out before 1.0.51. */
+  /** Why the last sync failed, as a code with its figures (1.0.52, see SourceSyncError); null otherwise. Left out before 1.0.52. */
   syncError: SourceSyncError.nullable().optional(),
   documentCount: z.number().int(),
   /** Pages fetched at most per crawl (sitemap, llms.txt and website sources). */
@@ -1909,11 +1912,16 @@ export type VerifiedAnswer = z.infer<typeof VerifiedAnswer>;
 
 export const VERIFIED_QUESTION_MAX = 2000;
 export const VERIFIED_ANSWER_MAX = 20_000;
-/** Rows saved at most by one import, in one transaction: a JSON request's `items`, a file's valid rows (1.0.51). */
+/** Rows saved at most by one import, in one transaction: a JSON request's `items`; a file's valid rows are saved in such batches (1.0.52). */
 export const VERIFIED_IMPORT_ROWS_MAX = 1000;
-/** Largest file of verified answers the server reads (1.0.51): 5 MB. */
+/**
+ * Valid rows one file of verified answers may hold (1.0.52): 5000, as many as the documents a crawl or an API source
+ * reads at most (SOURCE_MAX_PAGES). Each new or changed row costs one embeddings request, so 5000 rows take minutes.
+ */
+export const ANSWERS_FILE_ROWS_MAX = 5000;
+/** Largest file of verified answers the server reads (1.0.52): 5 MB. */
 export const ANSWERS_FILE_MAX_BYTES = 5 * 1024 * 1024;
-/** Longest column name of an export of verified answers (1.0.51). */
+/** Longest column name of an export of verified answers (1.0.52). */
 export const ANSWERS_EXPORT_HEADER_MAX = 60;
 
 export const VerifiedAnswerInput = z.object({
@@ -1977,7 +1985,7 @@ export const VerifiedAnswerImportResult = z.object({
 export type VerifiedAnswerImportResult = z.infer<typeof VerifiedAnswerImportResult>;
 
 /**
- * Export of a source's verified answers as a CSV file (1.0.51): `separator` (`semicolon` for spreadsheets that expect
+ * Export of a source's verified answers as a CSV file (1.0.52): `separator` (`semicolon` for spreadsheets that expect
  * `;`, as Excel in languages with a decimal comma) and the column names of the first row, in the person's language
  * (default `question` and `answer`).
  */
@@ -1989,11 +1997,22 @@ export const AnswersExportQuery = z.object({
 export type AnswersExportQuery = z.infer<typeof AnswersExportQuery>;
 
 /**
- * Why a row of an imported file was left out (1.0.51): `unclosed_quote` (a quotation mark is not closed, so the rest
+ * Why a row of an imported file was left out (1.0.52): `unclosed_quote` (a quotation mark is not closed, so the rest
  * of the file was read as one cell), `question_missing`, `answer_missing`, `question_too_long` and `answer_too_long`
- * (with `params.length` and `params.max`, in characters), `not_text` (control characters a text has not).
+ * (with `params.length` and `params.max`, in characters), `not_text` (control characters a text has not),
+ * `extra_columns` (more than two cells, in a file whose first row does not name the question and answer columns),
+ * `duplicate_question` (a later row, `params.row`, has the same first question line and was imported instead).
  */
-export const VerifiedAnswerFileSkipCode = z.enum(["unclosed_quote", "question_missing", "answer_missing", "question_too_long", "answer_too_long", "not_text"]);
+export const VerifiedAnswerFileSkipCode = z.enum([
+  "unclosed_quote",
+  "question_missing",
+  "answer_missing",
+  "question_too_long",
+  "answer_too_long",
+  "not_text",
+  "extra_columns",
+  "duplicate_question",
+]);
 export type VerifiedAnswerFileSkipCode = z.infer<typeof VerifiedAnswerFileSkipCode>;
 
 /**
@@ -2004,13 +2023,15 @@ export const VerifiedAnswerFileSkip = z.object({
   row: z.number().int().nullable(),
   line: z.number().int().nullable(),
   code: VerifiedAnswerFileSkipCode,
-  params: z.object({ length: z.number().int(), max: z.number().int() }).optional(),
+  params: z.union([z.object({ length: z.number().int(), max: z.number().int() }), z.object({ row: z.number().int() })]).optional(),
 });
 export type VerifiedAnswerFileSkip = z.infer<typeof VerifiedAnswerFileSkip>;
 
 /**
- * An imported file of verified answers (1.0.51): its valid rows were saved in one transaction (`created`, `updated`,
- * `unchanged`); `skippedCount` rows were left out, of which `skipped` lists the first 1000 in the file's order.
+ * An imported file of verified answers (1.0.52): its valid rows were saved in batches of VERIFIED_IMPORT_ROWS_MAX, each
+ * in its own transaction (`created`, `updated`, `unchanged`); `skippedCount` rows were left out, of which `skipped`
+ * lists the first 1000 in the file's order. An import stopped midway keeps the batches saved: importing the same file
+ * again completes it (its rows replace the answers with the same first question line).
  */
 export const VerifiedAnswerFileImportResult = z.object({
   created: z.number().int(),

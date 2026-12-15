@@ -7,8 +7,8 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ANSWERS_FILE_MAX_BYTES,
+  ANSWERS_FILE_ROWS_MAX,
   VERIFIED_ANSWER_MAX,
-  VERIFIED_IMPORT_ROWS_MAX,
   VERIFIED_QUESTION_MAX,
   type KnowledgeSource,
   type VerifiedAnswer,
@@ -336,7 +336,7 @@ function ImportFile({ source: s, onImported }: { source: KnowledgeSource; onImpo
       </h3>
       <p id="answers-import-hint" className="text-sm text-muted-foreground">
         {t("Two columns: question and answer. More ways to ask a question go on extra lines of its cell. A row with a question that already exists replaces its answer.")}{" "}
-        {t("CSV or TSV, up to {0} and {1} rows.", formats(lang).bytes(ANSWERS_FILE_MAX_BYTES), num(VERIFIED_IMPORT_ROWS_MAX))}
+        {t("CSV or TSV, up to {0} and {1} rows.", formats(lang).bytes(ANSWERS_FILE_MAX_BYTES), num(ANSWERS_FILE_ROWS_MAX))}
       </p>
       <input
         ref={input}
@@ -399,11 +399,18 @@ function ImportRefused({ error }: { error: unknown }) {
     return (
       <Alert variant="destructive">
         <AlertTriangle />
-        <AlertDescription>{t("The file has {0} rows: at most {1} are imported at once. Split it into smaller files.", num(d.rows ?? 0), num(d.limit ?? VERIFIED_IMPORT_ROWS_MAX))}</AlertDescription>
+        <AlertDescription>{t("The file has {0} rows to import: one file holds at most {1}. Split it into smaller files.", num(d.rows ?? 0), num(d.limit ?? ANSWERS_FILE_ROWS_MAX))}</AlertDescription>
       </Alert>
     );
   }
-  return <ErrorNotice error={error} />;
+  // Refused whole (4xx): nothing was saved. Otherwise it may have stopped between two batches, with the earlier ones saved.
+  const midway = !(error instanceof ApiError) || error.status >= 500;
+  return (
+    <>
+      <ErrorNotice error={error} />
+      {midway ? <p className="text-sm">{t("Rows saved before the stop are kept. Import the same file again to finish: its rows replace those answers, with no doubles.")}</p> : null}
+    </>
+  );
 }
 
 function DeleteAnswer({ source: s, answer: a, onClose, onDeleted }: { source: KnowledgeSource; answer: VerifiedAnswer; onClose: () => void; onDeleted: () => Promise<void> }) {

@@ -3,8 +3,11 @@
  * CRLF line ends, and text cells quoted and kept as text.
  */
 
-/** A text that starts like a formula in a spreadsheet: = + - @, a tab or a carriage return. */
-export const CSV_FORMULA = /^[=+\-@\t\r]/;
+/**
+ * A text that starts like a formula in a spreadsheet (= + - @, a tab or a carriage return), also after apostrophes:
+ * "'=A1" gets one more, so an import that removes the export's apostrophe gives it back as it was.
+ */
+export const CSV_FORMULA = /^'*[=+\-@\t\r]/;
 
 /** A text cell: quoted, and with a leading apostrophe when it starts like a formula, so a spreadsheet shows it as text. */
 export const csvCell = (value: string): string => `"${(CSV_FORMULA.test(value) ? `'${value}` : value).replace(/"/g, '""')}"`;
@@ -14,4 +17,4 @@ export const csvSeparator = (separator: "comma" | "semicolon"): string => (separ
 
 /** A whole file of text cells, the first row included. */
 export const csvFile = (rows: string[][], separator: "comma" | "semicolon"): string =>
-  `﻿${rows.map((r) => r.map(csvCell).join(csvSeparator(separator))).join("\r\n")}\r\n`;
+  `\uFEFF${rows.map((r) => r.map(csvCell).join(csvSeparator(separator))).join("\r\n")}\r\n`;

@@ -110,7 +110,7 @@ export function inScope(url: string, scope: { origin: string; prefix: string }):
 export class RobotsUnreachable extends Error {
   constructor(
     message: string,
-    /** The HTTP status robots.txt answered (1.0.51). */
+    /** The HTTP status robots.txt answered (1.0.52). */
     readonly status?: number,
   ) {
     super(message);
@@ -121,7 +121,7 @@ export class RobotsUnreachable extends Error {
 export class SiteUnreachable extends Error {
   constructor(
     message: string,
-    /** The site's origin, and why it gave no answer, as a code (1.0.51; see noAnswerReason). */
+    /** The site's origin, and why it gave no answer, as a code (1.0.52; see noAnswerReason). */
     readonly origin?: string,
     readonly reason?: NoAnswerReason,
   ) {

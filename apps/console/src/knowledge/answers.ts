@@ -55,11 +55,15 @@ export function skipReason({ t, lang }: Words, s: Pick<VerifiedAnswerFileSkip, "
     case "answer_missing":
       return t("no answer");
     case "question_too_long":
-      return s.params ? t("the question is too long ({0} of {1} characters)", num(s.params.length), num(s.params.max)) : t("the question is too long");
+      return s.params && "length" in s.params ? t("the question is too long ({0} of {1} characters)", num(s.params.length), num(s.params.max)) : t("the question is too long");
     case "answer_too_long":
-      return s.params ? t("the answer is too long ({0} of {1} characters)", num(s.params.length), num(s.params.max)) : t("the answer is too long");
+      return s.params && "length" in s.params ? t("the answer is too long ({0} of {1} characters)", num(s.params.length), num(s.params.max)) : t("the answer is too long");
     case "not_text":
       return t("it holds characters that are not text");
+    case "extra_columns":
+      return t("more than two columns: add a first row that names the question and answer columns, or remove the others");
+    case "duplicate_question":
+      return s.params && "row" in s.params ? t("the same question is in row {0}, which was imported instead", num(s.params.row)) : t("the same question is in a later row, which was imported instead");
     default:
       return t("not valid");
   }

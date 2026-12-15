@@ -277,7 +277,7 @@
   "The documents could not be loaded": "Non è stato possibile caricare i documenti",
   "The feed answered no items, so its last items were kept.": "Il feed non ha restituito elementi, quindi sono stati mantenuti gli ultimi.",
   "The feed has no items.": "Il feed non ha elementi.",
-  "The file has {0} rows: at most {1} are imported at once. Split it into smaller files.": "Il file ha {0} righe: se ne importano al massimo {1} alla volta. Dividilo in file più piccoli.",
+  "The file has {0} rows to import: one file holds at most {1}. Split it into smaller files.": "Il file ha {0} righe da importare: un file ne contiene al massimo {1}. Dividilo in file più piccoli.",
   "The file has too much content to read whole: split it into smaller files.": "Il file ha troppo contenuto per essere letto per intero: dividilo in file più piccoli.",
   "The knowledge sources could not be loaded": "Non è stato possibile caricare le fonti",
   "The list changed meanwhile: your acceptance was not sent. Check the new one.": "L'elenco è cambiato nel frattempo: la tua accettazione non è stata inviata. Controlla quello nuovo.",
@@ -332,5 +332,12 @@
   "When the API gives the event's last day in a field of its own.": "Quando l'API dà l'ultimo giorno dell'evento in un campo a sé.",
   "Where the list is in the response, as a dotted path (e.g. data.items). Leave empty when the response is the list itself.": "Dove si trova l'elenco nella risposta, come percorso in notazione a punti (ad esempio data.items). Lascia vuoto se la risposta è già l'elenco.",
   "Who can read it": "Chi può leggerla",
-  "Your acceptance was not sent. If someone else accepted this list, the sync under way may remove the documents shown. Check the source when it has ended.": "La tua accettazione non è stata inviata. Se qualcun altro ha accettato questo elenco, l'aggiornamento in corso può eliminare i documenti indicati. Controlla la fonte quando sarà terminato."
+  "Your acceptance was not sent. If someone else accepted this list, the sync under way may remove the documents shown. Check the source when it has ended.": "La tua accettazione non è stata inviata. Se qualcun altro ha accettato questo elenco, l'aggiornamento in corso può eliminare i documenti indicati. Controlla la fonte quando sarà terminato.",
+  "Rows saved before the stop are kept. Import the same file again to finish: its rows replace those answers, with no doubles.": "Le righe salvate prima dell'interruzione restano. Importa di nuovo lo stesso file per completare: le sue righe sostituiscono quelle risposte, senza doppioni.",
+  "more than two columns: add a first row that names the question and answer columns, or remove the others": "più di due colonne: aggiungi una prima riga che indichi le colonne della domanda e della risposta, oppure elimina le altre",
+  "the same question is in row {0}, which was imported instead": "la stessa domanda è nella riga {0}, importata al suo posto",
+  "the same question is in a later row, which was imported instead": "la stessa domanda è in una riga successiva, importata al suo posto",
+  "The address, or one the site sent the sync on to, has a user name and password in it, which are never sent.": "L'indirizzo, o uno a cui il sito ha rimandato, contiene un nome utente e una password, che non vengono mai inviati.",
+  "Enter the address without them (Edit): a site that needs a sign-in cannot be read this way.": "Inserisci l'indirizzo senza di essi (Modifica): un sito che richiede l'accesso non si può leggere in questo modo.",
+  "The address, or one the site sent the sync on to, is not a web address (http or https).": "L'indirizzo, o uno a cui il sito ha rimandato, non è un indirizzo web (http o https)."
 }
