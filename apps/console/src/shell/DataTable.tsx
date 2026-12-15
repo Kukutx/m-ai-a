@@ -10,6 +10,8 @@ export interface Column<T> {
   cell: (row: T) => React.ReactNode;
   /** A figure: aligned right. */
   numeric?: boolean;
+  /** A value of several parts or lines: on phones it sits under its label, aligned with it, not at the right. */
+  stack?: boolean;
 }
 
 export function DataTable<T>({ label, rows, rowKey, columns }: { label: string; rows: readonly T[]; rowKey: (row: T) => string; columns: readonly Column<T>[] }) {
@@ -23,12 +25,19 @@ export function DataTable<T>({ label, rows, rowKey, columns }: { label: string; 
             <div className="break-words">{first.cell(r)}</div>
             <dl className="mt-2 flex flex-col gap-1.5 text-sm">
               {/* Label left, value right; a long value moves under its label instead of squeezing it. */}
-              {rest.map((c) => (
-                <div key={c.head} className="flex flex-wrap justify-between gap-x-4">
-                  <dt className="text-muted-foreground">{c.head}</dt>
-                  <dd className="ms-auto text-right">{c.cell(r)}</dd>
-                </div>
-              ))}
+              {rest.map((c) =>
+                c.stack ? (
+                  <div key={c.head} className="flex flex-col gap-1">
+                    <dt className="text-muted-foreground">{c.head}</dt>
+                    <dd>{c.cell(r)}</dd>
+                  </div>
+                ) : (
+                  <div key={c.head} className="flex flex-wrap justify-between gap-x-4">
+                    <dt className="text-muted-foreground">{c.head}</dt>
+                    <dd className="ms-auto text-right">{c.cell(r)}</dd>
+                  </div>
+                ),
+              )}
             </dl>
           </li>
         ))}
