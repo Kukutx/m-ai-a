@@ -135,14 +135,16 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       const { before, row, greeting } = await locked(c, async (tx, conv) => {
         const { name, own } = await operatorName(tx, conv, actor, body.displayName ?? ownStoredName(conv, actor));
         const fresh = !(conv.mode === "human" && handledBy(conv, actor, name));
-        // Whoever already wrote to the visitor under this name (a greeting, a reply) does not say hello again, also after
-        // handing the request back and taking it once more.
-        const known = fresh && (await tx`SELECT 1 FROM messages WHERE conversation_id = ${conv.id} AND role = 'assistant' AND author_name = ${name} LIMIT 1`).length > 0;
+        // Whoever already wrote to the visitor (a greeting, a reply) does not say hello again, also after handing the
+        // request back and taking it once more under another name. Rows from before 1.0.51 carry only the name.
+        const known = fresh && (await tx`
+          SELECT 1 FROM messages WHERE conversation_id = ${conv.id} AND role = 'assistant'
+            AND (author_id = ${actor.id} OR (author_id IS NULL AND author_name = ${name})) LIMIT 1`).length > 0;
         const row = await takeOver(tx, actor, conv, name, body.force);
         // A new person on the conversation says hello as themselves (never under the team's name: "I'm Support team"
         // says nothing); taking it over again changes nothing for the visitor.
         const text = fresh && own && !known ? await greetingFor(tx, row, name) : null;
-        const greeting = text ? await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: text, status: "complete", authorName: name }) : null;
+        const greeting = text ? await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: text, status: "complete", authorName: name, authorId: actor.id }) : null;
         return { before: conv, row, greeting };
       });
       await afterTakeOver(before, row);
@@ -176,7 +178,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
           const [renamed] = await tx<ConversationRow[]>`UPDATE conversations SET assignee_name = ${name} WHERE id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}`;
           row = renamed!;
         }
-        const msg = await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: body.content, status: "complete", authorName: name });
+        const msg = await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: body.content, status: "complete", authorName: name, authorId: actor.id });
         await tx`UPDATE conversations SET updated_at = now() WHERE id = ${conv.id}`;
         return { before: conv, row, msg };
       });

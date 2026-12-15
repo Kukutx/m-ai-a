@@ -7,12 +7,15 @@
 -- tenants.takeover_greeting: the message a person sends by itself on taking a request over, {"enabled", "texts": {lang: text}};
 --   null = on, with the built-in text of the visitor's language.
 -- saved_replies: the team's quick replies (owner_id null) and each person's own, per language (null = any).
--- Additive: older versions ignore all five. No default on existing tables, nothing rewritten; lock waited for at most 5 s.
+-- messages.author_id: who wrote a person's message (console user or API key id), so a person greets a visitor once
+--   whatever name they use; null on older rows and on the visitor's and the AI's messages.
+-- Additive: older versions ignore all six. No default on existing tables, nothing rewritten; lock waited for at most 5 s.
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE console_users ADD COLUMN IF NOT EXISTS widget_scope text[];
 ALTER TABLE console_users ADD COLUMN IF NOT EXISTS public_name text;
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS inbox_stale_hours integer;
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS takeover_greeting jsonb;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS author_id text;
 CREATE TABLE IF NOT EXISTS saved_replies (
   id         text PRIMARY KEY,
   tenant_id  text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,

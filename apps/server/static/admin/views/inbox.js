@@ -468,7 +468,7 @@ export async function inbox(main) {
   const filtersButton =
     widgets.length > 1 || assistants.length > 1
       ? h("button", {
-          class: `btn ghost${filterCount ? " on" : ""}`,
+          class: `btn ghost ib-filters-btn${filterCount ? " on" : ""}`,
           type: "button",
           "aria-expanded": String(!filters.hidden),
           text: filterCount ? tx("Filters ({0})", fmtNumber(filterCount)) : tx("Filters"),

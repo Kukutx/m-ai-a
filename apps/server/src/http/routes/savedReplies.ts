@@ -8,7 +8,7 @@ import { z } from "zod";
 import { SavedReply, SavedReplyExamples, SavedReplyInput, SavedReplyOrder, SavedReplyPatch, TakeoverGreeting, TakeoverGreetingInput } from "@m-ai-a/protocol";
 import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
-import { organizationAddress, readGreeting } from "../../inbox/greeting.js";
+import { assistantForms, readGreeting, teamForm } from "../../inbox/greeting.js";
 import { examplesFor } from "../../inbox/savedReplyExamples.js";
 import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
 import { badRequest, forbidden, notFound } from "../../lib/errors.js";
@@ -108,12 +108,12 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "get", path: "/v1/admin/saved-replies/greeting", tag: A, summary: "The greeting sent on taking a request over",
       description:
         "1.0.51. What a person says to the visitor by themselves on taking a request over, as that person: on by default with `defaults`, " +
-        "in the form of address (tu or Lei) of the organization's assistants when they all use one; each take-over uses its assistant's.",
+        "in the team's form of address (tu or Lei), the same in every conversation and in the example quick replies: the organization's assistants' when they all use one, else formal.",
       auth: "admin", response: { status: 200, schema: TakeoverGreeting },
     },
     async (c) => {
       const [t] = await sql<{ g: unknown }[]>`SELECT takeover_greeting AS g FROM tenants WHERE id = ${tid(c)}`;
-      return c.json(readGreeting(t?.g, await organizationAddress(sql, tid(c))));
+      return c.json(readGreeting(t?.g, await assistantForms(sql, tid(c))));
     });
 
   route(app, {
@@ -130,18 +130,18 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
       }
       const value = { enabled: body.enabled, texts: body.texts };
       await sql`UPDATE tenants SET takeover_greeting = ${sql.json(value)} WHERE id = ${tid(c)}`;
-      return c.json(readGreeting(value, await organizationAddress(sql, tid(c))));
+      return c.json(readGreeting(value, await assistantForms(sql, tid(c))));
     });
 
   route(app, {
       method: "post", path: "/v1/admin/saved-replies/examples", tag: A, summary: "Add the ready-made quick replies for a public office",
       description:
         "1.0.51. Seven short replies in Italian, English or Chinese (checking, a detail needed, online service, appointment, no personal data in chat, still there?, closing), " +
-        "in the form of address (tu or Lei) of the organization's assistants when they all use one, else in the language's usual one.",
+        "in the team's form of address (tu or Lei), the same as the take-over greeting: the organization's assistants' when they all use one, else formal.",
       auth: "admin", body: SavedReplyExamples, response: { status: 201, schema: z.array(SavedReply) },
     },
     async (c, { body }) => {
-      const list = examplesFor(body.language, await organizationAddress(sql, tid(c)));
+      const list = examplesFor(body.language, teamForm(await assistantForms(sql, tid(c)), body.language));
       const rows = await sql.begin(async (tx) => {
         const { owner, position } = await place(c, tx, body.personal, list.length);
         const out: Row[] = [];

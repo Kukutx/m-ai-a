@@ -148,15 +148,8 @@ function rememberOrganizations(email, orgs) {
     // Storage refused: the menu offers no switch.
   }
 }
-/**
- * An organization's name to show, or a stand-in: the server names one whose account has a second factor only once
- * signed in there (then learnOrganizationName keeps it).
- */
-export function organizationName(o, orgs = [o]) {
-  if (o.name) return o.name;
-  const unnamed = orgs.filter((x) => !x.name);
-  return unnamed.length > 1 ? tx("Organization {0} with two-step verification", unnamed.indexOf(o) + 1) : tx("Organization with two-step verification");
-}
+/** An organization's name to show; its id when the server gave none. */
+export const organizationName = (o) => o.name || o.id;
 /** Keeps the name of the organization signed in to, for the switch menu. */
 export function learnOrganizationName(email, id, name) {
   const orgs = knownOrganizations(email);
@@ -594,7 +587,7 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
   const offer = (orgs, current = null) => {
     choice.replaceChildren(
       h("legend", { text: tx("Organization") }),
-      ...orgs.map((o) => h("label", { class: "check" }, h("input", { type: "radio", name: "organization", value: o.id, checked: o.id === current }), h("span", { dir: "auto", text: organizationName(o, orgs) }))),
+      ...orgs.map((o) => h("label", { class: "check" }, h("input", { type: "radio", name: "organization", value: o.id, checked: o.id === current }), h("span", { dir: "auto", text: organizationName(o) }))),
     );
     choice.hidden = false;
     tenantField.hidden = true;

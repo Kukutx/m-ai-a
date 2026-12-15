@@ -84,7 +84,7 @@ function scopeDialog(u, widgets) {
   const form = h(
     "form",
     {
-      class: "form",
+      class: "form tm-scope-form",
       onsubmit: (e) =>
         busySubmit(e, async () => {
           msg.replaceChildren();

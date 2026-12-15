@@ -3428,9 +3428,9 @@ export const ConsoleUserPatch = z.object({
 }).partial();
 
 /**
- * A quick reply for the inbox (1.0.51): text a person inserts into a reply and edits before sending. `{operator}`,
- * `{site}` and `{visitor}` are filled in by the console when inserted (the name visitors see, the site's name, a
- * signed-in visitor's name; empty when unknown). Team replies are shared; personal ones belong to one person.
+ * A quick reply for the inbox (1.0.51): text a person inserts into a reply and edits before sending. `{operator}` is
+ * filled in by the console when inserted (the name visitors see); any other text stays as written. Team replies are
+ * shared; personal ones belong to one person.
  */
 export const SavedReply = z.object({
   id: Id,

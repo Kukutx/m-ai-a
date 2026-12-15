@@ -1,8 +1,8 @@
 {
+"{0}: a person answers under this name: not a name for the AI assistant or a bot.": "{0}: con questo nome risponde una persona, non può essere il nome dell'assistente IA o di un bot.",
+"{0}: visitors would see this e-mail address: write a name.": "{0}: i visitatori vedrebbero questo indirizzo e-mail: scrivi un nome.",
 "One sentence that spoke as the assistant or about the search was left out: check nothing is missing.": "È stata tolta una frase che parlava come l'assistente o della ricerca: controlla che non manchi nulla.",
 "{0} sentences that spoke as the assistant or about the search were left out: check nothing is missing.": "Sono state tolte {0} frasi che parlavano come l'assistente o della ricerca: controlla che non manchi nulla.",
-"Organization with two-step verification": "Organizzazione con verifica in due passaggi",
-"Organization {0} with two-step verification": "Organizzazione {0} con verifica in due passaggi",
 "Export the last 30 days:": "Esporta gli ultimi 30 giorni:",
 "Visitors see you as {0}": "I visitatori ti vedono come {0}",
 "Visitors see the team's name": "I visitatori vedono il nome del team",
