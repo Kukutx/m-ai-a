@@ -294,6 +294,38 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
       expect(r.body.error.details.reason).toBe("console_header");
     });
 
+    it("check 1: a browser extension's own page can neither keep the session alive nor confirm, and a framed page's request reads nothing", async () => {
+      const signedIn = await keySignIn(t.adminKey);
+      const cookie = cookieOf(signedIn)!;
+      const sid = signedIn.body.session.id as string;
+      await t.sql`UPDATE console_sessions SET last_seen_at = now() - interval '5 minutes' WHERE token_hash = ${sha256(cookie)}`;
+      const ext = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+      const confirm = { method: "POST", path: "/v1/admin/keys", body: { name: "from an extension", scopes: ["admin"] }, key: t.adminKey };
+      for (const [path, body] of [["/session/keep-alive", undefined], ["/session/confirm", confirm]] as const) {
+        for (const [what, h, reason] of [
+          // What Chrome and Edge send from an extension's page (measured in a frame trial, version 159 of both).
+          ["an extension's page", { origin: ext, "sec-fetch-site": "none" }, "fetch_site"],
+          ["an extension's Origin", { origin: ext }, "origin"],
+          ["no site (Sec-Fetch-Site: none)", { "sec-fetch-site": "none" }, "fetch_site"],
+        ] as const) {
+          const r = await admin(cookie, sid, "POST", path, { body, h });
+          expect(r.status, `${what}: ${path}`).toBe(403);
+          expect(r.body.error.details.reason, `${what}: ${path}`).toBe(reason);
+        }
+      }
+      // A page framed somewhere: its navigation may carry the cookie, never the console's header.
+      const framed = await admin(cookie, null, "GET", "/me", { h: { "x-m-ai-a-console": null, "sec-fetch-dest": "iframe", "sec-fetch-mode": "navigate" } });
+      expect(framed.status).toBe(403);
+      expect(framed.body.error.details.reason).toBe("console_header");
+      // None of them counted as use, and none left a proof.
+      expect((await rowOf(cookie))!.last_seen_at.getTime()).toBeLessThan(Date.now() - 4 * 60_000);
+      expect(await t.sql`SELECT 1 FROM console_session_proofs WHERE token_hash = ${sha256(cookie)}`).toHaveLength(0);
+      // The same calls from the console's page go through.
+      expect((await admin(cookie, sid, "POST", "/session/confirm", { body: confirm })).status).toBe(204);
+      expect((await admin(cookie, sid, "POST", "/session/keep-alive")).status).toBe(204);
+      expect((await rowOf(cookie))!.last_seen_at.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    });
+
     it("check 2: a request naming another session, or none, is refused with the session that is there now", async () => {
       const m = await minted("editor");
       for (const id of ["ses_someoneelse0000000000000", null]) {

@@ -1,11 +1,14 @@
-import { ConfirmAction, PasswordLinkResult } from "@m-ai-a/protocol";
+import { readdirSync } from "node:fs";
+import { join, relative } from "node:path";
+import { ATTACHMENT_MEDIA_TYPES, ConfirmAction, PasswordLinkResult } from "@m-ai-a/protocol";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { loadConfig } from "../src/config.js";
-import { createApp, DEMO_CSP } from "../src/http/app.js";
+import { CONSOLE_DIR, createApp, DEMO_CSP, resolveWidgetDir } from "../src/http/app.js";
 import { route, routeRegistry, SANDBOX_CSP, type RouteSpec } from "../src/http/define.js";
 import type { AppEnv } from "../src/http/env.js";
+import { resolveNewConsoleDir } from "../src/http/newConsole.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices, type Services } from "../src/services.js";
@@ -69,6 +72,37 @@ const OUTSIDE: Record<string, "redirect" | "product file" | "json" | "mcp"> = {
   "PATCH /mcp": "mcp",
   "DELETE /mcp": "mcp",
 };
+
+/**
+ * Where each handler of product files serves from, and its pages' addresses besides the files' own. A page of this
+ * server is never framed (docs/access.md): framed in a browser extension's panel that may reach this host, it would get
+ * the console's cookie (a frame trial measured it).
+ */
+const SERVED: Record<string, { dir?: string; prefix?: string; urls: string[] }> = {
+  "GET /admin/*": { dir: join(CONSOLE_DIR, "admin"), prefix: "/admin/", urls: ["/admin/"] },
+  "GET /console/*": { dir: resolveNewConsoleDir(undefined), prefix: "/console/", urls: ["/console/", "/console/widgets/wid_1"] },
+  "GET /widget/*": { dir: resolveWidgetDir(undefined), prefix: "/widget/", urls: [] },
+  "GET /demo": { urls: ["/demo"] },
+  "GET /demo/demo.js": { urls: ["/demo/demo.js"] },
+  "GET /admin/vendor/webauthn.js": { urls: ["/admin/vendor/webauthn.js"] },
+};
+
+/** Pages meant to be framed, with the reason. None: such a page belongs on another host than the console's. */
+const FRAMED: Record<string, string> = {};
+
+/** Answers a browser shows as a document of their own, which a page elsewhere could frame. */
+const PAGE = /^(?:text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/xml|application\/xml)\b/i;
+
+/** Every file under `dir` (none when it was not built). */
+function filesUnder(dir: string): string[] {
+  try {
+    return readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => relative(dir, join(e.parentPath, e.name)).replace(/\\/g, "/"));
+  } catch {
+    return [];
+  }
+}
 
 /** The text fields of a JSON schema, by name, at any depth. */
 function textFields(schema: unknown, out = new Set<string>(), seen = new Set<unknown>()): Set<string> {
@@ -170,6 +204,33 @@ describe("every route, as a console session in the cookie", () => {
     expect(api.headers.get("content-type")).toMatch(/^application\/json/);
     const ops = (await api.json()) as { paths: Record<string, Record<string, { "x-confirm"?: unknown }>> };
     for (const r of routes) expect(ops.paths[r.path]?.[r.method]?.["x-confirm"], name(r)).toEqual(r.confirm);
+  });
+
+  it("lets no page of this server be framed: every answer shown as a document says frame-ancestors 'none'", async () => {
+    const fileRoutes = Object.entries(OUTSIDE).filter(([, kind]) => kind === "product file").map(([k]) => k);
+    expect(fileRoutes.filter((k) => !SERVED[k]), "say in SERVED where these serve from").toEqual([]);
+    expect(Object.keys(SERVED).filter((k) => !fileRoutes.includes(k)), "no longer a handler of product files").toEqual([]);
+    const urls = Object.values(SERVED).flatMap((x) => [...x.urls, ...(x.dir ? filesUnder(x.dir).map((f) => `${x.prefix}${f}`) : [])]);
+    const pages: string[] = [];
+    const framable: string[] = [];
+    for (const url of urls) {
+      const r = await app.request(url);
+      if (!PAGE.test(r.headers.get("content-type") ?? "")) continue;
+      pages.push(url);
+      const policy = new Map((r.headers.get("content-security-policy") ?? "").split(";").map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k!, v.join(" ")]));
+      if (policy.get("frame-ancestors") !== "'none'" && !FRAMED[url]) framable.push(`${url} (${r.headers.get("content-security-policy") ?? "no rule"})`);
+    }
+    expect(framable, "a page meant to be framed goes on another host; else add frame-ancestors 'none' to its rule").toEqual([]);
+    expect(Object.keys(FRAMED).filter((u) => !pages.includes(u)), "no longer served").toEqual([]);
+    // The console's pages, the demo and the icons (the new console's when it is built: any address under it).
+    const built = filesUnder(SERVED["GET /console/*"]!.dir!).includes("index.html");
+    const expected = ["/admin/", "/admin/index.html", "/admin/icon.svg", "/demo", ...(built ? ["/console/", "/console/widgets/wid_1", "/console/index.html"] : [])];
+    expect(expected.filter((u) => !pages.includes(u))).toEqual([]);
+    expect(pages.length).toBeGreaterThanOrEqual(urls.filter((u) => /\.(?:html?|svg)$/.test(u)).length);
+    // The routes' own answers are never a document: none is declared as one, an attachment is never one, and one that
+    // were would still run and load nothing (the sandbox rule below).
+    expect(routes.filter((r) => [r.response.contentType, ...(r.response.also ?? []).map((a) => a.contentType)].some((t) => t && PAGE.test(t))).map(name)).toEqual([]);
+    expect(ATTACHMENT_MEDIA_TYPES.filter((t) => PAGE.test(t))).toEqual([]);
   });
 
   it("gives every answer of a route that is not JSON the sandbox rule: it never runs as a page here", async () => {
