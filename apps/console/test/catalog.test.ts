@@ -19,7 +19,12 @@ const files = (dir: string, ext = /\.(ts|tsx)$/): string[] =>
 
 const STR = String.raw`"((?:[^"\\]|\\.)*)"`;
 function usedKeys(): Set<string> {
-  const keys = new Set<string>();
+  // A text as the code means it: escapes such as \" read as the character.
+  const keys = new (class extends Set<string> {
+    override add(raw: string) {
+      return super.add(JSON.parse(`"${raw}"`) as string);
+    }
+  })();
   for (const f of files(KIT)) for (const m of readFileSync(f, "utf8").matchAll(new RegExp(String.raw`\bkitText\(\s*` + STR, "g"))) keys.add(m[1]!);
   for (const f of files(SRC)) {
     const s = readFileSync(f, "utf8");
