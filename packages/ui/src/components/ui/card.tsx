@@ -13,7 +13,7 @@ function Card({
       data-size={size}
       className={cn(
         // size="sm" (as shadcn's newer card): less space inside, for a figure or a short fact.
-        "group/card flex flex-col gap-6 rounded-xl border bg-card py-6 text-card-foreground shadow-sm data-[size=sm]:gap-3 data-[size=sm]:py-4",
+        "group/card flex flex-col gap-6 rounded-xl border bg-card py-6 text-card-foreground shadow-sm data-[size=sm]:gap-3 data-[size=sm]:py-4.5",
         className
       )}
       {...props}
@@ -26,7 +26,7 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="card-header"
       className={cn(
-        "@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-6 group-data-[size=sm]/card:px-4 has-data-[slot=card-action]:grid-cols-[1fr_auto] [.border-b]:pb-6",
+        "@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-6 group-data-[size=sm]/card:px-4.5 has-data-[slot=card-action]:grid-cols-[1fr_auto] [.border-b]:pb-6",
         className
       )}
       {...props}
@@ -34,18 +34,19 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-const cardTitleVariants = cva("leading-none font-semibold", {
+// m-ai-a: titles and figures in the heading font and colour (the designer's Outfit 600 for titles, 700 for figures).
+const cardTitleVariants = cva("font-heading leading-tight font-semibold text-heading", {
   variants: {
     variant: {
-      default: "",
+      default: "text-lg",
       /** A figure on a dashboard card: large, digits of equal width. */
-      figure: "text-2xl tabular-nums",
+      figure: "text-2xl leading-none font-bold tabular-nums",
       /**
        * m-ai-a: a long figure (two numbers, "98.765.432 / 12.345.678"), on one line in any card: smaller when the card
        * is narrow, up to the figure's size. The sizes follow the card's wrapper, `@container/figure`; without one, the
        * smallest.
        */
-      "figure-fit": "text-base tabular-nums @3xs/figure:text-xl @xs/figure:text-2xl",
+      "figure-fit": "text-base leading-none font-bold tabular-nums @3xs/figure:text-xl @xs/figure:text-2xl",
     },
   },
   defaultVariants: { variant: "default" },
@@ -93,7 +94,7 @@ function CardContent({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-content"
-      className={cn("px-6 group-data-[size=sm]/card:px-4", className)}
+      className={cn("px-6 group-data-[size=sm]/card:px-4.5", className)}
       {...props}
     />
   )
@@ -103,7 +104,7 @@ function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-footer"
-      className={cn("flex items-center px-6 group-data-[size=sm]/card:px-4 [.border-t]:pt-6", className)}
+      className={cn("flex items-center px-6 group-data-[size=sm]/card:px-4.5 [.border-t]:pt-6", className)}
       {...props}
     />
   )

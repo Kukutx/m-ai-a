@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import { consoleCss } from "../src/generate.ts";
 import {
   BRAND_FONT_FILES,
+  consolePairs,
   DEFAULT_THEME,
+  gradientPairs,
   measureAll,
   THEME_ATTRIBUTE,
   THEME_NAMES,
   THEMES,
   themeColors,
   themeOf,
+  themeShape,
   worstOnGradient,
 } from "../src/index.ts";
 
@@ -83,6 +86,20 @@ describe("the gradient", () => {
       expect(c["tint-from"]).toBe(c["tint-to"]);
     }
     expect(consoleCss()).toMatch(/\[data-console-theme="institutional"\] \{[^}]*--button-shadow: none;/);
+  });
+});
+
+describe("the decoration", () => {
+  // The designer's own gradient (chart areas, the chosen menu entry's tint, avatar circles without text) is kept as
+  // she drew it, so it is not held to text contrast: nothing may be written on it. The console's side of the rule
+  // (only on aria-hidden elements without text) is apps/console/test/catalog.test.ts.
+  it("is never under text: no text is measured on it and the buttons are not drawn with it", () => {
+    expect(consolePairs.filter((p) => /decor/.test(p.bg) || /decor/.test(p.fg)).map((p) => `${p.fg} on ${p.bg}`)).toEqual([]);
+    expect(gradientPairs.flatMap((p) => p.stops).filter((s) => /decor/.test(s))).toEqual([]);
+    for (const t of THEME_NAMES) {
+      const shape = themeShape(t);
+      for (const k of ["button-fill", "button-fill-hover", "tint-fill"]) expect(shape[k], `${t} ${k}`).not.toMatch(/decor/);
+    }
   });
 });
 

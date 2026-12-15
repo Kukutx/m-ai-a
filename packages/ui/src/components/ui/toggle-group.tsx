@@ -27,7 +27,8 @@ function ToggleGroup({
       data-variant={variant}
       data-size={size}
       className={cn(
-        "group/toggle-group flex w-fit items-center rounded-md data-[variant=outline]:shadow-xs",
+        // m-ai-a: outlined, the group is the groove of a segmented choice.
+        "group/toggle-group flex w-fit items-center rounded-md data-[variant=outline]:gap-0.5 data-[variant=outline]:rounded-xl data-[variant=outline]:bg-track data-[variant=outline]:p-1",
         className
       )}
       {...props}
@@ -48,6 +49,7 @@ function ToggleGroupItem({
 }: React.ComponentProps<typeof ToggleGroupPrimitive.Item> &
   VariantProps<typeof toggleVariants>) {
   const context = React.useContext(ToggleGroupContext)
+  const segmented = (context.variant || variant) === "outline"
 
   return (
     <ToggleGroupPrimitive.Item
@@ -59,8 +61,10 @@ function ToggleGroupItem({
           variant: context.variant || variant,
           size: context.size || size,
         }),
-        // m-ai-a: outlined items overlap by their border, so the chosen one shows its whole border above its neighbours.
-        "min-w-0 flex-1 shrink-0 rounded-none shadow-none first:rounded-l-md last:rounded-r-md focus:z-10 focus-visible:z-10 data-[state=on]:z-10 data-[variant=outline]:-ms-px data-[variant=outline]:first:ms-0",
+        // m-ai-a: a segment is a rounded item in the groove; other groups join their items into one bar.
+        segmented
+          ? "h-7.5 min-w-0 flex-1 shrink-0 rounded-lg px-3.5 focus:z-10 focus-visible:z-10"
+          : "min-w-0 flex-1 shrink-0 rounded-none shadow-none first:rounded-l-md last:rounded-r-md focus:z-10 focus-visible:z-10 data-[state=on]:z-10",
         className
       )}
       {...props}
