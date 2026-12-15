@@ -78,12 +78,20 @@ const FILES = (): [string, string][] => [
   [TOKENS_JS, classicTokensJs()],
 ];
 
+/**
+ * Whether two copies of the generated code are the same code. Node's type stripping blanks types with spaces, and
+ * where it puts them differs between Node versions (22 and 26 here, and between releases of 26), so the scripts are
+ * compared without their whitespace: a changed token, value or name still counts.
+ */
+export const sameCode = (a: string, b: string): boolean => a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
+
 /** The files that differ from what the generator writes now (none: up to date). */
 export function outdated(): string[] {
   return FILES()
     .filter(([file, want]) => {
       try {
-        return readFileSync(file, "utf8").replace(/\r\n/g, "\n") !== want;
+        const have = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+        return file === TOKENS_JS ? !sameCode(have, want) : have !== want;
       } catch {
         return true;
       }

@@ -318,7 +318,8 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .login label:has(>:is(input[name=adminKey],input[name=recovery]))::after{--field-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='15' r='4'/%3E%3Cpath d='m10.8 12.2 8.7-8.7M16 7l2.5 2.5M18.5 4.5 21 7'/%3E%3C/svg%3E")}
 /* The second factor's code: one field (it can be pasted), large spaced digits. */
 .login input[name=code]{height:4rem;padding:0 1.125rem;text-align:center;text-indent:.42em;font-family:var(--font-heading);font-size:1.875rem;font-weight:600;letter-spacing:.42em}
-.login input[name=code]::placeholder{letter-spacing:.42em}
+/* The empty field reads as empty: the placeholder colour in a light weight, unlike a typed code. */
+.login input[name=code]::placeholder{letter-spacing:.42em;font-weight:300;color:var(--placeholder)}
 .login input[readonly]{background:var(--code);color:var(--fg)}
 /* "Show" at the end of a password field, on the field's row of its label. */
 label.password-field>input{grid-row:2;grid-column:1;padding-right:5.25rem}
@@ -722,20 +723,20 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sf-peek,.sf-aside-close{display:none}
 .sf-tab{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;padding:8px 12px;border-radius:8px;color:var(--muted);cursor:pointer;font-weight:500;line-height:1.35}
 .sf-tab:hover{background:var(--hover);color:var(--fg)}
-.sf-tab[aria-selected=true]{background:var(--active);color:var(--active-fg);font-weight:600}
-.sf-tab:focus-visible{outline:2px solid var(--accent-ink);outline-offset:-2px}
+.sf-tab[aria-selected=true]{background:var(--fill-active);color:var(--active-fg);font-weight:600}
+.sf-tab:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .sf-tab-name{flex:1;min-width:0}
 .sf-mark{flex:none;min-width:1ch;font-weight:700;text-align:center}
-.sf-mark.changed{color:var(--accent-ink);font-size:20px;line-height:1}
+.sf-mark.changed{color:var(--accent);font-size:1.25rem;line-height:1}
 .sf-mark.bad{color:var(--danger)}
 .sf-main{min-width:0;overflow:auto;padding:28px 36px 40px;scroll-padding:24px}
 .sf-panel{max-width:760px;display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
 .sf-panel:focus{outline:none}
-.sf-head h3{margin:0;font-size:18px;line-height:1.3;font-weight:650;letter-spacing:-.005em}
-.sf-head p{margin:4px 0 0;font-size:13.5px}
+.sf-head h3{margin:0;font-size:1.125rem;line-height:1.3;font-weight:650;letter-spacing:-.005em}
+.sf-head p{margin:4px 0 0;font-size:.84375rem}
 .sf-body{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
 .sf-group{border:1px solid var(--border);border-radius:12px;padding:18px 20px 20px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;background:var(--panel)}
-.sf-group>h4{margin:0;font-size:14px;font-weight:650}
+.sf-group>h4{margin:0;font-size:.875rem;font-weight:650}
 .sf-group>h4+.sf-group-intro{margin-top:-12px}
 .sf-group-intro{margin:0}
 .sf-group:empty{display:none}
@@ -747,7 +748,7 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sf-panel .pause-box>.notice{margin:0}
 .sf-panel .pause-box>.row>:first-child{flex:1 1 12em;min-width:0}
 .sf-aside{min-width:0;border-left:1px solid var(--border);background:var(--bg);padding:24px 20px;overflow:auto;display:grid;gap:12px;align-content:start}
-.sf-aside-title{margin:0;font-size:12px;font-weight:600;color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
+.sf-aside-title{margin:0;font-size:.75rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 .sf-aside>.btn{justify-self:start}
 /* The assistant's test chat beside its settings: wider, and without a second frame inside the column. */
 .sf.with-aside:has(>.sf-aside>.pv){grid-template-columns:216px minmax(0,1fr) 380px}
@@ -768,8 +769,8 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sf-foot>.notice,.sf-foot>div:not(.sf-actions):not(:empty){margin:0;flex:1 1 100%}
 .sf-foot>div:empty{display:none}
 .sf-actions{margin-left:auto;display:flex;align-items:center;gap:14px}
-.sf-unsaved{color:var(--muted);font-size:13px}
-.sf-unsaved::before{content:"•";color:var(--accent-ink);font-weight:700;margin-right:6px}
+.sf-unsaved{color:var(--muted);font-size:.8125rem}
+.sf-unsaved::before{content:"•";color:var(--accent);font-weight:700;margin-right:6px}
 .sf-embed{display:grid;gap:18px}
 .sf-embed pre{margin:0}
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -780,23 +781,23 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .hint-line:has(>.check-hint){margin-left:24px}
 .one-line:not(.open){display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 :is(label,div):focus-within>.hint-line>.one-line,label:focus-within>.hint-line>.one-line{display:block}
-.hint-more{flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;border:1px solid var(--border-strong);background:var(--panel);color:var(--muted);font:600 11px/16px system-ui,sans-serif;padding:0;cursor:pointer;text-align:center}
+.hint-more{flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;border:1px solid var(--border-strong);background:var(--panel);color:var(--muted);font:600 .75rem/1rem var(--font-text);padding:0;cursor:pointer;text-align:center}
 .hint-more:hover{color:var(--fg);border-color:var(--muted)}
-.hint-more[aria-expanded=true]{background:var(--active);color:var(--active-fg);border-color:transparent}
+.hint-more[aria-expanded=true]{background:var(--fill-active);color:var(--active-fg);border-color:transparent}
 /* Contrast notes beside the accent colour: short lines, the warning with its one-click fix. */
-.accent-note{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:12.5px;color:var(--muted)}
+.accent-note{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:.78125rem;color:var(--muted)}
 .accent-note.warn{color:var(--warn)}
-.accent-note .btn{padding:3px 10px;font-size:12.5px}
-.btn.small{padding:4px 10px;font-size:13px}
+.accent-note .btn{padding:3px 10px;font-size:.78125rem}
+.btn.small{padding:4px 10px;font-size:.8125rem}
 @media (max-width:1180px){
   /* The form keeps the width; the preview opens over its right side. */
   .sf.with-aside,.sf.with-aside:has(>.sf-aside>.pv){grid-template-columns:200px minmax(0,1fr)}
   .sf-peek{display:block;margin:0 10px 14px}
-  .sf-aside{display:none;position:absolute;inset:0 0 0 auto;z-index:2;width:min(400px,calc(100% - 200px));box-shadow:-10px 0 28px rgba(15,23,42,.14)}
+  .sf-aside{display:none;position:absolute;inset:0 0 0 auto;z-index:2;width:min(400px,calc(100% - 200px));box-shadow:var(--shadow-lg)}
   .sf.peek>.sf-aside{display:grid}
   .sf.peek>.sf-aside:has(>.pv){display:flex}
-  .sf-aside>.sf-aside-close{display:block;position:absolute;top:14px;right:14px;z-index:1;width:32px;height:32px;padding:0;font-size:18px;line-height:1}
-  .sf-peek[aria-expanded=true]{background:var(--active);color:var(--active-fg);border-color:transparent}
+  .sf-aside>.sf-aside-close{display:block;position:absolute;top:14px;right:14px;z-index:1;width:32px;height:32px;padding:0;font-size:1.125rem;line-height:1}
+  .sf-peek[aria-expanded=true]{background:var(--fill-active);color:var(--active-fg);border-color:transparent}
   .sf-main{padding:22px 24px 32px}
 }
 @media (max-width:760px){
@@ -832,10 +833,10 @@ tbody tr{transition:background-color .1s}
 tbody tr td{transition:background-color .1s}
 /* A folded group (advanced settings): its title is the switch. */
 .sf-fold{padding:0;gap:0}
-.sf-fold>summary{display:flex;align-items:center;gap:8px;padding:14px 20px;cursor:pointer;font-weight:600;font-size:14px;list-style:none;border-radius:12px}
+.sf-fold>summary{display:flex;align-items:center;gap:8px;padding:14px 20px;cursor:pointer;font-weight:600;font-size:.875rem;list-style:none;border-radius:12px}
 .sf-fold>summary::-webkit-details-marker{display:none}
 .sf-fold>summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s;margin-right:2px}
 .sf-fold[open]>summary::before{transform:rotate(45deg)}
 .sf-fold>summary:hover{background:var(--hover)}
-.sf-fold>summary:focus-visible{outline:2px solid var(--accent-ink);outline-offset:-2px}
+.sf-fold>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .sf-fold-body{display:grid;gap:16px;padding:4px 20px 20px}

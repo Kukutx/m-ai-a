@@ -12,7 +12,7 @@ import { join } from "node:path";
 import * as tokens from "@m-ai-a/tokens";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_THEME, THEME_NAMES } from "../src/lib/consoleTheme.js";
-import { classicThemesCss, classicTokensJs, outdated, THEMES_CSS } from "../scripts/classicTheme.ts";
+import { classicThemesCss, classicTokensJs, outdated, sameCode, THEMES_CSS } from "../scripts/classicTheme.ts";
 // @ts-expect-error plain browser module without types
 import * as copy from "../static/admin/lib/tokens.js";
 // @ts-expect-error plain browser module without types
@@ -22,6 +22,11 @@ const ADMIN = join(import.meta.dirname, "..", "static", "admin");
 /** A stylesheet or script without its comments, which may name anything. */
 const uncommented = (text: string) => text.replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 const css = uncommented(readFileSync(join(ADMIN, "admin.css"), "utf8"));
+/** The console's other stylesheets (inbox.css…), held to the same rules; themes.css is generated. */
+const otherCss = readdirSync(ADMIN)
+  .filter((f) => f.endsWith(".css") && f !== "admin.css" && f !== "themes.css")
+  .map((f) => uncommented(readFileSync(join(ADMIN, f), "utf8")))
+  .join("\n");
 const themesCss = readFileSync(THEMES_CSS, "utf8");
 const scripts = readdirSync(ADMIN, { recursive: true, encoding: "utf8" })
   .filter((f) => f.endsWith(".js") && !f.replace(/\\/g, "/").endsWith("lib/tokens.js"))
@@ -35,7 +40,9 @@ describe("classic console theme files", () => {
   it("are what the generator writes from the tokens now", () => {
     expect(outdated(), "run pnpm --filter @m-ai-a/server theme").toEqual([]);
     expect(themesCss.replace(/\r\n/g, "\n")).toBe(classicThemesCss());
-    expect(readFileSync(join(ADMIN, "lib", "tokens.js"), "utf8").replace(/\r\n/g, "\n")).toBe(classicTokensJs());
+    // The same code, whatever Node version stripped the types (sameCode).
+    const tokensJs = readFileSync(join(ADMIN, "lib", "tokens.js"), "utf8");
+    expect(sameCode(tokensJs, classicTokensJs()), "run pnpm --filter @m-ai-a/server theme").toBe(true);
   });
 
   it("has every theme of the tokens, the default on :root and the others by name", () => {
@@ -84,25 +91,27 @@ describe("the tokens' colour functions in the classic console (lib/tokens.js)", 
   });
 });
 
-/** The rules of admin.css after its first block (the proportions of the theme's values). */
-const rules = css.slice(css.indexOf("\n}\n") + 3);
+/** The rules of admin.css after its first block (the proportions of the theme's values), and of the other stylesheets. */
+const rules = `${css.slice(css.indexOf("\n}\n") + 3)}\n${otherCss}`;
 const ruleList = [...rules.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1]!.trim(), body: m[2]! }));
 
 /**
  * Rules that draw something other than the console, so they keep their own colours:
  * - `.wl-…`: the preview of the chat widget's button and header in Widgets, in the widget's own colours;
  * - white behind an uploaded logo (`.brand .mark.logo`, `.logo-box`) and a QR code (`.totp-setup .qr`), which are
- *   made for a white background and must stay readable or scannable in the dark theme too.
+ *   made for a white background and must stay readable or scannable in the dark theme too;
+ * - `.ib-dot`: the inbox's dot of a site, a hue per site (lib/sites.js) to tell sites apart, the same in every theme.
  */
-const OWN_COLOURS = [/\.wl-/, /^\.brand \.mark\.logo$/, /^\.logo-box( \.muted)?$/, /^\.totp-setup \.qr$/];
+const OWN_COLOURS = [/\.wl-/, /^\.brand \.mark\.logo$/, /^\.logo-box( \.muted)?$/, /^\.totp-setup \.qr$/, /^\.ib-dot$/];
 const COLOUR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\(|(?<![\w-])(?:white|black)(?![\w-])/i;
 
 describe("admin.css and the console's scripts", () => {
   it("hold no colour, font family or px text size of their own", () => {
     const found: string[] = [];
     for (const { selector, body } of ruleList) {
-      // Icons drawn as masks: only their shape counts, the colour inside the data: address is never painted.
-      const decls = body.replace(/url\("data:[^"]*"\)/g, "url()");
+      // Icons drawn as masks: only their shape counts, the colour inside the data: address is never painted; nor is a
+      // mask's gradient (only its transparency counts).
+      const decls = body.replace(/url\("data:[^"]*"\)/g, "url()").replace(/(?:-webkit-)?mask-image:[^;]*/g, "mask-image:none");
       if (COLOUR.test(decls) && !OWN_COLOURS.some((r) => r.test(selector))) found.push(`${selector} { ${decls.match(COLOUR)![0]} }`);
       for (const m of decls.matchAll(/font-family:([^;]+)/g)) if (!/^\s*(var\(--font-[\w-]+\)|inherit)\s*$/.test(m[1]!)) found.push(`${selector} { font-family:${m[1]} }`);
       for (const m of decls.matchAll(/font(?:-size)?:[^;]*?(\d*\.?\d+px)/g)) if (!/\.wl-/.test(selector)) found.push(`${selector} { ${m[0]} }`);
@@ -120,7 +129,7 @@ describe("admin.css and the console's scripts", () => {
     // Set by the scripts on an element (lib/signin.js, views/widgets.js), or read with a fallback.
     const fromScripts = new Set([...scripts.flatMap(([, t]) => [...t.matchAll(/setProperty\("(--[\w-]+)"/g)].map((m) => m[1]!))]);
     const missing = new Set<string>();
-    for (const m of css.matchAll(/var\((--[\w-]+)(\s*,)?/g)) if (!m[2] && !defined.has(m[1]!) && !fromScripts.has(m[1]!) && !/^--wl-/.test(m[1]!)) missing.add(m[1]!);
+    for (const m of `${css}\n${otherCss}`.matchAll(/var\((--[\w-]+)(\s*,)?/g)) if (!m[2] && !defined.has(m[1]!) && !fromScripts.has(m[1]!) && !/^--wl-/.test(m[1]!)) missing.add(m[1]!);
     for (const [, text] of scripts) for (const m of text.matchAll(/var\((--[\w-]+)\)/g)) if (!defined.has(m[1]!) && !fromScripts.has(m[1]!) && !/^--wl-/.test(m[1]!)) missing.add(m[1]!);
     expect([...missing]).toEqual([]);
   });
