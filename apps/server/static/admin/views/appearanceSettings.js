@@ -130,6 +130,12 @@ function signInPageForm(view) {
     allAdded: tx("Every language of the console already has texts here."),
   });
   language.addEventListener("change", () => bar.refresh());
+  // A language with its own texts below is not offered for the main texts (its version would never be read).
+  const offerLanguages = () => {
+    const versions = bar.versions();
+    for (const o of language.options) o.disabled = o.value !== language.value && versions.has(o.value);
+  };
+  for (const type of ["focus", "pointerdown"]) language.addEventListener(type, offerLanguages);
   for (const key of Object.keys(PAGE_TEXTS())) f[key].addEventListener("input", () => bar.refresh());
   const saved = savedLine();
   saved.show(view);
