@@ -2,6 +2,7 @@ import type { AnswerStyle, Citation } from "@m-ai-a/protocol";
 import { answerPart } from "../knowledge/answerText.js";
 import { pdfPageHeading, pdfPageOf } from "../knowledge/chunk.js";
 import { shownHost } from "../knowledge/officialSources.js";
+import { foldLanguage, queryParts, searchTokens, termMatches, withoutLinkTargets } from "../knowledge/tokenize.js";
 import type { SourcePassage, TextTurn } from "../models/types.js";
 import type { ModelFile, ModelPage, ModelText } from "./visitorText.js";
 
@@ -904,7 +905,7 @@ export function citedAnswer(answer: string, sources: SourcePassage[], cite = tru
     const text = withKnownCitationMarks(normalizeCitationMarks(answer, new Set(sources.map((s) => s.index))), []);
     return { text: withoutSourceList(text, sources), citations: [] };
   }
-  const marked = markedAnswer(answer, sources);
+  const marked = markedAnswer(repointedMarks(normalizeCitationMarks(answer, new Set(sources.map((s) => s.index)), pagesOf(sources)), sources), sources);
   // A list of the sources may name a page under each of its numbers: each passage's title names the number it has now.
   const named = sources.map((s) => ({ ...s, index: marked.to.get(s.index) ?? s.index }));
   return { text: withoutSourceList(marked.text, named), citations: marked.citations };
@@ -915,7 +916,74 @@ export function citedAnswer(answer: string, sources: SourcePassage[], cite = tru
  * citation: what evaluations match "Must cite" against, so a section or a source a merged citation stands for counts.
  */
 export function citedPassages(answer: string, sources: SourcePassage[], cite = true): Citation[] {
-  return cite ? extractCitations(normalizeCitationMarks(answer, new Set(sources.map((s) => s.index)), pagesOf(sources)), sources) : [];
+  return cite ? extractCitations(repointedMarks(normalizeCitationMarks(answer, new Set(sources.map((s) => s.index)), pagesOf(sources)), sources), sources) : [];
+}
+
+/** A cited page that says less than this share of what its marker follows may not be the one meant. */
+const SUPPORT_LOW = 0.4;
+/** Another page is meant when it says at least this share of it, and this much more than the cited page. */
+const SUPPORT_HIGH = 0.5;
+const SUPPORT_MARGIN = 0.3;
+/** Fewer content words than this: too little to judge, the marker stays. */
+const SUPPORT_WORDS = 3;
+
+/**
+ * Markers moved to the page that says what they follow, when the model numbered the sources itself (1, 2, 3 in the
+ * order it used them) instead of using the numbers given, so that a marker names an unrelated passage. What a marker
+ * follows is the text since the line or the marker group before it, its content words (stop words of every language
+ * left out, compared by their start, as the keyword search does), each weighted by how few of the answer's pages have
+ * it: the subject that every page shares («carta d'identità») says little of which page is meant, the rarer words
+ * («denuncia», «Polizia») say more. A marker moves only when its page says less than SUPPORT_LOW of that and another
+ * page says at least SUPPORT_HIGH and SUPPORT_MARGIN more; it stays with fewer than SUPPORT_WORDS content words, with
+ * CJK text, and whenever nothing says better which page is meant (an answer in another language than its sources
+ * shares few words with every page), so nothing is guessed. Code, links and addresses stay as written; numbers that
+ * name no passage stay for withKnownCitationMarks.
+ */
+export function repointedMarks(answer: string, sources: SourcePassage[]): string {
+  const page = (s: SourcePassage) => s.url ?? s.documentId;
+  /** Each page's words (its passages and their copies), and the number its first passage has. */
+  const pages = new Map<string, { words: Set<string>; index: number }>();
+  for (const s of sources) {
+    const text = [s.title, s.heading ?? "", s.content, ...(s.copies ?? []).map((c) => c.content)].join("\n");
+    const words = searchTokens(text).map((t) => t.toLowerCase());
+    const was = pages.get(page(s));
+    if (was) for (const w of words) was.words.add(w);
+    else pages.set(page(s), { words: new Set(words), index: s.index });
+  }
+  if (pages.size < 2) return answer;
+  const language = foldLanguage(answer);
+  const byIndex = new Map(sources.map((s) => [s.index, s]));
+  /** The weighted share of `claim` that each page says. */
+  const shares = (claim: string[]) => {
+    const has = [...pages.values()].map((p) => claim.map((w) => termMatches(w, p.words)));
+    const weight = claim.map((_, i) => Math.log(1 + pages.size / (1 + has.filter((h) => h[i]).length)));
+    const total = weight.reduce((a, b) => a + b, 0);
+    return new Map([...pages.keys()].map((key, j) => [key, has[j]!.reduce((sum, hit, i) => sum + (hit ? weight[i]! : 0), 0) / total]));
+  };
+  let from = 0;
+  return answer.replace(CITATION_MARKS, (group: string, kept: string | undefined, ...rest: unknown[]) => {
+    // Capture groups are strings or undefined: the first number is where the match starts.
+    const at = rest.find((x) => typeof x === "number") as number;
+    // Code, links and addresses are part of what a marker follows ("[the form](https://…) [2]"), their targets aside.
+    if (kept !== undefined) return group;
+    const before = answer.slice(from, at);
+    from = at + group.length;
+    const claimText = withoutLinkTargets(before.slice(before.lastIndexOf("\n") + 1)).replace(/https?:\/\/\S+/gu, " ");
+    const parts = queryParts(claimText, language);
+    const claim = [...new Set(parts.words.map((w) => w.toLowerCase()))];
+    if (parts.cjk.length || claim.length < SUPPORT_WORDS) return group;
+    let share: Map<string, number> | null = null;
+    return group.replace(MARK_NUMBER, (mark: string, n: string) => {
+      const cited = byIndex.get(Number(n));
+      if (!cited) return mark;
+      share ??= shares(claim);
+      const own = share.get(page(cited))!;
+      if (own >= SUPPORT_LOW) return mark;
+      let best: string | null = null;
+      for (const [key, s] of share) if (key !== page(cited) && (best === null || s > share.get(best)!)) best = key;
+      return best !== null && share.get(best)! >= SUPPORT_HIGH && share.get(best)! - own >= SUPPORT_MARGIN ? `[${pages.get(best)!.index}]` : mark;
+    });
+  });
 }
 
 /** What markers, groups of them and loose numbers are written with ("[1], [2]", "([3])", "[1-3]"), spaces included. */
