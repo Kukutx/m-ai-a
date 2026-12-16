@@ -346,6 +346,9 @@ export async function replies(main) {
     });
   main.append(
     ...present(
+    // A page of its own, not a dialog (1.0.52): a list to order and edit, and the greeting. The way back to the Inbox,
+    // where it is opened from, is at hand.
+    h("a", { class: "btn ghost rp-back", href: "#/inbox", text: `← ${tx("Inbox")}` }),
     h(
       "div",
       { class: "row", style: "justify-content:space-between;margin-bottom:16px" },

@@ -14,7 +14,7 @@ const MESSAGE_STATUS = { streaming: tx("in progress"), failed: tx("error"), canc
 const answerState = (status, t) => (status === "cancelled" && t?.error?.code === "widget_paused" ? tx("stopped by the pause") : (MESSAGE_STATUS[status] ?? status));
 
 /** How the latest request for a person ended without one (1.0.47), in words; null otherwise. */
-export const endedText = (c) => ({ expired: tx("Nobody joined in time"), cancelled: tx("Cancelled by the visitor") })[c.handoffEnded] ?? null;
+export const endedText = (c) => ({ expired: tx("Nobody joined in time"), cancelled: tx("Cancelled by the person") })[c.handoffEnded] ?? null;
 /** The badge of a request: a warning, but for one the visitor cancelled (their own choice, nothing to catch up on). */
 export const endedBadge = (c) => (c.handoffEnded === "cancelled" ? "badge" : "badge warn");
 

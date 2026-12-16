@@ -60,7 +60,7 @@ function show(state) {
   const item = document.querySelector('.nav [data-view="inbox"]');
   if (!item) return;
   item.querySelector(".nav-count")?.remove();
-  if (n) item.append(h("span", { class: "nav-count" }, h("span", { "aria-hidden": "true", text }), srOnly(plural(n, tx("{0} visitor waiting", text), tx("{0} visitors waiting", text)))));
+  if (n) item.append(h("span", { class: "nav-count" }, h("span", { "aria-hidden": "true", text }), srOnly(plural(n, tx("{0} request waiting", text), tx("{0} requests waiting", text)))));
 }
 
 /** A short two-note chime, made in the browser (no sound file). */
@@ -89,7 +89,7 @@ function announceNew(ids) {
   if (s.notify && "Notification" in window && Notification.permission === "granted") {
     try {
       // No visitor text: notifications can show on a locked or shared screen.
-      const n = new Notification(plural(ids.length, tx("A visitor is waiting for a person"), tx("{0} visitors are waiting for a person", fmtNumber(ids.length))), {
+      const n = new Notification(plural(ids.length, tx("A request is waiting for a person"), tx("{0} requests are waiting for a person", fmtNumber(ids.length))), {
         body: tx("Open the Inbox to answer."),
         tag: "m-ai-a-waiting",
       });

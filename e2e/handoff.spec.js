@@ -98,7 +98,7 @@ test("the person button asks first: Escape and No send nothing, Yes asks; the wa
     await signIn(page);
     await openPage(page, "inbox");
     await page.locator('.ib-view[data-view="resolved"]').click();
-    const badge = page.locator(".ib-item .badge", { hasText: "Cancelled by the visitor" }).first();
+    const badge = page.locator(".ib-item .badge", { hasText: "Cancelled by the person" }).first();
     await expect(badge).toBeVisible();
     await expect(badge).not.toHaveClass(/warn/);
   } finally {
@@ -279,7 +279,7 @@ test("the console sets the confirmation, the limit and the office's contacts; th
     await expect(page.locator(".ib-head")).toContainText(/Nobody joined in time · waited/);
     await expect(item.locator(".badge", { hasText: "Nobody joined in time" })).toHaveClass(/warn/);
     // A reply now reaches the visitor only while their chat is open: the reply box says so.
-    await expect(page.locator("section.page:not(.pending) .ib-pane")).toContainText("The visitor sees it only if their chat is still open.");
+    await expect(page.locator("section.page:not(.pending) .ib-pane")).toContainText("The person sees it only if their chat is still open.");
 
     // A phone number the server refuses marks its field (the browser logs the refused request).
     allowConsoleError(page, /status of 400 .*\/v1\/admin\/assistants\//);

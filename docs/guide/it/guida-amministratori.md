@@ -511,10 +511,10 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Visitatore**, **Assis
 
 1. l'assistente proponga l'inoltro (**Assistenti → Modifica → Inoltro a un operatore**), con un messaggio che chiarisca i tempi di risposta, un'**Attesa massima** che il tuo ufficio riesca a rispettare e un **Link di contatto**, un **Telefono dell'ufficio** o un'**E-mail dell'ufficio** per quando nessuno è disponibile (il visitatore li riceve se nessuno risponde in tempo);
 2. chi risponde abbia il ruolo **Operatore** (oppure **Proprietario** o **Amministratore**): **Redattore** e **Analista** vedono le richieste ma non possono rispondere;
-3. negli orari di servizio qualcuno tenga aperta la pagina: le richieste compaiono solo lì, senza e-mail (a meno che l'assistenza tecnica non colleghi un helpdesk tramite webhook). Sopra l'elenco puoi attivare **Suono quando un visitatore si mette in attesa** e **Notifica del browser quando un visitatore si mette in attesa**: valgono solo in quel browser, finché la console è aperta in una scheda;
+3. negli orari di servizio qualcuno tenga aperta la pagina: le richieste compaiono solo lì, senza e-mail (a meno che l'assistenza tecnica non colleghi un helpdesk tramite webhook). Sopra l'elenco puoi attivare **Suono quando qualcuno si mette in attesa** e **Notifica del browser quando qualcuno si mette in attesa**: valgono solo in quel browser, finché la console è aperta in una scheda;
 4. sia impostato il **Nome del team mostrato ai visitatori**, se la tua organizzazione preferisce un nome di ufficio ai nomi delle persone.
 
-Una richiesta che si conclude senza un operatore esce da **In attesa** e compare in **Risolte**, con l'indicazione **Nessuno ha risposto in tempo** (è trascorsa l'**Attesa massima**) o **Annullata dal visitatore** e con il tempo di attesa. Una risposta arriva comunque al visitatore finché ha la chat aperta: sotto una richiesta così, il campo di risposta lo ricorda.
+Una richiesta che si conclude senza un operatore esce da **In attesa** e compare in **Risolte**, con l'indicazione **Nessuno ha risposto in tempo** (è trascorsa l'**Attesa massima**) o **Annullata dalla persona** e con il tempo di attesa. Una risposta arriva comunque al visitatore finché ha la chat aperta: sotto una richiesta così, il campo di risposta lo ricorda.
 
 ### Orari degli operatori
 

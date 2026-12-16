@@ -511,10 +511,10 @@ Click its title. You see who wrote each message (**Visitor**, **Assistant** or t
 
 1. the assistant offers the handoff (**Assistants → Edit → Human handoff**), with a message that sets expectations (for example when someone will answer), a **Maximum wait** your team can keep, and a **Contact link**, **Office phone** or **Office e-mail** for times when nobody is available (visitors get them when nobody joins in time);
 2. the people who answer have the **Agent** role (or **Owner** / **Admin**): **Editor** and **Analyst** can read the Inbox but not answer;
-3. someone keeps the Inbox open during opening hours: requests appear there only, with no e-mail (unless technical support connects a help desk through webhooks). Above the list you can turn on **Sound when a visitor starts waiting** and **Browser notification when a visitor starts waiting**: they work only in that browser, while the console is open in a tab;
+3. someone keeps the Inbox open during opening hours: requests appear there only, with no e-mail (unless technical support connects a help desk through webhooks). Above the list you can turn on **Sound when someone starts waiting** and **Browser notification when someone starts waiting**: they work only in that browser, while the console is open in a tab;
 4. the **Team name shown to visitors** is set if your organization prefers a team name to personal names.
 
-A request that ends without a person leaves **Waiting** and is listed under **Resolved**, marked **Nobody joined in time** (the **Maximum wait** passed) or **Cancelled by the visitor**, with how long the visitor waited. A reply still reaches the visitor while their chat is open: under such a request the reply box says so.
+A request that ends without a person leaves **Waiting** and is listed under **Resolved**, marked **Nobody joined in time** (the **Maximum wait** passed) or **Cancelled by the person**, with how long the visitor waited. A reply still reaches the visitor while their chat is open: under such a request the reply box says so.
 
 ### Operator hours
 

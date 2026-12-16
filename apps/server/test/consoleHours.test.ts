@@ -202,7 +202,7 @@ describe("console: the Inbox outside hours", () => {
       "Outside operator hours. Requests received now will be answered from tomorrow at 09:00. Operator hours",
     );
     expect(outsideHoursBanner({ hours: { ...schedule, outsideHours: "contact" }, status: closed }, NOW)?.textContent).toBe(
-      "Outside operator hours, next opening tomorrow at 09:00. Visitors who ask for a person now see the contacts, and no request comes in here. Operator hours",
+      "Outside operator hours, next opening tomorrow at 09:00. Whoever asks for a person now gets the contacts, and no request comes in here. Operator hours",
     );
     expect(outsideHoursBanner({ hours: schedule, status: { open: false, opensAt: null, closesAt: null } }, NOW)?.textContent).toMatch(/^Outside operator hours. Requests received now wait here/);
   });

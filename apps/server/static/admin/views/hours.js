@@ -53,8 +53,8 @@ export function outsideHoursBanner(view, now = new Date()) {
         ? tx("Outside operator hours. Requests received now will be answered from {0}.", when)
         : tx("Outside operator hours. Requests received now wait here until the team is back.")
       : when
-        ? tx("Outside operator hours, next opening {0}. Visitors who ask for a person now see the contacts, and no request comes in here.", when)
-        : tx("Outside operator hours. Visitors who ask for a person now see the contacts, and no request comes in here.");
+        ? tx("Outside operator hours, next opening {0}. Whoever asks for a person now gets the contacts, and no request comes in here.", when)
+        : tx("Outside operator hours. Whoever asks for a person now gets the contacts, and no request comes in here.");
   return h("p", { class: "notice warn", role: "status" }, text, " ", h("a", { href: "#/hours", text: tx("Operator hours") }));
 }
 

@@ -4,7 +4,7 @@
 // Filters (site, assistant, search) and saved views for teams with many sites; everything else stays behind a click.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, busy, busySubmit, confirmAction, errorText, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
+import { announce, api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
 import { correctButton } from "./answers.js";
@@ -12,7 +12,7 @@ import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceB
 import { outsideHoursBanner } from "./hours.js";
 import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onChannel, personLabel, personText, windowBar, windowOpen } from "./channels.js";
 import { quickReplies } from "./replies.js";
-import { fromText, siteDot, sourceSelects, sources } from "../lib/sites.js";
+import { channelRail, fromText, siteDot, sourceSelects, sources } from "../lib/sites.js";
 
 /** The last activity in few characters, as in mail lists: the time today, the day this year, else the date. */
 function shortWhen(s) {
@@ -38,12 +38,12 @@ const PAGE = 100;
 /** Why no draft could be written (409 `details.reason`). */
 const DRAFT_PROBLEMS = () => ({
   no_model: tx("Drafting needs a language model: connect one under AI models."),
-  no_visitor_message: tx("The visitor has not written anything yet."),
-  no_new_visitor_message: tx("The visitor has not written since the team's last reply."),
+  no_visitor_message: tx("The person has not written anything yet."),
+  no_new_visitor_message: tx("The person has not written since the team's last reply."),
   draft_failed: tx("The model did not return a draft. Try again, or check the model under AI models."),
 });
 
-/** What the visitor left with the leave-a-contact form (1.0.49): e-mail and phone as links, then their message. */
+/** What the person left with the leave-a-contact form (1.0.49): e-mail and phone as links, then their message. */
 function contactLine(k, channel = null) {
   // Left on a channel (1.0.52): no e-mail or phone, the chat is the way back.
   if (channel && !k.email && !k.phone) return h("div", { class: "small", dir: "auto", text: tx("Request left {0}: reply in this chat.", onChannel(channel.provider)) });
@@ -54,17 +54,59 @@ function contactLine(k, channel = null) {
   return h(
     "div",
     { class: "ib-contact", dir: "auto" },
-    h("span", { text: `${tx("Contact left by the visitor:")} ` }),
+    h("span", { text: `${tx("Contact left:")} ` }),
     ...parts.flatMap((a, i) => (i ? [" · ", a] : [a])),
     k.message ? h("span", { class: "muted", dir: "auto", text: ` — ${k.message}` }) : null,
   );
 }
-/** Who asked: a person on a channel by name and number (to those who may reply), an anonymous visitor with a short id hint. */
-const subjectText = (c) =>
-  c.channel ? personText(c.channel) : c.subjectKind === "anonymous" ? tx("Anonymous visitor ({0})", c.subjectId.replace(/^anon:/, "").slice(0, 6)) : c.subjectId.slice(0, 40);
+/**
+ * Who asked: a person on a channel by name and number (to those who may reply), a signed-in person by their id, else
+ * «Anonymous person» (1.0.52: no longer with a short code, which told an operator nothing; the full id is in its tip).
+ */
+const subjectText = (c) => (c.channel ? personText(c.channel) : c.subjectKind === "anonymous" ? tx("Anonymous person") : c.subjectId.slice(0, 40));
 
-/** The name visitors see when this person answers: set in My account and kept with the account, else the first name. */
+/** The same words, spaces and case aside: a request's reason that only repeats its title says nothing more. */
+const sameText = (a, b) => !!a && !!b && a.trim().replace(/\s+/g, " ").toLocaleLowerCase() === b.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+
+/** The name people see when this person answers: set in My account and kept with the account, else the first name. */
 export const visitorName = () => me?.visitorName ?? "";
+
+/**
+ * The name people see when this person answers (1.0.51), kept with the account: on My account, and in a dialog from a
+ * conversation (1.0.52), so the operator stays where they were. Empty: the first name, never the whole name nor the
+ * e-mail address. `onSaved` runs after a save.
+ */
+export function nameForm(onSaved = () => {}) {
+  const first = () => (me.publicName ? "" : (me.visitorName ?? ""));
+  const input = h("input", { name: "publicName", "data-label": tx("Name people see"), maxlength: 80, autocomplete: "off", value: me.publicName ?? "", placeholder: first() });
+  const out = h("div");
+  const hint = () => (first() ? tx("When you answer in the Inbox, on every device. Empty: your first name, {0}.", first()) : tx("When you answer in the Inbox, on every device."));
+  const help = h("span", { text: hint() });
+  const form = h(
+    "form",
+    {
+      class: "row",
+      style: "align-items:flex-end",
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          out.replaceChildren();
+          try {
+            Object.assign(me, await api("PUT", "/me/public-name", { publicName: input.value.trim() || null }));
+            input.value = me.publicName ?? "";
+            input.placeholder = first();
+            help.textContent = hint();
+            announce(tx("Saved."));
+            onSaved();
+          } catch (err) {
+            out.replaceChildren(errorNotice(err, form));
+          }
+        }),
+    },
+    h("div", { style: "flex:1 1 260px;max-width:420px" }, field(tx("Name people see"), input, help)),
+    h("button", { class: "btn", type: "submit", text: tx("Save") }),
+  );
+  return h("div", { class: "ib-name-form" }, form, out);
+}
 /**
  * Before 1.0.51 a name for visitors was kept in each browser: one chosen there moves to the account, once (unless the
  * account has one), and leaves the browser.
@@ -84,6 +126,9 @@ export async function adoptBrowserName() {
     try { localStorage.removeItem(key); } catch {}
   }
 }
+
+/** Whether the Inbox's filters are open: kept while the console is open, so choosing in them does not close them. */
+let filtersOpen = false;
 
 // Saved views: a name and its filters, per person, in this browser.
 const viewsKey = () => `m-ai-a-admin-inbox-views:${me?.id ?? ""}`;
@@ -132,8 +177,8 @@ function alertsBody() {
   return h(
       "div",
       { class: "ib-more-body" },
-      h("label", { class: "check" }, sound, tx("Sound when a visitor starts waiting")),
-      h("label", { class: "check" }, notify, tx("Browser notification when a visitor starts waiting")),
+      h("label", { class: "check" }, sound, tx("Sound when someone starts waiting")),
+      h("label", { class: "check" }, notify, tx("Browser notification when someone starts waiting")),
       h("span", { class: "muted small", text: tx("Only in this browser, while the console is open in a tab.") }),
       note,
   );
@@ -234,10 +279,10 @@ export async function inbox(main) {
       n === null || n === undefined || (v.warn && !n) ? null : h("span", { class: "ib-count", text: fmtNumber(n) }),
     );
   };
-  // Sites, only when there are several: the waiting ones first.
+  // Channels (a website's widget or a messaging channel), only when there are several: those with requests waiting
+  // first, then by name. Set as the page is drawn: a channel stays where the eye left it while the counts change.
   const bySite = counts?.waitingBySite ?? {};
-  // A fixed order, so a site stays where the eye left it while counts change.
-  const sites = [...widgets].sort((a, b) => a.name.localeCompare(b.name));
+  const chans = channelRail(widgets, bySite, site);
   const siteLink = (w) =>
     h(
       "a",
@@ -245,20 +290,24 @@ export async function inbox(main) {
         class: `ib-view ib-site${w.id === site ? " current" : ""}`,
         href: `#/inbox?${new URLSearchParams({ tab: view.id, ...(w.id === site ? {} : { site: w.id }), ...(assistant ? { assistant } : {}), ...(q ? { q } : {}) })}`,
         "aria-current": w.id === site ? "true" : "false",
-        title: w.id === site ? tx("Show every site") : tx("Only {0}", w.name),
+        title: w.id === site ? tx("Show every channel") : tx("Only {0}", w.name),
       },
       siteDot(w.id),
       h("span", { class: "ib-view-name", dir: "auto", text: w.name }),
       bySite[w.id] ? h("span", { class: "ib-count quiet", text: fmtNumber(bySite[w.id]) }) : null,
     );
-  const SHOWN_SITES = 8;
-  const moreSites = sites.length > SHOWN_SITES ? h("details", { class: "ib-more" }, h("summary", { text: tx("All sites ({0})", fmtNumber(sites.length)) }), h("div", { class: "ib-views" }, sites.slice(SHOWN_SITES).map(siteLink))) : null;
+  // The others behind a click, counted: open from the start when the channel chosen is one of them.
+  const moreSites = chans.hidden.length
+    ? h("details", { class: "ib-more", open: chans.open }, h("summary", { text: tx("More channels ({0})", fmtNumber(chans.hidden.length)) }), h("div", { class: "ib-views" }, chans.hidden.map(siteLink)))
+    : null;
   const mine = savedViews();
   const rail = h(
     "nav",
     { class: "ib-rail", "aria-label": tx("Inbox views") },
     h("div", { class: "ib-views" }, views.map((v) => viewLink(v))),
-    sites.length > 1 ? h("div", { class: "ib-rail-group ib-sites" }, h("div", { class: "ib-rail-label", text: tx("Sites") }), h("div", { class: "ib-views" }, sites.slice(0, SHOWN_SITES).map(siteLink)), moreSites) : null,
+    widgets.length > 1
+      ? h("div", { class: "ib-rail-group ib-sites" }, h("div", { class: "ib-rail-label", text: tx("Channels") }), h("div", { class: "ib-views" }, chans.shown.map(siteLink)), moreSites)
+      : null,
     mine.length
       ? h(
           "div",
@@ -288,7 +337,7 @@ export async function inbox(main) {
   const emptyText = filtered
     ? tx("Nothing here with these filters.")
     : view.id === "waiting"
-      ? tx("Nobody is waiting. Requests appear here as soon as a visitor asks for a person.")
+      ? tx("Nobody is waiting. Requests appear here as soon as someone asks for a person.")
       : view.id === "unanswered"
         ? tx("Every request has been taken within {0} hours.", fmtNumber(hours))
         : tx("Nothing here.");
@@ -370,47 +419,57 @@ export async function inbox(main) {
     const time = since ? fmtElapsed(age) : shortWhen(c.updatedAt);
     const ended = since ? null : endedText(c);
     const from = fromText(src, c);
+    // Where it came from, only where the list can hold more than one (1.0.52): with a channel or an assistant chosen,
+    // or only one of them, the same name on every row is noise.
+    const chanName = !site && widgets.length > 1 ? (src.siteName.get(c.widgetId) ?? "") : "";
+    const asstName = !assistant && assistants.length > 1 ? (src.assistantName.get(c.assistantId) ?? "") : "";
     // A person on a channel (1.0.52): who writes is the row's name, as in a messaging app, with the channel's mark; the
-    // request (or the first question) goes below. Those who may not see who it is read the question, as for a visitor.
+    // request (or the first question) goes below. Those who may not see who it is read the question, as for anyone else.
     const person = c.channel && (c.channel.name || c.channel.address) ? personLabel(c.channel) : null;
-    const key = JSON.stringify([c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, c.channel ?? null]);
+    const title = person ?? (maskedText(c.title) || tx("(untitled)"));
+    // The reason for the request, unless it only repeats the title above it: then who asked.
+    const reason = c.handoffReason && !sameText(c.handoffReason, c.title) ? maskedText(c.handoffReason) : null;
+    const second = reason ?? (person ? maskedText(c.title) || tx("(untitled)") : subjectText(c));
+    const key = JSON.stringify([c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, asstName, c.channel ?? null]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
-      open.replaceChildren(
-        h(
-          "span",
-          { class: "ib-line1" },
-          h("span", { class: "ib-title", dir: "auto", text: person ?? (maskedText(c.title) || tx("(untitled)")) }),
-          h("span", { class: `ib-time${age !== null && age > staleMs ? " late" : ""}`, title: since ? tx("Waiting since {0}", fmtDate(since)) : [fmtDate(c.updatedAt), waitedText(c)].filter(Boolean).join(" · "), text: time }),
-        ),
-        h(
-          "span",
-          { class: "ib-line2", dir: "auto", title: c.channel ? undefined : c.subjectId },
-          // The channel's mark before what they asked: the name above keeps the whole width.
-          c.channel ? h("span", { class: "ib-chan", text: channelName(c.channel.provider) }) : null,
-          c.handoffReason ? maskedText(c.handoffReason) : person ? maskedText(c.title) || tx("(untitled)") : subjectText(c),
-        ),
-        h(
-          "span",
-          { class: "ib-line3" },
-          siteDot(c.widgetId),
-          // The site stays readable; the assistant's name gives way first.
-          h(
-            "span",
-            { class: "ib-from", title: from },
-            h("span", { class: "ib-from-site", dir: "auto", text: src.siteName.get(c.widgetId) ?? "" }),
-            src.assistantName.get(c.assistantId) ? h("span", { class: "ib-from-asst", dir: "auto", text: `\u00a0· ${src.assistantName.get(c.assistantId)}` }) : null,
-          ),
-          // Who handles it; not in Mine, where it is always you.
-          c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok", text: c.assignee?.name ?? tx("person") }) : null,
-          ended ? h("span", { class: endedBadge(c), text: ended }) : null,
-          // How long the visitor waited, on a request that ended without a person (1.0.47).
-          ended && waitedText(c) ? h("span", { class: "ib-waited", text: waitedText(c) }) : null,
-          // The visitor left an e-mail or a phone (1.0.49): the team gets back to them. The most useful badge, shown first.
-          c.handoffContact ? h("span", { class: "badge warn", text: c.channel && !c.handoffContact.email && !c.handoffContact.phone ? tx("Request left") : tx("Contact left") }) : null,
-          c.handoffOutsideHours ? h("span", { class: "badge", text: tx("Left outside hours") }) : null,
-        ),
+      const line1 = h(
+        "span",
+        { class: "ib-line1" },
+        // Cut to the column with «…»: the whole text is its tip.
+        h("span", { class: "ib-title", dir: "auto", title, text: title }),
+        h("span", { class: `ib-time${age !== null && age > staleMs ? " late" : ""}`, title: since ? tx("Waiting since {0}", fmtDate(since)) : [fmtDate(c.updatedAt), waitedText(c)].filter(Boolean).join(" · "), text: time }),
       );
+      const line2 = h(
+        "span",
+        // An anonymous person's full id in the tip, to tell two of them apart.
+        { class: "ib-line2", dir: "auto", title: reason || c.channel || c.subjectKind !== "anonymous" ? second : `${second} · ${c.subjectId}` },
+        // The channel's mark before what they asked: the name above keeps the whole width.
+        c.channel ? h("span", { class: "ib-chan", text: channelName(c.channel.provider) }) : null,
+        second,
+      );
+      // The third line only when it has something to say; it wraps rather than running past the column.
+      const third = present(
+        chanName ? siteDot(c.widgetId) : null,
+        // The channel stays readable; the assistant's name gives way first.
+        chanName || asstName
+          ? h(
+              "span",
+              { class: "ib-from", title: from },
+              chanName ? h("span", { class: "ib-from-site", dir: "auto", text: chanName }) : null,
+              asstName ? h("span", { class: "ib-from-asst", dir: "auto", text: chanName ? `\u00a0· ${asstName}` : asstName }) : null,
+            )
+          : null,
+        // Who handles it; not in Mine, where it is always you.
+        c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok", text: c.assignee?.name ?? tx("person") }) : null,
+        ended ? h("span", { class: endedBadge(c), text: ended }) : null,
+        // How long the person waited, on a request that ended without anyone joining (1.0.47).
+        ended && waitedText(c) ? h("span", { class: "ib-waited", title: waitedText(c), text: waitedText(c) }) : null,
+        // The person left an e-mail or a phone (1.0.49): the team gets back to them. The most useful badge, shown first.
+        c.handoffContact ? h("span", { class: "badge warn", text: c.channel && !c.handoffContact.email && !c.handoffContact.phone ? tx("Request left") : tx("Contact left") }) : null,
+        c.handoffOutsideHours ? h("span", { class: "badge", text: tx("Left outside hours") }) : null,
+      );
+      open.replaceChildren(line1, line2, ...(third.length ? [h("span", { class: "ib-line3" }, third)] : []));
     }
     return el;
   };
@@ -469,10 +528,12 @@ export async function inbox(main) {
     saveName,
     h("button", { class: "btn primary", type: "submit", text: tx("Save") }),
   );
+  // Closed until asked for (1.0.52), active filters or not: «Filters (1)» says one is on, and the channel chosen is
+  // marked in the column of views. Once opened it stays open while the page changes with what is chosen in it.
   const filters = h(
     "div",
-    { class: "ib-filters", hidden: !(site || assistant) },
-    ...sourceSelects(src, { site, assistant }, (change) => go({ ...change, c: null })),
+    { class: "ib-filters", hidden: !filtersOpen },
+    ...sourceSelects(src, { site, assistant }, (change) => go({ ...change, c: null }), { channels: true }),
     filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Save as a view"), onclick: () => ((saveView.hidden = false), saveName.focus()) }) : null,
     filtered ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "", c: null }) }) : null,
     saveView,
@@ -487,7 +548,8 @@ export async function inbox(main) {
           text: filterCount ? tx("Filters ({0})", fmtNumber(filterCount)) : tx("Filters"),
           onclick: (e) => {
             filters.hidden = !filters.hidden;
-            e.currentTarget.setAttribute("aria-expanded", String(!filters.hidden));
+            filtersOpen = !filters.hidden;
+            e.currentTarget.setAttribute("aria-expanded", String(filtersOpen));
           },
         })
       : null;
@@ -519,6 +581,7 @@ export async function inbox(main) {
       h(
         "div",
         { class: "ib-none" },
+        icon("inbox"),
         h("p", { text: items.length ? tx("Choose a request on the left.") : tx("No request to handle here.") }),
       ),
     );
@@ -534,7 +597,7 @@ export async function inbox(main) {
         h(
           "div",
           { class: "ib-none", role: "status" },
-          h("p", { text: tx("This conversation is not here: it may be on a site you do not work on, or it was deleted.") }),
+          h("p", { text: tx("This conversation is not here: it may be on a channel you do not work on, or it was deleted.") }),
           h("p", {}, h("a", { class: "btn", href: "#", onclick: (e) => (e.preventDefault(), go({ c: null })), text: tx("Back to the requests") })),
         ),
       );
@@ -575,9 +638,14 @@ export async function inbox(main) {
         if (stateOf(latest) !== stateOf(conv)) {
           const active = document.activeElement;
           if (!active || active === document.body || active === main || !main.contains(active)) return route();
-          // Ended without a person (1.0.47): a reply still reaches the visitor while their chat is open.
+          // Ended with nobody joining (1.0.47): on a website a reply still reaches the person while their chat is open; on
+          // a messaging channel it goes out there, as the line above the reply box says.
           const ended = latest.handoffEnded !== conv.handoffEnded && endedText(latest);
-          const said = ended ? tx("The request ended meanwhile without a person. A reply still reaches the visitor while their chat is open.") : tx("This conversation changed meanwhile: someone took it over, handed it back or resolved it.");
+          const said = !ended
+            ? tx("This conversation changed meanwhile: someone took it over, handed it back or resolved it.")
+            : latest.channel
+              ? tx("The request ended meanwhile with nobody joining. You can still reply {0}.", onChannel(latest.channel.provider))
+              : tx("The request ended meanwhile with nobody joining. A reply still reaches the person while their chat is open.");
           stale = h("div", { class: "notice warn row", role: "status" }, h("span", { text: said }), h("button", { class: "btn", type: "button", text: tx("Show the latest"), onclick: () => route() }));
           pane.prepend(stale);
         }
@@ -626,6 +694,28 @@ function held(root) {
   };
 }
 
+/**
+ * «The person sees you as Anna · Change»: the name of My account, which a dialog changes without leaving the
+ * conversation (1.0.52; My account has it too). Drawn again in place once saved.
+ */
+function nameLine() {
+  const line = h(
+    "span",
+    { class: "ib-as" },
+    visitorName() ? tx("The person sees you as {0}", visitorName()) : tx("The person sees the team's name"),
+    " · ",
+    h("button", {
+      class: "ib-link",
+      type: "button",
+      text: visitorName() ? tx("Change") : tx("Set your name"),
+      onclick: () => {
+        const dlg = modal(tx("Your name in replies"), nameForm(() => (dlg.close(), line.replaceWith(nameLine()))));
+      },
+    }),
+  );
+  return line;
+}
+
 async function conversationPane(pane, id, conv, canReply, ctx) {
   const thread = h("div", { class: "ib-thread", "aria-live": "off" });
   const state = conv;
@@ -660,8 +750,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     // A closed reply window is said once, in the line above the reply field.
     if (provider && chan?.window && !windowOpen(chan.window)) return tx("Ctrl+Enter to send");
     if (provider) return tx("Ctrl+Enter to send. The person gets your reply {0}.", onChannel(provider));
-    // A visitor who no longer waits (the request ended) follows the conversation only while their chat is open.
-    return conv.handoffEnded ? tx("The visitor sees it only if their chat is still open.") : tx("Ctrl+Enter to send");
+    // On a website, a person who no longer waits (the request ended) follows the conversation only while their chat is open.
+    return conv.handoffEnded ? tx("The person sees it only if their chat is still open.") : tx("Ctrl+Enter to send");
   };
   /**
    * The focus on what became of text `id` (after «Try again» or «Withdraw reply»): its delivery line, or the channel's own
@@ -805,7 +895,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (now) chan = now;
     drawChannel();
   };
-  const who = (m) => (m.role === "user" ? (provider ? personLabel(state.channel) : tx("Visitor")) : m.author ? m.author.name : tx("Assistant"));
+  // Who wrote: a person on a channel by name, else as the list says it («Anonymous person»); a team member by name.
+  const who = (m) => (m.role === "user" ? (provider ? personLabel(state.channel) : subjectText(state)) : m.author ? m.author.name : tx("Assistant"));
   const draw = async () => {
     const msgs = await api("GET", `/conversations/${id}/messages?limit=200`);
     const changed = msgs.items.length !== lastCount;
@@ -900,29 +991,15 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       ? h(
           "div",
           { class: "ib-actions" },
-          // Who the visitor will meet, before taking over: the name of My account, where it can be changed.
-          human || me?.type !== "user"
-            ? null
-            : h(
-                "span",
-                { class: "ib-as" },
-                provider
-                  ? visitorName()
-                    ? tx("The person sees you as {0}", visitorName())
-                    : tx("The person sees the team's name")
-                  : visitorName()
-                    ? tx("Visitors see you as {0}", visitorName())
-                    : tx("Visitors see the team's name"),
-                " · ",
-                h("a", { href: "#/account", text: visitorName() ? tx("Change") : tx("Set your name") }),
-              ),
+          // Who the person will meet, before taking over: the name of My account, changed in a dialog without leaving.
+          human || me?.type !== "user" ? null : nameLine(),
           human ? null : h("button", { class: "btn primary", type: "button", text: tx("Take over"), onclick: (e) => busy(e.currentTarget, () => act(takeOver, "mine")) }),
           human
             ? h("button", {
                 class: "btn",
                 type: "button",
                 text: tx("Hand back to assistant"),
-                title: tx("The assistant answers the visitor again and the request goes back to Waiting, for a colleague to pick up."),
+                title: tx("The assistant answers again and the request goes back to Waiting, for a colleague to pick up."),
                 onclick: (e) => busy(e.currentTarget, () => act(() => api("POST", `/conversations/${id}/release`, { resolve: false }), "waiting")),
               })
             : null,
@@ -944,7 +1021,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     // Who may not reply still sees whether a reply would reach the person.
     provider && !canReply ? bar : null,
   );
-  const input = h("textarea", { class: "ib-input", placeholder: !human ? tx("Replying takes the conversation over from the assistant…") : provider ? tx("Reply {0}…  Type / for quick replies", onChannel(provider)) : tx("Reply to the visitor…  Type / for quick replies"), rows: 3, "aria-label": tx("Reply") });
+  const input = h("textarea", { class: "ib-input", placeholder: !human ? tx("Replying takes the conversation over from the assistant…") : provider ? tx("Reply {0}…  Type / for quick replies", onChannel(provider)) : tx("Write a reply…  Type / for quick replies"), rows: 3, "aria-label": tx("Reply") });
   const draftNote = h("div", { class: "ib-note", "aria-live": "polite" });
   // Bumped on every edit and send, so a draft that arrives after the person changed the reply is dropped.
   let revision = 0;
@@ -969,7 +1046,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         } catch (err) {
           // The team wrote last: a follow-up (say, after "let me check") only if the person wants one.
           if (err.code !== "conflict" || err.details?.reason !== "no_new_visitor_message") throw err;
-          if (!(await confirmAction(tx("The visitor has not written since the team's last reply. Draft a follow-up message anyway?"), tx("Draft a follow-up"), { danger: false }))) {
+          if (!(await confirmAction(tx("The person has not written since the team's last reply. Draft a follow-up message anyway?"), tx("Draft a follow-up"), { danger: false }))) {
             return draftNote.replaceChildren();
           }
           r = await draft(true);
