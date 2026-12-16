@@ -159,14 +159,20 @@ export async function adoptBrowserName() {
 let filtersOpen = false;
 /** The channels' order in the column of views: set when the Inbox first opens in this console, then kept (channelOrder). */
 let railOrder = null;
-/** Where the focus goes once the next page is drawn: the open conversation's heading, or its reply box. */
+/**
+ * Where the focus goes once the next conversation is drawn and on screen: its heading or its reply box. Kept until it
+ * is done, since a page drawn meanwhile can be replaced before it shows (a send that took the conversation over draws
+ * the page again), and for a few seconds at most.
+ */
 let focusNext = null;
-/** Focuses `el` once its page is on screen (a page is drawn hidden, then shown). */
-function focusWhenShown(el, tries = 60) {
+const wantFocus = (to) => (focusNext = { to, at: Date.now() });
+/** Focuses `el` once its page is on screen (a page is drawn hidden, then shown), then runs `done`. */
+function focusWhenShown(el, done, tries = 60) {
   requestAnimationFrame(() => {
     if (!el.isConnected) return;
-    if (el.closest(".page.pending")) return tries ? focusWhenShown(el, tries - 1) : undefined;
+    if (el.closest(".page.pending")) return tries ? focusWhenShown(el, done, tries - 1) : undefined;
     el.focus({ preventScroll: true });
+    done();
   });
 }
 
@@ -467,7 +473,7 @@ export async function inbox(main) {
       };
       const open = h("a", { class: "ib-open", href: "#" });
       // Opened from the list (by click or Enter): the conversation's heading takes the focus.
-      open.addEventListener("click", () => (focusNext = "heading"));
+      open.addEventListener("click", () => wantFocus("heading"));
       el = h("div", { class: "ib-item", role: "listitem" }, canReply ? check : null, open);
       nodes.set(c.id, el);
     }
@@ -1245,13 +1251,13 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
                 if (!(await takeFromOther(err))) throw Object.assign(new Error(""), { declined: true });
                 await api("POST", `/conversations/${id}/reply`, { content });
                 checkWaitingNow();
-                focusNext = "reply";
+                wantFocus("reply");
                 ctx.follow("mine");
                 return route();
               }
               if (!human) {
                 checkWaitingNow();
-                focusNext = "reply";
+                wantFocus("reply");
                 ctx.follow("mine");
                 return route();
               }
@@ -1300,9 +1306,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   });
   sendHint.textContent = hintText();
   pane.append(...present(header, thread, form));
-  const focusTo = focusNext === "reply" && form ? input : focusNext ? heading : null;
-  focusNext = null;
-  if (focusTo) focusWhenShown(focusTo);
+  const want = focusNext && Date.now() - focusNext.at < 5000 ? focusNext : null;
+  if (want) focusWhenShown(want.to === "reply" && form ? input : heading, () => focusNext === want && (focusNext = null));
   // «Show all» only when the reason is cut.
   if (whyLine) requestAnimationFrame(() => (whyAll.hidden = whyLine.scrollHeight <= whyLine.clientHeight + 1));
   await draw();
