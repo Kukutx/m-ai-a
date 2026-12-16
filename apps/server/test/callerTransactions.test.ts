@@ -591,7 +591,7 @@ describe.skipIf(!DB)("functions that run in the caller's transaction (postgres)"
       expect(r.inside).toBe("ok");
       expect(r.outside).toMatchObject({ code: "bad_request", message: "unknown knowledge sources" });
       expect(r.feedAsKnowledge).toMatchObject({ code: "bad_request", details: { reason: "feed_as_knowledge" } });
-      expect(r.unknown).toMatchObject({ code: "bad_request", details: { missing: ["act_missing"] } });
+      expect(r.unknown).toMatchObject({ code: "bad_request", details: [{ path: "actionIds", reason: "unknown_action", missing: ["act_missing"] }] });
       expect(r.alias).toMatchObject({ code: "bad_request", message: 'unknown model alias "private-only"' });
     });
 

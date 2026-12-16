@@ -219,6 +219,12 @@ export function actorName(c: Context<AppEnv>): string | null {
 /** Path parameter helper that never returns undefined. */
 export const param = (c: Context<AppEnv>, name: string): string => c.req.param(name) ?? "";
 
+/** The revision check of an edit route, for its description (1.0.52). */
+export const REVISION_CHECK =
+  "Send `revision` as it was read: when someone saved meanwhile, 409 `conflict` with `details.reason: changed` and the current `details.revision`, " +
+  "checked under the lock the save holds, and nothing is saved. Without `revision` the save goes ahead as before. The answer carries the new `revision` " +
+  "(docs/api.md, Concurrent edits).";
+
 export function openApiDocument(baseUrl: string, version: string): Record<string, unknown> {
   const paths: Record<string, Record<string, unknown>> = {};
   const toSchema = (s: z.ZodType, io: "input" | "output") =>
