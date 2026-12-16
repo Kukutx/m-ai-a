@@ -40,6 +40,8 @@ async function signIn(page, path = "/console/overview") {
 }
 
 async function expectScreenOk(page) {
+  // Read once settled: a dialog fading in is part transparent, and its colours would be measured half-way.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => {}))));
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   const serious = violations
     .filter((v) => v.impact === "serious" || v.impact === "critical")
@@ -118,7 +120,8 @@ test.describe("the Overview in the new console", () => {
     const figures = page.getByRole("region", { name: "The period's figures" });
     // Each name links to where it is looked into (still the classic pages: they say so, and open a new tab).
     await expect(figures.locator('[data-slot="card-description"]')).toHaveText([/^Conversations/, /^Resolved by the assistant/, /^Handed to a person/, /^Questions without an answer/, /^Helpful ratings/]);
-    await expect(figures.getByRole("link", { name: "Conversations (classic console, new tab)" })).toHaveAttribute("href", "/admin/#/conversations");
+    // Conversations moved here (wave 1): its link stays in the new console.
+    await expect(figures.getByRole("link", { name: "Conversations", exact: true })).toHaveAttribute("href", "/console/conversations");
     await expect(figures.getByRole("link", { name: "Helpful ratings (classic console, new tab)" })).toHaveAttribute("href", "/admin/#/insights?days=7");
     await expect(figures).toContainText(/vs previous 7 days|none in the previous 7 days|no data for the previous 7 days/);
 
@@ -241,5 +244,206 @@ test.describe("the Overview in the new console", () => {
     await page.goForward();
     await expect(heading("Overview")).toBeVisible();
     await expect(page).toHaveURL(/\/console\/overview(\?|$)/);
+  });
+});
+
+/** A visitor of the demo widget, by their own id, asks a question and waits for the answer; their conversation and token. */
+async function chat(request, baseURL, anonymousId, question) {
+  const post = async (path, data, token) => {
+    const res = await request.post(path, { headers: { origin: baseURL, ...(token ? { authorization: `Bearer ${token}` } : {}) }, data });
+    expect(res.ok(), `${path}: ${await res.text()}`).toBe(true);
+    return res.json();
+  };
+  const { token } = await post("/v1/sessions", { widgetId: seed(preview.state).widgetId, anonymousId });
+  const conversation = await post("/v1/conversations", {}, token);
+  const { run } = await post(`/v1/conversations/${conversation.id}/runs`, { content: question }, token);
+  await expect
+    .poll(async () => (await (await request.get(`/v1/runs/${run.id}`, { headers: { origin: baseURL, authorization: `Bearer ${token}` } })).json()).status, { timeout: 20_000 })
+    .not.toMatch(/^(queued|running)$/);
+  return { id: conversation.id, token, post };
+}
+
+test.describe("Conversations in the new console", () => {
+  test.describe.configure({ mode: "serial" });
+  const admin = () => ({ authorization: `Bearer ${key()}` });
+
+  test("a laptop: find a conversation, read it with its files and an answer's details, export, delete", async ({ page, request, baseURL }) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const visitorId = `e2e-conv-${stamp}`;
+
+    // Files to a person are the widget's switches (1.0.50): on for this test, as they were afterwards.
+    const widgetPath = `/v1/admin/widgets/${seed(preview.state).widgetId}`;
+    const { features } = await (await request.get(widgetPath, { headers: admin() })).json();
+    expect((await request.patch(widgetPath, { headers: admin(), data: { features: { ...features, attachments: true, attachmentsToPerson: true } } })).status()).toBe(200);
+    try {
+      // The visitor asks, asks for a person, Maria of the team takes over, and the visitor sends her a photo and a file.
+      const c = await chat(request, baseURL, visitorId, "How do I add the assistant to my website?");
+      await c.post(`/v1/conversations/${c.id}/handoff`, { reason: "a reading to register" }, c.token);
+      expect((await request.post(`/v1/admin/conversations/${c.id}/assign`, { headers: admin(), data: { displayName: "Maria Rossi" } })).ok()).toBe(true);
+      const png = Buffer.from(
+        await page.evaluate(async () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = 40;
+          canvas.height = 30;
+          const g = canvas.getContext("2d");
+          g.fillStyle = "#c33";
+          g.fillRect(0, 0, 40, 30);
+          g.fillStyle = "#36c";
+          g.fillRect(0, 0, 20, 30);
+          const b = await new Promise((r) => canvas.toBlob(r, "image/png"));
+          return [...new Uint8Array(await b.arrayBuffer())];
+        }),
+      );
+      const upload = async (name, type, data) => {
+        const res = await request.post(`/v1/conversations/${c.id}/attachments?name=${name}`, { headers: { origin: baseURL, authorization: `Bearer ${c.token}`, "content-type": type }, data });
+        expect(res.status(), await res.text()).toBe(201);
+        return (await res.json()).id;
+      };
+      const files = [await upload("meter.png", "image/png", png), await upload("notes.txt", "text/plain", Buffer.from("Meter reading: 12345\n"))];
+      await c.post(`/v1/conversations/${c.id}/messages`, { content: "Here is the photo of the meter and my notes.", attachmentIds: files }, c.token);
+      expect((await request.post(`/v1/admin/conversations/${c.id}/reply`, { headers: admin(), data: { content: "Thank you, the reading is registered." } })).ok()).toBe(true);
+      // A second visitor's conversation, to delete.
+      await chat(request, baseURL, `${visitorId}-gone`, "What does the assistant do with my data?");
+
+      await signIn(page, "/console/conversations");
+      await expect(page.getByRole("heading", { name: "Conversations", level: 1 })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Conversations" })).toHaveAttribute("aria-current", "page");
+      const table = page.getByRole("table", { name: "Conversations" });
+      await expect(table.getByRole("row").nth(1)).toBeVisible();
+
+      // Words in titles and visitors go to the server and into the address, so the list can be shared and reloaded.
+      await page.getByRole("searchbox", { name: "Search titles and visitors" }).fill(visitorId);
+      await expect(page).toHaveURL(new RegExp(`/console/conversations\\?q=${visitorId}$`));
+      await expect(table.getByRole("row")).toHaveCount(3);
+      // The address opened anew (the development session is in memory: a reload signs in again) shows the same list.
+      await signIn(page, `/console/conversations?q=${visitorId}`);
+      await expect(table.getByRole("row")).toHaveCount(3);
+      await expect(page.getByRole("searchbox", { name: "Search titles and visitors" })).toHaveValue(visitorId);
+      const row = table.getByRole("row").filter({ hasText: `anonymous · anon:${visitorId}` }).filter({ hasNotText: `${visitorId}-gone` });
+      await expect(row.getByText("Handoff requested")).toBeVisible();
+      await expectScreenOk(page);
+
+      // The transcript: who wrote what, the person of the team on the right, the visitor's photo and file.
+      const title = row.getByRole("button").first();
+      await title.click();
+      const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messages" }) });
+      await expect(transcript).toBeVisible();
+      await expect(transcript).toContainText(`anonymous · anon:${visitorId}`);
+      await expect(transcript).toContainText("Request for a person: waited");
+      const messages = transcript.getByRole("list", { name: "Messages" }).locator(":scope > li");
+      await expect(messages.filter({ hasText: "Here is the photo of the meter and my notes." })).toContainText("Visitor");
+      await expect(messages.filter({ hasText: "Thank you, the reading is registered." })).toContainText("Maria Rossi");
+      // A picture is read once it comes into view (a long conversation does not fetch every attachment at once).
+      const attachments = transcript.getByRole("list", { name: "Attachments" });
+      await expect(attachments.getByRole("status", { name: "Loading…" })).toHaveCount(1);
+      await attachments.scrollIntoViewIfNeeded();
+      const thumb = transcript.getByRole("button", { name: "Open meter.png" });
+      await expect(thumb).toBeVisible();
+      await expect.poll(() => thumb.locator("img").evaluate((img) => img.naturalWidth)).toBe(40);
+      const [saved] = await Promise.all([page.waitForEvent("download"), transcript.getByRole("button", { name: /^Download notes\.txt / }).click()]);
+      expect(saved.suggestedFilename()).toBe("notes.txt");
+      expect(readFileSync(await saved.path(), "utf8")).toBe("Meter reading: 12345\n");
+      await expectScreenOk(page);
+
+      // The photo opens larger; Escape closes it and the focus is back on it.
+      await thumb.click();
+      const picture = page.getByRole("dialog", { name: "meter.png" });
+      await expect(picture.getByRole("img", { name: "meter.png" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(picture).toBeHidden();
+      await expect(thumb).toBeFocused();
+
+      // How the answer was made.
+      const details = transcript.getByRole("button", { name: "Details" }).first();
+      await details.click();
+      const answer = page.getByRole("dialog", { name: "Answer details" });
+      for (const part of ["Total time", "Tokens in / out", "Model", "Assistant version"]) await expect(answer.getByText(part, { exact: true })).toBeVisible();
+      for (const part of ["Knowledge used", "Tools", "Timeline"]) await expect(answer.getByRole("heading", { name: part })).toBeVisible();
+      await expect(answer).toContainText(/text chunks streamed · run /);
+      await expectScreenOk(page);
+      await page.keyboard.press("Escape");
+      await expect(answer).toBeHidden();
+      await expect(details).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(transcript).toBeHidden();
+      await expect(title).toBeFocused();
+
+      // The last activity filters what is loaded, and says so; Clear filters empties the search and the address.
+      await page.getByRole("combobox", { name: "Last activity" }).selectOption({ label: "Today" });
+      await expect(page.getByRole("status").filter({ hasText: "2 of 2 loaded conversations." })).toBeVisible();
+      await page.getByRole("button", { name: "Clear filters" }).click();
+      await expect(page).toHaveURL(/\/console\/conversations$/);
+      await expect(page.getByRole("searchbox", { name: "Search titles and visitors" })).toHaveValue("");
+      await expect(page.getByRole("combobox", { name: "Last activity" })).toHaveValue("0");
+
+      // The export of the last 30 days: the server's spreadsheet, one row per message, and the JSON for developers.
+      await page.getByRole("button", { name: "Export" }).click();
+      const exporting = page.getByRole("dialog", { name: "Export" });
+      const [csv] = await Promise.all([page.waitForEvent("download"), exporting.getByRole("button", { name: "Download" }).click()]);
+      expect(csv.suggestedFilename()).toMatch(/^conversations-\d{4}-\d{2}-\d{2}\.csv$/);
+      const bytes = readFileSync(await csv.path());
+      expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+      const lines = bytes.subarray(3).toString("utf8").split("\r\n");
+      expect(lines[0]).toBe("conversation_id,conversation_title,conversation_started_at,widget_id,assistant_id,visitor,visitor_kind,message_id,message_at,written_by,team_member,message,status,rating,rating_comment,offered_person");
+      // Each text quoted; the reply of the person of the team by name.
+      expect(lines.some((l) => l.startsWith(`"${c.id}",`) && l.includes(`"anon:${visitorId}","anonymous"`) && l.includes(`"team","Maria Rossi","Thank you, the reading is registered."`))).toBe(true);
+      await expect(exporting).toBeHidden();
+      await page.getByRole("button", { name: "Export" }).click();
+      await exporting.getByRole("radio", { name: "NDJSON" }).click();
+      const [ndjson] = await Promise.all([page.waitForEvent("download"), exporting.getByRole("button", { name: "Download" }).click()]);
+      expect(ndjson.suggestedFilename()).toMatch(/\.ndjson$/);
+      const conversations = readFileSync(await ndjson.path(), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+      expect(conversations.find((x) => x.id === c.id)?.messages.length).toBeGreaterThanOrEqual(4);
+
+      // Deleting asks first; the conversation leaves the list at once.
+      await page.getByRole("searchbox", { name: "Search titles and visitors" }).fill(`${visitorId}-gone`);
+      await page.getByRole("searchbox", { name: "Search titles and visitors" }).press("Enter");
+      await expect(table.getByRole("row")).toHaveCount(2);
+      const remove = table.getByRole("button", { name: /^Delete/ });
+      await remove.click();
+      const asked = page.getByRole("dialog", { name: "Delete this conversation permanently?" });
+      await expectScreenOk(page);
+      await asked.getByRole("button", { name: "Delete" }).click();
+      await expect(asked).toBeHidden();
+      await expect(page.locator("#main")).toContainText("No conversation matches.");
+      await signIn(page, `/console/conversations?q=${visitorId}-gone`);
+      await expect(page.locator("#main")).toContainText("No conversation matches.");
+
+      // The keyboard reaches every control of the page in order, each with a visible ring.
+      await page.getByRole("searchbox", { name: "Search titles and visitors" }).fill(visitorId);
+      await expect(table.getByRole("row")).toHaveCount(2);
+      const stops = await keyboardWalk(page);
+      for (const name of ["Export", "Search titles and visitors", "Last activity", "Clear filters", "Delete"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
+    } finally {
+      await request.patch(widgetPath, { headers: admin(), data: { features } });
+    }
+  });
+
+  test("a phone in Italian with larger text, dark: the list and a conversation fit and read", async ({ page, request, baseURL }) => {
+    test.setTimeout(90_000);
+    const visitorId = `e2e-conv-phone-${Date.now()}`;
+    await chat(request, baseURL, visitorId, "How do I add the assistant to my website?");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
+    await signIn(page, `/console/conversations?q=${visitorId}`);
+    await expect(page.getByRole("heading", { name: "Conversazioni", level: 1 })).toBeVisible();
+    const list = page.getByRole("list", { name: "Conversazioni" });
+    await expect(list.getByRole("listitem")).toHaveCount(1);
+    await expect(list).toContainText(`anonimo · anon:${visitorId}`);
+    await expectScreenOk(page);
+    await list.getByRole("button").first().click();
+    const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messaggi" }) });
+    await expect(transcript.getByText("Visitatore", { exact: true })).toBeVisible();
+    await expect(transcript.getByRole("button", { name: "Dettagli" })).toBeVisible();
+    await expectScreenOk(page);
+    await transcript.getByRole("button", { name: "Dettagli" }).click();
+    await expect(page.getByRole("dialog", { name: "Dettagli della risposta" })).toBeVisible();
+    await expectScreenOk(page);
   });
 });

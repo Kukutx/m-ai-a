@@ -16,6 +16,7 @@ import { homePage, findPage } from "./shell/nav";
 import { useSession } from "./session/session";
 import { ClassicPage, NotFoundPage } from "./pages/ClassicPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { ConversationsPage } from "./pages/conversations/ConversationsPage";
 import { OverviewPage } from "./pages/overview/OverviewPage";
 import { UsagePage } from "./pages/UsagePage";
 import { WidgetsPage } from "./pages/WidgetsPage";
@@ -50,7 +51,7 @@ function Home() {
 const indexRoute = createRoute({ getParentRoute: () => tenantRoute, path: "/", component: Home });
 
 /** Built pages by id; every other known page says it is still in the classic console. */
-const BUILT: Record<string, ComponentType> = { overview: OverviewPage, settings: SettingsPage, usage: UsagePage, widgets: WidgetsPage };
+const BUILT: Record<string, ComponentType> = { conversations: ConversationsPage, overview: OverviewPage, settings: SettingsPage, usage: UsagePage, widgets: WidgetsPage };
 
 function PageById() {
   const { pageId } = pageRoute.useParams();

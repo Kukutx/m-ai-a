@@ -4,6 +4,10 @@ All notable changes are documented here. The project follows [Semantic Versionin
 
 ## 1.0.52 (Unreleased)
 
+### New
+
+- **Conversations as a spreadsheet from the server.** `GET /v1/admin/conversations/export?format=csv` gives one row per message with its conversation: who wrote it (the visitor, the assistant, or a person of the team by name), its rating and comment, and whether the answer offered a person. The file is UTF-8 with a byte order mark; `separator=semicolon` is for spreadsheets that expect `;`, and text that starts like a formula gets a leading apostrophe, as in the usage export. People limited to some sites get only theirs. NDJSON stays the default and is unchanged.
+
 ### Changed
 
 - **The new console's sign-in in the designer's sign-in look.** The same page as the classic console's: the installation's texts, logo, picture and mascot beside the form (each optional; without a picture, a soft glow of the primary colour), "Show" in password fields, the account after a right password with **Change account**, the admin key folded under **Other ways to sign in**, and a session that ended said as a warning. A code for two-step verification is now sent with **Verify and sign in**, no longer by itself at the sixth digit, and a short one is said above the field. On a dark page the service and "Powered by" logos are inverted, their hues kept, as in the classic console. A recovery code of the wrong shape is said on the page instead of being sent (the server counts every try). Owners and admins see every step in each state at `/console/gallery/sign-in`. The steps for a set-password link (invitation, new password, link no longer valid) are built and shown there; they are joined to the sign-in in a later release.

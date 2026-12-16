@@ -1,0 +1,387 @@
+/**
+ * Conversations, as the classic console's (views/conversations.js): the list with its filters (words, site and
+ * assistant in the address, so a filtered list can be shared and reloaded; the last activity among what is loaded),
+ * each conversation's messages with the details of every answer (Transcript), the export of the last 30 days, and
+ * deleting a conversation. The verified-answers dialog ("Correct this answer") is still the classic console's: until
+ * it moves, its button is not here (design §9.2).
+ */
+import * as React from "react";
+import { keepPreviousData, useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import type { AdminConversation } from "@m-ai-a/protocol";
+import { Badge } from "@m-ai-a/ui/components/badge";
+import { Button } from "@m-ai-a/ui/components/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@m-ai-a/ui/components/dialog";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@m-ai-a/ui/components/empty";
+import { FieldDescription, FieldGroup, FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
+import { Input } from "@m-ai-a/ui/components/input";
+import { InputGroup } from "@m-ai-a/ui/components/input-group";
+import { Label } from "@m-ai-a/ui/components/label";
+import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
+import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
+import { Skeleton } from "@m-ai-a/ui/components/skeleton";
+import { Spinner } from "@m-ai-a/ui/components/spinner";
+import { msg, useI18n } from "@m-ai-a/ui/i18n";
+import { Download, MessagesSquare, Search, Trash2 } from "lucide-react";
+import { csvSemicolon, formats } from "../../format";
+import type { PageSearch } from "../../period";
+import { ApiError, api, download } from "../../session/api";
+import { useQueryKey, useSession } from "../../session/session";
+import { DataTable, type Column } from "../../shell/DataTable";
+import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
+import { PageHeading } from "../../shell/PageHeading";
+import { SourceFilters, fromText, useSources } from "../../sites";
+import { dateTime, maskedText, sentences } from "../../words";
+import { ACTIVITY_PERIODS, SUBJECT_KINDS, activitySince, endedText } from "./conversationText";
+import { Transcript } from "./Transcript";
+
+interface ConversationPage {
+  items: AdminConversation[];
+  nextCursor: string | null;
+}
+
+/** The filters the server applies, by the API's names for them. */
+function listQuery(f: { site: string; assistant: string; q: string }, cursor: string | null): string {
+  const p = new URLSearchParams({ limit: "50" });
+  if (f.site) p.set("widgetId", f.site);
+  if (f.assistant) p.set("assistantId", f.assistant);
+  if (f.q) p.set("q", f.q);
+  if (cursor) p.set("cursor", cursor);
+  return p.toString();
+}
+
+/** The address's search without empty filters. */
+function cleanSearch(s: PageSearch): PageSearch {
+  return Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined && v !== "")) as PageSearch;
+}
+
+export function ConversationsPage() {
+  const { t, lang } = useI18n();
+  const f = React.useMemo(() => formats(lang), [lang]);
+  const { can } = useSession();
+  const key = useQueryKey();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) as PageSearch;
+  const filters = { site: search.site ?? "", assistant: search.assistant ?? "", q: search.q ?? "" };
+  const sources = useSources();
+  const [days, setDays] = React.useState(0);
+  const [reading, setReading] = React.useState<AdminConversation | null>(null);
+  const [deleting, setDeleting] = React.useState<AdminConversation | null>(null);
+
+  // Other filters keep the list shown until their own arrive, so the page does not jump while the person types.
+  const list = useInfiniteQuery({
+    queryKey: key("conversations", filters),
+    queryFn: ({ pageParam, signal }) => api<ConversationPage>(`/v1/admin/conversations?${listQuery(filters, pageParam)}`, { signal }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    placeholderData: keepPreviousData,
+  });
+
+  const go = (change: PageSearch, replace = false) =>
+    void navigate({ to: "/$pageId", params: { pageId: "conversations" }, search: (prev: PageSearch) => cleanSearch({ ...prev, ...change }), replace });
+
+  const loaded = React.useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
+  const since = activitySince(days);
+  const shown = since ? loaded.filter((c) => Date.parse(c.updatedAt) >= since) : loaded;
+  const filtered = Boolean(filters.site || filters.assistant || filters.q);
+
+  /** A deleted conversation leaves the list at once, without reading every page again. */
+  const forget = (id: string) =>
+    queryClient.setQueryData<InfiniteData<ConversationPage, string | null>>(key("conversations", filters), (data) =>
+      data ? { ...data, pages: data.pages.map((p) => ({ ...p, items: p.items.filter((c) => c.id !== id) })) } : data,
+    );
+
+  const columns: Column<AdminConversation>[] = [
+    {
+      head: t("Conversation"),
+      cell: (c) => (
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Button wrap type="button" variant="link" size="inline" className="max-w-full text-left" onClick={() => setReading(c)}>
+              <span dir="auto" className="line-clamp-2 break-words">
+                {c.title ? maskedText(t, c.title) : t("(untitled)")}
+              </span>
+            </Button>
+            {c.handoffRequestedAt ? <Badge variant={c.handoffEnded === "cancelled" ? "neutral" : "warning"}>{endedText(t, c) ?? t("Handoff requested")}</Badge> : null}
+          </div>
+          <p className="truncate text-sm text-muted-foreground" dir="ltr" title={c.subjectId}>
+            {SUBJECT_KINDS[c.subjectKind] ? t(SUBJECT_KINDS[c.subjectKind]!) : c.subjectKind} · <span className="font-mono">{c.subjectId}</span>
+          </p>
+        </div>
+      ),
+    },
+    { head: t("Site"), stack: true, cell: (c) => <span dir="auto">{fromText(sources, c) || "—"}</span> },
+    { head: t("Messages"), numeric: true, cell: (c) => f.num(c.messageCount) },
+    { head: t("Last activity"), cell: (c) => <span className="whitespace-nowrap">{dateTime(lang, c.updatedAt)}</span> },
+    ...(can("conversations:delete")
+      ? [
+          {
+            head: t("Actions"),
+            cell: (c: AdminConversation) => (
+              <Button type="button" variant="outline" size="sm" onClick={() => setDeleting(c)} aria-label={sentences(lang, t("Delete"), c.title ? `«${maskedText(t, c.title)}»` : "")}>
+                <Trash2 aria-hidden="true" />
+                {t("Delete")}
+              </Button>
+            ),
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <>
+      <PageHeading
+        title={t("Conversations")}
+        description={t("What visitors and your assistants said, with the details of each answer.")}
+        actions={can("conversations:export") ? <ExportDialog /> : null}
+      />
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <SearchField value={filters.q} onSearch={(q) => go({ q }, true)} />
+          <SourceFilters sources={sources} site={filters.site} assistant={filters.assistant} onChange={(change) => go(change)} />
+          <NativeSelect aria-label={t("Last activity")} value={String(days)} onChange={(e) => setDays(Number(e.target.value))}>
+            {ACTIVITY_PERIODS.map(([d, label]) => (
+              <NativeSelectOption key={d} value={String(d)}>
+                {t(label)}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          {filtered || days ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setDays(0);
+                go({ site: undefined, assistant: undefined, q: undefined });
+              }}
+            >
+              {t("Clear filters")}
+            </Button>
+          ) : null}
+          {/* Beside the filters, as the classic console's: empty, it takes no room. */}
+          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+            {list.isPlaceholderData ? (
+              <>
+                <Spinner aria-hidden="true" />
+                {t("Loading…")}
+              </>
+            ) : days && list.data ? (
+              sentences(lang, t("{0} of {1} loaded conversations.", f.num(shown.length), f.num(loaded.length)), list.hasNextPage && t("Use Load more to search older ones."))
+            ) : null}
+          </p>
+        </div>
+
+        {list.isPending ? (
+          <div className="flex flex-col gap-3" role="status" aria-label={t("Loading")}>
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-14 w-full" />
+            ))}
+          </div>
+        ) : list.isError && !list.data ? (
+          <LoadError title={t("The conversations could not be loaded")} error={list.error} retry={() => void list.refetch()} />
+        ) : (
+          <>
+            {shown.length ? (
+              <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} />
+            ) : (
+              <Empty variant="outline">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <MessagesSquare aria-hidden="true" />
+                  </EmptyMedia>
+                  <EmptyDescription>{loaded.length || filtered ? t("No conversation matches.") : t("No conversations yet.")}</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )}
+            {list.isFetchNextPageError ? <ErrorNotice error={list.error} retry={() => void list.fetchNextPage()} /> : null}
+            {list.hasNextPage ? (
+              <div>
+                <Button type="button" variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                  {list.isFetchingNextPage ? <Spinner aria-hidden="true" /> : null}
+                  {t("Load more")}
+                </Button>
+              </div>
+            ) : null}
+          </>
+        )}
+      </div>
+      {reading ? <Transcript conversation={reading} sources={sources} onClose={() => setReading(null)} /> : null}
+      {deleting ? (
+        <DeleteDialog
+          conversation={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            forget(deleting.id);
+            setDeleting(null);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** Words in titles and visitors: sent once typing pauses (half a second) or on Enter, as the classic console. */
+function SearchField({ value, onSearch }: { value: string; onSearch: (q: string) => void }) {
+  const { t } = useI18n();
+  const [text, setText] = React.useState(value);
+  const typed = React.useRef(text);
+  typed.current = text;
+  const timer = React.useRef<ReturnType<typeof setTimeout>>(undefined);
+  // The address changed elsewhere (Back, Clear filters): the field shows it, unless it is what is being typed.
+  React.useEffect(() => {
+    if (value !== typed.current.trim()) setText(value);
+  }, [value]);
+  React.useEffect(() => () => clearTimeout(timer.current), []);
+  const send = (q: string) => {
+    clearTimeout(timer.current);
+    if (q.trim() !== value) onSearch(q.trim());
+  };
+  return (
+    <InputGroup icon={<Search />} className="w-full sm:w-72">
+      <Input
+        type="search"
+        value={text}
+        aria-label={t("Search titles and visitors")}
+        placeholder={t("Search titles and visitors")}
+        maxLength={200}
+        onChange={(e) => {
+          const q = e.target.value;
+          setText(q);
+          clearTimeout(timer.current);
+          timer.current = setTimeout(() => send(q), 500);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") send(text);
+        }}
+      />
+    </InputGroup>
+  );
+}
+
+/** Asks before a conversation is deleted for good; a refusal is said in the dialog, which stays. */
+function DeleteDialog({ conversation, onClose, onDeleted }: { conversation: AdminConversation; onClose: () => void; onDeleted: () => void }) {
+  const { t } = useI18n();
+  const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState<unknown>(null);
+  const remove = async () => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      await api(`/v1/admin/conversations/${encodeURIComponent(conversation.id)}`, { method: "DELETE" });
+      onDeleted();
+    } catch (err) {
+      // Deleted meanwhile (another tab, a colleague): it is gone, as asked.
+      if (err instanceof ApiError && err.status === 404) onDeleted();
+      else setFailed(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(open) => (open || busy ? undefined : onClose())}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("Delete this conversation permanently?")}</DialogTitle>
+          <DialogDescription dir="auto">{conversation.title ? maskedText(t, conversation.title) : t("(untitled)")}</DialogDescription>
+        </DialogHeader>
+        {failed ? <ErrorNotice error={failed} /> : null}
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={busy}>
+              {t("Cancel")}
+            </Button>
+          </DialogClose>
+          <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
+            {busy ? <Spinner aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+            {t("Delete")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const FORMATS = [
+  ["csv", "CSV", msg("One row per message, for a spreadsheet.")],
+  ["ndjson", "NDJSON", msg("One JSON object per line, with every message: for developers and data requests.")],
+] as const;
+
+/** The last 30 days, every message: one row per message (CSV, made by the server), or one JSON object per conversation. */
+function ExportDialog() {
+  const { t, lang } = useI18n();
+  const [open, setOpen] = React.useState(false);
+  const [format, setFormat] = React.useState<"csv" | "ndjson">("csv");
+  const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState<unknown>(null);
+  const id = React.useId();
+
+  const save = async () => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      const query = new URLSearchParams({ days: "30", ...(format === "csv" ? { format: "csv", ...(csvSemicolon(lang) ? { separator: "semicolon" } : {}) } : {}) });
+      await download(`/v1/admin/conversations/export?${query}`, `conversations.${format}`);
+      setOpen(false);
+    } catch (err) {
+      // Stopped because the person changed: nothing failed for them to read.
+      if ((err as Error).name !== "AbortError") setFailed(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (busy) return;
+        setOpen(next);
+        if (next) setFailed(null);
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="outline">
+          <Download aria-hidden="true" />
+          {t("Export")}
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("Export")}</DialogTitle>
+          <DialogDescription>{t("Download the conversations of the last 30 days, with every message.")}</DialogDescription>
+        </DialogHeader>
+        <FieldGroup>
+          <FieldSet>
+            <FieldLegend variant="label">{t("Format")}</FieldLegend>
+            <RadioGroup value={format} onValueChange={(v) => setFormat(v as "csv" | "ndjson")}>
+              {FORMATS.map(([value, label, about]) => (
+                <div key={value} className="flex items-start gap-2">
+                  <RadioGroupItem id={`${id}-${value}`} value={value} aria-describedby={`${id}-${value}-about`} className="mt-0.5" />
+                  <div className="flex flex-col gap-0.5">
+                    <Label htmlFor={`${id}-${value}`} variant="option">
+                      {label}
+                    </Label>
+                    <FieldDescription id={`${id}-${value}-about`}>{t(about)}</FieldDescription>
+                  </div>
+                </div>
+              ))}
+            </RadioGroup>
+          </FieldSet>
+        </FieldGroup>
+        {failed ? <ErrorNotice title={t("The file could not be downloaded")} error={failed} /> : null}
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={busy}>
+              {t("Cancel")}
+            </Button>
+          </DialogClose>
+          <Button onClick={() => void save()} disabled={busy}>
+            {busy ? <Spinner aria-hidden="true" /> : <Download aria-hidden="true" />}
+            {t("Download")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
