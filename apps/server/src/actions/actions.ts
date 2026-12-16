@@ -7,7 +7,7 @@ import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import { safeFetch } from "../knowledge/safeFetch.js";
 import { shownAddress } from "../lib/addresses.js";
-import { badRequest } from "../lib/errors.js";
+import { badRequest, refuseOlderRevision } from "../lib/errors.js";
 import { isUnreadable, readSecret, SECRET_ORIGIN_CHANGED, SECRET_UNREADABLE, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -27,6 +27,8 @@ export interface ActionRow {
   require_user: boolean;
   timeout_ms: number;
   enabled: boolean;
+  /** 064: how many times it was saved (1.0.52). Absent on rows built by older code (= 0). */
+  revision?: number;
   created_at: Date;
   updated_at: Date;
 }
@@ -46,6 +48,7 @@ export const toAction = (r: ActionRow, key: Buffer, whole = true): Action => ({
   requireUser: r.require_user,
   timeoutMs: r.timeout_ms,
   enabled: r.enabled,
+  revision: r.revision ?? 0,
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
@@ -120,13 +123,14 @@ export async function createAction(sql: Tx, key: Buffer, tenantId: string, a: Ac
   return rows[0]!;
 }
 
-export async function updateAction(sql: Tx, key: Buffer, tenantId: string, id: string, p: Partial<ActionInput>): Promise<ActionRow | null> {
+export async function updateAction(sql: Tx, key: Buffer, tenantId: string, id: string, p: Partial<ActionInput> & { revision?: number }): Promise<ActionRow | null> {
   // Read and write under a row lock, in one transaction (the caller's, or a new one): a save that began meanwhile waits,
   // then reads this one's values instead of writing back what it read before. NO KEY UPDATE, not FOR UPDATE: the id
   // never changes, and a row that refers to this one (a foreign key takes FOR KEY SHARE) need not wait.
   return inTransaction(sql, async (tx) => {
     const [c] = await tx<ActionRow[]>`SELECT * FROM actions WHERE tenant_id = ${tenantId} AND id = ${id} FOR NO KEY UPDATE`;
     if (!c) return null;
+    refuseOlderRevision("action", p.revision, c.revision ?? 0);
     // A new address only: an action saved so before can still be renamed or turned off (it is not called meanwhile).
     if (p.url !== undefined) assertOwnHost(p.url);
     // Saved headers (credentials) go only to the origin they were saved for: another one needs them again.
@@ -139,7 +143,7 @@ export async function updateAction(sql: Tx, key: Buffer, tenantId: string, id: s
         parameters = ${tx.json((p.parameters ?? c.parameters) as never)}, method = ${p.method ?? c.method}, url = ${p.url ?? c.url},
         headers = ${headers}, header_names = ${headerNames}, confirm = ${p.confirm ?? c.confirm},
         require_user = ${p.requireUser ?? c.require_user}, timeout_ms = ${p.timeoutMs ?? c.timeout_ms},
-        enabled = ${p.enabled ?? c.enabled}, updated_at = now()
+        enabled = ${p.enabled ?? c.enabled}, revision = revision + 1, updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${id}
       RETURNING *`;
     return rows[0] ?? null;

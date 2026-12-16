@@ -514,6 +514,13 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
         expect(fixed.register).toMatchObject({ ok: true });
         expect(fixed.status.lastError).toBeNull();
         expect(await channelItem()).toMatchObject({ state: "ok" });
+        // The connection is kept apart from the widget, and the switch is its pause: none of this is an edit of the
+        // widget, so a widget form open meanwhile still saves (its revision, 1.0.52). Switched off and on: the same.
+        const revision = async () => (await admin("GET", `/widgets/${id}`, undefined, 200)).revision;
+        expect(await revision()).toBe(w.widget.revision);
+        await admin("POST", `/widgets/${id}/pause`, { mode: "notice" }, 200);
+        await admin("POST", `/widgets/${id}/resume`, undefined, 200);
+        expect(await revision()).toBe(w.widget.revision);
         await s.channels!.idle();
         await admin("DELETE", `/widgets/${id}`, undefined, 204);
       } finally {
