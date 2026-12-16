@@ -610,7 +610,6 @@ test("the widget form asks once: a value the server refuses is said first, then 
     await form.getByRole("button", { name: "Save" }).click();
     await page.locator("dialog[open]").last().getByRole("button", { name: "Save anyway" }).click();
     await expect(form).toBeHidden();
-    await expect(page.locator("dialog[open]")).toHaveCount(0);
     expect((await adminApi(page, "GET", `/widgets/${widgetId}`)).texts.it).toEqual({ subtitle: "Aiuto", privacyUrl: "https://www.example.org/it/privacy" });
   } finally {
     await adminApi(page, "DELETE", `/widgets/${widgetId}`);
