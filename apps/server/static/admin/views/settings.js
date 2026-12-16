@@ -7,6 +7,7 @@ import { secretBox } from "./widgets.js";
 import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
 import { appearanceCard } from "./appearanceSettings.js";
+import { installation } from "../lib/languages.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
 const SCOPES = () => ({ mcp: tx("Knowledge for AI tools (MCP)"), admin: tx("Full admin access") });
@@ -20,6 +21,8 @@ export async function settings(main) {
     api("GET", "/settings/vendor"),
     api("GET", "/settings/console-theme"),
     api("GET", "/settings/sign-in-page"),
+    // The installation's language: the sign-in page's texts are in it when the page names none.
+    installation(),
   ]);
   // Empty fields use the server's defaults: show them, so an empty field is never a guess.
   const defaults = st.serverDefaults ?? {};

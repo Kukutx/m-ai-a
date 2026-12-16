@@ -67,6 +67,10 @@ export async function writeInstanceSetting(
   return r!.updated_at ? { ...stored(r as Row), changed: true } : { ...(await readInstanceSetting(sql, key)), changed: false };
 }
 
+/** Saved by the platform operator: no tenant, and the operator's name (a deleted tenant's save has neither). */
+export const savedByOperator = (s: Pick<StoredSetting, "updatedBy" | "updatedByTenant">): boolean =>
+  s.updatedByTenant === null && s.updatedBy === PLATFORM_OPERATOR;
+
 /** Who saved them, as `viewer` (a tenant, or null for the platform operator) may see it: a person of another tenant is not named. */
 export const visibleSaver = (s: Pick<StoredSetting, "updatedBy" | "updatedByTenant">, viewer: string | null): string | null =>
-  viewer === null || s.updatedByTenant === viewer || (s.updatedByTenant === null && s.updatedBy === PLATFORM_OPERATOR) ? s.updatedBy : null;
+  viewer === null || s.updatedByTenant === viewer || savedByOperator(s) ? s.updatedBy : null;

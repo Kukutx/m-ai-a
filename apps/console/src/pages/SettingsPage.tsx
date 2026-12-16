@@ -15,6 +15,7 @@ import { AlertCircle, TriangleAlert } from "lucide-react";
 import { formats } from "../format";
 import { api } from "../session/api";
 import { useQueryKey, useSession } from "../session/session";
+import { brandName } from "../brand";
 import { DataTable, type Column } from "../shell/DataTable";
 import { FactList } from "../shell/FactList";
 import { PageHeading } from "../shell/PageHeading";
@@ -109,17 +110,25 @@ function DataAndUsage({ settings: st }: { settings: TenantSettings }) {
 
 function ConsoleLook({ brand }: { brand: TenantSettings["brand"] }) {
   const { t } = useI18n();
+  const { state } = useSession();
+  // Without its own name or logo, the console shows the installation's mark (its sign-in page's), else the product's.
+  const page = state.status === "signed-in" ? state.me.brand.page : undefined;
   return (
     <Section title={t("Console look")}>
       <FactList
         label={t("Console look")}
         facts={[
-          { name: t("Name"), value: brand.name ?? `${t("Default")} (m-ai-a)` },
+          { name: t("Name"), value: brand.name ?? `${t("Default")} (${brandName({ page })})` },
           { name: t("Subtitle"), value: brand.subtitle ?? `${t("Default")} (${t("Admin console")})` },
           {
             name: t("Logo or icon"),
             value: brand.logo ? (
               <img src={brand.logo} alt={t("Current logo")} className="size-10 rounded-md border bg-background object-contain p-0.5" />
+            ) : page?.logo ? (
+              <span className="flex items-center gap-2">
+                <img src={page.logo} alt={t("The sign-in page's logo")} className="size-10 rounded-md border bg-background object-contain p-0.5" />
+                {t("Default")}
+              </span>
             ) : (
               t("None: the name is shown alone")
             ),

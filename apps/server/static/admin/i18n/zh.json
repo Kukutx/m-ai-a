@@ -2699,7 +2699,6 @@
 "Sentence under the title": "标题下方的句子",
 "Logo above the texts": "文字上方的标志",
 "Name beside the logo": "标志旁的名称",
-"Also read out in place of the logo.": "读屏时也代替标志朗读。",
 "Picture beside the form": "表单旁的图片",
 "Shown on computers and tablets, small on phones, with a greeting.": "在电脑和平板上显示，手机上缩小显示，并附问候语。",
 "Page background": "页面背景",
@@ -2823,5 +2822,15 @@
 "The current password is wrong.": "当前密码错误。",
 "The admin key is wrong.": "管理员密钥错误。",
 "Confirm it is you": "确认是你本人",
-"Code from your authenticator app": "身份验证器应用中的验证码"
+"Code from your authenticator app": "身份验证器应用中的验证码",
+"Organization logo": "单位标志",
+"Main text: the console's own.": "主要文字：控制台自带的文字。",
+"Language of these texts": "这些文字的语言",
+"The language you write the texts below in.": "你书写下方文字所用的语言。",
+"Texts beside the form": "表单旁的文字",
+"People who open the page in a language with texts here read those; everyone else reads the product's own texts.": "用此处有文字的语言打开页面的人看到这些文字；其他人看到产品自带的文字。",
+"Every language of the console already has texts here.": "控制台的每种语言在此都已有文字。",
+"Also read out in place of the logo. Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name.": "读屏时也代替标志朗读。若组织未设置自己的名称或标志，控制台菜单和浏览器标签页会显示此标志和名称。",
+"The sign-in page's logo": "登录页的标志",
+"Without one: the logo of the sign-in page.": "未设置时：使用登录页的标志。"
 }
