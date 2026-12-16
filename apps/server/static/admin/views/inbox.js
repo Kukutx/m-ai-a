@@ -10,7 +10,7 @@ import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib
 import { correctButton } from "./answers.js";
 import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceButton, waitedSince, waitedText, waitState } from "./conversations.js";
 import { outsideHoursBanner } from "./hours.js";
-import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onChannel, personLabel, personText, windowBar, windowOpen } from "./channels.js";
+import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onChannel, personAddress, personLabel, personText, windowBar, windowOpen } from "./channels.js";
 import { quickReplies } from "./replies.js";
 import { channelOrder, channelRail, fromText, siteDot, siteHue, sourceSelects, sources } from "../lib/sites.js";
 
@@ -501,7 +501,8 @@ export async function inbox(main) {
         "span",
         { class: "ib-line1" },
         // Cut to the column with «…»: the whole text is its tip.
-        h("span", { class: "ib-title", dir: "auto", title, text: title }),
+        // A person on a channel with no name: «Person on Telegram», and their id in the tip.
+        h("span", { class: "ib-title", dir: "auto", title: person && personAddress(c.channel) && personAddress(c.channel) !== title ? `${title} · ${personAddress(c.channel)}` : title, text: title }),
         h("span", { class: `ib-time${age !== null && age > staleMs ? " late" : ""}`, title: since ? tx("Waiting since {0}", fmtDate(since)) : [fmtDate(c.updatedAt), waitedText(c)].filter(Boolean).join(" · "), text: time }),
       );
       const line2 = h(
@@ -1037,7 +1038,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
               traceButton(traces.get(m.id)),
               correctButton(msgs.items, i, state?.assistantId, traces.get(m.id)),
             ),
-            h("div", { class: "ib-msg-body" }, messageBody(m, traces.get(m.id), !!provider), attachmentThumbs(id, m)),
+            h("div", { class: "ib-msg-body" }, messageBody(m, traces.get(m.id)), attachmentThumbs(id, m)),
             slot,
           ),
         );
@@ -1141,7 +1142,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     canReply && !human && me?.type === "user" ? nameLine() : null,
     h(
       "div",
-      { class: "ib-head-meta", dir: "auto", title: [asker, from, provider ? null : state?.subjectId].filter(Boolean).join(" · ") },
+      { class: "ib-head-meta", dir: "auto", title: [asker, provider ? (asker.includes(personAddress(state.channel)) ? null : personAddress(state.channel)) : state?.subjectId, from].filter(Boolean).join(" · ") },
       h("span", { class: "ib-head-person" }, siteDot(state.widgetId), asker),
       from ? h("span", { class: "ib-head-from", text: `· ${from}` }) : null,
     ),
