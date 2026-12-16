@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@m-ai-a/ui/components/dropdown-menu";
 import { Separator } from "@m-ai-a/ui/components/separator";
+import { useLeaveCheck } from "@m-ai-a/ui/components/unsaved-changes";
 import {
   Sidebar,
   SidebarContent,
@@ -170,6 +171,8 @@ function AppSidebar({ me }: { me: Me }) {
 function AccountMenu({ me }: { me: Me }) {
   const { t } = useI18n();
   const { signOut } = useSession();
+  // Signing out drops what a page's form holds: it asks first, as leaving the page does.
+  const leaveCheck = useLeaveCheck();
   const { isMobile, setOpenMobile } = useSidebar();
   const key = me.type === "api_key";
   const label = key ? t("Admin key") : (me.name ?? me.email ?? "");
@@ -212,7 +215,7 @@ function AccountMenu({ me }: { me: Me }) {
             <DropdownMenuSeparator />
             <PrefsItems />
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => void signOut()}>
+            <DropdownMenuItem onSelect={() => leaveCheck.check(() => void signOut())}>
               <LogOut aria-hidden="true" />
               {t("Sign out")}
             </DropdownMenuItem>
@@ -226,6 +229,7 @@ function AccountMenu({ me }: { me: Me }) {
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
+        {leaveCheck.prompt}
       </SidebarMenuItem>
     </SidebarMenu>
   );

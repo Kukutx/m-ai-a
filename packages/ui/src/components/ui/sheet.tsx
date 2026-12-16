@@ -6,6 +6,7 @@ import { kitText } from "../../i18n" // m-ai-a: the kit's few texts in the conso
 import { XIcon } from "lucide-react"
 import { Dialog as SheetPrimitive } from "radix-ui"
 import { usePortalContainer } from "../../lib/portal"
+import { useReturnFocus } from "../../lib/return-focus"
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
@@ -50,11 +51,13 @@ function SheetContent({
   children,
   side = "right",
   showCloseButton = true,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
 }) {
+  const [recordOpener, returnFocus] = useReturnFocus(onCloseAutoFocus) // m-ai-a: lib/return-focus.ts
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -72,8 +75,10 @@ function SheetContent({
             "inset-x-0 bottom-0 h-auto border-t data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
           className
         )}
+        onCloseAutoFocus={returnFocus}
         {...props}
       >
+        {recordOpener}
         {children}
         {showCloseButton && (
           <SheetPrimitive.Close className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-(length:--focus-width) focus:ring-ring focus:ring-offset-(length:--focus-offset) focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">

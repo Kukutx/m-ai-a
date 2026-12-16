@@ -8,6 +8,7 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { Button } from "./button"
 import { usePortalContainer } from "../../lib/portal"
+import { useReturnFocus } from "../../lib/return-focus"
 
 function Dialog({
   ...props
@@ -53,10 +54,15 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  size = "default",
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  /** m-ai-a: "screen" covers the whole screen, a page of its own over the one below (signing in again). */
+  size?: "default" | "screen"
 }) {
+  const [recordOpener, returnFocus] = useReturnFocus(onCloseAutoFocus) // m-ai-a: lib/return-focus.ts
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
@@ -68,11 +74,16 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-(--spacing(8)))] w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 overflow-y-auto overscroll-contain [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
+          "fixed z-50 bg-background duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 overflow-y-auto overscroll-contain",
+          size === "screen"
+            ? "inset-0"
+            : "top-[50%] left-[50%] grid max-h-[calc(100dvh-(--spacing(8)))] w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
           className
         )}
+        onCloseAutoFocus={returnFocus}
         {...props}
       >
+        {recordOpener}
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close

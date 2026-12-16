@@ -59,6 +59,8 @@ import { useSession } from "../session/session";
 import { AppShell } from "../shell/AppShell";
 import { PrefsMenu } from "../shell/PrefsMenu";
 import { NotFoundPage } from "../pages/ClassicPage";
+import { Group, Row } from "./parts";
+import { SharedPieces } from "./SharedPieces";
 
 type Scheme = "light" | "dark";
 
@@ -234,16 +236,7 @@ function Panel({ scheme, style }: { scheme: Scheme; style: React.CSSProperties }
   );
 }
 
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium text-muted-foreground">{title}</h3>
-      {children}
-    </div>
-  );
-}
 
-const Row = ({ children }: { children: React.ReactNode }) => <div className="flex flex-wrap items-center gap-3">{children}</div>;
 
 function Tokens() {
   const { t } = useI18n();
@@ -649,6 +642,7 @@ function Components({ scheme }: { scheme: Scheme }) {
           </Sheet>
         </Row>
       </Group>
+      <SharedPieces />
       <Group title="Sidebar">
         <div className="overflow-hidden rounded-lg border">
           <SidebarProvider className="min-h-0">

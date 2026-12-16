@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The sign-in pieces that carry the most behaviour: the code field, the recovery codes shown once, the session
 // module's headers, and where the support contact links.
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
@@ -12,6 +12,10 @@ import { CodeField } from "../src/signin/CodeField";
 import { RecoveryCodesView } from "../src/signin/RecoveryCodes";
 import { OtherWays, passwordChecks } from "../src/signin/parts";
 import { SetPasswordStep, SignInStep } from "../src/signin/screens";
+import { inertOthers } from "../src/signin/SignInAgain";
+import { SignIn } from "../src/signin/SignIn";
+import { SessionProvider } from "../src/session/session";
+import { useUnsavedChanges } from "@m-ai-a/ui/components/unsaved-changes";
 import { localPath } from "../src/gallery/SignInGallery";
 import type { AuthMethods } from "@m-ai-a/protocol";
 import { supportHref } from "../src/shell/SupportLine";
@@ -28,6 +32,90 @@ const wrap = (ui: React.ReactNode) =>
 afterEach(() => {
   vi.restoreAllMocks();
   bridgeSignOut();
+});
+
+describe("signing in again", () => {
+  it("takes the rest of the document out of reach, live regions included, and gives back only what it took", () => {
+    document.body.innerHTML = `<span data-radix-focus-guard tabindex="0"></span>
+      <div id="root"><main><div id="under" role="dialog"><p aria-live="polite">Saved</p></div>
+        <section id="layer"><div id="content"></div></section></main><nav id="menu"></nav></div>
+      <div id="toasts" inert></div><div id="overlay"></div>`;
+    const $ = (id: string) => document.getElementById(id)!;
+    const inert = () => Array.from(document.querySelectorAll("[inert]"), (el) => el.id || el.tagName).sort();
+    const giveBack = inertOthers($("content"));
+    expect(inert()).toEqual(["menu", "overlay", "toasts", "under"]);
+    expect($("content").closest("[inert]")).toBeNull();
+    giveBack?.();
+    expect(inert()).toEqual(["toasts"]);
+    document.body.innerHTML = "";
+  });
+
+  it("over pages with typed text, says single sign-on loses it, and adds no step to the pages' history", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}", { status: 200 }))));
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    const methods: AuthMethods = { password: { enabled: true, forgotPassword: true }, sso: { enabled: true, tenantRequired: false }, keyFirst: false };
+    client.setQueryData(["auth", "methods"], methods);
+    function Typed() {
+      useUnsavedChanges(true);
+      return null;
+    }
+    const signIn = (kept: boolean) =>
+      render(
+        <I18nProvider initial="en" catalogs={CATALOGS}>
+          <ThemeProvider>
+            <QueryClientProvider client={client}>
+              <SessionProvider>
+                <SignIn ended kept={kept} />
+              </SessionProvider>
+            </QueryClientProvider>
+          </ThemeProvider>
+        </I18nProvider>,
+      );
+    const typed = render(<Typed />);
+    const over = signIn(true);
+    const sso = await screen.findByRole("button", { name: "Sign in with single sign-on" });
+    const note = document.getElementById(sso.getAttribute("aria-describedby") ?? "");
+    expect(note?.textContent).toBe("Single sign-on reloads the page: what you typed is lost.");
+    const steps = history.length;
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with the admin key" }));
+    expect(await screen.findByLabelText("Admin key")).toBeTruthy();
+    expect(history.length).toBe(steps);
+    over.unmount();
+    // On its own page, the sign-in has nothing to lose, and the key's step comes back with Back.
+    typed.unmount();
+    signIn(false);
+    expect((await screen.findByRole("button", { name: "Sign in with single sign-on" })).hasAttribute("aria-describedby")).toBe(false);
+    expect(screen.queryByText("Single sign-on reloads the page: what you typed is lost.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with the admin key" }));
+    expect(history.length).toBe(steps + 1);
+    cleanup();
+  });
+
+  it("takes what arrives later out of reach too, keeps the sign-in from being hidden, and stops when it closes", async () => {
+    document.body.innerHTML = `<div id="root"></div><div id="layer"><div id="content"></div></div>`;
+    const $ = (id: string) => document.getElementById(id)!;
+    const add = (id: string, to: Element, attrs = "") => to.insertAdjacentHTML("beforeend", `<div id="${id}" ${attrs}></div>`);
+    const settled = () => new Promise((done) => setTimeout(done, 0));
+    const giveBack = inertOthers($("content"));
+    // A menu opened over the page (a sheet in its own layer), a node beside the sign-in, Radix's focus guard.
+    add("sheet", document.body);
+    add("beside", $("layer"));
+    add("guard", document.body, "data-radix-focus-guard");
+    // The sheet's modal layer hides the rest from screen readers, the sign-in included.
+    $("layer").setAttribute("aria-hidden", "true");
+    await settled();
+    expect($("sheet").hasAttribute("inert")).toBe(true);
+    expect($("beside").hasAttribute("inert")).toBe(true);
+    expect($("guard").hasAttribute("inert")).toBe(false);
+    expect($("layer").hasAttribute("aria-hidden")).toBe(false);
+    expect($("content").closest("[inert]")).toBeNull();
+    giveBack?.();
+    expect(document.querySelectorAll("[inert]")).toHaveLength(0);
+    add("after", document.body);
+    await settled();
+    expect($("after").hasAttribute("inert")).toBe(false);
+    document.body.innerHTML = "";
+  });
 });
 
 describe("code field", () => {
