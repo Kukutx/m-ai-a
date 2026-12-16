@@ -13,6 +13,7 @@ import { timeoutError } from "../src/evals/evals.js";
 import type { AppEnv, Services } from "../src/http/env.js";
 import { clientAddress, ipLimitKey, PRIVATE_PEER_WARN_MS, requestContext } from "../src/http/middleware.js";
 import { recencyIntent, recencySources, versionAtLeast } from "../src/knowledge/retrieve.js";
+import { ulid } from "../src/lib/ids.js";
 import { metrics } from "../src/lib/metrics.js";
 import { defaultModelsFile, loadModelsFile, readModelsFile } from "../src/models/registry.js";
 
@@ -220,6 +221,31 @@ describe("client addresses and per-IP keys", () => {
       expect(dev.log.warn).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("gives each request an id of its own time, outside the sequence of the ids of rows", async () => {
+    const digits = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    const value = (s: string) => [...s].reduce((n, ch) => n * 32n + BigInt(digits.indexOf(ch)), 0n);
+    const ms = Date.now() + 50;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(ms);
+    try {
+      const before = ulid();
+      const s = { cfg: { TRUST_PROXY: false, TRUST_PROXY_HOPS: 1, NODE_ENV: "development" }, log: { warn: vi.fn(), info: vi.fn() } } as unknown as Services;
+      const a = new Hono<AppEnv>();
+      a.use("*", requestContext(s));
+      a.get("*", (c) => c.text("ok"));
+      const ask = async () => (await a.request("/v1/x", {}, { incoming: { socket: { remoteAddress: "203.0.113.5", remotePort: 1, remoteFamily: "IPv4" } } })).headers.get("x-request-id")!;
+      const first = await ask();
+      const second = await ask();
+      const after = ulid();
+      // Two requests in one millisecond: ids of that millisecond, different, and the ids of rows go on as if there had
+      // been none (the next id is the one before plus one).
+      expect(first).not.toBe(second);
+      expect([first, second].map((id) => Number(value(id.slice(0, 10))))).toEqual([ms, ms]);
+      expect(value(after.slice(10))).toBe(value(before.slice(10)) + 1n);
+    } finally {
+      clock.mockRestore();
     }
   });
 });

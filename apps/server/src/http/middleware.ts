@@ -7,7 +7,7 @@ import { isOriginAllowed } from "../auth/origin.js";
 import { scopable } from "../auth/permissions.js";
 import { findAdminKey, getWidgetById, type WidgetRow } from "../db/store.js";
 import { ApiError, badRequest, forbidden, signInRequired, unauthorized } from "../lib/errors.js";
-import { ulid } from "../lib/ids.js";
+import { randomUlid } from "../lib/ids.js";
 import { metrics } from "../lib/metrics.js";
 import type { Sql } from "../db/pool.js";
 import { isIP } from "node:net";
@@ -36,7 +36,8 @@ export function requestContext(s: Services): MiddlewareHandler<AppEnv> {
   let warnedAt = -Infinity;
   return async (c, next) => {
     const incoming = c.req.header("x-request-id");
-    const requestId = incoming && /^[\w.-]{1,64}$/.test(incoming) ? incoming : ulid();
+    // Fresh random bits, outside the sequence of the ids of rows; logs still sort it by time.
+    const requestId = incoming && /^[\w.-]{1,64}$/.test(incoming) ? incoming : randomUlid();
     c.set("requestId", requestId);
     const address = clientAddress(clientIp(c, s.cfg.TRUST_PROXY ? s.cfg.TRUST_PROXY_HOPS : 0));
     c.set("clientAddress", address);

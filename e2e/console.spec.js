@@ -1710,10 +1710,10 @@ test("speaks the installation's language when neither a saved choice nor the bro
   // A browser in a language the console does not have, on an installation whose language it has.
   const context = await browser.newContext({ locale: "de-DE" });
   const page = await context.newPage();
-  await page.route("**/auth/brand", async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), language: "it" } });
-  });
+  // Read before the page opens and answered at once: fetched inside the handler, the brand could take longer than the
+  // 3 seconds the console waits for it on a loaded machine, and the handler outlive the page.
+  const brand = { ...(await (await context.request.get("/auth/brand")).json()), language: "it" };
+  await page.route("**/auth/brand", (route) => route.fulfill({ json: brand }));
   await page.goto("/admin/");
   await expect(page.locator("html")).toHaveAttribute("lang", "it");
   await expect(page.locator('form:has(input[name="adminKey"]) button[type="submit"]')).toHaveText("Accedi con la chiave");
@@ -1808,57 +1808,64 @@ test("says when a knowledge source that failed was never read, instead of saying
 
 test("shows the readiness check on Embed and after a save, and records a confirmation by hand", async ({ page }) => {
   const auth = { authorization: `Bearer ${seed().adminKey}` };
-  const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name: "Readiness e2e", followUps: false, queryRewrite: false } })).json();
-  const created = await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name: "Readiness e2e" } });
+  // A name of its own per attempt: a retry finds the first attempt's rows in the shared database (the clean-up below
+  // does not run when an attempt times out).
+  const name = `Readiness e2e ${Date.now()}`;
+  const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name, followUps: false, queryRewrite: false } })).json();
+  const created = await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name } });
   expect(created.status()).toBe(201);
   const widgetId = (await created.json()).widget.id;
-  await signIn(page);
-  await openPage(page, "widgets");
-  const row = page.locator("main tr", { hasText: "Readiness e2e" });
-  await row.getByRole("button", { name: "Embed" }).click();
-  const dialog = page.locator("dialog[open]");
-  const panel = dialog.locator("section.readiness");
-  await expect(panel).toContainText("Not ready");
-  await expect(panel.locator('[data-check="allowed_websites"]')).toContainText("To do");
-  await expect(panel.locator('[data-check="privacy_notice"]')).toContainText("Open Widgets");
-  await expectAccessible(page, { include: "dialog[open]" });
+  try {
+    await signIn(page);
+    await openPage(page, "widgets");
+    const row = page.locator("main tr", { hasText: name });
+    await row.getByRole("button", { name: "Embed" }).click();
+    const dialog = page.locator("dialog[open]");
+    const panel = dialog.locator("section.readiness");
+    await expect(panel).toContainText("Not ready");
+    await expect(panel.locator('[data-check="allowed_websites"]')).toContainText("To do");
+    await expect(panel.locator('[data-check="privacy_notice"]')).toContainText("Open Widgets");
+    await expectAccessible(page, { include: "dialog[open]" });
 
-  // A person confirms the review; the name and date are kept, and it can be withdrawn.
-  await panel.locator('[data-check="privacy_review"]').getByRole("button", { name: "Confirm…" }).click();
-  const confirm = page.locator("dialog[open]").last();
-  await confirm.getByLabel(/^Note/).fill("DPO opinion of 3 December");
-  await confirm.getByRole("button", { name: "Confirm", exact: true }).click();
-  const review = panel.locator('[data-check="privacy_review"]');
-  await expect(review).toContainText("Confirmed by");
-  await expect(review).toContainText("DPO opinion of 3 December");
-  await review.getByRole("button", { name: "Withdraw" }).click();
-  await expect(panel.locator('[data-check="privacy_review"]')).toContainText("To do");
-  await dialog.getByRole("button", { name: "Close" }).first().click();
+    // A person confirms the review; the name and date are kept, and it can be withdrawn.
+    await panel.locator('[data-check="privacy_review"]').getByRole("button", { name: "Confirm…" }).click();
+    const confirm = page.locator("dialog[open]").last();
+    await confirm.getByLabel(/^Note/).fill("DPO opinion of 3 December");
+    await confirm.getByRole("button", { name: "Confirm", exact: true }).click();
+    const review = panel.locator('[data-check="privacy_review"]');
+    await expect(review).toContainText("Confirmed by");
+    await expect(review).toContainText("DPO opinion of 3 December");
+    await review.getByRole("button", { name: "Withdraw" }).click();
+    await expect(panel.locator('[data-check="privacy_review"]')).toContainText("To do");
+    await dialog.getByRole("button", { name: "Close" }).first().click();
 
-  // Saving a widget with something blocking open shows what is missing, with a link to the fix.
-  await row.getByRole("button", { name: "Edit" }).click();
-  await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
-  const after = page.locator("dialog[open]");
-  await expect(after.locator("h2")).toContainText("Readiness of Readiness e2e");
-  await after.locator('[data-check="allowed_websites"]').getByRole("link", { name: "Open Widgets" }).click();
-  await expect(page.locator("dialog[open] h2")).toContainText("Edit Readiness e2e");
-  await page.locator("dialog[open]").getByRole("button", { name: "Close" }).first().click();
+    // Saving a widget with something blocking open shows what is missing, with a link to the fix.
+    await row.getByRole("button", { name: "Edit" }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
+    const after = page.locator("dialog[open]");
+    await expect(after.locator("h2")).toContainText(`Readiness of ${name}`);
+    await after.locator('[data-check="allowed_websites"]').getByRole("link", { name: "Open Widgets" }).click();
+    await expect(page.locator("dialog[open] h2")).toContainText(`Edit ${name}`);
+    await page.locator("dialog[open]").getByRole("button", { name: "Close" }).first().click();
 
-  // Saving the assistant: the same open items are not shown again; something new missing is.
-  await openPage(page, "assistants");
-  const assistantRow = page.locator("main tr", { hasText: "Readiness e2e" });
-  await assistantRow.getByRole("button", { name: "Edit" }).click();
-  const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/readiness?assistantId=${a.id}`));
-  await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
-  await checked;
-  await expect(page.locator("dialog[open]")).toHaveCount(0);
-  await assistantRow.getByRole("button", { name: "Edit" }).click();
-  await openCategory(page, "Texts for visitors");
-  await page.locator('dialog[open] [name="disclaimer"]').fill("Replies from the front office.");
-  await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
-  await expect(page.locator("dialog[open] section.readiness")).toContainText("Not ready");
-  await expect(page.locator('dialog[open] [data-check="ai_disclosure"]')).toContainText("To do");
-  await page.request.delete(`/v1/admin/widgets/${widgetId}`, { headers: auth });
+    // Saving the assistant: the same open items are not shown again; something new missing is.
+    await openPage(page, "assistants");
+    const assistantRow = page.locator("main tr", { hasText: name });
+    await assistantRow.getByRole("button", { name: "Edit" }).click();
+    const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/readiness?assistantId=${a.id}`));
+    await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
+    await checked;
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await assistantRow.getByRole("button", { name: "Edit" }).click();
+    await openCategory(page, "Texts for visitors");
+    await page.locator('dialog[open] [name="disclaimer"]').fill("Replies from the front office.");
+    await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
+    await expect(page.locator("dialog[open] section.readiness")).toContainText("Not ready");
+    await expect(page.locator('dialog[open] [data-check="ai_disclosure"]')).toContainText("To do");
+  } finally {
+    await page.request.delete(`/v1/admin/widgets/${widgetId}`, { headers: auth });
+    await page.request.delete(`/v1/admin/assistants/${a.id}`, { headers: auth });
+  }
 });
 
 test("states how a model's answers are marked, and offers to run the quality tests again after a change of model", async ({ page }) => {
