@@ -632,6 +632,21 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     // A visitor who no longer waits (the request ended) follows the conversation only while their chat is open.
     return conv.handoffEnded ? tx("The visitor sees it only if their chat is still open.") : tx("Ctrl+Enter to send");
   };
+  /**
+   * The focus on what became of text `id` (after «Try again» or «Withdraw reply»): its delivery line, or the channel's own
+   * line once that was sent (it then has none). What it says is read out unless it is `said` already; returns that.
+   */
+  const focusState = (id, said = null) => {
+    const shown = [...thread.querySelectorAll("[data-out]")].filter((el) => el.dataset.out.split(" ").includes(id));
+    const line = shown.find((el) => el.classList.contains("delivery")) ?? shown[0];
+    if (!line) return;
+    const now = line.classList.contains("delivery") ? line.textContent : tx("Sent");
+    if (line !== document.activeElement) {
+      line.tabIndex = -1;
+      line.focus({ preventScroll: said !== null });
+    }
+    if (now !== said) announce(now);
+  };
   /** A button on a text of the channel: the action, then the channel state read again (sent or changed meanwhile shows there). */
   const textAction = (text, path, ask) => (o) =>
     h("button", {
@@ -649,12 +664,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
           chanUntil = Date.now() + 15_000;
           await loadChannel();
           // The button went with the state it acted on: the focus moves to what the text shows now, read out.
-          const now = thread.querySelector(`.delivery[data-out~="${o.id}"]`) ?? thread.querySelector(`.chan-event[data-out~="${o.id}"]`);
-          if (now) {
-            now.tabIndex = -1;
-            now.focus();
-            announce(now.textContent);
-          }
+          focusState(o.id);
         }),
     });
   const actions = canReply
@@ -669,7 +679,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     const atEnd = atThreadEnd();
     // A text's line with the focus (after «Try again» or «Withdraw reply») keeps it when drawn again; a new state is read out.
     const had = document.activeElement?.matches?.("[data-out]") && thread.contains(document.activeElement) ? document.activeElement : null;
-    const focused = had ? { out: had.dataset.out, line: had.classList.contains("delivery"), text: had.textContent } : null;
+    const focused = had ? { id: had.dataset.out.split(" ")[0], said: had.classList.contains("delivery") ? had.textContent : tx("Sent") } : null;
     sendHint.textContent = hintText();
     // The person asks for no more messages (STOP, or blocked the channel): nothing is offered to send again.
     const stopped = !!chan.thread?.optedOutAt;
@@ -702,12 +712,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     }
     bar.replaceChildren(...present(windowBar(provider, chan.window, counts)));
     if (atEnd) toThreadEnd();
-    const again = focused && [...thread.querySelectorAll("[data-out]")].find((el) => el.dataset.out === focused.out && el.classList.contains("delivery") === focused.line);
-    if (again && again !== document.activeElement) {
-      again.tabIndex = -1;
-      again.focus({ preventScroll: true });
-      if (again.textContent !== focused.text) announce(again.textContent);
-    }
+    if (focused) focusState(focused.id, focused.said);
   };
   const loadChannel = async () => {
     const now = await channelTexts(id);
