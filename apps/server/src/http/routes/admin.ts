@@ -100,7 +100,7 @@ import {
   originOf,
   queueSourceSync,
 } from "../../db/store.js";
-import { seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
+import { can, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { isListSource, refusedState, shorterListId } from "../../knowledge/apiSyncState.js";
 import { embedSourceDescriptions, organizationTimeZone, upsertDocument, type ShorterListAcceptance } from "../../knowledge/ingest.js";
 import { checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
@@ -936,6 +936,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const rows = await adminListConversations(sql, tid(c), query.limit + 1, query.cursor ?? null, {
         handoff: query.handoff, assigneeId, sort: query.sort, stale: query.stale, staleHours: hours,
         widgetId: query.widgetId, assistantId: query.assistantId, q: query.q, scope: actor.widgetScope ?? null,
+        contact: can(actor.role, "conversations:reply"),
       });
       const items = rows.slice(0, query.limit);
       return c.json({ items, nextCursor: rows.length > query.limit ? (items.at(-1)?.id ?? null) : null });

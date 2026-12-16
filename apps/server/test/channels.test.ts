@@ -713,17 +713,30 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     await play([msg("+39333444", "Hello", { name: "Maria Rossi" })]);
     await waitFor(() => sentTo("+39333444").length === 1, 10_000, "the answer");
     const t = await threadOf("+39333444");
+    const conv = t!.conversation_id!;
+    // The channel's details, the conversation, and its row in the list (by its site, so it is on the first page).
     const as = async (role: "analyst" | "editor" | "agent") => {
       const user = await createUser(sql, tenantId, { email: `${role}-channel@example.com`, name: role, role });
       const token = (await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null }))!.token;
-      return admin("GET", `/conversations/${t!.conversation_id}/channel`, undefined, 200, token);
+      const list = await admin("GET", `/conversations?widgetId=${widgetId}&limit=100`, undefined, 200, token);
+      return {
+        channel: await admin("GET", `/conversations/${conv}/channel`, undefined, 200, token),
+        one: await admin("GET", `/conversations/${conv}`, undefined, 200, token),
+        row: list.items.find((x: { id: string }) => x.id === conv),
+      };
     };
     for (const role of ["analyst", "editor"] as const) {
       const c = await as(role);
-      expect(c.thread, role).toMatchObject({ address: null, displayName: null });
+      expect(c.channel.thread, role).toMatchObject({ address: null, displayName: null });
+      expect(c.one.channel, role).toEqual({ provider: "simulator", threadId: t!.id });
+      expect(c.row.channel, role).toEqual({ provider: "simulator", threadId: t!.id });
       expect(JSON.stringify(c), role).not.toMatch(/333444|Maria Rossi/);
     }
-    expect((await as("agent")).thread).toMatchObject({ address: "+39333444", displayName: "Maria Rossi" });
+    const agent = await as("agent");
+    expect(agent.channel.thread).toMatchObject({ address: "+39333444", displayName: "Maria Rossi" });
+    // Who may reply reads who is writing in the list and the conversation, without opening the channel's details.
+    expect(agent.one.channel).toEqual({ provider: "simulator", threadId: t!.id, name: "Maria Rossi", address: "+39333444" });
+    expect(agent.row.channel).toEqual({ provider: "simulator", threadId: t!.id, name: "Maria Rossi", address: "+39333444" });
   });
 
   it("stores a message that arrives after its window and does not answer it", async () => {

@@ -276,5 +276,8 @@ export const ConversationChannelQuery = z.object({
 });
 export type ConversationChannel = z.infer<typeof ConversationChannel>;
 
-/** The mark a conversation of a channel widget carries in the admin API: which channel, in place of "anonymous". */
-export const ChannelMark = z.object({ provider: z.string(), threadId: Id });
+/**
+ * The mark a conversation of a channel widget carries in the admin API: which channel, in place of "anonymous". The
+ * person's name and address (1.0.52) only for those who may reply to visitors, as in ChannelThread; absent otherwise.
+ */
+export const ChannelMark = z.object({ provider: z.string(), threadId: Id, name: z.string().nullable().optional(), address: z.string().nullable().optional() });

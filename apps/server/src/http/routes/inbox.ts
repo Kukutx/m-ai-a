@@ -12,7 +12,7 @@
  */
 import type { Context, Hono } from "hono";
 import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, DraftQuery, ErrorCode, Message, ReleaseRequest } from "@m-ai-a/protocol";
-import type { Actor } from "../../auth/permissions.js";
+import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
 import { adminGetConversation, channelProvider, getAssistant, handoffEnded, insertMessage, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../../db/store.js";
 import { endWait } from "../../runs/handoffWaits.js";
@@ -121,7 +121,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         SELECT c.*, (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count, ${waitExpiry(sql, "c")}, ${channelProvider(sql, "c")}
         FROM conversations c WHERE c.tenant_id = ${c.get("tenantId")} AND c.id = ${param(c, "id")}`;
       if (!row) throw notFound("conversation");
-      return c.json(toAdminConversation(row));
+      return c.json(toAdminConversation(row, can(c.get("actor").role, "conversations:reply")));
     });
 
   route(app, {
@@ -153,7 +153,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       });
       await afterTakeOver(before, row);
       if (greeting) await s.bus.appendConversation(row.id, "message.created", { message: toMessage(greeting) });
-      return c.json(toAdminConversation(row));
+      return c.json(toAdminConversation(row, can(c.get("actor").role, "conversations:reply")));
     });
 
   route(app, {
@@ -236,6 +236,6 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       });
       // Also when nobody had joined: the visitor is no longer waiting.
       if (conv.mode === "human" || handoffEnded(conv) !== handoffEnded(row!)) await announce(row!);
-      return c.json(toAdminConversation(row!));
+      return c.json(toAdminConversation(row!, true));
     });
 }

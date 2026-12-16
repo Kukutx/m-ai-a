@@ -1221,11 +1221,21 @@ export const channelSubject = (threadId: string) => `channel:${threadId}`;
 /** The thread of a channel subject; null for a website visitor (`anon:`, `user:`). */
 export const threadOfSubject = (subjectId: string) => (subjectId.startsWith("channel:") ? subjectId.slice("channel:".length) : null);
 
-/** SQL: the provider of the channel a conversation `table` names came from (null for a website widget), as channel_provider. */
+/**
+ * SQL: the provider of the channel a conversation `table` names came from (null for a website widget), as
+ * channel_provider, and the person there: channel_name, channel_address.
+ */
 export const channelProvider = (sql: Tx, table = "c") =>
-  sql.unsafe(`(SELECT cc.provider FROM channel_connections cc WHERE cc.widget_id = ${table}.widget_id) AS channel_provider`);
+  sql.unsafe(
+    `(SELECT cc.provider FROM channel_connections cc WHERE cc.widget_id = ${table}.widget_id) AS channel_provider, ` +
+      `(SELECT json_build_object('name', t.display_name, 'address', t.address) FROM channel_threads t ` +
+      `WHERE ${table}.subject_id LIKE 'channel:%' AND t.id = substr(${table}.subject_id, 9) AND t.widget_id = ${table}.widget_id) AS channel_person`,
+  );
 
-export const toAdminConversation = (r: ConversationRow & { message_count?: string | number; channel_provider?: string | null }): AdminConversation => ({
+type ChannelColumns = { channel_provider?: string | null; channel_person?: { name: string | null; address: string } | null };
+
+/** `contact`: with the person's name and address on a channel (for those who may reply to visitors). */
+export const toAdminConversation = (r: ConversationRow & { message_count?: string | number } & ChannelColumns, contact = false): AdminConversation => ({
   id: r.id,
   assistantId: r.assistant_id,
   widgetId: r.widget_id,
@@ -1247,7 +1257,10 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   mode: r.mode,
   assignee: r.mode === "human" ? { id: r.assignee_id, name: r.assignee_name ?? "" } : null,
   privacyAcknowledgedAt: isoOrNull(r.privacy_ack_at ?? null),
-  channel: r.channel_provider && threadOfSubject(r.subject_id) ? { provider: r.channel_provider, threadId: threadOfSubject(r.subject_id)! } : null,
+  channel:
+    r.channel_provider && threadOfSubject(r.subject_id)
+      ? { provider: r.channel_provider, threadId: threadOfSubject(r.subject_id)!, ...(contact ? { name: r.channel_person?.name ?? null, address: r.channel_person?.address ?? null } : {}) }
+      : null,
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
@@ -1266,6 +1279,8 @@ export interface ConversationFilter {
   staleHours?: number | undefined;
   /** The sites the caller works on; null or absent: every site. */
   scope?: string[] | null | undefined;
+  /** With the person's name and address on a channel (toAdminConversation). */
+  contact?: boolean | undefined;
 }
 
 /** The organization's hours after which a request nobody took is unanswered (1.0.51). */
@@ -1327,7 +1342,7 @@ export async function adminListConversations(
       ${conversationWhere(sql, filter)}
     ${waitingOldest ? sql`ORDER BY GREATEST(c.handoff_at, c.handoff_released_at), c.id` : sql`ORDER BY c.updated_at DESC, c.id DESC`}
     LIMIT ${limit}`;
-  return rows.map(toAdminConversation);
+  return rows.map((r) => toAdminConversation(r, !!filter.contact));
 }
 
 /** How many requests each inbox view holds (1.0.51), with the list's site, assistant, search and scope filters. */
