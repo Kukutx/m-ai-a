@@ -349,9 +349,14 @@ describe.skipIf(!DB)("citations across turns (postgres)", () => {
     expect(done!.data.message.citations.map((c) => c.index)).toEqual([1]);
     const [stored] = await sql<{ content: string }[]>`SELECT content FROM messages WHERE conversation_id = ${v.conv} AND role = 'assistant'`;
     expect(stored!.content).toBe(KNOWN_ONLY);
-    const [hook] = await sql<{ body: string }[]>`
-      SELECT payload->>'body' AS body FROM jobs WHERE type = 'deliver_webhook' AND payload->>'event' = 'message.completed'
-        AND payload->>'body' LIKE ${`%${run}%`}`;
+    // The webhook is queued after the run is stored as ended, so it can come a moment after: wait for it.
+    let hook: { body: string } | undefined;
+    for (const end = Date.now() + 60_000; !hook && Date.now() < end; await new Promise((r) => setTimeout(r, 30))) {
+      [hook] = await sql<{ body: string }[]>`
+        SELECT payload->>'body' AS body FROM jobs WHERE type = 'deliver_webhook' AND payload->>'event' = 'message.completed'
+          AND payload->>'body' LIKE ${`%${run}%`}`;
+    }
+    expect(hook, "the message.completed webhook").toBeDefined();
     expect(JSON.parse(hook!.body).data.answer.content).toBe(KNOWN_ONLY);
   }, 90_000);
 

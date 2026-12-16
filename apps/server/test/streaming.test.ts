@@ -341,34 +341,40 @@ describe.skipIf(!DB)("streaming (postgres)", () => {
   });
 
   it("announces the events stored while a notification is sent together, complete and in order on another instance", async () => {
-    const token = await session(A, "batch-visitor-abcdefghijkl");
-    const conv = await conversation(A, token);
-    const runIds = Array.from({ length: 40 }, (_, k) => `run_batch_${Date.now()}_${k}`);
-    for (const id of runIds) {
-      await A.sql`
-        INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, model_alias, assistant_version, heartbeat_at)
-        VALUES (${id}, ${tenantId}, ${conv}, ${widgetId}, 'msg_none', 'running', 'stream', 1, now())`;
-    }
+    // How many events leave per statement used to depend on timing (a bound of under 100 statements gave 102 and 119
+    // on a loaded machine). Here the first statement that notifies is held on its run's row, so every event appended
+    // meanwhile must wait for it and leave together in the next statement.
+    const [held, ...runIds] = await handRuns("batch-visitor-abcdefghijkl", "batch", 41);
+    const all = [held!, ...runIds];
     const got = { a: new Map<string, RunAnnouncement[]>(), b: new Map<string, RunAnnouncement[]>() };
     const keep = (into: Map<string, RunAnnouncement[]>, x: RunAnnouncement) => into.set(x.runId, [...(into.get(x.runId) ?? []), x]);
-    const offs = runIds.flatMap((id) => [A.s.bus.subscribe(id, (x) => keep(got.a, x)), B.s.bus.subscribe(id, (x) => keep(got.b, x))]);
+    const offs = all.flatMap((id) => [A.s.bus.subscribe(id, (x) => keep(got.a, x)), B.s.bus.subscribe(id, (x) => keep(got.b, x))]);
     const PER_RUN = 5;
     const seqs = Array.from({ length: PER_RUN }, (_, i) => i + 1);
     const total = runIds.length * PER_RUN;
+    const row = await holdRow(held!);
     try {
       const before = A.queries.notify;
+      const first = A.s.bus.append(held!, 1, "run.started", { modelAlias: "stream" });
       // Each run appends its events one after another, as its executor does; the runs at the same time.
       await Promise.all(
         runIds.map(async (id) => {
           for (const seq of seqs) await A.s.bus.append(id, seq, "message.delta", { messageId: "msg_x", text: `${id}:${seq} ` });
         }),
       );
-      await A.s.bus.flush();
+      // All stored and delivered on this instance; none announced yet, since the held statement is still in flight.
+      expect(runIds.map((id) => got.a.get(id)?.length)).toEqual(runIds.map(() => PER_RUN));
+      await sleep(100);
+      expect(got.b.size).toBe(0);
+      row.release();
+      await first;
+      expect(await A.s.bus.flush()).toBe(true);
       const statements = A.queries.notify - before;
-      report(`${total} events announced in ${statements} statements`);
-      // One statement at a time sends notifications: the events stored meanwhile leave together in the next one.
-      expect(statements).toBeLessThan(total / 2);
-      for (let n = 0; n < 100 && [...got.b.values()].reduce((sum, x) => sum + x.length, 0) < total; n++) await sleep(30);
+      report(`${total + 1} events announced in ${statements} statements`);
+      // One statement at a time sends notifications: the held one, then everything stored meanwhile in one.
+      expect(statements).toBe(2);
+      for (let n = 0; n < 100 && [...got.b.values()].reduce((sum, x) => sum + x.length, 0) < total + 1; n++) await sleep(30);
+      expect(got.b.get(held!)?.map((x) => x.seq)).toEqual([1]);
       for (const id of runIds) {
         expect(got.a.get(id)?.map((x) => x.seq)).toEqual(seqs);
         // On the other instance: every event once, in order, with its content.
@@ -376,8 +382,9 @@ describe.skipIf(!DB)("streaming (postgres)", () => {
       }
       expect(got.b.get(runIds[7]!)!.map((x) => x.event)).toEqual(await B.s.bus.since(runIds[7]!, 0));
     } finally {
+      await row.end();
       offs.forEach((off) => off());
-      await A.sql`UPDATE runs SET status = 'failed', finished_at = now() WHERE id IN ${A.sql(runIds)}`;
+      await endRuns(all);
     }
   });
 
