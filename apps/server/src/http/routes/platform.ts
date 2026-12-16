@@ -159,7 +159,9 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "patch", path: "/v1/platform/sign-in-page", tag: "Platform: vendor", summary: "Update the console's sign-in page",
       description:
         "The texts, images and service lines of the console's sign-in page, shown before anyone signs in (`GET /auth/brand`, `page`). Fields left out " +
-        "stay; `null` clears one. Images are addresses on this server that start with `/`. A change is recorded in every tenant's audit log as " +
+        "stay; `null` clears one. Images are addresses on this server that start with `/`. `language` names the language of `title`, `text` and " +
+        "`serviceText` (`null`: the installation's, `DEFAULT_LANGUAGE`); `texts` holds their versions in other languages, by language code, and " +
+        "replaces all saved versions when sent (`null` or `{}` removes them). A change is recorded in every tenant's audit log as " +
         "`sign-in-page.update`; a request that changes nothing records nothing and keeps `updatedAt`.",
       auth: "platform", body: SignInPagePatch, response: { status: 200, schema: SignInPageView },
     },

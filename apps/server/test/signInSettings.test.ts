@@ -12,6 +12,8 @@ import { withConsoleTheme } from "../src/http/consolePage.js";
 import type { Services } from "../src/http/env.js";
 import { forgetConsoleTheme, pageTheme } from "../src/lib/consoleTheme.js";
 import { createLogger } from "../src/lib/log.js";
+import { PLATFORM_OPERATOR } from "../src/lib/instanceSettings.js";
+import { signInPageFor, type StoredSignInPage } from "../src/lib/signInPage.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
 
@@ -34,6 +36,26 @@ describe("the theme on a console's page", () => {
   });
 });
 
+describe("the sign-in page's mark in a signed-in console", () => {
+  const page = { title: "Accedi", logo: "/immagini/marchio.png", logoName: "Marchio" } as unknown as StoredSignInPage["page"];
+  const saved = (updatedByTenant: string | null, updatedBy: string | null = "owner user"): StoredSignInPage => ({ page, updatedAt: new Date(), updatedBy, updatedByTenant });
+  const tenants = (n: number) => (async () => [{ n }]) as unknown as Sql;
+  const kept = { logo: page.logo, logoName: "Marchio" };
+  const left = { logo: null, logoName: null, title: "Accedi" };
+
+  it("is kept when the operator, this organization or the only one saved it; another organization's is left out (1.0.52)", async () => {
+    expect(await signInPageFor(tenants(2), saved(null, PLATFORM_OPERATOR), "t1")).toMatchObject(kept);
+    expect(await signInPageFor(tenants(2), saved("t1"), "t1")).toMatchObject(kept);
+    expect(await signInPageFor(tenants(2), saved("t2"), "t1")).toMatchObject(left);
+    expect(await signInPageFor(tenants(1), saved("t2"), "t1")).toMatchObject(kept);
+    // An organization deleted since keeps no author on its save: not the operator's, so the count decides.
+    expect(await signInPageFor(tenants(2), saved(null, null), "t1")).toMatchObject(left);
+    expect(await signInPageFor(tenants(1), saved(null, null), "t1")).toMatchObject(kept);
+    // Never saved: the page as it is (the product's, without a mark).
+    expect(await signInPageFor(tenants(2), { page, updatedAt: null, updatedBy: null, updatedByTenant: null }, "t1")).toMatchObject(kept);
+  });
+});
+
 describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
   let sql: Sql;
   const PLATFORM = "platform-token-0123456789-abcdefghijklmnop";
@@ -42,6 +64,7 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
   let platformApp: ReturnType<typeof createApp>;
   let pages: ReturnType<typeof createApp>;
   let adminKey: string;
+  let tenantId: string;
   const tokens: Record<string, string> = {};
 
   const call = async (a: ReturnType<typeof createApp>, token: string | null, method: string, path: string, body?: unknown) => {
@@ -65,7 +88,7 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
     built.push(s);
     return createApp(s);
   };
-  const EMPTY = { title: null, text: null, logo: null, logoName: null, mascot: null, background: null, serviceText: null, serviceLogo: null, poweredByName: null, poweredByLogo: null };
+  const EMPTY = { title: null, text: null, logo: null, logoName: null, mascot: null, background: null, serviceText: null, serviceLogo: null, poweredByName: null, poweredByLogo: null, language: null, texts: {} };
 
   beforeAll(async () => {
     sql = createSql(DB!, 5);
@@ -75,7 +98,7 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
     app = services();
     platformApp = services({ PLATFORM_ADMIN_TOKEN: PLATFORM });
     pages = services({ SERVE_CONSOLE: "true" });
-    const tenantId = await createTenant(sql, "Comune");
+    tenantId = await createTenant(sql, "Comune");
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "test", k.hash, k.prefix);
     adminKey = k.key;
@@ -104,6 +127,32 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
     // Before signing in, the page reads them (no other settings come with them).
     const brand = (await call(app, null, "GET", "/auth/brand")).body;
     expect(brand.page).toMatchObject({ title: "Gestisci l'assistente", text: "Accedi per continuare.", logo: "/immagini/logo.png", mascot: null });
+  });
+
+  it("keeps the texts' language and their versions in other languages; texts saved without one are in the installation's (1.0.52)", async () => {
+    // Saved before 1.0.52: no language named, so the installation's (DEFAULT_LANGUAGE, "en" here) applies.
+    expect((await admin("GET", "/settings/sign-in-page")).page).toMatchObject({ title: "Gestisci l'assistente", language: null, texts: {} });
+    expect((await call(app, null, "GET", "/auth/brand")).body).toMatchObject({ language: "en", page: { language: null } });
+    const versions = { en: { title: "Manage the assistant", serviceText: "A service of Example" }, zh: { text: "登录后继续。" } };
+    const saved = await admin("PATCH", "/settings/sign-in-page", { language: "it", texts: versions });
+    expect(saved.page).toMatchObject({ title: "Gestisci l'assistente", language: "it", texts: versions });
+    // Another field alone keeps them; the versions are replaced as a whole, and null removes them.
+    expect((await admin("PATCH", "/settings/sign-in-page", { logoName: "M-AI-A" })).page).toMatchObject({ language: "it", texts: versions });
+    expect((await call(app, null, "GET", "/auth/brand")).body.page).toMatchObject({ language: "it", texts: versions, logoName: "M-AI-A" });
+    expect((await admin("PATCH", "/settings/sign-in-page", { texts: { en: { title: "Welcome" } } })).page.texts).toEqual({ en: { title: "Welcome" } });
+    for (const body of [{ language: "it-IT" }, { language: "" }, { texts: { "en-GB": { title: "Hi" } } }, { texts: { en: { title: "x".repeat(81) } } }, { texts: { en: { text: "" } } }]) {
+      const r = await call(app, adminKey, "PATCH", "/v1/admin/settings/sign-in-page", body);
+      expect(r.status, JSON.stringify(body)).toBe(400);
+    }
+    // Signed in, the consoles read the installation's mark from it (their menu and tab when the organization has none).
+    expect((await admin("GET", "/me")).brand.page).toMatchObject({ logoName: "M-AI-A", logo: "/immagini/logo.png", language: "it" });
+    expect((await admin("PATCH", "/settings/sign-in-page", { language: null, texts: null, logoName: null })).page).toMatchObject({ language: null, texts: {}, logoName: null });
+  });
+
+  it("reads a stored version that no longer passes the checks as not set, keeping the others", async () => {
+    await sql`UPDATE instance_settings SET value = value || ${sql.json({ texts: { en: { title: "Welcome" }, de: { title: "x".repeat(300) }, "EN-gb": { title: "Hi" } } })} WHERE key = 'sign-in-page'`;
+    expect((await admin("GET", "/settings/sign-in-page")).page.texts).toEqual({ en: { title: "Welcome" } });
+    await admin("PATCH", "/settings/sign-in-page", { texts: null });
   });
 
   it("takes images only from this server, and texts that fit on the page", async () => {
@@ -235,5 +284,33 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
       expect((await call(app, adminKey, "GET", path)).body.editable).toBe(false);
     }
     expect((await admin("GET", "/settings/sign-in-page")).page.title).toBe("Gestisci l'assistente");
+  });
+
+  it("names a console with the sign-in page's mark only when it is its organization's or the operator's (1.0.52)", async () => {
+    const other = await createTenant(sql, "Terzo Comune");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, other, "test", k.hash, k.prefix);
+    const page = async (key: string) => (await call(app, key, "GET", "/v1/admin/me")).body.brand.page;
+    const mark = { logo: "/immagini/marchio.png", logoName: "Marchio" };
+    // Saved by the platform operator: every organization's console carries it.
+    expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/sign-in-page", mark)).status).toBe(200);
+    expect(await page(adminKey)).toMatchObject(mark);
+    expect(await page(k.key)).toMatchObject(mark);
+    // Saved by one organization while it was the only one: its own console keeps it, another's does not take it.
+    await sql`UPDATE instance_settings SET updated_by_tenant = ${tenantId}, updated_by = 'owner user' WHERE key = 'sign-in-page'`;
+    expect(await page(adminKey)).toMatchObject(mark);
+    expect(await page(k.key)).toMatchObject({ logo: null, logoName: null, title: "Gestisci l'assistente" });
+    // The sign-in page itself is the installation's, before anyone signs in: it keeps the mark.
+    expect((await call(app, null, "GET", "/auth/brand")).body.page).toMatchObject(mark);
+    // Saved by an organization that is then deleted: the save keeps no author, and it is still not the operator's.
+    const gone = await createTenant(sql, "Comune Chiuso");
+    await sql`UPDATE instance_settings SET updated_by_tenant = ${gone}, updated_by = 'owner user' WHERE key = 'sign-in-page'`;
+    expect((await call(platformApp, PLATFORM, "PATCH", `/v1/platform/tenants/${gone}`, { status: "suspended" })).status).toBe(200);
+    expect((await call(platformApp, PLATFORM, "DELETE", `/v1/platform/tenants/${gone}`)).status).toBe(204);
+    const [row] = await sql`SELECT updated_by, updated_by_tenant FROM instance_settings WHERE key = 'sign-in-page'`;
+    expect(row).toEqual({ updated_by: null, updated_by_tenant: null });
+    expect(await page(adminKey)).toMatchObject({ logo: null, logoName: null });
+    expect(await page(k.key)).toMatchObject({ logo: null, logoName: null });
+    expect((await call(app, null, "GET", "/auth/brand")).body.page).toMatchObject(mark);
   });
 });

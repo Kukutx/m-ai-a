@@ -89,6 +89,11 @@ export function useSession(): SessionApi {
   return v;
 }
 
+/** The session where there is one; null outside its provider (a part shown on its own: the gallery, a test). */
+export function useSessionIfAny(): SessionApi | null {
+  return React.useContext(SessionContext);
+}
+
 /**
  * The key of a query for the signed-in person's data: their organisation and themselves first, then `parts`. Every
  * page builds its query keys here (a test checks it), so a late answer for one person lands where the next one

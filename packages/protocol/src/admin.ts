@@ -2992,11 +2992,14 @@ export function isSafeContact(value: string): boolean {
  * The logo is a PNG, JPEG or WebP data URL (no SVG, which can carry scripts); the server also checks its bytes.
  */
 export const ConsoleBrand = z.object({
-  /** Replaces the product name in the menu, the sign-in page and the browser tab. */
+  /**
+   * The name in the menu and the browser tab, and on the sign-in page beside the installation's mark. null: the
+   * installation's mark's name (its sign-in page's `logoName`), else the product's, "M-AI-A".
+   */
   name: BrandText(60).nullable(),
   /** Line under the name. null = a localized "Admin console". */
   subtitle: BrandText(60).nullable(),
-  /** Logo or icon, also used as the browser tab icon. */
+  /** Logo or icon, also used as the browser tab icon. null: the installation's mark (`page.logo`), else the product's icon. */
   logo: z
     .string()
     .max(Math.ceil(BRAND_LOGO_MAX_BYTES / 3) * 4 + 32)
@@ -3023,10 +3026,25 @@ export const isServerImagePath = (value: string): boolean =>
   /^\/(?![/\\])[\w\-./%~@+]*(?:\?[\w\-./%~@+=&]*)?$/.test(value) && !/(^|\/)\.\.(\/|$|\?)/.test(value) && !/%(?:2e|2f|5c)/i.test(value);
 const ServerImagePath = () => OneLine().min(2).max(500).refine(isServerImagePath, because("must be an address on this server that starts with /, such as /images/logo.png", "image_path"));
 
+/** The sign-in page's texts that are written per language (1.0.52); the names (`logoName`, `poweredByName`) are not. */
+export const SIGN_IN_PAGE_TEXTS = ["title", "text", "serviceText"] as const;
+/** The longest each of those texts may be. */
+const SIGN_IN_TEXT_MAX = { title: 80, text: 200, serviceText: 120 } as const;
+
+/** The sign-in page's texts in one more language (1.0.52): each one left out is the product's own in that language, or none. */
+export const SignInPageVersion = z.object({
+  title: VisibleLine().min(1).max(SIGN_IN_TEXT_MAX.title).optional(),
+  text: VisibleLine().min(1).max(SIGN_IN_TEXT_MAX.text).optional(),
+  serviceText: VisibleLine().min(1).max(SIGN_IN_TEXT_MAX.serviceText).optional(),
+});
+export type SignInPageVersion = z.infer<typeof SignInPageVersion>;
+
 /**
  * The console's sign-in page, for the whole installation (1.0.51): the texts beside the form, the images and the lines
  * about who provides the service. Every field is optional; null = not shown (the texts: the product's own, in the
- * console's language). Images are addresses on this server, hosted by the installation.
+ * console's language). Images are addresses on this server, hosted by the installation. The texts are in `language`,
+ * with versions in other languages in `texts` (1.0.52); a person whose console speaks neither gets the product's own
+ * texts in theirs, never a text in another language (signInPageTexts).
  */
 export const SignInPage = z.object({
   /** The heading beside the form; null = "Manage your digital assistant". */
@@ -3049,22 +3067,48 @@ export const SignInPage = z.object({
   poweredByName: z.string().nullable(),
   /** Their logo, shown in place of the name. */
   poweredByLogo: z.string().nullable(),
+  /**
+   * The language `title`, `text` and `serviceText` are written in (1.0.52); null = the installation's (DEFAULT_LANGUAGE,
+   * `language` of GET /auth/brand), which is also the language of texts saved before 1.0.52. Absent from older servers.
+   */
+  language: z.string().nullable().optional(),
+  /** Those texts in other languages, by language code (1.0.52); `{}` without any. Absent from older servers. */
+  texts: z.record(z.string(), SignInPageVersion).optional(),
 });
 export type SignInPage = z.infer<typeof SignInPage>;
+
+/**
+ * The sign-in page's texts for a person whose console is in `lang`: those written in that language (the main ones when
+ * they are in it, else its version), each one missing null (the console then shows its own text in `lang`, or nothing).
+ * `installation`: the installation's language, the main texts' when the page names none. Never a text in another language.
+ */
+export function signInPageTexts(
+  page: Partial<SignInPage> | null | undefined,
+  installation: string | null | undefined,
+  lang: string,
+): Record<(typeof SIGN_IN_PAGE_TEXTS)[number], string | null> {
+  const main = page?.language ?? installation ?? null;
+  const own: Partial<Record<(typeof SIGN_IN_PAGE_TEXTS)[number], string | null>> = main === lang ? (page ?? {}) : (page?.texts?.[lang] ?? {});
+  return { title: own.title ?? null, text: own.text ?? null, serviceText: own.serviceText ?? null };
+}
 
 /** Fields left out stay as they are; null clears one. */
 export const SignInPagePatch = z
   .object({
-    title: VisibleLine().min(1).max(80).nullable(),
-    text: VisibleLine().min(1).max(200).nullable(),
+    title: VisibleLine().min(1).max(SIGN_IN_TEXT_MAX.title).nullable(),
+    text: VisibleLine().min(1).max(SIGN_IN_TEXT_MAX.text).nullable(),
     logo: ServerImagePath().nullable(),
     logoName: VisibleLine().min(1).max(60).nullable(),
     mascot: ServerImagePath().nullable(),
     background: ServerImagePath().nullable(),
-    serviceText: VisibleLine().min(1).max(120).nullable(),
+    serviceText: VisibleLine().min(1).max(SIGN_IN_TEXT_MAX.serviceText).nullable(),
     serviceLogo: ServerImagePath().nullable(),
     poweredByName: VisibleLine().min(1).max(60).nullable(),
     poweredByLogo: ServerImagePath().nullable(),
+    /** null: the installation's language. */
+    language: LanguageCode.nullable(),
+    /** Replaces every version; null or `{}` removes them. A version in `language` is kept but not used (the main texts are). */
+    texts: ByLanguage(SignInPageVersion).nullable(),
   })
   .partial();
 export type SignInPagePatch = z.infer<typeof SignInPagePatch>;
@@ -3827,8 +3871,12 @@ export const Me = z.object({
    * neither gives one (and for an API key): the assistant's team name is shown then.
    */
   visitorName: z.string().nullable().optional(),
-  /** How the console looks for the caller's organization (every role sees it), and the installation's theme (1.0.51). */
-  brand: ConsoleBrand.extend({ theme: z.string().optional() }),
+  /**
+   * How the console looks for the caller's organization (every role sees it), the installation's theme (1.0.51) and its
+   * sign-in page (`page`, 1.0.52, as GET /auth/brand gives it): the consoles show its logo and name (`page.logo`,
+   * `page.logoName`) where the organization set none.
+   */
+  brand: ConsoleBrand.extend({ theme: z.string().optional(), page: SignInPage.optional() }),
 });
 export type Me = z.infer<typeof Me>;
 
