@@ -1,5 +1,5 @@
 /**
- * The language of a preview's and an evaluation's texts when the question does not show one (1.0.53): as a widget's answer takes its
+ * The language of a preview's and an evaluation's texts when the question does not show one (1.0.52): as a widget's answer takes its
  * widget's, a preview takes the assistant's main language, else that of its first widget that has one; else none, as a
  * widget without a language (the installation's default then applies to the texts).
  * Before, it took the installation's default always, so a short Italian question could get English texts (the

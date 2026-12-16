@@ -1,5 +1,5 @@
 /**
- * The last step of a tool loop (1.0.53). Its transcript holds the model's tool calls and their results, and Anthropic's
+ * The last step of a tool loop (1.0.52). Its transcript holds the model's tool calls and their results, and Anthropic's
  * API refuses such a request without the tools defined (400 "Requests which include `tool_use` or `tool_result` blocks
  * must define tools."): the router then went on to the quotes, so a question that took every search step got quotes
  * instead of the model's answer. The last step keeps the tools defined with none to be called. The real Anthropic
