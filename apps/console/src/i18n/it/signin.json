@@ -79,10 +79,12 @@
   "Show the key": "Mostra la chiave",
   "Show the repeated password": "Mostra la password ripetuta",
   "Sign in": "Accedi",
+  "Sign in again": "Accedi di nuovo",
   "Sign in to set up the assistant and follow its work.": "Accedi per configurare l'assistente e seguire le sue attività.",
   "Sign in with key": "Accedi con la chiave",
   "Sign in with single sign-on": "Accedi con single sign-on",
   "Sign in with the admin key": "Accedi con la chiave di amministrazione",
+  "Single sign-on reloads the page: what you typed is lost.": "Il single sign-on ricarica la pagina: quello che hai scritto va perso.",
   "Something went wrong. Try again.": "Qualcosa non ha funzionato. Riprova.",
   "The code changes every 30 seconds.": "Il codice cambia ogni 30 secondi.",
   "The code is wrong. Check that the time on your phone is correct, then try again.": "Il codice è errato. Controlla che l'ora del telefono sia corretta, poi riprova.",
@@ -121,5 +123,6 @@
   "You used a recovery code": "Hai usato un codice di recupero",
   "Your account is in more than one organization: write the one to sign in to.": "Il tuo account fa parte di più organizzazioni: scrivi quella a cui accedere.",
   "Your organization does not allow passwords: sign in with single sign-on, or ask an owner.": "La tua organizzazione non consente le password: accedi con il single sign-on oppure chiedi a un proprietario.",
+  "Your session ended. Sign in again to go on: what you typed is kept.": "La sessione è terminata. Accedi di nuovo per continuare: quello che hai scritto resta.",
   "Your session ended. Sign in again to go on.": "La sessione è terminata. Accedi di nuovo per continuare."
 }

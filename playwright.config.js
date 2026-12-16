@@ -23,10 +23,10 @@ export default defineConfig({
     launchOptions: { executablePath },
   },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"] }, testIgnore: [/phone\.spec/, /console-(next|cookie)\.spec/] },
+    { name: "desktop", use: { ...devices["Desktop Chrome"] }, testIgnore: [/phone\.spec/, /console-(next(-[\w-]+)?|cookie)\.spec/] },
     { name: "phone", use: { ...devices["Pixel 7"] }, testMatch: /phone\.spec/ },
     // The new console, against the server with its preview on (e2e/preview.js).
-    { name: "preview", use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${preview.port}` }, testMatch: /console-(next|cookie)\.spec/ },
+    { name: "preview", use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${preview.port}` }, testMatch: /console-(next(-[\w-]+)?|cookie)\.spec/ },
   ],
   webServer: [
     { ...server, url: `http://localhost:${port}/healthz`, env: { E2E_PORT: String(port), CONSOLE_PREVIEW: "false" } },

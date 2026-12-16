@@ -6,7 +6,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { clearSignInLimits, expect, seed, test } from "./helpers.js";
+import { clearSignInLimits, consolePages, expect, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const PW = "a quiet bookshelf in the corner";
@@ -50,14 +50,14 @@ const TEXTS = {
     code: "Codice di verifica", confirm: "Conferma e continua", saved: "Ho salvato i codici di recupero", codes: "Codici di recupero",
     next: "Continua", useRecovery: "Usa un codice di recupero", recovery: "Codice di recupero", verify: "Verifica",
     usedOne: "Hai usato un codice di recupero", widgets: "Widget", openMenu: "Apri il menu", signOut: "Esci",
-    classic: "Questa pagina è ancora nella console classica", assistants: "Assistenti", openClassic: "Apri la console classica", pages: "Pagine", showPassword: "Mostra password",
+    classic: "Questa pagina è ancora nella console classica", openClassic: "Apri la console classica", pages: "Pagine", showPassword: "Mostra password",
   },
   en: {
     signIn: "Sign in", setUp: "Set up the authenticator app",
     code: "Verification code", confirm: "Confirm and continue", saved: "I have saved the recovery codes", codes: "Recovery codes",
     next: "Continue", useRecovery: "Use a recovery code", recovery: "Recovery code", verify: "Verify",
     usedOne: "You used a recovery code", widgets: "Widgets", openMenu: "Open the menu", signOut: "Sign out",
-    classic: "This page is still in the classic console", assistants: "Assistants", openClassic: "Open the classic console", pages: "Pages", showPassword: "Show password",
+    classic: "This page is still in the classic console", openClassic: "Open the classic console", pages: "Pages", showPassword: "Show password",
   },
 };
 
@@ -136,15 +136,21 @@ for (const size of SIZES) {
       await expect(page.getByText(widgets[0].name, { exact: true }).filter({ visible: true })).toHaveCount(1);
       await expectScreenOk(page);
 
-      // A page not built yet sends to the classic console. On a phone the menu is a drawer that closes on a choice.
+      // A page not built yet (while one is left) sends to the classic console. On a phone the menu is a drawer that
+      // closes on a choice.
+      const pages = consolePages();
+      expect(pages.map((p) => p.id)).toContain("widgets");
+      const classic = pages.find((p) => !p.built && p.id !== "account");
       if (size.name === "phone") await page.getByRole("button", { name: T.openMenu }).click();
       else await expect(page.getByRole("navigation", { name: T.pages }).getByRole("link", { name: T.widgets })).toHaveAttribute("aria-current", "page");
       if (size.name === "phone") await expectScreenOk(page);
-      await page.getByRole("link", { name: T.assistants }).click();
-      await expect(page.getByRole("dialog")).toBeHidden();
-      await expect(page.getByText(T.classic)).toBeVisible();
-      await expect(page.getByRole("link", { name: T.openClassic })).toHaveAttribute("href", "/admin/#/assistants");
-      await expect(page).toHaveURL(/\/console\/assistants$/);
+      if (classic) {
+        await page.getByRole("navigation", { name: T.pages }).locator(`a[href="/console/${classic.id}"]`).click();
+        await expect(page.getByRole("dialog")).toBeHidden();
+        await expect(page.getByText(T.classic)).toBeVisible();
+        await expect(page.getByRole("link", { name: T.openClassic })).toHaveAttribute("href", `/admin/#/${classic.id}`);
+        await expect(page).toHaveURL(new RegExp(`/console/${classic.id}$`));
+      }
 
       // A new page load forgets the interim credential: signed out.
       await page.goto("/console/widgets");

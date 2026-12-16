@@ -1,0 +1,260 @@
+/**
+ * A widget's readiness check (as the classic console's lib/readiness.js): a line that says whether it is ready, then
+ * each item with its state, what was found, who confirmed it, and its actions: open the page where it is fixed,
+ * confirm it by hand (with a note), withdraw a confirmation. Used on the Overview (widgets not ready), and later on
+ * Widgets (Embed) and after a save.
+ */
+import * as React from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ReadinessItem, WidgetReadiness } from "@m-ai-a/protocol";
+import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
+import { Badge, BadgeDot } from "@m-ai-a/ui/components/badge";
+import { Button } from "@m-ai-a/ui/components/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
+import { Field, FieldDescription, FieldLabel } from "@m-ai-a/ui/components/field";
+import { Spinner } from "@m-ai-a/ui/components/spinner";
+import { Textarea } from "@m-ai-a/ui/components/textarea";
+import { msg, useI18n } from "@m-ai-a/ui/i18n";
+import { Info } from "lucide-react";
+import { useInstallation } from "../languages/installation";
+import { PageLink } from "../links";
+import { api, ApiError } from "../session/api";
+import { useQueryKey, useSession } from "../session/session";
+import { ErrorNotice } from "../shell/ErrorNotice";
+import { useUnsavedGuard } from "../shell/unsaved";
+import { dateTime, sentences } from "../words";
+import { withZone } from "../zone";
+import { checkTitle, describeItem, FIX_PAGES } from "./readinessText";
+
+/** The readiness of every widget the person may see, or of one assistant's, in the viewer's time zone. */
+export function useReadinessList(enabled = true) {
+  const key = useQueryKey();
+  return useQuery({
+    queryKey: key("readiness"),
+    queryFn: ({ signal }) => withZone((tz) => api<{ items: WidgetReadiness[] }>(`/v1/admin/readiness?tz=${encodeURIComponent(tz)}`, { signal })).then((r) => r.items),
+    enabled,
+  });
+}
+
+/** One widget's readiness. */
+export function useReadiness(widgetId: string) {
+  const key = useQueryKey();
+  return useQuery({
+    queryKey: key("readiness", widgetId),
+    queryFn: ({ signal }) => withZone((tz) => api<WidgetReadiness>(`/v1/admin/widgets/${encodeURIComponent(widgetId)}/readiness?tz=${encodeURIComponent(tz)}`, { signal })),
+  });
+}
+
+/** After a confirmation or a withdrawal: every readiness answer is read again (lists and single widgets). */
+function useRefreshReadiness() {
+  const client = useQueryClient();
+  const key = useQueryKey();
+  return () => client.invalidateQueries({ queryKey: key("readiness") });
+}
+
+type Tone = "success" | "attention" | "warning";
+const STATE: Record<string, [Tone, string]> = {
+  ok: ["success", msg("Done")],
+  confirmed: ["success", msg("Confirmed")],
+  blocking: ["attention", msg("To do")],
+  advice: ["warning", msg("Advice")],
+};
+
+/** The list of one widget's items, with its summary line. */
+export function ReadinessList({ readiness: r }: { readiness: WidgetReadiness }) {
+  const { t, plural } = useI18n();
+  const advice = r.open.advice ? t("Advice to consider: {0}.", r.open.advice) : null;
+  return (
+    <section aria-label={t("Readiness check")} className="flex flex-col gap-3">
+      <p className={r.ready ? "text-sm text-success" : "text-sm text-attention"}>
+        <strong className="font-semibold">
+          {r.ready ? t("Ready: nothing blocking is open.") : plural(r.open.blocking, "Not ready: 1 blocking item is open.", "Not ready: {0} blocking items are open.")}
+        </strong>
+        {advice ? <span className="text-muted-foreground"> {advice}</span> : null}
+      </p>
+      {/* From the phone's width up, the states are one column: every title starts at the same place. */}
+      <ul className="flex flex-col divide-y rounded-lg border bg-card sm:grid sm:grid-cols-[auto_1fr]">
+        {r.items.map((item) => (
+          <ReadinessRow key={item.id} widgetId={r.widgetId} item={item} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessItem }) {
+  const { t, plural, lang } = useI18n();
+  const { can } = useSession();
+  const installation = useInstallation().data;
+  const refresh = useRefreshReadiness();
+  const [tone, label] = STATE[item.state === "todo" ? item.severity : item.state] ?? ["warning", item.state];
+  const c = item.confirmation;
+  const canWrite = can("config:write");
+  const [confirming, setConfirming] = React.useState(false);
+  const [withdrawing, setWithdrawing] = React.useState(false);
+  const [failed, setFailed] = React.useState<unknown>(null);
+  const [moved, setMoved] = React.useState(false);
+  const page = item.fix?.page;
+
+  const withdraw = async () => {
+    setWithdrawing(true);
+    setFailed(null);
+    setMoved(false);
+    try {
+      // The confirmation shown: one given since is kept (409), and the list is shown as it is now.
+      await api(`/v1/admin/widgets/${encodeURIComponent(widgetId)}/readiness/withdraw`, { method: "POST", body: { check: item.id, revision: item.revision } });
+    } catch (err) {
+      // Withdrawn already (404): as wanted. Changed meanwhile (409): the list read again shows how it is now.
+      if (err instanceof ApiError && err.status === 409) setMoved(true);
+      else if (!(err instanceof ApiError && err.status === 404)) setFailed(err);
+    } finally {
+      setWithdrawing(false);
+      await refresh();
+    }
+  };
+
+  return (
+    <li className="flex flex-col gap-2 p-4 sm:col-span-2 sm:grid sm:grid-cols-subgrid sm:items-start sm:gap-x-4" data-check={item.id}>
+      <Badge variant={tone} className="shrink-0 self-start sm:justify-self-start">
+        <BadgeDot />
+        {t(label)}
+      </Badge>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <p>
+          <strong className="font-semibold text-heading">{checkTitle(t, item.id)}</strong>
+          {/* Kept on one line: the dot never ends a line on its own. */}
+          {item.manual ? <span className="text-sm whitespace-nowrap text-muted-foreground"> · {t("decided by a person")}</span> : null}
+        </p>
+        <p className="text-sm" dir="auto">
+          {describeItem({ t, plural, lang }, installation, item)}
+        </p>
+        {c && item.state === "confirmed" ? (
+          <p className="text-sm text-muted-foreground" dir="auto">
+            {sentences(lang, t("Confirmed by {0} on {1}.", c.by ?? "—", dateTime(lang, c.at)), c.scope === "tenant" ? t("Applies to every widget.") : null, c.note)}
+          </p>
+        ) : null}
+        {c?.outdated && item.state === "todo" ? (
+          <p className="text-sm text-attention" dir="auto">
+            {t("Confirmed by {0} on {1}, but what it covered has changed since: confirm it again.", c.by ?? "—", dateTime(lang, c.at))}
+          </p>
+        ) : null}
+        {failed ? <ErrorNotice error={failed} /> : null}
+        {moved ? (
+          <p className="text-sm text-attention" role="status">
+            {t("This item changed meanwhile: it is shown as it is now.")}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap gap-2 empty:hidden">
+          {item.state === "todo" && page ? (
+            <Button variant="outline" size="sm" asChild>
+              <PageLink pageId={page} open={item.fix.id}>
+                {t("Open {0}", FIX_PAGES[page] ? t(FIX_PAGES[page]) : page)}
+              </PageLink>
+            </Button>
+          ) : null}
+          {canWrite && item.state === "todo" && (item.manual || item.confirmable) ? (
+            <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
+              {item.manual ? t("Confirm…") : t("Confirm as intended…")}
+            </Button>
+          ) : null}
+          {canWrite && c && item.state === "confirmed" ? (
+            <Button variant="outline" size="sm" onClick={() => void withdraw()} disabled={withdrawing}>
+              {withdrawing ? <Spinner /> : null}
+              {t("Withdraw")}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {confirming ? <ConfirmDialog widgetId={widgetId} item={item} onClose={() => setConfirming(false)} /> : null}
+    </li>
+  );
+}
+
+/** Asks for an optional note, then confirms the item as shown. */
+function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: ReadinessItem; onClose: () => void }) {
+  const { t, plural, lang } = useI18n();
+  const installation = useInstallation().data;
+  const refresh = useRefreshReadiness();
+  const id = React.useId();
+  const [note, setNote] = React.useState(item.confirmation?.note ?? "");
+  // What the person reads: the confirmation covers this (its fingerprint), never what was saved meanwhile.
+  const [shown, setShown] = React.useState(item);
+  const [changed, setChanged] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState<unknown>(null);
+  const guard = useUnsavedGuard(note !== (item.confirmation?.note ?? ""));
+  // While the confirmation is on its way, the dialog stays: it would be recorded all the same.
+  const close = () => (busy ? undefined : guard.leave(onClose));
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      await api(`/v1/admin/widgets/${encodeURIComponent(widgetId)}/readiness/confirm`, {
+        method: "POST",
+        body: { check: shown.id, note: note.trim() || null, fingerprint: shown.fingerprint, revision: shown.revision },
+      });
+      await refresh();
+      onClose();
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 409 && err.reason === "changed")) {
+        // Not open any more (someone confirmed it, or it is done): said, and the list behind is read again.
+        if (err instanceof ApiError && err.status === 409) void refresh();
+        setFailed(err);
+        return;
+      }
+      // Changed meanwhile: shown again as it is now, to read before confirming; the note stays.
+      const now = await withZone((tz) => api<WidgetReadiness>(`/v1/admin/widgets/${encodeURIComponent(widgetId)}/readiness?tz=${encodeURIComponent(tz)}`))
+        .then((r) => r.items.find((i) => i.id === shown.id) ?? null)
+        .catch(() => null);
+      void refresh();
+      if (!now?.fingerprint) {
+        setFailed(err);
+        return;
+      }
+      setShown(now);
+      setChanged(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => open || close()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("Confirm: {0}", checkTitle(t, item.id))}</DialogTitle>
+          <DialogDescription dir="auto">{describeItem({ t, plural, lang }, installation, shown)}</DialogDescription>
+        </DialogHeader>
+        <form id={`${id}-form`} onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
+          <Field>
+            <FieldLabel htmlFor={`${id}-note`}>{t("Note (optional)")}</FieldLabel>
+            <Textarea id={`${id}-note`} rows={2} maxLength={500} dir="auto" value={note} onChange={(e) => setNote(e.target.value)} aria-describedby={`${id}-hint`} autoFocus />
+            <FieldDescription id={`${id}-hint`}>{t("Who decided, and on which document. Your name and today's date are recorded.")}</FieldDescription>
+          </Field>
+          <div aria-live="polite" className="empty:hidden">
+            {changed ? (
+              <Alert>
+                <Info />
+                <AlertDescription>{t("This item changed while you were reading it. It is shown again as it is now: read it, then confirm.")}</AlertDescription>
+              </Alert>
+            ) : null}
+            {failed ? <ErrorNotice error={failed} /> : null}
+          </div>
+        </form>
+        <DialogFooter>
+          <Button variant="outline" onClick={close} disabled={busy}>
+            {t("Cancel")}
+          </Button>
+          <Button type="submit" form={`${id}-form`} disabled={busy}>
+            {busy ? <Spinner /> : null}
+            {t("Confirm")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+      {guard.prompt}
+    </Dialog>
+  );
+}
