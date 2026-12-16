@@ -5,7 +5,7 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, hashParam, headRow, MAX_TOKEN_BUDGET, modal, opener, ownerNote, readOnly, safely, showError, technicalDetails } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, opener, ownerNote, readOnly, safely, showError, technicalDetails } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
@@ -109,8 +109,9 @@ const firstMessage = (c) =>
     ? h("div", { text: tx("Last message received: {0}", fmtDate(c.status.lastInAt)) })
     : h("div", { class: "muted", text: c.enabled ? tx("Waiting for the first message: write to the channel from a phone.") : tx("Waiting for the first message (after switching on).") });
 
-/** Why a register, check or test did not work, in words. */
-const actionWhy = (r) =>
+/** Why a register, check or test did not work, in words; a refusal names only the fields the provider has (no IDs on Telegram). */
+const actionWhy = (r, adapter = null) =>
+  (r.code === "refused" && adapter && !adapter.fields.some((f) => f.kind !== "readonly" && /Id$/.test(f.name)) ? tx("The provider refused the request: check the token.") : null) ??
   ({
       not_supported: tx("This provider is set up in its own console: paste the address above there."),
       not_https: tx("The provider calls https:// addresses only: the server's public address must be https."),
@@ -122,9 +123,9 @@ const actionWhy = (r) =>
     })[r.code] ?? tx("It did not work.");
 
 /** What a register, check or test answered, in words. */
-function actionText(r, ok) {
+function actionText(r, ok, adapter = null) {
   if (r.ok) return h("span", { class: "badge ok", text: ok + (r.detail ? ` (${r.detail})` : "") });
-  return h("div", { class: "bad" }, actionWhy(r), technicalDetails(r.detail));
+  return h("div", { class: "bad" }, actionWhy(r, adapter), technicalDetails(r.detail));
 }
 
 export async function channels(main) {
@@ -216,7 +217,7 @@ export async function channels(main) {
  * (Telegram) it registers first, then the widget is resumed. Switch off: paused, people who write are told so.
  * A provider's refusal goes to `report` (the form's status line), or to a message dialog.
  */
-function switchButton(w, c, adapter, { done, beforeOn = async () => true, report = (r) => showError([actionWhy(r), r.detail].filter(Boolean).join("\n\n")) }) {
+function switchButton(w, c, adapter, { done, beforeOn = async () => true, report = (r) => showError([actionWhy(r, adapter), r.detail].filter(Boolean).join("\n\n")) }) {
   if (c.enabled) {
     return h("button", {
       class: "btn",
@@ -351,7 +352,8 @@ function connectionForm(w, c, assistants, adapters) {
   const out = h("div", { "aria-live": "polite" });
   const msg = h("div");
   const testTo = h("input", { name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? "+39…" : "" });
-  const save = async () => {
+  /** What the connection fields hold now: the settings, and the secrets typed (an empty one keeps the saved value). */
+  const values = () => {
     const settings = {};
     const secrets = {};
     for (const [f, input] of inputs) {
@@ -361,6 +363,10 @@ function connectionForm(w, c, assistants, adapters) {
       else if (f.kind === "number") settings[f.name] = input.value === "" ? null : Number(input.value);
       else settings[f.name] = input.value.trim() === "" ? null : input.value.trim();
     }
+    return { settings, secrets };
+  };
+  const save = async () => {
+    const { settings, secrets } = values();
     const theme = { ...w.theme, privacyUrl: privacy.value.trim() || null, privacyAck: { ...(w.theme?.privacyAck ?? {}), enabled: ack.checked } };
     const features = { ...w.features, sources: sources.checked, contactForm: leave.checked };
     w = await api("PATCH", `/widgets/${w.id}`, { assistantId: assistant.value, dailyTokenBudget: budget.value ? Number(budget.value) : null, theme, features });
@@ -383,12 +389,18 @@ function connectionForm(w, c, assistants, adapters) {
   const missingText = (missing) => tx("To fill in before switching on: {0}", missing.map((n) => fieldText(adapter.fields.find((f) => f.name === n) ?? { label: n })[0]).join(", "));
   const missingLine = h("p", { class: "small bad", hidden: !c?.missing?.length, text: c?.missing?.length ? missingText(c.missing) : "" });
   /** Switching on: saved first; with fields still to fill in, the line says which and the first of them gets the focus. */
+  // The state as last saved: one badge and one line of fields to fill in, never the ones of before a save.
+  const badge = h("span", {}, stateBadge(c));
   const beforeOn = async () => {
+    out.replaceChildren();
     const saved = await saveFirst();
     if (!saved) return false;
+    badge.replaceChildren(stateBadge(saved));
+    missingLine.hidden = !saved.missing.length;
     if (!saved.missing.length) return true;
     missingLine.textContent = missingText(saved.missing);
-    missingLine.hidden = false;
+    // Each field still empty is marked where it is, as a server's error about a field is.
+    for (const [f, input] of inputs) if (saved.missing.includes(f.name)) markField(input, tx("Required to switch the channel on."));
     const first = [...inputs].find(([f]) => saved.missing.includes(f.name))?.[1];
     if (first) {
       const fold = first.closest("details");
@@ -404,10 +416,16 @@ function connectionForm(w, c, assistants, adapters) {
       type: "button",
       text: label,
       onclick: safely(async () => {
+        // What the form shows is tried as it is, and saved only with Save: a wrong token typed here never replaces a working one.
         out.replaceChildren(h("span", { class: "muted", text: tx("Working…") }));
-        if (!(await saveFirst())) return out.replaceChildren();
-        const r = await api("POST", `/widgets/${w.id}/channel/${path}`, body?.());
-        out.replaceChildren(actionText(r, ok));
+        msg.replaceChildren();
+        try {
+          const r = await api("POST", `/widgets/${w.id}/channel/${path}`, { ...values(), ...body?.() });
+          out.replaceChildren(actionText(r, ok, adapter));
+        } catch (err) {
+          out.replaceChildren();
+          msg.replaceChildren(errorNotice(err, form));
+        }
       }),
     });
   const reopen = async () => {
@@ -421,7 +439,7 @@ function connectionForm(w, c, assistants, adapters) {
         "fieldset",
         { class: "box" },
         h("legend", { text: tx("State") }),
-        h("div", { class: "row" }, stateBadge(c), write ? switchButton(w, c, adapter, { done: reopen, beforeOn, report: (r) => out.replaceChildren(actionText(r, "")) }) : null),
+        h("div", { class: "row" }, badge, write ? switchButton(w, c, adapter, { done: reopen, beforeOn, report: (r) => out.replaceChildren(actionText(r, "", adapter)) }) : null),
         missingLine,
         h("div", { class: "small status-line" }, firstMessage(c), c.status.lastError ? h("div", { class: "bad" }, tx("Last error, {0}:", fmtDate(c.status.lastErrorAt)), technicalDetails(c.status.lastError)) : null),
         write
@@ -444,7 +462,7 @@ function connectionForm(w, c, assistants, adapters) {
           try {
             const saved = await save();
             // On, and the provider refused the new settings: said here, the dialog stays open.
-            if (saved.register && !saved.register.ok) return msg.replaceChildren(h("div", { class: "bad" }, tx("Saved, but the provider did not accept the new settings: its messages may not arrive."), " ", actionWhy(saved.register), technicalDetails(saved.register.detail)));
+            if (saved.register && !saved.register.ok) return msg.replaceChildren(h("div", { class: "bad" }, tx("Saved, but the provider did not accept the new settings: its messages may not arrive."), " ", actionWhy(saved.register, adapter), technicalDetails(saved.register.detail)));
             dlg.close();
             route();
           } catch (err) {

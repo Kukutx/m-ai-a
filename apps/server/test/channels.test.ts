@@ -280,7 +280,11 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     await play([msg("+390001", "And on Saturday?")]);
     const both = await waitFor(() => sentTo("+390001").length === 2 && sentTo("+390001"));
     expect(both[1]).toBe("Answer to: And on Saturday?");
-    const out = await sql`SELECT kind, state FROM channel_outbound WHERE widget_id = ${widgetId} AND thread_id = (SELECT id FROM channel_threads WHERE address = '+390001')`;
+    // The provider has the text before the row is marked sent.
+    const out = await waitFor(async () => {
+      const rows = await sql`SELECT kind, state FROM channel_outbound WHERE widget_id = ${widgetId} AND thread_id = (SELECT id FROM channel_threads WHERE address = '+390001') ORDER BY seq`;
+      return rows.every((r) => r.state !== "waiting") && rows;
+    });
     expect(out.map((r) => [r.kind, r.state])).toEqual([["answer", "sent"], ["answer", "sent"]]);
   });
 

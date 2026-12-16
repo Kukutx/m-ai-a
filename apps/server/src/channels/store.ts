@@ -192,6 +192,51 @@ export async function saveConnection(
   policy: ProviderPolicy,
   log?: Logger,
 ): Promise<ConnectionRow> {
+  const { settings, secrets } = await mergeConnection(sql, key, widget, adapter, input, policy, log);
+  const sealed = Object.keys(secrets).length ? encrypt(key, JSON.stringify(secrets)) : null;
+  const [row] = await sql<ConnectionRow[]>`
+    INSERT INTO channel_connections (widget_id, tenant_id, provider, settings, secrets_enc)
+    VALUES (${widget.id}, ${widget.tenant_id}, ${input.provider}, ${sql.json(settings as never)}, ${sealed})
+    ON CONFLICT (widget_id) DO UPDATE SET provider = EXCLUDED.provider, settings = EXCLUDED.settings,
+      secrets_enc = EXCLUDED.secrets_enc, updated_at = now(),
+      last_error = CASE WHEN channel_connections.provider = EXCLUDED.provider THEN channel_connections.last_error END,
+      last_error_at = CASE WHEN channel_connections.provider = EXCLUDED.provider THEN channel_connections.last_error_at END
+    RETURNING *`;
+  return row!;
+}
+
+/**
+ * The connection a save would make (saveConnection's rules: checked values, secrets kept, cleared when their address
+ * moves, generated ones made), without storing it: what «Test connection» and a test message try before a save.
+ */
+export async function previewConnection(
+  sql: Tx,
+  widget: Pick<WidgetRow, "id" | "tenant_id">,
+  adapter: ChannelAdapter,
+  input: Pick<ChannelConnectionInput, "settings" | "secrets">,
+  deps: Parameters<typeof resolveConnection>[2],
+): Promise<Connection> {
+  const { settings, secrets } = await mergeConnection(sql, deps.key, widget, adapter, { provider: adapter.id, settings: input.settings, secrets: input.secrets }, deps.policy, deps.log);
+  return {
+    widgetId: widget.id,
+    tenantId: widget.tenant_id,
+    settings: settingsOf(adapter, settings),
+    secrets,
+    webhookUrl: webhookUrlOf(deps.publicBaseUrl, widget.id),
+    allowPrivate: deps.allowPrivate,
+    hosts: providerHosts(adapter, deps.policy),
+  };
+}
+
+async function mergeConnection(
+  sql: Tx,
+  key: Buffer,
+  widget: Pick<WidgetRow, "id" | "tenant_id">,
+  adapter: ChannelAdapter,
+  input: ChannelConnectionInput,
+  policy: ProviderPolicy,
+  log?: Logger,
+): Promise<{ settings: ConnectionRow["settings"]; secrets: Record<string, string> }> {
   const hosts = providerHosts(adapter, policy);
   const before = await getConnection(sql, widget.tenant_id, widget.id);
   const sameProvider = before?.provider === input.provider;
@@ -238,16 +283,7 @@ export async function saveConnection(
     if (f.kind === "generated" && !input.secrets[f.name] && f.renewWith?.some((n) => secrets[n] !== savedSecrets[n])) delete secrets[f.name];
   }
   for (const f of adapter.fields) if (f.kind === "generated" && !secrets[f.name]) secrets[f.name] = randomBytes(24).toString("base64url");
-  const sealed = Object.keys(secrets).length ? encrypt(key, JSON.stringify(secrets)) : null;
-  const [row] = await sql<ConnectionRow[]>`
-    INSERT INTO channel_connections (widget_id, tenant_id, provider, settings, secrets_enc)
-    VALUES (${widget.id}, ${widget.tenant_id}, ${input.provider}, ${sql.json(settings as never)}, ${sealed})
-    ON CONFLICT (widget_id) DO UPDATE SET provider = EXCLUDED.provider, settings = EXCLUDED.settings,
-      secrets_enc = EXCLUDED.secrets_enc, updated_at = now(),
-      last_error = CASE WHEN channel_connections.provider = EXCLUDED.provider THEN channel_connections.last_error END,
-      last_error_at = CASE WHEN channel_connections.provider = EXCLUDED.provider THEN channel_connections.last_error_at END
-    RETURNING *`;
-  return row!;
+  return { settings, secrets };
 }
 
 /**
@@ -333,6 +369,12 @@ export const isRegisterError = (error: string | null | undefined): boolean => !!
 export async function noteRegister(sql: Tx, widgetId: string, r: { ok: boolean; code: string | null; detail: string | null }): Promise<void> {
   if (!r.ok) return noteConnection(sql, widgetId, { error: `${REGISTER_ERROR}${r.code ?? "refused"}: ${r.detail ?? ""}`.slice(0, 300) });
   await sql`UPDATE channel_connections SET last_error = NULL, last_error_at = NULL WHERE widget_id = ${widgetId} AND starts_with(coalesce(last_error, ''), ${REGISTER_ERROR})`;
+}
+
+/** Whether two connections hold the same settings and secrets. */
+export function sameConnection(a: Pick<Connection, "settings" | "secrets">, b: Pick<Connection, "settings" | "secrets">): boolean {
+  const sorted = (o: Record<string, unknown>) => JSON.stringify(Object.entries(o).filter(([, v]) => v !== undefined).sort(([x], [y]) => (x < y ? -1 : 1)));
+  return sorted(a.settings) === sorted(b.settings) && sorted(a.secrets) === sorted(b.secrets);
 }
 
 /**

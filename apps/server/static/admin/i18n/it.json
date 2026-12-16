@@ -2518,6 +2518,8 @@
 "The channel is off: people who write are told it is paused. Switch it on under Channels when it is ready.": "Il canale è spento: chi scrive riceve l'avviso che l'assistente è sospeso. Accendilo in Canali quando è pronto.",
 "Connected to {0} and on.": "Collegato a {0} e acceso.",
 "Saved, but the provider did not accept the new settings: its messages may not arrive.": "Salvato, ma il fornitore non ha accettato le nuove impostazioni: i suoi messaggi potrebbero non arrivare.",
+"Required to switch the channel on.": "Obbligatorio per accendere il canale.",
+"The provider refused the request: check the token.": "Il fornitore ha rifiutato la richiesta: controlla il token.",
 "{0} refused this server's address after the last change, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.": "{0} ha rifiutato l'indirizzo di questo server dopo l'ultima modifica: i messaggi potrebbero non arrivare. In Canali controlla il collegamento, poi spegni e riaccendi il canale.",
 "This widget is for a website: channels are widgets of their own, under Channels.": "Questo widget è per un sito: i canali sono widget a sé, in Canali.",
 "Connect the channel before switching it on.": "Collega il canale prima di accenderlo.",

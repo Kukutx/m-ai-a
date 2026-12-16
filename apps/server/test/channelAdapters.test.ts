@@ -521,6 +521,57 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       }
     });
 
+    it("tries a token or address typed and not saved, stores nothing, and never sends a saved token to an unsaved address", async () => {
+      const t = bots();
+      const port = await t.api.start();
+      const other = bots();
+      const otherPort = await other.api.start();
+      try {
+        const SAVED = "555000333:AAH-saved-token-abcdefghijklmnopq";
+        const TYPED = "555000333:AAH-typed-token-abcdefghijklmnopq";
+        t.valid.add(SAVED);
+        const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name: "Telegram tried", defaultLocale: "en" }, 201);
+        const id = w.widget.id;
+        await admin("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: { apiBaseUrl: `http://127.0.0.1:${port}` }, secrets: { botToken: SAVED } }, 200);
+        await admin("POST", `/widgets/${id}/channel/register`, undefined, 200);
+        await admin("POST", `/widgets/${id}/resume`, undefined, 200);
+        const stored = async () => JSON.stringify(await sql`SELECT settings, secrets_enc, last_error, last_error_at, last_out_at, updated_at FROM channel_connections WHERE widget_id = ${id}`);
+        const before = await stored();
+        const asked = (token: string) => t.api.calls.filter((c) => c.path.startsWith(`/bot${token}/`)).length;
+        // A wrong token typed: tried with that token (refused), and the saved one stays as it was, error and all.
+        const tried = await admin("POST", `/widgets/${id}/channel/check`, { secrets: { botToken: TYPED } }, 200);
+        expect(tried).toMatchObject({ ok: false, code: "refused" });
+        expect(asked(TYPED)).toBe(1);
+        // Registering asked with the saved one twice (getMe, setWebhook): no more since.
+        expect(asked(SAVED)).toBe(2);
+        // The same token, once Telegram takes it: works, and still nothing is saved.
+        t.valid.add(TYPED);
+        expect(await admin("POST", `/widgets/${id}/channel/check`, { secrets: { botToken: TYPED } }, 200)).toMatchObject({ ok: true });
+        // A test message with the typed token: sent with it, and the connection does not change either.
+        expect(await admin("POST", `/widgets/${id}/channel/test`, { to: "4242", text: "Try", secrets: { botToken: TYPED } }, 200)).toMatchObject({ ok: true });
+        expect(t.api.calls.filter((c) => c.path === `/bot${TYPED}/sendMessage`).length).toBe(1);
+        expect(await stored()).toBe(before);
+        // An address typed on another site without the token: the saved token is not sent there.
+        other.valid.add(SAVED);
+        expect(await admin("POST", `/widgets/${id}/channel/check`, { settings: { apiBaseUrl: `http://127.0.0.1:${otherPort}` } }, 200)).toMatchObject({ ok: false, code: "missing_fields" });
+        expect(other.api.calls).toEqual([]);
+        expect(await stored()).toBe(before);
+        // Without typed values, the saved connection is checked as before.
+        expect(await admin("POST", `/widgets/${id}/channel/check`, {}, 200)).toMatchObject({ ok: true });
+        expect(asked(SAVED)).toBe(3);
+        expect(t.hooks.get("555000333")?.url).toBe(`https://assistant.example.com/v1/channels/${id}/webhook`);
+        // The saved values sent again are the saved connection: what it answers is kept, as without them.
+        t.valid.delete(SAVED);
+        expect(await admin("POST", `/widgets/${id}/channel/check`, { settings: { apiBaseUrl: `http://127.0.0.1:${port}` } }, 200)).toMatchObject({ ok: false, code: "refused" });
+        expect((await sql`SELECT last_error FROM channel_connections WHERE widget_id = ${id}`)[0]!.last_error).toMatch(/^refused/);
+        await s.channels!.idle();
+        await admin("DELETE", `/widgets/${id}`, undefined, 204);
+      } finally {
+        t.api.close();
+        other.api.close();
+      }
+    });
+
     it("takes the old bot's address off with its own token when another bot's token is saved, only while it points here", async () => {
       const t = bots();
       const port = await t.api.start();

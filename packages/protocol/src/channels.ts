@@ -169,7 +169,17 @@ export const ChannelConnection = z.object({
 export type ChannelConnection = z.infer<typeof ChannelConnection>;
 
 
-export const ChannelTestRequest = z.object({
+/**
+ * Values typed in the form and not saved (1.0.52): tried in place of the saved ones, with the save's rules (a saved
+ * secret is not sent to an address moved to another site), and stored nowhere. Left out: the saved connection.
+ */
+export const ChannelUnsaved = z.object({
+  settings: z.record(z.string().max(64), SettingValue).optional(),
+  secrets: z.record(z.string().max(64), ChannelText.nullable()).optional(),
+});
+export type ChannelUnsaved = z.infer<typeof ChannelUnsaved>;
+
+export const ChannelTestRequest = ChannelUnsaved.extend({
   /** The address to send to, as the provider names it (a phone number in international format, a chat id). */
   to: z.string().trim().min(1).max(64),
   text: ChannelText.pipe(z.string().min(1)).optional(),

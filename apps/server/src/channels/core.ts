@@ -1418,9 +1418,10 @@ export class ChannelService {
   // ------------------------------------------------------------------ for the admin API
 
   /** Send one text now, outside any conversation ("Send a test message"). */
-  async test(widget: Pick<WidgetRow, "id" | "tenant_id">, adapter: ChannelAdapter, conn: Connection, to: string, text: string) {
+  /** One text sent now, outside any conversation; `note`: kept with the connection (not for values not saved). */
+  async test(widget: Pick<WidgetRow, "id" | "tenant_id">, adapter: ChannelAdapter, conn: Connection, to: string, text: string, note = true) {
     const r = await adapter.send(conn, { address: to, text: plainForMarkup(text, adapter.capabilities(conn).markup) }, AbortSignal.timeout(30_000));
-    await noteConnection(this.s.sql, widget.id, r.ok ? { out: true, error: null } : { error: r.error });
+    if (note) await noteConnection(this.s.sql, widget.id, r.ok ? { out: true, error: null } : { error: r.error });
     return r;
   }
 }

@@ -510,6 +510,19 @@ function reveal(el) {
   el.focus();
 }
 
+// A field the browser finds invalid inside a closed fold: the browser cannot point at it, so Save seemed to do nothing.
+// The fold opens and the browser's message shows on the field, in every form.
+document.addEventListener(
+  "invalid",
+  (e) => {
+    const el = e.target;
+    if (!el.closest?.("details:not([open])")) return;
+    reveal(el);
+    requestAnimationFrame(() => el.reportValidity());
+  },
+  true,
+);
+
 /** JSON.parse with a plain message that says where the mistake is; `input`, when given, is marked with it. */
 export function parseJson(text, input) {
   try {

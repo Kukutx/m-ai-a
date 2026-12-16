@@ -49,7 +49,7 @@ In the console: **Channels → New channel** (name, assistant, language, channel
 
 - **Secrets are write-only.** The API says only whether each is set; they are stored encrypted with `SECRET_KEY` (rotated by `rotate-secrets` like every other secret) and never logged; the audit log keeps none.
 - **Address to paste at the provider** is `PUBLIC_BASE_URL/v1/channels/{widgetId}/webhook`.
-- **Test connection** asks the provider whether the saved settings reach it (Telegram: `getMe`; WhatsApp: the phone number id). **Send a test message** sends one text now (WhatsApp delivers it only within 24 hours of the person's last message).
+- **Test connection** asks the provider whether the settings in the form reach it (Telegram: `getMe`; WhatsApp: the phone number id). **Send a test message** sends one text now (WhatsApp delivers it only within 24 hours of the person's last message). Both try what is typed without saving it: a wrong token tried on a channel that is on does not replace the working one. Only a check of the saved settings is noted as the connection's state; a saved secret is never sent to an address typed and not saved.
 - The **State** box shows **Waiting for the first message** until a real message arrives, then the time of the last one in and out, the last error, the texts sent this month (providers may bill past a free number) and the texts waiting for a person to write again.
 - A channel widget is for everyone: nobody signs in to your site on a messaging service, so `access: "signed-in"` is refused (`400`, reason `channel_access`). Its allowed websites, look and start screen are not used.
 
@@ -192,8 +192,8 @@ All under the admin API (see [API](api.md)); the console uses nothing else.
 | `PUT /v1/admin/widgets/{id}/channel` | Create or change it (`provider`, `settings`, `secrets`: a value replaces, `null` clears, left out keeps; a provider address moved to another site clears the secrets sent to it unless given again) | `config:write` |
 | `POST /v1/admin/widgets/{id}/pause`, `/resume` | Switch off, switch on | `config:write` |
 | `POST /v1/admin/widgets/{id}/channel/register` | Set the server's address at the provider (Telegram) | `config:write` |
-| `POST /v1/admin/widgets/{id}/channel/check` | Whether the provider is reachable with these settings | `config:write` |
-| `POST /v1/admin/widgets/{id}/channel/test` | Send one text now (`to`, `text`) | `config:write` |
+| `POST /v1/admin/widgets/{id}/channel/check` | Whether the provider is reachable with the saved settings, or with `settings`/`secrets` typed and not saved (nothing stored) | `config:write` |
+| `POST /v1/admin/widgets/{id}/channel/test` | Send one text now (`to`, `text`; optional unsaved `settings`/`secrets`) | `config:write` |
 | `POST /v1/admin/widgets/{id}/channel/simulate` | Play an incoming message (simulator only) | `config:write` |
 | `GET /v1/admin/channels/threads?address=` | Find a person by number or chat id (exact, or the last digits) | `conversations:reply` |
 | `GET /v1/admin/conversations/{id}/channel?limit=&cursor=` | The person, the reply window (`window`: `hours`, `closesAt`, `open`; `null` on a channel without one), `waitingForContact`, the counts `kept`, `waiting` and `failed`, and a page of the outgoing texts (oldest first) with their state (`waiting`, `sent`, `failed`, `kept`, `cancelled`), the conversation's message each carries (`messageId`) and when a kept one expires (`expiresAt`) | `conversations:read` |

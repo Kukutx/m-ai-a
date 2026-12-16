@@ -17,6 +17,7 @@ import {
   ChannelTestRequest,
   ChannelThreadList,
   ChannelThreadQuery,
+  ChannelUnsaved,
   ConversationChannel,
   ConversationChannelQuery,
   type ChannelThread,
@@ -33,7 +34,9 @@ import {
   noReplyAfterJoined,
   noteConnection,
   noteRegister,
+  previewConnection,
   reachChanged,
+  sameConnection,
   resolveConnection,
   saveConnection,
   saveLearned,
@@ -158,6 +161,22 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
     return { widget, row, conn, adapter };
   }
 
+  /**
+   * The connection to try: the values typed and not saved (`body.settings`, `body.secrets`) under the save's rules, or the
+   * saved one. `saved`: what is tried is what is saved, so its result may be kept with the connection.
+   */
+  async function triedConnection(c: Context<AppEnv>, body: ChannelUnsaved) {
+    if (!Object.keys(body.settings ?? {}).length && !Object.keys(body.secrets ?? {}).length) return { ...(await connectionOf(c)), saved: true };
+    const widget = await channelWidget(c);
+    const row = await getConnection(sql, widget.tenant_id, widget.id);
+    if (!row) throw notFound("channel connection");
+    const adapter = adapterOf(row.provider);
+    if (!adapter) throw conflictBecause(`this server has no adapter "${row.provider}"`, "unknown_provider");
+    const conn = await previewConnection(sql, widget, adapter, { settings: body.settings ?? {}, secrets: body.secrets ?? {} }, deps());
+    const stored = resolveConnection(adapter, row, deps());
+    return { widget, adapter, conn, saved: !!stored && sameConnection(stored, conn) };
+  }
+
   route(app, { method: "get", path: "/v1/admin/channels/adapters", tag: A, summary: "Channel adapters of this server", description: "Each adapter's connection fields (to draw one form for all) and capabilities.", auth: "admin", response: { status: 200, schema: ChannelAdapterList } },
     async (c) => c.json({ items: ADAPTERS.map(adapterInfo) }));
 
@@ -234,13 +253,16 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/widgets/{id}/channel/check", tag: A, summary: "Check that the provider can be reached with these settings",
       description:
         "The console's «Test connection»: Telegram reads the bot (getMe) with the token; WhatsApp reads the phone number id with the token; " +
-        "the simulator always answers. The result is recorded as the connection's last error when it fails. Sends no message.",
-      auth: "admin", response: { status: 200, schema: ChannelActionResult },
+        "the simulator always answers. The result is recorded as the connection's last error when it fails. Sends no message. " +
+        "With `settings` or `secrets` (1.0.52), the values typed and not saved are tried instead, under the save's rules (a saved secret " +
+        "never goes to an address moved to another site), and nothing is stored unless they are the saved ones.",
+      auth: "admin", body: ChannelUnsaved, bodyOptional: true, response: { status: 200, schema: ChannelActionResult },
     },
-    async (c) => {
-      const { widget, conn, adapter } = await connectionOf(c);
+    async (c, { body }) => {
+      const { widget, conn, adapter, saved } = await triedConnection(c, body);
       if (!adapter.check) return c.json({ ok: false, code: "not_supported", detail: null });
       const r = await adapter.check(conn, c.req.raw.signal);
+      if (!saved) return c.json({ ok: r.ok, code: r.code, detail: r.detail });
       if (r.ok && r.settings) await saveLearned(sql, widget.id, r.settings);
       await noteConnection(sql, widget.id, { error: r.ok ? null : `${r.code ?? "refused"}: ${r.detail ?? ""}`.slice(0, 300) });
       return c.json({ ok: r.ok, code: r.code, detail: r.detail });
@@ -248,14 +270,16 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/widgets/{id}/channel/test", tag: A, summary: "Send a test message",
-      description: "Sends one text to `to` now, outside any conversation. Where the provider has a reply window, the person must have written in it first (`window_closed`). The audit log keeps the text, not `to`.",
+      description:
+        "Sends one text to `to` now, outside any conversation. Where the provider has a reply window, the person must have written in it first (`window_closed`). The audit log keeps the text, not `to`. " +
+        "With `settings` or `secrets` (1.0.52), sent with the values typed and not saved, as «Test connection» does, and nothing is stored.",
       auth: "admin", body: ChannelTestRequest, response: { status: 200, schema: ChannelActionResult },
     },
     async (c, { body }) => {
       // The audit log records the test, not the person's number or chat id.
       c.set("auditChanges", { to: "[redacted]", ...(body.text ? { text: body.text } : {}) });
-      const { widget, conn, adapter } = await connectionOf(c);
-      const r = await channelsOf(s).test(widget, adapter, conn, body.to, body.text ?? "Test message from the assistant's console.");
+      const { widget, conn, adapter, saved } = await triedConnection(c, body);
+      const r = await channelsOf(s).test(widget, adapter, conn, body.to, body.text ?? "Test message from the assistant's console.", saved);
       return c.json(r.ok ? { ok: true, code: null, detail: null } : { ok: false, code: r.windowClosed ? "window_closed" : r.optedOut ? "opted_out" : r.retry ? "unreachable" : "refused", detail: r.error });
     });
 
