@@ -523,10 +523,10 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 :host([data-ga-header=solid]) :is(.ga-header,.ga-menu-wrap)>button:focus-visible{outline-color:var(--ga-header-fg)}
 :host([data-ga-header=solid]) .ga-avatar{width:36px;height:36px;border-radius:var(--ga-avatar-radius);background:transparent;color:inherit;box-shadow:inset 0 0 0 2px currentColor}
 :host([data-ga-header=solid]) .ga-avatar.ga-avatar-own{width:40px;height:40px;border-radius:0;box-shadow:none}
-/* A picture drawn in the accent (an SVG that takes the site's colour) would melt into a header of that colour: it sits on a
-   white disc, as logos do on coloured bars. White in dark mode too: the mark's dark details need a light ground, and a
-   tint of the accent made it grey and hard to read at this size. */
-:host([data-ga-header=solid]) .ga-avatar-own .ga-look-img.ga-in-accent{box-sizing:border-box;padding:2px;border-radius:50%;background:#fff}
+/* A picture made to take the site's colour sits straight on the header, with no disc behind it (until 1.0.51 a tint of the
+   accent, which made it grey at this size), and takes the header's text colour instead of the accent: in the accent its
+   ring melted into a header of that same colour. The mark's negative use, as the title beside it. */
+:host([data-ga-header=solid]) .ga-avatar-own .ga-look-img{--ga-mark-colour:var(--ga-header-fg)}
 :host([data-ga-suggestions=list]) :is(.ga-suggestions,.ga-links){gap:0}
 :host([data-ga-suggestions=list]) .ga-suggestion{align-self:stretch;border:0;border-bottom:1px solid var(--ga-border);
   border-radius:0;background:transparent;padding:11px 4px;color:var(--ga-accent-link);font-weight:400}

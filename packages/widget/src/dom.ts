@@ -121,7 +121,7 @@ export function themeImage(url: string | null | undefined, apiBase: string, cls:
             img.classList.remove("ga-in-accent");
             img.src = src;
           };
-          // Marked, so a header in the same colour can set it on a disc of the panel's background.
+          // Marked, so it can be drawn again when the colour changes (retint).
           img.classList.add("ga-in-accent");
           img.src = coloured;
         }
@@ -175,7 +175,7 @@ function readSvg(src: string): Promise<string | null> {
 async function inAccent(img: HTMLImageElement, src: string): Promise<string | null> {
   const text = await readSvg(src);
   if (!text || !img.isConnected) return null;
-  const accent = getComputedStyle(img).getPropertyValue("--ga-accent").trim();
+  const accent = markColour(img);
   // A colour and nothing else: it goes into the file's style attribute.
   if (!/^[#\w\s(),.%/+-]{3,80}$/.test(accent)) return null;
   const doc = new DOMParser().parseFromString(text, "image/svg+xml");
@@ -188,13 +188,22 @@ async function inAccent(img: HTMLImageElement, src: string): Promise<string | nu
 }
 
 /**
- * Draws again, in the widget's accent of now, the pictures drawn in an earlier one: an accent read from the site
- * ("auto") or set by the host page can change after they are drawn (opening, the system's dark mode).
+ * The colour a picture made to take the site's colour is drawn in: the widget's accent, or where the styles set
+ * `--ga-mark-colour` (a header in the accent: its text colour, so the mark's ring does not melt into the header) that.
+ */
+function markColour(img: HTMLImageElement): string {
+  const style = getComputedStyle(img);
+  return style.getPropertyValue("--ga-mark-colour").trim() || style.getPropertyValue("--ga-accent").trim();
+}
+
+/**
+ * Draws again, in the colour of now, the pictures drawn in an earlier one: an accent read from the site ("auto") or
+ * set by the host page can change after they are drawn (opening, the system's dark mode).
  */
 export function retint(root: ParentNode) {
   root.querySelectorAll<HTMLImageElement>("img.ga-in-accent").forEach((img) => {
     const src = img.dataset.src;
-    if (!src || getComputedStyle(img).getPropertyValue("--ga-accent").trim() === img.dataset.accent) return;
+    if (!src || markColour(img) === img.dataset.accent) return;
     void inAccent(img, src)
       .catch(() => null)
       .then((coloured) => {
