@@ -408,6 +408,31 @@ test("the focus follows the work: the heading of a request opened with Enter, «
   await expect(page.locator(`section.page:not(.pending)[data-route="#/inbox?tab=mine&c=${made.toSend.id}"] .ib-input`)).toBeFocused();
 });
 
+test("«Unanswered after» in its dialog: Cancel and Save at its foot; a number typed and not saved asks first, Cancel drops it", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page);
+  const shown = await inboxAt(page, "#/inbox?tab=waiting");
+  const opener = shown.locator(".ib-rail-foot button", { hasText: "Unanswered after" });
+  await opener.click();
+  const dlg = page.locator("dialog[open]", { hasText: "goes to Unanswered" });
+  await expect(dlg.locator(".row.end .btn")).toHaveText(["Cancel", "Save"]);
+  await expect(dlg.locator(".row.end .btn.primary")).toHaveText("Save");
+  const hours = dlg.getByRole("spinbutton", { name: "Hours" });
+  const before = await hours.inputValue();
+  await hours.fill(String(Number(before) + 1));
+  await page.keyboard.press("Escape");
+  const ask = page.locator("dialog[open]", { hasText: "You have changes that are not saved" });
+  await expect(ask).toBeVisible();
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(dlg).toBeVisible();
+  // Cancel is the choice to drop it: closed, nothing saved.
+  await dlg.locator(".row.end .btn", { hasText: "Cancel" }).click();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await opener.click();
+  await expect(page.locator("dialog[open]", { hasText: "goes to Unanswered" }).getByRole("spinbutton", { name: "Hours" })).toHaveValue(before);
+  await page.keyboard.press("Escape");
+});
+
 test("a link to a request brings its row into sight in the list", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page);
