@@ -4,9 +4,10 @@
  * Target (design note "Sessione della console nel browser" §2.3): an HttpOnly cookie the page cannot read, a fixed
  * console header on every request, and a header with the session's public id.
  *
- * DEVELOPMENT BRIDGE until the server's cookie session lands: today's sign-in answers a bearer token, which is
- * kept in this module's memory only (never in storage, the address or the DOM) and lost on reload. The cookie PR
- * removes `bridge*` below; until then the server's CONSOLE_PREVIEW stays off in every release (§5).
+ * DEVELOPMENT BRIDGE until this console signs in through the server's cookie session: today's sign-in answers a
+ * bearer token, which is kept in this module's memory only (never in storage, the address or the DOM) and lost on
+ * reload. The server has the cookie session (#172); moving this console onto it and removing `bridge*` below is
+ * lane C's follow-up. Until then the server's CONSOLE_PREVIEW stays off in every release (§5, docs/configuration.md).
  */
 
 /** Fixed console header (§2.3 check 1). Its name is a placeholder until the server reads it. */

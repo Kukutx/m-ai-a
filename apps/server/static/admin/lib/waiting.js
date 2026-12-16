@@ -5,6 +5,7 @@
 import { allowed, me } from "./auth.js";
 import { titleCount } from "./brand.js";
 import { plural, tx } from "./i18n.js";
+import { onIdentityChange } from "./session.js";
 import { api, fmtNumber, h, srOnly } from "./ui.js";
 
 /** How often to check while the tab is in view, and while it is hidden (only with alerts on). */
@@ -173,3 +174,8 @@ export function stopWaiting() {
   timer = null;
   titleCount("");
 }
+// Someone else signs in: the check of the one before never answers (see changeIdentity), and theirs starts afresh.
+onIdentityChange(() => {
+  stopWaiting();
+  running = null;
+});

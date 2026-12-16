@@ -2,6 +2,7 @@
 // form fields, icons, theme and language pickers.
 import { LANG, LANGS, setLang, tx } from "./i18n.js";
 import { contactHref, currentBrand, PRODUCT_NAME, useBrand } from "./brand.js";
+import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -35,6 +36,10 @@ export const viewerZone = () => {
   return zone && /^[A-Za-z]/.test(zone) ? zone : "UTC";
 };
 export const getKey = () => sessionStorage.getItem(KEY);
+/** Signed in in this tab: with its own credential, or on the browser's console session (CONSOLE_PREVIEW). */
+export const signedInHere = () => !!getKey() || !!cookieSession();
+/** The credential headers of a request: the tab's own as before, or the browser's console session when the tab has none. */
+export const authHeaders = (key = getKey()) => (!key && cookieSession() ? sessionHeaders() : { authorization: `Bearer ${key}` });
 
 /** The server's markers for masked personal data, by type, in the console's language. */
 const MASKED = () => ({
@@ -153,40 +158,97 @@ export class ApiError extends Error {
 let sessionEnded = () => false;
 /**
  * What happens when the server no longer accepts the key of a signed-in session (401); auth.js sets
- * it. It returns true when it took over: the page stays as it is, so nothing typed is lost.
+ * it. It returns true when it took over: the page stays as it is, so nothing typed is lost. It is given the key the
+ * request was sent with and, without one, the id of the browser's console session it was sent on (null: none).
  */
 export const onSessionEnd = (handler) => (sessionEnded = handler);
 
-export async function api(method, path, body) {
+let confirmAgain = null;
+/**
+ * On the browser's console session, a call that gives a way in is refused until the person confirms it (403
+ * confirm_required); auth.js sets the handler, which resolves to true once confirmed, and the call is sent again.
+ */
+export const onConfirmRequired = (handler) => (confirmAgain = handler);
+
+const unreachable = () => new ApiError(0, { error: { code: "unreachable", message: "network error" } });
+
+/**
+ * A call of the admin API by whoever is signed in. Signed out or in as someone else before it answers, it never
+ * resolves (see changeIdentity): nothing done with its answer happens for the next one.
+ */
+export async function api(method, path, body, again = false) {
   const form = body instanceof FormData;
   const key = getKey();
-  const res = await fetch(`/v1/admin${path}`, {
-    method,
-    headers: { authorization: `Bearer ${key}`, ...(body !== undefined && !form ? { "content-type": "application/json" } : {}) },
-    body: body === undefined ? undefined : form ? body : JSON.stringify(body),
-  }).catch(() => {
-    // No answer at all: the network or the server is down.
-    throw new ApiError(0, { error: { code: "unreachable", message: "network error" } });
-  });
-  const data = res.status === 204 ? null : await res.json().catch(() => null);
-  if (res.status === 401 && sessionEnded(key)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
+  const onCookie = !key && !!cookieSession();
+  const sentOn = key ? null : (cookieSession()?.id ?? null);
+  const signal = identitySignal();
+  const { res, data } = await requestAs(
+    `/v1/admin${path}`,
+    {
+      method,
+      headers: { ...authHeaders(key), ...(body !== undefined && !form ? { "content-type": "application/json" } : {}) },
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
+    },
+    (r) => (r.status === 204 ? null : r.json()),
+  );
+  // No answer at all: the network or the server is down.
+  if (!res) throw unreachable();
+  if (onCookie && !again) {
+    const details = data?.error?.details;
+    // Signed in again in another tab: the same person goes on with that session; anyone else gets the page afresh.
+    if (res.status === 409 && details?.reason === "session_changed") {
+      if (sameOwner(details.session)) return api(method, path, body, true);
+      changeIdentity();
+      location.reload();
+      return NEVER;
+    }
+    if (res.status === 403 && details?.reason === "confirm_required" && !form && confirmAgain) {
+      const confirmed = await confirmAgain({ method, path, body, action: details.action, methods: details.methods ?? [] });
+      // Signed out while it was asked: the call is no longer anyone's.
+      if (signal.aborted) return NEVER;
+      if (confirmed) return api(method, path, body, true);
+    }
+  }
+  if (res.status === 401 && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
+}
+
+/**
+ * A file of the admin API (an export, an attachment) for whoever is signed in: { res, data, sentOn }, data read with
+ * `read` when the answer is ok and the error's JSON when not, sentOn as api() passes it on. On the browser's console
+ * session a 409 session_changed is met as api() meets it: the same person goes on with the new session, anyone else
+ * gets the page afresh (and this never answers).
+ */
+export async function requestFile(path, read) {
+  const key = getKey();
+  const onCookie = !key && !!cookieSession();
+  const once = () => {
+    const sentOn = key ? null : (cookieSession()?.id ?? null);
+    return requestAs(`/v1/admin${path}`, { headers: authHeaders(key) }, (r) => (r.ok ? read(r) : r.json())).then((r) => ({ ...r, sentOn }));
+  };
+  const first = await once();
+  const details = first.data?.error?.details;
+  if (!onCookie || first.res?.status !== 409 || details?.reason !== "session_changed") return first;
+  if (sameOwner(details.session)) return once();
+  changeIdentity();
+  location.reload();
+  return NEVER;
 }
 
 /** Downloads a file the API makes (an export) under the server's file name; errors are thrown as by api(). */
 export async function downloadFile(path, fallbackName) {
   const key = getKey();
-  const res = await fetch(`/v1/admin${path}`, { headers: { authorization: `Bearer ${key}` } }).catch(() => {
-    throw new ApiError(0, { error: { code: "unreachable", message: "network error" } });
-  });
+  const { res, data, sentOn } = await requestFile(path, (r) => r.blob());
+  if (!res) throw unreachable();
   if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    if (res.status === 401 && sessionEnded(key)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
+    if (res.status === 401 && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
     throw new ApiError(res.status, data);
   }
+  // The answer broke off while it was read.
+  if (!data) throw unreachable();
   const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
-  const url = URL.createObjectURL(await res.blob());
+  const url = URL.createObjectURL(data);
   const a = h("a", { href: url, download: name });
   document.body.append(a);
   a.click();
@@ -767,6 +829,10 @@ const OPEN_WAIT_MS = 30_000;
 const LATE = Symbol("late");
 /** Dialogs being opened by openers: one that opens meanwhile gives them up (see modal). */
 const opening = new Set();
+// Signed out or in as someone else: dialogs still being opened are given up, without a word.
+onIdentityChange(() => {
+  for (const attempt of opening) attempt.abort("left");
+});
 
 /**
  * The same for a button that opens a dialog after a request: one at a time and a failure shown, but the button stays
