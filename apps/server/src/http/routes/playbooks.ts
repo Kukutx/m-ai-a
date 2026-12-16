@@ -4,7 +4,7 @@ import { z } from "zod";
 import { Playbook, PlaybookInput, PlaybookPatch } from "@m-ai-a/protocol";
 import { conflictBecause, notFound } from "../../lib/errors.js";
 import { createPlaybook, deletePlaybook, getPlaybook, listPlaybooks, toPlaybook, updatePlaybook } from "../../playbooks/playbooks.js";
-import { actorName, param, route } from "../define.js";
+import { actorName, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
 const isUniqueViolation = (err: unknown) => (err as { code?: string })?.code === "23505";
@@ -41,7 +41,7 @@ export function playbookRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json(toPlaybook(p));
     });
 
-  route(app, { method: "patch", path: "/v1/admin/playbooks/{id}", tag: T, summary: "Update a playbook", auth: "admin", body: PlaybookPatch, response: { status: 200, schema: Playbook } },
+  route(app, { method: "patch", path: "/v1/admin/playbooks/{id}", tag: T, summary: "Update a playbook", description: REVISION_CHECK, auth: "admin", body: PlaybookPatch, response: { status: 200, schema: Playbook } },
     async (c, { body }) => {
       try {
         const p = await updatePlaybook(sql, tid(c), param(c, "id"), Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));

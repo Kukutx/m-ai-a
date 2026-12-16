@@ -11,10 +11,10 @@ import type { Sql } from "../../db/pool.js";
 import { assistantForms, readGreeting, teamForm } from "../../inbox/greeting.js";
 import { examplesFor } from "../../inbox/savedReplyExamples.js";
 import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
-import { badRequest, forbidden, notFound } from "../../lib/errors.js";
+import { badRequest, forbidden, notFound, refuseOlderRevision } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
 import { iso } from "../../lib/time.js";
-import { param, route } from "../define.js";
+import { param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
 interface Row {
@@ -24,13 +24,24 @@ interface Row {
   body: string;
   language: string | null;
   position: number;
+  /** 064: how many times it was saved (1.0.52). Absent on rows built by older code (= 0). */
+  revision?: number;
   updated_at: Date;
 }
 
 /** At most this many replies an organization keeps (team and personal together). */
 export const MAX_SAVED_REPLIES = 500;
 
-const toReply = (r: Row): SavedReply => ({ id: r.id, title: r.title, body: r.body, language: r.language, personal: r.owner_id !== null, position: r.position, updatedAt: iso(r.updated_at) });
+const toReply = (r: Row): SavedReply => ({
+  id: r.id,
+  title: r.title,
+  body: r.body,
+  language: r.language,
+  personal: r.owner_id !== null,
+  position: r.position,
+  revision: r.revision ?? 0,
+  updatedAt: iso(r.updated_at),
+});
 
 /** The console user's id, for their own replies; an API key has none. */
 const ownerOf = (a: Actor): string | null => (a.type === "user" ? a.id : null);
@@ -187,14 +198,16 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "patch", path: "/v1/admin/saved-replies/{id}", tag: A, summary: "Change a quick reply",
+      description: REVISION_CHECK,
       auth: "admin", body: SavedReplyPatch, response: { status: 200, schema: SavedReply },
     },
     async (c, { body }) => {
       const row = await sql.begin(async (tx) => {
         const r = await one(c, tx);
+        refuseOlderRevision("quick reply", body.revision, r.revision ?? 0);
         const [u] = await tx<Row[]>`
           UPDATE saved_replies SET title = ${body.title ?? r.title}, body = ${body.body ?? r.body},
-            language = ${body.language !== undefined ? body.language : r.language}, updated_at = now()
+            language = ${body.language !== undefined ? body.language : r.language}, revision = revision + 1, updated_at = now()
           WHERE id = ${r.id} RETURNING *`;
         return u!;
       });
