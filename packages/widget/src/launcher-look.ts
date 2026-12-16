@@ -7,11 +7,12 @@
  * The hint is one sequence of lines (hint-sequence.ts): the rounds that start by themselves, once in a browser tab, and
  * the pointer or the keyboard focus on the button (not when the chat gives the focus back) show the same lines, each
  * time going on from the last one shown. A question in the hint is a button that asks it; the round button opens the
- * chat. The hint comes and goes with a short motion of its own, its lines cross-fade and its width eases between them;
- * none of it under reduced motion. WCAG 2.2.2 (Pause, Stop, Hide): the lines pause while the pointer is on the hint or
- * the focus in it, Esc hides them (also without a close button, which the console may turn off), and they stop by
- * themselves after their rounds; under reduced motion they never change by themselves. WCAG 1.4.13: what shows on
- * hover stays while the pointer is on the button or on it, and goes with Esc.
+ * chat. The hint comes and goes with a short motion of its own, one line fades out before the next fades in (two texts
+ * never overlap) and its width eases between them; none of it under reduced motion. WCAG 2.2.2 (Pause, Stop, Hide):
+ * the lines pause while the pointer is on the hint or the focus in it, Esc hides them (also without a close button,
+ * which the console may turn off), and they stop by themselves after their rounds; under reduced motion they never
+ * change by themselves. WCAG 1.4.13: what shows on hover stays while the pointer is on the button or on it, and goes
+ * with Esc.
  *
  * The moving image plays on the tab's first page, for 5 seconds at most after the button shows (a hint or the pointer
  * does not bring it back). A picture button (`avatar`, `avatar-capsule`) shows the hint on hover unless the console
@@ -41,9 +42,9 @@ export const GUARD_MS = 400;
 
 const FONT = `var(--ga-font,${SYSTEM_FONT})`;
 const SHADOW = "var(--ga-launcher-shadow,0 6px 24px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.12))";
-/** The pill of the button text and of a hint beside the button: one shape, tucked under the picture. */
-/** The hint's easing, the button's own (ease-out) family: quick to start, soft to land. */
+/** The hint's easing: an ease-out, quick to start and soft to land, as the button's own hover (.15s ease). */
 const EASE = "cubic-bezier(.2,.8,.2,1)";
+/** The pill of the button text and of a hint beside the button: one shape, tucked under the picture. */
 const PILL_SHADOW = "0 4px 18px rgba(16,24,40,.12),0 1px 3px rgba(16,24,40,.08)";
 const PILL_BORDER = "1px solid color-mix(in srgb,var(--ga-accent) 16%,transparent)";
 const ACCENT_BG = "var(--ga-launcher-bg,var(--ga-accent))";
@@ -152,8 +153,8 @@ transform-origin:${side} center;animation:ga-side-in .24s ${EASE};--ga-line-max:
 @keyframes ga-text-in{from{color:transparent}}
 :host .ga-launcher-label,:host .ga-l-pill::after,:host .ga-l-capsule::after,.ga-teaser-text,.ga-line{unicode-bidi:plaintext;text-align:start}
 .ga-lines{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);align-items:center;justify-items:start;overflow:hidden;transition:width .28s ${EASE},height .28s ${EASE}}
-.ga-line{grid-area:1/1;width:max-content;max-width:var(--ga-line-max,none);opacity:0;visibility:hidden;transition:opacity .14s ease-in,visibility 0s .14s}
-.ga-line.ga-now{opacity:1;visibility:visible;transition:opacity .22s ease-out .08s}
+.ga-line{grid-area:1/1;width:max-content;max-width:var(--ga-line-max,none);opacity:0;visibility:hidden;transition:opacity .12s ease-in,visibility 0s .12s}
+.ga-line.ga-now{opacity:1;visibility:visible;transition:opacity .2s ease-out .12s}
 @media (prefers-reduced-motion:reduce){.ga-teaser,.ga-teaser *,:host .ga-l-back .ga-launcher-label,:host .ga-l-back::after{animation:none!important;transition:none!important}
 :host .ga-l-avatar.ga-launcher:hover,:host .ga-l-capsule:hover>:is(.ga-look-img,.ga-look-icon){transform:none!important}}
 @media (forced-colors:active){:host .ga-l-capsule .ga-launcher-label,:host .ga-l-capsule::after,:host .ga-l-capsule::before,.ga-teaser-side{border:1px solid CanvasText}
@@ -394,7 +395,7 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   let focused = false;
   let onHint = false;
   let focusIn = false;
-  /** The pointer's last place on the button: a hint that comes under it holds its line. */
+  /** The pointer's last place on the button or the hint: a hint that comes under it holds its line. */
   let px = 0;
   let py = 0;
   /** In the place of the button's text: the pill's width as that text, and what the hint adds around its lines. */
@@ -408,7 +409,9 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     { show, hide },
     { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id as number), now: () => Date.now() },
   );
-  const sync = () => seq.point(onButton || focused || onHint || focusIn, onHint || focusIn);
+  // Closed under the pointer (veto): the pointer still counts as there until it moves off the button, so the hint the
+  // visitor just closed does not come back under it once the hint's own place is gone.
+  const sync = () => seq.point(onButton || focused || onHint || focusIn || veto, onHint || focusIn);
 
   /** Line `at` in the hint, made when there is none or brought back while it was going. */
   function show(at: number, auto: boolean) {
@@ -472,7 +475,7 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
       close.textContent = "×";
       close.setAttribute("aria-label", LAUNCHER_TEXTS[known][1]);
       close.addEventListener("click", () => {
-        if (onHint || onButton) (veto = true), launcher.classList.add("ga-l-veto"), document.addEventListener("pointermove", unveto, { passive: true });
+        hush();
         remember();
         seq.dismiss();
       });
@@ -482,8 +485,11 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     h.addEventListener("pointerenter", (e) => {
       if (e.pointerType == "touch") return;
       onHint = true;
+      px = e.clientX;
+      py = e.clientY;
       sync();
     });
+    h.addEventListener("pointermove", (e) => ((px = e.clientX), (py = e.clientY)), { passive: true });
     h.addEventListener("pointerleave", (e) => {
       if (e.pointerType == "touch") return;
       onHint = false;
@@ -524,6 +530,9 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     const h = hint;
     if (!h) return;
     h.classList.add("ga-out");
+    // The focus does not stay on a hint that is going (as when it was removed at once); the keyboard's way out gives
+    // it to the button.
+    if (h.contains(root.activeElement)) (root.activeElement as HTMLElement).blur();
     if (from) box!.style.width = `${Math.max(0, from - pad)}px`;
     clearTimeout(out);
     if (reduce) gone(h);
@@ -539,7 +548,21 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
       if (from) launcher.classList.add("ga-l-back");
     }
     paint();
-    if (onHint || focusIn) (onHint = focusIn = false), sync();
+    // Closed with the pointer on the hint where it was not over the button (above it, past the text's end): the pointer
+    // is now on the page, and its next way onto the button is a new arrival.
+    let left = false;
+    if (veto && !onButton) {
+      const el = root.elementFromPoint?.(px, py);
+      if (el && !launcher.contains(el) && el.className != "ga-l-label-close") (left = true), lift();
+    }
+    if (onHint || focusIn || left) (onHint = focusIn = false), sync();
+  }
+  /** Closed with the pointer on the hint or the button: the veto, until the pointer leaves. */
+  function hush() {
+    if (!onHint && !onButton) return;
+    veto = true;
+    launcher.classList.add("ga-l-veto");
+    document.addEventListener("pointermove", unveto, { passive: true });
   }
   /** The veto ends once the pointer has left the button (or moves elsewhere): the text's × works again. */
   function lift() {
@@ -548,7 +571,7 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     document.removeEventListener("pointermove", unveto);
   }
   function unveto(e: PointerEvent) {
-    if (!e.composedPath().some((n) => n == launcher || (n as Element).className == "ga-l-label-close")) lift();
+    if (!e.composedPath().some((n) => n == launcher || (n as Element).className == "ga-l-label-close")) lift(), sync();
   }
   /** A hint that came under a resting pointer (in the place of the button's text) holds its line there. */
   function under() {
@@ -633,6 +656,7 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     if (!seq.visible || !(inside || onButton || onHint)) return;
     const from = focusIn;
     if (inside) remember();
+    hush();
     seq.dismiss();
     if (from) give();
   };

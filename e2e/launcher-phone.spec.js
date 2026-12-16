@@ -59,6 +59,8 @@ test("the picture with text and its rotating hint fit the screen; a tap on a que
   await page.clock.runFor(4000);
   // The hint holds all its lines, the one shown visible.
   await expect(page.locator(".ga-teaser-text .ga-now")).toHaveText(Q1);
+  // Tapped once read (a tap in a line's first 0.4 s was meant for the line before: it opens the chat).
+  await page.clock.runFor(500);
   await page.clock.resume();
   await page.locator(".ga-teaser-text").tap();
   await expect(page.locator(".ga-msg-user").last()).toContainText(Q1);

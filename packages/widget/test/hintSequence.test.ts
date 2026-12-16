@@ -176,6 +176,28 @@ describe("the hint's sequence (no DOM)", () => {
     expect(at([30_000])).toEqual(["Ciao"]);
   });
 
+  it("without hover, nothing comes by itself under a resting pointer: the round starts a second after it left", () => {
+    const { seq, at, c, shown } = setup({ hover: false });
+    seq.start();
+    c.to(1000);
+    seq.point(true, false);
+    expect(at([2000, 30_000])).toEqual([null, null]);
+    seq.point(false, false);
+    expect(at([30_999, 31_000, 35_000])).toEqual([null, "Ciao", "Orari"]);
+    // Back on the button before that second: it waits again.
+    const s2 = setup({ hover: false, auto: "once", lines: 1, moves: false });
+    s2.seq.start();
+    s2.seq.point(true, false);
+    s2.c.to(5000);
+    s2.seq.point(false, false);
+    s2.c.to(5500);
+    s2.seq.point(true, false);
+    expect(s2.at([60_000])).toEqual([null]);
+    s2.seq.point(false, false);
+    expect(s2.at([60_999, 61_000])).toEqual([null, "Ciao"]);
+    expect(shown()).toBe("Orari");
+  });
+
   it("frozen while the tab is hidden: the timers keep the time they had left", () => {
     const { seq, at, c } = setup();
     seq.start();

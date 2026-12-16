@@ -182,6 +182,9 @@ export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): 
   }
   /** The delay or a pause is over: a round starts (on the line after the last one shown), or the single line shows. */
   function begin() {
+    // Nothing comes by itself under a pointer resting on the button or with the focus on it (where hover does not bring
+    // the hint): what is there stays what a press does. It comes a little after they left.
+    if (over && !visible) return void (auto = "wait");
     if (o.auto == "once") {
       auto = "off";
       // Shown on hover meanwhile: that line stays as the single one.
@@ -213,6 +216,7 @@ export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): 
         next();
         put(false);
       }
+      if (!over && auto == "wait" && !timed.on) timed.start(begin, o.leave);
       pace();
     },
     dismiss() {

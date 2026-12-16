@@ -332,11 +332,12 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // interaction review's fixes (44 px dictation buttons and retry on phones, quick-reply hover only with a hovering pointer,
 // "Upload failed." beside the retry in each language), the message box, the tray and who answers out of sight while
 // an open decides whether to ask first, and the institutional preset's section titles in the primary colour.
-// That file 25 KB (2026-12-16, 1.0.52; measured 25,321 / 9,134 B gzip, 3,758 / 1,306 B more than 21,563 / 7,828): the
+// That file 26 KB (2026-12-16, 1.0.52; measured 25,732 / 9,248 B gzip, 4,169 / 1,420 B more than 21,563 / 7,828): the
 // hint as one sequence of lines (hint-sequence.ts, its timers frozen while the tab is hidden), shown on hover and focus
-// too, coming and going with a motion of its own, its lines cross-fading and its width easing between them. Only the
-// widgets with the 1.0.47 button settings fetch it; the loader is unchanged.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 225.5 * 1024, look: 25 * 1024 };
+// too, coming and going with a motion of its own, one line fading out before the next fades in, its width easing between them, and closed
+// under the pointer, kept closed there until the pointer leaves. Only the widgets with the 1.0.47 button settings fetch
+// it; the loader is unchanged.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 225.5 * 1024, look: 26 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

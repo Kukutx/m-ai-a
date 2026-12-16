@@ -1388,6 +1388,33 @@ describe("one prompt on the button with text: what a press does (1.0.50)", () =>
     expect(launcher().classList.contains("ga-l-label-off")).toBe(true);
   });
 
+  it("closed under the pointer, by its × or Esc, the hint does not come back where its place was; the pointer gone and back, it goes on", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    for (const how of ["×", "Esc"]) {
+      sessionStorage.clear();
+      recordingApp();
+      await load({ ...capsule, teaserMode: "rotate", teaserDelay: 1 });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(hintText(), how).toBe("Orari?");
+      // The pointer rests on the hint, in the text's place over the button: there once the hint has gone.
+      const root = host().shadowRoot! as ShadowRoot & { elementFromPoint: (x: number, y: number) => Element | null };
+      root.elementFromPoint = () => launcher().querySelector(".ga-launcher-label");
+      pointer(hint()!, "pointerenter");
+      if (how == "×") hint()!.querySelector<HTMLButtonElement>(".ga-teaser-close")!.click();
+      else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await vi.advanceTimersByTimeAsync(OUT_MS);
+      expect(hint(), how).toBeNull();
+      // The hint's place gone, the browser finds the button under the resting pointer: nothing comes back there.
+      pointer(launcher(), "pointerenter");
+      await vi.advanceTimersByTimeAsync(LINE_MS * 3);
+      expect(hint(), how).toBeNull();
+      pointer(launcher(), "pointerleave");
+      pointer(launcher(), "pointerenter");
+      expect(hintText(), how).toBe("Tari?");
+      api().destroy();
+    }
+  });
+
   it("the pill's colour is a background-color of its own: a browser without color-mix() keeps the pill, without the line", async () => {
     // The test DOM drops what it cannot read (color-mix(), as Safari < 16.2): the colour must stand alone. The line's
     // place under the text is measured in a real browser (e2e).
@@ -1431,6 +1458,24 @@ describe("one sequence of lines, coming and going softly, the × as the console 
     }
     return out;
   }
+
+  it("closed with the pointer on a hint above the button, the pointer's next way onto the button brings the next line", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    recordingApp();
+    await load(rotating);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(hintText()).toBe("Ciao!");
+    pointer(hint()!, "pointerenter");
+    x()!.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
+    // Where the hint was, above the button: the page, once the hint has gone.
+    const root = host().shadowRoot! as ShadowRoot & { elementFromPoint: (x: number, y: number) => Element | null };
+    root.elementFromPoint = () => document.body;
+    await vi.advanceTimersByTimeAsync(OUT_MS);
+    expect(hint()).toBeNull();
+    // Straight onto the button (a quick move leaves no step on the page between): a new arrival.
+    pointer(launcher(), "pointerenter");
+    expect(hintText()).toBe("Orari?");
+  });
 
   it("after its × the timed rounds end, and a hover brings the next line, not the greeting again, changing while it rests", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });

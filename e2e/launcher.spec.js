@@ -15,7 +15,8 @@ test.afterAll(async ({ request }) => {
 });
 
 const launcher = (page) => page.locator(".ga-launcher");
-const hint = (page) => page.locator(".ga-teaser");
+/** The hint on screen: one on its way out (`ga-out`, its last 0.18 s) has gone for the visitor. */
+const hint = (page) => page.locator(".ga-teaser:not(.ga-out)");
 /** The line the hint shows: the styles' hint holds all its lines, one visible; the loader's holds its one line. */
 const hintText = (page) => page.locator(".ga-teaser-text .ga-now, .ga-teaser-text:not(:has(.ga-line))");
 /** The page's requests for the styles' file. */
@@ -228,20 +229,25 @@ test("the rotation shows on the first page of a tab only; a new tab rotates agai
   await tab.close();
 });
 
-test("the rotating hint keeps one size while its lines change; a question says what a press does", async ({ page, request }) => {
+test("the rotating hint eases to each line's size, its corner by the button fixed; a question says what a press does", async ({ page, request }) => {
   const w = await town.widget(request, { teaserMode: "rotate", teaser: "Hi!", teaserDelay: 1 });
   await openPaused(page, w.id);
   const boxes = [];
   for (const line of ["Hi!", Q1, Q2]) {
     await page.clock.runFor(boxes.length ? 4000 : 1000);
     await expect(hintText(page)).toHaveText(line);
-    // After the hint's short entrance (it runs on real time).
-    await page.waitForTimeout(400);
+    // After the hint's entrance and the width's easing (they run on real time).
+    await page.waitForTimeout(450);
     const b = await hint(page).boundingBox();
-    boxes.push([Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]);
+    // The line shown fits its pill: nothing cut, no room left for a longer one.
+    const fit = await page.locator(".ga-teaser-text .ga-now").evaluate((el) => el.closest(".ga-lines").clientWidth - el.offsetWidth);
+    expect(Math.abs(fit), line).toBeLessThanOrEqual(1);
+    boxes.push([Math.round(b.x + b.width), Math.round(b.y + b.height), Math.round(b.width)]);
   }
-  expect(boxes[1]).toEqual(boxes[0]);
-  expect(boxes[2]).toEqual(boxes[0]);
+  // The right and bottom edges stay by the button; only the width follows the line.
+  expect(boxes.map((b) => b.slice(0, 2))).toEqual([boxes[0].slice(0, 2), boxes[0].slice(0, 2), boxes[0].slice(0, 2)]);
+  expect(boxes[1][2]).toBeGreaterThan(boxes[0][2] + 100);
+  expect(boxes[2][2]).not.toBe(boxes[1][2]);
   const press = page.locator(".ga-teaser-text");
   await expect(press).toHaveAccessibleName(Q2);
   await expect(press).toHaveAccessibleDescription("Sends the question to the virtual assistant");
@@ -304,9 +310,12 @@ test("opening the chat ends the rotation for the rest of the tab", async ({ page
   await expect(hint(page)).toHaveCount(0);
 });
 
-/** Waits for the rotating hint to show `question`, then clicks it (time flows again for the chat). */
+/**
+ * Waits for the rotating hint to show `question` and for it to be read (a click in a line's first 0.4 s opens the chat),
+ * then clicks it (time flows again for the chat).
+ */
 async function clickQuestion(page, question) {
-  await page.clock.runFor(4100);
+  await page.clock.runFor(4600);
   await expect(hintText(page)).toHaveText(question);
   await page.clock.resume();
   await hintText(page).click();
@@ -476,26 +485,95 @@ test("under reduced motion: the greeting only, still, as today's hint, and no mo
   expect(pictures.requested.filter((u) => u.endsWith("/moving.svg"))).toEqual([]);
 });
 
-test("a greeting on hover stays while the pointer rests on the button; the rotation waits, then goes on", async ({ page, request }) => {
+test("one sequence on later pages of the tab: the pointer on the button brings the lines in turn, on the hint the line stays, away it finishes and goes", async ({ page, request }) => {
   const w = await town.widget(request, { teaserMode: "rotate", teaser: "Questions?", teaserDelay: 1, teaserOnHover: true });
   await openPaused(page, w.id);
-  // Round 1 from 1 s to 13 s, then the pause.
-  await page.clock.runFor(13_000);
+  await page.clock.runFor(1000);
+  await expect(hintText(page)).toHaveText("Questions?");
+  // The tab's next page: no rotation by itself any more.
+  await page.goto(`/demo?widget=${w.id}&page=2`);
+  await expect.poll(async () => (await page.clock.runFor(20), launcher(page).isVisible())).toBe(true);
+  await page.clock.runFor(20_000);
   await expect(hint(page)).toHaveCount(0);
   await launcher(page).hover();
   await expect(hintText(page)).toHaveText("Questions?");
-  // Round 2 would run from 21 s to 33 s.
-  for (let i = 0; i < 6; i++) {
-    await page.clock.runFor(4000);
-    await expect(hintText(page)).toHaveText("Questions?");
-    await expect(page.locator(".ga-teaser .ga-line")).toHaveCount(1);
-  }
+  await page.clock.runFor(4000);
+  await expect(hintText(page)).toHaveText(Q1);
+  await page.clock.runFor(4000);
+  await expect(hintText(page)).toHaveText(Q2);
+  // On the hint: the line stays to be read and pressed.
+  await hintText(page).hover();
+  await page.clock.runFor(20_000);
+  await expect(hintText(page)).toHaveText(Q2);
+  // Away: a second more, then it goes.
   await page.mouse.move(5, 5);
-  await page.clock.runFor(1000);
+  await page.clock.runFor(900);
+  await expect(hintText(page)).toHaveText(Q2);
+  await page.clock.runFor(300);
   await expect(hint(page)).toHaveCount(0);
-  await page.clock.runFor(3000);
+  // Back: the line after the last one shown, never the same one again.
+  await launcher(page).hover();
   await expect(hintText(page)).toHaveText("Questions?");
-  await expect(page.locator(".ga-teaser .ga-line")).toHaveCount(3);
+  await page.clock.runFor(4000);
+  await expect(hintText(page)).toHaveText(Q1);
+});
+
+test("after its ×, the pointer on the button brings the next line, not the greeting again, and the lines go on", async ({ page, request }) => {
+  const w = await town.widget(request, { teaserMode: "rotate", teaser: "Questions?", teaserDelay: 1, teaserOnHover: true });
+  await openPaused(page, w.id);
+  await page.clock.runFor(5000);
+  await expect(hintText(page)).toHaveText(Q1);
+  await page.locator(".ga-teaser-close").click();
+  await expect(hint(page)).toHaveCount(0);
+  // Closed: nothing comes back by itself.
+  await page.clock.runFor(60_000);
+  await expect(hint(page)).toHaveCount(0);
+  await launcher(page).hover();
+  await expect(hintText(page)).toHaveText(Q2);
+  await page.clock.runFor(4000);
+  await expect(hintText(page)).toHaveText("Questions?");
+  await page.clock.runFor(4000);
+  await expect(hintText(page)).toHaveText(Q1);
+  // Esc with the pointer on the button hides it at once (WCAG 1.4.13); the pointer back brings the next line.
+  await page.keyboard.press("Escape");
+  await expect(hint(page)).toHaveCount(0);
+  await page.mouse.move(5, 5);
+  await launcher(page).hover();
+  await expect(hintText(page)).toHaveText(Q2);
+});
+
+test("with «Show close button on hint» off, no × anywhere, the rotating hint and the picture's text included; Esc and the rounds still stop it", async ({ page, request }) => {
+  const pictures = await buttonPictures(page);
+  const w = await town.widget(request, { launcherStyle: "avatar-capsule", launcherLabel: "Ask the town", iconUrl: pictures.still, teaserMode: "rotate", teaser: "Questions?", teaserDelay: 1, teaserClosable: false });
+  await openPaused(page, w.id);
+  await expect(launcher(page).locator(".ga-launcher-label")).toBeVisible();
+  await expect(page.locator(".ga-l-label-close")).toHaveCount(0);
+  const at = async (ms) => {
+    await page.clock.runFor(ms);
+    return (await hint(page).count()) ? hintText(page).textContent() : null;
+  };
+  expect(await at(1000)).toBe("Questions?");
+  await expect(page.locator(".ga-teaser-close")).toHaveCount(0);
+  expect(await at(4000)).toBe(Q1);
+  await expect(page.locator(".ga-teaser-close")).toHaveCount(0);
+  expect(await at(4000)).toBe(Q2);
+  expect(await at(4000)).toBeNull();
+  // Three rounds, then the lines stop by themselves.
+  expect(await at(8000)).toBe("Questions?");
+  expect(await at(20_000)).toBe("Questions?");
+  expect(await at(12_000)).toBeNull();
+  expect(await at(60_000)).toBeNull();
+  // From the keyboard: the focus on the button brings the line after the last one shown (Q2, at 49 s); Esc hides it,
+  // and it stays hidden there.
+  await page.clock.resume();
+  await tabToButton(page);
+  await expect(hintText(page)).toHaveText("Questions?");
+  await expect(page.locator(".ga-teaser-close")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(hint(page)).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  await expect(hint(page)).toHaveCount(0);
+  await expect(launcher(page).locator(".ga-launcher-label")).toBeVisible();
 });
 
 test("beside the picture with text, the hint takes the text's place in the same pill, one prompt at a time; a pointer resting on it keeps it steady", async ({ page, request }) => {
@@ -577,18 +655,25 @@ for (const how of ["the keyboard", "the mouse"])
   });
 
 for (const style of ["pill", "avatar-capsule"])
-  test(`hovering the button text never turns it into a question: a press there opens the chat and asks nothing (${style})`, async ({ page, request }) => {
+  test(`a press on the button text right as the pointer comes opens the chat and asks nothing; a pill without hover changes nothing under it (${style})`, async ({ page, request }) => {
     const pictures = await buttonPictures(page);
     const w = await town.widget(request, { launcherStyle: style, launcherLabel: "Ask the town", ...(style === "pill" ? {} : { iconUrl: pictures.still }), teaserMode: "rotate", teaserDelay: 2 });
     await page.goto(`/demo?widget=${w.id}`);
     await expect(launcher(page)).toHaveAccessibleName("Ask the town");
     await expect(launcher(page)).toBeVisible();
     const box = await launcher(page).boundingBox();
-    // The pointer comes onto the text before the rotation starts, and rests there past its start.
-    await page.mouse.move(box.x + 30, box.y + box.height / 2, { steps: 4 });
-    await page.waitForTimeout(3000);
-    await expect(hint(page)).toHaveCount(0);
-    await expect(launcher(page)).toHaveAccessibleName("Ask the town");
+    // The pointer comes onto the text before the rotation starts, and rests there past its start: a pill without the
+    // console's «hint on hover» keeps its text under it (the rotation waits); a picture with text shows the hint on hover,
+    // in the text's place, where a press in its first 0.4 s still opens the chat.
+    if (style === "pill") {
+      await page.mouse.move(box.x + 30, box.y + box.height / 2, { steps: 4 });
+      await page.waitForTimeout(3000);
+      await expect(hint(page)).toHaveCount(0);
+      await expect(launcher(page)).toHaveAccessibleName("Ask the town");
+    } else {
+      await page.mouse.move(box.x + 30, box.y + box.height / 2);
+      await expect(hintText(page)).toHaveText(Q1);
+    }
     await page.mouse.down();
     await page.mouse.up();
     await expect(page.locator(".ga-panel")).toBeVisible();
@@ -947,6 +1032,8 @@ test("a side hint replaces the label without leaving a narrow screen", async ({ 
   await expect(page.locator(".ga-teaser-close")).toHaveCount(0);
   await expect(launcher(page)).toHaveClass(/ga-l-side-hint/);
   await expect(page.locator(".ga-launcher-label")).toBeHidden();
+  // Where it rests, once it has come from under the picture.
+  await page.waitForTimeout(400);
   const box = await hint(page).boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.y).toBeGreaterThanOrEqual(0);
