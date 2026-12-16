@@ -135,6 +135,7 @@ describe.skipIf(!DB)("every GET of the console (postgres)", () => {
     await made("/insights/topics", {});
     const answers = await made("/sources", { type: "answers", name: "Verified answers" });
     given["GET /v1/admin/sources/{id}/answers"] = `/v1/admin/sources/${answers.id}/answers`;
+    given["GET /v1/admin/sources/{id}/answers/export"] = `/v1/admin/sources/${answers.id}/answers/export`;
     const evalRun = await made(`/evals/${sites[0]!.suiteId}/runs`, {});
     given["GET /v1/admin/eval-runs/{id}"] = `/v1/admin/eval-runs/${evalRun.id}`;
     // The brand fonts' stylesheet (1.0.51): the folder itself is not listed.

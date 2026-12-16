@@ -1,7 +1,6 @@
 {
   "…and {0} more.": "…e altre {0}.",
   "“{0}” has no knowledge sources, so it finds nothing. Choose its sources in Assistants (Knowledge).": "«{0}» non ha fonti di conoscenza, quindi non trova nulla. Scegli le sue fonti in Assistenti (Base di conoscenza).",
-  "(opens in a new tab)": "(si apre in una nuova scheda)",
   "{0} · documents": "{0} · documenti",
   "{0} · updated {1}": "{0} · aggiornato il {1}",
   "{0} · verified answers": "{0} · risposte verificate",
@@ -231,7 +230,6 @@
   "source": "fonte",
   "Source": "Fonte",
   "sources": "fonti",
-  "Suggested question": "Domanda suggerita",
   "suggested questions": "domande suggerite",
   "Suggested questions (feed)": "Domande suggerite (feed)",
   "Sync": "Aggiorna ora",
