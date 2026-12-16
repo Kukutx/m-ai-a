@@ -56,6 +56,12 @@ test.describe("the console's name and icon where the organization set none", () 
     await expect.poll(() => tabIcon(page)).toBe(ORG_LOGO);
     await expect(page.locator("link[rel=icon]")).toHaveAttribute("type", "image/png");
 
+    // The organization's logo does not load: the menu tries the installation's mark next, as the tab does.
+    await withBrand(page, "**/v1/admin/me", { name: "Comune di Esempio", logo: "data:image/png;base64,AAAA", page: { logo: MARK, logoName: "Marchio E2E" } });
+    await page.reload();
+    await expect(side.locator("img")).toHaveAttribute("src", MARK);
+    await expect.poll(() => tabIcon(page)).toBe(MARK);
+
     // A mark that does not load: the built-in icon, in the menu and the tab; no mark's name: the product's, as it writes it.
     await withBrand(page, "**/v1/admin/me", { name: null, logo: null, page: { logo: MISSING, logoName: null } });
     await page.reload();
@@ -84,6 +90,11 @@ test.describe("the console's name and icon where the organization set none", () 
     await expect(page.locator(".login-logo-name")).toHaveText("Marchio E2E");
     await expect(page.locator(".login-card .login-org")).toHaveText("Comune di Esempio");
     await expect(page).toHaveTitle("Sign in · Comune di Esempio");
+
+    // A logo of the organization with no name beside it says whose it is.
+    await withBrand(page, "**/auth/brand", { name: null, logo: ORG_LOGO, logoUrl: ORG_LOGO, page: { logo: MARK, logoName: "Marchio E2E" } });
+    await page.reload();
+    await expect(page.locator(".login-card .login-org img")).toHaveAttribute("alt", "Organization logo");
 
     // The mark does not load: the organization's brand takes its place, once (not also on the card).
     await withBrand(page, "**/auth/brand", { name: "Comune di Esempio", page: { logo: MISSING, logoName: "Marchio E2E" } });
@@ -161,4 +172,55 @@ test("the sign-in page shows one language: the installation's texts in theirs, t
     const res = await admin(request, "PATCH", "/settings/sign-in-page", { ...original, texts });
     expect(res.status()).toBe(200);
   }
+});
+
+test("Settings: the Console look's defaults follow the installation's mark, also one saved on the same page, and saving the look keeps it", async ({ page, request }) => {
+  allowConsoleError(page, /marchio-e2e|404/);
+  await serveMark(page);
+  const original = (await (await admin(request, "GET", "/settings/sign-in-page")).json()).page;
+  const brandBefore = (await (await admin(request, "GET", "/settings")).json()).brand;
+  try {
+    await admin(request, "PATCH", "/settings/sign-in-page", { logo: null, logoName: null });
+    await signIn(page);
+    await openPage(page, "settings");
+    const look = page.locator("form", { has: page.getByRole("button", { name: "Choose an image…" }) });
+    const signInForm = page.locator("form:has(select[name=language])");
+    // Nothing of the organization's, no mark: the product's name and the built-in icon.
+    await expect(look.locator('input[name="brand.name"]')).toHaveAttribute("placeholder", "M-AI-A");
+    await expect(look.locator(".logo-box")).toHaveText("Built-in icon");
+    // A mark saved in the sign-in page's form on the same page: the look's defaults follow it once it is drawn again.
+    await signInForm.locator("input[name=logo]").fill(MARK);
+    await signInForm.locator("input[name=logoName]").fill("Marchio E2E");
+    await signInForm.getByRole("button", { name: "Save" }).click();
+    await expect(signInForm.getByText("Saved.")).toBeVisible();
+    await look.locator('input[name="brand.subtitle"]').fill("Servizi digitali E2E");
+    await expect(look.locator('input[name="brand.name"]')).toHaveAttribute("placeholder", "Marchio E2E");
+    await expect(look.locator(".logo-box img")).toHaveAttribute("src", MARK);
+    // Saving the look keeps the new mark in the menu (it put back the one the card was drawn with).
+    await look.getByRole("button", { name: "Save" }).click();
+    await expect(look.getByText("Saved.")).toBeVisible();
+    await expect(page.locator(".side .brand img")).toHaveAttribute("src", MARK);
+    await expect(page.locator(".side .brand .brand-text")).toContainText("Marchio E2E");
+  } finally {
+    await admin(request, "PATCH", "/settings", { brand: { subtitle: brandBefore.subtitle ?? null } });
+    const texts = Object.keys(original.texts ?? {}).length ? original.texts : null;
+    await admin(request, "PATCH", "/settings/sign-in-page", { ...original, texts });
+  }
+});
+
+test("Settings: a sign-in page set by the operator is only shown: no language is added or removed", async ({ page }) => {
+  await page.route("**/v1/admin/settings/sign-in-page", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, editable: false, page: { ...json.page, title: "Titolo", language: "it", texts: { en: { title: "Title" } } } } });
+  });
+  await signIn(page);
+  await openPage(page, "settings");
+  const form = page.locator("form:has(select[name=language])");
+  await expect(form.getByRole("tab", { name: /^English\b/ })).toBeVisible();
+  await expect(form.getByRole("button", { name: "+ Add a language" })).toBeHidden();
+  await form.getByRole("tab", { name: /^English\b/ }).click();
+  await expect(form.locator('input[name="texts.en.title"]')).toHaveValue("Title");
+  await expect(form.getByRole("button", { name: "Remove this language" })).toHaveCount(0);
 });

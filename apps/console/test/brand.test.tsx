@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 import { ThemeProvider } from "../src/prefs";
-import { PRODUCT_NAME, brandLogos, brandName, useTabIcon } from "../src/brand";
+import { PRODUCT_NAME, brandLogos, brandName } from "../src/brand";
 import { AuthLayout, BrandMark, SignInPreview, type SignInLook } from "../src/signin/AuthLayout";
 
 afterEach(() => {
@@ -68,7 +68,65 @@ describe("the console's name and pictures", () => {
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(link.getAttribute("href")).toBe("/console/icon.svg");
     expect(link.getAttribute("type")).toBe("image/svg+xml");
-    expect(typeof useTabIcon).toBe("function");
+    // An inline picture names its type; once the page that set it is gone, the console's own icon is back.
+    loads.add(ORG_LOGO);
+    view.rerender(<Tab sources={[ORG_LOGO]} />);
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(link.getAttribute("href")).toBe(ORG_LOGO);
+    expect(link.getAttribute("type")).toBe("image/png");
+    view.unmount();
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(link.getAttribute("href")).toBe("/console/icon.svg");
+    expect(link.getAttribute("type")).toBe("image/svg+xml");
+  });
+
+  it("give the tab to the last page that sets it, and back to the one before when it goes (a sign-in over the console)", async () => {
+    document.head.innerHTML = '<link rel="icon" href="/console/icon.svg" type="image/svg+xml">';
+    vi.resetModules();
+    const { useTabIcon: tabIcon } = await import("../src/brand");
+    // Each picture loads after its delay (ms); one not listed does not load.
+    const delays = new Map([
+      [ORG_LOGO, 1],
+      [MARK, 1],
+      ["/immagini/altro.png", 1],
+      ["/immagini/lento.png", 40],
+    ]);
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(value: string) {
+        const d = delays.get(value);
+        setTimeout(() => (d !== undefined ? this.onload?.() : this.onerror?.()), d ?? 1);
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+    function Tab({ sources }: { sources: string[] }) {
+      tabIcon(sources);
+      return null;
+    }
+    const link = document.querySelector("link")!;
+    const settle = (ms = 20) => act(() => new Promise((r) => setTimeout(r, ms)));
+    const shell = render(<Tab sources={[ORG_LOGO]} />);
+    await settle();
+    expect(link.getAttribute("href")).toBe(ORG_LOGO);
+    const signIn = render(<Tab sources={[MARK]} />);
+    await settle();
+    expect(link.getAttribute("href")).toBe(MARK);
+    // The console under the sign-in changes its picture: the sign-in's stays on top.
+    shell.rerender(<Tab sources={["/immagini/altro.png"]} />);
+    await settle();
+    expect(link.getAttribute("href")).toBe(MARK);
+    signIn.unmount();
+    await settle();
+    expect(link.getAttribute("href")).toBe("/immagini/altro.png");
+    // A picture still loading when its page goes never takes the tab afterwards.
+    const brief = render(<Tab sources={["/immagini/lento.png"]} />);
+    brief.unmount();
+    await settle(80);
+    expect(link.getAttribute("href")).toBe("/immagini/altro.png");
+    shell.unmount();
+    await settle();
+    expect(link.getAttribute("href")).toBe("/console/icon.svg");
   });
 });
 
@@ -118,6 +176,33 @@ describe("the sign-in screens", () => {
     show("en", look({ page: { ...page, serviceLogo } }));
     expect(screen.queryByText("Un servizio di Esempio")).toBeNull();
     expect(document.querySelector(`img[src="${serviceLogo}"]`)?.getAttribute("alt")).toBe("");
+  });
+
+  it("give the header to the organisation when the mark does not load, and the card row goes", () => {
+    show("en", look({ name: "Comune di Esempio", logoUrl: "/auth/brand/logo?v=1" }));
+    expect(document.querySelector("[data-organisation]")?.textContent).toBe("Comune di Esempio");
+    fireEvent.error(document.querySelector(`img[src="${MARK}"]`)!);
+    expect(document.querySelector(`img[src="${MARK}"]`)).toBeNull();
+    expect(document.querySelector("[data-organisation]")).toBeNull();
+    expect(screen.getAllByText("Comune di Esempio")).toHaveLength(1);
+    expect(document.querySelector('img[src="/auth/brand/logo?v=1"]')).toBeTruthy();
+  });
+
+  it("name an organisation's logo that has no name beside it, and drop its card row when the logo does not load", () => {
+    const logoUrl = "/auth/brand/logo?v=2";
+    show("it", look({ logoUrl }));
+    const logo = document.querySelector(`[data-organisation] img[src="${logoUrl}"]`)!;
+    expect(logo.getAttribute("alt")).toBe("Logo dell'organizzazione");
+    fireEvent.error(logo);
+    expect(document.querySelector("[data-organisation]")).toBeNull();
+    cleanup();
+    // With its name beside it, the logo is decoration.
+    show("en", look({ logoUrl, name: "Comune di Esempio" }));
+    expect(document.querySelector("[data-organisation] img")?.getAttribute("alt")).toBe("");
+    cleanup();
+    // Without the installation's mark, the organisation's logo heads the page: named too when it has no name.
+    show("en", look({ logoUrl, page: { ...page, logo: null } }));
+    expect(document.querySelector(`img[src="${logoUrl}"]`)?.getAttribute("alt")).toBe("Organization logo");
   });
 
   it("keep the installation's mark and put the organisation's own name on the card; the tab names it", () => {

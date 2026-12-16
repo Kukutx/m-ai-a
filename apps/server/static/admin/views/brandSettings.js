@@ -33,10 +33,13 @@ export function brandCard(saved) {
   let logoChanged = false;
   let accent = saved.accentColor;
   // Without a name or logo of its own the console shows the installation's mark (its sign-in page's), else the product's.
-  const page = currentBrand().page;
-  const withPage = (b) => ({ ...b, page });
+  // Read each time: the sign-in page's form on this page may have saved a new mark since this card was drawn.
+  const page = () => currentBrand().page;
+  const withPage = (b) => ({ ...b, page: page() });
   // Named by their place in the API's body, so a refused save marks the field at fault.
-  const name = h("input", { name: "brand.name", value: saved.name ?? "", maxlength: 60, placeholder: brandName({ page }) });
+  const name = h("input", { name: "brand.name", value: saved.name ?? "", maxlength: 60, placeholder: brandName({ page: page() }) });
+  const nameHint = h("span");
+  const pageLogoHint = h("p", { class: "hint", text: tx("Without one: the logo of the sign-in page.") });
   const subtitle = h("input", { name: "brand.subtitle", value: saved.subtitle ?? "", maxlength: 60, placeholder: tx("Admin console") });
   const contact = h("input", { name: "brand.supportContact", value: saved.supportContact ?? "", maxlength: 120, placeholder: tx("e.g. IT help desk, ext. 1234") });
   const msg = h("div");
@@ -92,11 +95,15 @@ export function brandCard(saved) {
 
   function update() {
     const d = draft();
+    const mark = page();
+    name.placeholder = brandName({ page: mark });
+    nameHint.textContent = tx("Shown in the menu, on the sign-in page and in the browser tab. Empty: {0}.", brandName({ page: mark }));
+    pageLogoHint.hidden = !mark?.logo;
     logoBox.replaceChildren(
       d.logo
         ? h("img", { src: d.logo, alt: tx("Current logo") })
-        : page?.logo
-          ? h("img", { src: page.logo, alt: tx("The sign-in page's logo"), onerror: (e) => e.currentTarget.replaceWith(h("span", { class: "muted small", text: tx("Built-in icon") })) })
+        : mark?.logo
+          ? h("img", { src: mark.logo, alt: tx("The sign-in page's logo"), onerror: (e) => e.currentTarget.replaceWith(h("span", { class: "muted small", text: tx("Built-in icon") })) })
           : h("span", { class: "muted small", text: tx("Built-in icon") }),
     );
     removeLogo.hidden = !d.logo;
@@ -161,7 +168,7 @@ export function brandCard(saved) {
       h(
         "div",
         { class: "two" },
-        field(tx("Name"), name, tx("Shown in the menu, on the sign-in page and in the browser tab. Empty: {0}.", brandName({ page }))),
+        field(tx("Name"), name, nameHint),
         field(tx("Subtitle"), subtitle, tx("The line under the name. Empty: \"Admin console\" in each person's language.")),
       ),
       // Logo and colour are groups of controls, shown unboxed like the fields beside them.
@@ -181,7 +188,7 @@ export function brandCard(saved) {
               {},
               h("div", { class: "row" }, choose, removeLogo, file),
               h("p", { class: "hint", text: tx("PNG, JPEG or WebP, up to {0} KB. A square image works best. Also used as the icon of the browser tab.", fmtNumber(LOGO_MAX_BYTES / 1024)) }),
-              page?.logo ? h("p", { class: "hint", text: tx("Without one: the logo of the sign-in page.") }) : null,
+              pageLogoHint,
             ),
           ),
           logoMsg,

@@ -72,12 +72,12 @@ const PAGE_TEXTS = () => ({ title: [tx("Title"), 80], text: [tx("Sentence under 
 
 /**
  * The sign-in page's texts in one more language: the same three fields, each left empty showing the console's own text
- * in that language (or no service line), with the main text under each to translate from.
+ * in that language (or no service line, which has none), with the main text under each to translate from.
  */
 function pageVersion(code, saved, main, ro) {
   const fields = Object.entries(PAGE_TEXTS()).map(([key, [label, max]]) => {
     const control = h("input", { value: saved[key] ?? "", maxlength: max, readonly: ro });
-    return [key, versionField(code, { label, control, path: `texts.${code}.${key}`, value: () => control.value.trim() || undefined, main: () => main[key].value.trim(), builtIn: tx("Main text: the console's own.") })];
+    return [key, versionField(code, { label, control, path: `texts.${code}.${key}`, value: () => control.value.trim() || undefined, main: () => main[key].value.trim(), builtIn: key === "serviceText" ? null : tx("Main text: the console's own.") })];
   });
   return {
     el: fields.map(([, v]) => v.el),
@@ -128,6 +128,7 @@ function signInPageForm(view) {
     languages: () => Object.entries(LANGS),
     note: tx("People who open the page in a language with texts here read those; everyone else reads the product's own texts."),
     allAdded: tx("Every language of the console already has texts here."),
+    readOnly: ro,
   });
   // A language with its own texts below is not offered for the main texts (its version would never be read).
   const offerLanguages = () => {

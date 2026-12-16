@@ -52,13 +52,24 @@ function returningHere(): boolean {
  * organisation's, then the installation's mark, brandLogos). Without one, nothing: the name stands alone and the
  * layout closes up (no letter in a box).
  */
-export function BrandMark({ sources, className = "size-10" }: { sources: readonly string[]; className?: string }) {
+export function BrandMark({ sources, className = "size-10", alt = "", onMissing }: { sources: readonly string[]; className?: string; alt?: string; onMissing?: () => void }) {
   const [failed, setFailed] = React.useState(0);
   const key = sources.join("\n");
   React.useEffect(() => setFailed(0), [key]);
   const src = sources[failed];
   if (!src) return null;
-  return <img key={src} src={src} alt="" className={`${className} shrink-0 object-contain`} onError={() => setFailed((n) => n + 1)} />;
+  return (
+    <img
+      key={src}
+      src={src}
+      alt={alt}
+      className={`${className} shrink-0 object-contain`}
+      onError={() => {
+        if (failed + 1 >= sources.length) onMissing?.();
+        setFailed((n) => n + 1);
+      }}
+    />
+  );
 }
 
 /**
@@ -140,7 +151,12 @@ export function AuthLayout({ title, description, back, icon, tone = "brand", bub
 
   // The mark above the texts: the installation's logo (with its name) when it has one, else the organisation's own name
   // and logo, else the product's. The organisation's own name and logo then head the card instead.
-  const own = !!(brand?.logoUrl || brand?.name);
+  const [orgLogoMissing, setOrgLogoMissing] = React.useState(false);
+  React.useEffect(() => setOrgLogoMissing(false), [brand?.logoUrl]);
+  const orgLogo = brand?.logoUrl && !orgLogoMissing ? brand.logoUrl : null;
+  const own = !!(orgLogo || brand?.name);
+  // An organisation's logo without its name says what it is; with the name beside it, it is decoration.
+  const orgLogoAlt = brand?.name ? "" : t("Organization logo");
   const [logoMissing, setLogoMissing] = React.useState(false);
   React.useEffect(() => setLogoMissing(false), [page.logo]);
   const installationMark = !!page.logo && !logoMissing;
@@ -151,7 +167,7 @@ export function AuthLayout({ title, description, back, icon, tone = "brand", bub
     </div>
   ) : (
     <div className="flex items-center gap-3">
-      <BrandMark sources={brandLogos({ logoUrl: brand?.logoUrl })} />
+      <BrandMark sources={brandLogos({ logoUrl: brand?.logoUrl })} alt={orgLogoAlt} />
       <div className="leading-tight">
         <div className="font-heading text-lg font-bold text-heading">{name}</div>
         <div className="text-sm text-muted-foreground">{t("Admin console")}</div>
@@ -161,7 +177,7 @@ export function AuthLayout({ title, description, back, icon, tone = "brand", bub
   const organisation =
     installationMark && own ? (
       <div data-organisation="" className="mb-5 flex items-center gap-2.5 font-heading text-lg font-bold text-heading">
-        <BrandMark sources={brandLogos({ logoUrl: brand?.logoUrl })} className="h-9 w-auto max-w-40" />
+        <BrandMark sources={brandLogos({ logoUrl: brand?.logoUrl })} className="h-9 w-auto max-w-40" alt={orgLogoAlt} onMissing={() => setOrgLogoMissing(true)} />
         {brand?.name ? <span className="min-w-0 break-words">{brand.name}</span> : null}
       </div>
     ) : null;

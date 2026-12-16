@@ -66,6 +66,18 @@ export async function writeSignInPage(sql: Tx, patch: SignInPagePatch, by: { nam
   return saved && { ...stored(saved), changed: saved.changed };
 }
 
+/**
+ * The page as a signed-in console reads it (GET /v1/admin/me), where its logo and name stand in for an organization that
+ * set none: only when they are this organization's or the installation's own (saved by the platform operator, by this
+ * organization, or on an installation with one organization). Another organization's mark, saved while it was the only
+ * one, never names this console: then the product's name and icon do.
+ */
+export async function signInPageFor(sql: Tx, s: StoredSignInPage, tenantId: string): Promise<SignInPage> {
+  if (s.updatedByTenant === null || s.updatedByTenant === tenantId) return s.page;
+  const [r] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM (SELECT 1 FROM tenants LIMIT 2) t`;
+  return r!.n <= 1 ? s.page : { ...s.page, logo: null, logoName: null };
+}
+
 /** What the API returns. `viewer`: the tenant asking, or null for the platform operator. */
 export const signInPageView = (s: StoredSignInPage, editable: boolean, viewer: string | null): SignInPageView => ({
   page: s.page,

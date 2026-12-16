@@ -66,8 +66,8 @@ export function cleanBrand(b) {
 
 /** The name the console shows: the organization's, else the installation's mark's (its sign-in page's logoName), else the product's. */
 export const brandName = (b = current) => b.name || b.page?.logoName || PRODUCT_NAME;
-/** The logo the console shows: the organization's, else the installation's mark (its sign-in page's logo); null: the built-in icon. */
-export const brandLogo = (b = current) => b.logo || b.page?.logo || null;
+/** The pictures the console tries for itself, in order: the organization's logo, then the installation's mark (its sign-in page's logo); none left: the built-in icon. */
+export const brandLogos = (b = current) => [b.logo, b.page?.logo].filter((s) => typeof s === "string" && s !== "");
 
 /**
  * The sign-in page's title, sentence and service line for a person whose console is in `lang`: those written in that
@@ -127,7 +127,7 @@ export function useBrand(b, slot) {
     document.head.append(style);
   }
   style.textContent = css;
-  tabIcon([current.logo, current.page?.logo]);
+  tabIcon(brandLogos(current));
   if (page) pageTitle(page);
 }
 

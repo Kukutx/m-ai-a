@@ -213,7 +213,8 @@ export function signInIntro(b = currentBrand()) {
 function signInOrganization(b = currentBrand()) {
   if (!b.page?.logo || !(b.logo || b.name)) return null;
   const row = h("div", { class: "login-org" }, b.name ? h("span", { text: b.name }) : null);
-  if (b.logo) row.prepend(pageImage(b.logo, { alt: "" }, () => (b.name ? row.firstChild?.remove() : row.remove())));
+  // With no name beside it, the logo is what names the organization.
+  if (b.logo) row.prepend(pageImage(b.logo, { alt: b.name ? "" : tx("Organization logo") }, () => (b.name ? row.firstChild?.remove() : row.remove())));
   return row;
 }
 

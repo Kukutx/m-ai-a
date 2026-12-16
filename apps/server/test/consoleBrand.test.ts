@@ -20,7 +20,7 @@ let shadeForWhite: (hex: string) => string;
 let cleanBrand: (b: unknown) => { page: Record<string, unknown> | null; language: string | null };
 type Brand = { name?: string | null; logo?: string | null; page?: Record<string, unknown> | null; language?: string | null };
 let brandName: (b: Brand) => string;
-let brandLogo: (b: Brand) => string | null;
+let brandLogos: (b: Brand) => string[];
 let signInTexts: (b: Brand, lang: string) => { title: string | null; text: string | null; serviceText: string | null };
 let tabIcon: (sources: (string | null | undefined)[], done?: (href: string) => void) => void;
 let PRODUCT_NAME: string;
@@ -33,7 +33,7 @@ beforeAll(async () => {
   g.document ??= { documentElement: { getAttribute: (name: string) => (name === "data-console-theme" ? attribute : null) } };
   Object.defineProperty(globalThis, "navigator", { value: { languages: ["en"], language: "en" }, configurable: true });
   // @ts-expect-error plain browser module without types
-  ({ accentTokens, brandCss, accentContrast, currentTheme, shadeForWhite, cleanBrand, brandName, brandLogo, signInTexts, tabIcon, PRODUCT_NAME } = await import("../static/admin/lib/brand.js"));
+  ({ accentTokens, brandCss, accentContrast, currentTheme, shadeForWhite, cleanBrand, brandName, brandLogos, signInTexts, tabIcon, PRODUCT_NAME } = await import("../static/admin/lib/brand.js"));
   // @ts-expect-error plain browser module without types
   ({ accentVars } = await import("../static/admin/lib/themeVars.js"));
 });
@@ -141,11 +141,12 @@ describe("the console's name and icon (1.0.52)", () => {
     expect(brandName(brand({ page }))).toBe("Marchio");
     expect(brandName(brand({ page: { logo: page.logo } }))).toBe("M-AI-A");
     expect(brandName(brand({}))).toBe("M-AI-A");
-    expect(brandLogo(brand({ logo: orgLogo, page }))).toBe(orgLogo);
+    // Tried in turn (the menu and the tab): the organization's logo, then the installation's mark.
+    expect(brandLogos(brand({ logo: orgLogo, page }))).toEqual([orgLogo, page.logo]);
     // The sign-in page gets the organization's logo as an address.
-    expect(brandLogo(brand({ logoUrl: "/auth/brand/logo?v=1", page }))).toBe("/auth/brand/logo?v=1");
-    expect(brandLogo(brand({ name: "Comune di Esempio", page }))).toBe(page.logo);
-    expect(brandLogo(brand({ page: { logoName: "Marchio" } }))).toBeNull();
+    expect(brandLogos(brand({ logoUrl: "/auth/brand/logo?v=1", page }))).toEqual(["/auth/brand/logo?v=1", page.logo]);
+    expect(brandLogos(brand({ name: "Comune di Esempio", page }))).toEqual([page.logo]);
+    expect(brandLogos(brand({ page: { logoName: "Marchio" } }))).toEqual([]);
   });
 
   it("put in the tab the first picture that loads, and the built-in icon when none does", async () => {

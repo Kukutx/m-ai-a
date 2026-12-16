@@ -42,6 +42,7 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
   let platformApp: ReturnType<typeof createApp>;
   let pages: ReturnType<typeof createApp>;
   let adminKey: string;
+  let tenantId: string;
   const tokens: Record<string, string> = {};
 
   const call = async (a: ReturnType<typeof createApp>, token: string | null, method: string, path: string, body?: unknown) => {
@@ -75,7 +76,7 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
     app = services();
     platformApp = services({ PLATFORM_ADMIN_TOKEN: PLATFORM });
     pages = services({ SERVE_CONSOLE: "true" });
-    const tenantId = await createTenant(sql, "Comune");
+    tenantId = await createTenant(sql, "Comune");
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "test", k.hash, k.prefix);
     adminKey = k.key;
@@ -261,5 +262,23 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
       expect((await call(app, adminKey, "GET", path)).body.editable).toBe(false);
     }
     expect((await admin("GET", "/settings/sign-in-page")).page.title).toBe("Gestisci l'assistente");
+  });
+
+  it("names a console with the sign-in page's mark only when it is its organization's or the operator's (1.0.52)", async () => {
+    const other = await createTenant(sql, "Terzo Comune");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, other, "test", k.hash, k.prefix);
+    const page = async (key: string) => (await call(app, key, "GET", "/v1/admin/me")).body.brand.page;
+    const mark = { logo: "/immagini/marchio.png", logoName: "Marchio" };
+    // Saved by the platform operator: every organization's console carries it.
+    expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/sign-in-page", mark)).status).toBe(200);
+    expect(await page(adminKey)).toMatchObject(mark);
+    expect(await page(k.key)).toMatchObject(mark);
+    // Saved by one organization while it was the only one: its own console keeps it, another's does not take it.
+    await sql`UPDATE instance_settings SET updated_by_tenant = ${tenantId}, updated_by = 'owner user' WHERE key = 'sign-in-page'`;
+    expect(await page(adminKey)).toMatchObject(mark);
+    expect(await page(k.key)).toMatchObject({ logo: null, logoName: null, title: "Gestisci l'assistente" });
+    // The sign-in page itself is the installation's, before anyone signs in: it keeps the mark.
+    expect((await call(app, null, "GET", "/auth/brand")).body.page).toMatchObject(mark);
   });
 });

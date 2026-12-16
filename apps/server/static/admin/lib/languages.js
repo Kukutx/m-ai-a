@@ -97,18 +97,19 @@ let bars = 0;
  * - beforeAdd(): false when no version can be added yet (it says why);
  * - onSelect(code): a tab was chosen (null: the main texts);
  * - languages(): the languages "Add a language" offers, as [code, own name] (default: the chat's interface languages);
- * - note, allAdded: what the bar says about who reads which texts, and when every language has texts (default: the chat's).
+ * - note, allAdded: what the bar says about who reads which texts, and when every language has texts (default: the chat's);
+ * - readOnly: the texts are only shown (no Add a language, no Remove this language).
  * Returns { el, versions() (language → version, in tab order), current() (the open tab's language, null for the main
  * texts), refresh(), reveal(control) }.
  */
-export function languageBar({ legend, main, codes, mainLanguage, version, beforeAdd = () => true, onSelect = null, languages = interfaceLanguages, note = null, allAdded = null }) {
+export function languageBar({ legend, main, codes, mainLanguage, version, beforeAdd = () => true, onSelect = null, languages = interfaceLanguages, note = null, allAdded = null, readOnly = false }) {
   const id = `langs-${++bars}`;
   const list = h("div", { class: "lang-tabs", role: "tablist", "aria-label": tx("Languages of these texts") });
   const pages = [];
   const panels = h("div", { class: "stack" });
   const choices = h("div", { class: "row" });
   const menu = h("div", { class: "lang-add", id: `${id}-add`, hidden: true }, h("p", { class: "small muted", text: tx("Add the texts in:") }), choices);
-  const add = h("button", { type: "button", class: "btn ghost", "aria-expanded": "false", "aria-controls": menu.id, text: tx("+ Add a language") });
+  const add = h("button", { type: "button", class: "btn ghost", "aria-expanded": "false", "aria-controls": menu.id, text: tx("+ Add a language"), hidden: readOnly });
   const root = h(
     "fieldset",
     { class: "box lang-group" },
@@ -159,9 +160,9 @@ export function languageBar({ legend, main, codes, mainLanguage, version, before
   const first = addPage(null, main);
   const openVersion = (code) => {
     const v = version(code);
-    const remove = h("button", { type: "button", class: "btn danger", text: tx("Remove this language") });
-    const page = addPage(code, [...[v.el].flat(), h("div", { class: "row" }, remove)]);
-    remove.addEventListener("click", async () => {
+    const remove = readOnly ? null : h("button", { type: "button", class: "btn danger", text: tx("Remove this language") });
+    const page = addPage(code, [...[v.el].flat(), remove ? h("div", { class: "row" }, remove) : null]);
+    remove?.addEventListener("click", async () => {
       if (!(await confirmAction(tx("Remove the texts in {0}? They are deleted when you save.", languageName(code)), tx("Remove")))) return;
       page.tab.remove();
       page.panel.remove();
