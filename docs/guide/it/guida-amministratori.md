@@ -481,11 +481,11 @@ Se il primo modello di un alias va in errore prima di iniziare a scrivere (chiav
 
 ## Conversazioni
 
-**A che cosa serve.** Raccoglie tutte le conversazioni, dalla più recente. L'elenco mostra **Conversazione** (il titolo è la prima domanda; «Operatore richiesto» se il visitatore ha chiesto una persona), **Visitatore** («autenticato» o «anonimo», con l'identificativo), **Messaggi** e **Ultima attività**. **Carica altri** mostra le più vecchie. Sopra l'elenco, **Cerca per titolo o visitatore** e **Ultima attività** filtrano le conversazioni già caricate (usa **Carica altri** per cercare anche tra quelle meno recenti). In alto ci sono **Esporta gli ultimi 30 giorni (CSV)** ed **Esporta gli ultimi 30 giorni (NDJSON)**.
+**A che cosa serve.** Raccoglie tutte le conversazioni, dalla più recente. L'elenco mostra **Conversazione** (il titolo è la prima domanda; «Operatore richiesto» se la persona ha chiesto un operatore; sotto, «autenticato» o «anonimo», con l'identificativo della persona), **Canale**, **Messaggi** e **Ultima attività**. **Carica altri** mostra le più vecchie. Sopra l'elenco, **Cerca per titolo o persona** e **Ultima attività** filtrano le conversazioni già caricate (usa **Carica altri** per cercare anche tra quelle meno recenti). In alto ci sono **Esporta gli ultimi 30 giorni (CSV)** ed **Esporta gli ultimi 30 giorni (NDJSON)**.
 
 ### Leggere una conversazione
 
-Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Visitatore**, **Assistente** o il nome di una persona del tuo ufficio), le valutazioni («utile», «non utile»), le risposte non riuscite o interrotte e le fonti di ogni risposta. I dati personali oscurati dall'assistente compaiono come «[e-mail oscurata]», «[numero di telefono oscurato]» e simili. Quando l'assistente ha proposto un operatore, il suo turno riporta «Ha chiesto al visitatore se vuole parlare con un operatore.» (dopo le sue parole, se ce ne sono): non è una risposta, quindi non c'è **Correggi questa risposta**. In una conversazione con una richiesta di operatore, in alto si legge a che punto è l'attesa: da quanto il visitatore aspetta e quando la richiesta si chiude se nessuno risponde, oppure come si è conclusa e quanto ha atteso.
+Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Persona anonima** o **Persona autenticata**, su un canale di messaggistica il nome o il numero della persona, **Assistente** o il nome di una persona del tuo ufficio), le valutazioni («utile», «non utile»), le risposte non riuscite o interrotte e le fonti di ogni risposta. I dati personali oscurati dall'assistente compaiono come «[e-mail oscurata]», «[numero di telefono oscurato]» e simili. Quando l'assistente ha proposto un operatore, il suo turno riporta «Ha chiesto alla persona se vuole parlare con un operatore.» (dopo le sue parole, se ce ne sono): non è una risposta, quindi non c'è **Correggi questa risposta**. In una conversazione con una richiesta di operatore, in alto si legge a che punto è l'attesa: da quanto la persona aspetta e quando la richiesta si chiude se nessuno risponde, oppure come si è conclusa e quanto ha atteso.
 
 ### Capire una risposta
 
@@ -514,7 +514,7 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Visitatore**, **Assis
 3. negli orari di servizio qualcuno tenga aperta la pagina: le richieste compaiono solo lì, senza e-mail (a meno che l'assistenza tecnica non colleghi un helpdesk tramite webhook). Sopra l'elenco puoi attivare **Suono quando qualcuno si mette in attesa** e **Notifica del browser quando qualcuno si mette in attesa**: valgono solo in quel browser, finché la console è aperta in una scheda;
 4. sia impostato il **Nome del team mostrato ai visitatori**, se la tua organizzazione preferisce un nome di ufficio ai nomi delle persone.
 
-Una richiesta che si conclude senza un operatore esce da **In attesa** e compare in **Risolte**, con l'indicazione **Nessuno ha risposto in tempo** (è trascorsa l'**Attesa massima**) o **Annullata dalla persona** e con il tempo di attesa. Una risposta arriva comunque al visitatore finché ha la chat aperta: sotto una richiesta così, il campo di risposta lo ricorda.
+Una richiesta che si conclude senza un operatore esce da **In attesa** e compare in **Risolte**, con l'indicazione **Nessuno ha risposto in tempo** (è trascorsa l'**Attesa massima**) o **Annullata dalla persona** e con il tempo di attesa. Nella chat di un sito una risposta arriva comunque alla persona finché ha la chat aperta, e il campo di risposta lo ricorda; su un canale di messaggistica la risposta parte su quel canale, come indica la riga sopra il campo di risposta.
 
 ### Orari degli operatori
 
@@ -565,13 +565,13 @@ La pagina indica se il team è disponibile in questo momento. La schermata inizi
 
 - **Valori**: **Conversazioni**, **Risolte dall'assistente**, **Domande**, **Risposte basate sulle fonti**, **Passate a un operatore**, **Soddisfazione**, **Valutazioni**.
 - **Argomenti**: premi **Analizza gli ultimi … giorni** per raggruppare le domande per esigenza. In cima ci sono i gruppi che vanno peggio, con la quota di problemi e un **Articolo suggerito** da scrivere o aggiornare, con una traccia. L'analisi avviene in background e invia le domande al modello di IA.
-- **Lacune nei contenuti**: le domande senza risposta, dalle più frequenti. **Scrivi la risposta** salva una risposta verificata; **Aggiungi a una serie di test** la trasforma in una domanda di prova. Una domanda copiata da un visitatore resta segnata come *Parole di un visitatore* finché non ne riscrivi la prima riga, e fino ad allora non viene proposta come domanda suggerita.
+- **Lacune nei contenuti**: le domande senza risposta, dalle più frequenti. **Scrivi la risposta** salva una risposta verificata; **Aggiungi a una serie di test** la trasforma in una domanda di prova. Una domanda copiata da ciò che qualcuno ha scritto resta segnata come *Parole di una persona* finché non ne riscrivi la prima riga, e fino ad allora non viene proposta come domanda suggerita.
 - **Ricerche senza risultati**: ricerche fatte in un campo di ricerca collegato all'assistente che non hanno trovato nulla.
 - **Risposte valutate non utili**, con il commento del visitatore, e **Correggi questa risposta**.
 - **Domande più frequenti**: **Aggiungi alle domande suggerite** ne inserisce una tra le domande suggerite di un assistente, nella lingua che scegli, con i dati personali mascherati. Riformulala come la chiederebbe la redazione: finché non lo fai, resta segnata come parole di un visitatore.
 - **Strumenti** usati, **Protezioni** (domande rifiutate e risposte sostituite).
 
-Il ruolo **Visualizzatore** (solo statistiche) vede i valori, gli argomenti e gli strumenti, ma non ciò che hanno scritto i visitatori: al posto di lacune nei contenuti, ricerche senza risultati, risposte valutate e domande più frequenti vede un riquadro, **Che cosa hanno scritto i visitatori**, che ne spiega il motivo. I valori comprendono comunque tutto. Gli argomenti raggruppati in base alle parole in comune (quando nessun modello di IA ha potuto raggrupparli) prendono il nome da una domanda di un visitatore, perciò il visualizzatore li vede come **Gruppo 1**, **Gruppo 2**…, senza articolo suggerito; lo stesso vale per tutti gli argomenti delle analisi fatte prima di questa versione. Il visualizzatore legge invece le risposte verificate e le domande di prova: le domande copiate lì da un visitatore si salvano con indirizzi e-mail, codici fiscali, IBAN, partite IVA, numeri di carta e di telefono mascherati.
+Il ruolo **Visualizzatore** (solo statistiche) vede i valori, gli argomenti e gli strumenti, ma non ciò che hanno scritto le persone: al posto di lacune nei contenuti, ricerche senza risultati, risposte valutate e domande più frequenti vede un riquadro, **Che cosa hanno scritto le persone**, che ne spiega il motivo. I valori comprendono comunque tutto. Gli argomenti raggruppati in base alle parole in comune (quando nessun modello di IA ha potuto raggrupparli) prendono il nome da una domanda di un visitatore, perciò il visualizzatore li vede come **Gruppo 1**, **Gruppo 2**…, senza articolo suggerito; lo stesso vale per tutti gli argomenti delle analisi fatte prima di questa versione. Il visualizzatore legge invece le risposte verificate e le domande di prova: le domande copiate lì da un visitatore si salvano con indirizzi e-mail, codici fiscali, IBAN, partite IVA, numeri di carta e di telefono mascherati.
 
 **Errori frequenti.** Leggere **Risolte dall'assistente** come soddisfazione: chi se ne va senza valutare viene contato come risolto. Leggilo insieme a **Soddisfazione** e **Passate a un operatore**.
 
@@ -688,7 +688,7 @@ Le chiavi create prima della versione 1.0.45 iniziano con `ea_admin_` o `ea_mcp_
 
 ### Cancellare i dati di un visitatore
 
-1. Trova l'identificativo del visitatore in **Conversazioni**, colonna **Visitatore** (`user:…` per un visitatore autenticato, `anon:…` per un anonimo).
+1. Trova l'identificativo della persona in **Conversazioni**, sotto il titolo della conversazione (`user:…` per una persona autenticata, `anon:…` per una anonima; colonna **ID della persona** nell'esportazione CSV).
 2. Incollalo in **ID del visitatore**, premi **Cancella** e conferma «Cancellare tutte le conversazioni di …?».
 3. Compare «N conversazioni eliminate.». Viene cancellato anche ciò che l'assistente ricordava di quella persona, e l'operazione resta nel **Registro delle attività**.
 

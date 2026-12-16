@@ -10,7 +10,16 @@ import { onIdentityChange } from "../lib/session.js";
 import { announce, api, busy, busySubmit, confirmAction, errorNotice, field, h, icon, modal, notice, present, safely } from "../lib/ui.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
-export const VARIABLES = () => [["{operator}", tx("your name, as visitors see it")]];
+export const VARIABLES = () => [["{operator}", tx("your name, as people see it")]];
+
+/**
+ * Where «← Inbox» goes back to: the Inbox's last address in this tab (its view, channel and open request, which the
+ * Inbox keeps under this key as it is drawn), else the Inbox. Only an Inbox address is followed.
+ */
+export const inboxBack = () => {
+  const last = sessionStorage.getItem("m-ai-a-admin-inbox-last") ?? "";
+  return /^#\/inbox(\?[^#]*)?$/.test(last) ? last : "#/inbox";
+};
 
 // The list, read once and kept a minute: the picker opens at once, a change on the page shows at the next opening.
 let cache = null;
@@ -258,8 +267,8 @@ function greetingCard(g) {
           }
         }),
     },
-    h("label", { class: "check" }, enabled, tx("Greet the visitor when someone takes a request over")),
-    h("p", { class: "muted small", style: "margin:0" }, tx("Sent as that person, in the visitor's language, for example:"), " ", h("q", { dir: "auto", text: shown })),
+    h("label", { class: "check" }, enabled, tx("Greet the person when someone takes a request over")),
+    h("p", { class: "muted small", style: "margin:0" }, tx("Sent in the name of whoever takes it over, in the person's language, for example:"), " ", h("q", { dir: "auto", text: shown })),
     h(
       "details",
       {},
@@ -348,7 +357,7 @@ export async function replies(main) {
     ...present(
     // A page of its own, not a dialog (1.0.52): a list to order and edit, and the greeting. The way back to the Inbox,
     // where it is opened from, is at hand.
-    h("a", { class: "btn ghost rp-back", href: "#/inbox", text: `← ${tx("Inbox")}` }),
+    h("a", { class: "btn ghost rp-back", href: inboxBack(), text: `← ${tx("Inbox")}` }),
     h(
       "div",
       { class: "row", style: "justify-content:space-between;margin-bottom:16px" },

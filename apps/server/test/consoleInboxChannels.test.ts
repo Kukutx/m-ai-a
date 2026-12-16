@@ -119,14 +119,18 @@ describe("console: the Inbox's channels", () => {
     expect(channelRail(all, { [all[10]!.id]: 1 }, all[10]!.id).open).toBe(false);
   });
 
-  it("names the Inbox's filter by channel, and leaves the other pages' filter by site", () => {
+  it("names the filter by channel, on the Inbox, Conversations and Insights alike", () => {
     const src = { widgets: channels(2), assistants: [] };
     const [inbox] = sourceSelects(src, { site: "", assistant: "" }, () => {}, { channels: true });
     expect(inbox!.getAttribute("aria-label")).toBe("Channel");
     expect((inbox!.children[0] as El).textContent).toBe("All channels");
-    const [other] = sourceSelects(src, { site: "", assistant: "" }, () => {});
-    expect(other!.getAttribute("aria-label")).toBe("Site");
-    expect((other!.children[0] as El).textContent).toBe("All sites");
+    // Every page with the filter asks for the channel's words.
+    const dir = join(import.meta.dirname, "..", "static", "admin", "views");
+    for (const page of ["inbox.js", "conversations.js", "insights.js"]) {
+      const calls = readFileSync(join(dir, page), "utf8").match(/^.*\bsourceSelects\(.*$/gm) ?? [];
+      expect(calls.length, page).toBeGreaterThan(0);
+      for (const call of calls) expect(call, page).toContain("{ channels: true })");
+    }
   });
 });
 
@@ -162,7 +166,10 @@ describe("console: the Inbox's words fit every channel", () => {
 
   it("names no website or visitor in the Inbox, except the browser's own site settings", () => {
     const allowed = new Set(["The browser blocks notifications for this site: allow them in the browser's site settings, then turn this on again."]);
-    const website = texts("views/inbox.js").filter((t) => /\b(visitors?|sites?)\b/i.test(t) && !allowed.has(t));
-    expect(website).toEqual([]);
+    // With what the Inbox draws from Conversations (the transcript, the wait) and Verified answers («Correct this answer»).
+    for (const file of ["views/inbox.js", "views/conversations.js", "views/answers.js"]) {
+      const website = texts(file).filter((t) => /\b(visitors?|sites?)\b/i.test(t) && !allowed.has(t));
+      expect(website, file).toEqual([]);
+    }
   });
 });

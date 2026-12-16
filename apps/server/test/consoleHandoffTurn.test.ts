@@ -70,9 +70,9 @@ class El {
   focus() {}
 }
 
-type Message = { role: string; content: string; status: string; author?: { name: string } | null; citations: unknown[]; handoffProposed?: boolean };
+type Message = { role: string; content: string; status: string; author?: { name: string } | null; citations: unknown[]; handoffProposed?: boolean; runId?: string };
 let messageBody: (m: Message, trace?: { handoff: boolean }) => El;
-let correctButton: (msgs: Message[], i: number, assistantId: string) => El | null;
+let correctButton: (msgs: Message[], i: number, assistantId: string, trace?: { handoff: boolean }) => El | null;
 let waitState: (c: Record<string, unknown>) => string;
 
 beforeAll(async () => {
@@ -118,8 +118,9 @@ beforeAll(async () => {
 });
 
 const question: Message = { role: "user", content: "Vorrei parlare con una persona dell'ufficio", status: "complete", citations: [] };
-const handedOff: Message = { role: "assistant", content: "", status: "complete", citations: [] };
-const answered: Message = { role: "assistant", content: "Si chiede all'anagrafe.", status: "complete", citations: [] };
+// Written by a run, as every answer since 1.0.42.
+const handedOff: Message = { role: "assistant", content: "", status: "complete", citations: [], runId: "run_1" };
+const answered: Message = { role: "assistant", content: "Si chiede all'anagrafe.", status: "complete", citations: [], runId: "run_2" };
 
 describe("console: a turn that only handed the conversation over", () => {
   it("says it was handed off to a person, instead of an empty bubble", () => {
@@ -146,18 +147,26 @@ describe("console: a turn that only handed the conversation over", () => {
     expect(correctButton([question, handedOff], 1, "ast_1", { handoff: false })?.textContent).toBe("Correct this answer");
     expect(correctButton([question, handedOff], 1, "ast_1")?.textContent).toBe("Correct this answer");
   });
+
+  it("offers no correction of a fixed line that no run wrote, such as «I passed your request on…»", () => {
+    const fixed: Message = { role: "assistant", content: "Ho passato la richiesta a una persona dell'ufficio: ti risponderà qui appena possibile.", status: "complete", citations: [] };
+    expect(correctButton([question, fixed], 1, "ast_1")).toBeNull();
+    expect(correctButton([question, fixed], 1, "ast_1", { handoff: false })).toBeNull();
+    // The same words written by a run are an answer.
+    expect(correctButton([question, { ...fixed, runId: "run_3" }], 1, "ast_1")?.textContent).toBe("Correct this answer");
+  });
 });
 
 describe("console: an offer of a person and the wait (1.0.47)", () => {
-  const offer: Message = { role: "assistant", content: "", status: "complete", citations: [], handoffProposed: true };
+  const offer: Message = { role: "assistant", content: "", status: "complete", citations: [], handoffProposed: true, runId: "run_4" };
   const said = "Per questa pratica posso metterti in contatto con l'ufficio.";
 
   it("an offer of a person is not an answer: no correction, and it says what the visitor was asked", () => {
     expect(correctButton([question, offer], 1, "ast_1")).toBeNull();
     expect(correctButton([question, { ...offer, content: said }], 1, "ast_1")).toBeNull();
-    expect(messageBody(offer).textContent).toBe("Asked the visitor whether they want to talk to a person.");
+    expect(messageBody(offer).textContent).toBe("Asked the person whether they want to talk to someone on the team.");
     // The model's words, then what it asked.
-    expect(messageBody({ ...offer, content: said }).textContent).toBe(`${said}Asked the visitor whether they want to talk to a person.`);
+    expect(messageBody({ ...offer, content: said }).textContent).toBe(`${said}Asked the person whether they want to talk to someone on the team.`);
     // Any other answer, and a person's reply, as before.
     expect(correctButton([question, { ...answered, handoffProposed: false }], 1, "ast_1")?.textContent).toBe("Correct this answer");
     expect(messageBody({ ...offer, content: said, author: { name: "Maria" } }).textContent).toBe(said);

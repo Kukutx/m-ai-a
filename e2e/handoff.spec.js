@@ -138,7 +138,7 @@ test("a typed request shows the card on the assistant's message; Yes asks with t
     await openPage(page, "inbox");
     await page.locator(".ib-item .ib-open", { hasText: "Vorrei parlare con un operatore" }).click();
     const bubble = page.locator(".ib-thread .ib-msg.ai");
-    await expect(bubble.locator(".body")).toHaveText("Asked the visitor whether they want to talk to a person.");
+    await expect(bubble.locator(".body")).toHaveText("Asked the person whether they want to talk to someone on the team.");
     await expect(bubble.getByRole("button", { name: "Correct this answer" })).toHaveCount(0);
     await expect(page.locator(".ib-head")).toContainText(/waiting for \d+ min · ends at .+ if nobody joins/);
     await bubble.getByRole("button", { name: "Details" }).click();

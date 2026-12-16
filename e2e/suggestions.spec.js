@@ -207,7 +207,7 @@ async function savedAnswers(page) {
   return answers;
 }
 
-const VISITOR_WORDS = "A visitor's words: rewrite them as the team would ask.";
+const VISITOR_WORDS = "A person's words: rewrite them as the team would ask.";
 
 test("keeps a visitor's question saved unchanged from Insights marked as a visitor's words, capitals and all", async ({ page, baseURL }) => {
   // The mark keeps a visitor's wording out of the suggested questions until the team rewrites it. Words no
