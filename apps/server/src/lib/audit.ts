@@ -56,6 +56,8 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /widgets/:id/channel/check": ["channels.check", "id"],
   "POST /widgets/:id/channel/test": ["channels.test", "id"],
   "POST /widgets/:id/channel/simulate": ["channels.simulate", "id"],
+  // Shows the values to copy at the provider: recorded with the channel, never with the values.
+  "POST /widgets/:id/channel/reveal": ["channels.reveal", "id"],
   // Console accounts: the target is the person.
   "POST /users/:id/unlock": ["users.unlocked", "id"],
   "DELETE /users/:id/second-factors": ["users.second-factor-reset", "id"],

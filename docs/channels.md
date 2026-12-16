@@ -189,7 +189,7 @@ All under the admin API (see [API](api.md)); the console uses nothing else.
 | `GET /v1/admin/channels` | Every channel widget with its connection (`null`: not connected yet) | `config:read` |
 | `GET /v1/admin/channels/adapters` | Adapters: fields, capabilities and evidence | `config:read` |
 | `GET /v1/admin/widgets/{id}/channel` | The connection: settings, which secrets are set, the address to paste, missing fields, status | `config:read` |
-| `POST /v1/admin/widgets/{id}/channel/reveal` | The values the server made, to paste at the provider (`generated`: WhatsApp's verify token, the simulator's signing secret). Only here: on a console session in the browser's cookie the person confirms it is them first | `config:write` |
+| `POST /v1/admin/widgets/{id}/channel/reveal` | The values the server made, to paste at the provider (`generated`: WhatsApp's verify token, the simulator's signing secret). Only here: on a console session in the browser's cookie the person confirms it is them first. Each call is in the audit log as `channels.reveal` with the channel, never with the values | `config:write` |
 | `PUT /v1/admin/widgets/{id}/channel` | Create or change it (`provider`, `settings`, `secrets`: a value replaces, `null` clears, left out keeps; a provider address moved to another site clears the secrets sent to it unless given again) | `config:write` |
 | `POST /v1/admin/widgets/{id}/pause`, `/resume` | Switch off, switch on (a channel already on is left as it is) | `config:write` |
 | `POST /v1/admin/widgets/{id}/channel/register` | Set the server's address at the provider (Telegram) | `config:write` |
