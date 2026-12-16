@@ -3,7 +3,7 @@
 // person signs in again, and the dialog is still open with the note; the focus is back in it. The sign-in over the
 // page passes axe (WCAG 2.2 AA) and takes the keyboard.
 import AxeBuilder from "@axe-core/playwright";
-import { clearSignInLimits, expect, seed, test } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 test.beforeEach(() => clearSignInLimits(preview.database));
@@ -28,14 +28,17 @@ test("the session ends while a note is typed: signing in again keeps the dialog 
   await note.fill("Checked with the front desk");
 
   // The next call is refused as a session the server no longer knows; the session itself stays valid for the key.
+  allowConsoleError(page, /status of 401 .*\/readiness\/confirm/);
   await page.route("**/readiness/confirm", (route) => route.fulfill({ status: 401, json: { error: { code: "unauthenticated", message: "Sign in again." } } }), { times: 1 });
   await confirm.getByRole("button", { name: "Confirm", exact: true }).click();
 
   const again = page.getByRole("dialog", { name: "Sign in again" });
   await expect(again).toBeVisible();
   await expect(again.getByText("Your session ended. Sign in again to go on: what you typed is kept.").or(again.locator("#signin-key")).first()).toBeVisible();
-  // The page under it is out of reach: hidden from screen readers, and the keyboard stays in the sign-in.
-  await expect(confirm).toBeHidden();
+  // The page under it is out of reach: inert (screen readers, pointer and keyboard, live regions included), and the
+  // keyboard stays in the sign-in.
+  await expect.poll(() => confirm.evaluate((el) => el.closest("[inert]") !== null)).toBe(true);
+  await expect(again.evaluate((el) => el.closest("[inert]") !== null)).resolves.toBe(false);
   for (let i = 0; i < 6; i++) {
     await page.keyboard.press("Tab");
     await expect(again.locator(":focus")).toHaveCount(1);

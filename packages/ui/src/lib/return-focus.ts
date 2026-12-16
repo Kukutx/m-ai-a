@@ -7,12 +7,19 @@ import * as React from "react"
    gives the focus back to that on close, or to the page's title when that is gone. Radix renders the content one
    commit after the dialog opens, when what had the focus may be gone already (a menu without its closing animation):
    then what had it while the opening rendered counts. A focus the closing moved elsewhere (a link in the drawer led to
-   a page whose title took it) stays there; a caller's onCloseAutoFocus that prevents the default keeps its choice. */
+   a page whose title took it) stays there; a caller's onCloseAutoFocus that prevents the default keeps its choice.
+   A button that is busy for a moment (disabled while its call runs) drops the focus to the body: a dialog that opens
+   then (the sign-in when the session ended during that call) counts that button, the last to take the focus, while it
+   is still on the page. */
+
+let lastFocused: Element | null = null
+if (typeof document !== "undefined") document.addEventListener("focusin", (e) => (lastFocused = e.target as Element), true)
 
 /** What has the focus now, a menu item standing for the button that opened its menu (Radix labels a menu by it). */
 export function focusOpener(): HTMLElement | null {
   if (typeof document === "undefined") return null
   let at = document.activeElement
+  if (!at || at === document.body) at = lastFocused?.isConnected ? lastFocused : null
   for (let menu = at?.closest('[role="menu"]'); menu; menu = at?.closest('[role="menu"]')) {
     const button = document.getElementById(menu.getAttribute("aria-labelledby") ?? "")
     if (!button || menu.contains(button)) break
