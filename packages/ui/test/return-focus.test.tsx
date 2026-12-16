@@ -129,6 +129,45 @@ describe("focus after a dialog closes", () => {
     expect(visits).not.toHaveBeenCalled();
   });
 
+  it("goes back to a button that dropped the focus while busy (the sign-in opened during its call), once it works again", async () => {
+    function Busy() {
+      const [busy, setBusy] = React.useState(false);
+      const [open, setOpen] = React.useState(false);
+      return (
+        <main>
+          <h1 tabIndex={-1}>Page</h1>
+          <button
+            disabled={busy}
+            onClick={(e) => {
+              setBusy(true);
+              e.currentTarget.blur(); // as a browser does with a focused button that becomes disabled
+              setTimeout(() => {
+                setOpen(true);
+                setBusy(false);
+              }, 0);
+            }}
+          >
+            Save
+          </button>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent>
+              <DialogTitle>Sign in again</DialogTitle>
+              <DialogDescription>The session ended.</DialogDescription>
+              <button onClick={() => setOpen(false)}>Sign in</button>
+            </DialogContent>
+          </Dialog>
+        </main>
+      );
+    }
+    render(<Busy />);
+    const save = button("Save");
+    open("Save");
+    const signIn = await screen.findByRole("button", { name: "Sign in" });
+    await waitFor(() => expect(document.activeElement).toBe(signIn));
+    fireEvent.click(signIn);
+    await waitFor(() => expect(document.activeElement).toBe(save));
+  });
+
   it("goes back to the menu button when the phone's menu closes with Escape", async () => {
     function Drawer() {
       const [open, setOpen] = React.useState(false);

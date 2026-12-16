@@ -74,7 +74,7 @@ async function overlaps(page) {
 for (const text of [1, 1.25]) {
   test(`no two tap areas meet, text at ${text * 100} %`, async ({ page, context }) => {
     test.setTimeout(120_000);
-    if (text !== 1) await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: 13 * text } });
+    if (text !== 1) await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
     await signIn(page, "/console/");
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
 
