@@ -60,6 +60,7 @@ function SidebarProvider({
   className,
   style,
   children,
+  ref,
   ...props
 }: React.ComponentProps<"div"> & {
   defaultOpen?: boolean
@@ -67,6 +68,16 @@ function SidebarProvider({
   onOpenChange?: (open: boolean) => void
 }) {
   const isMobile = useIsMobile()
+  // m-ai-a: the wrapper, to know when the app is out of reach (inert, under a sign-in over it).
+  const wrapper = React.useRef<HTMLDivElement | null>(null)
+  const setWrapper = React.useCallback(
+    (el: HTMLDivElement | null) => {
+      wrapper.current = el
+      if (typeof ref === "function") ref(el)
+      else if (ref) ref.current = el
+    },
+    [ref]
+  )
   const [openMobile, setOpenMobile] = React.useState(false)
 
   // This is the internal state of the sidebar.
@@ -95,6 +106,8 @@ function SidebarProvider({
   // Adds a keyboard shortcut to toggle the sidebar.
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      // m-ai-a: an app out of reach takes no shortcut (the menu would open over what covers it).
+      if (wrapper.current?.closest("[inert]")) return
       if (
         event.key === SIDEBAR_KEYBOARD_SHORTCUT &&
         (event.metaKey || event.ctrlKey)
@@ -129,6 +142,7 @@ function SidebarProvider({
     <SidebarContext.Provider value={contextValue}>
       <TooltipProvider delayDuration={0}>
         <div
+          ref={setWrapper}
           data-slot="sidebar-wrapper"
           style={style}
           className={cn(

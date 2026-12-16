@@ -3,6 +3,7 @@
 // with a recovery code. On a phone (390x844, browser text at 130 %, Italian) and a laptop (1366x768, English), light.
 // Each screen: no sideways scrolling, no serious axe finding (WCAG 2.2 AA), no credential in the browser's storage.
 import AxeBuilder from "@axe-core/playwright";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,6 +17,14 @@ const { Secret, TOTP } = otp.TOTP ? otp : otp.default;
 const codeOf = (key) => new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(key.replace(/\s/g, "")) }).generate();
 
 test.beforeEach(() => clearSignInLimits(preview.database));
+
+/**
+ * The menu's pages and whether each has moved, as the console's page table says now (apps/console/src/shell/nav.ts),
+ * so a page moving breaks no step here.
+ */
+const PAGE_TABLE = [...readFileSync(join(import.meta.dirname, "..", "apps", "console", "src", "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)",[^}]*?built: (true|false) \}/g)].map(
+  ([, id, built]) => ({ id, built: built === "true" }),
+);
 
 const admin = (request, method, path, data) => request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed(preview.state).adminKey}` }, data });
 
@@ -50,14 +59,14 @@ const TEXTS = {
     code: "Codice di verifica", confirm: "Conferma e continua", saved: "Ho salvato i codici di recupero", codes: "Codici di recupero",
     next: "Continua", useRecovery: "Usa un codice di recupero", recovery: "Codice di recupero", verify: "Verifica",
     usedOne: "Hai usato un codice di recupero", widgets: "Widget", openMenu: "Apri il menu", signOut: "Esci",
-    classic: "Questa pagina è ancora nella console classica", assistants: "Assistenti", openClassic: "Apri la console classica", pages: "Pagine", showPassword: "Mostra password",
+    classic: "Questa pagina è ancora nella console classica", openClassic: "Apri la console classica", pages: "Pagine", showPassword: "Mostra password",
   },
   en: {
     signIn: "Sign in", setUp: "Set up the authenticator app",
     code: "Verification code", confirm: "Confirm and continue", saved: "I have saved the recovery codes", codes: "Recovery codes",
     next: "Continue", useRecovery: "Use a recovery code", recovery: "Recovery code", verify: "Verify",
     usedOne: "You used a recovery code", widgets: "Widgets", openMenu: "Open the menu", signOut: "Sign out",
-    classic: "This page is still in the classic console", assistants: "Assistants", openClassic: "Open the classic console", pages: "Pages", showPassword: "Show password",
+    classic: "This page is still in the classic console", openClassic: "Open the classic console", pages: "Pages", showPassword: "Show password",
   },
 };
 
@@ -136,15 +145,20 @@ for (const size of SIZES) {
       await expect(page.getByText(widgets[0].name, { exact: true }).filter({ visible: true })).toHaveCount(1);
       await expectScreenOk(page);
 
-      // A page not built yet sends to the classic console. On a phone the menu is a drawer that closes on a choice.
+      // A page not built yet (while one is left) sends to the classic console. On a phone the menu is a drawer that
+      // closes on a choice.
+      expect(PAGE_TABLE.map((p) => p.id)).toContain("widgets");
+      const classic = PAGE_TABLE.find((p) => !p.built && p.id !== "account");
       if (size.name === "phone") await page.getByRole("button", { name: T.openMenu }).click();
       else await expect(page.getByRole("navigation", { name: T.pages }).getByRole("link", { name: T.widgets })).toHaveAttribute("aria-current", "page");
       if (size.name === "phone") await expectScreenOk(page);
-      await page.getByRole("link", { name: T.assistants }).click();
-      await expect(page.getByRole("dialog")).toBeHidden();
-      await expect(page.getByText(T.classic)).toBeVisible();
-      await expect(page.getByRole("link", { name: T.openClassic })).toHaveAttribute("href", "/admin/#/assistants");
-      await expect(page).toHaveURL(/\/console\/assistants$/);
+      if (classic) {
+        await page.getByRole("navigation", { name: T.pages }).locator(`a[href="/console/${classic.id}"]`).click();
+        await expect(page.getByRole("dialog")).toBeHidden();
+        await expect(page.getByText(T.classic)).toBeVisible();
+        await expect(page.getByRole("link", { name: T.openClassic })).toHaveAttribute("href", `/admin/#/${classic.id}`);
+        await expect(page).toHaveURL(new RegExp(`/console/${classic.id}$`));
+      }
 
       // A new page load forgets the interim credential: signed out.
       await page.goto("/console/widgets");

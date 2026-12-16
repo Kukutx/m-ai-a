@@ -10,7 +10,7 @@
  * same move pass: one question per move.
  */
 import * as React from "react";
-import { useBlocker } from "@tanstack/react-router";
+import { useBlocker, type RouterHistory } from "@tanstack/react-router";
 import { useUnsavedChanges, type UnsavedChanges } from "@m-ai-a/ui/components/unsaved-changes";
 
 export interface UnsavedGuard extends UnsavedChanges {
@@ -34,6 +34,23 @@ function agree() {
   setTimeout(() => (agreed = false), 0);
 }
 
+/** The session ended (holdMoves): no form asks, every move is refused. */
+let holding = false;
+
+/**
+ * While the session has ended, under the sign-in over the page (main.tsx): every move (Back, Forward, a link, a page's
+ * own navigation) is refused without a word, the address stays where it was, and no form asks, so nothing opens over
+ * the sign-in and nothing typed is dropped. The returned function lets moves go again, as before.
+ */
+export function holdMoves(history: RouterHistory): () => void {
+  holding = true;
+  const release = history.block({ blockerFn: () => true, enableBeforeUnload: false });
+  return () => {
+    holding = false;
+    release();
+  };
+}
+
 export function useUnsavedGuard(dirty: boolean): UnsavedGuard {
   const pass = React.useRef(false);
   const allowNextMove = React.useCallback(() => {
@@ -44,6 +61,8 @@ export function useUnsavedGuard(dirty: boolean): UnsavedGuard {
   const heldAt = React.useRef<number | null>(null);
   // One function for the page's life, so the router keeps one blocker instead of a new one on every render.
   const shouldBlockFn = React.useCallback(({ current, next }: { current: { pathname: string }; next: { pathname: string } }) => {
+    // Held silently instead (holdMoves).
+    if (holding) return false;
     if (pass.current || agreed) {
       pass.current = false;
       return false;

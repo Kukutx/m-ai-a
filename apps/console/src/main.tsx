@@ -11,6 +11,7 @@ import { ThemeProvider } from "./prefs";
 import { router } from "./router";
 import { ApiError } from "./session/api";
 import { SessionProvider, useSession } from "./session/session";
+import { holdMoves } from "./shell/unsaved";
 import { SignIn } from "./signin/SignIn";
 import { SignInAgain } from "./signin/SignInAgain";
 
@@ -29,12 +30,15 @@ const queryClient = new QueryClient({
 
 function Root() {
   const { state } = useSession();
+  const expired = state.status === "signed-in" && state.expired === true;
+  // Under the sign-in, the pages stay where they are: Back and every other move do nothing until someone signs in.
+  React.useEffect(() => (expired ? holdMoves(router.history) : undefined), [expired]);
   if (state.status !== "signed-in") return <SignIn ended={state.ended} />;
   return (
     <>
       {/* Drawn afresh for another person; for the same one signing in again, it stays as it was. */}
       <RouterProvider key={`${state.me.tenantId}:${state.me.type}:${state.me.id}`} router={router} />
-      {state.expired ? <SignInAgain /> : null}
+      {expired ? <SignInAgain /> : null}
     </>
   );
 }
