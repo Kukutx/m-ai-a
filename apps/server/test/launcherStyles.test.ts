@@ -47,9 +47,11 @@ describe("the hint on hover in the public theme (1.0.52)", () => {
       // A greeting in a language version counts too.
       expect(look({ launcherStyle, teaserOnHover: false }, { en: { teaser: "Hello!" } }), launcherStyle).toHaveProperty("teaserOnHover", false);
       expect(look({ launcherStyle, teaser: "Ciao!", teaserOnHover: true }), launcherStyle).toHaveProperty("teaserOnHover", true);
-      // Absent stays absent (the widget shows it on a picture by itself); without a greeting nothing shows on hover.
+      // Absent stays absent (the widget shows it on a picture by itself).
       expect(look({ launcherStyle, teaser: "Ciao!" }), launcherStyle).not.toHaveProperty("teaserOnHover");
-      expect(look({ launcherStyle, teaserOnHover: false }), launcherStyle).not.toHaveProperty("teaserOnHover");
+      // Off stays off without a saved greeting too: the page may bring one (data-teaser), and absent would show it.
+      expect(look({ launcherStyle, teaserOnHover: false }), launcherStyle).toHaveProperty("teaserOnHover", false);
+      expect(look({ launcherStyle, launcherLabel: "Chiedi", teaserOnHover: false }), launcherStyle).toHaveProperty("teaserOnHover", false);
       // Paused, no hint shows at all.
       expect(look({ launcherStyle, teaser: "Ciao!", teaserOnHover: false }, {}, true, "notice"), launcherStyle).not.toHaveProperty("teaserOnHover");
     }
@@ -73,6 +75,17 @@ describe("the hint on hover in the public theme (1.0.52)", () => {
     expect(look({ launcherStyle: "avatar-capsule", launcherLabel: "Chiedi a noi", launcherLabelMode: "hover", teaserClosable: false })).not.toHaveProperty("teaserClosable");
     expect(look({ launcherStyle: "avatar", launcherLabel: "Chiedi a noi", teaserClosable: false })).not.toHaveProperty("teaserClosable");
     expect(look({ launcherStyle: "avatar-capsule", teaserClosable: false })).not.toHaveProperty("teaserClosable");
+  });
+
+  it("paused with a notice, the text beside a picture still shows: its close button stays off; the hint's settings go", () => {
+    const capsule = { launcherStyle: "avatar-capsule", launcherLabel: "Chiedi a noi", teaser: "Ciao!", teaserClosable: false, teaserPlacement: "beside" };
+    expect(look(capsule, {}, true, "notice")).toHaveProperty("teaserClosable", false);
+    expect(look(capsule, {}, true, "notice")).not.toHaveProperty("teaserPlacement");
+    expect(launcherLookOf(capsule as Parameters<typeof launcherLookOf>[0], {}, true, "notice").look).toBe(true);
+    // No text beside the picture, or hidden: nothing to close.
+    expect(look({ ...capsule, launcherStyle: "avatar" }, {}, true, "notice")).not.toHaveProperty("teaserClosable");
+    expect(look({ ...capsule, launcherLabelMode: "hover" }, {}, true, "notice")).not.toHaveProperty("teaserClosable");
+    expect(look(capsule, {}, true, "hide")).not.toHaveProperty("teaserClosable");
   });
 });
 

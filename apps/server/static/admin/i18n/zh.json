@@ -1246,7 +1246,7 @@
 "Shown beside the picture, on one line, e.g. \"Ask us\". On a narrow screen only the picture shows.": "显示在图片旁边，只占一行，例如“问问我们”。窄屏上只显示图片。",
 "Appears next to the button once per visit, and while the pointer is on the button or it has the keyboard focus, e.g. \"Questions about your bill? Ask me.\" Closing it or opening the chat hides it.": "每次访问在按钮旁显示一次；鼠标停在按钮上或按钮获得键盘焦点时也会显示，例如“账单有疑问？问我吧。”关闭它或打开对话后就不再显示。",
 "The first line of the rotating hint, before the suggested questions, e.g. \"Questions about your bill? Ask me.\" It rotates on the first page of the visit only; closing it or opening the chat stops it.": "轮流显示的提示的第一行，在推荐问题之前，例如“账单有疑问？问我吧。”只在本次访问的第一个页面轮流显示；关闭它或打开对话后即停止。",
-"The first line of the rotating hint (on the first page of the visit only), and the message shown while the pointer is on the button or it has the keyboard focus, e.g. \"Questions about your bill? Ask me.\"": "轮流显示的提示的第一行（只在本次访问的第一个页面），也是鼠标停在按钮上或按钮获得键盘焦点时显示的消息，例如“账单有疑问？问我吧。”",
+"The first line of the hint, before the suggested questions, e.g. \"Questions about your bill? Ask me.\" They rotate by themselves on the first page of the visit; the pointer or the keyboard focus on the button shows them in turn on every page.": "提示的第一行，在推荐问题之前，例如“账单有疑问？问我吧。”它们只在本次访问的第一个页面自动轮流显示；鼠标停在按钮上或按钮获得键盘焦点时，在每个页面依次显示。",
 "Notice": "公告",
 "Notice link (optional)": "公告链接（可选）",
 "Shown at the top of the start screen, e.g. a service outage or holiday opening hours.": "显示在开始界面顶部，比如服务故障或节假日营业时间。",

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppHandle, MAiAApi, MountContext } from "../src/shared.js";
-import { GUARD_MS, LEAVE_MS, LINE_MS, MOTION_MS, OUT_MS, PAUSE_MS } from "../src/launcher-look.js";
+import { CHANGE_MS, IN_MS, LEAVE_MS, LINE_MS, MOTION_MS, OUT_MS, PAUSE_MS, READ_MS } from "../src/launcher-look.js";
 import { OLD_CASES, snapshot } from "./launcher-cases.js";
 import { withoutOldTokens } from "./old-tokens.js";
 
@@ -296,7 +296,7 @@ describe("rotating hint (teaserMode rotate)", () => {
   }
 
   it("greeting, then each question 4 s, an 8 s pause, three rounds, then nothing; never a status message", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     await load(rotating);
     expect(LINE_MS).toBe(4000);
     expect(PAUSE_MS).toBe(8000);
@@ -325,7 +325,7 @@ describe("rotating hint (teaserMode rotate)", () => {
   });
 
   it("rotates on the first page of the tab only: later pages keep the button still, the greeting still shows on hover", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load({ ...rotating, teaserOnHover: true, launcherStyle: "avatar", iconUrl: STILL, iconUrlAnimated: MOVING });
     expect(sessionStorage.getItem(KEY)).toBeNull();
@@ -353,7 +353,7 @@ describe("rotating hint (teaserMode rotate)", () => {
   });
 
   it("its × ends it for the rest of the tab, on the next page too", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     await load(rotating);
     await vi.advanceTimersByTimeAsync(6000);
     expect(hintText()).toBe("Orari?");
@@ -369,7 +369,7 @@ describe("rotating hint (teaserMode rotate)", () => {
   });
 
   it("opening the chat ends it for the rest of the tab", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     const app = recordingApp();
     await load(rotating);
     await vi.advanceTimersByTimeAsync(2000);
@@ -388,7 +388,7 @@ describe("rotating hint (teaserMode rotate)", () => {
   });
 
   it("a click on a question asks it; a click on the greeting opens the chat", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     let app = recordingApp();
     await load(rotating);
     await vi.advanceTimersByTimeAsync(6000);
@@ -409,7 +409,7 @@ describe("rotating hint (teaserMode rotate)", () => {
   });
 
   it("Esc in the widget ends it, as its ×", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     await load(rotating);
     await vi.advanceTimersByTimeAsync(2000);
     escape(launcher());
@@ -420,7 +420,7 @@ describe("rotating hint (teaserMode rotate)", () => {
   });
 
   it("only the questions quotes answer, in quotes mode; no question: the loader's hint, once", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     await load(rotating, { answerMode: "quotes", assistant: { name: "A", greeting: "", placeholder: "", disclaimer: "", suggestions: ["Orari?", "Tari?"], suggestionsQuotesReady: [false, true] } });
     expect(await timeline([2000, 6000, 10000])).toEqual(["Ciao!", "Tari?", null]);
     api().destroy();
@@ -432,7 +432,7 @@ describe("rotating hint (teaserMode rotate)", () => {
   });
 
   it("its line stays while the pointer is on it or the focus in it, also at a round's end; then it gets its full time", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     const outside = document.createElement("button");
     document.body.appendChild(outside);
     await load(rotating);
@@ -461,7 +461,7 @@ describe("rotating hint (teaserMode rotate)", () => {
   });
 
   it("a press on a question hides it at once, while the chat is still on its way", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     const app = recordingApp();
     await load(rotating);
     await vi.advanceTimersByTimeAsync(6000);
@@ -474,7 +474,7 @@ describe("rotating hint (teaserMode rotate)", () => {
   });
 
   it("a paused widget shows no hint: rotating, on hover, or the loader's", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     const paused = { paused: { at: "2026-12-11T10:00:00Z", by: null, mode: "notice" } };
     await load(rotating, paused);
@@ -495,7 +495,7 @@ describe("rotating hint (teaserMode rotate)", () => {
   });
 
   it("for signed-in people only: the greeting alone, as today's hint", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     await load(rotating, { access: "signed-in" });
     await vi.advanceTimersByTimeAsync(2000);
     expect(hintText()).toBe("Ciao!");
@@ -505,7 +505,7 @@ describe("rotating hint (teaserMode rotate)", () => {
   });
 
   it("with one line nothing rotates: a question alone shows as the single hint does, once a tab", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     const app = recordingApp();
     const one = { assistant: { name: "A", greeting: "", placeholder: "", disclaimer: "", suggestions: ["Orari?"] } };
     await load({ teaserMode: "rotate", teaserDelay: 2 }, one);
@@ -527,7 +527,7 @@ describe("rotating hint (teaserMode rotate)", () => {
   });
 
   it("under reduced motion: the greeting only, still, as today's hint", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduced-motion"), media: q, addEventListener() {}, removeEventListener() {} }));
     await load({ ...rotating, launcherStyle: "avatar", iconUrl: STILL, iconUrlAnimated: MOVING });
     await vi.advanceTimersByTimeAsync(2000);
@@ -549,7 +549,7 @@ describe("the moving image (iconUrlAnimated)", () => {
   };
 
   it("moves at most 5 s after load, then the still image for good: not on hover, not on the tab's next page", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load(avatar);
     expect(buttonImage()).toBe(STILL);
@@ -579,7 +579,7 @@ describe("the moving image (iconUrlAnimated)", () => {
   });
 
   it("beside a rotating hint it moves the same 5 s, not again in a later round", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load({ ...avatar, teaserMode: "rotate", teaser: "Ciao!", teaserDelay: 0 });
     loaded();
@@ -598,7 +598,7 @@ describe("the moving image (iconUrlAnimated)", () => {
   });
 
   it("stops at once when the chat opens", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load(avatar);
     loaded();
@@ -609,7 +609,7 @@ describe("the moving image (iconUrlAnimated)", () => {
   });
 
   it("a question alone, shown as the single hint, leaves it still after 5 s, as the loader's hint does", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     const one = { assistant: { name: "A", greeting: "", placeholder: "", disclaimer: "", suggestions: ["Orari?"] } };
     await load({ ...avatar, teaserMode: "rotate", teaserDelay: 2 }, one);
@@ -623,7 +623,7 @@ describe("the moving image (iconUrlAnimated)", () => {
   });
 
   it("a moving image that does not load leaves the still one", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load(avatar);
     images.find((i) => i.src == MOVING)!.onerror!(new Event("error"));
@@ -651,7 +651,7 @@ describe("the greeting on hover and keyboard focus (teaserOnHover)", () => {
   const hovering = { teaserOnHover: true, teaser: "Ciao!", teaserDelay: 120 };
 
   it("shows at once on hover, stays while the pointer is on it or on the hint, goes 1 s after it leaves", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load(hovering);
     expect(hint()).toBeNull();
@@ -675,7 +675,7 @@ describe("the greeting on hover and keyboard focus (teaserOnHover)", () => {
   });
 
   it("a touch leaves no hint behind", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load(hovering);
     pointer(launcher(), "pointerenter", "touch");
@@ -684,7 +684,7 @@ describe("the greeting on hover and keyboard focus (teaserOnHover)", () => {
   });
 
   it("shows on keyboard focus, goes 1 s after the focus leaves, and at once with Esc", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     const outside = document.createElement("button");
     document.body.appendChild(outside);
@@ -710,7 +710,7 @@ describe("the greeting on hover and keyboard focus (teaserOnHover)", () => {
   });
 
   it("not when the chat, closed from the keyboard, gives the focus back to the button", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     const app = recordingApp();
     const outside = document.createElement("button");
     document.body.appendChild(outside);
@@ -732,7 +732,7 @@ describe("the greeting on hover and keyboard focus (teaserOnHover)", () => {
   });
 
   it("with the hint once: it shows after its delay as today's (a status message), once per tab", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     await load({ ...hovering, teaserDelay: 3 });
     await vi.advanceTimersByTimeAsync(3000);
     expect(hintText()).toBe("Ciao!");
@@ -752,7 +752,7 @@ describe("a picture button says what it is: the greeting on hover and keyboard f
   };
 
   it("the picture alone, without the setting: on hover and on keyboard focus, gone 1 s after both have left", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     const outside = document.createElement("button");
     document.body.appendChild(outside);
@@ -773,7 +773,7 @@ describe("a picture button says what it is: the greeting on hover and keyboard f
   });
 
   it("the picture with text after its text's ×: on hover, for the rest of the tab", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load(capsule);
     // Pressed with the pointer (from the keyboard the focus goes to the button, and the greeting stays while it is there).
@@ -793,7 +793,7 @@ describe("a picture button says what it is: the greeting on hover and keyboard f
   });
 
   it("turned off in the console (false): nothing on hover or focus, on either picture", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     for (const theme of [picture, capsule]) {
       sessionStorage.clear();
       sessionStorage.setItem(LABEL_OFF, "1");
@@ -811,7 +811,7 @@ describe("a picture button says what it is: the greeting on hover and keyboard f
   });
 
   it("not on a round icon or a pill without the setting, nor on a picture without a greeting", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     for (const theme of [
       // A size makes the server mark the round icon for the styles' file, so the file's rule is what is tested.
       { launcherStyle: "icon", launcherSize: 64, iconUrl: STILL, teaser: "Ciao!", teaserDelay: 120 },
@@ -845,7 +845,7 @@ describe("after the review of 1.0.47", () => {
   };
 
   it("on hover between rounds the hint goes on from the line after the last one, changing while the pointer rests on the button", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load({ ...rotating, teaserOnHover: true });
     // Round 1 from 2 s to 14 s (Ciao!, Orari?, Tari?), then the pause; round 2 would start at 22 s.
@@ -873,7 +873,7 @@ describe("after the review of 1.0.47", () => {
   });
 
   it("its × closes the greeting however it is pressed, with nothing of where the pointer is; hovering again shows it", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load({ ...capsule, teaser: "Ciao!", teaserDelay: 1, teaserOnHover: true });
     await vi.advanceTimersByTimeAsync(1000);
@@ -891,7 +891,7 @@ describe("after the review of 1.0.47", () => {
   });
 
   it("the keyboard focus on the button brings the same sequence; the focus in the hint holds its line", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     const outside = document.createElement("button");
     document.body.appendChild(outside);
@@ -914,7 +914,7 @@ describe("after the review of 1.0.47", () => {
   });
 
   it("beside the picture with text, the hint takes the text's place: one prompt at a time, never a second one above", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     const app = recordingApp();
     await load({ ...capsule, teaser: "Ciao!", teaserDelay: 1 });
     // The text and the hint are one pill tucked under the picture, with the site's colour as a line under the text.
@@ -943,7 +943,7 @@ describe("after the review of 1.0.47", () => {
   });
 
   it("a button with its text inside it (pill) shows its hint beside it too, never above it", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load({ ...capsule, launcherStyle: "pill", teaser: "Ciao!", teaserDelay: 0 });
     await vi.advanceTimersByTimeAsync(10);
@@ -953,7 +953,7 @@ describe("after the review of 1.0.47", () => {
   });
 
   it("the text beside the picture has a × of its own: pressed, the text and the hint go for the tab", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     const x = () => host().shadowRoot!.querySelector<HTMLButtonElement>(".ga-l-label-close");
     // The loader's hint, still to come: the × ends it too.
@@ -980,7 +980,7 @@ describe("after the review of 1.0.47", () => {
   });
 
   it("the label's × closes a hint on screen too, keeps the focus where a pointer leaves it, and is only for a text always shown", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     const x = () => host().shadowRoot!.querySelector<HTMLButtonElement>(".ga-l-label-close");
     for (const placement of ["above", "beside"]) {
@@ -1014,7 +1014,7 @@ describe("after the review of 1.0.47", () => {
   });
 
   it("a styles file that has not come after 3 s: the button and the hint as without it; coming later, it is ignored", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     lookMode = "hold";
     await load({ launcherStyle: "avatar", iconUrl: STILL, launcherLabel: "Chiedi a noi", teaser: "Ciao!", teaserDelay: 1 });
     expect(launcher().hidden).toBe(true);
@@ -1034,7 +1034,7 @@ describe("after the review of 1.0.47", () => {
   });
 
   it("a page that opens the chat at load shows no hint while the chat comes, with the styles' file or without it", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     holdApp = true;
     for (const [mode, theme] of [
       ["load", { ...rotating, teaserDelay: 0, teaserOnHover: true }],
@@ -1055,7 +1055,7 @@ describe("after the review of 1.0.47", () => {
   });
 
   it('data-teaser="" is that page\'s opt-out: no hint there at all, the rotation and the hover included', async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     const start = Date.now();
     // As MAiAConfig.teaser (happy-dom reads no empty data-* attribute; the page's attribute is the same option).
@@ -1077,7 +1077,7 @@ describe("after the review of 1.0.47", () => {
   });
 
   it("a hint holds all its lines, one shown; the pill eases to the size of the line shown", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     // happy-dom lays nothing out: each line's size as a browser measures it.
     const sizes: Record<string, number[]> = { "Ciao!": [40, 18], "Orari?": [52, 18], "Tari?": [44, 36] };
     const size = (el: HTMLElement, i: number) => sizes[el.textContent ?? ""]?.[i] ?? 0;
@@ -1110,7 +1110,7 @@ describe("after the review of 1.0.47", () => {
   });
 
   it("a question in the hint says what a press does, in the visitor's language; the greeting does not", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     await load(rotating, {}, { "data-locale": "it" });
     await vi.advanceTimersByTimeAsync(2000);
     const text = () => hint()!.querySelector(".ga-teaser-text")!;
@@ -1164,7 +1164,7 @@ describe("after the review of 1.0.47", () => {
   });
 
   it("the white circle and the ring follow the picture on the button, still or moving, either one not square", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     const sized = (img: HTMLImageElement, [w, h]: readonly number[]) =>
       Object.defineProperties(img, { naturalWidth: { value: w }, naturalHeight: { value: h }, complete: { value: true } });
@@ -1203,7 +1203,7 @@ describe("after the review of 1.0.47", () => {
   });
 
   it("a hint's × gives the focus to the button only when pressed without a pointer with the focus in the hint", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     const own = host;
     const pageButton = document.body.appendChild(document.createElement("button"));
     try {
@@ -1233,7 +1233,7 @@ describe("after the review of 1.0.47", () => {
   });
 
   it("Esc closes the loader's single hint of a widget with the new settings, the focus in it going to the button", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     const pageButton = document.body.appendChild(document.createElement("button"));
     try {
       for (const [how, theme, from, closes, gives] of [
@@ -1286,12 +1286,22 @@ describe("one prompt on the button with text: what a press does (1.0.50)", () =>
   /** What a press at the pointer's place reaches: the hint's text when it shows (it lies over the button's text), else the button. */
   const pressHere = () => (hint()?.querySelector<HTMLButtonElement>(".ga-teaser-text") ?? launcher()).click();
 
-  it("hovering the text brings the hint in its place: a press just after it came opens the chat, a press once read asks", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  it("hovering the text brings the hint in its place: a press asks only a line read and aimed at, else opens the chat", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     const pressAt = () => hint()!.querySelector(".ga-teaser-text")!.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
-    for (const [wait, asked] of [
-      [GUARD_MS - 100, []],
-      [GUARD_MS, ["Orari?"]],
+    // [time after the hint came, the pointer moved on the hint at (or never), what the press asks]
+    const legible = IN_MS;
+    for (const [wait, move, asked] of [
+      // Aimed at the button's text: pressed half a second after arriving, the line never read.
+      [500, null, []],
+      // Read long enough, but the pointer never moved since it could be read (it rested where the text was).
+      [legible + READ_MS, null, []],
+      // Moved on the hint once legible, pressed before the reading time.
+      [legible + READ_MS - 100, legible + 50, []],
+      // Moved only before it could be read.
+      [legible + READ_MS, legible - 100, []],
+      // Read and aimed at: asked.
+      [legible + READ_MS, legible + 50, ["Orari?"]],
     ] as const) {
       sessionStorage.clear();
       const app = recordingApp();
@@ -1300,13 +1310,41 @@ describe("one prompt on the button with text: what a press does (1.0.50)", () =>
       pointer(launcher(), "pointerenter");
       expect(hintText()).toBe("Orari?");
       expect(launcher().classList.contains("ga-l-side-hint")).toBe(true);
-      await vi.advanceTimersByTimeAsync(wait);
+      if (move != null) {
+        await vi.advanceTimersByTimeAsync(move);
+        hint()!.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse" }));
+      }
+      await vi.advanceTimersByTimeAsync(wait - (move ?? 0));
       pressAt();
       await settle();
-      expect(app.asked, `${wait} ms`).toEqual(asked);
-      expect(app.opened(), `${wait} ms`).toBe(asked.length ? 0 : 1);
+      expect(app.asked, `${wait} ms, moved at ${move}`).toEqual(asked);
+      expect(app.opened(), `${wait} ms, moved at ${move}`).toBe(asked.length ? 0 : 1);
       api().destroy();
     }
+    // From the keyboard (Enter, Space: no pointer) a press asks the line at once: it was chosen there.
+    sessionStorage.clear();
+    const keys = recordingApp();
+    await load({ ...capsule, teaserMode: "rotate", teaserDelay: 20 });
+    launcher().focus();
+    pointer(launcher(), "pointerenter");
+    hint()!.querySelector<HTMLButtonElement>(".ga-teaser-text")!.click();
+    await settle();
+    expect(keys.asked).toEqual(["Orari?"]);
+    api().destroy();
+    // A line that has just changed is legible after its change's fade, not when it came into the hint.
+    sessionStorage.clear();
+    const change = recordingApp();
+    await load({ ...capsule, teaserMode: "rotate", teaserDelay: 20 });
+    pointer(launcher(), "pointerenter");
+    await vi.advanceTimersByTimeAsync(LINE_MS);
+    expect(hintText()).toBe("Tari?");
+    await vi.advanceTimersByTimeAsync(CHANGE_MS - 50);
+    hint()!.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse" }));
+    await vi.advanceTimersByTimeAsync(READ_MS + 100);
+    pressAt();
+    await settle();
+    expect(change.asked).toEqual([]);
+    api().destroy();
     // A pill without the console's «hint on hover»: the pointer changes nothing, a press opens the chat.
     sessionStorage.clear();
     const app = recordingApp();
@@ -1320,7 +1358,7 @@ describe("one prompt on the button with text: what a press does (1.0.50)", () =>
   });
 
   it("without the console's «hint on hover» (teaserOnHover) the pointer changes neither the text nor the shape of a pill, nor of a picture where it is off", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     // A pill without it; the picture with text with it turned off (without it, a picture shows it: 1.0.52).
     for (const style of [pill, { ...capsule, teaserOnHover: false }]) {
       sessionStorage.clear();
@@ -1342,7 +1380,7 @@ describe("one prompt on the button with text: what a press does (1.0.50)", () =>
   });
 
   it("a hint that comes under the resting pointer holds its line there; the pointer gone, the rotation goes on", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load({ ...capsule, teaserMode: "rotate", teaserDelay: 1 });
     // The browser's hit test at the resting pointer: the hint, now in the text's place.
@@ -1362,7 +1400,7 @@ describe("one prompt on the button with text: what a press does (1.0.50)", () =>
   });
 
   it("after the hint's × at the same spot, a second press there leaves the button's text; once the pointer has left, the text's × works", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     const x = () => host().shadowRoot!.querySelector<HTMLButtonElement>(".ga-l-label-close");
     const press = (el: Element) => el.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true, composed: true }));
@@ -1389,7 +1427,7 @@ describe("one prompt on the button with text: what a press does (1.0.50)", () =>
   });
 
   it("closed under the pointer, by its × or Esc, the hint does not come back where its place was; the pointer gone and back, it goes on", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     for (const how of ["×", "Esc"]) {
       sessionStorage.clear();
       recordingApp();
@@ -1460,7 +1498,7 @@ describe("one sequence of lines, coming and going softly, the × as the console 
   }
 
   it("closed with the pointer on a hint above the button, the pointer's next way onto the button brings the next line", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load(rotating);
     await vi.advanceTimersByTimeAsync(2000);
@@ -1477,8 +1515,8 @@ describe("one sequence of lines, coming and going softly, the × as the console 
     expect(hintText()).toBe("Orari?");
   });
 
-  it("after its × the timed rounds end, and a hover brings the next line, not the greeting again, changing while it rests", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  it("after its × the timed rounds end, and a hover brings the next line, not the greeting again, once through while it rests", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load(rotating);
     await vi.advanceTimersByTimeAsync(6000);
@@ -1489,18 +1527,19 @@ describe("one sequence of lines, coming and going softly, the × as the console 
     // No round comes back by itself.
     await vi.advanceTimersByTimeAsync(60_000);
     expect(hint()).toBeNull();
-    // The hover goes on from Orari?: Tari?, then the greeting, then Orari?, while the pointer rests on the button.
+    // The hover goes on from Orari?: Tari?, then the greeting, then Orari?, while the pointer rests on the button; then
+    // Orari? stays (one pass a hover).
     pointer(launcher(), "pointerenter");
-    expect(await seen([0, LINE_MS, LINE_MS * 2])).toEqual(["Tari?", "Ciao!", "Orari?"]);
-    // Left: it finishes its line (a second at least), then goes; the next hover goes on again.
+    expect(await seen([0, LINE_MS, LINE_MS * 2, LINE_MS * 20])).toEqual(["Tari?", "Ciao!", "Orari?", "Orari?"]);
+    // Left: it goes a second later; the next hover goes on again.
     pointer(launcher(), "pointerleave");
-    expect(await seen([LINE_MS - 1, LINE_MS])).toEqual(["Orari?", null]);
+    expect(await seen([LEAVE_MS - 1, LEAVE_MS])).toEqual(["Orari?", null]);
     pointer(launcher(), "pointerenter");
     expect(hintText()).toBe("Tari?");
   });
 
   it("after the tab's rounds have ended, on its next page too, a hover shows the lines in turn", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load(rotating);
     await vi.advanceTimersByTimeAsync(120_000);
@@ -1522,7 +1561,7 @@ describe("one sequence of lines, coming and going softly, the × as the console 
   });
 
   it("teaserClosable false: no × in any mode, none on the text beside the picture; Esc still hides it; it stops after its rounds", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     for (const theme of [rotating, { ...rotating, ...capsule }, { teaser: "Ciao!", teaserDelay: 2, teaserOnHover: true }]) {
       sessionStorage.clear();
@@ -1555,8 +1594,8 @@ describe("one sequence of lines, coming and going softly, the × as the console 
   });
 
   it("on a screen without hover, lines that change by themselves keep a ×: nothing else pauses or stops them there", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: none"), media: q, addEventListener() {}, removeEventListener() {} }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("any-pointer: coarse"), media: q, addEventListener() {}, removeEventListener() {} }));
     recordingApp();
     await load({ ...rotating, teaserClosable: false });
     await vi.advanceTimersByTimeAsync(2000);
@@ -1571,7 +1610,7 @@ describe("one sequence of lines, coming and going softly, the × as the console 
   });
 
   it("it leaves the way it came: still there for its exit, then removed; a hover meanwhile brings the same hint back", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     const any = () => host().shadowRoot!.querySelector<HTMLElement>(".ga-teaser");
     await load({ ...rotating, launcherStyle: "avatar", iconUrl: STILL, teaserDelay: 120 });
@@ -1604,7 +1643,7 @@ describe("one sequence of lines, coming and going softly, the × as the console 
   });
 
   it("under reduced motion it goes at once and no line changes by itself; each hover shows the next one", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduced-motion"), media: q, addEventListener() {}, removeEventListener() {} }));
     recordingApp();
     sessionStorage.setItem(KEY, "1");
@@ -1622,7 +1661,7 @@ describe("one sequence of lines, coming and going softly, the × as the console 
   });
 
   it("no timer runs while the tab is hidden: the line goes on where it was when the visitor comes back", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     let state = "visible";
     vi.spyOn(document, "visibilityState", "get").mockImplementation(() => state as DocumentVisibilityState);
@@ -1639,5 +1678,165 @@ describe("one sequence of lines, coming and going softly, the × as the console 
     expect(hintText()).toBe("Ciao!");
     await vi.advanceTimersByTimeAsync(1);
     expect(hintText()).toBe("Orari?");
+  });
+});
+
+describe("the hint after the review of 1.0.52: what is on screen, hidden tabs, later pages, settings that change", () => {
+  const rotating = { teaserMode: "rotate", teaser: "Ciao!", teaserDelay: 2, teaserOnHover: true };
+  const LAST = `m-ai-a:hint-line:${WIDGET}`;
+  const x = () => host().shadowRoot!.querySelector(".ga-teaser:not(.ga-out) .ga-teaser-close");
+  /** A list of media queries the test turns on and off, each telling its listeners. */
+  function media(on: Record<string, boolean>) {
+    const listeners = new Map<string, Set<() => void>>();
+    vi.stubGlobal("matchMedia", (q: string) => {
+      const key = Object.keys(on).find((k) => q.includes(k)) ?? q;
+      const set = listeners.get(key) ?? new Set();
+      listeners.set(key, set);
+      return {
+        media: q,
+        get matches() {
+          return !!on[key];
+        },
+        addEventListener: (_: string, f: () => void) => set.add(f),
+        removeEventListener: (_: string, f: () => void) => set.delete(f),
+      };
+    });
+    return (key: string, value: boolean) => {
+      on[key] = value;
+      for (const f of listeners.get(key) ?? []) f();
+    };
+  }
+
+  it("with the pointer on the button while the chat is open, nothing shows, and nothing comes once it closed under the pointer", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+    const app = recordingApp();
+    sessionStorage.setItem(KEY, "1");
+    await load(rotating);
+    api().open();
+    launcher().setAttribute("aria-expanded", "true");
+    pointer(launcher(), "pointerenter");
+    expect(hint()).toBeNull();
+    await vi.advanceTimersByTimeAsync(9000);
+    // Closed by a press on the button (its ×), the pointer resting there.
+    launcher().setAttribute("aria-expanded", "false");
+    app.emit("close");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(hint()).toBeNull();
+    // Left and back: a new arrival brings the first line.
+    pointer(launcher(), "pointerleave");
+    pointer(launcher(), "pointerenter");
+    expect(hintText()).toBe("Ciao!");
+  });
+
+  it("the keyboard on the button's × while the chat is open: Enter closes the chat, no hint comes by itself", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+    const app = recordingApp();
+    sessionStorage.setItem(KEY, "1");
+    await load(rotating);
+    api().open();
+    launcher().setAttribute("aria-expanded", "true");
+    launcher().focus();
+    expect(hint()).toBeNull();
+    await vi.advanceTimersByTimeAsync(9000);
+    launcher().setAttribute("aria-expanded", "false");
+    app.emit("close");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(hint()).toBeNull();
+  });
+
+  it("a page opened in a background tab runs nothing unseen: the hint comes after its delay once the tab is seen", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+    recordingApp();
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    try {
+      await load({ teaserMode: "rotate", teaser: "Ciao!", teaserDelay: 2 });
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(sessionStorage.getItem(KEY)).toBeNull();
+      expect(hint()).toBeNull();
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(hint()).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(hintText()).toBe("Ciao!");
+    } finally {
+      delete (document as unknown as Record<string, unknown>).visibilityState;
+    }
+  });
+
+  it("a later page goes on from the line after the last one shown (its number kept for the tab)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+    recordingApp();
+    await load(rotating);
+    await vi.advanceTimersByTimeAsync(2000 + LINE_MS);
+    expect(hintText()).toBe("Orari?");
+    expect(sessionStorage.getItem(LAST)).toBe("1");
+    api().destroy();
+    // The next page: nothing by itself (the tab's mark), the hover goes on from Orari?.
+    await load(rotating);
+    pointer(launcher(), "pointerenter");
+    expect(hintText()).toBe("Tari?");
+    api().destroy();
+    // Something else stored there counts as none.
+    sessionStorage.setItem(LAST, "x");
+    await load(rotating);
+    pointer(launcher(), "pointerenter");
+    expect(hintText()).toBe("Ciao!");
+  });
+
+  it("motion reduced while the page is open: the line on screen stays, nothing changes by itself", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+    const set = media({ "reduced-motion": false, "any-pointer: coarse": false });
+    recordingApp();
+    await load({ teaserMode: "rotate", teaser: "Ciao!", teaserDelay: 2 });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(hintText()).toBe("Ciao!");
+    set("reduced-motion", true);
+    await vi.advanceTimersByTimeAsync(LINE_MS * 10);
+    expect(hintText()).toBe("Ciao!");
+  });
+
+  it("a screen that can be touched (a laptop with a touch screen too) keeps the × on changing lines, also once it becomes one", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+    const set = media({ "reduced-motion": false, "any-pointer: coarse": false });
+    recordingApp();
+    await load({ ...rotating, teaserClosable: false });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(hintText()).toBe("Ciao!");
+    expect(x()).toBeNull();
+    set("any-pointer: coarse", true);
+    expect(x()).not.toBeNull();
+    set("any-pointer: coarse", false);
+    expect(x()).toBeNull();
+  });
+
+  it("a hint on its way out takes no focus; brought back, it does again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+    recordingApp();
+    sessionStorage.setItem(KEY, "1");
+    await load(rotating);
+    pointer(launcher(), "pointerenter");
+    const h = hint()!;
+    expect(h.inert).toBe(false);
+    // Left: it finishes its line, then leaves.
+    pointer(launcher(), "pointerleave");
+    await vi.advanceTimersByTimeAsync(LINE_MS);
+    expect(h.classList.contains("ga-out")).toBe(true);
+    expect(h.inert).toBe(true);
+    pointer(launcher(), "pointerenter");
+    expect(hint()).toBe(h);
+    expect(h.inert).toBe(false);
+  });
+
+  it("the single hint brought by a hover when its delay ends counts as shown: a later page does not start it again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+    recordingApp();
+    await load({ teaser: "Ciao!", teaserDelay: 2, teaserOnHover: true, teaserClosable: false });
+    await vi.advanceTimersByTimeAsync(1000);
+    pointer(launcher(), "pointerenter");
+    expect(hintText()).toBe("Ciao!");
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sessionStorage.getItem(KEY)).toBe("1");
   });
 });

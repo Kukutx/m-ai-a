@@ -30,16 +30,19 @@ function clock() {
 const LINES = ["Ciao", "Orari", "Tari"];
 const BASE: HintOptions = { lines: 3, auto: "rotate", hover: true, moves: true, delay: 2000, line: 4000, pause: 8000, rounds: 3, leave: 1000 };
 
-function setup(o: Partial<HintOptions> = {}) {
+/** `drawn`: whether the view can draw now (not while the chat is open); `started` counts the view's started(). */
+function setup(o: Partial<HintOptions> = {}, drawn = () => true) {
   const c = clock();
   /** What the view was told: the line shown ("-" when gone), with "*" when started by itself. */
   const log: string[] = [];
   let on: string | null = null;
+  const marks = { started: 0 };
   const seq = hintSequence(
     { ...BASE, ...o },
     {
-      show: (at, auto) => (log.push(LINES[at]! + (auto ? "*" : "")), (on = LINES[at]!)),
+      show: (at, auto) => drawn() && (log.push(LINES[at]! + (auto ? "*" : "")), (on = LINES[at]!), true),
       hide: () => (log.push("-"), (on = null)),
+      started: () => void marks.started++,
     },
     c,
   );
@@ -49,7 +52,7 @@ function setup(o: Partial<HintOptions> = {}) {
       c.to(t);
       return on;
     });
-  return { c, seq, log, at, shown: () => on };
+  return { c, seq, log, at, marks, shown: () => on };
 }
 
 describe("the hint's sequence (no DOM)", () => {
@@ -63,24 +66,27 @@ describe("the hint's sequence (no DOM)", () => {
     expect(log.every((l) => l == "-" || l.endsWith("*"))).toBe(true);
   });
 
-  it("a hover shows the line after the last one shown and goes on changing; on the hint the line stays", () => {
+  it("a hover shows the line after the last one shown and changes once through, then the last stays; on the hint the line stays", () => {
     const { seq, at, c, shown } = setup({ auto: "none" });
     seq.point(true, false);
     expect(shown()).toBe("Ciao");
     expect(seq.phase).toBe("showing");
-    expect(at([4000, 8000])).toEqual(["Orari", "Tari"]);
+    expect(at([3999, 4000])).toEqual(["Ciao", "Orari"]);
     seq.point(true, true);
     expect(seq.phase).toBe("paused");
-    expect(at([60_000])).toEqual(["Tari"]);
-    // Let go, still on the button: the line gets its full time again.
+    expect(at([60_000])).toEqual(["Orari"]);
+    // Let go, still on the button: the line gets its full time again, and the pass ends on its last line.
     seq.point(true, false);
-    expect(at([63_999, 64_000])).toEqual(["Tari", "Ciao"]);
-    // Left: it finishes its line, then goes; a new hover goes on from there.
-    c.to(65_000);
+    expect(at([63_999, 64_000])).toEqual(["Orari", "Tari"]);
+    // Under a pointer that rests on: nothing changes any more (WCAG 2.2.2).
+    expect(at([68_000, 3_600_000])).toEqual(["Tari", "Tari"]);
+    // Left: it goes a second later; a new hover goes on from there, once through again.
     seq.point(false, false);
-    expect(at([67_999, 68_000])).toEqual(["Ciao", null]);
+    expect(at([3_600_999, 3_601_000])).toEqual(["Tari", null]);
     seq.point(true, false);
-    expect(shown()).toBe("Orari");
+    expect(shown()).toBe("Ciao");
+    expect(at([3_605_000, 3_609_000, 7_200_000])).toEqual(["Orari", "Tari", "Tari"]);
+    void c;
   });
 
   it("left just before its line's end, it stays a second at least", () => {
@@ -207,5 +213,121 @@ describe("the hint's sequence (no DOM)", () => {
     c.to(500_000);
     seq.freeze(false);
     expect(at([502_999, 503_000])).toEqual(["Ciao", "Orari"]);
+  });
+});
+
+describe("the hint's sequence: limits and what is really on screen (review of 1.0.52)", () => {
+  /** How many times the line changed (or came) in the log. */
+  const changes = (log: string[]) => log.filter((l) => l != "-").length;
+
+  it("hover off: a round that ends under a resting pointer or focus carries nothing on; let go, the rounds go on to their end", () => {
+    const { seq, c, log, shown } = setup({ hover: false });
+    seq.start();
+    c.to(3000);
+    expect(shown()).toBe("Ciao");
+    seq.point(true, false);
+    c.to(3_600_000);
+    // An hour later the line the pointer found is still the only one.
+    expect(log).toEqual(["Ciao*"]);
+    expect(c.count).toBe(0);
+    seq.point(false, false);
+    c.to(7_200_000);
+    expect(shown()).toBeNull();
+    // Three rounds of three lines at most, whatever the pointer did.
+    expect(changes(log)).toBeLessThanOrEqual(9);
+    expect(c.count).toBe(0);
+  });
+
+  it("hover on: a round under a resting pointer changes once through, then holds its last line; the rounds still end", () => {
+    const { seq, c, log, shown } = setup();
+    seq.start();
+    c.to(3000);
+    seq.point(true, false);
+    c.to(3_600_000);
+    // The line it found, then the two others, then nothing more.
+    expect(log).toEqual(["Ciao*", "Orari*", "Tari*"]);
+    expect(shown()).toBe("Tari");
+    expect(c.count).toBe(0);
+    seq.point(false, false);
+    c.to(7_200_000);
+    expect(shown()).toBeNull();
+    expect(changes(log)).toBeLessThanOrEqual(9 + 2);
+    expect(c.count).toBe(0);
+  });
+
+  it("nothing drawn (the chat open): not counted as shown, no timer runs, nothing comes once the chat closed under the pointer", () => {
+    let open = true;
+    const { seq, c, log, shown } = setup({ auto: "none" }, () => !open);
+    seq.point(true, false);
+    expect(seq.visible).toBe(false);
+    expect(seq.at).toBe(-1);
+    expect(c.count).toBe(0);
+    c.to(12_000);
+    open = false;
+    c.to(60_000);
+    expect(shown()).toBeNull();
+    expect(log).toEqual([]);
+    // A new arrival brings the first line.
+    seq.point(false, false);
+    seq.point(true, false);
+    expect(shown()).toBe("Ciao");
+  });
+
+  it("a round that cannot be drawn counts as a round: the rounds stay a limit", () => {
+    let can = false;
+    const { seq, c, log } = setup({}, () => can);
+    seq.start();
+    c.to(100_000);
+    can = true;
+    c.to(1_000_000);
+    expect(log).toEqual([]);
+    expect(c.count).toBe(0);
+  });
+
+  it("started in a hidden tab: the delay waits for the tab to be seen", () => {
+    const { seq, c, at } = setup();
+    seq.freeze(true);
+    seq.start();
+    expect(c.count).toBe(0);
+    c.to(600_000);
+    expect(at([600_000])).toEqual([null]);
+    seq.freeze(false);
+    expect(at([601_999, 602_000])).toEqual([null, "Ciao"]);
+  });
+
+  it("goes on from the line after the one a page before showed", () => {
+    const { seq, shown } = setup({ auto: "none", last: 1 });
+    seq.point(true, false);
+    expect(shown()).toBe("Tari");
+    // A number out of range or not whole counts as none.
+    for (const last of [3, -2, 1.5, Number.NaN]) {
+      const other = setup({ auto: "none", last });
+      other.seq.point(true, false);
+      expect(other.shown(), String(last)).toBe("Ciao");
+    }
+  });
+
+  it("motion reduced meanwhile: the line on screen stays, no round comes back", () => {
+    const { seq, c, at, log } = setup();
+    seq.start();
+    c.to(7000);
+    expect(at([7000])).toEqual(["Orari"]);
+    seq.calm();
+    expect(at([60_000, 600_000])).toEqual(["Orari", "Orari"]);
+    expect(log).toEqual(["Ciao*", "Orari*"]);
+    expect(c.count).toBe(0);
+  });
+
+  it("the single line: brought by a hover when its delay ends, it counts as shown by itself", () => {
+    const { seq, c, marks, shown } = setup({ auto: "once", lines: 1, moves: false });
+    seq.start();
+    c.to(1000);
+    seq.point(true, false);
+    expect(marks.started).toBe(0);
+    c.to(2000);
+    expect(marks.started).toBe(1);
+    seq.point(false, false);
+    c.to(60_000);
+    expect(shown()).toBe("Ciao");
   });
 });

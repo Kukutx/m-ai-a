@@ -1138,7 +1138,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     const hover = f.teaserOnHover.checked;
     teaserHelp.textContent = rotate
       ? hover
-        ? tx("The first line of the rotating hint (on the first page of the visit only), and the message shown while the pointer is on the button or it has the keyboard focus, e.g. \"Questions about your bill? Ask me.\"")
+        ? tx("The first line of the hint, before the suggested questions, e.g. \"Questions about your bill? Ask me.\" They rotate by themselves on the first page of the visit; the pointer or the keyboard focus on the button shows them in turn on every page.")
         : tx("The first line of the rotating hint, before the suggested questions, e.g. \"Questions about your bill? Ask me.\" It rotates on the first page of the visit only; closing it or opening the chat stops it.")
       : hover
         ? tx("Appears next to the button once per visit, and while the pointer is on the button or it has the keyboard focus, e.g. \"Questions about your bill? Ask me.\" Closing it or opening the chat hides it.")

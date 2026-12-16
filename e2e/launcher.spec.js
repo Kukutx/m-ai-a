@@ -214,9 +214,9 @@ test("the rotation shows on the first page of a tab only; a new tab rotates agai
   await expect(launcher(page)).toBeVisible();
   await page.clock.runFor(20_000);
   await expect(hint(page)).toHaveCount(0);
-  // The greeting on hover still shows there.
+  // The hover still shows the hint there, going on from the line the first page showed.
   await launcher(page).hover();
-  await expect(hintText(page)).toHaveText("Questions?");
+  await expect(hintText(page)).toHaveText(Q1);
   // A new tab: its own session, its own rotation.
   const tab = await context.newPage();
   await openPaused(tab, w.id);
@@ -311,11 +311,11 @@ test("opening the chat ends the rotation for the rest of the tab", async ({ page
 });
 
 /**
- * Waits for the rotating hint to show `question` and for it to be read (a click in a line's first 0.4 s opens the chat),
- * then clicks it (time flows again for the chat).
+ * Waits for the rotating hint to show `question` and for it to be read (a click before the line could be read for 0.8 s
+ * after its fade opens the chat), then clicks it, the pointer moving onto it (time flows again for the chat).
  */
 async function clickQuestion(page, question) {
-  await page.clock.runFor(4600);
+  await page.clock.runFor(5400);
   await expect(hintText(page)).toHaveText(question);
   await page.clock.resume();
   await hintText(page).click();
@@ -495,25 +495,30 @@ test("one sequence on later pages of the tab: the pointer on the button brings t
   await expect.poll(async () => (await page.clock.runFor(20), launcher(page).isVisible())).toBe(true);
   await page.clock.runFor(20_000);
   await expect(hint(page)).toHaveCount(0);
+  // Going on from the greeting the first page showed.
   await launcher(page).hover();
-  await expect(hintText(page)).toHaveText("Questions?");
-  await page.clock.runFor(4000);
   await expect(hintText(page)).toHaveText(Q1);
+  await page.clock.runFor(4000);
+  await expect(hintText(page)).toHaveText(Q2);
   // On the hint: the line stays to be read and pressed.
   await hintText(page).hover();
   await page.clock.runFor(20_000);
-  await expect(hintText(page)).toHaveText(Q1);
+  await expect(hintText(page)).toHaveText(Q2);
   // Away: a second more, then it goes.
   await page.mouse.move(5, 5);
   await page.clock.runFor(900);
-  await expect(hintText(page)).toHaveText(Q1);
+  await expect(hintText(page)).toHaveText(Q2);
   await page.clock.runFor(300);
   await expect(hint(page)).toHaveCount(0);
-  // Back: the line after the last one shown, never the greeting again.
+  // Back: the line after the last one shown; resting on the button, once through, then the last line stays.
   await launcher(page).hover();
-  await expect(hintText(page)).toHaveText(Q2);
-  await page.clock.runFor(4000);
   await expect(hintText(page)).toHaveText("Questions?");
+  await page.clock.runFor(4000);
+  await expect(hintText(page)).toHaveText(Q1);
+  await page.clock.runFor(4000);
+  await expect(hintText(page)).toHaveText(Q2);
+  await page.clock.runFor(60_000);
+  await expect(hintText(page)).toHaveText(Q2);
 });
 
 test("after its ×, the pointer on the button brings the next line, not the greeting again, and the lines go on", async ({ page, request }) => {
@@ -662,7 +667,7 @@ for (const style of ["pill", "avatar-capsule"])
     const box = await launcher(page).boundingBox();
     // The pointer comes onto the text before the rotation starts, and rests there past its start: a pill without the
     // console's «hint on hover» keeps its text under it (the rotation waits); a picture with text shows the hint on hover,
-    // in the text's place, where a press in its first 0.4 s still opens the chat.
+    // in the text's place, where a press half a second later, the line never read nor aimed at, still opens the chat.
     if (style === "pill") {
       await page.mouse.move(box.x + 30, box.y + box.height / 2, { steps: 4 });
       await page.waitForTimeout(3000);
@@ -671,6 +676,7 @@ for (const style of ["pill", "avatar-capsule"])
     } else {
       await page.mouse.move(box.x + 30, box.y + box.height / 2);
       await expect(hintText(page)).toHaveText(Q1);
+      await page.waitForTimeout(500);
     }
     await page.mouse.down();
     await page.mouse.up();

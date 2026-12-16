@@ -10,9 +10,9 @@
  * chat. The hint comes and goes with a short motion of its own, one line fades out before the next fades in (two texts
  * never overlap) and its width eases between them; none of it under reduced motion. WCAG 2.2.2 (Pause, Stop, Hide):
  * the lines pause while the pointer is on the hint or the focus in it, Esc hides them (also without a close button,
- * which the console may turn off), and they stop by themselves after their rounds; under reduced motion they never
- * change by themselves. WCAG 1.4.13: what shows on hover stays while the pointer is on the button or on it, and goes
- * with Esc.
+ * which the console may turn off; a screen that can be touched keeps it), they stop by themselves after their rounds,
+ * and a pointer or focus resting on the button sees them once through; under reduced motion they never change by
+ * themselves. WCAG 1.4.13: what shows on hover stays while the pointer is on the button or on it, and goes with Esc.
  *
  * The moving image plays on the tab's first page, for 5 seconds at most after the button shows (a hint or the pointer
  * does not bring it back). A picture button (`avatar`, `avatar-capsule`) shows the hint on hover unless the console
@@ -36,9 +36,17 @@ export const PAUSE_MS = 8000;
 export const ROUNDS = 3;
 export const MOTION_MS = 5000;
 export const LEAVE_MS = 1000;
-/** The hint's way out; a press on a line come less than this ago opens the chat instead of asking it (ms). */
+/** The hint's way out (ms). */
 export const OUT_MS = 180;
-export const GUARD_MS = 400;
+/**
+ * A press asks the line's question only once the line could be read this long, after its fade in (the hint's entry or
+ * a line's change), and the pointer moved onto or within the hint since then; else it was meant for what was there
+ * before (the button's text, the line before), and the chat opens (ms).
+ */
+export const READ_MS = 800;
+/** The fade that makes a line legible: the hint's entry; a line's change (the line before goes, then it comes) (ms). */
+export const IN_MS = 240;
+export const CHANGE_MS = 320;
 
 const FONT = `var(--ga-font,${SYSTEM_FONT})`;
 const SHADOW = "var(--ga-launcher-shadow,0 6px 24px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.12))";
@@ -186,9 +194,21 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   const known = (ships(lang) ? lang : "en") as Locale;
   labelClose();
 
-  const reduce = !!matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const query = (q: string) => (typeof matchMedia == "function" ? matchMedia(q) : null);
+  const motion = query("(prefers-reduced-motion: reduce)");
+  const reduce = !!motion?.matches;
+  // A screen that can be touched (also a laptop with a touch screen): the hint keeps a way to stop its lines (below).
+  const touch = query("(any-pointer: coarse)");
   // The hint's mark for this tab, the loader's: "1" once a hint has shown, was closed, or the chat was opened.
   const key = `m-ai-a:teaser:${options.widgetId}`;
+  // The last line the hint showed in this tab (its number only): a later page goes on from the next one.
+  const lastKey = `m-ai-a:hint-line:${options.widgetId}`;
+  let last = -1;
+  try {
+    last = Number(sessionStorage.getItem(lastKey) ?? -1);
+  } catch {
+    /* storage blocked */
+  }
   const done = () => {
     try {
       return sessionStorage.getItem(key) == "1";
@@ -380,16 +400,19 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
    */
   const texted = capsule || style == "pill";
   const beside = t.teaserPlacement == "beside" || texted;
-  // A close button unless the console turns it off. Lines that change by themselves on a screen without hover keep it:
-  // there nothing else pauses or stops them (WCAG 2.2.2), as Intercom keeps its × always visible on touch screens.
-  const closable = t.teaserClosable !== false || (rotate && !!matchMedia?.("(hover: none)").matches);
-  const own = hintLines.length > 0 && (t.teaserMode == "rotate" || hover || beside || !closable);
+  // A close button unless the console turns it off. Lines that change by themselves on a screen that can be touched keep
+  // it (also a laptop with a touch screen, and one that becomes one): a finger cannot hover to pause them, so it is the
+  // way to stop them (WCAG 2.2.2), as Intercom keeps its × always visible on touch screens.
+  const closable = () => t.teaserClosable !== false || (rotate && !!touch?.matches);
+  const own = hintLines.length > 0 && (t.teaserMode == "rotate" || hover || beside || t.teaserClosable === false);
   let hint: HTMLDivElement | null = null;
   let box: HTMLSpanElement | null = null;
   /** The hint on its way out: removed at the end of its exit. */
   let out: ReturnType<typeof setTimeout> | undefined;
-  /** When its line came: a press on a line that has just come is a press meant for what was there (the chat opens). */
-  let since = 0;
+  /** When the line on screen became legible, and when the pointer last moved onto or on the hint (`aimed`, READ_MS). */
+  let legible = 0;
+  let aimed = -1;
+  const now = () => performance.now();
   /** Where the visitor is: the pointer on the button, the keyboard focus on it, the pointer on the hint, the focus in it. */
   let onButton = false;
   let focused = false;
@@ -405,22 +428,29 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   let veto = false;
   const asks = (i: number) => i > 0 || !greeting;
   const seq = hintSequence(
-    { lines: hintLines.length, auto: still || !own ? "none" : rotate ? "rotate" : "once", hover, moves: rotate, delay, line: LINE_MS, pause: PAUSE_MS, rounds: ROUNDS, leave: LEAVE_MS },
-    { show, hide },
-    { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id as number), now: () => Date.now() },
+    { lines: hintLines.length, auto: still || !own ? "none" : rotate ? "rotate" : "once", hover, moves: rotate, delay, line: LINE_MS, pause: PAUSE_MS, rounds: ROUNDS, leave: LEAVE_MS, last },
+    { show, hide, started: remember },
+    { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id as number), now },
   );
   // Closed under the pointer (veto): the pointer still counts as there until it moves off the button, so the hint the
   // visitor just closed does not come back under it once the hint's own place is gone.
   const sync = () => seq.point(onButton || focused || onHint || focusIn || veto, onHint || focusIn);
 
-  /** Line `at` in the hint, made when there is none or brought back while it was going. */
-  function show(at: number, auto: boolean) {
-    if (!canShow()) return;
+  /** Line `at` in the hint, made when there is none or brought back while it was going; false when it cannot show. */
+  function show(at: number, auto: boolean): boolean {
+    if (!canShow()) return false;
     // It has shown by itself: later pages of the tab do not start it again.
     if (auto) remember();
+    try {
+      sessionStorage.setItem(lastKey, String(at));
+    } catch {
+      /* storage blocked */
+    }
     clearTimeout(out);
+    const fresh = !hint || hint.classList.contains("ga-out");
     if (!hint) make(auto);
     hint!.classList.remove("ga-out");
+    hint!.inert = false;
     const spans = box!.children;
     for (let i = 0; i < spans.length; i++) spans[i]!.classList.toggle("ga-now", i == at);
     // The pill eases to the new line's size (read, then write: one layout).
@@ -432,12 +462,13 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     const text = hint!.firstElementChild!;
     if (asks(at)) text.setAttribute("aria-describedby", "ga-ask");
     else text.removeAttribute("aria-describedby");
-    since = Date.now();
+    legible = now() + (motion?.matches ? 0 : fresh ? IN_MS : CHANGE_MS);
     paint();
+    return true;
   }
   function make(auto: boolean) {
     const h = (hint = document.createElement("div"));
-    h.className = `ga-teaser${beside ? " ga-teaser-side" : ""}${closable ? " ga-x" : ""}`;
+    h.className = `ga-teaser${beside ? " ga-teaser-side" : ""}`;
     // A single line started by itself is a status message; lines that change are never read out one by one.
     if (auto && !rotate) h.setAttribute("role", "status");
     const body = document.createElement("button");
@@ -453,10 +484,12 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     }
     body.append(box);
     // The greeting opens the chat; a question is asked, through the API a site's own button uses. The hint goes at once
-    // (the chat's code may still be on its way) and nothing starts by itself any more in this tab.
+    // (the chat's code may still be on its way) and nothing starts by itself any more in this tab. A press with the
+    // pointer asks only a line read and aimed at (READ_MS); one from the keyboard was chosen there.
     body.addEventListener("click", (e) => {
       const at = seq.at;
-      const question = asks(at) && !(e.detail && Date.now() - since < GUARD_MS) ? hintLines[at]! : "";
+      const read = !e.detail || (now() - legible >= READ_MS && aimed >= legible);
+      const question = asks(at) && read ? hintLines[at]! : "";
       remember();
       seq.end();
       if (question) api.ask(question);
@@ -467,29 +500,19 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     ask.id = "ga-ask";
     ask.hidden = true;
     ask.textContent = ASK_TEXTS[known];
-    h.append(body);
-    if (closable) {
-      const close = document.createElement("button");
-      close.type = "button";
-      close.className = "ga-teaser-close";
-      close.textContent = "×";
-      close.setAttribute("aria-label", LAUNCHER_TEXTS[known][1]);
-      close.addEventListener("click", () => {
-        hush();
-        remember();
-        seq.dismiss();
-      });
-      h.append(close);
-    }
-    h.append(ask);
+    h.append(body, ask);
+    closer(h);
     h.addEventListener("pointerenter", (e) => {
       if (e.pointerType == "touch") return;
       onHint = true;
       px = e.clientX;
       py = e.clientY;
+      aimed = now();
       sync();
     });
-    h.addEventListener("pointermove", (e) => ((px = e.clientX), (py = e.clientY)), { passive: true });
+    h.addEventListener("pointermove", (e) => ((px = e.clientX), (py = e.clientY), (aimed = now())), { passive: true });
+    // A finger or a pen lands where it aims (a touch brings no hint by hovering): its press counts as aimed.
+    h.addEventListener("pointerdown", (e) => e.pointerType != "mouse" && (aimed = now()), { passive: true });
     h.addEventListener("pointerleave", (e) => {
       if (e.pointerType == "touch") return;
       onHint = false;
@@ -525,17 +548,36 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
       void box.offsetWidth;
     }
   }
+  /** The close button where the hint has one (closable), placed or taken away when the screen changes. */
+  function closer(h: HTMLDivElement) {
+    const x = h.querySelector(".ga-teaser-close");
+    h.classList.toggle("ga-x", closable());
+    if (!closable()) return void x?.remove();
+    if (x) return;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "ga-teaser-close";
+    close.textContent = "×";
+    close.setAttribute("aria-label", LAUNCHER_TEXTS[known][1]);
+    close.addEventListener("click", () => {
+      hush();
+      remember();
+      seq.dismiss();
+    });
+    h.querySelector(".ga-teaser-text")!.after(close);
+  }
   /** The hint goes: it leaves the way it came (back into the button's text), then is removed. */
   function hide() {
     const h = hint;
     if (!h) return;
     h.classList.add("ga-out");
-    // The focus does not stay on a hint that is going (as when it was removed at once); the keyboard's way out gives
-    // it to the button.
+    // The focus does not stay on a hint that is going (as when it was removed at once), and Tab does not reach it; the
+    // keyboard's way out gives the focus to the button.
     if (h.contains(root.activeElement)) (root.activeElement as HTMLElement).blur();
+    h.inert = true;
     if (from) box!.style.width = `${Math.max(0, from - pad)}px`;
     clearTimeout(out);
-    if (reduce) gone(h);
+    if (motion?.matches) gone(h);
     else out = setTimeout(() => gone(h), OUT_MS);
   }
   function gone(h: HTMLDivElement) {
@@ -661,14 +703,24 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     if (from) give();
   };
   document.addEventListener("keydown", onKey, true);
-  // No timer runs while the tab is hidden: the hint goes on where it was when the visitor comes back.
+  // No timer runs while the tab is hidden, also a page opened in a background tab: the hint goes on where it was when
+  // the visitor comes back.
   const onVisible = () => seq.freeze(document.visibilityState == "hidden");
   document.addEventListener("visibilitychange", onVisible);
+  onVisible();
+  // Motion reduced meanwhile: nothing changes by itself any more. A screen that becomes touchable: the × comes.
+  const onMotion = () => motion?.matches && seq.calm();
+  const onTouch = () => hint && closer(hint);
+  motion?.addEventListener?.("change", onMotion);
+  touch?.addEventListener?.("change", onTouch);
   // Removed with the widget (the React package destroys it and starts it again on the same page).
   const destroy = api.destroy;
   api.destroy = () => {
     document.removeEventListener("keydown", onKey, true);
     document.removeEventListener("visibilitychange", onVisible);
+    motion?.removeEventListener?.("change", onMotion);
+    touch?.removeEventListener?.("change", onTouch);
+    lift();
     seq.end();
     destroy();
   };

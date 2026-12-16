@@ -4,13 +4,15 @@
  *
  * One sequence of lines, whoever brings the hint: the rotation that starts by itself, and the pointer or the keyboard
  * focus on the button. Each time the hint comes back it goes on from the line after the last one shown, so the same
- * line never comes back twice in a row. While the pointer or the focus is on the button the lines go on changing; on
- * the hint itself the line stays (it is read and pressed there). Let go, a line gets its full time again; left alone, the
- * hint finishes its line and goes, a second at least after the pointer left.
+ * line never comes back twice in a row. While the pointer or the focus rests on the button, the lines change once
+ * through (where the pointer brings the hint), then the last one stays; on the hint itself the line stays (it is read
+ * and pressed there). Let go, a line gets its full time again; left alone, the hint finishes its line and goes, a second
+ * at least after the pointer left.
  *
  * WCAG 2.2.2 (Pause, Stop, Hide), for the lines that change by themselves: they pause while the pointer is on the hint
- * or the focus in it, the close button or Esc hides them, and they stop by themselves after their rounds. Nothing
- * changes by itself when the visitor reduces motion (`moves` false): the hint then shows one line until it goes.
+ * or the focus in it, the close button or Esc hides them, they stop by themselves after their rounds, and what one
+ * hover brings stops after one pass. Nothing changes by itself when the visitor reduces motion (`moves` false, also when
+ * it is turned on meanwhile): the hint then shows one line until it goes.
  */
 
 /** The phases of the hint, for tests and the console's preview. */
@@ -31,11 +33,18 @@ export interface HintOptions {
   pause: number;
   rounds: number;
   leave: number;
+  /** The last line shown earlier in the tab (a later page goes on from the next one); absent or -1: none. */
+  last?: number;
 }
 
 export interface HintView {
-  /** Shows line `at`: in a hint that is not there yet, or in place of the line shown. `auto`: started by itself. */
-  show(at: number, auto: boolean): void;
+  /**
+   * Shows line `at`: in a hint that is not there yet, or in place of the line shown. `auto`: started by itself. False when
+   * nothing could be drawn (the chat is open, the button hidden): the hint then counts as not there.
+   */
+  show(at: number, auto: boolean): boolean;
+  /** The timed part has taken over the hint the pointer brought (it counts as shown by itself). */
+  started?(): void;
   /** The hint goes (with its own way out). */
   hide(): void;
 }
@@ -57,13 +66,15 @@ export interface HintSequence {
   end(): void;
   /** The tab is hidden: no timer runs; shown again, each one goes on with the time it had left. */
   freeze(hidden: boolean): void;
+  /** Motion reduced meanwhile: nothing changes by itself any more; the line on screen stays until it goes. */
+  calm(): void;
   readonly at: number;
   readonly visible: boolean;
   readonly phase: HintPhase;
 }
 
-/** A timer that knows its end, so it can be shortened, kept or frozen. */
-function slot(clock: HintClock) {
+/** A timer that knows its end, so it can be shortened, kept or frozen; started while frozen, it keeps its time. */
+function slot(clock: HintClock, frozen: () => boolean) {
   let id: unknown;
   let end = 0;
   let fn: (() => void) | null = null;
@@ -75,6 +86,7 @@ function slot(clock: HintClock) {
       s.stop();
       fn = f;
       s.kind = kind;
+      if (frozen()) return void (left = ms);
       end = clock.now() + ms;
       id = clock.set(() => {
         id = undefined;
@@ -115,7 +127,7 @@ function slot(clock: HintClock) {
 export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): HintSequence {
   const n = Math.max(1, o.lines);
   /** The line on screen, or the last one shown (-1: none yet). */
-  let at = -1;
+  let at = Number.isInteger(o.last) && o.last! >= 0 && o.last! < n ? o.last! : -1;
   let visible = false;
   /** The timed part: waiting for its delay, in a round, between rounds, or over. */
   let auto: "wait" | "round" | "pause" | "off" = "off";
@@ -123,19 +135,25 @@ export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): 
   let inRound = 0;
   let over = false;
   let held = false;
+  /** The changes of line one arrival of the pointer or the focus may still bring (one pass, then the last line stays). */
+  let budget = 0;
   /** The single line started by itself stays until it is closed or followed. */
   let stay = false;
   let closed = false;
   let ended = false;
   let hidden = false;
-  const line = slot(clock);
-  const timed = slot(clock);
+  const line = slot(clock, () => hidden);
+  const timed = slot(clock, () => hidden);
 
-  const put = (by: boolean) => {
+  /** The next line, shown; where nothing could be drawn, the line stays the last one shown. */
+  function step(by: boolean, to = (at + 1) % n): boolean {
+    if (!view.show(to, by)) return false;
+    at = to;
     visible = true;
-    view.show(at, by);
-  };
-  const next = () => (at = (at + 1) % n);
+    return true;
+  }
+  /** Under the resting pointer or focus, a change of line uses one of the arrival's. */
+  const moves = () => o.moves && (!over || held || budget > 0);
   function gone() {
     line.stop();
     stay = false;
@@ -147,7 +165,7 @@ export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): 
   /** The time of the line on screen, from what is going on now. */
   function pace() {
     if (!visible || held || stay || hidden) return void (hidden || line.stop());
-    if (auto == "round" || (over && o.moves)) {
+    if (moves() && (auto == "round" || over)) {
       // Back on the button after the pointer left: the line's own time again, not the linger's.
       if (!line.on || line.kind == "leave") line.start(done, o.line, "line");
       return;
@@ -158,11 +176,12 @@ export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): 
   }
   /** The line's time is over: the next line, the end of a round, or the hint goes. */
   function done() {
+    // A change under the resting pointer or focus uses one of the arrival's.
+    const spend = () => over && (budget = Math.max(0, budget - 1));
     if (auto == "round") {
-      if (inRound < n) {
-        next();
+      if (inRound < n && step(true)) {
         inRound++;
-        put(true);
+        spend();
         return pace();
       }
       rounds++;
@@ -170,12 +189,8 @@ export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): 
       auto = rounds < o.rounds ? "pause" : "off";
       if (auto == "pause") timed.start(begin, o.pause);
     }
-    if (over && o.moves) {
-      next();
-      put(false);
-      return pace();
-    }
-    if (over) return pace();
+    if (over && moves() && step(false)) return spend(), pace();
+    if (over && visible) return pace();
     gone();
   }
   /** The delay or a pause is over: a round starts (on the line after the last one shown), or the single line shows. */
@@ -186,16 +201,16 @@ export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): 
     if (o.auto == "once") {
       auto = "off";
       // Shown on hover meanwhile: that line stays as the single one.
-      if (!visible) (at = 0), put(true);
+      if (visible) view.started?.();
+      else if (!step(true, 0)) return;
       stay = true;
       return line.stop();
     }
     auto = "round";
     inRound = 1;
-    if (!visible) {
-      next();
-      put(true);
-    }
+    if (visible) view.started?.();
+    // Where it cannot be drawn now, the round counts as shown: the rounds stay a limit.
+    else if (!step(true)) return (inRound = n), done();
     pace();
   }
 
@@ -210,10 +225,9 @@ export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): 
       over = on || h;
       held = h;
       // Only a new arrival brings it: closed under the pointer, it comes back once the pointer has left and come again.
-      if (over && !was && !visible && o.hover) {
-        next();
-        put(false);
-      }
+      // One arrival changes the line once through at most, then the last one stays (only where it brings the hint).
+      if (over && !was) budget = o.hover ? n - 1 : 0;
+      if (over && !was && !visible && o.hover) step(false);
       if (!over && auto == "wait" && !timed.on) timed.start(begin, o.leave);
       pace();
     },
@@ -233,6 +247,14 @@ export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): 
       if (h == hidden) return;
       hidden = h;
       for (const s of [line, timed]) h ? s.freeze() : s.thaw();
+    },
+    calm() {
+      o.moves = false;
+      if (auto == "off") return pace();
+      auto = "off";
+      timed.stop();
+      if (visible) stay = true;
+      pace();
     },
     get at() {
       return at;
