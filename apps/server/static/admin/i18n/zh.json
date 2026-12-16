@@ -182,7 +182,7 @@
 "API settings": "API 设置",
 "Arguments (JSON)": "参数（JSON）",
 "Ask the visitor before each call (each tool can be set apart under Tools)": "每次调用前先问访客（可在“工具”中为每个工具单独设置）",
-"Empty: every approved tool.": "留空：所有已批准的工具。",
+"Tool names, comma-separated. Empty: every approved tool.": "工具名称，用逗号分隔。留空：所有已批准的工具。",
 "Only a person signed in to the console can do this, not an admin key.": "只有登录控制台的人员可以执行此操作，管理密钥不行。",
 "1 tool to approve": "1 个工具待批准",
 "{0} tools to approve": "{0} 个工具待批准",

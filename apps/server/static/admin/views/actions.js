@@ -76,7 +76,7 @@ function actionForm(x) {
     parameters: h("textarea", { name: "parameters", class: "mono", rows: 7, value: JSON.stringify(x?.parameters ?? { type: "object", properties: { orderId: { type: "string", description: tx("Order number") } }, required: ["orderId"] }, null, 2) }),
     headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: x?.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", x.headerNames.join(", ")) : '{ "Authorization": "Bearer …" }' }),
     // Typed in seconds, kept in milliseconds (the API's timeoutMs); the name stays, so the server's refusal lands here.
-    timeoutMs: h("input", { name: "timeoutMs", type: "number", min: 1, max: 30, step: "any", value: msToSeconds(x?.timeoutMs ?? 10000) }),
+    timeoutMs: h("input", { name: "timeoutMs", type: "number", required: true, min: 1, max: 30, step: "any", value: msToSeconds(x?.timeoutMs ?? 10000) }),
     confirm: h("input", { type: "checkbox", checked: x?.confirm ?? false }),
     requireUser: h("input", { type: "checkbox", checked: x?.requireUser ?? false }),
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),

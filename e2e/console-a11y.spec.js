@@ -579,3 +579,10 @@ test("Overview's Quick setup opens one dialog on a double click during a slow re
     release();
   }
 });
+
+test("a line with «?» describes its control by its text alone", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "settings");
+  // Not "… Read more": the «?» is a button of its own.
+  await expect(page.getByRole("checkbox", { name: "Weekly insights digest" })).toHaveAccessibleDescription("Every week, sends the main questions to your webhooks.");
+});

@@ -189,7 +189,7 @@ function mcpForm(x) {
       f.headers,
       x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : tx("For example an API key."),
     ),
-    field(tx("Allowed tools"), f.allowedTools, tx("Empty: every approved tool.")),
+    field(tx("Allowed tools"), f.allowedTools, tx("Tool names, comma-separated. Empty: every approved tool.")),
     h("label", { class: "check" }, f.confirm, tx("Ask the visitor before each call (each tool can be set apart under Tools)")),
     h("label", { class: "check" }, f.requireUser, tx("Signed-in users only")),
     h("label", { class: "check" }, f.enabled, tx("Server enabled")),

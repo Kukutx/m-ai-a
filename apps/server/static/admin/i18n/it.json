@@ -182,7 +182,7 @@
 "API settings": "Impostazioni dell'API",
 "Arguments (JSON)": "Argomenti (JSON)",
 "Ask the visitor before each call (each tool can be set apart under Tools)": "Chiedi conferma al visitatore prima di ogni chiamata (ogni strumento si può impostare a parte in Strumenti)",
-"Empty: every approved tool.": "Vuoto: tutti gli strumenti approvati.",
+"Tool names, comma-separated. Empty: every approved tool.": "Nomi degli strumenti, separati da virgole. Vuoto: tutti quelli approvati.",
 "Only a person signed in to the console can do this, not an admin key.": "Può farlo solo una persona che ha effettuato l'accesso alla console, non una chiave di amministrazione.",
 "1 tool to approve": "1 strumento da approvare",
 "{0} tools to approve": "{0} strumenti da approvare",

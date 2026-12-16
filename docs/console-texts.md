@@ -91,15 +91,20 @@ MCP server); «Invita» adds a person; «Elimina» deletes a thing, «Rimuovi» 
 
 - Classic console, `lib/ui.js`: `field(label, input, hint, more)`: `hint` is the one line, `more` the text behind
   «?»; with `more` the control is named by its label alone and reads `hint` as its description, and without a `hint`
-  the «?» sits beside the label. `helpLine(text, more, cls)` gives a line on a page or in a dialog with its «?»;
-  `helpToggle` is the «?» alone, for a layout of its own. The editors in categories (`lib/sections.js`) still cut a hint that runs past one line,
+  the «?» sits beside the label; `showHint(label, show)` hides a hint with its «?» where it does not apply.
+  `helpLine(text, more, cls)` gives a line on a page or in a dialog with its «?»; `helpToggle` is the «?» alone, for
+  a layout of its own. The editors in categories (`lib/sections.js`) still cut a hint that runs past one line,
   with «?» to read it, as a safety net: a hint written by these rules never needs it.
 - Dialogs: `modal(title, form)` has the × (named Close) at the top; `formActions(primaryButton)` ends the form with
   «Annulla» and the primary button, bottom-right. `confirmAction(message, actionLabel, { details })` takes the
-  message's question as the title and the rest as the line under it.
+  message's question as the title and the rest as the line under it; with values, pass `ask(tx("template"), …values)`,
+  so a value's own «?» or «. » (a page title, «Uff. Tributi») stays inside the title. A secret shown once
+  (`secretBox`) asks before its dialog closes until it is copied.
 - Words from values, `lib/words.js` (no page needed, tested in `consoleWords.test.ts`): `splitQuestion`,
   `utcMidnightClock` (when a daily count starts again, on the reader's clock), `msToSeconds` / `secondsToMs`,
-  `accessChoice` / `accessTags` behind `accessChooser` (`lib/ui.js`). `typeName` gives a model type's name.
+  `accessChoice` / `accessTags` behind `accessChooser` (`lib/ui.js`; an API key's choices, which always include
+  everyone's knowledge, are `keyAccessChoice` / `keyAccessTags`), `groupsProblem` (no group, or `public` / `users`
+  typed as a group), `askParts` behind `ask`. `typeName` gives a model type's name.
 - New console: the same rules. `apps/console/DESIGN.md` covers its components.
 - Every changed text changes in every catalog that has it (`apps/server/static/admin/i18n/*.json`,
   `apps/console/src/i18n/it/*.json`) and where `docs/guide/` quotes it. `console-i18n.test.ts` and

@@ -1126,7 +1126,8 @@ export function typeName(alias) {
 export function helpLine(line, more, cls = "muted small", id = undefined) {
   if (!more) return h("p", { class: cls, id }, line);
   const { button, text } = helpToggle(more, { tag: "p", cls: `${cls} help-text` });
-  return h("div", { class: "help-block" }, h("p", { class: `${cls} hint-line`, id }, h("span", {}, line), button), text);
+  // The id names the text alone: a control described by it does not read the «?» as part of it.
+  return h("div", { class: "help-block" }, h("p", { class: `${cls} hint-line` }, h("span", { id }, line), button), text);
 }
 
 /**

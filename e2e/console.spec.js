@@ -1129,6 +1129,7 @@ test("accepts a shorter API list after showing what it removes", async ({ page, 
       await expect(dialog.getByRole("listitem")).toHaveCount(0);
       // Only the × (named Close) to act on.
       await expect(dialog.getByRole("button")).toHaveCount(1);
+      await expect(dialog.getByRole("button").first()).toHaveAccessibleName("Close");
       await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
       await expectAccessible(page);
       await dialog.getByRole("button", { name: "Close" }).click();
@@ -2320,4 +2321,13 @@ test("offers the quality tests again when another model answers first: turned of
   expect((await (await page.request.get(`/v1/admin/evals/${suite.id}/runs`, { headers: auth })).json()).items).toEqual([]);
   await page.request.delete(`/v1/admin/assistants/${a.id}`, { headers: auth });
   for (const c of [first, second]) await page.request.delete(`/v1/admin/model-connections/${c.id}`, { headers: auth });
+});
+
+test("an action's timeout left empty is asked for in the form, not refused in milliseconds", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "actions");
+  await page.getByRole("button", { name: "New action" }).click();
+  const timeout = page.getByRole("dialog", { name: "New action" }).getByRole("spinbutton", { name: "Timeout (seconds)" });
+  await timeout.fill("");
+  expect(await timeout.evaluate((el) => el.validity.valueMissing)).toBe(true);
 });
