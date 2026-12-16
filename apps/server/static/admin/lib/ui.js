@@ -1013,7 +1013,9 @@ export function field(label, input, hint, more) {
       input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), shown.id].filter(Boolean).join(" "));
     }
   }
-  return h("label", {}, name, input, h("span", { class: "hint-line" }, shown ?? h("span", { class: "hint" }), button), text);
+  // Without a hint the «?» sits beside the label, not alone on a line under the field.
+  if (!shown) return h("label", {}, h("span", { class: "label-line" }, name, button), input, text);
+  return h("label", {}, name, input, h("span", { class: "hint-line" }, shown, button), text);
 }
 
 let helps = 0;

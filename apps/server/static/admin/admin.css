@@ -816,6 +816,8 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* Help under a field in one line; «?» or the focus in the field shows the rest. */
 .hint-line{display:flex;align-items:flex-start;gap:6px;min-width:0}
+.label-line{display:flex;align-items:center;gap:6px;min-width:0}
+.label-line>.hint-more{margin-top:0}
 .hint-line>:first-child{flex:1;min-width:0}
 .check-hint+.hint-more,.hint-line>.check-hint{margin-left:0}
 .hint-line:has(>.check-hint){margin-left:24px}
