@@ -8,6 +8,17 @@ const html = (md: string, citation?: (n: number) => Node | null) => {
   return div;
 };
 
+/**
+ * Milliseconds of CPU time this thread spends in `run`, for the bounds on rendering time: the clock's time also counts
+ * the time other processes held the CPU on a busy machine, which says nothing of the code.
+ */
+const cpuMs = (run: () => void) => {
+  const start = process.threadCpuUsage();
+  run();
+  const used = process.threadCpuUsage(start);
+  return (used.user + used.system) / 1000;
+};
+
 const sup = (n: number) => Object.assign(document.createElement("sup"), { textContent: String(n) });
 /** The text of each group kept on one line (a citation marker with what goes with it). */
 const groups = (md: string) => [...html(md, sup).querySelectorAll("span")].filter((s) => s.style.whiteSpace === "nowrap").map((s) => s.textContent);
@@ -318,11 +329,7 @@ describe("links", () => {
   it("renders a long run of backticks quickly", () => {
     // Took 6.6 s with a regex for code spans (cubic time).
     const run = `x ${"`".repeat(4000)}`;
-    for (const src of [run, "a`".repeat(3000), "``x".repeat(2000) + "`", `${"*a ".repeat(1500)}`, ":[".repeat(3000)]) {
-      const start = performance.now();
-      html(src);
-      expect(performance.now() - start).toBeLessThan(250);
-    }
+    for (const src of [run, "a`".repeat(3000), "``x".repeat(2000) + "`", `${"*a ".repeat(1500)}`, ":[".repeat(3000)]) expect(cpuMs(() => html(src))).toBeLessThan(250);
     expect(html(run).textContent).toBe(run);
   });
 
@@ -417,8 +424,6 @@ describe("collapseCitations (1.0.50)", () => {
 
   it("takes linear time on a long answer", () => {
     const long = "Parola [1] ".repeat(20_000);
-    const t = performance.now();
-    collapseCitations(long);
-    expect(performance.now() - t).toBeLessThan(200);
+    expect(cpuMs(() => collapseCitations(long))).toBeLessThan(200);
   });
 });

@@ -397,9 +397,10 @@ describe.skipIf(!DB)("checks of suggested questions while other work goes on (po
       await closed;
     });
     await holding;
-    const waiting = async () => (await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 4242 AND NOT granted`).length;
+    // Only this database's sessions: others on the same server (tests run beside this one) must not count.
+    const waiting = async () => (await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 4242 AND NOT granted AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())`).length;
     return {
-      waiting: (n: number) => expect.poll(waiting).toBe(n),
+      waiting: (n: number) => expect.poll(waiting, { timeout: 5000 }).toBe(n),
       open,
       end: async () => {
         open();
@@ -475,9 +476,10 @@ describe.skipIf(!DB)("checks of suggested questions while other work goes on (po
         await new Promise<void>((r) => (release = r));
       });
       await held;
-      const waiting = async () => (await reader`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('tuple', 'transactionid')`).length;
+      // This database's sessions only; up to 5 s for the first save to reach its read on a loaded machine.
+      const waiting = async () => (await reader`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('tuple', 'transactionid') AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())`).length;
       const first = admin("PATCH", `/assistants/${a.id}`, { greeting: "Salve", suggestions: ["Orari", "Dove si ritira la carta d'identità?"], sourceIds: [src1] }, 200);
-      await expect.poll(waiting).toBe(1);
+      await expect.poll(waiting, { timeout: 5000 }).toBe(1);
       const others = [
         admin("PATCH", `/assistants/${a.id}`, { name: "Turni rinominato" }, 200),
         admin("POST", `/assistants/${a.id}/suggestions`, { text: "Dove si paga la TARI?" }, 200),

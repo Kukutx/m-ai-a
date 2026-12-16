@@ -4,6 +4,7 @@ import { api, busy, confirmAction, errorText, fmtDate, fmtDuration, fmtElapsed, 
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
+import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
 
 /** Visitor kinds and answer states as the API names them. */
@@ -92,7 +93,10 @@ export async function conversations(main) {
         { "data-label": tx("Conversation") },
         h("button", { class: "btn cell-btn", type: "button", title: c.title ? maskedText(c.title).slice(0, 500) : undefined, onclick: () => transcript(c) }, h("span", { class: "clamp", dir: "auto", text: c.title ? maskedText(c.title) : tx("(untitled)") })),
         c.handoffRequestedAt ? [" ", h("span", { class: endedBadge(c), text: endedText(c) ?? tx("Handoff requested") })] : null,
-        h("div", { class: "small muted ellipsis", title: c.subjectId, dir: "ltr" }, `${SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind} · `, h("span", { class: "mono", text: c.subjectId })),
+        // A person on a channel by name and number (to those who may reply), not by the conversation's inner id.
+        c.channel
+          ? h("div", { class: "small muted ellipsis", dir: "auto", text: personText(c.channel) })
+          : h("div", { class: "small muted ellipsis", title: c.subjectId, dir: "ltr" }, `${SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind} · `, h("span", { class: "mono", text: c.subjectId })),
       ),
       h("td", { "data-label": tx("Site") }, fromText(src, c) ? h("span", { class: "row", style: "gap:6px;flex-wrap:nowrap" }, siteDot(c.widgetId), h("span", { class: "small", dir: "auto", text: fromText(src, c) })) : null),
       h("td", { "data-label": tx("Messages"), text: fmtNumber(c.messageCount) }),
@@ -178,32 +182,49 @@ async function transcript(c) {
   const body = h("div", {}, h("p", { class: "muted", text: tx("Loading…") }));
   modal(c.title ? maskedText(c.title) : tx("Conversation"), body, { wide: true });
   try {
-    const [page, traces] = await Promise.all([api("GET", `/conversations/${c.id}/messages?limit=200`), runTraces(c.id, true)]);
+    // On a channel (1.0.52), what became of each text sent: a reply withdrawn or not delivered does not read as sent.
+    const [page, traces, chan] = await Promise.all([api("GET", `/conversations/${c.id}/messages?limit=200`), runTraces(c.id, true), c.channel ? channelTexts(c.id) : null]);
+    const stopped = !!chan?.thread?.optedOutAt;
     if (!page.items.length) return body.replaceChildren(h("p", { class: "muted", text: tx("This conversation has no messages.") }));
     const wait = waitState(c);
-    body.replaceChildren(
-      wait ? h("p", { class: "small muted", text: `${tx("Request for a person")}: ${wait}` }) : "",
-      ...page.items.map((m, i) => {
-        // An answer's trace; on a visitor's message, its question's when that ended without an answer.
-        const t = traces.get(m.id);
-        const state = m.status !== "complete" ? m.status : m.role === "user" && t ? t.status : null;
-        return h(
+    const message = (m, i) => {
+      // An answer's trace; on a visitor's message, its question's when that ended without an answer.
+      const t = traces.get(m.id);
+      const state = m.status !== "complete" ? m.status : m.role === "user" && t ? t.status : null;
+      // A withdrawn reply was never sent: its text is muted.
+      const texts = m.role !== "user" ? chan?.byMessage.get(m.id) : null;
+      return h(
+        "div",
+        { class: texts?.length && texts.every((o) => o.state === "cancelled") ? "msg withdrawn" : "msg" },
+        h(
           "div",
-          { class: "msg" },
-          h(
-            "div",
-            { class: "who" },
-            m.role === "user" ? tx("Visitor") : m.author ? m.author.name : tx("Assistant"),
-            m.feedback ? [" ", h("span", { class: `badge ${m.feedback === "up" ? "ok" : "bad"}`, text: m.feedback === "up" ? tx("helpful") : tx("not helpful") })] : null,
-            state ? [" ", h("span", { class: "badge warn", text: answerState(state, t) })] : null,
-            traceButton(t),
-            correctButton(page.items, i, c.assistantId, t),
-          ),
-          messageBody(m, t),
-          attachmentThumbs(c.id, m),
-          m.citations.length ? h("div", { class: "small muted", text: tx("Sources: {0}", m.citations.map((x) => `[${x.index}] ${x.title}`).join(" · ")) }) : null,
-        );
-      }),
+          { class: "who" },
+          m.role === "user" ? (c.channel ? personLabel(c.channel) : tx("Visitor")) : m.author ? m.author.name : tx("Assistant"),
+          m.feedback ? [" ", h("span", { class: `badge ${m.feedback === "up" ? "ok" : "bad"}`, text: m.feedback === "up" ? tx("helpful") : tx("not helpful") })] : null,
+          state ? [" ", h("span", { class: "badge warn", text: answerState(state, t) })] : null,
+          traceButton(t),
+          correctButton(page.items, i, c.assistantId, t),
+        ),
+        messageBody(m, t, !!c.channel),
+        attachmentThumbs(c.id, m),
+        m.citations.length ? h("div", { class: "small muted", text: tx("Sources: {0}", m.citations.map((x) => `[${x.index}] ${x.title}`).join(" · ")) }) : null,
+        m.role !== "user" && chan?.byMessage.has(m.id) ? deliveryLine(chan.byMessage.get(m.id), { stopped, sent: true }) : null,
+      );
+    };
+    // The lines the channel sent by itself (who joined, handed back, closed), in their place among the messages.
+    const lines = (chan?.lines ?? []).filter((x) => x[0].createdAt >= page.items[0].createdAt);
+    // In the order they were sent among the replies (who joined goes before the reply it was queued with), by time otherwise.
+    const linesBefore = (m) => {
+      const out = [];
+      const before = (o) => (m === null ? true : chan.order.has(m.id) ? chan.order.get(o.id) < chan.order.get(m.id) : o.createdAt < m.createdAt);
+      while (lines.length && before(lines[0][0])) out.push(eventLine(lines.shift(), "msg-event", { stopped }));
+      return out;
+    };
+    body.replaceChildren(
+      c.channel ? h("p", { class: "small muted", dir: "auto", text: personText(c.channel) }) : "",
+      wait ? h("p", { class: "small muted", text: `${tx("Request for a person")}: ${wait}` }) : "",
+      ...page.items.flatMap((m, i) => [...linesBefore(m), message(m, i)]),
+      ...linesBefore(null),
     );
   } catch (err) {
     body.replaceChildren(notice(errorText(err), true));
@@ -215,10 +236,11 @@ async function transcript(c) {
  * handoff message) says so, instead of an empty bubble; an offer of a person (1.0.47) says what the visitor was asked,
  * after the assistant's words if it wrote any.
  */
-export function messageBody(m, trace) {
+export function messageBody(m, trace, channel = false) {
   if (handedOver(m, trace)) return h("div", { class: "body muted", text: tx("Handed off to a person.") });
   if (offeredPerson(m)) {
-    const asked = h("div", { class: "muted", text: tx("Asked the visitor whether they want to talk to a person.") });
+    // On a channel (1.0.52) whoever writes is a person on WhatsApp or Telegram, not a website's visitor.
+    const asked = h("div", { class: "muted", text: channel ? tx("Asked them whether they want to talk to someone on the team.") : tx("Asked the visitor whether they want to talk to a person.") });
     return h("div", { class: "body", dir: "auto" }, m.content.trim() ? h("div", { text: maskedText(m.content) }) : null, asked);
   }
   return h("div", { class: "body", dir: "auto", text: maskedText(m.content) });

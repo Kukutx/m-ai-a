@@ -4,6 +4,7 @@ import { tx } from "./i18n.js";
 import { account } from "../views/account.js";
 import { actions } from "../views/actions.js";
 import { assistants } from "../views/assistants.js";
+import { channels } from "../views/channels.js";
 import { auditLog } from "../views/audit.js";
 import { conversations } from "../views/conversations.js";
 import { evals } from "../views/evals.js";
@@ -25,7 +26,7 @@ export const GROUPS = () => [
   [null, ["overview"]],
   [tx("Activity"), ["inbox", "hours", "conversations", "insights"]],
   [tx("Build"), ["assistants", "models", "knowledge", "actions", "playbooks", "mcp", "evals"]],
-  [tx("Deploy"), ["widgets", "webhooks"]],
+  [tx("Deploy"), ["widgets", "channels", "webhooks"]],
   [tx("Administration"), ["team", "audit", "settings"]],
 ];
 export const VIEWS = {
@@ -42,6 +43,7 @@ export const VIEWS = {
   mcp: { title: tx("MCP servers"), render: mcpServers, perm: "config:read" },
   evals: { title: tx("Quality tests"), render: evals, perm: "config:read" },
   widgets: { title: tx("Widgets"), render: widgets, perm: "config:read" },
+  channels: { title: tx("Channels"), render: channels, perm: "config:read" },
   webhooks: { title: tx("Webhooks"), render: webhooks, perm: "config:read" },
   team: { title: tx("Team and sign-in"), render: team, perm: "security:manage" },
   audit: { title: tx("Audit log"), render: auditLog, perm: "security:manage" },

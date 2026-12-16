@@ -12,9 +12,9 @@
  */
 import type { Context, Hono } from "hono";
 import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, DraftQuery, ErrorCode, Message, ReleaseRequest } from "@m-ai-a/protocol";
-import type { Actor } from "../../auth/permissions.js";
+import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
-import { adminGetConversation, getAssistant, handoffEnded, insertMessage, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../../db/store.js";
+import { adminGetConversation, channelProvider, getAssistant, handoffEnded, insertMessage, threadOfSubject, toAdminConversation, toConversation, toMessage, VISITOR_WAITING, waitExpiry, type ConversationRow } from "../../db/store.js";
 import { endWait } from "../../runs/handoffWaits.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
 import { operatorName } from "../../runs/handoff.js";
@@ -24,7 +24,8 @@ import { ApiError, conflictBecause, notFound } from "../../lib/errors.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
-const COUNT = "(SELECT count(*) FROM messages m WHERE m.conversation_id = conversations.id) AS message_count";
+const COUNT = "(SELECT count(*) FROM messages m WHERE m.conversation_id = conversations.id) AS message_count, " +
+  "(SELECT cc.provider FROM channel_connections cc WHERE cc.widget_id = conversations.widget_id) AS channel_provider";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -117,17 +118,18 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, { method: "get", path: "/v1/admin/conversations/{id}", tag: A, summary: "Get a conversation (handoff state, assignee)", auth: "admin", response: { status: 200, schema: AdminConversation } },
     async (c) => {
       const [row] = await sql<(ConversationRow & { message_count: string })[]>`
-        SELECT c.*, (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count, ${waitExpiry(sql, "c")}
+        SELECT c.*, (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count, ${waitExpiry(sql, "c")}, ${channelProvider(sql, "c")}
         FROM conversations c WHERE c.tenant_id = ${c.get("tenantId")} AND c.id = ${param(c, "id")}`;
       if (!row) throw notFound("conversation");
-      return c.json(toAdminConversation(row));
+      return c.json(toAdminConversation(row, can(c.get("actor").role, "conversations:reply")));
     });
 
   route(app, {
       method: "post", path: "/v1/admin/conversations/{id}/assign", tag: A, summary: "Take over a conversation",
       description:
         "Switches it to `human` mode: the AI stops answering and the visitor sees that a person joined. A person who was not handling it " +
-        "yet also greets the visitor by themselves (1.0.51), with the organization's take-over greeting (`/saved-replies/greeting`), unless it is off.",
+        "yet also greets the visitor by themselves (1.0.51), with the organization's take-over greeting (`/saved-replies/greeting`), unless it is off. " +
+        "Not on a channel (1.0.52): there the person reads «<name> joined the conversation» from the channel itself.",
       auth: "admin", body: AssignRequest, response: { status: 200, schema: AdminConversation },
     },
     async (c, { body }) => {
@@ -143,21 +145,24 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
             AND (a.author_id = ${actor.id} OR (a.message_id IS NULL AND m.author_name = ${name})) LIMIT 1`).length > 0;
         const row = await takeOver(tx, actor, conv, name, body.force);
         // A new person on the conversation says hello as themselves (never under the team's name: "I'm Support team"
-        // says nothing); taking it over again changes nothing for the visitor.
-        const text = fresh && own && !known ? await greetingFor(tx, row, name) : null;
+        // says nothing); taking it over again changes nothing for the visitor. A person on a channel reads the channel's
+        // own line instead, which goes out only with a reply when their reply window is closed: no second hello.
+        const text = fresh && own && !known && !threadOfSubject(conv.subject_id) ? await greetingFor(tx, row, name) : null;
         const greeting = text ? await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: text, status: "complete", authorName: name, authorId: actor.id }) : null;
         return { before: conv, row, greeting };
       });
       await afterTakeOver(before, row);
       if (greeting) await s.bus.appendConversation(row.id, "message.created", { message: toMessage(greeting) });
-      return c.json(toAdminConversation(row));
+      return c.json(toAdminConversation(row, can(c.get("actor").role, "conversations:reply")));
     });
 
   route(app, {
       method: "post", path: "/v1/admin/conversations/{id}/reply", tag: A, summary: "Reply to the visitor as a person",
       description:
         "Takes the conversation over first if nobody is handling it. 409 (`details.reason: already_handled`) when someone else is: " +
-        "take it over first (assign with `force: true`). The reply reaches the widget immediately.",
+        "take it over first (assign with `force: true`). On a website the reply reaches the widget immediately. On a channel it is " +
+        "sent to the person's messaging app; where the provider has a reply window (WhatsApp: 24 hours after the person's last message) " +
+        "and it is closed, the reply waits for the person to write again: GET /v1/admin/conversations/{id}/channel shows its state.",
       auth: "admin", body: AgentReplyRequest, response: { status: 201, schema: Message },
     },
     async (c, { body }) => {
@@ -231,6 +236,6 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       });
       // Also when nobody had joined: the visitor is no longer waiting.
       if (conv.mode === "human" || handoffEnded(conv) !== handoffEnded(row!)) await announce(row!);
-      return c.json(toAdminConversation(row!));
+      return c.json(toAdminConversation(row!, true));
     });
 }

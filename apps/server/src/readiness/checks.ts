@@ -89,6 +89,21 @@ export interface ReadinessDataFlows {
   weeklyDigest: boolean;
 }
 
+/** A channel widget's connection (channels/store.ts), as the readiness check reads it. */
+export interface ReadinessChannel {
+  provider: string;
+  /** Where its calls go: the origins of the connection's provider addresses (Meta, a partner gateway), sorted. */
+  origins?: string[];
+  /** On: the widget is not paused (the channel's switch). */
+  enabled: boolean;
+  missing: string[];
+  unreadable: boolean;
+  /** The address the provider calls is public https (PUBLIC_BASE_URL), or the adapter needs none (the simulator). */
+  publicHttps: boolean;
+  /** The provider does not hold this server's address for the connection as saved: its calls may not pass. */
+  notRegistered?: boolean;
+}
+
 /** Webhook events that carry no visitors' data; every other event does (a new event counts until listed here). */
 export const VISITOR_DATA_FREE_EVENTS: readonly string[] = ["source.synced", "audit.recorded"];
 
@@ -152,6 +167,10 @@ export interface ReadinessSuggestions {
 export interface ReadinessContext {
   widget: {
     id: string;
+    /** A website widget, or a channel on a messaging service (1.0.52; absent = website). */
+    kind?: "website" | "channel";
+    /** A channel widget's connection, as saved: its adapter, on or off, required fields missing, secrets unreadable. */
+    channel?: ReadinessChannel | null;
     allowedOrigins: string[];
     privacyUrl: string | null;
     /** The notice's address in the other languages the widget offers, where their version has its own (lib/privacyAck.ts languagePrivacyUrls). */
@@ -354,6 +373,11 @@ export const PRIVACY_REVIEW_COVERS: Readonly<Record<string, (ctx: ReadinessConte
   assistant: (ctx) => ctx.assistant.id,
   /** The sites the chat runs on (another site is another context for the data). */
   allowedOrigins: (ctx) => [...ctx.widget.allowedOrigins].sort(),
+  /**
+   * The messaging provider of a channel widget and where its calls go (each a sub-processor of every message: Meta, or
+   * a partner gateway at another address); absent for a website widget.
+   */
+  channel: (ctx) => (ctx.widget.channel ? { provider: ctx.widget.channel.provider, origins: ctx.widget.channel.origins ?? [] } : undefined),
   /** Sub-processors: the models (provider, address, model) that may receive visitors' text. */
   models: (ctx) => [...ctx.dataFlows.models].sort(),
   /** Masking of personal data before it reaches a model. */
@@ -437,11 +461,31 @@ export const CHECKS: CheckDef[] = [
     severity: "blocking",
     page: "widgets",
     fixId: widgetId,
+    // A channel runs on no website.
+    applies: (ctx) => ctx.widget.kind !== "channel",
     evaluate: (ctx) => {
       const origins = ctx.widget.allowedOrigins;
       if (!origins.length) return todo("none");
       if (origins.includes("*")) return todo("any_site");
       return ok(null, { count: origins.length });
+    },
+  },
+  // A channel widget (1.0.52): connected to its provider, with every field it needs, reachable at a public address, on.
+  {
+    id: "channel",
+    severity: "blocking",
+    page: "channels",
+    fixId: widgetId,
+    applies: (ctx) => ctx.widget.kind === "channel",
+    evaluate: (ctx) => {
+      const c = ctx.widget.channel;
+      if (!c) return todo("not_connected");
+      if (c.unreadable) return todo("secrets_unreadable");
+      if (c.missing.length) return todo("missing_fields", { fields: c.missing });
+      if (!c.publicHttps) return todo("not_https");
+      if (!c.enabled) return todo("off");
+      if (c.notRegistered) return todo("not_registered", { provider: c.provider });
+      return ok(null, { provider: c.provider });
     },
   },
   {
@@ -458,7 +502,11 @@ export const CHECKS: CheckDef[] = [
     severity: "blocking",
     page: "widgets",
     fixId: widgetId,
-    evaluate: (ctx) => (ctx.widget.privacyUrl ? ok(null, { url: ctx.widget.privacyUrl }) : todo("missing")),
+    // On a channel the notice is linked in the AI notice that opens each conversation, and set under Channels.
+    evaluate: (ctx) => {
+      const channel = ctx.widget.kind === "channel";
+      return ctx.widget.privacyUrl ? ok(channel ? "channel" : null, { url: ctx.widget.privacyUrl }) : todo(channel ? "channel_missing" : "missing");
+    },
   },
   {
     id: "ai_disclosure",
@@ -537,7 +585,8 @@ export const CHECKS: CheckDef[] = [
     severity: "advice",
     page: "widgets",
     fixId: widgetId,
-    applies: (ctx) => ctx.widget.paused !== null,
+    // A channel's pause is its switch: the channel check says it is off.
+    applies: (ctx) => ctx.widget.paused !== null && ctx.widget.kind !== "channel",
     evaluate: (ctx) => todo("paused", { since: ctx.widget.paused!.at, by: ctx.widget.paused!.by, mode: ctx.widget.paused!.mode }),
   },
   {
@@ -780,7 +829,8 @@ export function assess(def: CheckDef, ctx: ReadinessContext, confirmations: Conf
     tags: def.tags?.filter((t) => ctx.tags.has(t)) ?? [],
     reason: r.reason ?? null,
     params: r.params ?? {},
-    fix: { page: def.page, id: r.fixId !== undefined ? r.fixId : (def.fixId?.(ctx) ?? null) },
+    // A channel widget is set up under Channels, not Widgets.
+    fix: { page: def.page === "widgets" && ctx.widget.kind === "channel" ? "channels" : def.page, id: r.fixId !== undefined ? r.fixId : (def.fixId?.(ctx) ?? null) },
     confirmation,
     fingerprint: holds ? null : current,
     revision: revisions.get(def.id) ?? 0,

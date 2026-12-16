@@ -16,6 +16,7 @@ import type { ConnectionSync } from "../models/connections.js";
 import type { ModelRegistry } from "../models/registry.js";
 import type { RunEventBus } from "../runs/events.js";
 import type { RunExecutor } from "../runs/executor.js";
+import type { ChannelService } from "../channels/core.js";
 
 /** Everything a request handler may use. Built once in main.ts (or a test). */
 export interface Services {
@@ -37,6 +38,8 @@ export interface Services {
   /** Console e-mails; `configured` is false without SMTP_URL. */
   mailer: Mailer;
   ingest: IngestDeps;
+  /** Channels beyond the widget (messaging services, 1.0.52): their webhooks and their worker (started by main.ts). */
+  channels?: ChannelService;
   /** Reads a page of an official website for answers that search them (tests replace it); unset = readOfficialPage. */
   officialReader?: OfficialPageReader;
 }

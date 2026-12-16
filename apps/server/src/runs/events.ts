@@ -13,6 +13,10 @@ const OLD_CHANNEL = "ea_run_events"; // alias until 1.0.48
 const OLD_CONV_CHANNEL = "ea_conversation_events"; // alias until 1.0.48
 /** Emitted when the notification connection is (re)established: notifications may have been missed. */
 const RESYNC = Symbol("resync");
+/** Local event for every conversation event, of any conversation (channels follow the conversations they carry). */
+const ANY_CONVERSATION = Symbol("any-conversation");
+/** Local event for a run whose answer is complete or that ended (channels send the answer). */
+const ANSWER_DONE = Symbol("answer-done");
 /** Most announcements sent in one statement. */
 const ANNOUNCE_BATCH = 500;
 /** Longest wait for the last announcements when the server stops. */
@@ -74,10 +78,10 @@ export class RunEventBus {
   async listen(): Promise<void> {
     this.listening ??= Promise.all([
       this.sql.listen(CHANNEL, (payload) => this.received(payload), () => this.local.emit(RESYNC)),
-      this.sql.listen(CONV_CHANNEL, (payload) => this.local.emit(`conv:${payload}`)),
+      this.sql.listen(CONV_CHANNEL, (payload) => this.conversationHeard(payload)),
       this.sql.listen(OLD_CHANNEL, (payload) => this.received(payload, true)),
       // A conversation notice heard twice only reads the table once more.
-      this.sql.listen(OLD_CONV_CHANNEL, (payload) => this.local.emit(`conv:${payload}`)),
+      this.sql.listen(OLD_CONV_CHANNEL, (payload) => this.conversationHeard(payload)),
     ]);
     await this.listening;
   }
@@ -240,6 +244,16 @@ export class RunEventBus {
 
   private deliver(a: RunAnnouncement): void {
     this.local.emit(a.runId, a);
+    if (a.event && (FINAL.has(a.event.type) || a.event.type === "message.completed")) this.local.emit(ANSWER_DONE, a.runId);
+  }
+
+  /**
+   * Every run whose answer is complete or that ended (message.completed and the final events), on this instance or
+   * another, when the event came with its content: channels follow answers other instances wrote or a reaper ended.
+   */
+  onAnswerDone(fn: (runId: string) => void): () => void {
+    this.local.on(ANSWER_DONE, fn);
+    return () => this.local.off(ANSWER_DONE, fn);
   }
 
   /** `old`: heard on the old channel, where a copy marked n:1 comes from an instance that also notified the new one. */
@@ -266,7 +280,7 @@ export class RunEventBus {
   ): Promise<number> {
     const [row] = await this.sql<{ id: string }[]>`
       INSERT INTO conversation_events (conversation_id, type, data) VALUES (${conversationId}, ${type}, ${this.sql.json(data as never)}) RETURNING id`;
-    this.local.emit(`conv:${conversationId}`);
+    this.conversationHeard(conversationId);
     await this.sql`SELECT pg_notify(${CONV_CHANNEL}, ${conversationId}), pg_notify(${OLD_CONV_CHANNEL}, ${conversationId})`;
     return Number(row!.id);
   }
@@ -282,6 +296,17 @@ export class RunEventBus {
   async lastConversationEventId(conversationId: string): Promise<number> {
     const [r] = await this.sql<{ id: string | null }[]>`SELECT max(id) AS id FROM conversation_events WHERE conversation_id = ${conversationId}`;
     return Number(r?.id ?? 0);
+  }
+
+  private conversationHeard(conversationId: string): void {
+    this.local.emit(`conv:${conversationId}`);
+    this.local.emit(ANY_CONVERSATION, conversationId);
+  }
+
+  /** Every conversation event, on this instance or another (this instance's own may come twice: here and its echo). */
+  onAnyConversation(fn: (conversationId: string) => void): () => void {
+    this.local.on(ANY_CONVERSATION, fn);
+    return () => this.local.off(ANY_CONVERSATION, fn);
   }
 
   onConversation(conversationId: string, fn: () => void): () => void {
