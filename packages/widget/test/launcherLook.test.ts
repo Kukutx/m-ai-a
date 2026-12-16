@@ -740,98 +740,6 @@ describe("the greeting on hover and keyboard focus (teaserOnHover)", () => {
   });
 });
 
-describe("a picture button says what it is: the greeting on hover and keyboard focus by default (1.0.52)", () => {
-  const picture = { launcherStyle: "avatar", iconUrl: STILL, teaser: "Ciao!", teaserDelay: 120 };
-  const capsule = { launcherStyle: "avatar-capsule", launcherLabel: "Chiedi a noi", iconUrl: STILL, teaser: "Ciao!", teaserDelay: 120 };
-  const keyboardFocus = () => {
-    const l = launcher();
-    const matches = l.matches.bind(l);
-    l.matches = (s: string) => s == ":focus-visible" || matches(s);
-    l.focus();
-  };
-
-  it("the picture alone, without the setting: on hover and on keyboard focus, gone 1 s after both have left", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    recordingApp();
-    const outside = document.createElement("button");
-    document.body.appendChild(outside);
-    await load(picture);
-    expect(hint()).toBeNull();
-    pointer(launcher(), "pointerenter");
-    expect(hintText()).toBe("Ciao!");
-    pointer(launcher(), "pointerleave");
-    await vi.advanceTimersByTimeAsync(LEAVE_MS);
-    expect(hint()).toBeNull();
-    keyboardFocus();
-    expect(hintText()).toBe("Ciao!");
-    outside.focus();
-    await vi.advanceTimersByTimeAsync(LEAVE_MS);
-    expect(hint()).toBeNull();
-    // Not the tab's hint: hovering does not use up the hint shown once by itself.
-    expect(sessionStorage.getItem(KEY)).toBeNull();
-  });
-
-  it("the picture with text after its text's ×: on hover, for the rest of the tab", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    recordingApp();
-    await load(capsule);
-    // Pressed with the pointer (from the keyboard the focus goes to the button, and the greeting stays while it is there).
-    host().shadowRoot!.querySelector(".ga-l-label-close")!.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
-    expect(launcher().classList.contains("ga-l-label-off")).toBe(true);
-    pointer(launcher(), "pointerenter");
-    expect(hintText()).toBe("Ciao!");
-    pointer(launcher(), "pointerleave");
-    await vi.advanceTimersByTimeAsync(LEAVE_MS);
-    expect(hint()).toBeNull();
-    // The tab's next page: the text stays closed, the greeting still comes on hover.
-    api().destroy();
-    await load(capsule);
-    expect(launcher().classList.contains("ga-l-label-off")).toBe(true);
-    pointer(launcher(), "pointerenter");
-    expect(hintText()).toBe("Ciao!");
-  });
-
-  it("turned off in the console (false): nothing on hover or focus, on either picture", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    for (const theme of [picture, capsule]) {
-      sessionStorage.clear();
-      sessionStorage.setItem(LABEL_OFF, "1");
-      recordingApp();
-      await load({ ...theme, teaserOnHover: false });
-      pointer(launcher(), "pointerenter");
-      await vi.advanceTimersByTimeAsync(300);
-      expect(hint(), theme.launcherStyle).toBeNull();
-      pointer(launcher(), "pointerleave");
-      keyboardFocus();
-      await vi.advanceTimersByTimeAsync(300);
-      expect(hint(), theme.launcherStyle).toBeNull();
-      api().destroy();
-    }
-  });
-
-  it("not on a round icon or a pill without the setting, nor on a picture without a greeting", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    for (const theme of [
-      // A size makes the server mark the round icon for the styles' file, so the file's rule is what is tested.
-      { launcherStyle: "icon", launcherSize: 64, iconUrl: STILL, teaser: "Ciao!", teaserDelay: 120 },
-      { launcherStyle: "pill", launcherLabel: "Chiedi a noi", teaser: "Ciao!", teaserDelay: 120 },
-      { ...picture, teaser: "" },
-    ]) {
-      sessionStorage.clear();
-      recordingApp();
-      await load(theme);
-      pointer(launcher(), "pointerenter");
-      await vi.advanceTimersByTimeAsync(300);
-      expect(hint(), JSON.stringify(theme)).toBeNull();
-      pointer(launcher(), "pointerleave");
-      keyboardFocus();
-      await vi.advanceTimersByTimeAsync(300);
-      expect(hint(), JSON.stringify(theme)).toBeNull();
-      api().destroy();
-    }
-  });
-});
-
 describe("after the review of 1.0.47", () => {
   const rotating = { teaserMode: "rotate", teaser: "Ciao!", teaserDelay: 2 };
   const capsule = { launcherStyle: "avatar-capsule", launcherLabel: "Chiedi a noi", iconUrl: STILL };
@@ -1285,10 +1193,9 @@ describe("one prompt on the button with text: what a press does (1.0.50)", () =>
     }
   });
 
-  it("without the console's «hint on hover» (teaserOnHover) the pointer changes neither the text nor the shape of a pill, nor of a picture where it is off", async () => {
+  it("without the console's «hint on hover» (teaserOnHover) the pointer changes neither the text nor the shape", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    // A pill without it; the picture with text with it turned off (without it, a picture shows it: 1.0.52).
-    for (const style of [pill, { ...capsule, teaserOnHover: false }]) {
+    for (const style of [capsule, pill]) {
       sessionStorage.clear();
       recordingApp();
       await load({ ...style, teaser: "Ciao!", teaserDelay: 120 });
