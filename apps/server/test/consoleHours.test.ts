@@ -71,7 +71,7 @@ class El {
 }
 
 type View = { hours: Record<string, unknown> | null; status: { open: boolean; opensAt: string | null; closesAt: string | null } | null };
-let statusText: (status: View["status"], timeZone: string, now?: Date) => string;
+let statusText: (status: View["status"], timeZone: string, now?: Date) => string | null;
 let whenText: (iso: string, timeZone: string, now?: Date) => string;
 let stateOf: (hours: Record<string, unknown> | null) => Record<string, unknown> & { weekly: Record<string, { from: string; to: string }[]>; timeZone: string; always: boolean };
 let inputOf: (state: unknown) => { hours: Record<string, unknown> | null };
@@ -134,7 +134,8 @@ const schedule = {
 
 describe("console: operator hours in words", () => {
   it("says the saved state in the schedule's time zone, not the browser's", () => {
-    expect(statusText(null, "UTC", NOW)).toBe("No operator hours: requests for a person are accepted at any time.");
+    // No schedule: the page says it with the choice «At any time», not with a second line.
+    expect(statusText(null, "UTC", NOW)).toBeNull();
     // Closing later today: the time only (17:30 in Rome is 16:30 UTC).
     expect(statusText({ open: true, opensAt: null, closesAt: "2026-12-14T16:30:00Z" }, ROME, NOW)).toBe("Now: someone from the team is available until 17:30.");
     // Closing on another day: the day too.

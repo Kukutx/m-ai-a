@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ settings
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, announce, api, busySubmit, confirmAction, csv, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, notice, safely } from "../lib/ui.js";
+import { accessLabel, announce, api, busySubmit, confirmAction, csv, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, notice, safely, helpLine, formActions } from "../lib/ui.js";
 import { render } from "../lib/nav.js";
 import { isOwner, me } from "../lib/auth.js";
 import { secretBox } from "./widgets.js";
@@ -36,7 +36,7 @@ export async function settings(main) {
     class: "notice warn small",
     style: "margin:0",
     text: owner
-      ? tx("Conversations are never deleted. Personal data should not be kept longer than needed (GDPR): set a retention period.")
+      ? tx("Conversations are kept forever: set a retention period.")
       : tx("Conversations are never deleted. Personal data should not be kept longer than needed (GDPR): ask an Owner to set a retention period."),
   });
   const checkRetention = () => {
@@ -85,8 +85,9 @@ export async function settings(main) {
         !owner
           ? tx("Only an Owner can change how long conversations are kept.")
           : defaults.retentionDays
-            ? tx("90–180 days is recommended. Empty: the server's default ({0}). Deletion is permanent.", days(defaults.retentionDays))
-            : tx("90–180 days is recommended. Empty keeps them forever. Deletion is permanent."),
+            ? tx("90–180 recommended. Empty: the server's default ({0}).", days(defaults.retentionDays))
+            : tx("90–180 recommended. Empty: forever."),
+        owner ? tx("Deletion is permanent. Personal data should not be kept longer than needed (GDPR).") : null,
       ),
       field(
         tx("Daily token budget per widget"),
@@ -95,7 +96,7 @@ export async function settings(main) {
       ),
     ),
     retentionWarning,
-    h("div", {}, h("label", { class: "check" }, digest, tx("Weekly insights digest")), h("p", { id: "digest-hint", class: "muted small check-hint", text: tx("Every 7 days, analyze the week's questions into topics with suggested articles (Insights) and send them to webhooks subscribed to insights.digest, e.g. to post in your team chat.") })),
+    h("div", {}, h("label", { class: "check" }, digest, tx("Weekly insights digest")), helpLine(tx("Every week, sends the main questions to your webhooks."), tx("The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.", tx("The weekly insights digest is ready")), "muted small check-hint", "digest-hint")),
     msg,
     h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
@@ -230,7 +231,7 @@ function eraseCard() {
           }
         }),
     },
-    field(tx("Subject id"), subject, tx("The visitor's ID, as shown in Conversations in the Visitor column.")),
+    field(tx("Subject id"), subject, tx("As shown in Conversations.")),
     out,
     h("div", { class: "row" }, h("button", { class: "btn danger", type: "submit", text: tx("Erase") })),
   );
@@ -266,7 +267,7 @@ function renameKey(k, reload) {
         },
         field(tx("Name"), input, tx("Shown in this list and, while signed in with this key, at the bottom of the menu.")),
         err,
-        h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+        formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
       );
       guardUnsaved(form);
       const dlg = modal(tx("Rename \"{0}\"", k.name), form);

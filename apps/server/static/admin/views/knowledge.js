@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, parseJson, present, safely, technicalDetails } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, parseJson, present, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { answersDialog } from "./answers.js";
@@ -415,7 +415,7 @@ export async function topicsCard(days) {
     card.replaceChildren(
       // Starting an analysis needs knowledge:write; others see only that one is running.
       h("div", { class: "top" }, h("h2", { text: tx("Topics") }), allowed("knowledge:write") ? start : running ? h("span", { class: "muted small", text: tx("Analyzing…") }) : null),
-      h("p", { class: "muted small", text: tx("Visitor questions grouped by what people need, with how each group went. Groups that go badly come first, with the article to write or fix.") }),
+      helpLine(tx("Questions grouped by topic, the hardest first."), tx("Each group shows how it went, with the article to write or fix.")),
       done ? topicsTable(done) : h("p", { class: "muted", text: running ? tx("The first analysis is running…") : tx("No analysis yet.") }),
       ...(latest?.status === "failed" ? [h("div", { class: "notice error" }, tx("The last analysis failed."), technicalDetails(latest.error))] : []),
     );
@@ -539,7 +539,7 @@ async function searchTester() {
     "div",
     { class: "card", style: "margin-top:16px" },
     h("h2", { text: tx("Test search") }),
-    h("p", { class: "muted small", text: tx("The passages an assistant would read for a question (public knowledge plus the access groups you enter). Your website's developers can run the same search through the API.") }),
+    h("p", { class: "muted small", text: tx("The passages the assistant would read for this question.") }),
     h("form", { class: "row", onsubmit: run }, pick, q, groups, h("button", { class: "btn primary", type: "submit", text: tx("Search") })),
     out,
   );
@@ -564,7 +564,7 @@ const SOURCE_TYPES = {
   answers: tx("Verified answers"),
 };
 const ACCESS_HINT = () => tx("Comma-separated. public = everyone; users = anyone signed in; other tags = people whose sign-in lists them among their groups.");
-const DESCRIPTION_HINT = () => tx("What this source holds, in a few words. Search uses it to tell your sources apart.");
+const DESCRIPTION_HINT = () => tx("In a few words: it helps search pick the right source.");
 /** What a source holds, in the admin's words (empty = none). */
 const descriptionInput = (value) =>
   h("textarea", { name: "description", value: value ?? "", rows: 2, maxlength: 500, dir: "auto", placeholder: tx("e.g. Offices: opening hours, addresses, phone numbers and e-mail addresses") });
@@ -581,7 +581,7 @@ function sourceForm(done) {
     sync: syncSelect(24),
   };
   const msg = h("div");
-  const urlField = field(tx("URL"), f.url, tx("Website: the start page; links are followed on the same site under its folder, respecting robots.txt. Sitemap: a sitemap.xml or llms.txt."));
+  const urlField = field(tx("URL"), f.url, tx("The site's start page, or a sitemap."), tx("Links are followed on the same site and under the same folder, respecting robots.txt. Sitemap: a sitemap.xml or llms.txt file."));
   const pagesField = field(tx("Max pages"), f.maxPages);
   const syncField = field(tx("Keep in sync"), f.sync);
   const typeHint = h("p", { class: "muted small" });
@@ -671,7 +671,7 @@ function sourceForm(done) {
     h("div", { class: "two" }, accessField, pagesField),
     syncField,
     msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
   );
   guardUnsaved(form);
   const dlg = modal(tx("Add knowledge"), form);
@@ -731,7 +731,7 @@ function sourceEdit(s) {
     s.type === "suggestions" ? null : field(tx("Access tags"), f.access, tx("Changing tags applies to all stored documents immediately.")),
     crawled ? h("div", { class: "two" }, field(apiBox ? tx("Max items") : tx("Max pages"), f.maxPages), field(tx("Keep in sync"), f.sync)) : null,
     msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
   guardUnsaved(form);
   const dlg = modal(tx("Edit {0}", s.name), form, apiBox ? { wide: true } : undefined);
@@ -1109,7 +1109,7 @@ function uploadDialog(s) {
         }),
     },
     field(tx("Files"), input, tx("PDF, Word (.docx), Markdown, HTML, text, CSV or JSON, up to 20 MB each. A file with the same name replaces the earlier version. Scanned PDFs need OCR first.")),
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Upload") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") })),
     out,
   );
   const dlg = modal(tx("Upload to {0}", s.name), form, { wide: true });

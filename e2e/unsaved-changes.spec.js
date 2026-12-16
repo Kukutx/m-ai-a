@@ -4,7 +4,7 @@
 // is no sign-in: password managers are told not to fill the person's login there.
 import { expect, menuViews, openPage, signIn, test } from "./helpers.js";
 
-const ASK = "You have changes that are not saved. Leave without saving them?";
+const ASK = "Leave without saving your changes?";
 const shown = (page) => page.locator("section.page:not(.pending)");
 const asked = (page) => page.locator("dialog[open]", { hasText: ASK });
 /** Fields a password manager fills: text boxes, password boxes and text areas. */

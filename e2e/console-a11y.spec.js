@@ -202,7 +202,7 @@ test("a dialog being read gives way: leaving the page, another dialog, the page'
     for (const [view, url, ask, other, otherDialog] of [
       ["assistants", item("assistants", assistant.id), () => row(assistant.name).getByRole("button", { name: "Edit" }), () => row(assistant.name).getByRole("button", { name: "History" }), `History of ${assistant.name}`],
       ["assistants", "**/v1/admin/assistant-templates**", () => page.getByRole("button", { name: "Quick setup" }), () => row(assistant.name).getByRole("button", { name: "History" }), `History of ${assistant.name}`],
-      ["widgets", `**/v1/admin/widgets/${widget.id}/snippet`, () => row(widget.name).getByRole("button", { name: "Embed" }), () => row(widget.name).getByRole("button", { name: "Rotate secret" }), "Please confirm"],
+      ["widgets", `**/v1/admin/widgets/${widget.id}/snippet`, () => row(widget.name).getByRole("button", { name: "Embed" }), () => row(widget.name).getByRole("button", { name: "Rotate secret" }), "Rotate the identity secret?"],
     ]) {
       release = await hold(url);
       await openPage(page, view);
@@ -513,7 +513,7 @@ test("a draft kept through a redraw stays unsaved: the next redraw keeps it and 
     // Still not sent: another page asks first.
     await page.locator('.nav [data-view="overview"]').click();
     const ask = page.locator("dialog[open]").last();
-    await expect(ask).toContainText("You have changes that are not saved. Leave without saving them?");
+    await expect(ask).toContainText("Leave without saving your changes?");
     await ask.getByRole("button", { name: "Leave without saving" }).click();
     await expect(page).toHaveURL(/#\/overview$/);
   } finally {

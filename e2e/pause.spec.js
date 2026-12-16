@@ -119,7 +119,7 @@ test("pauses and resumes a widget from the console: the chat hidden, then a noti
     // Resume from the list, then pause again showing a notice.
     await openPage(page, "widgets");
     await row.getByRole("button", { name: "Resume" }).click();
-    await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Resume" }).click();
+    await page.getByRole("dialog", { name: /^Resume "/ }).getByRole("button", { name: "Resume" }).click();
     await expect(row.locator(".badge.warn")).toHaveCount(0);
     await row.getByRole("button", { name: "Pause" }).click();
     await dialog.getByRole("radio", { name: /Show a notice instead/ }).check();
@@ -160,7 +160,7 @@ test("pauses and resumes a widget from the console: the chat hidden, then a noti
     await expect(status).toContainText("Visitors see no chat button.");
     await expect(row).toContainText("Visitors see no chat button.");
     await form.getByRole("button", { name: "Resume" }).click();
-    await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Resume" }).click();
+    await page.getByRole("dialog", { name: /^Resume "/ }).getByRole("button", { name: "Resume" }).click();
     // A pause refuses new questions at once; it does not cut every answer off.
     await expect(status).toContainText("The chat is running. Pause it to refuse new questions at once, for example during an incident.");
     await expect(status.getByRole("button", { name: "Pause" })).toBeVisible();
@@ -219,7 +219,7 @@ test("after Pause or Resume the keyboard stays on the widget's toggle, in the li
     await expect(widgetRow(page, name).getByRole("button", { name: "Resume" })).toBeFocused();
     // Resumed: back to its Pause.
     await page.keyboard.press("Enter");
-    await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Resume" }).click();
+    await page.getByRole("dialog", { name: /^Resume "/ }).getByRole("button", { name: "Resume" }).click();
     await expect(widgetRow(page, name).getByRole("button", { name: "Pause" })).toBeFocused();
 
     // In the form: Pause and Resume hand the focus to the button that takes their place.
@@ -240,7 +240,7 @@ test("after Pause or Resume the keyboard stays on the widget's toggle, in the li
     await expect(change).toBeFocused();
     await box.getByRole("button", { name: "Resume" }).focus();
     await page.keyboard.press("Enter");
-    await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Resume" }).click();
+    await page.getByRole("dialog", { name: /^Resume "/ }).getByRole("button", { name: "Resume" }).click();
     await expect(box.getByRole("button", { name: "Pause" })).toBeFocused();
   } finally {
     await own.remove();
@@ -376,11 +376,11 @@ test("the Resume confirmation shows a notice that stays on the start screen, and
     for (const id of ids) expect((await request.post(`/v1/admin/widgets/${id}/pause`, { headers, data: { mode: "hide" } })).status()).toBe(200);
     await signIn(page);
     await openPage(page, "widgets");
-    const confirm = page.getByRole("dialog", { name: "Please confirm" });
-    // The question as before, alone in its paragraph; what stays, under it.
-    const question = confirm.locator(".confirm > p");
+    const confirm = page.getByRole("dialog", { name: /^Resume "/ });
+    // The question is the title; what follows from it and what stays, under it.
+    const question = confirm.locator(".top h2");
     const stays = confirm.locator(".notice-stays");
-    const ask = (name) => `Resume "${name}"? Visitors can ask the assistant again at once; pages show the chat again within a minute.`;
+    const ask = (name) => `Resume "${name}"?`;
     // Cut at its last whole word within 80 characters, without the semicolon it ends on.
     const shown = 'The «Registry» office is <b>closed</b> for "maintenance" until Monday at 9:00…';
     /** The notice in its box as text (no element made of its markup), with the lead above it and where to remove it. */
@@ -459,7 +459,7 @@ test("the Resume confirmation cuts a long notice at a whole word only when that 
     for (const id of ids) expect((await request.post(`/v1/admin/widgets/${id}/pause`, { headers, data: { mode: "hide" } })).status()).toBe(200);
     await signIn(page);
     await openPage(page, "widgets");
-    const confirm = page.getByRole("dialog", { name: "Please confirm" });
+    const confirm = page.getByRole("dialog", { name: /^Resume "/ });
     const stays = confirm.locator(".notice-stays");
     const box = stays.locator(".tool-text");
     const resume = async (name) => {
@@ -548,11 +548,12 @@ test("the Resume confirmation counts only notices, cuts a notice only past 80 ch
     for (const id of ids) expect((await request.post(`/v1/admin/widgets/${id}/pause`, { headers, data: { mode: "hide" } })).status()).toBe(200);
     await signIn(page);
     await openPage(page, "widgets");
-    const confirm = page.getByRole("dialog", { name: "Please confirm" });
+    const confirm = page.getByRole("dialog", { name: /^Resume "/ });
     const box = confirm.locator(".notice-stays .tool-text");
     const resume = async (key) => {
       await widgetRow(page, W[key][0]).getByRole("button", { name: "Resume" }).click();
-      await expect(confirm.locator(".confirm > p")).toHaveText(`Resume "${W[key][0]}"? Visitors can ask the assistant again at once; pages show the chat again within a minute.`);
+      await expect(confirm.locator(".top h2")).toHaveText(`Resume "${W[key][0]}"?`);
+      await expect(confirm.locator(".confirm > p")).toHaveText("Visitors can ask the assistant again at once; pages show the chat again within a minute.");
     };
     const cancel = () => confirm.getByRole("button", { name: "Cancel" }).click();
 
@@ -635,7 +636,7 @@ test("a form opened before another administrator resumed the widget does not pau
   await signInAs(second, "admin");
   await openPage(second, "widgets");
   await second.locator("tr", { hasText: name }).getByRole("button", { name: "Resume" }).click();
-  await second.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Resume" }).click();
+  await second.getByRole("dialog", { name: /^Resume "/ }).getByRole("button", { name: "Resume" }).click();
   await expect(second.locator("tr", { hasText: name }).locator(".badge.warn")).toHaveCount(0);
   await other.close();
 

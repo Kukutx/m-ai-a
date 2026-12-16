@@ -2,7 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { brandSlug } from "../lib/brand.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readOnly, safely, technicalDetails } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readOnly, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { outboundProblem } from "./webhooks.js";
 
@@ -26,12 +26,11 @@ export async function mcpServers(main) {
       "div",
       { class: "card" },
       h("h2", { text: tx("Use this knowledge from other AI tools") }),
-      h("p", { class: "muted", text: tx("This server is itself an MCP server (Streamable HTTP, protocol versions 2025-03-26 to 2026-07-28). Create an API key with the mcp scope under Settings, then add it to your MCP client:") }),
+      helpLine(tx("Create a key for AI tools in Settings, then add this to your tool:"), tx("Streamable HTTP, protocol versions 2025-03-26 to 2026-07-28. Tools: search_knowledge, ask, get_document, list_sources. The key reads only the knowledge of its access groups."), "muted"),
       h("pre", { text: JSON.stringify({ mcpServers: { [brandSlug()]: { type: "http", url: endpoint, headers: { Authorization: "Bearer ga_mcp_…" } } } }, null, 2) }),
-      h("p", { class: "small muted", text: tx("Tools: search_knowledge, ask, get_document, list_sources. The key's access tags decide which knowledge it can read.") }),
     ),
     h("h2", { text: tx("Connected MCP servers") }),
-    h("p", { class: "muted", text: tx("Give assistants the tools of remote MCP servers (ticketing, CRM, booking, internal APIs). Attach a server to an assistant under Assistants.") }),
+    h("p", { class: "muted", text: tx("External tools your assistants can use: tickets, CRM, bookings.") }),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => mcpForm(null), text: tx("Connect MCP server") })) : "",
     h(
       "div",
@@ -182,19 +181,19 @@ function mcpForm(x) {
           }
         }),
     },
-    h("div", { class: "two" }, field(tx("Name"), f.name, tx("Prefix of its tools (name__tool). {0}", nameRule)), field(tx("Label"), f.title)),
+    h("div", { class: "two" }, field(tx("Name"), f.name, tx("Prefix of its tools, for example helpdesk.", nameRule)), field(tx("Label"), f.title)),
     field(tx("URL (Streamable HTTP endpoint)"), f.url),
     field(
       tx("Headers (JSON, stored encrypted)"),
       f.headers,
-      x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : tx("For example an API key or bearer token for the server."),
+      x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : tx("For example an API key."),
     ),
-    field(tx("Allowed tools"), f.allowedTools, tx("Comma-separated tool names. Empty offers every tool the server lists, once a person approves it under Tools.")),
+    field(tx("Allowed tools"), f.allowedTools, tx("Empty: every approved tool.")),
     h("label", { class: "check" }, f.confirm, tx("Ask the visitor before each call (each tool can be set apart under Tools)")),
     h("label", { class: "check" }, f.requireUser, tx("Signed-in users only")),
     h("label", { class: "check" }, f.enabled, tx("Server enabled")),
     msg,
-    write ? h("div", { class: "row" }, submit) : null,
+    write ? formActions(submit) : null,
   );
   const resetDirty = write ? guardUnsaved(form) : () => {};
   if (!write) readOnly(form);

@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ settings: vendor details (one set for the installation)
 import { LANG, tx } from "../lib/i18n.js";
-import { api, busySubmit, errorNotice, field, fmtDate, guardUnsaved, h, notice } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, field, fmtDate, guardUnsaved, h, notice, helpLine } from "../lib/ui.js";
 
 /** A country by its name in the console's language (the code when the browser has no name for it). */
 function countryName(code) {
@@ -78,7 +78,7 @@ export function vendorCard(view) {
           }
         }),
     },
-    h("p", { class: "muted", text: tx("Who supplies and runs this installation, for the documents a data-protection officer or a tender asks for. One set for the whole server. Leave a field empty until you know it.") }),
+    helpLine(tx("Who supplies and runs this installation, for privacy and tender documents."), tx("One set for the whole server. Leave a field empty until you know it."), "muted"),
     ro ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null,
     h("div", { class: "two" }, field(tx("Legal name"), f.legalName), field(tx("Registered address"), f.address)),
     h(

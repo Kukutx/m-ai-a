@@ -1122,7 +1122,8 @@ test("accepts a shorter API list after showing what it removes", async ({ page, 
       await expect(dialog.getByRole("status")).toHaveText(text);
       await expect(dialog.locator(".notice.error")).toHaveCount(0);
       await expect(dialog.getByRole("listitem")).toHaveCount(0);
-      await expect(dialog.getByRole("button")).toHaveText(["Close"]);
+      // Only the × (named Close) to act on.
+      await expect(dialog.getByRole("button")).toHaveCount(1);
       await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
       await expectAccessible(page);
       await dialog.getByRole("button", { name: "Close" }).click();

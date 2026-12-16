@@ -3,6 +3,7 @@
 import { LANG, LANGS, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
+import { splitQuestion } from "./words.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -339,7 +340,7 @@ const FIELD_LABELS = () => ({
   outputPricePerMillion: tx("Price per million output tokens"),
   contextTokens: tx("Context window (tokens)"),
   model: tx("Model"),
-  aliases: tx("Answers for these aliases"),
+  aliases: tx("Answers for these types"),
   question: tx("Question"),
   signInUrl: tx("Sign-in page address"),
   signInMessage: tx("Message for visitors who are not signed in"),
@@ -355,8 +356,8 @@ const REASONS = {
   origin_format: (f) => tx("{0}: write each website as an address such as https://www.example.com.", f),
   origin_wildcard: (f) => tx("{0}: an address with * must look like https://*.example.com.", f),
   origin_public_suffix: (f) => tx("{0}: * cannot cover a shared ending such as .co.uk or .github.io, where anyone can have a site: use your own domain, such as https://*.example.co.uk.", f),
-  private_external: () => tx("A model outside your network can answer the private alias only when it is marked as trusted with private data."),
-  no_model_left: () => tx("At least one model that can answer now must stay in this alias."),
+  private_external: () => tx("A model outside your network can answer for Private only when it is approved for confidential data."),
+  no_model_left: () => tx("At least one model that can answer now must stay in this type."),
   time_zone: (f) => tx("{0}: not a known time zone (for example Europe/Rome).", f),
   contact_scheme: (f) => tx("{0}: a link must be an https:// address or an e-mail address.", f),
   logo_type: (f) => tx("{0}: the image must be PNG, JPEG or WebP.", f),
@@ -730,7 +731,7 @@ export function markUnsaved(el) {
 export async function mayLeave(within = document) {
   const dirty = dirtyForms(within);
   if (!dirty.length) return true;
-  const ok = await confirmAction(tx("You have changes that are not saved. Leave without saving them?"), tx("Leave without saving"));
+  const ok = await confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving"));
   if (ok) for (const f of dirty) settle(f);
   return ok;
 }
@@ -764,7 +765,7 @@ export function modal(title, content, { wide = false, full = false } = {}) {
   const dlg = h(
     "dialog",
     { "aria-label": title },
-    h("div", { class: "top" }, h("h2", { text: title }), h("button", { class: "btn", type: "button", onclick: close, text: tx("Close") })),
+    h("div", { class: "top" }, h("h2", { text: title }), h("button", { class: "btn icon-btn dlg-close", type: "button", onclick: close, "aria-label": tx("Close"), title: tx("Close") }, icon("close"))),
     h("div", { class: "dlg-body" }, content),
   );
   if (wide) dlg.style.width = "min(900px, calc(100vw - 32px))";
@@ -838,10 +839,13 @@ export function confirmAction(message, actionLabel, { danger = true, details = n
     const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => dlg.close() });
     const act = h("button", { class: `btn ${danger ? "danger-solid" : "primary"}`, type: "button", text: actionLabel, onclick: () => { ok = true; dlg.close(); } });
     const id = `dlg-msg-${++dialogMessages}`;
-    const dlg = modal(tx("Please confirm"), h("div", { class: "confirm" }, h("p", { id, text: message }), details, h("div", { class: "row end" }, cancel, act)));
+    // The question is the title, what follows from it the line under it (docs/console-texts.md, rule 9).
+    const { title, rest } = splitQuestion(message);
+    const dlg = modal(title ?? tx("Please confirm"), h("div", { class: "confirm" }, rest ? h("p", { id, text: rest }) : null, details, h("div", { class: "row end" }, cancel, act)));
     // Screen readers read the message (and its details) with the dialog's name when focus lands on Cancel.
     if (details) details.id ||= `${id}-details`;
-    dlg.setAttribute("aria-describedby", details ? `${id} ${details.id}` : id);
+    const described = [rest ? id : null, details?.id].filter(Boolean).join(" ");
+    if (described) dlg.setAttribute("aria-describedby", described);
     dlg.classList.add("narrow");
     // Leaving the page closes the dialog (see modal), which cancels.
     dlg.addEventListener("close", () => resolve(ok));
@@ -989,10 +993,56 @@ export const opener = (handler, gate = { opening: false }) => {
 };
 
 // ------------------------------------------------------------------ form fields
-/** A labelled control with an optional hint (a text, or an element such as a warning); the control remembers its label for error messages. */
-export function field(label, input, hint) {
+/**
+ * A labelled control with an optional hint (a text, or an element such as a warning) and `more`, the details behind
+ * «?» (docs/console-texts.md); the control remembers its label for error messages.
+ */
+export function field(label, input, hint, more) {
   if (input instanceof HTMLElement && typeof label === "string" && !input.dataset.label) input.dataset.label = label;
-  return h("label", {}, label, input, hint ? h("span", { class: "hint" }, hint) : null);
+  const shown = hint ? h("span", { class: "hint" }, hint) : null;
+  if (!more) return h("label", {}, label, input, shown);
+  const { button, text } = helpToggle(more, typeof label === "string" ? label : "");
+  return h("label", {}, label, input, h("span", { class: "hint-line" }, shown ?? h("span", { class: "hint" }), button), text);
+}
+
+let helps = 0;
+/**
+ * «?» and the text it opens (a disclosure): the details a person reads only when they want them. `tag` and `cls` make
+ * the text match the line it belongs to.
+ */
+export function helpToggle(more, name = "", { tag = "span", cls = "hint help-text" } = {}) {
+  const id = `help-${++helps}`;
+  const text = h(tag, { class: cls, id, hidden: true }, more);
+  const button = h("button", { type: "button", class: "hint-more", "aria-expanded": "false", "aria-controls": id, title: tx("Read more"), "aria-label": name ? tx("More about {0}", name) : tx("Read more"), text: "?" });
+  button.addEventListener("click", (e) => {
+    // Inside a label: the click opens the text, it does not go to the field.
+    e.preventDefault();
+    const open = button.getAttribute("aria-expanded") !== "true";
+    button.setAttribute("aria-expanded", String(open));
+    text.hidden = !open;
+  });
+  return { button, text };
+}
+
+/** The name people see for a model type (the stored alias): Standard, Fast, Private; any other is shown as stored. */
+export function typeName(alias) {
+  return { standard: tx("Standard"), fast: tx("Fast"), private: tx("Private") }[alias] ?? alias;
+}
+
+/** A short line on a page or in a dialog, with its details behind «?» when there are any; `id` names the line (aria-describedby). */
+export function helpLine(line, more, cls = "muted small", id = undefined) {
+  if (!more) return h("p", { class: cls, id }, line);
+  const { button, text } = helpToggle(more, "", { tag: "p", cls: `${cls} help-text` });
+  return h("div", { class: "help-block" }, h("p", { class: `${cls} hint-line`, id }, h("span", {}, line), button), text);
+}
+
+/**
+ * The buttons at the foot of a dialog's form: «Cancel» (it closes the dialog, asking first about unsaved changes)
+ * and the primary button, bottom-right.
+ */
+export function formActions(primary) {
+  const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: (e) => e.currentTarget.closest("dialog")?.querySelector(".top .dlg-close")?.click() });
+  return h("div", { class: "row end form-actions" }, cancel, primary);
 }
 export const lines = (v) => v.split("\n").map((s) => s.trim()).filter(Boolean);
 export const csv = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);

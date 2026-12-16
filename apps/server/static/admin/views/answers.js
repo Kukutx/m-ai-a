@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, showError, formActions } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { saveFile } from "./evals.js";
 
@@ -349,7 +349,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
         : null,
       evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null,
       msg,
-      h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
     ),
     { wide: true },
   );

@@ -823,6 +823,15 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .hint-more{flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;border:1px solid var(--border-strong);background:var(--panel);color:var(--muted);font:600 .75rem/1rem var(--font-text);padding:0;cursor:pointer;text-align:center}
 .hint-more:hover{color:var(--fg);border-color:var(--muted)}
 .hint-more[aria-expanded=true]{background:var(--fill-active);color:var(--active-fg);border-color:transparent}
+/* A short line with its details behind «?» (helpLine); the details open under it. */
+.help-block{margin:0 0 12px}
+.help-block>p{margin:0}
+.help-block>.help-text{margin-top:4px}
+.help-block>p.check-hint{margin:2px 0 0 24px}
+.stat .help-block{margin:0}
+/* Close (×) at the top right of a dialog; the form's Cancel and its main button at the bottom right. */
+.btn.icon-btn{padding:6px;line-height:0}
+.form-actions{margin-top:8px}
 /* Contrast notes beside the accent colour: short lines, the warning with its one-click fix. */
 .accent-note{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:.78125rem;color:var(--muted)}
 .accent-note.warn{color:var(--warn)}

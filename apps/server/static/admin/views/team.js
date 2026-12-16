@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, copyButton, csv, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, copyButton, csv, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { onIdentityChange } from "../lib/session.js";
 
@@ -106,7 +106,7 @@ function scopeDialog(u, widgets) {
     h("label", { class: "check" }, some, tx("Only these sites")),
     list,
     msg,
-    h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
   const dlg = modal(tx("Sites of {0}", who), form);
 }
@@ -376,12 +376,12 @@ function inviteForm({ mail, passwords, sso, firstOwner }) {
           : passwords
             ? mail
               ? tx("They get an e-mail with a link to set their password.")
-              : tx("You get a link to give them, to set their password.")
+              : tx("You get a link to send them.")
             : tx("They sign in with single sign-on using this address."),
       ),
       field(tx("Name"), name),
     ),
-    field(tx("Role"), role, tx("Reserved to owners: managing owners and full-access API keys, single sign-on, the retention period, deleting an assistant or a widget (with their conversations).")),
+    field(tx("Role"), role, null, tx("Only owners can manage owners and full-access API keys, single sign-on and the retention period, and delete an assistant or a widget with its conversations.")),
     msg,
     h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Invite") })),
   );
@@ -401,7 +401,7 @@ function ssoCard(sso, { passwords }) {
   // Saved with another server key (SECRET_KEY): it counts as missing until it is entered again.
   const unreadable = sso.clientSecretUnreadable ? h("span", { class: "bad", text: owner ? tx("Client secret not readable: enter it again.") : tx("Client secret not readable: an Owner must enter it again.") }) : null;
   const domains = h("input", { ...NOT_SIGN_IN, name: "allowedDomains", value: sso.allowedDomains.join(", "), placeholder: tx("company.com, subsidiary.com") });
-  const auto = h("select", { name: "autoProvisionRole" }, h("option", { value: "", text: tx("Off: invited people only") }), ROLES.filter(([r]) => r !== "owner").map(([r, label]) => h("option", { value: r, text: tx("On, as {0}", label), selected: sso.autoProvisionRole === r })));
+  const auto = h("select", { name: "autoProvisionRole" }, h("option", { value: "", text: tx("Off: invited people only (recommended)") }), ROLES.filter(([r]) => r !== "owner").map(([r, label]) => h("option", { value: r, text: tx("On, as {0}", label), selected: sso.autoProvisionRole === r })));
   const enabled = h("input", { type: "checkbox", checked: sso.updatedAt ? sso.enabled : true });
   if (kept) {
     issuer.readOnly = true;
@@ -441,10 +441,10 @@ function ssoCard(sso, { passwords }) {
           }
         }),
     },
-    field(tx("Issuer URL"), issuer, owner ? tx("Its /.well-known/openid-configuration is checked when you save.") : null),
+    field(tx("Issuer URL"), issuer),
     h("div", { class: "two" }, field(tx("Client id"), clientId), field(tx("Client secret"), clientSecret, unreadable)),
-    field(tx("Allowed e-mail domains"), domains, tx("Comma separated. Empty allows any domain for invited people.")),
-    field(tx("Create accounts on first sign-in"), auto, tx("Off is safest: only people you invite can sign in.")),
+    field(tx("Allowed e-mail domains"), domains, tx("Comma-separated. Empty: any domain.")),
+    field(tx("Create accounts on first sign-in"), auto),
     h(
       "div",
       {},
@@ -479,8 +479,8 @@ function ssoCard(sso, { passwords }) {
     "div",
     { class: "card" },
     h("h2", { text: tx("Single sign-on (OpenID Connect)") }),
-    h("p", { text: tx("People sign in with their work account at your identity provider. Ask its administrators to require multi-factor authentication there: the console does not ask for two-step verification after single sign-on.") }),
-    h("p", { class: "muted small", text: tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider. Create a web application there with this redirect URI:") }),
+    helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), ""),
+    helpLine(tx("Redirect address to register with your provider:"), tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider: create a web application there with this address.")),
     h("div", { class: "row", style: "margin-bottom:12px" }, h("code", { text: sso.redirectUri }), copyButton(sso.redirectUri)),
     // Nothing to keep yet: without a provider the rest of the form is for an Owner.
     sso.updatedAt || owner ? form : ownerNote(tx("Only an Owner can set up single sign-on.")),

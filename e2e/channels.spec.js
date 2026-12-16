@@ -99,7 +99,7 @@ test("a refused switch-on shows in the list once the form closes, and leaves not
     const registered = page.waitForResponse((r) => r.url().includes(`/widgets/${id}/channel/register`));
     await form.getByRole("button", { name: "Switch on" }).click();
     expect((await (await registered).json()).code).toBe("not_https");
-    await form.locator(".top button", { hasText: "Close" }).click();
+    await form.locator(".top").getByRole("button", { name: "Close" }).click();
     // The switch-on saved the form: closing asks nothing, and the list shows what was saved and the refusal.
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     await expect(row).not.toContainText("fields to fill in");
@@ -123,7 +123,7 @@ test("a test message's recipient is no unsaved change: closing asks nothing, whi
     await openPage(page, "channels");
     const row = page.locator("tr", { hasText: name });
     const form = page.locator("dialog[open]");
-    const close = () => form.first().locator(".top button", { hasText: "Close" }).click();
+    const close = () => form.first().locator(".top").getByRole("button", { name: "Close" }).click();
     // Only the recipient typed (nothing sent): Close closes the form at once.
     await row.getByRole("button", { name: "Set up" }).click();
     await form.getByText("Send a test message").click();
@@ -137,7 +137,7 @@ test("a test message's recipient is no unsaved change: closing asks nothing, whi
     await form.locator('input[name="privacyUrl"]').fill("https://www.example.com/privacy");
     await close();
     const ask = form.last();
-    await expect(ask).toContainText("You have changes that are not saved. Leave without saving them?");
+    await expect(ask).toContainText("Leave without saving your changes?");
     await ask.getByRole("button", { name: "Leave without saving" }).click();
     await expect(form).toHaveCount(0);
   } finally {

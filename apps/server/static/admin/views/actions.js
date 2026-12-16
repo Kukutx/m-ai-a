@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ actions
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, parseJson, readOnly, safely } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, parseJson, readOnly, safely, helpLine, formActions } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { actionTest } from "./playbooks.js";
 
@@ -10,7 +10,7 @@ export async function actions(main) {
   // Changing and testing actions needs config:write; other roles may look at them.
   const write = allowed("config:write");
   main.append(
-    h("p", { class: "muted", text: tx("HTTP endpoints the assistant can call as tools: look up an order, create a ticket, book a demo. Requests are signed (GA-Signature) with the widget identity secret.") }),
+    helpLine(tx("Services the assistant can call, for example to look up an order."), tx("Requests are signed (GA-Signature) with the widget's identity secret."), "muted"),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => actionForm(null), text: tx("New action") })) : "",
     h(
       "div",
@@ -111,17 +111,17 @@ function actionForm(x) {
           }
         }),
     },
-    h("div", { class: "two" }, field(tx("Tool name"), f.name, tx("What the model calls. {0}", nameRule)), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
+    h("div", { class: "two" }, field(tx("Tool name"), f.name, tx("For example get_order_status.")), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
     field(tx("Description"), f.description),
     h("div", { class: "two" }, field(tx("Method"), f.method), field(tx("Timeout (ms)"), f.timeoutMs, tx("From 1,000 to 30,000 (1 to 30 seconds)."))),
-    field(tx("URL"), f.url, tx("{name} placeholders are filled from arguments. Other arguments go to the query string (GET, DELETE) or the JSON body.")),
+    field(tx("URL"), f.url, null, tx("{name} placeholders take the arguments' values. Other arguments go to the query string (GET, DELETE) or the JSON body.")),
     field(tx("Parameters (JSON Schema)"), f.parameters),
     field(tx("Headers (JSON, stored encrypted)"), f.headers, x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : null),
     h("label", { class: "check" }, f.confirm, tx("Ask the visitor before each call (use for anything that changes data)")),
     h("label", { class: "check" }, f.requireUser, tx("Signed-in users only; forward their identity as GA-User-* headers")),
     h("label", { class: "check" }, f.enabled, tx("Action enabled")),
     msg,
-    write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") })) : null,
+    write ? formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") })) : null,
   );
   if (write) guardUnsaved(form);
   else readOnly(form);

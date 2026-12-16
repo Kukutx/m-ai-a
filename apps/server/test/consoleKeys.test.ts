@@ -241,7 +241,7 @@ describe("console: owner-only actions", () => {
     expect(await retentionField("admin")).toEqual({ readOnly: true, hint: "Only an Owner can change how long conversations are kept." });
     const owner = await retentionField("owner");
     expect(owner.readOnly).toBe(false);
-    expect(owner.hint).toContain("90–180 days is recommended.");
+    expect(owner.hint).toContain("90–180 recommended.");
   });
 
   it("names the refused action in plain words", () => {

@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ webhooks
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, errorNotice, field, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, errorNotice, field, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { secretBox } from "./widgets.js";
 
@@ -49,7 +49,7 @@ export async function webhooks(main) {
   const list = await api("GET", "/webhooks");
   const write = allowed("config:write");
   main.append(
-    h("p", { class: "muted", text: tx("Send events to your helpdesk, CRM, chat or automation tool. Signed per the Standard Webhooks spec; failed deliveries are retried for about 4 hours.") }),
+    helpLine(tx("Send events to your helpdesk, CRM or other tools."), tx("Signed per the Standard Webhooks specification; failed deliveries are retried for about 4 hours."), "muted"),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => webhookForm(null), text: tx("New webhook") })) : "",
     h(
       "div",
@@ -183,7 +183,7 @@ function webhookForm(w) {
     events,
     h("label", { class: "check" }, enabled, tx("Webhook enabled")),
     msg,
-    write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") })) : null,
+    write ? formActions(h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") })) : null,
   );
   if (write) guardUnsaved(form);
   else readOnly(form);

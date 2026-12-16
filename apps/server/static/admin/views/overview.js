@@ -1,6 +1,6 @@
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, present, showError, technicalDetails, viewerZone } from "../lib/ui.js";
+import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, present, showError, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
 import { fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
@@ -526,7 +526,7 @@ function healthError(err) {
 
 function healthSection(cap, days) {
   const cur = cap.current;
-  const stat = (k, v, ...detail) => h("div", { class: "card stat kpi" }, h("div", { class: "k", text: k }), h("div", { class: "v", text: String(v) }), ...detail.filter(Boolean).map((d) => h("div", { class: "small muted", text: d })));
+  const stat = (k, v, ...detail) => h("div", { class: "card stat kpi" }, h("div", { class: "k", text: k }), h("div", { class: "v", text: String(v) }), ...detail.filter(Boolean).map((d) => (d instanceof Node ? d : h("div", { class: "small muted", text: d }))));
   const kinds = cur.byKind;
   const answered = kinds.cloud + kinds.local + kinds.extractive + kinds.other;
   const who = h(
@@ -584,7 +584,7 @@ function healthSection(cap, days) {
       stat(
         tx("Answered by a backup"),
         num(cur.failovers),
-        tx("answers where a model failed and the next one took over"),
+        helpLine(tx("backup model used"), tx("Answers where a model failed and the next one took over."), "small muted"),
         cur.extractiveNoModel ? tx("Quotes only because no model could answer: {0}", num(cur.extractiveNoModel)) : null,
         cur.extractiveBudget ? tx("Quotes only because the budget was used up: {0}", num(cur.extractiveBudget)) : null,
         cur.helperFailovers ? tx("Background tasks moved to a backup model: {0} (answers not affected)", num(cur.helperFailovers)) : null,
@@ -703,12 +703,12 @@ function usageDetails(usage, models, days, exportFrom) {
       stat(tx("First words (typical wait)"), usage.p50FirstTokenMs ? fmtDuration(usage.p50FirstTokenMs) : "—"),
       stat(tx("First words (slowest 5%)"), usage.p95FirstTokenMs ? fmtDuration(usage.p95FirstTokenMs) : "—"),
     ),
-    h("h2", { text: tx("Model aliases") }),
-    h("p", { class: "muted small", text: tx("Assistants pick an alias. Its models are tried in order; unavailable ones (no credentials) are skipped.") }),
+    h("h2", { text: tx("Model types") }),
+    h("p", { class: "muted small", text: tx("Each assistant uses a model type. Its models are tried in order; those without credentials are skipped.") }),
     h(
       "table",
       {},
-      headRow(tx("Alias"), tx("Models (in the order they take over)")),
+      headRow(tx("Type"), tx("Models (in the order they take over)")),
       h(
         "tbody",
         {},
@@ -736,10 +736,10 @@ async function setupCard(models) {
   const local = (o) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(o) || o === "*";
   const liveWidget = widgetsList.some((w) => (w.allowedOrigins ?? []).some((o) => !local(o)));
   const steps = [
-    [realModel, tx("Connect an AI model"), tx("Add a cloud API key (Claude, OpenAI…) or your own model server (Ollama, vLLM…). Until then answers are quotes from your knowledge, not written answers."), "models"],
+    [realModel, tx("Connect an AI model"), tx("Without a model the assistant answers only with quotes from your knowledge."), "models"],
     [docs > 0, tx("Add your knowledge"), tx("A website (start page), a sitemap, files or documents pushed through the API."), "knowledge"],
     [assistantsList.length > 0, tx("Set up an assistant"), tx("Greeting, suggested questions, tone and where to hand off when it cannot help."), "assistants"],
-    [liveWidget, tx("Allow your website"), tx("Add your site's address (for example https://www.example.com) to a widget's allowed websites, then paste its embed code."), "widgets"],
+    [liveWidget, tx("Allow your website"), tx("Add your site to a widget and paste the code into its pages."), "widgets"],
     [usage30.runs > 0, tx("Get the first questions"), tx("Open your site and ask something, or use Try on the widget."), "widgets"],
   ];
   if (steps.every(([done]) => done)) return null;
