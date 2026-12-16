@@ -403,9 +403,11 @@ test("with nothing open in Waiting, the request waiting longest is a click away,
   await expect(offer).toHaveAttribute("href", first);
   await offer.click();
   await expect(page.locator(`section.page:not(.pending)[data-route="${first}"] .ib-head h2`)).toBeFocused();
-  // Not in a view of requests someone already took.
-  const active = await inboxAt(page, "#/inbox?tab=active");
-  await expect(active.locator(".ib-none .btn")).toHaveCount(0);
+  // Not in a view of requests no longer waiting (Resolved holds this file's resolved one).
+  const resolved = await inboxAt(page, "#/inbox?tab=resolved");
+  await expect(resolved.locator(".ib-item").first()).toBeVisible();
+  await expect(resolved.locator(".ib-none")).toBeVisible();
+  await expect(resolved.locator(".ib-none .btn")).toHaveCount(0);
 });
 
 test("the focus follows the work: the heading of a request opened with Enter, «Change» after saving the name, the reply box after sending", async ({ page }) => {
