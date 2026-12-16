@@ -218,6 +218,38 @@ test("Sign in again closed with Esc comes back at the next Create, and what was 
   expect((await request.delete(`/v1/admin/assistants/${saved.id}`, { headers: seedKey })).ok()).toBe(true);
 });
 
+test("Sign in again with another organization's key over a form with something typed starts afresh for it: the draft is not kept for it", async ({ page, request }) => {
+  allowConsoleError(page, /status of 401/);
+  const seedKey = { authorization: `Bearer ${seed().adminKey}` };
+  const res = await request.post("/v1/admin/keys", { headers: seedKey, data: { name: "Revoked, then another organization" } });
+  expect(res.status(), await res.text()).toBe(201);
+  const a = await res.json();
+  const b = await otherOrganization();
+  const prompts = [];
+  page.on("dialog", (d) => {
+    prompts.push(d.type());
+    return d.dismiss();
+  });
+  await page.goto("/admin/");
+  await keySignIn(page, a.key);
+  await page.evaluate(() => (location.hash = "#/assistants"));
+  await expect(title(page)).toHaveText(/Assistants/);
+  await page.getByRole("button", { name: "New assistant" }).click();
+  const form = page.getByRole("dialog", { name: "New assistant" });
+  await form.getByRole("textbox", { name: /^Name\b/ }).first().fill("Typed by the one before");
+
+  expect((await request.delete(`/v1/admin/keys/${a.apiKey.id}`, { headers: seedKey })).status()).toBe(204);
+  await form.getByRole("button", { name: "Create" }).click();
+  const again = page.getByRole("dialog", { name: "Sign in again" });
+  await again.locator('input[name="adminKey"]').fill(b.key);
+  await again.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(again).toHaveCount(0);
+  await expect(form).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => import("/admin/lib/auth.js").then(({ me }) => me?.tenantId ?? null))).toBe(b.tenantId);
+  await expect(title(page)).toBeVisible();
+  expect(prompts).toEqual([]);
+});
+
 test("after Sign in again was closed, a page of the menu asks again instead of doing nothing", async ({ page, request }) => {
   allowConsoleError(page, /status of 401/);
   const seedKey = { authorization: `Bearer ${seed().adminKey}` };

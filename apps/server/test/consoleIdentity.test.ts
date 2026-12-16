@@ -71,6 +71,7 @@ beforeEach(() => {
   session.onSessionGone(() => {});
   session.onSessionSwitch(null);
   ui.onConfirmRequired(null);
+  ui.onSessionEnd(() => false);
 });
 
 afterAll(() => session.useSession(null));
@@ -104,6 +105,17 @@ describe("a request of whoever is signed in", () => {
     const asked = session.requestAs("/v1/admin/me", {}, (r: { json: () => unknown }) => r.json());
     sent[0]!.answer({ status: 200, body: { id: "usr_b" } });
     expect(await outcome(asked)).toMatchObject({ value: { data: { id: "usr_b" } } });
+  });
+
+  it("the same person whose role or sites changed: each module forgets, and their request on its way still answers", async () => {
+    let forgot = 0;
+    session.onIdentityChange(() => forgot++);
+    const asked = session.requestAs("/v1/admin/sources", { method: "POST" }, (r: { json: () => unknown }) => r.json());
+    session.forgetKept();
+    expect(forgot).toBe(1);
+    expect(sent[0]!.init.signal!.aborted).toBe(false);
+    sent[0]!.answer({ status: 201, body: { id: "src_saved" } });
+    expect(await outcome(asked)).toMatchObject({ value: { data: { id: "src_saved" } } });
   });
 });
 
@@ -203,6 +215,26 @@ describe("a file of the admin API (downloads, exports, attachments) on the brows
     last().answer({ status: 403, body: { error: { code: "forbidden" } } });
     expect(await outcome(file)).toMatchObject({ value: { res: { status: 403 }, data: { error: { code: "forbidden" } } } });
     expect([sent.length, reloads]).toEqual([1, 0]);
+  });
+
+  it("a download refused late, sent on the session before the tab found the new one, ends nothing; one refused on the session in use ends it", async () => {
+    const told: unknown[] = [];
+    // As lib/auth.js decides: ended only when the refused request was sent on the session in use.
+    ui.onSessionEnd((key: string | null, sentOn = session.cookieSession()?.id ?? null) => {
+      told.push(sentOn);
+      return !key && sentOn === (session.cookieSession()?.id ?? null);
+    });
+    session.useSession(A);
+    const late = ui.downloadFile("/conversations/export", "export.json");
+    session.useSession({ ...A, id: "ses_a2" });
+    last().answer({ status: 401, body: { error: { code: "unauthorized", message: "refused" } } });
+    expect(await outcome(late)).toMatchObject({ error: { status: 401, code: "unauthorized" } });
+
+    const now = ui.downloadFile("/conversations/export", "export.json");
+    last().answer({ status: 401, body: { error: { code: "unauthorized", message: "refused" } } });
+    expect(await outcome(now)).toMatchObject({ error: { status: 401, code: "session_ended" } });
+    expect(told).toEqual(["ses_a", "ses_a2"]);
+    expect(reloads).toBe(0);
   });
 });
 

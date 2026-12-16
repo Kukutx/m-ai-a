@@ -1,0 +1,820 @@
+// The new console's Overview, Conversations and Insights (React, preview at /console/), against the server with
+// CONSOLE_PREVIEW on (e2e/preview.js). The Overview as the classic one's scenarios in console.spec.js: the period's
+// figures with their change, a visitor waiting, what needs a person (one line per kind of problem), the health report
+// for the period, the export as a spreadsheet, and the widgets not ready with their lists. On a laptop (1440, English, light) and a phone (390, Italian, browser
+// text at 125 %, dark). Each screen: no sideways scrolling, no serious axe finding (WCAG 2.2 AA); the keyboard reaches
+// every control in order, each with a visible focus ring.
+import AxeBuilder from "@axe-core/playwright";
+import { readFileSync } from "node:fs";
+import { adminKeyForm, allowConsoleError, consolePages, expect, seed, test } from "./helpers.js";
+import { preview } from "./preview.js";
+
+const key = () => seed(preview.state).adminKey;
+
+/**
+ * A link to a page goes where the page table says now: to the new console once the page moved, else to its classic
+ * page, in a new tab. So a page moving breaks nothing here.
+ */
+async function expectPageLink(link, id, search = "") {
+  const moved = consolePages().find((p) => p.id === id)?.built;
+  await expect(link).toHaveAttribute("href", moved ? `/console/${id}${search}` : `/admin/#/${id}${search}`);
+  if (moved) await expect(link).not.toHaveAttribute("target", "_blank");
+  else await expect(link).toHaveAttribute("target", "_blank");
+}
+
+/** A visitor of the demo widget asks a question (answered from the built-in knowledge) and, with `person`, asks for a person. */
+async function visitor(request, baseURL, question, { person = false } = {}) {
+  const headers = { origin: baseURL };
+  const post = async (path, data, token) => {
+    const res = await request.post(path, { headers: { ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}) }, data });
+    expect(res.ok(), `${path}: ${await res.text()}`).toBe(true);
+    return res.json();
+  };
+  const { token } = await post("/v1/sessions", { widgetId: seed(preview.state).widgetId, anonymousId: `e2e-overview-${Date.now()}-${Math.random().toString(36).slice(2, 9)}` });
+  const conversation = await post("/v1/conversations", {}, token);
+  const { run } = await post(`/v1/conversations/${conversation.id}/runs`, { content: question }, token);
+  await expect
+    .poll(async () => (await (await request.get(`/v1/runs/${run.id}`, { headers: { ...headers, authorization: `Bearer ${token}` } })).json()).status, { timeout: 20_000 })
+    .not.toMatch(/^(queued|running)$/);
+  if (person) await post(`/v1/conversations/${conversation.id}/handoff`, { reason: "a question for the office" }, token);
+}
+
+async function signIn(page, path = "/console/overview") {
+  await page.goto(path);
+  const field = page.locator("#signin-key");
+  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
+  // A fresh database has no password yet: the admin key is the first way in; otherwise it is one click away.
+  await expect(field.or(keyWay)).toBeVisible();
+  if (!(await field.isVisible())) await keyWay.click();
+  await field.fill(key());
+  await field.press("Enter");
+}
+
+async function expectScreenOk(page, only) {
+  // Read once settled: a dialog fading in is part transparent, and its colours would be measured half-way.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => {}))));
+  const axe = new AxeBuilder({ page });
+  if (only) axe.include(only);
+  const { violations } = await axe.withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  const serious = violations
+    .filter((v) => v.impact === "serious" || v.impact === "critical")
+    .map((v) => `${v.id}: ${v.help} — ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(", ")}`);
+  expect(serious, "accessibility violations").toEqual([]);
+  // One main, landmarks not nested: whatever impact axe gives them.
+  expect(violations.filter((v) => v.id.startsWith("landmark")).map((v) => v.id), "landmarks").toEqual([]);
+  const sideways = await page.evaluate(() => document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth);
+  expect(sideways, "the page scrolls sideways").toBeLessThanOrEqual(0);
+}
+
+/** Tab from the page's title through the page: every stop in the main area, on screen, with a visible focus ring. */
+async function keyboardWalk(page) {
+  await page.getByRole("heading", { level: 1 }).focus();
+  const stops = [];
+  for (let i = 0; i < 60; i++) {
+    await page.keyboard.press("Tab");
+    const inMain = await page.evaluate(() => Boolean(document.activeElement?.closest("#main")));
+    if (!inMain) break;
+    // The ring eases in (transition): read once settled.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const el = document.activeElement;
+          const s = getComputedStyle(el);
+          return (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || (s.boxShadow !== "none" && s.boxShadow !== "");
+        }),
+      )
+      .toBe(true);
+    const stop = await page.evaluate(() => {
+      const el = document.activeElement;
+      el.scrollIntoView({ block: "nearest" });
+      const r = el.getBoundingClientRect();
+      return { name: (el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s+/g, " ").trim(), shown: r.width > 0 && r.height > 0 };
+    });
+    expect(stop.shown, stop.name).toBe(true);
+    stops.push(stop.name);
+  }
+  return stops;
+}
+
+test.describe("the Overview in the new console", () => {
+  test.describe.configure({ mode: "serial" });
+
+  test("a laptop: figures, a visitor waiting, what needs a person, the period, the health report and the export", async ({ page, request, baseURL }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await visitor(request, baseURL, "How do I add the assistant to my website?");
+    await visitor(request, baseURL, "What does the assistant do with my data?");
+    await visitor(request, baseURL, "Can a person help me with my invoice?", { person: true });
+
+    await signIn(page);
+    await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
+    await expect(page).toHaveURL(/\/console\/overview$/);
+    // The menu marks the page as here, not in the classic console.
+    await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+    // One main landmark, the page's content: the first Tab offers to skip to it.
+    await expect(page.getByRole("main")).toHaveCount(1);
+    const firstStop = await page.evaluate(() => document.querySelector("a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])")?.textContent);
+    expect(firstStop).toBe("Skip to content");
+    await page.getByRole("link", { name: "Skip to content" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("main")).toBeFocused();
+
+    // The welcome: the period in a sentence, the visitor waiting, and the way to them.
+    const welcome = page.getByRole("heading", { level: 2, name: /^Good (morning|afternoon|evening)/ });
+    await expect(welcome).toBeVisible();
+    await expect(page.locator("#main")).toContainText(/In the last 7 days your assistants had \d+ conversations\./);
+    await expect(page.locator("#main")).toContainText("1 visitor is waiting for a person.");
+    const requests = page.getByRole("link", { name: /Go to the requests/ });
+    await expectPageLink(requests, "inbox");
+
+    // Five figures, each with its change against the previous period.
+    const figures = page.getByRole("region", { name: "The period's figures" });
+    // Each name links to where it is looked into: pages still in the classic console say so, and open a new tab.
+    await expect(figures.locator('[data-slot="card-description"]')).toHaveText([/^Conversations/, /^Resolved by the assistant/, /^Handed to a person/, /^Questions without an answer/, /^Helpful ratings/]);
+    await expectPageLink(figures.getByRole("link", { name: "Conversations", exact: true }), "conversations");
+    // Insights with the period.
+    await expectPageLink(figures.getByRole("link", { name: "Helpful ratings", exact: true }), "insights", "?days=7");
+    await expect(figures).toContainText(/vs previous 7 days|none in the previous 7 days|no data for the previous 7 days/);
+
+    // What needs a person: one line per kind; the visitor waiting first, with the way to the inbox.
+    const attention = page.locator("li[data-kind]");
+    await expect(page.locator('li[data-kind="waiting"]')).toContainText("1 visitor waiting for a person");
+    const kinds = await attention.evaluateAll((els) => els.map((el) => el.dataset.kind));
+    expect(new Set(kinds).size, "one line per kind of problem").toBe(kinds.length);
+
+    // The widgets not ready, when there are: one line that opens their lists here.
+    const notReady = page.locator('li[data-kind="readiness"]');
+    if (await notReady.count()) {
+      await notReady.getByRole("button").click();
+      const dialog = page.getByRole("dialog", { name: "Widgets not ready" });
+      await expect(dialog.getByRole("region").first()).toBeVisible();
+      await expectScreenOk(page);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(notReady.getByRole("button")).toBeFocused();
+    }
+
+    // The conversations per day: one tab stop, the arrow keys read each day.
+    const chart = page.getByRole("group", { name: /Conversations per day\. Use the arrow keys/ });
+    await chart.focus();
+    await page.keyboard.press("End");
+    await expect(page.locator("#main [aria-live=polite]").filter({ hasText: /conversations \d+, resolved by the assistant \d+, handed to a person \d+\./ })).toHaveCount(1);
+
+    await expectScreenOk(page);
+    const stops = await keyboardWalk(page);
+    for (const name of ["Export", "7 days", "Go to the requests", "Conversations", "Resolved by the assistant", "Helpful ratings"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
+    expect(stops.some((s) => s.startsWith("Conversations per day."))).toBe(true);
+
+    // The overview's period as a CSV: a byte order mark, the header and one row per day (as the classic Overview's Export).
+    await page.getByRole("button", { name: "Export" }).click();
+    const exportDialog = page.getByRole("dialog", { name: "Export" });
+    await expect(exportDialog).toContainText("Download the figures of these 7 days");
+    const [download] = await Promise.all([page.waitForEvent("download"), exportDialog.getByRole("button", { name: "Download" }).click()]);
+    expect(download.suggestedFilename()).toMatch(/^usage-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}-day-organisation\.csv$/);
+    const bytes = readFileSync(await download.path());
+    expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect(bytes.subarray(3).toString("utf8").split("\r\n")[0]).toMatch(/^bucket,bucket_start,bucket_end,organisation_id,organisation_name,conversations,/);
+    await expect(exportDialog).toBeHidden();
+
+    // Another period: the address keeps it, and the health report is of that period.
+    await page.getByRole("radio", { name: "90 days" }).click();
+    await expect(page).toHaveURL(/\/console\/overview\?days=90$/);
+    await expect(page.getByRole("region", { name: "Health and forecast" })).toContainText("Last 90 days");
+    await expect(page.locator("#main")).toContainText(/In the last 90 days your assistants had/);
+    // The figures of usage and health are on Usage, for the same period.
+    await page.getByRole("link", { name: "Answers, speed, daily budgets and storage are on Usage." }).click();
+    // The new page's title takes the focus.
+    await expect(page.getByRole("heading", { name: "Usage", level: 1 })).toBeFocused();
+    await expect(page).toHaveURL(/\/console\/usage\?days=90$/);
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
+
+    // The models behind each alias, folded as in the classic console.
+    await page.getByText("Model aliases", { exact: true }).click();
+    await expect(page.getByRole("list", { name: "Model aliases" }).or(page.getByRole("table", { name: "Model aliases" })).first()).toContainText("standard");
+    await expectScreenOk(page);
+  });
+
+  test("a phone in Italian with larger text, dark: the same page fits and reads", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
+    await signIn(page);
+    await expect(page.getByRole("heading", { name: "Panoramica", level: 1 })).toBeVisible();
+    await expect(page.getByRole("region", { name: "I dati del periodo" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Da controllare", level: 2 })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Stato e previsioni" })).toBeVisible();
+    await expectScreenOk(page);
+    await page.getByRole("radio", { name: "30 giorni" }).click();
+    await expect(page).toHaveURL(/\?days=30$/);
+    await expect(page.getByRole("region", { name: "Stato e previsioni" })).toContainText("Ultimi 30 giorni");
+    await expectScreenOk(page);
+  });
+
+  test("Back twice while asked about typed text: the answer is for the first Back, and the address stays with the page", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signIn(page);
+    const heading = (name) => page.getByRole("heading", { name, level: 1 });
+    await expect(heading("Overview")).toBeVisible();
+    // Two pages behind this one: Usage, then the Overview again.
+    await page.getByRole("link", { name: "Answers, speed, daily budgets and storage are on Usage." }).click();
+    await expect(heading("Usage")).toBeVisible();
+    await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Overview" }).click();
+    await expect(heading("Overview")).toBeVisible();
+
+    // A note typed in a confirmation: a new widget's privacy review is a person's to confirm, so it is not ready.
+    await page.locator('li[data-kind="readiness"]').getByRole("button").click();
+    await page.getByRole("dialog", { name: "Widgets not ready" }).getByRole("button", { name: "Confirm…" }).first().click();
+    const confirm = page.getByRole("dialog", { name: /^Confirm:/ });
+    const note = confirm.getByLabel("Note (optional)");
+    await note.fill("Seen by the data-protection officer");
+
+    const asked = page.getByText("You have changes that are not saved. Leave without saving them?");
+    await page.goBack();
+    await expect(asked).toBeVisible();
+    // Back again while asked: set aside, the one question stays for the first Back.
+    await page.goBack();
+    await expect(asked).toHaveCount(1);
+    await page.getByRole("button", { name: "Keep editing" }).click();
+    await expect(asked).toBeHidden();
+    await expect(page).toHaveURL(/\/console\/overview(\?|$)/);
+    await expect(note).toHaveValue("Seen by the data-protection officer");
+    await expect(note).toBeFocused();
+
+    // Leaving: the page and the address both go where the first Back led, and Forward comes back here.
+    await page.goBack();
+    await expect(asked).toBeVisible();
+    await page.goBack();
+    await page.getByRole("button", { name: "Leave without saving" }).click();
+    await expect(heading("Usage")).toBeVisible();
+    await expect(page).toHaveURL(/\/console\/usage(\?|$)/);
+    await page.goForward();
+    await expect(heading("Overview")).toBeVisible();
+    await expect(page).toHaveURL(/\/console\/overview(\?|$)/);
+  });
+
+  test("Getting started's Quick setup lands in the classic console's Quick setup at once", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // No website allowed yet: Getting started offers Quick setup, which is still the classic console's.
+    await page.route("**/v1/admin/widgets", (route) => (route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.fallback()));
+    await signIn(page);
+    const quick = page.getByRole("main").getByRole("link", { name: /^Quick setup/ });
+    await expect(quick).toHaveAttribute("href", "/admin/#/overview?open=quick-setup");
+    await expect(quick).toHaveAttribute("target", "_blank");
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), quick.click()]);
+
+    // The classic console asks for its own sign-in, then opens Quick setup itself, once: the address forgets it.
+    const dialog = tab.getByRole("dialog", { name: "Quick setup" });
+    const login = tab.locator(".login");
+    await expect(login.or(dialog)).toBeVisible();
+    if (await login.isVisible()) {
+      const form = await adminKeyForm(tab);
+      await form.locator("input").fill(key());
+      await form.locator('button[type="submit"]').click();
+    }
+    await expect(dialog).toBeVisible();
+    await expect(tab).toHaveURL(/\/admin\/#\/overview$/);
+    await tab.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(tab.locator("section.page:not(.pending) #page-title")).toHaveText("Overview");
+    await expect(tab.getByRole("dialog")).toHaveCount(0);
+    await tab.close();
+  });
+});
+
+/** A visitor of the demo widget, by their own id, asks a question and waits for the answer; their conversation and token. */
+async function chat(request, baseURL, anonymousId, question) {
+  const post = async (path, data, token) => {
+    const res = await request.post(path, { headers: { origin: baseURL, ...(token ? { authorization: `Bearer ${token}` } : {}) }, data });
+    expect(res.ok(), `${path}: ${await res.text()}`).toBe(true);
+    return res.json();
+  };
+  const { token } = await post("/v1/sessions", { widgetId: seed(preview.state).widgetId, anonymousId });
+  const conversation = await post("/v1/conversations", {}, token);
+  const { run } = await post(`/v1/conversations/${conversation.id}/runs`, { content: question }, token);
+  await expect
+    .poll(async () => (await (await request.get(`/v1/runs/${run.id}`, { headers: { origin: baseURL, authorization: `Bearer ${token}` } })).json()).status, { timeout: 20_000 })
+    .not.toMatch(/^(queued|running)$/);
+  return { id: conversation.id, token, post };
+}
+
+/** `n` conversations of one visitor without a message, oldest first; their ids. */
+async function conversations(request, baseURL, visitorId, n) {
+  const headers = { origin: baseURL };
+  const started = await request.post("/v1/sessions", { headers, data: { widgetId: seed(preview.state).widgetId, anonymousId: visitorId } });
+  expect(started.ok(), await started.text()).toBe(true);
+  const { token } = await started.json();
+  const ids = [];
+  for (let i = 0; i < n; i++) {
+    const res = await request.post("/v1/conversations", { headers: { ...headers, authorization: `Bearer ${token}` }, data: {} });
+    expect(res.ok(), await res.text()).toBe(true);
+    ids.push((await res.json()).id);
+  }
+  return ids;
+}
+
+/** Deletes a row's conversation through its ⋯ menu; the confirmation, closed once the delete is done. */
+async function deleteRow(page, row) {
+  await row.getByRole("button", { name: /^More actions for / }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "Delete" }).click();
+  const asked = page.getByRole("dialog", { name: "Delete this conversation permanently?" });
+  await asked.getByRole("button", { name: "Delete" }).click();
+  return asked;
+}
+
+test.describe("Conversations in the new console", () => {
+  test.describe.configure({ mode: "serial" });
+  const admin = () => ({ authorization: `Bearer ${key()}` });
+
+  test("a laptop: find a conversation, read it with its files and an answer's details, export, delete", async ({ page, request, baseURL }) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const visitorId = `e2e-conv-${stamp}`;
+
+    // Files to a person are the widget's switches (1.0.50): on for this test, as they were afterwards.
+    const widgetPath = `/v1/admin/widgets/${seed(preview.state).widgetId}`;
+    const { features } = await (await request.get(widgetPath, { headers: admin() })).json();
+    expect((await request.patch(widgetPath, { headers: admin(), data: { features: { ...features, attachments: true, attachmentsToPerson: true } } })).status()).toBe(200);
+    try {
+      // The visitor asks, asks for a person, Maria of the team takes over, and the visitor sends her a photo and a file.
+      const c = await chat(request, baseURL, visitorId, "How do I add the assistant to my website?");
+      await c.post(`/v1/conversations/${c.id}/handoff`, { reason: "a reading to register" }, c.token);
+      expect((await request.post(`/v1/admin/conversations/${c.id}/assign`, { headers: admin(), data: { displayName: "Maria Rossi" } })).ok()).toBe(true);
+      const png = Buffer.from(
+        await page.evaluate(async () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = 40;
+          canvas.height = 30;
+          const g = canvas.getContext("2d");
+          g.fillStyle = "#c33";
+          g.fillRect(0, 0, 40, 30);
+          g.fillStyle = "#36c";
+          g.fillRect(0, 0, 20, 30);
+          const b = await new Promise((r) => canvas.toBlob(r, "image/png"));
+          return [...new Uint8Array(await b.arrayBuffer())];
+        }),
+      );
+      const upload = async (name, type, data) => {
+        const res = await request.post(`/v1/conversations/${c.id}/attachments?name=${name}`, { headers: { origin: baseURL, authorization: `Bearer ${c.token}`, "content-type": type }, data });
+        expect(res.status(), await res.text()).toBe(201);
+        return (await res.json()).id;
+      };
+      const files = [await upload("meter.png", "image/png", png), await upload("notes.txt", "text/plain", Buffer.from("Meter reading: 12345\n"))];
+      await c.post(`/v1/conversations/${c.id}/messages`, { content: "Here is the photo of the meter and my notes.", attachmentIds: files }, c.token);
+      expect((await request.post(`/v1/admin/conversations/${c.id}/reply`, { headers: admin(), data: { content: "Thank you, the reading is registered." } })).ok()).toBe(true);
+      // A second visitor's conversation, to delete.
+      await chat(request, baseURL, `${visitorId}-gone`, "What does the assistant do with my data?");
+
+      await signIn(page, "/console/conversations");
+      await expect(page.getByRole("heading", { name: "Conversations", level: 1 })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Conversations" })).toHaveAttribute("aria-current", "page");
+      const table = page.getByRole("table", { name: "Conversations" });
+      await expect(table.getByRole("row").nth(1)).toBeVisible();
+
+      // Words in titles and visitors go to the server and into the address, so the list can be shared and reloaded.
+      await page.getByRole("searchbox", { name: "Search titles and visitors" }).fill(visitorId);
+      await expect(page).toHaveURL(new RegExp(`/console/conversations\\?q=${visitorId}$`));
+      await expect(table.getByRole("row")).toHaveCount(3);
+      // The address opened anew (the development session is in memory: a reload signs in again) shows the same list.
+      await signIn(page, `/console/conversations?q=${visitorId}`);
+      await expect(table.getByRole("row")).toHaveCount(3);
+      await expect(page.getByRole("searchbox", { name: "Search titles and visitors" })).toHaveValue(visitorId);
+      const row = table.getByRole("row").filter({ hasText: `anonymous · anon:${visitorId}` }).filter({ hasNotText: `${visitorId}-gone` });
+      await expect(row.getByText("Handoff requested")).toBeVisible();
+      await expectScreenOk(page);
+
+      // The transcript: who wrote what, the person of the team on the right, the visitor's photo and file.
+      const title = row.getByRole("button").first();
+      await title.click();
+      const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messages" }) });
+      await expect(transcript).toBeVisible();
+      await expect(transcript).toContainText(`anonymous · anon:${visitorId}`);
+      await expect(transcript).toContainText("Request for a person: waited");
+      const messages = transcript.getByRole("list", { name: "Messages" }).locator(":scope > li");
+      await expect(messages.filter({ hasText: "Here is the photo of the meter and my notes." })).toContainText("Visitor");
+      await expect(messages.filter({ hasText: "Thank you, the reading is registered." })).toContainText("Maria Rossi");
+      // A picture is read once it comes into view (a long conversation does not fetch every attachment at once).
+      const attachments = transcript.getByRole("list", { name: "Attachments" });
+      await expect(attachments.getByRole("status", { name: "Loading…" })).toHaveCount(1);
+      await attachments.scrollIntoViewIfNeeded();
+      const thumb = transcript.getByRole("button", { name: "Open meter.png" });
+      await expect(thumb).toBeVisible();
+      await expect.poll(() => thumb.locator("img").evaluate((img) => img.naturalWidth)).toBe(40);
+      const [saved] = await Promise.all([page.waitForEvent("download"), transcript.getByRole("button", { name: /^Download notes\.txt / }).click()]);
+      expect(saved.suggestedFilename()).toBe("notes.txt");
+      expect(readFileSync(await saved.path(), "utf8")).toBe("Meter reading: 12345\n");
+      await expectScreenOk(page);
+
+      // The photo opens larger; Escape closes it and the focus is back on it.
+      await thumb.click();
+      const picture = page.getByRole("dialog", { name: "meter.png" });
+      await expect(picture.getByRole("img", { name: "meter.png" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(picture).toBeHidden();
+      await expect(thumb).toBeFocused();
+
+      // How the answer was made.
+      const details = transcript.getByRole("button", { name: "Details" }).first();
+      await details.click();
+      const answer = page.getByRole("dialog", { name: "Answer details" });
+      for (const part of ["Total time", "Tokens in / out", "Model", "Assistant version"]) await expect(answer.getByText(part, { exact: true })).toBeVisible();
+      for (const part of ["Knowledge used", "Tools", "Timeline"]) await expect(answer.getByRole("heading", { name: part })).toBeVisible();
+      await expect(answer).toContainText(/text chunks streamed · run /);
+      await expectScreenOk(page);
+      await page.keyboard.press("Escape");
+      await expect(answer).toBeHidden();
+      await expect(details).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(transcript).toBeHidden();
+      await expect(title).toBeFocused();
+
+      // The last activity filters what is loaded, and says so; Clear filters empties the search and the address.
+      await page.getByRole("combobox", { name: "Last activity" }).selectOption({ label: "Today" });
+      await expect(page.getByRole("status").filter({ hasText: "2 of 2 loaded conversations." })).toBeVisible();
+      await page.getByRole("button", { name: "Clear filters" }).click();
+      await expect(page).toHaveURL(/\/console\/conversations$/);
+      await expect(page.getByRole("searchbox", { name: "Search titles and visitors" })).toHaveValue("");
+      await expect(page.getByRole("combobox", { name: "Last activity" })).toHaveValue("0");
+
+      // The export of the last 30 days: the server's spreadsheet, one row per message, and the JSON for developers.
+      await page.getByRole("button", { name: "Export" }).click();
+      const exporting = page.getByRole("dialog", { name: "Export" });
+      const [csv] = await Promise.all([page.waitForEvent("download"), exporting.getByRole("button", { name: "Download" }).click()]);
+      expect(csv.suggestedFilename()).toMatch(/^conversations-\d{4}-\d{2}-\d{2}\.csv$/);
+      const bytes = readFileSync(await csv.path());
+      expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+      const lines = bytes.subarray(3).toString("utf8").split("\r\n");
+      expect(lines[0]).toBe("conversation_id,conversation_title,conversation_started_at,widget_id,assistant_id,visitor,visitor_kind,message_id,message_at,written_by,team_member,message,status,rating,rating_comment,offered_person");
+      // Each text quoted; the reply of the person of the team by name.
+      expect(lines.some((l) => l.startsWith(`"${c.id}",`) && l.includes(`"anon:${visitorId}","anonymous"`) && l.includes(`"team","Maria Rossi","Thank you, the reading is registered."`))).toBe(true);
+      await expect(exporting).toBeHidden();
+      await page.getByRole("button", { name: "Export" }).click();
+      await exporting.getByRole("radio", { name: "NDJSON" }).click();
+      const [ndjson] = await Promise.all([page.waitForEvent("download"), exporting.getByRole("button", { name: "Download" }).click()]);
+      expect(ndjson.suggestedFilename()).toMatch(/\.ndjson$/);
+      const conversations = readFileSync(await ndjson.path(), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+      expect(conversations.find((x) => x.id === c.id)?.messages.length).toBeGreaterThanOrEqual(4);
+
+      // Deleting asks first; the conversation leaves the list at once.
+      await page.getByRole("searchbox", { name: "Search titles and visitors" }).fill(`${visitorId}-gone`);
+      await page.getByRole("searchbox", { name: "Search titles and visitors" }).press("Enter");
+      await expect(table.getByRole("row")).toHaveCount(2);
+      // One action in sight per row, the title; the others in its menu, Open first and Delete last.
+      const more = table.getByRole("button", { name: /^More actions for / });
+      await more.click();
+      const menu = page.getByRole("menu");
+      await expect(menu.getByRole("menuitem")).toHaveText(["Open", "Delete"]);
+      // The open menu hides the page under it (aria-hidden) and keeps the focus, as a dialog does; axe excuses that only
+      // for a dialog, so the menu is read on its own.
+      await expectScreenOk(page, '[role="menu"]');
+      await menu.getByRole("menuitem", { name: "Open" }).click();
+      await expect(transcript).toBeVisible();
+      await expect(transcript).toContainText(`anonymous · anon:${visitorId}-gone`);
+      await page.keyboard.press("Escape");
+      await expect(transcript).toBeHidden();
+      await expect(more).toBeFocused();
+      await page.keyboard.press("Enter");
+      await menu.getByRole("menuitem", { name: "Delete" }).click();
+      const asked = page.getByRole("dialog", { name: "Delete this conversation permanently?" });
+      await expectScreenOk(page);
+      await asked.getByRole("button", { name: "Delete" }).click();
+      await expect(asked).toBeHidden();
+      await expect(page.locator("#main")).toContainText("No conversation matches.");
+      // The delete is said where the list's status is read, in sight as well.
+      await expect(page.locator("#main").getByRole("status").filter({ hasText: "Conversation deleted." })).toBeVisible();
+      await signIn(page, `/console/conversations?q=${visitorId}-gone`);
+      await expect(page.locator("#main")).toContainText("No conversation matches.");
+
+      // The keyboard reaches every control of the page in order, each with a visible ring.
+      await page.getByRole("searchbox", { name: "Search titles and visitors" }).fill(visitorId);
+      await expect(table.getByRole("row")).toHaveCount(2);
+      const stops = await keyboardWalk(page);
+      for (const name of ["Export", "Search titles and visitors", "Last activity", "Clear filters", "More actions for"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
+    } finally {
+      await request.patch(widgetPath, { headers: admin(), data: { features } });
+    }
+  });
+
+  test("a delete: Load more still reaches every older conversation", async ({ page, request, baseURL }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const visitorId = `e2e-conv-paging-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    await conversations(request, baseURL, visitorId, 52);
+    await signIn(page, `/console/conversations?q=${visitorId}`);
+    const table = page.getByRole("table", { name: "Conversations" });
+    // 50 to a page: the last row loaded is the one the next page starts after.
+    await expect(table.getByRole("row")).toHaveCount(51);
+    await expect(await deleteRow(page, table.getByRole("row").nth(50))).toBeHidden();
+    await expect(table.getByRole("row")).toHaveCount(50);
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect(table.getByRole("row")).toHaveCount(52);
+    await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+  });
+
+  test("a delete: the lists of other filters read before do not show it again", async ({ page, request, baseURL }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const visitorId = `e2e-conv-lists-${stamp}`;
+    // Another visitor's conversation stays in the list without the search.
+    await conversations(request, baseURL, `e2e-conv-kept-${stamp}`, 1);
+    await conversations(request, baseURL, visitorId, 1);
+    await signIn(page, "/console/conversations");
+    const table = page.getByRole("table", { name: "Conversations" });
+    const mine = table.getByRole("row").filter({ hasText: visitorId });
+    const kept = table.getByRole("row").filter({ hasText: `e2e-conv-kept-${stamp}` });
+    await expect(mine).toHaveCount(1);
+    await expect(kept).toHaveCount(1);
+    const search = page.getByRole("searchbox", { name: "Search titles and visitors" });
+    await search.fill(visitorId);
+    await search.press("Enter");
+    await expect(table.getByRole("row")).toHaveCount(2);
+    await expect(await deleteRow(page, table.getByRole("row").nth(1))).toBeHidden();
+
+    // The list without the search is read again on the way back; held here, what shows meanwhile is the one kept.
+    let release;
+    const held = new Promise((r) => (release = r));
+    await page.route("**/v1/admin/conversations?*", async (route) => {
+      await held;
+      return route.fallback();
+    });
+    try {
+      await page.getByRole("button", { name: "Clear filters" }).click();
+      await expect(search).toHaveValue("");
+      await expect(kept).toHaveCount(1);
+      await expect(mine).toHaveCount(0);
+    } finally {
+      release();
+      await page.unroute("**/v1/admin/conversations?*");
+    }
+  });
+
+  test("a conversation deleted elsewhere meanwhile: the delete closes and its row leaves", async ({ page, request, baseURL }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const visitorId = `e2e-conv-gone-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const ids = await conversations(request, baseURL, visitorId, 2);
+    await signIn(page, `/console/conversations?q=${visitorId}`);
+    const table = page.getByRole("table", { name: "Conversations" });
+    await expect(table.getByRole("row")).toHaveCount(3);
+    await table.getByRole("row").nth(1).getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menu").getByRole("menuitem", { name: "Delete" }).click();
+    const asked = page.getByRole("dialog", { name: "Delete this conversation permanently?" });
+    await expect(asked).toBeVisible();
+    // Someone else deletes both while the question is open; the server answers this delete with a 404.
+    allowConsoleError(page, /status of 404 .*\/v1\/admin\/conversations\/conv_/);
+    for (const id of ids) expect((await request.delete(`/v1/admin/conversations/${id}`, { headers: admin() })).ok()).toBe(true);
+    await asked.getByRole("button", { name: "Delete" }).click();
+    await expect(asked).toBeHidden();
+    await expect(table.getByRole("row")).toHaveCount(2);
+  });
+
+  test("a phone in Italian with larger text, dark: the list and a conversation fit and read", async ({ page, request, baseURL }) => {
+    test.setTimeout(90_000);
+    const visitorId = `e2e-conv-phone-${Date.now()}`;
+    await chat(request, baseURL, visitorId, "How do I add the assistant to my website?");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
+    await signIn(page, `/console/conversations?q=${visitorId}`);
+    await expect(page.getByRole("heading", { name: "Conversazioni", level: 1 })).toBeVisible();
+    const list = page.getByRole("list", { name: "Conversazioni" });
+    await expect(list.getByRole("listitem")).toHaveCount(1);
+    await expect(list).toContainText(`anonimo · anon:${visitorId}`);
+    await expectScreenOk(page);
+    await list.getByRole("button").first().click();
+    const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messaggi" }) });
+    await expect(transcript.getByText("Visitatore", { exact: true })).toBeVisible();
+    await expect(transcript.getByRole("button", { name: "Dettagli" })).toBeVisible();
+    await expectScreenOk(page);
+    await transcript.getByRole("button", { name: "Dettagli" }).click();
+    await expect(page.getByRole("dialog", { name: "Dettagli della risposta" })).toBeVisible();
+    await expectScreenOk(page);
+  });
+});
+
+test.describe("Insights in the new console", () => {
+  test.describe.configure({ mode: "serial" });
+  const admin = () => ({ authorization: `Bearer ${key()}` });
+  /** A card of the page by its title. */
+  const card = (page, title) => page.locator('[data-slot="card"]').filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+
+  test("a laptop: the figures, a gap to a test set, a top question to the suggested ones, a rating, the topics", async ({ page, request, baseURL }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    // Letters, so no run of digits reads as a phone number and is masked.
+    const tag = Date.now().toString(36);
+    const question = `When is the municipal swimming pool open on Sundays, ${tag}?`;
+    // Asked three times, about what the built-in knowledge does not cover: a gap, and among the top questions.
+    const chats = [];
+    for (let i = 0; i < 3; i++) chats.push(await chat(request, baseURL, `e2e-insights-${tag}-${i}`, question));
+    // One answer rated not helpful, with a comment.
+    const visitor = { origin: baseURL, authorization: `Bearer ${chats[0].token}` };
+    const { items: messages } = await (await request.get(`/v1/conversations/${chats[0].id}/messages`, { headers: visitor })).json();
+    const answer = messages.findLast((m) => m.role === "assistant");
+    const rated = await request.post(`/v1/messages/${answer.id}/feedback`, { headers: visitor, data: { rating: "down", comment: `Not what I asked, ${tag}` } });
+    expect(rated.status(), await rated.text()).toBe(204);
+
+    const { assistantId } = await (await request.get(`/v1/admin/widgets/${seed(preview.state).widgetId}`, { headers: admin() })).json();
+    const assistantPath = `/v1/admin/assistants/${assistantId}`;
+    const { suggestions: before } = await (await request.get(assistantPath, { headers: admin() })).json();
+    const suiteName = `Insights e2e ${tag}`;
+    const suite = await (await request.post("/v1/admin/evals", { headers: admin(), data: { name: suiteName, assistantId } })).json();
+    // Room for one more suggested question; the list as it was afterwards.
+    expect((await request.patch(assistantPath, { headers: admin(), data: { suggestions: before.slice(0, 2) } })).ok()).toBe(true);
+    try {
+      await signIn(page, "/console/insights?days=7");
+      await expect(page.getByRole("heading", { name: "Insights", level: 1 })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Insights" })).toHaveAttribute("aria-current", "page");
+      const figures = page.getByRole("region", { name: "The period's figures" });
+      await expect(figures.locator('[data-slot="card-description"]')).toHaveText(["Conversations", "Resolved by the assistant", "Questions", "Answered from knowledge", "Handoffs to people", "Satisfaction"]);
+      await expect(figures).toContainText(/Helpful: \d+ · not helpful: [1-9]\d*/);
+      await expectScreenOk(page);
+
+      // A knowledge gap becomes a case of a test set; Escape asks before the typed phrases go.
+      const gap = card(page, "Knowledge gaps").getByRole("listitem").filter({ hasText: question });
+      await expect(gap).toContainText("3×");
+      // Each row's button says which question it adds.
+      const toSuite = gap.getByRole("button", { name: `Add to a test set: ${question}`, exact: true });
+      await toSuite.click();
+      const suiteDialog = page.getByRole("dialog", { name: "Add to a test set" });
+      await suiteDialog.getByRole("combobox", { name: "Test set" }).selectOption({ label: suiteName });
+      await expect(suiteDialog.getByRole("textbox", { name: "Question" })).toHaveValue(question);
+      const must = suiteDialog.getByRole("textbox", { name: "Must include" });
+      await must.fill("Sunday\n\nopening hours");
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Keep editing" }).click();
+      await expect(must).toHaveValue("Sunday\n\nopening hours");
+      await expectScreenOk(page);
+      await suiteDialog.getByRole("button", { name: "Add" }).click();
+      await expect(suiteDialog).toBeHidden();
+      // The row says it is added, on the same button, which keeps the focus and adds nothing more.
+      const addedToSuite = gap.getByRole("button", { name: `Added to a test set: ${question}`, exact: true });
+      await expect(addedToSuite).toBeFocused();
+      await expect(addedToSuite).toHaveAttribute("aria-disabled", "true");
+      // Playwright waits for an aria-disabled button to be enabled: the click is forced to show it does nothing.
+      await addedToSuite.click({ force: true });
+      await expect(suiteDialog).toHaveCount(0);
+      const { items: cases } = await (await request.get(`/v1/admin/evals/${suite.id}/cases`, { headers: admin() })).json();
+      expect(cases.map((x) => ({ question: x.question, mustInclude: x.mustInclude }))).toEqual([{ question, mustInclude: ["Sunday", "opening hours"] }]);
+
+      // The answer rated not helpful, under the question it answered, and its correction on the classic page, which opens
+      // it at once.
+      const ratedRow = card(page, "Answers rated not helpful").getByRole("listitem").filter({ hasText: `Not what I asked, ${tag}` });
+      await expect(ratedRow).toContainText(question);
+      const correct = ratedRow.getByRole("link", { name: `Correct this answer: ${question} (classic console, new tab)`, exact: true });
+      await expect(correct).toHaveAttribute("href", `/admin/#/insights?open=${answer.id}&days=7`);
+      await expect(correct).toHaveAttribute("target", "_blank");
+      const [classic] = await Promise.all([page.context().waitForEvent("page"), correct.click()]);
+      const fixing = classic.getByRole("dialog", { name: "Save as verified answer" });
+      const login = classic.locator(".login");
+      await expect(login.or(fixing)).toBeVisible();
+      if (await login.isVisible()) {
+        const form = await adminKeyForm(classic);
+        await form.locator("input").fill(key());
+        await form.locator('button[type="submit"]').click();
+      }
+      await expect(fixing).toBeVisible();
+      await expect(fixing.getByRole("textbox").first()).toHaveValue(question);
+      await expect(classic).toHaveURL(/\/admin\/#\/insights\?days=7$/);
+      await classic.close();
+
+      // A top question becomes a suggested question: marked as a visitor's words until it is rewritten.
+      const top = card(page, "Top questions").getByRole("listitem").filter({ hasText: question });
+      await expect(top).toContainText("3×");
+      const toSuggested = top.getByRole("button", { name: `Add to suggested questions: ${question}`, exact: true });
+      await toSuggested.click();
+      const suggest = page.getByRole("dialog", { name: "Add to suggested questions" });
+      await suggest.getByRole("combobox", { name: "Assistant" }).selectOption(assistantId);
+      const text = suggest.getByRole("textbox", { name: "Suggested question" });
+      await expect(text).toHaveValue(question);
+      await expect(suggest.getByRole("status")).toHaveText("A visitor's words: rewrite them as the team would ask.");
+      const rewritten = `When does the swimming pool open on Sunday? ${tag}`;
+      await text.fill(rewritten);
+      await expect(suggest.getByRole("status")).toHaveText("");
+      await expectScreenOk(page);
+      // Emptied, the question is asked for under its field, not by the browser's bubble.
+      await text.fill("");
+      await suggest.getByRole("button", { name: "Add" }).click();
+      await expect(suggest.getByRole("alert")).toHaveText("Write the question.");
+      await expect(text).toBeFocused();
+      await expect(text).toHaveAttribute("aria-invalid", "true");
+      await text.fill(rewritten);
+      await expect(suggest.getByRole("alert")).toHaveCount(0);
+      await suggest.getByRole("button", { name: "Add" }).click();
+      await expect(suggest).toBeHidden();
+      await expect(top.getByRole("button", { name: `Added to suggested questions: ${question}`, exact: true })).toBeFocused();
+      expect((await (await request.get(assistantPath, { headers: admin() })).json()).suggestions).toEqual([...before.slice(0, 2), rewritten]);
+
+      // The topics: the button is off while the analysis runs, the focus on the card's title; then the groups.
+      const topics = card(page, "Topics");
+      await topics.getByRole("button", { name: "Analyze the last 7 days" }).click();
+      await expect(topics.getByRole("heading", { name: "Topics" })).toBeFocused();
+      await expect(topics.getByRole("table", { name: "Topics" })).toBeVisible({ timeout: 60_000 });
+      await expect(topics.getByRole("button", { name: "Analyze the last 7 days" })).toBeEnabled();
+      await expect(topics).toContainText(/ distinct questions? · grouped by /);
+      await expectScreenOk(page);
+
+      // Another period goes into the address, and the analysis follows it.
+      await page.getByRole("radio", { name: "30 days" }).click();
+      await expect(page).toHaveURL(/\/console\/insights\?days=30$/);
+      await expect(topics.getByRole("button", { name: "Analyze the last 30 days" })).toBeVisible();
+
+      const stops = await keyboardWalk(page);
+      // The period is one stop, the chosen one.
+      for (const name of ["30 days", "Added to a test set: ", "Correct this answer: ", "Added to suggested questions: ", "Analyze the last 30 days"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
+    } finally {
+      await request.patch(assistantPath, { headers: admin(), data: { suggestions: before } });
+      await request.delete(`/v1/admin/evals/${suite.id}`, { headers: admin() });
+    }
+  });
+
+  test("a long list shows its first five rows, the rest one click away: the lists and the topics", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    // Seven knowledge gaps, whatever the database holds.
+    await page.route("**/v1/admin/insights?*", async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      const gaps = Array.from({ length: 7 }, (_, i) => ({ question: `Gap question ${i + 1}`, count: 7 - i, lastAskedAt: new Date().toISOString() }));
+      await route.fulfill({ response: res, json: { ...body, quotesWithheld: false, knowledgeGaps: gaps } });
+    });
+    // And a finished analysis of seven topics.
+    await page.route("**/v1/admin/insights/topics", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const now = new Date().toISOString();
+      const topic = (i) => ({ name: `Topic ${i + 1}`, questions: 7 - i, conversations: 7 - i, unanswered: 1, downvoted: 0, handoffs: 0, problemRate: 0.2, examples: [], relatedDocuments: [], suggestion: null });
+      const report = { id: "rep_e2e_seven", assistantId: null, days: 7, from: now, to: now, status: "completed", trigger: "manual", method: "keywords", questionCount: 28, topics: Array.from({ length: 7 }, (_, i) => topic(i)), summary: null, error: null, createdAt: now, completedAt: now };
+      await route.fulfill({ json: { items: [report] } });
+    });
+    await signIn(page, "/console/insights?days=7");
+    const gaps = card(page, "Knowledge gaps");
+    await expect(gaps.getByRole("listitem")).toHaveText([/Gap question 1/, /Gap question 2/, /Gap question 3/, /Gap question 4/, /Gap question 5/]);
+    const all = gaps.getByRole("button", { name: "Show all (7)" });
+    await expect(all).toHaveAttribute("aria-expanded", "false");
+    await all.click();
+    await expect(gaps.getByRole("listitem")).toHaveCount(7);
+    const fewer = gaps.getByRole("button", { name: "Show fewer" });
+    await expect(fewer).toBeFocused();
+    await expect(fewer).toHaveAttribute("aria-expanded", "true");
+    await fewer.click();
+    await expect(gaps.getByRole("listitem")).toHaveCount(5);
+
+    // The topics the same way: the five that go worst in sight, the rest one click away.
+    const topics = card(page, "Topics");
+    const topicRows = topics.getByRole("table", { name: "Topics" }).locator("tbody").getByRole("row");
+    await expect(topicRows).toHaveCount(5);
+    await expect(topicRows.first()).toContainText("Topic 1");
+    const allTopics = topics.getByRole("button", { name: "Show all topics (7)" });
+    await expect(allTopics).toHaveAttribute("aria-expanded", "false");
+    await expect(allTopics).toHaveAttribute("aria-controls", /.+/);
+    await allTopics.click();
+    await expect(topicRows).toHaveCount(7);
+    await expect(topicRows.last()).toContainText("Topic 7");
+    const fewerTopics = topics.getByRole("button", { name: "Show fewer" });
+    await expect(fewerTopics).toBeFocused();
+    await expect(fewerTopics).toHaveAttribute("aria-expanded", "true");
+    await fewerTopics.click();
+    await expect(topicRows).toHaveCount(5);
+    await expect(topics.getByRole("button", { name: "Show all topics (7)" })).toBeFocused();
+    // The topics come right under the figures, before the lists.
+    const order = await page.locator("#main").evaluate((main) => {
+      const at = (name) => [...main.querySelectorAll("[role=heading], h2")].findIndex((h) => h.textContent?.trim() === name);
+      return { figures: [...main.querySelectorAll("section")].findIndex((x) => x.getAttribute("aria-label") === "The period's figures"), topics: at("Topics"), gaps: at("Knowledge gaps") };
+    });
+    expect(order.topics, JSON.stringify(order)).toBeLessThan(order.gaps);
+    await expectScreenOk(page);
+  });
+
+  test("a phone in Italian with larger text, dark: the figures, the lists and a dialog fit and read", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
+    await signIn(page, "/console/insights?days=7");
+    await expect(page.getByRole("heading", { name: "Analisi", level: 1 })).toBeVisible();
+    await expect(page.getByRole("region", { name: "I dati del periodo" })).toContainText("Risposte basate sulle fonti");
+    await expect(card(page, "Domande più frequenti").getByRole("listitem").first()).toBeVisible();
+    await expectScreenOk(page);
+    await card(page, "Domande più frequenti").getByRole("button", { name: "Aggiungi alle domande suggerite" }).first().click();
+    const suggest = page.getByRole("dialog", { name: "Aggiungi alle domande suggerite" });
+    await expect(suggest.getByRole("textbox", { name: "Domanda suggerita" })).toBeVisible();
+    await expectScreenOk(page);
+    // Nothing typed: Escape closes at once.
+    await page.keyboard.press("Escape");
+    await expect(suggest).toBeHidden();
+  });
+});

@@ -136,6 +136,8 @@ function Charts() {
         <ProgressRing value={0.87} />
         <ProgressRing value={0.04} />
         <ProgressRing value={null} />
+        {/* More is worse (questions without an answer): never the accent of a good score. */}
+        <ProgressRing value={0.62} tone="attention" />
       </Row>
       <Card>
         <CardHeader>

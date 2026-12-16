@@ -56,6 +56,8 @@ import { databaseTimeZone, overview } from "../../insights/overview.js";
 import { capacity } from "../../insights/capacity.js";
 import { usageCsv, usageExport } from "../../insights/usageExport.js";
 import { countedRun, unansweredRun } from "../../insights/unanswered.js";
+import { conversationCsvRows, conversationsCsvHead, type ExportedConversation } from "../../insights/conversationsCsv.js";
+import { CSV_BOM, CSV_EOL } from "../../lib/csv.js";
 import { readVendor, tenantMayChangeVendor, vendorView, writeVendor } from "../../lib/vendor.js";
 import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signInPage.js";
 import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleTheme } from "../../lib/consoleTheme.js";
@@ -92,6 +94,10 @@ const OverviewQuery = z.object({
 const ExportQuery = Days.extend({
   /** One visitor or user (right of access): all their conversations, whatever their age. */
   subjectId: z.string().min(1).max(300).optional(),
+  /** 1.0.52: `csv`, one row per message for a spreadsheet. */
+  format: z.enum(["ndjson", "csv"]).default("ndjson"),
+  /** CSV only: `semicolon` for spreadsheets that expect `;` (Italian and many other languages). */
+  separator: z.enum(["comma", "semicolon"]).default("comma"),
 });
 const RESERVED_TOOL_NAMES = new Set([SEARCH_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL]);
 
@@ -534,24 +540,29 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "get", path: "/v1/admin/conversations/export", tag: A, summary: "Export conversations (NDJSON)",
+      method: "get", path: "/v1/admin/conversations/export", tag: A, summary: "Export conversations (NDJSON or CSV)",
       description:
         "One JSON object per line: the conversation with all its messages, and when and which version of the widget's privacy notice " +
         "the visitor acknowledged in it (`privacyAcknowledgedAt`, `privacyAckVersion`; null when not). Covers conversations updated in the last `days` days, " +
         "or, with `subjectId` (e.g. `user:123`), every conversation of that visitor or user, to answer a data access request. " +
         "1.0.47: an answer that offered the visitor a person (the yes/no card) has `handoffProposed: true`. " +
-        "1.0.49: `handoffContact`, what the visitor left with the leave-a-contact form (e-mail, phone, message, when); null when none.",
-      auth: "admin", query: ExportQuery, response: { status: 200, description: "application/x-ndjson", contentType: "application/x-ndjson" },
+        "1.0.49: `handoffContact`, what the visitor left with the leave-a-contact form (e-mail, phone, message, when); null when none. " +
+        "1.0.52: `format=csv` gives a spreadsheet file instead, one row per message with its conversation (UTF-8 with a byte order mark; " +
+        "`separator=semicolon` for spreadsheets that expect `;`); text cells that start like a formula get a leading apostrophe.",
+      auth: "admin", query: ExportQuery,
+      response: { status: 200, description: "application/x-ndjson", contentType: "application/x-ndjson", also: [{ contentType: "text/csv" }] },
     },
     async (c, { query }) => {
       const tenantId = tid(c);
       // A person limited to some sites (1.0.51) exports only theirs.
       const scope = c.get("actor").widgetScope ?? null;
       const since = new Date(Date.now() - query.days * 86400_000);
+      const csv = query.format === "csv";
       const encoder = new TextEncoder();
       const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
           try {
+            if (csv) controller.enqueue(encoder.encode(`${CSV_BOM}${conversationsCsvHead(query.separator)}${CSV_EOL}`));
             const cursor = sql<{ id: string; widget_id: string; assistant_id: string; subject_id: string; subject_kind: string; title: string | null; handoff_at: Date | null; handoff_contact: unknown; privacy_ack_at: Date | null; privacy_ack_version: string | null; created_at: Date; updated_at: Date }[]>`
               SELECT id, widget_id, assistant_id, subject_id, subject_kind, title, handoff_at, handoff_contact, privacy_ack_at, privacy_ack_version, created_at, updated_at
               FROM conversations WHERE tenant_id = ${tenantId}
@@ -582,7 +593,11 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
                   handoffRequestedAt: isoOrNull(b.handoff_at), handoffContact: b.handoff_contact ?? null, privacyAcknowledgedAt: isoOrNull(b.privacy_ack_at), privacyAckVersion: b.privacy_ack_version,
                   createdAt: iso(b.created_at), updatedAt: iso(b.updated_at), messages: byConv.get(b.id) ?? [],
                 };
-                controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
+                if (!csv) controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
+                else {
+                  const rows = conversationCsvRows(line as ExportedConversation, query.separator);
+                  if (rows.length) controller.enqueue(encoder.encode(`${rows.join(CSV_EOL)}${CSV_EOL}`));
+                }
               }
             }
             controller.close();
@@ -594,8 +609,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       });
       return new Response(stream, {
         headers: {
-          "content-type": "application/x-ndjson; charset=utf-8",
-          "content-disposition": `attachment; filename="conversations-${new Date().toISOString().slice(0, 10)}.ndjson"`,
+          "content-type": csv ? "text/csv; charset=utf-8; header=present" : "application/x-ndjson; charset=utf-8",
+          "content-disposition": `attachment; filename="conversations-${new Date().toISOString().slice(0, 10)}.${csv ? "csv" : "ndjson"}"`,
           "cache-control": "no-store",
         },
       });

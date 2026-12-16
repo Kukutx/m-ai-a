@@ -111,14 +111,24 @@ function Sparkline({ values, className }: { values: readonly number[]; className
   )
 }
 
-/** A share as a ring (48 in her spec): the track, and the share from the top, clockwise, with round ends. */
-function ProgressRing({ value, className }: { value: number | null; className?: string }) {
+/**
+ * A share as a ring (48 in her spec): the track, and the share from the top, clockwise, with round ends. In the accent
+ * when more is better; in the attention colour when more is worse, so a full ring never reads as a good score. The
+ * track is lighter in dark mode, where the light one's step from the card would hardly show.
+ */
+function ProgressRing({ value, tone = "accent", className }: { value: number | null; tone?: "accent" | "attention"; className?: string }) {
   const r = 21
   const c = 2 * Math.PI * r
   const share = value === null ? 0 : Math.min(1, Math.max(0, value))
   return (
-    <svg aria-hidden="true" data-slot="progress-ring" viewBox="0 0 48 48" className={cn("size-12 shrink-0 -rotate-90 text-chart-1", className)}>
-      <circle cx={24} cy={24} r={r} fill="none" className="stroke-track" strokeWidth={6} />
+    <svg
+      aria-hidden="true"
+      data-slot="progress-ring"
+      data-tone={tone}
+      viewBox="0 0 48 48"
+      className={cn("size-12 shrink-0 -rotate-90", tone === "attention" ? "text-attention" : "text-chart-1", className)}
+    >
+      <circle cx={24} cy={24} r={r} fill="none" className="stroke-track dark:stroke-foreground/15" strokeWidth={6} />
       {share > 0 ? <circle cx={24} cy={24} r={r} fill="none" stroke="currentColor" strokeWidth={6} strokeLinecap="round" strokeDasharray={`${share * c} ${c}`} /> : null}
     </svg>
   )

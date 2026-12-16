@@ -309,7 +309,7 @@ function Storage({ storage: st, f }: { storage: CapacityReport["storage"]; f: Fo
 }
 
 /** The period's figures as a CSV file, one row per hour, day or month, split as chosen. */
-function ExportDialog({ days }: { days: Period }) {
+export function ExportDialog({ days }: { days: Period }) {
   const { t, lang } = useI18n();
   const [open, setOpen] = React.useState(false);
   const [bucket, setBucket] = React.useState<UsageBucket>("day");
