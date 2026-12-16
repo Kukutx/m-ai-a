@@ -115,8 +115,9 @@ main:has(>.page.ib-page){padding-bottom:16px}
 
 /* ------------------------------------------------------------ conversation */
 /* 1.0.53: the header, the messages and the reply box share one column of readable width, centred in the pane as in
-   mature help desks (Help Scout, Front): on a wide screen the person's messages and the answers stay close together,
-   the scroll bar and the dividers still span the pane. --ib-pad is the side space; 100cqi is the pane's width. */
+   mature help desks: on a wide screen the person's messages and the answers stay close together, the scroll bar
+   and the dividers still span the pane. --ib-pad is the side space; 100cqi is the width of the column it is used in
+   (the pane, or the conversation beside Details). */
 .ib-pane{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative;--ib-pad:max(18px,calc((100cqi - 52rem) / 2))}
 .ib-pane>.notice,.ib-conv>.notice{margin:10px var(--ib-pad,18px) 0}
 .ib-none{margin:auto;padding:40px 24px;text-align:center;color:var(--muted);display:grid;justify-items:center;gap:10px;max-width:32ch}
