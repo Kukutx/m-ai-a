@@ -58,6 +58,22 @@ describe("the hint on hover in the public theme (1.0.52)", () => {
       expect(look({ launcherStyle, launcherLabel: "Aiuto", teaser: "Ciao!", teaserOnHover: true }), String(launcherStyle)).toHaveProperty("teaserOnHover", true);
     }
   });
+
+  it("keeps it where the hover shows the rotating questions without a greeting; not without a question to show", () => {
+    expect(look({ launcherStyle: "pill", launcherLabel: "Aiuto", teaserMode: "rotate", teaserOnHover: true })).toHaveProperty("teaserOnHover", true);
+    expect(look({ launcherStyle: "avatar", teaserMode: "rotate", teaserOnHover: false })).toHaveProperty("teaserOnHover", false);
+    expect(look({ launcherStyle: "pill", launcherLabel: "Aiuto", teaserMode: "rotate", teaserOnHover: true }, {}, false)).not.toHaveProperty("teaserOnHover");
+  });
+
+  it("keeps the close buttons off where there is one to hide: a hint, or the text always shown beside a picture", () => {
+    expect(look({ teaser: "Ciao!", teaserClosable: false })).toHaveProperty("teaserClosable", false);
+    expect(look({ teaserMode: "rotate", teaserClosable: false })).toHaveProperty("teaserClosable", false);
+    expect(look({ launcherStyle: "avatar-capsule", launcherLabel: "Chiedi a noi", teaserClosable: false })).toHaveProperty("teaserClosable", false);
+    // Nothing to close: left out, as before.
+    expect(look({ launcherStyle: "avatar-capsule", launcherLabel: "Chiedi a noi", launcherLabelMode: "hover", teaserClosable: false })).not.toHaveProperty("teaserClosable");
+    expect(look({ launcherStyle: "avatar", launcherLabel: "Chiedi a noi", teaserClosable: false })).not.toHaveProperty("teaserClosable");
+    expect(look({ launcherStyle: "avatar-capsule", teaserClosable: false })).not.toHaveProperty("teaserClosable");
+  });
 });
 
 describe.skipIf(!DB)("button styles and moving hints in the public config (postgres)", () => {
