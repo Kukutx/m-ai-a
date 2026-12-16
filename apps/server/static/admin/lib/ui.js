@@ -3,7 +3,7 @@
 import { LANG, LANGS, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
-import { splitQuestion } from "./words.js";
+import { accessChoice, accessTags, splitQuestion } from "./words.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -88,7 +88,7 @@ export function fmtBytes(n) {
 export const MAX_TOKEN_BUDGET = 2147483647;
 
 /** An access tag in words: public and users have a meaning of their own; other tags are the organization's groups. */
-export const accessLabel = (tag) => ({ public: tx("public (everyone)"), users: tx("users (anyone signed in)") })[tag] ?? tag;
+export const accessLabel = (tag) => ({ public: tx("Everyone"), users: tx("Anyone signed in") })[tag] ?? tag;
 /**
  * A text with addresses (web addresses, sites, e-mails) in a table, with a break point after each run of their punctuation
  * (`://` as one, `/`, `.`, `?`, `&`, `=`, `-`, `,`), which only a narrow card uses (admin.css .addr).
@@ -1022,6 +1022,39 @@ export function helpToggle(more, name = "", { tag = "span", cls = "hint help-tex
     text.hidden = !open;
   });
   return { button, text };
+}
+
+let choosers = 0;
+/**
+ * Who may read some knowledge, as people say it: everyone, anyone signed in, or some groups by name. Kept as the
+ * API's access tags (public, users, the groups' names), as before; a mix the first two cannot say shows as groups
+ * with every tag, so saving it unchanged keeps it. `words` names the three choices where they read otherwise
+ * (an API key reads knowledge rather than being read).
+ */
+export function accessChooser(tags, legend, words = {}) {
+  const { everyone = tx("Everyone"), signedIn = tx("Anyone signed in"), groups: groupsLabel = tx("Only these groups") } = words;
+  const now = accessChoice(tags);
+  const name = `access-choice-${++choosers}`;
+  const radios = Object.fromEntries(["everyone", "signedIn", "groups"].map((v) => [v, h("input", { type: "radio", name, value: v, checked: now.choice === v })]));
+  // The groups' names, typed; the server's refusal of a tag lands here (its field is access).
+  const groups = h("input", { name: "access", value: now.groups.join(", "), placeholder: tx("Group names, comma-separated"), "aria-label": groupsLabel, maxlength: 1000 });
+  const sync = () => {
+    groups.hidden = !radios.groups.checked;
+    groups.required = radios.groups.checked;
+  };
+  for (const r of Object.values(radios)) r.addEventListener("change", sync);
+  sync();
+  const el = h(
+    "fieldset",
+    { class: "field access-choice" },
+    h("legend", { text: legend }),
+    h("label", { class: "check" }, radios.everyone, everyone),
+    h("label", { class: "check" }, radios.signedIn, signedIn),
+    h("label", { class: "check" }, radios.groups, groupsLabel),
+    groups,
+  );
+  const chosen = () => Object.keys(radios).find((v) => radios[v].checked) ?? "everyone";
+  return { el, tags: () => accessTags(chosen(), csv(groups.value)) };
 }
 
 /** The name people see for a model type (the stored alias): Standard, Fast, Private; any other is shown as stored. */

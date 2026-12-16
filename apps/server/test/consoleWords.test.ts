@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { msToSeconds, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
+import { accessChoice, accessTags, msToSeconds, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
 
 // Words the console builds from values (static/admin/lib/words.js): plain functions, no page needed.
 describe("console words", () => {
@@ -40,5 +40,17 @@ describe("console words", () => {
     // A value saved in milliseconds comes back unchanged when saved again as shown.
     expect(secondsToMs(msToSeconds(2501))).toBe(2501);
     expect(secondsToMs("1.5")).toBe(1500);
+  });
+
+  it("reads access tags as everyone, anyone signed in or groups, and writes them back as stored", () => {
+    expect(accessChoice(["public"])).toEqual({ choice: "everyone", groups: [] });
+    expect(accessChoice(["users"])).toEqual({ choice: "signedIn", groups: [] });
+    expect(accessChoice(["staff", "hr"])).toEqual({ choice: "groups", groups: ["staff", "hr"] });
+    // A mix the first two choices cannot say keeps every tag, so saving it unchanged changes nothing.
+    expect(accessChoice(["public", "staff"])).toEqual({ choice: "groups", groups: ["public", "staff"] });
+    expect(accessTags("groups", accessChoice(["public", "staff"]).groups)).toEqual(["public", "staff"]);
+    expect(accessTags("everyone", ["staff"])).toEqual(["public"]);
+    expect(accessTags("signedIn", [])).toEqual(["users"]);
+    expect(accessTags("groups", [" staff ", "hr", "staff", ""])).toEqual(["staff", "hr"]);
   });
 });

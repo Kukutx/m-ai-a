@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, parseJson, present, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
+import { accessChooser, accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, parseJson, present, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { answersDialog } from "./answers.js";
@@ -563,7 +563,6 @@ const SOURCE_TYPES = {
   manual: tx("Manual / API push"),
   answers: tx("Verified answers"),
 };
-const ACCESS_HINT = () => tx("Comma-separated. public = everyone; users = anyone signed in; other tags = people whose sign-in lists them among their groups.");
 const DESCRIPTION_HINT = () => tx("In a few words: it helps search pick the right source.");
 /** What a source holds, in the admin's words (empty = none). */
 const descriptionInput = (value) =>
@@ -575,7 +574,6 @@ function sourceForm(done) {
     description: descriptionInput(null),
     type: h("select", { name: "type" }, Object.entries(SOURCE_TYPES).map(([value, text]) => h("option", { value, text, disabled: readsWithHeaders({ type: value }) && !canEditApi() }))),
     url: h("input", { name: "url", type: "url", maxlength: 2048, placeholder: "https://example.com/help/" }),
-    access: h("input", { name: "access", value: "public" }),
     maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: "200" }),
     // New sites refresh daily, as the manual recommends; Sync now stays available.
     sync: syncSelect(24),
@@ -598,7 +596,8 @@ function sourceForm(done) {
   if (apiNote) f.type.setAttribute("aria-describedby", apiNote.id);
   const apiBox = apiSettings(null, () => f.url.value.trim());
   const feedBox = feedSettings(null, () => f.url.value.trim());
-  const accessField = field(tx("Access tags"), f.access, ACCESS_HINT());
+  const access = accessChooser(["public"], tx("Who can read it"));
+  const accessField = access.el;
   const descriptionField = field(tx("Description"), f.description, DESCRIPTION_HINT());
   const PUSHED_HINTS = {
     manual: tx("Upload files or push documents through the API after adding the source."),
@@ -646,7 +645,7 @@ function sourceForm(done) {
               description: f.description.value.trim() || null,
               type: f.type.value,
               url: pushed ? null : f.url.value.trim(),
-              access: csv(f.access.value),
+              access: access.tags(),
               maxPages: Number(f.maxPages.value),
               syncIntervalHours: pushed ? null : Number(f.sync.value) || null,
               ...(f.type.value === "api" ? { config: apiBox.value() } : {}),
@@ -697,10 +696,11 @@ function sourceEdit(s) {
     name: h("input", { name: "name", value: s.name, required: true, maxlength: 200 }),
     description: descriptionInput(s.description),
     url: h("input", { name: "url", type: "url", maxlength: 2048, value: s.url ?? "" }),
-    access: h("input", { name: "access", value: s.access.join(", ") }),
     maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: String(s.maxPages) }),
     sync: syncSelect(s.syncIntervalHours, s.type === "suggestions"),
   };
+  // A feed's items are public suggestions: no access to choose.
+  const access = s.type === "suggestions" ? null : accessChooser(s.access, tx("Who can read it"));
   const msg = h("div");
   const crawled = !isPushed(s);
   const apiBox = s.type === "api" ? apiSettings(s, () => f.url.value.trim()) : s.type === "suggestions" ? feedSettings(s, () => f.url.value.trim()) : null;
@@ -712,7 +712,7 @@ function sourceEdit(s) {
         busySubmit(e, async () => {
           msg.replaceChildren();
           try {
-            const body = { name: f.name.value.trim(), description: f.description.value.trim() || null, access: csv(f.access.value) };
+            const body = { name: f.name.value.trim(), description: f.description.value.trim() || null, access: access ? access.tags() : s.access };
             if (crawled) Object.assign(body, { url: f.url.value.trim(), maxPages: Number(f.maxPages.value), syncIntervalHours: Number(f.sync.value) || null });
             if (apiBox) body[s.type === "suggestions" ? "feed" : "config"] = apiBox.value();
             await api("PATCH", `/sources/${s.id}`, body);
@@ -728,7 +728,7 @@ function sourceEdit(s) {
     s.type === "suggestions" ? null : field(tx("Description"), f.description, DESCRIPTION_HINT()),
     crawled ? field(tx("URL"), f.url) : null,
     apiBox?.el,
-    s.type === "suggestions" ? null : field(tx("Access tags"), f.access, tx("Changing tags applies to all stored documents immediately.")),
+    access ? h("div", {}, access.el, h("p", { class: "muted small", style: "margin:4px 0 0", text: tx("A change applies to every stored document at once.") })) : null,
     crawled ? h("div", { class: "two" }, field(apiBox ? tx("Max items") : tx("Max pages"), f.maxPages), field(tx("Keep in sync"), f.sync)) : null,
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),

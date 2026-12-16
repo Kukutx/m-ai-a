@@ -35,3 +35,26 @@ export const msToSeconds = (ms) => String(Number(ms) / 1000);
 
 /** Seconds as typed in a number field → whole milliseconds for the API ("2.5" → 2500). */
 export const secondsToMs = (value) => Math.round(Number(value) * 1000);
+
+/** The access tags with a meaning of their own: everyone, and anyone signed in. Any other tag is a group's name. */
+export const EVERYONE = "public";
+export const SIGNED_IN = "users";
+
+/**
+ * Who may read some knowledge, from its access tags, as the chooser shows it: "everyone" (only public),
+ * "signedIn" (only users) or "groups" with the tags as typed. A mix the first two cannot say (public with a group,
+ * say) is shown as groups with every tag, so saving it unchanged keeps the same tags.
+ */
+export function accessChoice(tags) {
+  const list = [...new Set((tags ?? []).map((t) => String(t).trim()).filter(Boolean))];
+  if (list.length === 1 && list[0] === EVERYONE) return { choice: "everyone", groups: [] };
+  if (list.length === 1 && list[0] === SIGNED_IN) return { choice: "signedIn", groups: [] };
+  return { choice: "groups", groups: list };
+}
+
+/** The access tags for a choice of the chooser: what accessChoice reads back. */
+export function accessTags(choice, groups) {
+  if (choice === "everyone") return [EVERYONE];
+  if (choice === "signedIn") return [SIGNED_IN];
+  return [...new Set((groups ?? []).map((t) => String(t).trim()).filter(Boolean))];
+}

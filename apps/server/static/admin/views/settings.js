@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ settings
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { accessLabel, announce, api, busySubmit, confirmAction, csv, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, notice, safely, helpLine, formActions } from "../lib/ui.js";
+import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, notice, safely, helpLine, formActions } from "../lib/ui.js";
 import { render } from "../lib/nav.js";
 import { isOwner, me } from "../lib/auth.js";
 import { secretBox } from "./widgets.js";
@@ -158,8 +158,13 @@ function keysCard(keys) {
 
   const name = h("input", { name: "name", placeholder: tx("Key name"), required: true, maxlength: 100 });
   const scope = h("select", { name: "scopes" }, Object.entries(SCOPES()).filter(([v]) => !ownerOnly([v])).map(([v, t]) => h("option", { value: v, text: t })));
-  const access = h("input", { name: "access", value: "public", placeholder: tx("e.g. public, users, staff") });
-  const accessField = field(tx("Knowledge the key may read"), access, tx("Comma-separated access tags: public is everyone's knowledge; add your groups for restricted knowledge."));
+  // What the key reads, as a person signed in with these groups would (everyone's knowledge always).
+  const access = accessChooser(["public"], tx("Knowledge the key may read"), {
+    everyone: tx("Only the knowledge for everyone"),
+    signedIn: tx("Also the knowledge for anyone signed in"),
+    groups: tx("Also the knowledge of these groups"),
+  });
+  const accessField = access.el;
   const showAccess = () => (accessField.hidden = scope.value !== "mcp");
   scope.addEventListener("change", showAccess);
   showAccess();
@@ -173,7 +178,7 @@ function keysCard(keys) {
       onsubmit: (e) =>
         busySubmit(e, async () => {
           try {
-            const r = await api("POST", "/keys", { name: name.value.trim(), scopes: [scope.value], access: scope.value === "mcp" ? csv(access.value) : ["public"] });
+            const r = await api("POST", "/keys", { name: name.value.trim(), scopes: [scope.value], access: scope.value === "mcp" ? access.tags() : ["public"] });
             msg.replaceChildren();
             const mcp = scope.value === "mcp";
             created.prepend(
