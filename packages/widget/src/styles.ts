@@ -523,9 +523,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 :host([data-ga-header=solid]) :is(.ga-header,.ga-menu-wrap)>button:focus-visible{outline-color:var(--ga-header-fg)}
 :host([data-ga-header=solid]) .ga-avatar{width:36px;height:36px;border-radius:var(--ga-avatar-radius);background:transparent;color:inherit;box-shadow:inset 0 0 0 2px currentColor}
 :host([data-ga-header=solid]) .ga-avatar.ga-avatar-own{width:40px;height:40px;border-radius:0;box-shadow:none}
-/* A picture made to take the site's colour sits straight on the header, with no disc behind it (until 1.0.51 a tint of the
-   accent, which made it grey at this size), and takes the header's text colour instead of the accent: in the accent its
-   ring melted into a header of that same colour. The mark's negative use, as the title beside it. */
+/* On a header in the accent, a picture in the site's colour takes the header's text colour, so its ring stays visible. */
 :host([data-ga-header=solid]) .ga-avatar-own .ga-look-img{--ga-mark-colour:var(--ga-header-fg)}
 :host([data-ga-suggestions=list]) :is(.ga-suggestions,.ga-links){gap:0}
 :host([data-ga-suggestions=list]) .ga-suggestion{align-self:stretch;border:0;border-bottom:1px solid var(--ga-border);

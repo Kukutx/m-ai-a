@@ -187,18 +187,15 @@ async function inAccent(img: HTMLImageElement, src: string): Promise<string | nu
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(doc))}`;
 }
 
-/**
- * The colour a picture made to take the site's colour is drawn in: the widget's accent, or where the styles set
- * `--ga-mark-colour` (a header in the accent: its text colour, so the mark's ring does not melt into the header) that.
- */
+/** `--ga-mark-colour` where the styles set it (a header in the accent), else the accent. */
 function markColour(img: HTMLImageElement): string {
   const style = getComputedStyle(img);
   return style.getPropertyValue("--ga-mark-colour").trim() || style.getPropertyValue("--ga-accent").trim();
 }
 
 /**
- * Draws again, in the colour of now, the pictures drawn in an earlier one: an accent read from the site ("auto") or
- * set by the host page can change after they are drawn (opening, the system's dark mode).
+ * Draws again, in the widget's accent of now, the pictures drawn in an earlier one: an accent read from the site
+ * ("auto") or set by the host page can change after they are drawn (opening, the system's dark mode).
  */
 export function retint(root: ParentNode) {
   root.querySelectorAll<HTMLImageElement>("img.ga-in-accent").forEach((img) => {

@@ -323,7 +323,7 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
   // happy-dom does not carry custom properties into a shadow tree, as browsers do: the accent an image inherits there.
   const ACCENT = "#0e6674";
   let accentNow = ACCENT;
-  /** What a header in the accent sets as --ga-mark-colour on its picture (its text colour); "" elsewhere. */
+  /** --ga-mark-colour on the header's picture; "" elsewhere. */
   let headerMarkNow = "";
   beforeEach(() => {
     accentNow = ACCENT;
@@ -348,9 +348,7 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
   it("sits straight on a header in the accent (1.0.52), in the header's text colour, with no disc behind it", () => {
     const css = STYLES.replace(/\/\*[\s\S]*?\*\//g, "");
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => [sel!.trim(), body!] as const);
-    // No rule gives the picture a disc (until 1.0.51 a tint of the accent behind it).
     for (const [sel, body] of rules.filter(([sel]) => sel.includes(".ga-in-accent"))) expect(`${sel}{${body}}`).not.toMatch(/(^|[{;])\s*(background|padding)\s*:/);
-    // A header in the accent hands its text colour to the picture, which is then drawn in it.
     expect(rules).toContainEqual([":host([data-ga-header=solid]) .ga-avatar-own .ga-look-img", "--ga-mark-colour:var(--ga-header-fg)"]);
   });
 
