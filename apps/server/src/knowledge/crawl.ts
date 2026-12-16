@@ -107,35 +107,55 @@ export function inScope(url: string, scope: { origin: string; prefix: string }):
 }
 
 /** robots.txt answered a server error or 429: the site's rules are unknown. */
-export class RobotsUnreachable extends Error {}
+export class RobotsUnreachable extends Error {
+  constructor(
+    message: string,
+    /** The HTTP status robots.txt answered (1.0.52). */
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
 
 /** The site did not answer at all (no connection, no answer in time, a certificate not verified): nothing may be read. */
-export class SiteUnreachable extends Error {}
+export class SiteUnreachable extends Error {
+  constructor(
+    message: string,
+    /** The site's origin, and why it gave no answer, as a code (1.0.52; see noAnswerReason). */
+    readonly origin?: string,
+    readonly reason?: NoAnswerReason,
+  ) {
+    super(message);
+  }
+}
 
-/** Network error codes (Node, undici) in plain words. */
-const NO_ANSWER = new Map<string, string>([
-  ["ETIMEDOUT", "no answer in time"],
-  ["UND_ERR_CONNECT_TIMEOUT", "no answer in time"],
-  ["UND_ERR_HEADERS_TIMEOUT", "no answer in time"],
-  ["UND_ERR_BODY_TIMEOUT", "no answer in time"],
-  ["ERR_TLS_HANDSHAKE_TIMEOUT", "no answer in time"],
-  ["ECONNREFUSED", "the connection was refused"],
-  ["ENOTFOUND", "the name was not found"],
-  ["EAI_AGAIN", "the name could not be looked up for now"],
-  ["ECONNRESET", "the connection was closed"],
-  ["UND_ERR_SOCKET", "the connection was closed"],
-  ["EHOSTUNREACH", "the network does not reach it"],
-  ["ENETUNREACH", "the network does not reach it"],
+/**
+ * Why a request got no answer, as a code for clients to word (SourceSyncError `site_unreachable`): no answer in
+ * time, the connection refused, the name not found or not looked up for now, the connection closed, no route to
+ * it, its TLS certificate or secure connection, or another cause.
+ */
+export type NoAnswerReason = "timeout" | "refused" | "not_found" | "lookup_failed" | "closed" | "no_route" | "tls" | "other";
+
+/** Network error codes (Node, undici): in plain words, and as a code. */
+const NO_ANSWER = new Map<string, [string, NoAnswerReason]>([
+  ["ETIMEDOUT", ["no answer in time", "timeout"]],
+  ["UND_ERR_CONNECT_TIMEOUT", ["no answer in time", "timeout"]],
+  ["UND_ERR_HEADERS_TIMEOUT", ["no answer in time", "timeout"]],
+  ["UND_ERR_BODY_TIMEOUT", ["no answer in time", "timeout"]],
+  ["ERR_TLS_HANDSHAKE_TIMEOUT", ["no answer in time", "timeout"]],
+  ["ECONNREFUSED", ["the connection was refused", "refused"]],
+  ["ENOTFOUND", ["the name was not found", "not_found"]],
+  ["EAI_AGAIN", ["the name could not be looked up for now", "lookup_failed"]],
+  ["ECONNRESET", ["the connection was closed", "closed"]],
+  ["UND_ERR_SOCKET", ["the connection was closed", "closed"]],
+  ["EHOSTUNREACH", ["the network does not reach it", "no_route"]],
+  ["ENETUNREACH", ["the network does not reach it", "no_route"]],
 ]);
 /** Certificate checks that failed (Node's TLS and OpenSSL codes). */
 const CERTIFICATE = /^(?:CERT_|ERR_TLS_|UNABLE_TO_|DEPTH_ZERO_SELF_SIGNED_CERT$|SELF_SIGNED_CERT_IN_CHAIN$|HOSTNAME_MISMATCH$)/;
 
-/**
- * Why a request got no answer, in plain words. Read from the error codes and names of the error and its causes
- * (fetch keeps the network error in a cause), never from message text: a host name such as ssl.invalid or
- * timeout.invalid is in the message. A code without words follows "no connection".
- */
-export function whyNoAnswer(err: unknown): string {
+/** Why a request got no answer: its words and its code (see whyNoAnswer). */
+function noAnswer(err: unknown): [string, NoAnswerReason] {
   const chain: { code: string; name: string }[] = [];
   for (let e = err, depth = 0; e && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
     const x = e as { code?: unknown; name?: unknown };
@@ -143,12 +163,22 @@ export function whyNoAnswer(err: unknown): string {
   }
   const known = chain.find((l) => NO_ANSWER.has(l.code));
   if (known) return NO_ANSWER.get(known.code)!;
-  if (chain.some((l) => l.name === "TimeoutError" || l.name === "AbortError")) return "no answer in time";
-  if (chain.some((l) => CERTIFICATE.test(l.code))) return "its TLS certificate could not be verified";
-  if (chain.some((l) => l.code.startsWith("ERR_SSL_"))) return "the secure connection could not be set up";
+  if (chain.some((l) => l.name === "TimeoutError" || l.name === "AbortError")) return ["no answer in time", "timeout"];
+  if (chain.some((l) => CERTIFICATE.test(l.code))) return ["its TLS certificate could not be verified", "tls"];
+  if (chain.some((l) => l.code.startsWith("ERR_SSL_"))) return ["the secure connection could not be set up", "tls"];
   const other = chain.find((l) => /^[A-Z][A-Z0-9_]{2,}$/.test(l.code));
-  return other ? `no connection: ${other.code}` : "no connection";
+  return [other ? `no connection: ${other.code}` : "no connection", "other"];
 }
+
+/**
+ * Why a request got no answer, in plain words. Read from the error codes and names of the error and its causes
+ * (fetch keeps the network error in a cause), never from message text: a host name such as ssl.invalid or
+ * timeout.invalid is in the message. A code without words follows "no connection".
+ */
+export const whyNoAnswer = (err: unknown): string => noAnswer(err)[0];
+
+/** The same, as a code (NoAnswerReason). */
+export const noAnswerReason = (err: unknown): NoAnswerReason => noAnswer(err)[1];
 
 /**
  * The site's robots.txt rules. One the site does not have (a 4xx) sets none (RFC 9309, "unavailable"), as one the
@@ -163,10 +193,11 @@ export async function fetchRobots(origin: string, opts: { allowPrivate: boolean;
   } catch (err) {
     if (blockedBy(err)) return { allow: [], disallow: [], sitemaps: [] };
     // Nothing answered: the address or the site is the problem, not its robots.txt.
-    throw new SiteUnreachable(`the site does not answer at ${origin} (${whyNoAnswer(err)}), so no page was read and nothing changed`);
+    const [words, reason] = noAnswer(err);
+    throw new SiteUnreachable(`the site does not answer at ${origin} (${words}), so no page was read and nothing changed`, origin, reason);
   }
   // 429 asks to come back later, as a server error does.
-  if (res.status >= 500 || res.status === 429) throw new RobotsUnreachable(`robots.txt answered HTTP ${res.status}`);
+  if (res.status >= 500 || res.status === 429) throw new RobotsUnreachable(`robots.txt answered HTTP ${res.status}`, res.status);
   return res.status < 400 ? parseRobots(res.body) : { allow: [], disallow: [], sitemaps: [] };
 }
 

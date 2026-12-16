@@ -3,13 +3,13 @@ import { emitWebhook } from "../webhooks/webhooks.js";
 import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
 import { dueSources, feedSettingsOf, getSource, isPushedSource, queueSourceSync, setSourceStatus, type SourceRow } from "../db/store.js";
-import { isLastAttempt, type JobRow } from "./jobs.js";
+import { isLastAttempt, STOPPED_ERROR, type JobRow } from "./jobs.js";
 import { apiScopeKey, isListSource, isLlmsTxt, listBaseline, listedBy, type ApiSyncState, type ListBaseline, type RefusedList } from "./apiSyncState.js";
-import type { SourceSyncNote } from "@m-ai-a/protocol";
+import type { SourceSyncError, SourceSyncNote } from "@m-ai-a/protocol";
 import { recordAudit } from "../lib/audit.js";
 import { sha256Hex } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
-import type { EmbeddingModel } from "../models/types.js";
+import { ModelError, type EmbeddingModel } from "../models/types.js";
 import { CHUNKER_VERSION, chunkText } from "./chunk.js";
 import { extractDocument, parseLlmsTxt, UnsupportedDocumentError } from "./extract.js";
 import { crawl, crawlScope, fetchRobots, inScope, normalizeUrl, RobotsUnreachable, robotsAllows } from "./crawl.js";
@@ -20,6 +20,7 @@ import { privateNetworkMessage } from "../lib/outbound.js";
 import { sourceChanged, sourceSuggests } from "../suggestions/queue.js";
 import { dropStaleItems, FEED_MAX_ITEMS, feedChanged, feedItems, readFeed, shownPrint, skippedNote, storeFeedItems, touchFeedItems } from "../suggestions/feed.js";
 import { toSearchText, withoutLinkTargets } from "./tokenize.js";
+import { pageErrorOf, SyncFailure, syncErrorOf } from "./syncErrors.js";
 
 export interface IngestDeps {
   sql: Sql;
@@ -30,6 +31,8 @@ export interface IngestDeps {
   secretsKey?: Buffer;
   /** Pause between the requests of an api source sync (ms). */
   apiPageDelayMs?: number;
+  /** Waits before each new try of an embeddings request refused for a while (prepareDocuments); tests shorten them. */
+  embedRetryMs?: readonly number[];
 }
 
 export interface DocumentPayload {
@@ -131,6 +134,58 @@ async function storedVectors(sql: Tx, documentId: string, model: string): Promis
 export async function prepareDocument(deps: Pick<IngestDeps, "embeddings" | "log">, doc: Pick<DocumentPayload, "externalId" | "title" | "url" | "content">): Promise<PreparedDocument> {
   const chunks = chunkText(doc.content, doc.title);
   return { hash: documentHash(doc), model: deps.embeddings?.model ?? null, chunks, vectors: await embedChunks(deps, doc, chunks) };
+}
+
+/** Waits before each new try of an embeddings request refused for a while (429, 5xx, a dropped connection): 7 s at most. */
+const EMBED_RETRY_MS = [1000, 2000, 4000];
+
+/** One request's worth of texts embedded, tried again after a temporary refusal; a vector per text or it throws. */
+async function embedTrying(model: EmbeddingModel, texts: string[], waits: readonly number[]): Promise<number[][]> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const made = await model.embed(texts);
+      if (made.length !== texts.length) throw new ModelError(`embeddings answered ${made.length} vectors for ${texts.length} texts`, false);
+      return made;
+    } catch (err) {
+      const wait = waits[attempt];
+      const temporary = (err instanceof ModelError && err.retryable) || (err instanceof TypeError && /fetch failed/i.test(err.message));
+      if (wait === undefined || !temporary) throw err;
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+}
+
+/**
+ * prepareDocument for many documents, their chunks embedded together a request's worth at a time (the model's
+ * batchSize), so a file of answers takes a request per batch of texts, not one per row. A request refused for a while
+ * is tried again; one that still fails leaves its chunks without vectors, as in embedChunks (keyword search works,
+ * and the backfill embeds them later), and the vectors of the other requests are kept.
+ */
+export async function prepareDocuments(
+  deps: Pick<IngestDeps, "embeddings" | "log" | "embedRetryMs">,
+  docs: Pick<DocumentPayload, "externalId" | "title" | "url" | "content">[],
+): Promise<PreparedDocument[]> {
+  const model = deps.embeddings?.model ?? null;
+  const chunked = docs.map((d) => chunkText(d.content, d.title));
+  const texts = deps.embeddings ? docs.flatMap((d, i) => chunked[i]!.map((c) => embeddedText(c.heading, d.title, c.content))) : [];
+  const unique = [...new Set(texts)];
+  const vectors = new Map<string, number[]>();
+  const size = Math.max(1, deps.embeddings?.batchSize ?? 64);
+  for (let i = 0; i < unique.length; i += size) {
+    const part = unique.slice(i, i + size);
+    try {
+      const made = await embedTrying(deps.embeddings!, part, deps.embedRetryMs ?? EMBED_RETRY_MS);
+      part.forEach((t, k) => vectors.set(t, made[k]!));
+    } catch (err) {
+      deps.log.warn({ err, texts: part.length }, "embedding failed; storing these chunks without vectors for the backfill");
+    }
+  }
+  let at = 0;
+  return docs.map((d, i) => {
+    const chunks = chunked[i]!;
+    const own = texts.slice(at, (at += deps.embeddings ? chunks.length : 0));
+    return { hash: documentHash(d), model, chunks, vectors: deps.embeddings && chunks.length ? own.map((t) => vectors.get(t)) : null };
+  });
 }
 
 /** Which of `hashes` a document of the source already has, with chunks that need no new embedding (prepareDocument can skip them). */
@@ -650,14 +705,14 @@ async function acceptanceFailed(deps: IngestDeps, tenantId: string, sourceId: st
  * source left queued or running would never be synced again, on schedule or by hand. Not while a sync of it still
  * runs (its lease is live) or another sync job waits or runs: the source is theirs to end.
  */
-export async function failSourceSync(sql: Sql, tenantId: string, sourceId: string, error: string): Promise<void> {
+export async function failSourceSync(sql: Sql, tenantId: string, sourceId: string, error: string, syncError: SourceSyncError | null = null): Promise<void> {
   await sql.begin(async (tx) => {
     const [src] = await tx<{ status: string; busy: boolean }[]>`
       SELECT status,
         EXISTS (SELECT 1 FROM source_sync_leases WHERE source_id = ${sourceId} AND expires_at > now())
           OR EXISTS (SELECT 1 FROM jobs WHERE tenant_id = ${tenantId} AND type = 'ingest_source' AND status IN ('queued', 'running') AND payload->>'sourceId' = ${sourceId}) AS busy
       FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id = ${sourceId} FOR NO KEY UPDATE`;
-    if (src && !src.busy && (src.status === "queued" || src.status === "running")) await setSourceStatus(tx, tenantId, sourceId, "failed", error);
+    if (src && !src.busy && (src.status === "queued" || src.status === "running")) await setSourceStatus(tx, tenantId, sourceId, "failed", error, syncError);
   });
 }
 
@@ -669,7 +724,7 @@ export const ingestGaveUp = (deps: IngestDeps) => async (job: Pick<JobRow, "id" 
   const sourceId = String(job.payload.sourceId);
   const accept = acceptanceOf(job.payload);
   if (accept) await acceptanceFailed(deps, job.tenant_id, sourceId, { accept, attempt: { jobId: job.id, last: true }, settled: false }, error, true);
-  await failSourceSync(deps.sql, job.tenant_id, sourceId, error);
+  await failSourceSync(deps.sql, job.tenant_id, sourceId, error, error === STOPPED_ERROR ? { code: "stopped", params: {} } : null);
 };
 
 /**
@@ -820,6 +875,11 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     let cutLinksUrl: string | null = null;
     /** A page was refused for being on a private network (INGEST_ALLOW_PRIVATE_NETWORKS is off). */
     let privateRefused = false;
+    /**
+     * Why pages failed, by kind (a code and its status or reason; "?" when it cannot be told), with the first of
+     * each: a sync that read no page says the one cause when all failed alike (SourceSyncError).
+     */
+    const pageErrors = new Map<string, SourceSyncError | null>();
     const startUrl = source.type === "website" ? normalizeUrl(source.url!) : null;
     /** api sources: the settings the read used, and its requests when it was complete. */
     let apiKey: string | null = null;
@@ -861,7 +921,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       if (l.items === 0) {
         // No item read before a page failed: whether items follow is unknown. The sync fails as any other (its job
         // tries again, with its acceptance), rather than refusing a list.
-        if (l.partial) throw new Error(`could not read ${l.partial}; the pages read listed no items`);
+        if (l.partial) throw new SyncFailure(`could not read ${l.partial}; the pages read listed no items`, { code: "list_incomplete", params: {} });
         throw new ApiListRefused(`${words!.empty}${because ? ` (${because})` : ""}`, words!.empty);
       }
       keepAll = true;
@@ -949,7 +1009,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
           }
           return [];
         }
-        if (res.status >= 400) throw new PageFailure(`HTTP ${res.status}`, SKIPPABLE_STATUS.has(res.status));
+        if (res.status >= 400) throw new PageFailure(`HTTP ${res.status}`, SKIPPABLE_STATUS.has(res.status), res.status);
         const page = await extractDocument(res.bytes, { contentType: res.contentType, name: res.url, baseUrl: res.url }).catch((err) => {
           if (err instanceof UnsupportedDocumentError) return null;
           throw err;
@@ -987,6 +1047,9 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         if (err instanceof SyncLeaseLost) throw err;
         failures++;
         if (isPrivateRefusal(err)) privateRefused = true;
+        const kind = pageErrorOf(err, url, err instanceof PageFailure ? (err.status ?? null) : null);
+        const sort = kind ? `${kind.code}:${"status" in kind.params ? kind.params.status : "reason" in kind.params ? kind.params.reason : ""}` : "?";
+        if (!pageErrors.has(sort)) pageErrors.set(sort, kind);
         deps.log.warn({ url, err: (err as Error).message }, "ingest: page failed");
         // A website's start page that cannot be read, even one gone, removes nothing: the pages it leads to are unknown.
         if (url === startUrl) startFailure = (err as Error).message;
@@ -1004,7 +1067,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     };
 
     if (source.type === "api") {
-      if (!source.config) throw new Error("the api source has no settings");
+      if (!source.config) throw new SyncFailure("the api source has no settings", { code: "settings_missing", params: {} });
       const timeZone = await organizationTimeZone(deps.sql, tenantId, sourceId);
       apiKey = apiStateKey(source, timeZone);
       // Validators are used only while the stored documents are still the ones that read produced.
@@ -1074,7 +1137,10 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       // While robots.txt cannot be read, the site's rules are unknown and no page may be read (RFC 9309): the sync
       // fails and changes nothing, and its job tries again.
       const robots = await fetchRobots(scope.origin, fetchOpts).catch((err: unknown) => {
-        if (err instanceof RobotsUnreachable) throw new Error(`${err.message}: the site's rules are unknown, so no page was read and nothing changed`);
+        if (err instanceof RobotsUnreachable) {
+          const message = `${err.message}: the site's rules are unknown, so no page was read and nothing changed`;
+          throw err.status ? new SyncFailure(message, { code: "robots_unreachable", params: { status: err.status, url: `${scope.origin}/robots.txt` } }) : new Error(message);
+        }
         throw err;
       });
       const allowed = (u: string) => inScope(u, scope) && robotsAllows(robots, new URL(u).pathname + new URL(u).search);
@@ -1137,7 +1203,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       } else if (isLlmsTxt(source.url!)) {
         // llms.txt: a markdown index of the pages that matter, often with .md versions.
         const res = await safeFetch(source.url!, { ...fetchOpts, accept: "text/markdown,text/plain,*/*;q=0.5" });
-        if (res.status >= 400) throw new Error(`llms.txt HTTP ${res.status}`);
+        if (res.status >= 400) throw new SyncFailure(`llms.txt HTTP ${res.status}`, { code: "http_status", params: { status: res.status, url: res.url } });
         const listedPages = parseLlmsTxt(res.body, res.url);
         pages = listedPages.slice(0, source.max_pages);
         if (listedPages.length > pages.length) pageLimit("llms.txt");
@@ -1166,7 +1232,12 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     lease.check(); // a lapsed lease ends the run before pruning or reporting
     // A list source whose empty list got here (accepted, or empty after an accepted empty list) removes what it holds.
     const emptyList = listed?.items === 0;
-    if (seen.size === 0 && !emptyList) throw new Error(`no pages could be ingested (${failures} failed)${privateRefused ? `: ${privateNetworkMessage("INGEST_ALLOW_PRIVATE_NETWORKS")}` : ""}`);
+    if (seen.size === 0 && !emptyList) {
+      // One cause when every page failed alike (the site gave no answer, a private address, one HTTP status); else how many failed.
+      const [alike] = pageErrors.size === 1 ? [...pageErrors.values()] : [null];
+      const why: SourceSyncError = privateRefused ? { code: "private_network", params: { url: source.url! } } : (alike ?? { code: "no_pages", params: { failed: failures } });
+      throw new SyncFailure(`no pages could be ingested (${failures} failed)${privateRefused ? `: ${privateNetworkMessage("INGEST_ALLOW_PRIVATE_NETWORKS")}` : ""}`, why);
+    }
     // Only prune when most pages succeeded, so a flaky crawl doesn't wipe the index.
     // Many sign-in walls at once look like a blocked crawler rather than private pages: keep the index then.
     const healthy = failures <= attempted * 0.2 && skipped <= attempted * 0.5;
@@ -1243,7 +1314,9 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         await saveRefusal(tx, sourceId, refused);
         if (run && ends && mine) await auditAcceptance(tx, tenantId, sourceId, run.accept, ends, 0);
       }
-      await setSourceStatus(tx, tenantId, sourceId, "failed", message);
+      const by = listedBy(source);
+      const code = err instanceof ApiListRefused && by ? ({ code: "list_empty", params: { listedBy: by } } as const) : syncErrorOf(err, source);
+      await setSourceStatus(tx, tenantId, sourceId, "failed", message, code);
     });
     if (run && ends) run.settled = true;
     await emitWebhook(deps.sql, tenantId, "source.synced", { sourceId, status: "failed", error: message }).catch(() => {});
@@ -1277,7 +1350,7 @@ async function syncFeed(deps: IngestDeps, source: SourceRow, lease: LeaseGuard):
   await lease.write((tx) => setSourceStatus(tx, tenantId, sourceId, "running"));
   try {
     const settings = feedSettingsOf(source);
-    if (!settings || !source.url) throw new Error("the feed has no address or settings");
+    if (!settings || !source.url) throw new SyncFailure("the feed has no address or settings", { code: "settings_missing", params: {} });
     // Saved headers too: validators got with other credentials do not stand for what these read.
     const key = sha256Hex(JSON.stringify([source.url, settings, Math.min(source.max_pages, FEED_MAX_ITEMS), source.secret_headers_enc ?? ""]));
     const state = source.sync_state as FeedSyncState | null;
@@ -1299,10 +1372,15 @@ async function syncFeed(deps: IngestDeps, source: SourceRow, lease: LeaseGuard):
       });
     } else {
       // A popular list does not empty by itself: an empty one, or one with nothing usable, is a feed that is down.
-      if (!read.raw.length) throw new Error("the feed returned no items, so its last items were kept");
+      if (!read.raw.length) throw new SyncFailure("the feed returned no items, so its last items were kept", { code: "feed_empty", params: {} });
       const items = feedItems(read.raw, settings);
       const used = items.filter((i) => !i.skipped);
-      if (!used.length) throw new Error(`none of the ${items.length} items has a usable text at "${settings.fields.text}" (${skippedNote(items)}), so the last items were kept`);
+      if (!used.length) {
+        throw new SyncFailure(`none of the ${items.length} items has a usable text at "${settings.fields.text}" (${skippedNote(items)}), so the last items were kept`, {
+          code: "feed_no_text",
+          params: { items: items.length, field: settings.fields.text },
+        });
+      }
       const note = skippedNote(items);
       await lease.write(async (tx) => {
         const stored = await storeFeedItems(tx, tenantId, sourceId, used);
@@ -1320,7 +1398,7 @@ async function syncFeed(deps: IngestDeps, source: SourceRow, lease: LeaseGuard):
     const message = (isPrivateRefusal(err) ? privateNetworkMessage("INGEST_ALLOW_PRIVATE_NETWORKS") : (err as Error).message).slice(0, 500);
     await lease.write(async (tx) => {
       if (await dropStaleItems(tx, tenantId, sourceId)) await feedChanged(tx, tenantId, sourceId);
-      await setSourceStatus(tx, tenantId, sourceId, "failed", message);
+      await setSourceStatus(tx, tenantId, sourceId, "failed", message, syncErrorOf(err, { url: source.url, config: feedSettingsOf(source) }));
     });
     await emitWebhook(deps.sql, tenantId, "source.synced", { sourceId, status: "failed", error: message }).catch(() => {});
     throw err;
@@ -1533,6 +1611,8 @@ class PageFailure extends Error {
   constructor(
     message: string,
     readonly gone: boolean,
+    /** The HTTP status the page answered. */
+    readonly status?: number,
   ) {
     super(message);
   }
@@ -1640,7 +1720,7 @@ async function collectSitemapUrls(
     try {
       const res = await safeFetch(next, { ...opts, accept: "application/xml,text/xml,*/*;q=0.5" });
       if (skipGone && (res.status === 404 || res.status === 410)) continue;
-      if (res.status >= 400) throw new Error(`sitemap HTTP ${res.status}`);
+      if (res.status >= 400) throw new SyncFailure(`sitemap HTTP ${res.status}`, { code: "http_status", params: { status: res.status, url: res.url } });
       parsed = parseSitemap(res.body);
     } catch (err) {
       // Once `max` pages are listed, a file is read only to tell whether more follow: one that cannot be read leaves

@@ -2,6 +2,10 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import {
   AddSuggestion,
+  ANSWERS_EXPORT_HEADER_MAX,
+  ANSWERS_FILE_MAX_BYTES,
+  ANSWERS_FILE_ROWS_MAX,
+  AnswersExportQuery,
   SuggestionFeedTestInput,
   SuggestionFeedTestResult,
   SuggestionItemPatch,
@@ -39,7 +43,10 @@ import {
   RunTraceList,
   TemplateQuery,
   UsageSummary,
+  VERIFIED_IMPORT_ROWS_MAX,
   VerifiedAnswer,
+  VerifiedAnswerFileImportResult,
+  type VerifiedAnswerFileSkip,
   VerifiedAnswerImport,
   VerifiedAnswerImportResult,
   VerifiedAnswerInput,
@@ -103,12 +110,14 @@ import {
 import { can, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { isListSource, refusedState, shorterListId } from "../../knowledge/apiSyncState.js";
 import { embedSourceDescriptions, organizationTimeZone, upsertDocument, type ShorterListAcceptance } from "../../knowledge/ingest.js";
-import { checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
+import { answerKey, checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
+import { AnswersFileError, answersFileDisposition, NOT_TEXT_CHARS, readAnswersFile } from "../../knowledge/answersFile.js";
 import { createSourceChecked, updateSourceChecked, type SourceWriter } from "../../knowledge/sources.js";
 import { documentProblem, DocumentWithoutTextError, extractDocument } from "../../knowledge/extract.js";
 import { HTML_LIMITS, HTML_LIMITS_TEXT, normalizeDate } from "../../knowledge/html.js";
 import { documentEvent } from "../../knowledge/eventDates.js";
 import { encrypt } from "../../lib/crypto.js";
+import { csvFile } from "../../lib/csv.js";
 import { ApiPageError, ApiThrottled, openHeaders, previewApi, TEST_MAX_REQUESTS, testLimits } from "../../knowledge/connectors/jsonApi.js";
 import { ApiError, badRequest, conflictBecause, notFound, refuseOlderRevision } from "../../lib/errors.js";
 import { randomToken } from "../../lib/ids.js";
@@ -127,8 +136,8 @@ import { secretOriginChanged } from "../../lib/storedSecrets.js";
 import { assertChannelReady, connectionDeps, connectionsToUnregister, registerIfStale, unregisterAll } from "../../channels/store.js";
 import { hostingCountry } from "../../lib/vendor.js";
 
-/** Control characters no text file has (tabs and line breaks are fine): a binary file read as text. */
-const BINARY = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+/** Rows left out of an imported file listed at most (all are counted). */
+const SKIPPED_LISTED = 1000;
 
 const tid = (c: Context<AppEnv>) => c.get("tenantId");
 
@@ -899,14 +908,14 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   route(app, {
       method: "post", path: "/v1/admin/sources/{id}/answers/import", tag: A, summary: "Import verified answers",
       description:
-        "Up to 1000 question and answer pairs, e.g. from a spreadsheet, saved whole or not at all. A pair whose first question line matches an existing answer replaces it. " +
+        `Up to ${VERIFIED_IMPORT_ROWS_MAX} question and answer pairs, e.g. from a spreadsheet, saved whole or not at all. A pair whose first question line matches an existing answer replaces it. ` +
         "Rows that cannot be saved are left out and listed in `errors` (`index` in `items`, `line` from `items[].line` or `firstLine`, and a `code`). " +
         "Text with NUL or other control characters (a binary file) refuses the request with 400 `file_binary`.",
       auth: "admin", body: VerifiedAnswerImport, response: { status: 200, schema: VerifiedAnswerImportResult }, unstorableCode: ErrorCode.FileBinary,
     },
     async (c, { body }) => {
       const src = await answersSource(c);
-      const binary = body.items.findIndex((x) => BINARY.test(x.question) || BINARY.test(x.answer));
+      const binary = body.items.findIndex((x) => NOT_TEXT_CHARS.test(x.question) || NOT_TEXT_CHARS.test(x.answer));
       if (binary >= 0) {
         const line = body.items[binary]!.line ?? (body.firstLine !== undefined ? body.firstLine + binary : null);
         throw new ApiError(ErrorCode.FileBinary, "the file is not text: save it as CSV and import it again", { index: binary, line });
@@ -916,6 +925,114 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       if (rows.length) await setSourceStatus(sql, tid(c), src.id, "succeeded");
       if (r.created || r.updated) await sourceChanged(sql, tid(c), src.id);
       return c.json({ ...r, skipped: errors.length, errors });
+    });
+
+  route(app, {
+      method: "get", path: "/v1/admin/sources/{id}/answers/export", tag: A, summary: "Export verified answers as a CSV file",
+      description:
+        "The source's answers as a spreadsheet file, one row per answer after a first row naming the columns (`question` and `answer`, or the " +
+        `query's own names, up to ${ANSWERS_EXPORT_HEADER_MAX} characters each): UTF-8 with a byte order mark, CRLF line ends, every cell quoted, and a cell that starts ` +
+        "like a formula (= + - @, a tab or a carriage return) kept as text with a leading apostrophe, which an import removes. `separator=semicolon` for " +
+        "spreadsheets that expect `;` (Excel in languages with a decimal comma). A question's other wordings stay on the lines of its cell. The file is " +
+        "named after the source. Roles that may read the answers may export them.",
+      auth: "admin", query: AnswersExportQuery,
+      response: { status: 200, schema: z.string(), contentType: "text/csv", description: "The CSV file (`Content-Disposition: attachment`)." },
+    },
+    async (c, { query }) => {
+      const src = await answersSource(c);
+      const items = await listAnswers(s.ingest, tid(c), src.id);
+      const csv = csvFile([[query.question || "question", query.answer || "answer"], ...items.map((a) => [a.question, a.answer])], query.separator);
+      return c.body(csv, 200, {
+        "content-type": "text/csv; charset=utf-8; header=present",
+        "content-disposition": answersFileDisposition(src.name),
+        "cache-control": "no-store",
+      });
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/sources/{id}/answers/import-file", tag: A, summary: "Import verified answers from a CSV file",
+      description:
+        `multipart/form-data with one \`file\` field: a CSV or TSV file of two columns, question and answer (up to ${ANSWERS_FILE_MAX_BYTES / 1024 / 1024} MB), ` +
+        "as spreadsheet apps save it: UTF-8 (a stray byte after its byte order mark read as Windows-1252), UTF-16 with its byte order mark, or " +
+        "Windows-1252; the separator (comma, semicolon, tab or `|`) is the one that gives two cells on most of the first rows (on a tie, the one " +
+        "whose first cells end with a question mark, then the one whose first cells are shorter); quoted cells may " +
+        "hold separators, quotes and line breaks (a question's other wordings). A first row naming the columns (Question/Answer, " +
+        "Domanda/Risposta, Q/A, or id;domanda;risposta…) is skipped and says which columns are read, and a row with a cell past them is left " +
+        "out; without one the first two are, and a row with more cells is left out. The apostrophe an export put before a formula-like cell is removed. The valid rows, up to " +
+        `${ANSWERS_FILE_ROWS_MAX}, are saved in batches of ${VERIFIED_IMPORT_ROWS_MAX}, each in its own transaction with its new and changed ` +
+        "rows embedded together; a row whose first question " +
+        "line matches an existing answer replaces it, so an import stopped midway is completed by importing the same file again; it answers " +
+        "`import_incomplete` (the failure's status) with `details: { created, updated, unchanged, cause }`, what was saved. The rows left " +
+        "out are listed in `skipped` (the first 1000, all counted in `skippedCount`) with their place in the file (`row` as a spreadsheet " +
+        "numbers it, `line` in the file) and a `code`: `unclosed_quote`, `extra_columns` (`params.columns` with a naming first row), " +
+        "`question_missing`, `answer_missing`, " +
+        "`question_too_long` and `answer_too_long` (`params.length`, `params.max`), `not_text`, `duplicate_question` (a later row, " +
+        "`params.row`, has the same first question line and is imported instead). A file with no valid row answers 200 with zero counts. The " +
+        "file is refused whole with 400 `file_empty`, `file_spreadsheet` (an .xlsx, .ods or .xls file: save it as CSV UTF-8), `file_binary` " +
+        `(not text), \`file_too_many_rows\` (more than ${ANSWERS_FILE_ROWS_MAX} valid rows, \`details: { limit, rows }\`: split it, so ` +
+        "that an import ends within the minute a proxy commonly allows), and 413 `file_too_large` (`details.limit`, in bytes).",
+      auth: "admin", rawBody: ["multipart/form-data"], response: { status: 200, schema: VerifiedAnswerFileImportResult },
+    },
+    async (c) => {
+      const src = await answersSource(c);
+      let form: Record<string, string | File | (string | File)[]>;
+      try {
+        form = await c.req.parseBody({ all: true });
+      } catch {
+        throw badRequest("expected multipart/form-data");
+      }
+      const files = ([] as (string | File)[]).concat(form.file ?? []).filter((f): f is File => typeof f !== "string");
+      if (!files.length) throw badRequest('no file: send it as a multipart/form-data field named "file"');
+      if (files.length > 1) throw badRequest("one file per import");
+      const file = files[0]!;
+      if (file.size > ANSWERS_FILE_MAX_BYTES) throw new ApiError(ErrorCode.FileTooLarge, "the file is too large", { limit: ANSWERS_FILE_MAX_BYTES });
+      let read: ReturnType<typeof readAnswersFile>;
+      try {
+        read = readAnswersFile(new Uint8Array(await file.arrayBuffer()));
+      } catch (err) {
+        if (err instanceof AnswersFileError) throw new ApiError(err.code, err.message);
+        throw err;
+      }
+      const { ok } = read;
+      if (read.okCount > ANSWERS_FILE_ROWS_MAX) {
+        throw new ApiError(ErrorCode.FileTooManyRows, `the file has ${read.okCount} rows to import, more than ${ANSWERS_FILE_ROWS_MAX}: split it`, { limit: ANSWERS_FILE_ROWS_MAX, rows: read.okCount });
+      }
+      // The server's own checks (a question of "#" marks only has no line): what they leave out is listed by its row too.
+      const { rows, errors } = checkImportRows(ok.map(({ question, answer, line }) => ({ question, answer, line })));
+      const more: VerifiedAnswerFileSkip[] = errors.map((e) => ({ row: ok[e.index]!.row, line: ok[e.index]!.line, code: e.code }));
+      // Two rows of one file with the same first question line: the later one is imported, the earlier listed.
+      const last = new Map<string, number>();
+      rows.forEach((r, i) => last.set(answerKey(r.lines.join("\n")), i));
+      const kept = rows.filter((r, i) => {
+        const later = last.get(answerKey(r.lines.join("\n")))!;
+        if (later !== i) more.push({ row: ok[r.index]!.row, line: ok[r.index]!.line, code: "duplicate_question", params: { row: ok[rows[later]!.index]!.row } });
+        return later === i;
+      });
+      // read.skipped holds the first rows left out by the reading, so the first of all are among it and the others.
+      const skipped = [...read.skipped, ...more].sort((a, b) => (a.row ?? Infinity) - (b.row ?? Infinity)).slice(0, SKIPPED_LISTED);
+      // Batches, each its own transaction: a large file holds no lock for long, and one stopped midway keeps what was saved.
+      const r = { created: 0, updated: 0, unchanged: 0 };
+      try {
+        for (let i = 0; i < kept.length; i += VERIFIED_IMPORT_ROWS_MAX) {
+          let done: Awaited<ReturnType<typeof importAnswers>>;
+          try {
+            done = await importAnswers(s.ingest, src, kept.slice(i, i + VERIFIED_IMPORT_ROWS_MAX), actorName(c));
+          } catch (err) {
+            // Batches saved before this one stay: say how many, so the person knows that importing again finishes it.
+            if (!i) throw err;
+            const cause = err instanceof ApiError ? err : null;
+            if (!cause) s.log.error({ err, requestId: c.get("requestId"), path: c.req.path }, "an answers import stopped midway");
+            throw new ApiError(ErrorCode.ImportIncomplete, `the import stopped after ${i} rows were saved: import the same file again to finish`, { ...r, cause: cause?.code ?? ErrorCode.Internal }, undefined, cause?.status);
+          }
+          r.created += done.created;
+          r.updated += done.updated;
+          r.unchanged += done.unchanged;
+        }
+      } finally {
+        if (r.created || r.updated || r.unchanged) await setSourceStatus(sql, tid(c), src.id, "succeeded");
+        if (r.created || r.updated) await sourceChanged(sql, tid(c), src.id);
+      }
+      return c.json({ ...r, skipped, skippedCount: read.skippedCount + more.length } satisfies VerifiedAnswerFileImportResult);
     });
 
   route(app, { method: "delete", path: "/v1/admin/sources/{id}/answers/{answerId}", tag: A, summary: "Delete a verified answer", auth: "admin", response: { status: 204 } },

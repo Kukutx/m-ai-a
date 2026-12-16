@@ -191,6 +191,9 @@ export interface EmbeddingModel {
   readonly privateOverride?: boolean | undefined;
   /** Where it processes the texts as the operator set it (models/region.ts); unset: the default for its address. */
   readonly region?: Region | undefined;
+  /** Texts sent in one request (EMBEDDINGS_BATCH_SIZE); unset: 64. Many texts embedded this many at a time keep what each request made when another fails. */
+  readonly batchSize?: number | undefined;
+  /** One vector per text, in their order; throws when a request fails or answers another count. */
   embed(texts: string[], signal?: AbortSignal): Promise<number[][]>;
 }
 

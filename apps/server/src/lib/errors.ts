@@ -21,6 +21,9 @@ const STATUS: Record<ErrorCode, number> = {
   files_unavailable: 400,
   invalid_key: 401,
   file_binary: 400,
+  file_spreadsheet: 400,
+  file_too_many_rows: 400,
+  import_incomplete: 500,
   privacy_ack_required: 428,
   widget_paused: 403,
 };
