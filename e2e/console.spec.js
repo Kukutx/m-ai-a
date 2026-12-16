@@ -1000,6 +1000,80 @@ test("shows a request for a person handed over at once as such in the inbox and 
   }
 });
 
+test("«Correct this answer»: starts from the answer already saved, hides what the visitor wrote about themselves, and says what a save left undone", async ({ page }) => {
+  test.setTimeout(90_000);
+  await signIn(page);
+  const tag = Date.now().toString(36);
+  // Made-up details: an example.com address. The visitor's question, and the same in the dialog with the address hidden.
+  const email = `luca.verdi.${tag}@example.com`;
+  const question = `When is the registry office open ${tag}? Write to ${email}`;
+  const shown = `When is the registry office open ${tag}? Write to [e-mail hidden]`;
+  const conversationId = await page.evaluate(
+    async ({ widgetId, question }) => {
+      const post = (path, body, token) =>
+        fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }).then((r) => r.json());
+      const { token } = await post("/v1/sessions", { widgetId, anonymousId: `e2e-classic-correct-${Date.now()}` });
+      const conv = await post("/v1/conversations", {}, token);
+      const { run } = await post(`/v1/conversations/${conv.id}/runs`, { content: question }, token);
+      for (let i = 0; i < 100; i++) {
+        const r = await fetch(`/v1/runs/${run.id}`, { headers: { authorization: `Bearer ${token}` } }).then((x) => x.json());
+        if (r.status !== "queued" && r.status !== "running") break;
+        await new Promise((ok) => setTimeout(ok, 50));
+      }
+      return conv.id;
+    },
+    { widgetId: seed().widgetId, question },
+  );
+  expect(conversationId).toBeTruthy();
+  // The question already has a verified answer in the source the dialog picks first.
+  const sources = (await adminApi(page, "GET", "/sources")).filter((s) => s.type === "answers");
+  const source = sources[0] ?? (await adminApi(page, "POST", "/sources", { name: `Verified answers ${tag}`, type: "answers", url: null, access: ["public"], maxPages: 1 }));
+  const before = await adminApi(page, "PUT", `/sources/${source.id}/answers`, { question: shown, answer: "Monday to Friday, 9 to 12." });
+  const { assistantId } = await adminApi(page, "GET", `/widgets/${seed().widgetId}`);
+  const suite = await adminApi(page, "POST", "/evals", { name: `Classic corrections ${tag}`, assistantId });
+
+  await openPage(page, "conversations");
+  await page.getByRole("button", { name: new RegExp(`registry office open ${tag}`) }).first().click();
+  const turns = page.locator("dialog[open]").last().locator(".msg");
+  await turns.nth(1).getByRole("button", { name: "Correct this answer" }).click();
+  const dialog = page.locator("dialog[open]", { has: page.getByRole("heading", { name: "Save as verified answer" }) });
+  await expect(dialog.getByRole("textbox", { name: /^Question/ })).toHaveValue(shown);
+  await expect(dialog.getByText(/^Hidden because the visitor wrote it about themselves: \[e-mail hidden\]\./)).toBeVisible();
+  // The saved answer, not a suggestion that saving would put over it unseen.
+  await expect(dialog.getByRole("textbox", { name: /^Answer/ })).toHaveValue("Monday to Friday, 9 to 12.");
+  await expect(dialog.getByText("This question already has a verified answer here: the Answer shows it, and saving replaces it.")).toBeVisible();
+
+  // The visitor's address typed into the answer: hidden at Save and shown first; nothing saved yet.
+  await dialog.getByRole("textbox", { name: /^Answer/ }).fill(`Monday to Friday, 9 to 12. We will confirm at ${email}.`);
+  await dialog.getByRole("combobox", { name: /^Also add to a test set/ }).selectOption(suite.id);
+  let refused = false;
+  allowConsoleError(page, /status of 500 .*\/v1\/admin\/evals\/\w+\/cases/);
+  await page.route(`**/v1/admin/evals/${suite.id}/cases`, async (route) => {
+    if (route.request().method() === "POST" && !refused) {
+      refused = true;
+      return route.fulfill({ status: 500, json: { error: { code: "internal", message: "Internal error" } } });
+    }
+    return route.fallback();
+  });
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog.getByRole("textbox", { name: /^Answer/ })).toHaveValue("Monday to Friday, 9 to 12. We will confirm at [e-mail hidden].");
+  expect((await adminApi(page, "GET", `/sources/${source.id}/answers`)).find((a) => a.id === before.id).answer).toBe("Monday to Friday, 9 to 12.");
+  // Saved, but the test set refused the case: the dialog says what is not done yet.
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  const left = `The answer is saved, but it is not yet added to the test set Classic corrections ${tag}. Saving again finishes this, without saving anything twice.`;
+  await expect(dialog.getByText(left)).toBeVisible();
+  await expect(page.locator(":focus")).toContainText(left);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const saved = (await adminApi(page, "GET", `/sources/${source.id}/answers`)).filter((a) => a.question.includes(`registry office open ${tag}`));
+  expect(saved).toHaveLength(1);
+  expect(saved[0].answer).toBe("Monday to Friday, 9 to 12. We will confirm at [e-mail hidden].");
+  const { items: cases } = await adminApi(page, "GET", `/evals/${suite.id}/cases`);
+  expect(cases).toHaveLength(1);
+  expect(JSON.stringify([saved, cases])).not.toContain(email);
+});
+
 test("creates a knowledge source and finds it in the list", async ({ page }) => {
   await signIn(page);
   await openPage(page, "knowledge");

@@ -121,6 +121,7 @@ import { ApiPageError, ApiThrottled, openHeaders, previewApi, TEST_MAX_REQUESTS,
 import { ApiError, badRequest, conflictBecause, notFound, refuseOlderRevision } from "../../lib/errors.js";
 import { randomToken } from "../../lib/ids.js";
 import { redactPii } from "../../lib/pii.js";
+import { visitorDetails, withoutVisitorData } from "../../knowledge/visitorData.js";
 import { inSiteConversations, inSites } from "../../lib/siteFilter.js";
 import { usageSince, utcDaysStart } from "../../lib/usageLedger.js";
 import { MAX_SUGGESTIONS, suggestionKey, textHash } from "../../suggestions/choose.js";
@@ -865,8 +866,18 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c, { body }) => {
       const src = await answersSource(c);
       // A question copied from a visitor is masked: roles that only read configuration see answers.
-      const { fromVisitor, ...input } = body;
-      const r = await saveAnswer(s.ingest, src, fromVisitor ? { ...input, question: redactPii(input.question), fromVisitor } : input, actorName(c));
+      // From a visitor's conversation, what the visitor wrote about themselves is masked in the answer too: a reply often
+      // repeats it, and a verified answer is given to everyone who asks something alike.
+      const { fromVisitor, conversationId, ...input } = body;
+      let { question, answer } = input;
+      if (fromVisitor) question = redactPii(question);
+      if (conversationId) {
+        const d = await visitorDetails(sql, tid(c), conversationId, c.get("actor"));
+        if (!d) throw notFound("conversation");
+        question = withoutVisitorData(question, d).text;
+        answer = withoutVisitorData(answer, d).text;
+      }
+      const r = await saveAnswer(s.ingest, src, { ...input, question, answer, ...(fromVisitor ? { fromVisitor } : {}) }, actorName(c));
       if (!r) throw notFound("answer");
       await setSourceStatus(sql, tid(c), src.id, "succeeded");
       await sourceChanged(sql, tid(c), src.id);

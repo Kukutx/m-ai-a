@@ -39,6 +39,7 @@ import {
 import { enqueueJob } from "../../knowledge/jobs.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { redactPii } from "../../lib/pii.js";
+import { visitorDetails, withoutVisitorData, type VisitorDetails } from "../../knowledge/visitorData.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
@@ -104,8 +105,32 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { body }) => {
       const suite = await suiteOr404(c);
-      // Questions copied from visitors are masked: roles that only read configuration see the cases.
-      const cases = body.cases.map(({ fromVisitor, ...k }) => (fromVisitor ? { ...k, question: redactPii(k.question) } : k));
+      // Questions copied from visitors are masked: roles that only read configuration see the cases. From a visitor's
+      // conversation, what the visitor wrote about themselves is masked in every text of the case too.
+      const details = new Map<string, VisitorDetails>();
+      const cases = [];
+      for (const { fromVisitor, conversationId, ...k } of body.cases) {
+        const x = fromVisitor ? { ...k, question: redactPii(k.question) } : k;
+        if (!conversationId) {
+          cases.push(x);
+          continue;
+        }
+        let d = details.get(conversationId);
+        if (!d) {
+          const read = await visitorDetails(sql, tid(c), conversationId, c.get("actor"));
+          if (!read) throw notFound("conversation");
+          details.set(conversationId, (d = read));
+        }
+        const m = (t: string) => withoutVisitorData(t, d).text;
+        cases.push({
+          ...x,
+          question: m(x.question),
+          expectedAnswer: x.expectedAnswer === null ? null : m(x.expectedAnswer),
+          mustInclude: x.mustInclude.map(m),
+          mustNotInclude: x.mustNotInclude.map(m),
+          history: x.history.map((h) => ({ ...h, content: m(h.content) })),
+        });
+      }
       return c.json({ items: (await addCases(sql, suite, cases)).map(toEvalCase) }, 201);
     });
 

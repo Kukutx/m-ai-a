@@ -735,6 +735,13 @@ function oneNumberSpans(view: string, s: number, e: number, mode: Mode): Span[] 
 interface Masking {
   text: string;
   view: string;
+  /** With it, each detail masked: its placeholder and the text it hid. */
+  found?: PiiFound[];
+}
+/** A detail redactPii masks: its placeholder and the text it hid, as written. */
+export interface PiiFound {
+  placeholder: string;
+  value: string;
 }
 type Found = [start: number, end: number, placeholder: string][];
 
@@ -755,6 +762,7 @@ function mask(t: Masking, re: RegExp, pick: (m: RegExpExecArray, from: number) =
       continue;
     }
     for (const [s, e, p] of found) {
+      t.found?.push({ placeholder: p, value: t.text.slice(s, e) });
       text += t.text.slice(last, s) + p;
       view += t.view.slice(last, s) + p;
       last = e;
@@ -851,7 +859,16 @@ function cardsFound(view: string, m: RegExpExecArray): Found {
  * after a phone word. E-mails, tax codes, IBANs, VAT and card numbers are masked the same way everywhere.
  */
 export function redactPii(text: string, opts: { phones?: Mode } = {}): string {
-  const t: Masking = { text, view: plainView(text) };
+  return masked(text, opts).text;
+}
+
+/** The details redactPii masks in `text`, in the order it masks them (e-mail addresses first), each as written. */
+export function piiIn(text: string, opts: { phones?: Mode } = {}): PiiFound[] {
+  return masked(text, opts, []).found!;
+}
+
+function masked(text: string, opts: { phones?: Mode }, found?: PiiFound[]): Masking {
+  const t: Masking = { text, view: plainView(text), ...(found ? { found } : {}) };
   const mode = opts.phones ?? "any";
   mask(t, EMAIL, (m, from) => {
     if (IMAGE_SCALE.test(m[1]!)) return [];
@@ -886,7 +903,7 @@ export function redactPii(text: string, opts: { phones?: Mode } = {}): string {
     },
     true,
   );
-  return t.text;
+  return t;
 }
 
 /**

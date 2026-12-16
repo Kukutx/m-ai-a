@@ -2643,5 +2643,10 @@
 "This sign-in cannot confirm this change yet. Sign in to the classic console with your password or the admin key to make it.": "以这种方式登录暂时无法确认此更改。请用密码或管理员密钥登录经典控制台后再进行。",
 "This change gives a way in to the console or to restricted content. Confirm it is you to go on.": "此更改会开放进入控制台或受限内容的途径。请确认是你本人后继续。",
 "Confirm it is you": "确认是你本人",
-"Code from your authenticator app": "身份验证器应用中的验证码"
+"Code from your authenticator app": "身份验证器应用中的验证码",
+"Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.": "已遮盖，因为这是访客关于自己写下的信息：{0}。保存后仍保持遮盖。",
+"This question already has a verified answer here: the Answer shows it, and saving replaces it.": "这个问题在这里已有核定答案：“答案”中显示的就是它，保存会替换它。",
+"The answer is saved, but it is not yet {0}. Saving again finishes this, without saving anything twice.": "答案已保存，但尚未{0}。再次保存即可完成，不会重复保存任何内容。",
+"used by {0}": "被 {0} 使用",
+"added to the test set {0}": "加入测试集 {0}"
 }

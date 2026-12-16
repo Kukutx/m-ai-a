@@ -6,7 +6,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AdminConversation, Message, RunTrace } from "@m-ai-a/protocol";
+import type { AdminConversation, Insights, Message, RunTrace } from "@m-ai-a/protocol";
 import { I18nProvider, makeT } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 import { blob, isPicture } from "../src/session/api";
@@ -14,7 +14,7 @@ import { Attachments } from "../src/pages/conversations/Attachments";
 import { tracesByMessage } from "../src/pages/conversations/Transcript";
 import { forgetConversation, withoutConversation, type ConversationPage } from "../src/pages/conversations/ConversationsPage";
 import { formats } from "../src/format";
-import { activitySince, answerState, attachmentName, correction, handedOver, loadedText, offeredPerson, waitState } from "../src/pages/conversations/conversationText";
+import { activitySince, answerState, attachmentName, correction, handedOver, loadedText, offeredPerson, ratedCorrection, waitState } from "../src/pages/conversations/conversationText";
 import { actionName } from "../src/words";
 
 const t = (k: string, ...a: unknown[]) => k.replace(/\{(\d)\}/g, (_, i: string) => String(a[Number(i)]));
@@ -174,7 +174,9 @@ describe("conversations in words", () => {
 describe("Correct this answer on a reply (views/answers.js correctButton)", () => {
   let n = 0;
   const m = (role: Message["role"], content: string, over: Partial<Message> = {}) =>
-    ({ id: `m${++n}`, role, content, status: "complete", author: null, citations: [], feedback: null, ...over }) as Message;
+    ({ id: `m${++n}`, conversationId: "conv_1", role, content, status: "complete", author: null, citations: [], feedback: null, ...over }) as Message;
+  /** The dialog's start with no assistant given, in this test's conversation. */
+  const start = (question: string, answer = "") => ({ question, answer, assistantId: null, conversationId: "conv_1" });
   const cited = [{ index: 1, title: "Opening hours" }] as Message["citations"];
   const at = (messages: Message[], target: Message, trace?: RunTrace) => correction(t, messages, messages.indexOf(target), trace);
 
@@ -186,7 +188,7 @@ describe("Correct this answer on a reply (views/answers.js correctButton)", () =
     const failed = m("assistant", "", { status: "failed" });
     const stopped = m("assistant", "From", { status: "cancelled" });
     const all = [asked, reply, team, streaming, failed, stopped];
-    expect(at(all, reply)).toEqual({ question: "When is the office open?", answer: "" });
+    expect(at(all, reply)).toEqual(start("When is the office open?"));
     for (const x of [asked, team, streaming, failed, stopped]) expect(at(all, x), x.content).toBeNull();
     expect(correction(t, all, 99, undefined)).toBeNull();
   });
@@ -199,7 +201,7 @@ describe("Correct this answer on a reply (views/answers.js correctButton)", () =
     expect(at(all, handoff, { handoff: true } as RunTrace)).toBeNull();
     expect(at(all, offer)).toBeNull();
     // An empty reply whose run did not hand over is still a reply to correct.
-    expect(at(all, handoff, { handoff: false } as RunTrace)).toEqual({ question: "Can I talk to someone?", answer: "" });
+    expect(at(all, handoff, { handoff: false } as RunTrace)).toEqual(start("Can I talk to someone?"));
   });
 
   it("starts from the visitor's message nearest before the reply, past a person's of the team; none: an empty question", () => {
@@ -213,7 +215,7 @@ describe("Correct this answer on a reply (views/answers.js correctButton)", () =
     expect(at(all, a2)?.question).toBe("And when does it open?");
     // A reply with no visitor's message before it (a greeting) keeps the button, with no question.
     const greeting = m("assistant", "Hello, how can I help?");
-    expect(at([greeting, first], greeting)).toEqual({ question: "", answer: "" });
+    expect(at([greeting, first], greeting)).toEqual(start(""));
   });
 
   it("offers the reply as the answer only when it cites the knowledge, without its citation marks", () => {
@@ -236,6 +238,64 @@ describe("Correct this answer on a reply (views/answers.js correctButton)", () =
     expect(actionName("Correct this answer", "")).toBe("Correct this answer");
     const long = actionName("Correct this answer", "x".repeat(120));
     expect(long).toBe(`Correct this answer: ${"x".repeat(79)}…`);
+  });
+
+  it("counts and cuts the question by the characters people see, never inside an emoji or a flag", () => {
+    // 78 letters, a thumb with its skin tone (4 UTF-16 units), then more: cut after the whole thumb.
+    expect(actionName("Correct this answer", `${"x".repeat(78)}👍🏽${"y".repeat(10)}`)).toBe(`Correct this answer: ${"x".repeat(78)}👍🏽…`);
+    // 80 flags are 80 characters (320 UTF-16 units): nothing to cut.
+    const flags = "🇮🇹".repeat(80);
+    expect(actionName("Correct this answer", flags)).toBe(`Correct this answer: ${flags}`);
+    // An accented letter written as a letter and its mark stays whole.
+    expect(actionName("Correct this answer", `${"x".repeat(78)}e\u0301${"y".repeat(5)}`)).toBe(`Correct this answer: ${"x".repeat(78)}e\u0301…`);
+  });
+
+  it("gives the dialog this conversation and its assistant, which «Used by» then ticks", () => {
+    const asked = m("user", "When is the office open?");
+    const reply = m("assistant", "From 9 to 12.");
+    expect(correction(t, [asked, reply], 1, undefined, "ast_1")).toEqual({ ...start("When is the office open?"), assistantId: "ast_1" });
+  });
+});
+
+describe("Correct this answer on a reply rated not helpful (Insights), by the same rules", () => {
+  type Rated = Insights["downvoted"][number];
+  const rated = (over: Partial<Rated> = {}): Rated => ({
+    messageId: "msg_1",
+    conversationId: "conv_1",
+    assistantId: "ast_1",
+    question: "When is the office open?",
+    answer: "From 9 to 12 [1].",
+    comment: null,
+    createdAt: "2026-12-16T09:00:00.000Z",
+    complete: true,
+    byPerson: false,
+    cited: true,
+    handoff: false,
+    handoffProposed: false,
+    ...over,
+  });
+
+  it("starts from the reply without its marks when it cites, with its conversation and assistant", () => {
+    expect(ratedCorrection(t, rated())).toEqual({ question: "When is the office open?", answer: "From 9 to 12.", assistantId: "ast_1", conversationId: "conv_1" });
+  });
+
+  it("leaves the Answer empty when the reply cites nothing, as in Conversations", () => {
+    expect(ratedCorrection(t, rated({ cited: false, answer: "I found nothing about this." }))?.answer).toBe("");
+  });
+
+  it("has no button where Conversations shows none", () => {
+    expect(ratedCorrection(t, rated({ byPerson: true }))).toBeNull();
+    expect(ratedCorrection(t, rated({ complete: false }))).toBeNull();
+    expect(ratedCorrection(t, rated({ handoffProposed: true }))).toBeNull();
+    expect(ratedCorrection(t, rated({ answer: " ", handoff: true }))).toBeNull();
+    expect(ratedCorrection(t, rated({ question: "" }))).toBeNull();
+    // A reply with text whose run also handed over is still an answer to correct; so is an empty one that did not.
+    expect(ratedCorrection(t, rated({ handoff: true }))).not.toBeNull();
+    expect(ratedCorrection(t, rated({ answer: "", cited: false }))).not.toBeNull();
+  });
+
+  it("puts the visitor's masked data in words", () => {
+    expect(ratedCorrection(makeT("it", CATALOGS), rated({ question: "Write to [email]" }))?.question).toBe("Write to [e-mail oscurata]");
   });
 });
 

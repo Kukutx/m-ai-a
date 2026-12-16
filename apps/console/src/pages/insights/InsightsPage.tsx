@@ -22,7 +22,6 @@ import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { Check } from "lucide-react";
 import { formats, type Formats } from "../../format";
-import { withoutCitations } from "../../knowledge/answers";
 import { DEFAULT_PERIOD, PERIODS, cleanSearch, type PageSearch, type Period } from "../../period";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
@@ -30,7 +29,7 @@ import { LoadError } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
 import { SourceFilters, useSources } from "../../sites";
 import { actionName, dateTime, isOne, maskedText } from "../../words";
-import { GUARDRAIL_LABELS } from "../conversations/conversationText";
+import { GUARDRAIL_LABELS, ratedCorrection } from "../conversations/conversationText";
 import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
 import { AddSuggestionDialog, AddToTestSetDialog } from "./dialogs";
 import { ShowAll, useFirstRows } from "./firstRows";
@@ -99,7 +98,7 @@ export function InsightsPage() {
           <>
             <Figures ins={insights.data} f={f} />
             {someSites ? <p className="text-muted-foreground">{t("The topics of the questions cover every site: people with access to every site see them.")}</p> : <Topics days={days} />}
-            {insights.data.quotesWithheld ? <Withheld ins={insights.data} f={f} /> : <Quotes ins={insights.data} f={f} />}
+            {insights.data.quotesWithheld ? <Withheld ins={insights.data} f={f} /> : <Quotes ins={insights.data} f={f} scope={`${filters.site}|${filters.assistant}`} />}
             <div className="grid gap-6 lg:grid-cols-2">
               <Tools ins={insights.data} f={f} />
               <Guardrails ins={insights.data} f={f} />
@@ -226,7 +225,7 @@ type Open =
   | { kind: "suite"; question: string }
   | { kind: "suggestion"; question: string }
   /** A verified answer for a gap (the question only) or a rated answer (with the reply as a starting point). */
-  | { kind: "verify"; row: string; question: string; answer: string }
+  | { kind: "verify"; row: string; question: string; answer: string; assistantId: string | null; conversationId: string | null }
   | null;
 
 /**
@@ -235,7 +234,7 @@ type Open =
  */
 function AddButton({ label, done, question, onClick, className }: { label: string; done: string | null; question: string; onClick: () => void; className?: string }) {
   return done ? (
-    <Button type="button" variant="ghost" size="sm" wrap aria-disabled="true" aria-label={actionName(done, question)} className={cn("max-w-full", className)}>
+    <Button type="button" variant="ghost" size="sm" wrap aria-disabled="true" aria-label={actionName(done, question)} className={cn("max-w-full justify-start text-start", className)}>
       <Check aria-hidden="true" />
       {done}
     </Button>
@@ -247,11 +246,13 @@ function AddButton({ label, done, question, onClick, className }: { label: strin
 }
 
 /** The lists that quote what visitors wrote, with what can be done with each question here. */
-function Quotes({ ins, f }: { ins: Insights; f: Formats }) {
+function Quotes({ ins, f, scope }: { ins: Insights; f: Formats; scope: string }) {
   const { t, lang } = useI18n();
   const { can } = useSession();
   const [open, setOpen] = React.useState<Open>(null);
-  // What was done in this visit, by row and action: each row says so, so nobody does it twice.
+  // What was done in this visit, by what was saved: a rated reply by its message; a question by its words and the site
+  // and assistant shown (what was saved for one site's assistant is not said of another's). Each row says so, so
+  // nobody does it twice.
   const [done, setDone] = React.useState<ReadonlySet<string>>(new Set());
   const config = can("config:write");
   const corrects = can("knowledge:write");
@@ -259,6 +260,7 @@ function Quotes({ ins, f }: { ins: Insights; f: Formats }) {
   const row = "flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0";
   const said = (row: string, words: string) => (done.has(row) ? words : null);
   const mark = (row: string) => setDone((was) => new Set(was).add(row));
+  const asked = (what: string, text: string) => `${what}:${scope}:${text}`;
   return (
     <>
       <div className="grid items-start gap-6 lg:grid-cols-2">
@@ -281,12 +283,12 @@ function Quotes({ ins, f }: { ins: Insights; f: Formats }) {
                     {corrects ? (
                       <AddButton
                         label={t("Write the answer")}
-                        done={said(`gap:${text}`, t("Saved as a verified answer"))}
+                        done={said(asked("gap", text), t("Saved as a verified answer"))}
                         question={text}
-                        onClick={() => setOpen({ kind: "verify", row: `gap:${text}`, question: text, answer: "" })}
+                        onClick={() => setOpen({ kind: "verify", row: asked("gap", text), question: text, answer: "", assistantId: null, conversationId: null })}
                       />
                     ) : null}
-                    {config ? <AddButton label={t("Add to a test set")} done={said(`suite:${text}`, t("Added to a test set"))} question={text} onClick={() => setOpen({ kind: "suite", question: text })} /> : null}
+                    {config ? <AddButton label={t("Add to a test set")} done={said(asked("suite", text), t("Added to a test set"))} question={text} onClick={() => setOpen({ kind: "suite", question: text })} /> : null}
                   </div>
                 ) : null}
               </li>
@@ -295,11 +297,13 @@ function Quotes({ ins, f }: { ins: Insights; f: Formats }) {
         </ListCard>
         <ListCard title={t("Answers rated not helpful")} empty={t("No negative ratings in this period.")}>
           {ins.downvoted.map((d) => {
-            const asked = d.question ? maskedText(t, d.question) : null;
+            const question = d.question ? maskedText(t, d.question) : null;
+            // The rules of a conversation's replies, with the facts the server gives (ratedCorrection).
+            const fix = corrects ? ratedCorrection(t, d) : null;
             return (
               <li key={d.messageId} className="flex flex-col items-start gap-1 py-3 first:pt-0 last:pb-0">
-                <p dir="auto" className="line-clamp-2 font-medium break-words" title={asked?.slice(0, 1000)}>
-                  {asked ?? t("(question not found)")}
+                <p dir="auto" className="line-clamp-2 font-medium break-words" title={question?.slice(0, 1000)}>
+                  {question ?? t("(question not found)")}
                 </p>
                 <p dir="auto" className="line-clamp-2 text-sm break-words text-muted-foreground">
                   {maskedText(t, d.answer)}
@@ -310,14 +314,13 @@ function Quotes({ ins, f }: { ins: Insights; f: Formats }) {
                   </p>
                 ) : null}
                 <p className="text-sm text-muted-foreground">{dateTime(lang, d.createdAt)}</p>
-                {/* The reply without its citation marks as the starting point, as in the classic console. */}
-                {asked && corrects ? (
+                {fix ? (
                   <AddButton
                     label={t("Correct this answer")}
                     done={said(`rated:${d.messageId}`, t("Saved as a verified answer"))}
-                    question={asked}
+                    question={fix.question}
                     className="mt-1"
-                    onClick={() => setOpen({ kind: "verify", row: `rated:${d.messageId}`, question: asked, answer: withoutCitations(d.answer) })}
+                    onClick={() => setOpen({ kind: "verify", row: `rated:${d.messageId}`, ...fix })}
                   />
                 ) : null}
               </li>
@@ -338,7 +341,7 @@ function Quotes({ ins, f }: { ins: Insights; f: Formats }) {
               <Times count={q.count} f={f} />
               {/* Shown to visitors only once a person adds it, masked, and rewrites it if needed. */}
               {config ? (
-                <AddButton label={t("Add to suggested questions")} done={said(`suggestion:${text}`, t("Added to suggested questions"))} question={text} onClick={() => setOpen({ kind: "suggestion", question: text })} />
+                <AddButton label={t("Add to suggested questions")} done={said(asked("suggestion", text), t("Added to suggested questions"))} question={text} onClick={() => setOpen({ kind: "suggestion", question: text })} />
               ) : null}
             </li>
           );
@@ -358,10 +361,20 @@ function Quotes({ ins, f }: { ins: Insights; f: Formats }) {
           ))}
         </ListCard>
       ) : null}
-      {open?.kind === "suite" ? <AddToTestSetDialog question={open.question} onAdded={() => mark(`suite:${open.question}`)} onClose={() => setOpen(null)} /> : null}
-      {open?.kind === "suggestion" ? <AddSuggestionDialog question={open.question} onAdded={() => mark(`suggestion:${open.question}`)} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "suite" ? <AddToTestSetDialog question={open.question} onAdded={() => mark(asked("suite", open.question))} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "suggestion" ? <AddSuggestionDialog question={open.question} onAdded={() => mark(asked("suggestion", open.question))} onClose={() => setOpen(null)} /> : null}
       {/* The rated answers carry no assistant (GET /insights), so none is ticked beforehand, as in the classic console. */}
-      {open?.kind === "verify" ? <VerifyAnswerDialog question={open.question} answer={open.answer} fromVisitor onSaved={() => mark(open.row)} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "verify" ? (
+        <VerifyAnswerDialog
+          question={open.question}
+          answer={open.answer}
+          assistantId={open.assistantId}
+          {...(open.conversationId ? { conversationId: open.conversationId } : {})}
+          fromVisitor
+          onSaved={() => mark(open.row)}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
     </>
   );
 }

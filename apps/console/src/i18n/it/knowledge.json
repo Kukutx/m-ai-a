@@ -339,5 +339,10 @@
   "the same question is in a later row, which was imported instead": "la stessa domanda è in una riga successiva, importata al suo posto",
   "The address, or one the site sent the sync on to, has a user name and password in it, which are never sent.": "L'indirizzo, o uno a cui il sito ha rimandato, contiene un nome utente e una password, che non vengono mai inviati.",
   "Enter the address without them (Edit): a site that needs a sign-in cannot be read this way.": "Inserisci l'indirizzo senza di essi (Modifica): un sito che richiede l'accesso non si può leggere in questo modo.",
-  "The address, or one the site sent the sync on to, is not a web address (http or https).": "L'indirizzo, o uno a cui il sito ha rimandato, non è un indirizzo web (http o https)."
+  "The address, or one the site sent the sync on to, is not a web address (http or https).": "L'indirizzo, o uno a cui il sito ha rimandato, non è un indirizzo web (http o https).",
+  "Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.": "Oscurato perché il visitatore lo ha scritto su di sé: {0}. Resta oscurato anche una volta salvato.",
+  "This question already has a verified answer here: the Answer shows it, and saving replaces it.": "Questa domanda ha già una risposta verificata qui: la Risposta la mostra e salvando la sostituisci.",
+  "The answer is saved, but it is not yet {0}. Saving again finishes this, without saving anything twice.": "La risposta è salvata, ma non è ancora {0}. Salvando di nuovo si completa, senza salvare nulla due volte.",
+  "used by {0}": "usata da {0}",
+  "added to the test set {0}": "aggiunta alla serie di test {0}"
 }
