@@ -154,12 +154,12 @@ function MessageItem({
       {/* Once saved, the same button says so and does nothing more: the focus stays on it. */}
       {correct ? (
         correct.saved ? (
-          <Button type="button" variant="ghost" size="xs" aria-disabled="true" aria-label={actionName(t("Saved as a verified answer"), correct.question)}>
+          <Button type="button" variant="ghost" size="xs" wrap className="max-w-full" aria-disabled="true" aria-label={actionName(t("Saved as a verified answer"), correct.question)}>
             <Check aria-hidden="true" />
             {t("Saved as a verified answer")}
           </Button>
         ) : (
-          <Button type="button" variant="outline" size="xs" aria-label={actionName(t("Correct this answer"), correct.question)} onClick={correct.open}>
+          <Button type="button" variant="outline" size="xs" wrap className="max-w-full" aria-label={actionName(t("Correct this answer"), correct.question)} onClick={correct.open}>
             {t("Correct this answer")}
           </Button>
         )

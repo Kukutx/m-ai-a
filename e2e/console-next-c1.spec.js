@@ -1009,6 +1009,20 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(dialog).toBeHidden();
     await expect(transcript).toBeVisible();
     await expect(correct).toBeFocused();
+    // Saved: the longer words wrap inside the reply instead of running out of it.
+    await correct.click();
+    await dialog.getByRole("textbox", { name: /^Risposta/ }).fill("Dalla sezione Widget: copia il codice e incollalo nel sito.");
+    await dialog.getByRole("button", { name: "Salva", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    const saved = transcript.getByRole("button", { name: /^Salvata come risposta verificata: / });
+    await expect(saved).toBeFocused();
+    const inside = await saved.evaluate((b) => {
+      const r = b.getBoundingClientRect();
+      const reply = b.closest("li").getBoundingClientRect();
+      return r.left >= reply.left - 0.5 && r.right <= reply.right + 0.5;
+    });
+    expect(inside).toBe(true);
+    await expectScreenOk(page);
   });
 
   test("without knowledge:write (an analyst), none of these buttons shows", async ({ page, request, baseURL }) => {

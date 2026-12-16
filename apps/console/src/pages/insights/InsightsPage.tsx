@@ -18,6 +18,7 @@ import { ProgressRing } from "@m-ai-a/ui/components/chart";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
+import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { Check } from "lucide-react";
 import { formats, type Formats } from "../../format";
@@ -234,12 +235,12 @@ type Open =
  */
 function AddButton({ label, done, question, onClick, className }: { label: string; done: string | null; question: string; onClick: () => void; className?: string }) {
   return done ? (
-    <Button type="button" variant="ghost" size="sm" aria-disabled="true" aria-label={actionName(done, question)} className={className}>
+    <Button type="button" variant="ghost" size="sm" wrap aria-disabled="true" aria-label={actionName(done, question)} className={cn("max-w-full", className)}>
       <Check aria-hidden="true" />
       {done}
     </Button>
   ) : (
-    <Button type="button" variant="outline" size="sm" aria-label={actionName(label, question)} onClick={onClick} className={className}>
+    <Button type="button" variant="outline" size="sm" wrap aria-label={actionName(label, question)} onClick={onClick} className={cn("max-w-full", className)}>
       {label}
     </Button>
   );
@@ -273,16 +274,21 @@ function Quotes({ ins, f }: { ins: Insights; f: Formats }) {
               <li key={i} className={row}>
                 <Asked text={text} at={q.lastAskedAt} />
                 <Times count={q.count} f={f} />
-                {/* Copies of a visitor's words: saved as such (fromVisitor), so the server masks them again. */}
-                {corrects ? (
-                  <AddButton
-                    label={t("Write the answer")}
-                    done={said(`gap:${text}`, t("Saved as a verified answer"))}
-                    question={text}
-                    onClick={() => setOpen({ kind: "verify", row: `gap:${text}`, question: text, answer: "" })}
-                  />
+                {/* One group, so the actions wrap together and a saved one does not move the question. */}
+                {corrects || config ? (
+                  <div className="flex flex-wrap gap-2">
+                    {/* Copies of a visitor's words: saved as such (fromVisitor), so the server masks them again. */}
+                    {corrects ? (
+                      <AddButton
+                        label={t("Write the answer")}
+                        done={said(`gap:${text}`, t("Saved as a verified answer"))}
+                        question={text}
+                        onClick={() => setOpen({ kind: "verify", row: `gap:${text}`, question: text, answer: "" })}
+                      />
+                    ) : null}
+                    {config ? <AddButton label={t("Add to a test set")} done={said(`suite:${text}`, t("Added to a test set"))} question={text} onClick={() => setOpen({ kind: "suite", question: text })} /> : null}
+                  </div>
                 ) : null}
-                {config ? <AddButton label={t("Add to a test set")} done={said(`suite:${text}`, t("Added to a test set"))} question={text} onClick={() => setOpen({ kind: "suite", question: text })} /> : null}
               </li>
             );
           })}
