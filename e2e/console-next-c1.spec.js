@@ -978,11 +978,9 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(dialog.getByText(HIDDEN)).toContainText("[phone number hidden]");
     // «Used by» ticks the conversation's assistant, and only it, in a source no assistant reads yet.
     await dialog.getByRole("combobox", { name: "Save in" }).selectOption(corrections.id);
-    for (const a of assistants) {
-      const box = dialog.getByRole("checkbox", { name: a.name, exact: true });
-      if (a.id === assistantId) await expect(box).toBeChecked();
-      else await expect(box).not.toBeChecked();
-    }
+    // By its id, not its name: in a full run other specs, running alongside, leave assistants with the same names.
+    await expect(dialog.locator(`[role=checkbox][id="verify-use-${assistantId}"]`)).toBeChecked();
+    await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(1);
     await dialog.getByRole("combobox", { name: "Also add to a test set" }).selectOption(suite.id);
     // The test set refuses the case once: the answer is saved, the dialog says what is not done yet; saving again
     // finishes it, and nothing is saved twice.
