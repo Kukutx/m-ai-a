@@ -2886,5 +2886,7 @@
 "widgets to finish before going live": "widget da completare prima della pubblicazione",
 "New key": "Nuova chiave",
 "Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name.": "Se un'organizzazione non ha impostato un nome o un logo propri, il menu della console e la scheda del browser mostrano questo logo e questo nome.",
-"After this time without activity, the chat opens with a new conversation.": "Dopo questo tempo senza attività, la chat si apre con una nuova conversazione."
+"After this time without activity, the chat opens with a new conversation.": "Dopo questo tempo senza attività, la chat si apre con una nuova conversazione.",
+"Enter at least one group name.": "Inserisci almeno il nome di un gruppo.",
+"\"{0}\" is not a group name: choose one of the options above.": "«{0}» non è il nome di un gruppo: scegli una delle opzioni sopra."
 }

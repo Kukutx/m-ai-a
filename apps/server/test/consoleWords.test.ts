@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessChoice, accessTags, msToSeconds, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
+import { accessChoice, accessTags, groupsProblem, keyAccessChoice, keyAccessTags, msToSeconds, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
 
 // Words the console builds from values (static/admin/lib/words.js): plain functions, no page needed.
 describe("console words", () => {
@@ -52,5 +52,31 @@ describe("console words", () => {
     expect(accessTags("everyone", ["staff"])).toEqual(["public"]);
     expect(accessTags("signedIn", [])).toEqual(["users"]);
     expect(accessTags("groups", [" staff ", "hr", "staff", ""])).toEqual(["staff", "hr"]);
+  });
+
+  it("gives an API key everyone's knowledge always, and also what its choice adds", () => {
+    // The server matches a key's tags as they are: without "public" it would read none of everyone's knowledge.
+    expect(keyAccessTags("everyone", [])).toEqual(["public"]);
+    expect(keyAccessTags("signedIn", [])).toEqual(["public", "users"]);
+    expect(keyAccessTags("groups", [" staff ", "hr", "public", ""])).toEqual(["public", "staff", "hr"]);
+    // Read back to the same choice.
+    for (const [choice, groups] of [["everyone", []], ["signedIn", []], ["groups", ["staff", "hr"]]] as const) {
+      expect(keyAccessChoice(keyAccessTags(choice, [...groups]))).toEqual({ choice, groups });
+    }
+    // Keys saved before, with any other mix, show as groups and save unchanged (everyone's knowledge added).
+    expect(keyAccessChoice(["staff"])).toEqual({ choice: "groups", groups: ["staff"] });
+    expect(keyAccessChoice(["public", "users", "staff"])).toEqual({ choice: "groups", groups: ["users", "staff"] });
+    expect(keyAccessTags("groups", keyAccessChoice(["public", "users", "staff"]).groups)).toEqual(["public", "users", "staff"]);
+  });
+
+  it("refuses no groups, and the names of everyone and anyone signed in, under these groups", () => {
+    expect(groupsProblem([])).toEqual({ reason: "empty" });
+    expect(groupsProblem([" ", ""])).toEqual({ reason: "empty" });
+    expect(groupsProblem(["staff", "public"])).toEqual({ reason: "reserved", name: "public" });
+    expect(groupsProblem(["users"])).toEqual({ reason: "reserved", name: "users" });
+    expect(groupsProblem(["staff", "hr"])).toBeNull();
+    // A mix read back as stored saves unchanged.
+    expect(groupsProblem(["public", "staff"], ["public", "staff"])).toBeNull();
+    expect(groupsProblem(["public", "users"], ["public"])).toEqual({ reason: "reserved", name: "users" });
   });
 });

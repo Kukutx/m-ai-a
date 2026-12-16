@@ -645,7 +645,8 @@ function sourceForm(done) {
               description: f.description.value.trim() || null,
               type: f.type.value,
               url: pushed ? null : f.url.value.trim(),
-              access: access.tags(),
+              // A feed's items are for everyone (the chooser is hidden).
+              access: f.type.value === "suggestions" ? ["public"] : access.tags(),
               maxPages: Number(f.maxPages.value),
               syncIntervalHours: pushed ? null : Number(f.sync.value) || null,
               ...(f.type.value === "api" ? { config: apiBox.value() } : {}),

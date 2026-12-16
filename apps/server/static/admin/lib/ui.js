@@ -3,7 +3,7 @@
 import { LANG, LANGS, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
-import { accessChoice, accessTags, splitQuestion } from "./words.js";
+import { accessChoice, accessTags, groupsProblem, keyAccessChoice, keyAccessTags, splitQuestion } from "./words.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -1041,20 +1041,19 @@ let choosers = 0;
 /**
  * Who may read some knowledge, as people say it: everyone, anyone signed in, or some groups by name. Kept as the
  * API's access tags (public, users, the groups' names), as before; a mix the first two cannot say shows as groups
- * with every tag, so saving it unchanged keeps it. `words` names the three choices where they read otherwise
- * (an API key reads knowledge rather than being read).
+ * with every tag, so saving it unchanged keeps it. `words` names the three choices where they read otherwise; `key`:
+ * an API key, which always reads everyone's knowledge and "also" the rest (lib/words.js keyAccessTags).
+ * `tags()` throws, marked on the group names, when the groups chosen are none or name everyone or anyone signed in:
+ * call it only while the chooser is shown (a hidden one asks nothing).
  */
-export function accessChooser(tags, legend, words = {}) {
+export function accessChooser(tags, legend, words = {}, { key = false } = {}) {
   const { everyone = tx("Everyone"), signedIn = tx("Anyone signed in"), groups: groupsLabel = tx("Only these groups") } = words;
-  const now = accessChoice(tags);
+  const now = key ? keyAccessChoice(tags) : accessChoice(tags);
   const name = `access-choice-${++choosers}`;
   const radios = Object.fromEntries(["everyone", "signedIn", "groups"].map((v) => [v, h("input", { type: "radio", name, value: v, checked: now.choice === v })]));
   // The groups' names, typed; the server's refusal of a tag lands here (its field is access).
   const groups = h("input", { name: "access", value: now.groups.join(", "), placeholder: tx("Group names, comma-separated"), "aria-label": groupsLabel, maxlength: 1000 });
-  const sync = () => {
-    groups.hidden = !radios.groups.checked;
-    groups.required = radios.groups.checked;
-  };
+  const sync = () => (groups.hidden = !radios.groups.checked);
   for (const r of Object.values(radios)) r.addEventListener("change", sync);
   sync();
   const el = h(
@@ -1067,7 +1066,20 @@ export function accessChooser(tags, legend, words = {}) {
     groups,
   );
   const chosen = () => Object.keys(radios).find((v) => radios[v].checked) ?? "everyone";
-  return { el, tags: () => accessTags(chosen(), csv(groups.value)) };
+  const read = () => {
+    const choice = chosen();
+    const typed = csv(groups.value);
+    if (choice === "groups") {
+      const problem = groupsProblem(typed, now.choice === "groups" ? now.groups : []);
+      if (problem) {
+        const err = new Error(problem.reason === "empty" ? tx("Enter at least one group name.") : tx("\"{0}\" is not a group name: choose one of the options above.", problem.name));
+        err.field = groups;
+        throw err;
+      }
+    }
+    return key ? keyAccessTags(choice, typed) : accessTags(choice, typed);
+  };
+  return { el, tags: read };
 }
 
 /** The name people see for a model type (the stored alias): Standard, Fast, Private; any other is shown as stored. */

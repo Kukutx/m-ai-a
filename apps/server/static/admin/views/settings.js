@@ -164,11 +164,16 @@ function newKeyDialog(reload) {
   const name = h("input", { name: "name", placeholder: tx("Key name"), required: true, maxlength: 100 });
   const scope = h("select", { name: "scopes" }, Object.entries(SCOPES()).filter(([v]) => !ownerOnly([v])).map(([v, t]) => h("option", { value: v, text: t })));
   // What the key reads, as a person signed in with these groups would (everyone's knowledge always).
-  const access = accessChooser(["public"], tx("Knowledge the key may read"), {
-    everyone: tx("Only the knowledge for everyone"),
-    signedIn: tx("Also the knowledge for anyone signed in"),
-    groups: tx("Also the knowledge of these groups"),
-  });
+  const access = accessChooser(
+    ["public"],
+    tx("Knowledge the key may read"),
+    {
+      everyone: tx("Only the knowledge for everyone"),
+      signedIn: tx("Also the knowledge for anyone signed in"),
+      groups: tx("Also the knowledge of these groups"),
+    },
+    { key: true },
+  );
   const showAccess = () => (access.el.hidden = scope.value !== "mcp");
   scope.addEventListener("change", showAccess);
   showAccess();

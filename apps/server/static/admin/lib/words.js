@@ -56,5 +56,38 @@ export function accessChoice(tags) {
 export function accessTags(choice, groups) {
   if (choice === "everyone") return [EVERYONE];
   if (choice === "signedIn") return [SIGNED_IN];
-  return [...new Set((groups ?? []).map((t) => String(t).trim()).filter(Boolean))];
+  return names(groups);
+}
+
+const names = (list) => [...new Set((list ?? []).map((t) => String(t).trim()).filter(Boolean))];
+
+/**
+ * An API key reads as a person would: everyone's knowledge always, "also" what is for anyone signed in or for some
+ * groups (the server matches a key's tags as they are, so everyone's knowledge needs "public" among them).
+ */
+export function keyAccessTags(choice, groups) {
+  if (choice === "everyone") return [EVERYONE];
+  if (choice === "signedIn") return [EVERYONE, SIGNED_IN];
+  return [EVERYONE, ...names(groups).filter((t) => t !== EVERYONE)];
+}
+
+/** A key's tags as its chooser shows them: what keyAccessTags reads back (any other mix shows as groups). */
+export function keyAccessChoice(tags) {
+  const list = names(tags);
+  const rest = list.filter((t) => t !== EVERYONE);
+  if (list.includes(EVERYONE) && rest.length === 0) return { choice: "everyone", groups: [] };
+  if (list.includes(EVERYONE) && rest.length === 1 && rest[0] === SIGNED_IN) return { choice: "signedIn", groups: [] };
+  return { choice: "groups", groups: rest };
+}
+
+/**
+ * What is wrong with the group names typed under "these groups", or null: none ("empty"), or a name that means
+ * everyone or anyone signed in ("reserved", with that name), which has an option of its own. A name read back as it
+ * was stored (`kept`) is not refused, so saving unchanged keeps what is stored.
+ */
+export function groupsProblem(groups, kept = []) {
+  const list = names(groups);
+  if (!list.length) return { reason: "empty" };
+  const reserved = list.find((t) => (t === EVERYONE || t === SIGNED_IN) && !kept.includes(t));
+  return reserved ? { reason: "reserved", name: reserved } : null;
 }

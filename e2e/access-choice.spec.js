@@ -1,0 +1,133 @@
+import { expect, openPage, seed, signIn, test } from "./helpers.js";
+
+/** Who may read some knowledge, chosen in words (lib/ui.js accessChooser), and the access tags the console sends. */
+const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
+/** The body of the next request the console sends (none sent fails the test within 15 seconds). */
+const sent = (page, method, path) =>
+  page.waitForRequest((r) => r.method() === method && new URL(r.url()).pathname.startsWith(`/v1/admin${path}`), { timeout: 15_000 }).then((r) => r.postDataJSON());
+
+test("a source's readers: chosen, refused when unclear, saved unchanged, switched and back", async ({ page, request }) => {
+  // Five saves in two dialogs: about 15 seconds, more on a busy machine.
+  test.slow();
+  const stamp = Date.now();
+  const name = `Access e2e ${stamp}`;
+  const feed = `Access feed e2e ${stamp}`;
+  try {
+    await signIn(page);
+    await openPage(page, "knowledge");
+    await page.getByRole("button", { name: "Add knowledge" }).click();
+    const add = page.getByRole("dialog", { name: "Add knowledge" });
+    await add.getByLabel("Name").fill(name);
+    await add.getByLabel("Type").selectOption("manual");
+    const who = add.getByRole("group", { name: "Who can read it" });
+    await expect(who.getByRole("radio", { name: "Everyone" })).toBeChecked();
+    await expect(who.getByRole("textbox")).toBeHidden();
+
+    // No group named, or a name of the other choices: said on the field, nothing sent.
+    await who.getByRole("radio", { name: "Only these groups" }).check();
+    const groups = who.getByRole("textbox", { name: "Only these groups" });
+    await add.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(groups).toHaveAttribute("aria-invalid", "true");
+    await expect(groups).toHaveAccessibleDescription("Enter at least one group name.");
+    await groups.fill("staff, public");
+    await add.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(groups).toHaveAccessibleDescription('"public" is not a group name: choose one of the options above.');
+    await expect(add).toBeVisible();
+
+    await groups.fill("staff, hr");
+    const created = sent(page, "POST", "/sources");
+    await add.getByRole("button", { name: "Add", exact: true }).click();
+    expect((await created).access).toEqual(["staff", "hr"]);
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+
+    // Opened again: the same choice. Saved unchanged, and after switching away and back, it sends the same tags.
+    const edit = async () => {
+      await page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
+      return page.locator("dialog[open]").getByRole("group", { name: "Who can read it" });
+    };
+    let chooser = await edit();
+    await expect(chooser.getByRole("radio", { name: "Only these groups" })).toBeChecked();
+    await expect(chooser.getByRole("textbox")).toHaveValue("staff, hr");
+    let saved = sent(page, "PATCH", "/sources/");
+    await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
+    expect((await saved).access).toEqual(["staff", "hr"]);
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+
+    chooser = await edit();
+    await chooser.getByRole("radio", { name: "Everyone" }).check();
+    await expect(chooser.getByRole("textbox")).toBeHidden();
+    await chooser.getByRole("radio", { name: "Only these groups" }).check();
+    await expect(chooser.getByRole("textbox")).toHaveValue("staff, hr");
+    saved = sent(page, "PATCH", "/sources/");
+    await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
+    expect((await saved).access).toEqual(["staff", "hr"]);
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+
+    chooser = await edit();
+    await chooser.getByRole("radio", { name: "Anyone signed in" }).check();
+    saved = sent(page, "PATCH", "/sources/");
+    await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
+    expect((await saved).access).toEqual(["users"]);
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+
+    // A feed has no readers to choose: an empty group left behind the hidden chooser does not stop it.
+    await page.getByRole("button", { name: "Add knowledge" }).click();
+    await add.getByLabel("Name").fill(feed);
+    const url = add.getByRole("textbox", { name: "URL", exact: true });
+    await add.getByRole("group", { name: "Who can read it" }).getByRole("radio", { name: "Only these groups" }).check();
+    await add.getByLabel("Type").selectOption("suggestions");
+    await expect(add.getByRole("group", { name: "Who can read it" })).toBeHidden();
+    await url.fill("https://feed.example.invalid/most-searched");
+    const feedSent = sent(page, "POST", "/sources");
+    await add.getByRole("button", { name: "Add", exact: true }).click();
+    expect((await feedSent).access).toEqual(["public"]);
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  } finally {
+    const sources = await (await request.get("/v1/admin/sources", { headers: headers() })).json();
+    for (const s of sources.filter((x) => x.name === name || x.name === feed)) await request.delete(`/v1/admin/sources/${s.id}`, { headers: headers() });
+  }
+});
+
+test("a new key reads everyone's knowledge and what its choice adds", async ({ page, request }) => {
+  const stamp = Date.now();
+  const names = [`Signed-in key ${stamp}`, `Admin key ${stamp}`];
+  try {
+    await signIn(page);
+    await openPage(page, "settings");
+    await page.getByRole("button", { name: "New key" }).click();
+    let dialog = page.getByRole("dialog", { name: "New key" });
+    await dialog.getByLabel("Name").fill(names[0]);
+    const reads = dialog.getByRole("group", { name: "Knowledge the key may read" });
+    await expect(reads.getByRole("radio", { name: "Only the knowledge for everyone" })).toBeChecked();
+    await reads.getByRole("radio", { name: "Also the knowledge for anyone signed in" }).check();
+    const created = sent(page, "POST", "/keys");
+    await dialog.getByRole("button", { name: "Create key" }).click();
+    // The server matches a key's tags as given: everyone's knowledge is among them.
+    expect((await created).access).toEqual(["public", "users"]);
+    await expect(dialog.getByText("API key (shown once)")).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    const keys = await (await request.get("/v1/admin/keys", { headers: headers() })).json();
+    expect(keys.find((k) => k.name === names[0]).access).toEqual(["public", "users"]);
+
+    // Groups asked for and left empty: said on the field. Another scope hides the choice, and it no longer stops Create.
+    await page.getByRole("button", { name: "New key" }).click();
+    dialog = page.getByRole("dialog", { name: "New key" });
+    await dialog.getByLabel("Name").fill(names[1]);
+    await reads.getByRole("radio", { name: "Also the knowledge of these groups" }).check();
+    await dialog.getByRole("button", { name: "Create key" }).click();
+    await expect(reads.getByRole("textbox", { name: "Also the knowledge of these groups" })).toHaveAccessibleDescription("Enter at least one group name.");
+    await dialog.getByLabel("Scope").selectOption("admin");
+    await expect(reads).toBeHidden();
+    const admin = sent(page, "POST", "/keys");
+    await dialog.getByRole("button", { name: "Create key" }).click();
+    expect(await admin).toMatchObject({ scopes: ["admin"], access: ["public"] });
+    await expect(dialog.getByText("API key (shown once)")).toBeVisible();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  } finally {
+    const keys = await (await request.get("/v1/admin/keys", { headers: headers() })).json();
+    for (const k of keys.filter((x) => names.includes(x.name))) await request.delete(`/v1/admin/keys/${k.id}`, { headers: headers() });
+  }
+});
