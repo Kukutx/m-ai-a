@@ -39,11 +39,12 @@ export const LEAVE_MS = 1000;
 /** The hint's way out (ms). */
 export const OUT_MS = 180;
 /**
- * A press asks the line's question only once the line could be read this long, after its fade in (the hint's entry or
- * a line's change), and the pointer moved onto or within the hint since then; else it was meant for what was there
- * before (the button's text, the line before), and the chat opens (ms).
+ * A press with the pointer asks the line's question once the line has been legible this long, after its fade in (the
+ * hint's entry or a line's change), whether the pointer moved or rested on it meanwhile (a pointer resting on a legible
+ * line is reading it); a press before that was meant for what was there before (the button's text, the line before),
+ * and the chat opens (ms).
  */
-export const READ_MS = 800;
+export const READ_MS = 500;
 /** The fade that makes a line legible: the hint's entry; a line's change (the line before goes, then it comes) (ms). */
 export const IN_MS = 240;
 export const CHANGE_MS = 320;
@@ -414,9 +415,8 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   let box: HTMLSpanElement | null = null;
   /** The hint on its way out: removed at the end of its exit. */
   let out: ReturnType<typeof setTimeout> | undefined;
-  /** When the line on screen became legible, and when the pointer last moved onto or on the hint (`aimed`, READ_MS). */
+  /** When the line on screen became legible (READ_MS). */
   let legible = 0;
-  let aimed = -1;
   const now = () => performance.now();
   /** Where the visitor is: the pointer on the button, the keyboard focus on it, the pointer on the hint, the focus in it. */
   let onButton = false;
@@ -475,7 +475,7 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     const h = (hint = document.createElement("div"));
     h.className = `ga-teaser${beside ? " ga-teaser-side" : ""}`;
     // A single line started by itself is a status message; lines that change are never read out one by one.
-    if (auto && !moves) h.setAttribute("role", "status");
+    if (auto && !(rotate && !motion?.matches)) h.setAttribute("role", "status");
     const body = document.createElement("button");
     body.type = "button";
     body.className = "ga-teaser-text";
@@ -490,10 +490,10 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     body.append(box);
     // The greeting opens the chat; a question is asked, through the API a site's own button uses. The hint goes at once
     // (the chat's code may still be on its way) and nothing starts by itself any more in this tab. A press with the
-    // pointer asks only a line read and aimed at (READ_MS); one from the keyboard was chosen there.
+    // pointer asks only a line legible long enough to be read (READ_MS); one from the keyboard was chosen there.
     body.addEventListener("click", (e) => {
       const at = seq.at;
-      const read = !e.detail || (now() - legible >= READ_MS && aimed >= legible);
+      const read = !e.detail || now() - legible >= READ_MS;
       const question = asks(at) && read ? hintLines[at]! : "";
       remember();
       seq.end();
@@ -512,12 +512,9 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
       onHint = true;
       px = e.clientX;
       py = e.clientY;
-      aimed = now();
       sync();
     });
-    h.addEventListener("pointermove", (e) => ((px = e.clientX), (py = e.clientY), (aimed = now())), { passive: true });
-    // A finger or a pen lands where it aims (a touch brings no hint by hovering): its press counts as aimed.
-    h.addEventListener("pointerdown", (e) => e.pointerType != "mouse" && (aimed = now()), { passive: true });
+    h.addEventListener("pointermove", (e) => ((px = e.clientX), (py = e.clientY)), { passive: true });
     h.addEventListener("pointerleave", (e) => {
       if (e.pointerType == "touch") return;
       onHint = false;

@@ -725,7 +725,8 @@ describe("the greeting on hover and keyboard focus (teaserOnHover)", () => {
     expect(hintText()).toBe("Ciao!");
     escape(document.body);
     expect(hint()).toBeNull();
-    expect(sessionStorage.getItem(KEY)).toBeNull();
+    // Brought by the focus before its delay ended, it counted as the tab's hint.
+    expect(sessionStorage.getItem(KEY)).toBe("1");
     pointer(launcher(), "pointerleave");
     pointer(launcher(), "pointerenter");
     expect(hintText()).toBe("Ciao!");
@@ -790,8 +791,10 @@ describe("a picture button says what it is: the greeting on hover and keyboard f
     outside.focus();
     await vi.advanceTimersByTimeAsync(LEAVE_MS);
     expect(hint()).toBeNull();
-    // Not the tab's hint: hovering does not use up the hint shown once by itself.
-    expect(sessionStorage.getItem(KEY)).toBeNull();
+    // Brought before its delay ended, it is the tab's hint: nothing comes by itself after it.
+    expect(sessionStorage.getItem(KEY)).toBe("1");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(hint()).toBeNull();
   });
 
   it("the picture with text after its text's ×: on hover, for the rest of the tab", async () => {
@@ -1313,22 +1316,20 @@ describe("one prompt on the button with text: what a press does (1.0.50)", () =>
   /** What a press at the pointer's place reaches: the hint's text when it shows (it lies over the button's text), else the button. */
   const pressHere = () => (hint()?.querySelector<HTMLButtonElement>(".ga-teaser-text") ?? launcher()).click();
 
-  it("hovering the text brings the hint in its place: a press asks only a line read and aimed at, else opens the chat", async () => {
+  it("hovering the text brings the hint in its place: a press asks a line legible long enough to be read, else opens the chat", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     const pressAt = () => hint()!.querySelector(".ga-teaser-text")!.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
     // [time after the hint came, the pointer moved on the hint at (or never), what the press asks]
     const legible = IN_MS;
     for (const [wait, move, asked] of [
-      // Aimed at the button's text: pressed half a second after arriving, the line never read.
-      [500, null, []],
-      // Read long enough, but the pointer never moved since it could be read (it rested where the text was).
-      [legible + READ_MS, null, []],
-      // Moved on the hint once legible, pressed before the reading time.
+      // Aimed at the button's text: pressed 0.3 s after arriving, the line not legible long enough.
+      [300, null, []],
       [legible + READ_MS - 100, legible + 50, []],
-      // Moved only before it could be read.
-      [legible + READ_MS, legible - 100, []],
-      // Read and aimed at: asked.
+      // Legible long enough: asked, whether the pointer rested (reading) or moved.
+      [legible + READ_MS, null, ["Orari?"]],
       [legible + READ_MS, legible + 50, ["Orari?"]],
+      // Rested on it, read it, pressed 2 s later without moving.
+      [2000, null, ["Orari?"]],
     ] as const) {
       sessionStorage.clear();
       const app = recordingApp();
@@ -1369,20 +1370,22 @@ describe("one prompt on the button with text: what a press does (1.0.50)", () =>
     await settle();
     expect(finger.asked).toEqual(["Orari?"]);
     api().destroy();
-    // A line that has just changed is legible after its change's fade, not when it came into the hint.
-    sessionStorage.clear();
-    const change = recordingApp();
-    await load({ ...capsule, teaserMode: "rotate", teaserDelay: 20 });
-    pointer(launcher(), "pointerenter");
-    await vi.advanceTimersByTimeAsync(LINE_MS);
-    expect(hintText()).toBe("Tari?");
-    await vi.advanceTimersByTimeAsync(CHANGE_MS - 50);
-    hint()!.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse" }));
-    await vi.advanceTimersByTimeAsync(READ_MS + 100);
-    pressAt();
-    await settle();
-    expect(change.asked).toEqual([]);
-    api().destroy();
+    // A line that has just changed is legible after its change's fade, not when it came into the hint: pressed 0.3 s
+    // after the change, or just before its reading time, the chat opens; at its reading time (about 0.8 s) it asks.
+    for (const [after, asked] of [[300, []], [CHANGE_MS + READ_MS - 50, []], [CHANGE_MS + READ_MS, ["Tari?"]]] as const) {
+      sessionStorage.clear();
+      const change = recordingApp();
+      await load({ ...capsule, teaserMode: "rotate", teaserDelay: 20 });
+      pointer(launcher(), "pointerenter");
+      await vi.advanceTimersByTimeAsync(LINE_MS);
+      expect(hintText()).toBe("Tari?");
+      await vi.advanceTimersByTimeAsync(after);
+      pressAt();
+      await settle();
+      expect(change.asked, `${after} ms after the change`).toEqual(asked);
+      api().destroy();
+    }
+    expect(CHANGE_MS + READ_MS).toBe(820);
     // A pill without the console's «hint on hover»: the pointer changes nothing, a press opens the chat.
     sessionStorage.clear();
     const app = recordingApp();
@@ -1837,6 +1840,8 @@ describe("the hint after the review of 1.0.52: what is on screen, hidden tabs, l
     expect(buttonImage()).toBe(STILL);
     await vi.advanceTimersByTimeAsync(2000);
     expect(hintText()).toBe("Ciao!");
+    // One line now, so a status message.
+    expect(hint()!.getAttribute("role")).toBe("status");
     await vi.advanceTimersByTimeAsync(LINE_MS);
     expect(host().shadowRoot!.querySelector(".ga-teaser")).toBeNull();
     await vi.advanceTimersByTimeAsync(PAUSE_MS * 3 + LINE_MS * 10);
@@ -1925,15 +1930,54 @@ describe("the hint after the review of 1.0.52: what is on screen, hidden tabs, l
     expect(h.inert).toBe(false);
   });
 
-  it("the single hint brought by a hover when its delay ends counts as shown: a later page does not start it again", async () => {
+  it("the single hint brought by a hover before its delay ends counts as shown at once: a later page does not start it again", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     recordingApp();
     await load({ teaser: "Ciao!", teaserDelay: 2, teaserOnHover: true, teaserClosable: false });
     await vi.advanceTimersByTimeAsync(1000);
     pointer(launcher(), "pointerenter");
     expect(hintText()).toBe("Ciao!");
-    expect(sessionStorage.getItem(KEY)).toBeNull();
-    await vi.advanceTimersByTimeAsync(1000);
     expect(sessionStorage.getItem(KEY)).toBe("1");
+    pointer(launcher(), "pointerleave");
+    await vi.advanceTimersByTimeAsync(LEAVE_MS);
+    expect(hint()).toBeNull();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(hint()).toBeNull();
+  });
+
+  it("the keyboard focus passing the button during the first delay ends it: nothing comes by itself after the hint it brought", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+    recordingApp();
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    await load({ ...rotating, teaserDelay: 8 });
+    await vi.advanceTimersByTimeAsync(3000);
+    const l = launcher();
+    const matches = l.matches.bind(l);
+    l.matches = (s: string) => s == ":focus-visible" || matches(s);
+    l.focus();
+    expect(hintText()).toBe("Ciao!");
+    outside.focus();
+    // Its line finishes (from 3 s to 7 s), then nothing when the 8 s delay would have ended, nor later.
+    await vi.advanceTimersByTimeAsync(LINE_MS);
+    expect(hint()).toBeNull();
+    expect(await sample([1000, 60_000])).toEqual([null, null]);
+  });
+
+  it("under reduced motion a hover during the first delay brings the first line once: the delay does not bring it again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+    media({ "reduced-motion": true, "any-pointer: coarse": false });
+    recordingApp();
+    await load({ ...rotating, teaserDelay: 8 });
+    await vi.advanceTimersByTimeAsync(3000);
+    pointer(launcher(), "pointerenter");
+    expect(hintText()).toBe("Ciao!");
+    pointer(launcher(), "pointerleave");
+    await vi.advanceTimersByTimeAsync(LEAVE_MS);
+    expect(hint()).toBeNull();
+    expect(await sample([5000, 60_000])).toEqual([null, null]);
+    // The next hover: the next line.
+    pointer(launcher(), "pointerenter");
+    expect(hintText()).toBe("Orari?");
   });
 });

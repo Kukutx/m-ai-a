@@ -354,16 +354,49 @@ describe("the hint's sequence: limits and what is really on screen (review of 1.
     }
   });
 
-  it("the single line: brought by a hover when its delay ends, it counts as shown by itself", () => {
-    const { seq, c, marks, shown } = setup({ auto: "once", lines: 1, moves: false });
+  it("the single line brought by a hover before its delay ends counts as shown by itself; nothing comes by itself after it", () => {
+    const { seq, c, marks, shown, log } = setup({ auto: "once", lines: 1, moves: false });
     seq.start();
     c.to(1000);
     seq.point(true, false);
-    expect(marks.started).toBe(0);
+    expect(marks.started).toBe(1);
     c.to(2000);
     expect(marks.started).toBe(1);
     seq.point(false, false);
     c.to(60_000);
-    expect(shown()).toBe("Ciao");
+    expect(shown()).toBeNull();
+    expect(log).toEqual(["Ciao", "-"]);
+  });
+
+  it("a hover during the first delay ends it: left, the hint goes and no round starts by itself, also late in the delay", () => {
+    // Arrives at 3 s, leaves at 4 s: its line finishes (to 7 s), then nothing when the 8 s delay would have ended, nor later.
+    const one = setup({ delay: 8000 });
+    one.seq.start();
+    one.c.to(3000);
+    one.seq.point(true, false);
+    one.c.to(4000);
+    one.seq.point(false, false);
+    expect(one.at([6999, 7000, 8000, 60_000])).toEqual(["Ciao", null, null, null]);
+    expect(one.log).toEqual(["Ciao", "-"]);
+    expect(one.marks.started).toBe(1);
+    expect(one.c.count).toBe(0);
+    // Arrives at 7 s, leaves at 7.5 s: the round does not take over the leaving hint at 8 s.
+    const two = setup({ delay: 8000 });
+    two.seq.start();
+    two.c.to(7000);
+    two.seq.point(true, false);
+    two.c.to(7500);
+    two.seq.point(false, false);
+    expect(two.at([8000, 10_999, 11_000, 60_000])).toEqual(["Ciao", "Ciao", null, null]);
+    expect(two.log).toEqual(["Ciao", "-"]);
+    // Hover off: the pointer brings nothing, so the delay waits for it to leave, then the hint comes (as documented).
+    const off = setup({ delay: 8000, hover: false });
+    off.seq.start();
+    off.c.to(7000);
+    off.seq.point(true, false);
+    off.c.to(9000);
+    expect(off.log).toEqual([]);
+    off.seq.point(false, false);
+    expect(off.at([9999, 10_000])).toEqual([null, "Ciao"]);
   });
 });

@@ -47,7 +47,7 @@ export interface HintView {
    * nothing could be drawn (the chat is open, the button hidden): the hint then counts as not there.
    */
   show(at: number, auto: boolean): boolean;
-  /** The timed part has taken over the hint the pointer brought (it counts as shown by itself). */
+  /** The pointer or the focus brought the hint before its delay ended: it counts as shown by itself. */
   started?(): void;
   /** The hint goes (with its own way out). */
   hide(): void;
@@ -199,27 +199,25 @@ export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): 
     if (over && visible) return pace();
     gone();
   }
-  /** The delay or a pause is over: a round starts (on the line after the last one shown), or the single line shows. */
+  /**
+   * The delay or a pause is over: a round starts (on the line after the last one shown), or the single line shows. The
+   * hint is never on screen here: the arrival that brought it ended the delay or the rounds (see point()).
+   */
   function begin() {
     // Nothing comes by itself under a pointer resting on the button or with the focus on it (where hover does not bring
     // the hint): what is there stays what a press does. It comes a little after they left.
-    if (over && !visible) return void (auto = "wait");
+    if (over) return void (auto = "wait");
     if (o.auto == "once" || still) {
       auto = "off";
-      // Shown on hover meanwhile: that line stays as the single one.
-      if (visible) view.started?.();
-      else if (!step(true, 0)) return;
+      if (!step(true, 0)) return;
       if (o.stays === false) return line.start(done, o.line, "line"), pace();
       stay = true;
       return line.stop();
     }
-    // The visitor is on the hint the pointer or the focus brought: it counts as shown, and no round starts.
-    if (over && visible) return view.started?.(), (auto = "off"), pace();
     auto = "round";
     inRound = 1;
-    if (visible) view.started?.();
     // Where it cannot be drawn now, the round counts as shown: the rounds stay a limit.
-    else if (!step(true)) return (inRound = n), done();
+    if (!step(true)) return (inRound = n), done();
     pace();
   }
 
@@ -239,7 +237,8 @@ export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): 
       if (over && !was) {
         budget = o.hover ? n - 1 : 0;
         if (auto == "round" || auto == "pause") (auto = "off"), timed.stop();
-        if (!visible && o.hover) step(false);
+        // The hint it brought before the delay ended counts as shown by itself: nothing comes after it by itself either.
+        if (!visible && o.hover && step(false) && auto == "wait") (auto = "off"), timed.stop(), view.started?.();
       }
       if (!over && auto == "wait" && !timed.on) timed.start(begin, o.leave);
       pace();
