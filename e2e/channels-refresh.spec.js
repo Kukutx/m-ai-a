@@ -1,4 +1,4 @@
-import { expect, seed, signIn, test, withTestDatabase } from "./helpers.js";
+import { expect, openPage, seed, signIn, test, withTestDatabase } from "./helpers.js";
 
 // A channel conversation open in the Inbox is read again every 2.5 seconds (1.0.52). What a person opened there (the
 // window's «Details», a failed reply's «Technical details») and the button they are on stay as they are while nothing
@@ -46,8 +46,10 @@ test("the refresh of a channel conversation leaves open details and the focus wh
 
   // Each refresh reads the channel state again (something is kept, so it is read every time).
   let reads = 0;
+  let asked = 0;
   page.on("request", (r) => {
     if (r.url().includes(`/v1/admin/conversations/${cid}/channel`)) reads++;
+    if (r.url().includes(`/v1/admin/conversations/${cid}`)) asked++;
   });
   const refreshes = async (n) => {
     const from = reads;
@@ -96,5 +98,26 @@ test("the refresh of a channel conversation leaves open details and the focus wh
   await expect(page.locator(".ib-msg.visitor", { hasText: "Are you there?" })).toBeVisible({ timeout: 20_000 });
   await refreshes(1);
   await stillThere();
+
+  // The reply under the focus becomes one kept for the person: «Withdraw reply» takes the place of «Try again». The
+  // focus is not carried onto that other button: it goes to what the reply shows now, read out.
+  await withTestDatabase((sql) => sql`UPDATE channel_outbound SET state = 'kept', error = NULL WHERE id = ${first.id}`);
+  const line = page.locator(".ib-msg", { hasText: "First reply" }).locator(".delivery");
+  await expect(line).toHaveClass(/warn/);
+  await expect(line.getByRole("button", { name: "Withdraw reply" })).toBeVisible();
+  await refreshes(1);
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BUTTON");
+  expect(await line.evaluate((el) => el === document.activeElement)).toBe(true);
+  await expect.poll(() => page.evaluate(() => [...document.body.children].some((el) => el.getAttribute("role") === "status" && el.textContent.startsWith("Waiting")))).toBe(true);
+
+  // Leave the Inbox before the channel goes, and wait until the conversation is no longer read.
+  await openPage(page, "overview");
+  let before = -1;
+  await expect.poll(async () => {
+    const now = asked;
+    const quiet = now === before;
+    before = now;
+    return quiet;
+  }, { intervals: [3_000], timeout: 15_000 }).toBe(true);
   await request.delete(`/v1/admin/widgets/${widgetId}`, { headers: headers() });
 });
