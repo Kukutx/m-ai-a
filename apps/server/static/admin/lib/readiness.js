@@ -262,7 +262,7 @@ function describe(item) {
     case "channel:missing_fields": return tx("Fields of the channel still to fill in: {0}.", (p.fields ?? []).map(fieldLabel).join(", "));
     case "channel:not_https": return tx("The provider can call only a public https:// address: set the server's public address (PUBLIC_BASE_URL) to its https address.");
     case "channel:off": return tx("The channel is off: people who write are told it is paused. Switch it on under Channels when it is ready.");
-    case "channel:not_registered": return tx("{0} refused this server's address after the last change, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.", channelName(p.provider));
+    case "channel:not_registered": return tx("{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.", channelName(p.provider));
     case "channel:ok": return tx("Connected to {0} and on.", channelName(p.provider));
     case "model:quotes_only": return tx("No AI model answers the alias \"{0}\": visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.", p.alias);
     case "model:ok": return tx("A language model writes the answers.");

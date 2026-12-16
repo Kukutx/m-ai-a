@@ -661,6 +661,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     // Whether the thread shows its end, read before anything above or below it changes its height.
     const atEnd = atThreadEnd();
     sendHint.textContent = hintText();
+    // The person asks for no more messages (STOP, or blocked the channel): nothing is offered to send again.
+    const stopped = !!chan.thread?.optedOutAt;
     // The counts say what the thread shows: one per reply (a long one goes in several texts) and per line of the channel.
     const counts = { kept: 0, failed: 0 };
     const count = (items) => {
@@ -670,7 +672,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     for (const [mid, slot] of slots) {
       const items = chan.byMessage.get(mid);
       if (items) count(items);
-      slot.replaceChildren(...present(items ? deliveryLine(items, actions) : null));
+      slot.replaceChildren(...present(items ? deliveryLine(items, { ...actions, stopped }) : null));
     }
     // The lines the channel sent by itself (who joined, handed back, closed), in their place among the messages: in the
     // order they were sent among the replies (who joined goes before the reply it was queued with), by time otherwise.
@@ -683,7 +685,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       const next = shown.find((el) => (chan.order.has(el.dataset.id) ? chan.order.get(el.dataset.id) > chan.order.get(items[0].id) : el.dataset.at > at));
       const day = next?.previousElementSibling;
       const before = day?.classList.contains("ib-day") && dayOf(at) !== dayOf(next.dataset.at) ? day : next;
-      const line = eventLine(items, "ib-event", { withdraw: null, retry: actions.retry });
+      const line = eventLine(items, "ib-event", { withdraw: null, retry: actions.retry, stopped });
       if (before) before.before(line);
       else thread.append(line);
     }

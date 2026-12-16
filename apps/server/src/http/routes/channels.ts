@@ -23,19 +23,18 @@ import {
   type ChannelThread,
 } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
-import type { ChannelAdapter, Connection } from "../../channels/adapter.js";
+import type { Connection } from "../../channels/adapter.js";
 import { adapterInfo, adapterOf, ADAPTERS } from "../../channels/adapters/index.js";
 import { hmacSha256Hex } from "../../channels/adapters/http.js";
 import { SIMULATOR_SIGNATURE } from "../../channels/adapters/simulator.js";
 import {
   connectionDeps,
   getConnection,
-  isRegisterError,
   noReplyAfterJoined,
   noteConnection,
-  noteRegister,
   previewConnection,
-  reachChanged,
+  registerConnection,
+  registerIfStale,
   sameConnection,
   resolveConnection,
   saveConnection,
@@ -73,13 +72,6 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
   const mayReply = (c: Context<AppEnv>) => can(c.get("actor").role, "conversations:reply");
   /** Only people who may change a connection see its generated values (a verify token, a signing secret). */
   const mayWrite = (c: Context<AppEnv>) => can(c.get("actor").role, "config:write");
-  /** Set this server's address at the provider; what it found is kept with the connection (noteRegister). */
-  const registerNoted = async (widgetId: string, adapter: ChannelAdapter, conn: Connection, signal: AbortSignal) => {
-    const r = await adapter.register!(conn, signal);
-    if (r.ok && r.settings) await saveLearned(sql, widgetId, r.settings);
-    await noteRegister(sql, widgetId, r);
-    return { ok: r.ok, code: r.code, detail: r.detail };
-  };
   const toThread = (r: ThreadRowLite, showAddress: boolean): ChannelThread => ({
     id: r.id,
     widgetId: r.widget_id,
@@ -203,34 +195,36 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
         "host (`hosts`) on the default port, or one listed in CHANNEL_PROVIDER_HOSTS (400 `channel_host`); an address with a user name or " +
         "password is refused everywhere (400 `channel_credentials`). Changing the provider takes this server's address off the old one where " +
         "it can (Telegram's deleteWebhook, only while the bot still points here), and so does a token of another bot, with the old bot's token. " +
-        "A channel that is on is registered again at once (as …/register) when a secret, a token or an address it is called with changed, or " +
-        "when its last register failed: `register` in the answer says how that went (null: not needed), and a failure is also the " +
-        "connection's last error and the readiness check's `not_registered`. The switch is the widget's pause: " +
-        "POST /v1/admin/widgets/{id}/resume switches the channel on once no required field is missing (`missing`), …/pause off.",
+        "A channel that is on is registered again at once (as …/register) when the provider does not hold what is saved: a secret, a token " +
+        "or an address it is called with changed, its last register failed, or PUBLIC_BASE_URL moved. `register` in the answer says how " +
+        "that went (null: not needed); a failure is also the connection's last error, and the readiness check says `not_registered` until " +
+        "the provider holds what is saved. Two saves of one channel follow each other; the last one wins (no `revision`). The switch is " +
+        "the widget's pause: POST /v1/admin/widgets/{id}/resume switches the channel on once no required field is missing (`missing`), " +
+        "and registers it as a save does; …/pause switches it off.",
       auth: "admin", body: ChannelConnectionInput, response: { status: 200, schema: ChannelConnection },
     },
     async (c, { body }) => {
       const widget = await channelWidget(c);
       const adapter = adapterOf(body.provider);
       if (!adapter) throw badRequest("invalid body", [{ path: "provider", message: `one of ${ADAPTERS.map((a) => a.id).join(", ")}`, code: "custom", reason: "channel_provider" }]);
+      // Two saves of one channel follow each other: `before` is the row this one changed, read under its lock.
+      const { row, before } = await sql.begin((tx) => saveConnection(tx, s.secretsKey, widget, adapter, body, deps().policy, s.log));
       // Another provider: this server's address comes off the old one afterwards (Telegram's webhook), as on delete.
-      const before = await getConnection(sql, widget.tenant_id, widget.id);
       const old = before && before.provider !== body.provider ? adapterOf(before.provider) : null;
       const oldConn = old?.unregister ? resolveConnection(old, before!, deps()) : null;
+      if (old && oldConn) void unregisterAll([{ adapter: old, conn: oldConn }], s.log);
       // The same provider: what its calls were made with until now.
       const was = before && before.provider === body.provider ? resolveConnection(adapter, before, deps()) : null;
-      const row = await sql.begin((tx) => saveConnection(tx, s.secretsKey, widget, adapter, body, deps().policy, s.log));
-      if (old && oldConn) void unregisterAll([{ adapter: old, conn: oldConn }], s.log);
       const now = resolveConnection(adapter, row, deps());
       // Another account at the same provider (another Telegram bot's token): the old one's address comes off too, with its
       // own token, only while it still points here.
       const account = was && now && adapter.unregister && adapter.account ? [adapter.account(was), adapter.account(now)] : null;
       if (was && account?.[0] && account[1] && account[0] !== account[1]) void unregisterAll([{ adapter, conn: was }], s.log);
-      // A channel that is on gets this server's address again at once when what the provider calls with changed (a new
-      // token renews the webhook secret; an address moved), or when the last register failed: otherwise the provider's
-      // calls stop passing. The outcome is in the answer; a failure is also the connection's last error.
-      const again = adapter.register && now && !widget.paused_at && (reachChanged(adapter, was, now) || isRegisterError(row.last_error));
-      const register = again ? await registerNoted(widget.id, adapter, now, c.req.raw.signal) : null;
+      // A channel that is on gets this server's address again at once when the provider does not hold the saved
+      // connection's (a new token renews the webhook secret; an address moved; the last register failed): otherwise the
+      // provider's calls stop passing. The outcome is in the answer; a failure is also the connection's last error.
+      const r = now && !widget.paused_at ? await registerIfStale(sql, deps(), widget, c.req.raw.signal) : null;
+      const register = r ? { ok: r.ok, code: r.code, detail: r.detail } : null;
       const saved = register ? ((await getConnection(sql, widget.tenant_id, widget.id)) ?? row) : row;
       return c.json({ ...(await toChannelConnection(sql, saved, adapter, widget, deps(), mayWrite(c))), register });
     });
@@ -240,13 +234,15 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "For adapters that can (`capabilities.register`; Telegram: getMe, then setWebhook with the generated secret token, `allowed_updates` " +
         "message and callback_query, one connection at a time). Others are set in the provider's own console with `webhookUrl`. Needs " +
-        "PUBLIC_BASE_URL to be the server's public https address (`not_https`). A failure is kept as the connection's last error (1.0.52) until a register works.",
+        "PUBLIC_BASE_URL to be the server's public https address (`not_https`). A failure is kept as the connection's last error (1.0.52) until a register works; " +
+        "a check, a test or a send that works does not clear it. When the connection was saved again during the call, it is set again with the newer one.",
       auth: "admin", response: { status: 200, schema: ChannelActionResult },
     },
     async (c) => {
       const { widget, conn, adapter } = await connectionOf(c);
       if (!adapter.register) return c.json({ ok: false, code: "not_supported", detail: "set the address in the provider's console" });
-      return c.json(await registerNoted(widget.id, adapter, conn, c.req.raw.signal));
+      const r = await registerConnection(sql, deps(), widget.id, adapter, conn, c.req.raw.signal);
+      return c.json({ ok: r.ok, code: r.code, detail: r.detail });
     });
 
   route(app, {
@@ -418,8 +414,8 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "A text the provider did not take (`failed`) is sent again (`waiting`), with the rest of the same reply when it went in several texts, " +
         "first among those waiting; where the reply window has closed meanwhile, it is kept for the person's next message. Needs " +
-        "`conversations:reply`. 409 `not_retryable` for a text that is not `failed`, or that failed because it expired unsent or the " +
-        "person wrote STOP: those go again only when the person writes.",
+        "`conversations:reply`. 409 `not_retryable` for a text that is not `failed`, that failed because it expired unsent, or while the " +
+        "person asks for no more messages (STOP, or the bot blocked: the thread's `optedOutAt`): those go again only when the person writes.",
       auth: "admin", response: { status: 200, schema: z.object({ state: z.literal("waiting") }) },
     },
     async (c) => {
@@ -429,6 +425,8 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
           UPDATE channel_outbound o SET state = 'waiting', attempts = 0, error = NULL, next_attempt_at = now() FROM channel_outbound w
           WHERE w.tenant_id = ${tid(c)} AND w.conversation_id = ${param(c, "id")} AND w.thread_id = ${t.id} AND w.id = ${param(c, "outId")}
             AND w.state = 'failed' AND coalesce(w.error, '') NOT IN ('expired', 'opted_out')
+            -- Not to a person who asks for no more messages: their thread says so, whatever the provider's words were.
+            AND NOT EXISTS (SELECT 1 FROM channel_threads th WHERE th.id = w.thread_id AND th.opted_out_at IS NOT NULL)
             AND o.thread_id = w.thread_id AND o.state = 'failed' AND coalesce(o.error, '') NOT IN ('expired', 'opted_out')
             AND (o.id = w.id OR (w.source LIKE 'msg:%' AND split_part(o.source, '#', 1) = split_part(w.source, '#', 1)))
           RETURNING o.id)
@@ -436,7 +434,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       if (!row) {
         const [exists] = await sql`SELECT 1 FROM channel_outbound WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")} AND id = ${param(c, "outId")}`;
         if (!exists) throw notFound("outgoing text");
-        throw conflictBecause("only a text the provider did not take can be sent again; one that expired or met a STOP goes when the person writes", "not_retryable");
+        throw conflictBecause("only a text the provider did not take can be sent again; one that expired, or to a person who asked for no more messages, goes when the person writes", "not_retryable");
       }
       channelsOf(s).wake(t.id);
       return c.json({ state: "waiting" as const });

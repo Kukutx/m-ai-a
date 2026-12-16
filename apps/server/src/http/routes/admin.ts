@@ -124,7 +124,7 @@ import type { AppEnv, Services } from "../env.js";
 import type { WidgetCache } from "../middleware.js";
 import { publicSuffixWildcard } from "../../auth/origin.js";
 import { secretOriginChanged } from "../../lib/storedSecrets.js";
-import { assertChannelReady, connectionDeps, connectionsToUnregister, unregisterAll } from "../../channels/store.js";
+import { assertChannelReady, connectionDeps, connectionsToUnregister, registerIfStale, unregisterAll } from "../../channels/store.js";
 import { hostingCountry } from "../../lib/vendor.js";
 
 /** Control characters no text file has (tabs and line breaks are fine): a binary file read as text. */
@@ -555,12 +555,18 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         "holds in its copy of the widget is confirmed on the database first); pages loaded from now on show the chat as before (within a minute). " +
         "Nothing to do when it runs. Recorded in the audit log (`widgets.resume`). " +
         "A channel widget (1.0.52) is switched on: it needs its connection with every required field (409 `not_connected`, `missing_fields` " +
-        "with `fields`, or `secret_unreadable`).",
+        "with `fields`, or `secret_unreadable`), and where the server sets its own address at the provider (Telegram) and the provider does " +
+        "not hold the saved connection's, it is set first; when the provider refuses, the channel stays off (409 `not_registered`).",
       auth: "admin", response: { status: 200, schema: Widget },
     },
     async (c) => {
       const saved = await getWidget(sql, tid(c), param(c, "id"));
-      if (saved?.kind === "channel") await assertChannelReady(sql, s.secretsKey, saved);
+      if (saved?.kind === "channel") {
+        await assertChannelReady(sql, s.secretsKey, saved);
+        // On through the API as through the console: the provider gets this server's address first when it lacks it.
+        const r = await registerIfStale(sql, connectionDeps(s), saved, c.req.raw.signal);
+        if (r && !r.ok) throw conflictBecause(`the provider did not take this server's address: ${r.detail ?? r.code ?? "refused"}`, "not_registered");
+      }
       const w = await resumeWidget(sql, tid(c), param(c, "id"));
       if (!w) throw notFound("widget");
       widgets.invalidate(w.id);

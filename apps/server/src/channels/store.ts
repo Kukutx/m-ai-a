@@ -3,7 +3,7 @@
  * SECRET_KEY, write-only in the API, never logged), and what the console shows about it. The switch is the widget's
  * pause: a connection is on while its widget is not paused.
  */
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { ChannelConnection, ChannelConnectionInput, ChannelField } from "@m-ai-a/protocol";
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
@@ -13,7 +13,7 @@ import { encrypt } from "../lib/crypto.js";
 import { badRequest, conflictBecause } from "../lib/errors.js";
 import { isUnreadable, readSecret, secretMoves } from "../lib/storedSecrets.js";
 import { iso, isoOrNull } from "../lib/time.js";
-import type { ChannelAdapter, Connection } from "./adapter.js";
+import type { ActionResult, ChannelAdapter, Connection } from "./adapter.js";
 import { adapterOf } from "./adapters/index.js";
 import { hostAllowed, providerHosts, providerPolicyOf, type ProviderPolicy } from "./hosts.js";
 
@@ -31,6 +31,8 @@ export interface ConnectionRow {
   last_out_at: Date | null;
   last_error: string | null;
   last_error_at: Date | null;
+  /** The fingerprint of what this server last set at the provider (reachFingerprint); null: nothing yet. */
+  registered: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -45,6 +47,7 @@ const isSecretField = (f: ChannelField) => f.kind === "secret" || f.kind === "ge
 export const sentTo = (f: ChannelField, url: string) => (f.sentTo ? f.sentTo.includes(url) : true);
 
 /** What reading and saving connections needs from the server's settings. */
+export type ConnectionDeps = { key: Buffer; publicBaseUrl: string; allowPrivate: boolean; policy: ProviderPolicy; log?: Logger | undefined };
 export const connectionDeps = (s: { secretsKey: Buffer; cfg: Config; log?: Logger }) => ({
   key: s.secretsKey,
   publicBaseUrl: s.cfg.PUBLIC_BASE_URL,
@@ -104,7 +107,7 @@ export function settingsOf(adapter: ChannelAdapter, saved: ConnectionRow["settin
 export function resolveConnection(
   adapter: ChannelAdapter,
   row: ConnectionRow,
-  deps: { key: Buffer; publicBaseUrl: string; allowPrivate: boolean; policy: ProviderPolicy; log?: Logger | undefined },
+  deps: ConnectionDeps,
 ): Connection | null {
   const secrets = secretsOf(deps.key, row, deps.log);
   if (secrets === null) return null;
@@ -181,7 +184,8 @@ function checkValue(f: ChannelField, v: string | number | boolean | null, hosts:
  * may be replaced with a value of the person's (a verify token already typed at the provider). A saved secret is only sent where it was saved for: an
  * address field moved to another origin clears every secret sent to it (the field's `sentTo`) that this change does not
  * send again, each on its own (a generated one is made again). In production an address must be https:// to the
- * provider's own host or one of CHANNEL_PROVIDER_HOSTS (400 `channel_host`).
+ * provider's own host or one of CHANNEL_PROVIDER_HOSTS (400 `channel_host`). Run it in a transaction: the saved row is
+ * read under its lock, so two saves of one channel follow each other; `before` is that row.
  */
 export async function saveConnection(
   sql: Tx,
@@ -191,18 +195,21 @@ export async function saveConnection(
   input: ChannelConnectionInput,
   policy: ProviderPolicy,
   log?: Logger,
-): Promise<ConnectionRow> {
-  const { settings, secrets } = await mergeConnection(sql, key, widget, adapter, input, policy, log);
+): Promise<{ row: ConnectionRow; before: ConnectionRow | null }> {
+  const [before = null] = await sql<ConnectionRow[]>`SELECT * FROM channel_connections WHERE tenant_id = ${widget.tenant_id} AND widget_id = ${widget.id} FOR UPDATE`;
+  const { settings, secrets } = await mergeConnection(before, key, adapter, input, policy, log);
   const sealed = Object.keys(secrets).length ? encrypt(key, JSON.stringify(secrets)) : null;
+  // Another provider starts with nothing set at it.
   const [row] = await sql<ConnectionRow[]>`
     INSERT INTO channel_connections (widget_id, tenant_id, provider, settings, secrets_enc)
     VALUES (${widget.id}, ${widget.tenant_id}, ${input.provider}, ${sql.json(settings as never)}, ${sealed})
     ON CONFLICT (widget_id) DO UPDATE SET provider = EXCLUDED.provider, settings = EXCLUDED.settings,
       secrets_enc = EXCLUDED.secrets_enc, updated_at = now(),
       last_error = CASE WHEN channel_connections.provider = EXCLUDED.provider THEN channel_connections.last_error END,
-      last_error_at = CASE WHEN channel_connections.provider = EXCLUDED.provider THEN channel_connections.last_error_at END
+      last_error_at = CASE WHEN channel_connections.provider = EXCLUDED.provider THEN channel_connections.last_error_at END,
+      registered = CASE WHEN channel_connections.provider = EXCLUDED.provider THEN channel_connections.registered END
     RETURNING *`;
-  return row!;
+  return { row: row!, before };
 }
 
 /**
@@ -216,7 +223,8 @@ export async function previewConnection(
   input: Pick<ChannelConnectionInput, "settings" | "secrets">,
   deps: Parameters<typeof resolveConnection>[2],
 ): Promise<Connection> {
-  const { settings, secrets } = await mergeConnection(sql, deps.key, widget, adapter, { provider: adapter.id, settings: input.settings, secrets: input.secrets }, deps.policy, deps.log);
+  const before = await getConnection(sql, widget.tenant_id, widget.id);
+  const { settings, secrets } = await mergeConnection(before, deps.key, adapter, { provider: adapter.id, settings: input.settings, secrets: input.secrets }, deps.policy, deps.log);
   return {
     widgetId: widget.id,
     tenantId: widget.tenant_id,
@@ -228,17 +236,16 @@ export async function previewConnection(
   };
 }
 
+/** The settings and secrets `input` makes of the saved row `before` (saveConnection's rules). */
 async function mergeConnection(
-  sql: Tx,
+  before: ConnectionRow | null,
   key: Buffer,
-  widget: Pick<WidgetRow, "id" | "tenant_id">,
   adapter: ChannelAdapter,
   input: ChannelConnectionInput,
   policy: ProviderPolicy,
   log?: Logger,
 ): Promise<{ settings: ConnectionRow["settings"]; secrets: Record<string, string> }> {
   const hosts = providerHosts(adapter, policy);
-  const before = await getConnection(sql, widget.tenant_id, widget.id);
   const sameProvider = before?.provider === input.provider;
   const savedSettings = sameProvider ? (before?.settings ?? {}) : {};
   // Secrets saved under another key: those sent now replace them; the rest must be entered again.
@@ -348,44 +355,93 @@ export const noReplyAfterJoined = (sql: Tx, besides?: ReturnType<Tx>) => sql`NOT
   WHERE r.thread_id = j.thread_id AND r.kind = 'reply' AND r.state IN ('kept', 'waiting') AND r.seq > j.seq ${besides ? sql`AND r.id NOT IN (${besides})` : sql``}
     AND NOT EXISTS (SELECT 1 FROM channel_outbound n WHERE n.thread_id = j.thread_id AND n.source LIKE 'joined:%' AND n.seq > j.seq AND n.seq < r.seq))`;
 
+/** A connection's last error that came from setting this server's address at the provider. */
+const REGISTER_ERROR = "register: ";
+
+/**
+ * What a provider's call, a check, a test or a send found. An error replaces the last one; a success (`error: null`)
+ * clears it, except a register's: that one stays until a register works.
+ */
 export async function noteConnection(sql: Tx, widgetId: string, what: { in?: true; out?: true; error?: string | null }): Promise<void> {
+  const keepRegister = sql`starts_with(coalesce(last_error, ''), ${REGISTER_ERROR})`;
   await sql`
     UPDATE channel_connections SET
       last_in_at = ${what.in ? sql`now()` : sql`last_in_at`},
       last_out_at = ${what.out ? sql`now()` : sql`last_out_at`},
-      last_error = ${what.error !== undefined ? what.error : sql`last_error`},
-      last_error_at = ${what.error ? sql`now()` : sql`last_error_at`}
+      last_error = ${what.error ? what.error : what.error === null ? sql`CASE WHEN ${keepRegister} THEN last_error END` : sql`last_error`},
+      last_error_at = ${what.error ? sql`now()` : what.error === null ? sql`CASE WHEN ${keepRegister} THEN last_error_at END` : sql`last_error_at`}
     WHERE widget_id = ${widgetId}`;
 }
 
-/** A connection's last error that came from setting this server's address at the provider. */
-const REGISTER_ERROR = "register: ";
-export const isRegisterError = (error: string | null | undefined): boolean => !!error?.startsWith(REGISTER_ERROR);
+/**
+ * A fingerprint of what the provider holds and calls with once this server's address is set there: the connection's
+ * secrets and addresses (a token, the webhook secret, the API address) and this server's webhook address. A SHA-256
+ * digest: the values cannot be read back from it. It changes when any of them does, PUBLIC_BASE_URL included.
+ */
+export function reachFingerprint(adapter: ChannelAdapter, conn: Pick<Connection, "settings" | "secrets" | "webhookUrl">): string {
+  const parts = adapter.fields.filter((f) => isSecretField(f) || f.kind === "url").map((f) => [f.name, (isSecretField(f) ? conn.secrets[f.name] : conn.settings[f.name]) ?? null]);
+  return createHash("sha256").update(JSON.stringify(["channel-register/1", conn.webhookUrl, parts])).digest("base64url");
+}
+
+/** Whether the provider holds this server's address for the connection as saved; null for an adapter that sets none. */
+export const isRegistered = (adapter: ChannelAdapter, row: Pick<ConnectionRow, "registered">, conn: Pick<Connection, "settings" | "secrets" | "webhookUrl"> | null): boolean | null =>
+  adapter.register ? !!conn && row.registered === reachFingerprint(adapter, conn) : null;
 
 /**
- * What setting this server's address at the provider found, kept with the connection: a failure as its last error (the
- * Channels page and the readiness check show it), a success clears one a register left (a send's error stays).
+ * Keeps what setting this server's address at the provider found. A success records the fingerprint of what the provider
+ * now holds (`fp`, of the connection that was set) and clears the last error, as a check that works does. A failure is
+ * the last error, and what the provider holds is no longer taken as known (a call that timed out may have landed).
+ * Returns the connection as saved now, after a success: one that moved on meanwhile (a later save) is not what the
+ * provider holds.
  */
-export async function noteRegister(sql: Tx, widgetId: string, r: { ok: boolean; code: string | null; detail: string | null }): Promise<void> {
-  if (!r.ok) return noteConnection(sql, widgetId, { error: `${REGISTER_ERROR}${r.code ?? "refused"}: ${r.detail ?? ""}`.slice(0, 300) });
-  await sql`UPDATE channel_connections SET last_error = NULL, last_error_at = NULL WHERE widget_id = ${widgetId} AND starts_with(coalesce(last_error, ''), ${REGISTER_ERROR})`;
+export async function noteRegister(sql: Tx, widgetId: string, provider: string, r: { ok: boolean; code: string | null; detail: string | null }, fp: string): Promise<ConnectionRow | null> {
+  if (!r.ok) {
+    await sql`UPDATE channel_connections SET registered = NULL WHERE widget_id = ${widgetId} AND provider = ${provider}`;
+    await noteConnection(sql, widgetId, { error: `${REGISTER_ERROR}${r.code ?? "refused"}: ${r.detail ?? ""}`.slice(0, 300) });
+    return null;
+  }
+  const [row] = await sql<ConnectionRow[]>`
+    UPDATE channel_connections SET registered = ${fp}, last_error = NULL, last_error_at = NULL
+    WHERE widget_id = ${widgetId} AND provider = ${provider}
+    RETURNING *`;
+  return row ?? null;
+}
+
+/**
+ * Sets this server's address at the provider with `conn` (the saved connection) and keeps what it found. Saves wait for
+ * each other (saveConnection), not for the provider: when the saved connection moved on during the call, the provider may
+ * hold the older one, so it is set again with the newer (at most twice more). The provider and the saved connection end
+ * alike, and when they do not, the readiness check says so. No lock is held during the provider's call.
+ */
+export async function registerConnection(sql: Tx, deps: ConnectionDeps, widgetId: string, adapter: ChannelAdapter, conn: Connection, signal: AbortSignal): Promise<ActionResult> {
+  for (let again = 0; ; again++) {
+    const fp = reachFingerprint(adapter, conn);
+    const r = await adapter.register!(conn, signal);
+    if (r.ok && r.settings) await saveLearned(sql, widgetId, r.settings);
+    const now = await noteRegister(sql, widgetId, adapter.id, r, fp);
+    const next = now ? resolveConnection(adapter, now, deps) : null;
+    if (!next || reachFingerprint(adapter, next) === fp || again === 2) return r;
+    conn = next;
+  }
+}
+
+/**
+ * Sets this server's address at the provider when the provider does not hold the saved connection's (never set, a token,
+ * secret or address changed, a register failed, PUBLIC_BASE_URL moved). Null when nothing was needed or possible.
+ */
+export async function registerIfStale(sql: Tx, deps: ConnectionDeps, widget: Pick<WidgetRow, "id" | "tenant_id">, signal: AbortSignal): Promise<ActionResult | null> {
+  const row = await getConnection(sql, widget.tenant_id, widget.id);
+  const adapter = row ? adapterOf(row.provider) : null;
+  if (!row || !adapter?.register) return null;
+  const conn = resolveConnection(adapter, row, deps);
+  if (!conn || isRegistered(adapter, row, conn)) return null;
+  return registerConnection(sql, deps, widget.id, adapter, conn, signal);
 }
 
 /** Whether two connections hold the same settings and secrets. */
 export function sameConnection(a: Pick<Connection, "settings" | "secrets">, b: Pick<Connection, "settings" | "secrets">): boolean {
   const sorted = (o: Record<string, unknown>) => JSON.stringify(Object.entries(o).filter(([, v]) => v !== undefined).sort(([x], [y]) => (x < y ? -1 : 1)));
   return sorted(a.settings) === sorted(b.settings) && sorted(a.secrets) === sorted(b.secrets);
-}
-
-/**
- * Whether the provider must be given this server's address again: none before, or a secret (a token, the webhook
- * secret) or an address the calls go to changed.
- */
-export function reachChanged(adapter: ChannelAdapter, before: Connection | null, now: Connection): boolean {
-  if (!before) return true;
-  return adapter.fields.some(
-    (f) => (isSecretField(f) && (before.secrets[f.name] ?? null) !== (now.secrets[f.name] ?? null)) || (f.kind === "url" && (before.settings[f.name] ?? null) !== (now.settings[f.name] ?? null)),
-  );
 }
 
 /**

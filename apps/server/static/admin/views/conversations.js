@@ -184,6 +184,7 @@ async function transcript(c) {
   try {
     // On a channel (1.0.52), what became of each text sent: a reply withdrawn or not delivered does not read as sent.
     const [page, traces, chan] = await Promise.all([api("GET", `/conversations/${c.id}/messages?limit=200`), runTraces(c.id, true), c.channel ? channelTexts(c.id) : null]);
+    const stopped = !!chan?.thread?.optedOutAt;
     if (!page.items.length) return body.replaceChildren(h("p", { class: "muted", text: tx("This conversation has no messages.") }));
     const wait = waitState(c);
     const message = (m, i) => {
@@ -205,7 +206,7 @@ async function transcript(c) {
         messageBody(m, t, !!c.channel),
         attachmentThumbs(c.id, m),
         m.citations.length ? h("div", { class: "small muted", text: tx("Sources: {0}", m.citations.map((x) => `[${x.index}] ${x.title}`).join(" · ")) }) : null,
-        m.role !== "user" && chan?.byMessage.has(m.id) ? deliveryLine(chan.byMessage.get(m.id)) : null,
+        m.role !== "user" && chan?.byMessage.has(m.id) ? deliveryLine(chan.byMessage.get(m.id), { stopped }) : null,
       );
     };
     // The lines the channel sent by itself (who joined, handed back, closed), in their place among the messages.
@@ -214,7 +215,7 @@ async function transcript(c) {
     const linesBefore = (m) => {
       const out = [];
       const before = (o) => (m === null ? true : chan.order.has(m.id) ? chan.order.get(o.id) < chan.order.get(m.id) : o.createdAt < m.createdAt);
-      while (lines.length && before(lines[0][0])) out.push(eventLine(lines.shift(), "msg-event"));
+      while (lines.length && before(lines[0][0])) out.push(eventLine(lines.shift(), "msg-event", { stopped }));
       return out;
     };
     body.replaceChildren(

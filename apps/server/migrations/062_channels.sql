@@ -21,6 +21,10 @@ CREATE TABLE IF NOT EXISTS channel_connections (
   last_out_at   timestamptz,
   last_error    text,
   last_error_at timestamptz,
+  -- What this server last set at the provider (Telegram's webhook): a SHA-256 fingerprint of the values the provider
+  -- calls and is called with (token, webhook secret, API address, this server's webhook address), never the values.
+  -- The readiness check compares it with the saved connection's; null: nothing set yet.
+  registered    text,
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now()
 );

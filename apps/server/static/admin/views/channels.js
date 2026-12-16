@@ -63,31 +63,36 @@ export const personLabel = (p) => contactOf(p)[0] ?? tx("Person {0}", onChannel(
 /** Whether a reply sent now reaches the person: their last message is less than the provider's window ago. */
 export const windowOpen = (w) => !!w.closesAt && Date.parse(w.closesAt) > Date.now();
 
-/** Why a text to a person on a channel was not delivered, in plain words (the provider's own go under technical details). */
-const failedText = (o) =>
+/**
+ * Why a text to a person on a channel was not delivered, in plain words (the provider's own go under technical details).
+ * `stopped`: the person asked for no more messages since (STOP, or blocked the channel).
+ */
+const failedText = (o, stopped) =>
   o.error === "expired"
     ? tx("Not delivered: the person did not write again in time, so it was never sent.")
-    : o.error === "opted_out"
-      ? tx("Not delivered: the person wrote STOP. Nothing is sent until they write again.")
+    : o.error === "opted_out" || stopped
+      ? tx("Not delivered: the person asked for no more messages (STOP, or blocked the channel). Nothing is sent until they write again.")
       : tx("Not delivered: the channel did not accept it.");
 
-/** Whether sending a failed text again can help: not after it expired, nor after the person wrote STOP. */
-export const mayRetry = (o) => o.state === "failed" && o.error !== "expired" && o.error !== "opted_out";
+/** Whether sending a failed text again can help: not after it expired, nor while the person asks for no more messages. */
+export const mayRetry = (o, stopped = false) => o.state === "failed" && !stopped && o.error !== "expired" && o.error !== "opted_out";
 
 /**
  * What became of one reply (the texts that carry it: a long one goes in several) or of one line the channel sent by
- * itself; null once all are sent. `withdraw(o)` and `retry(o)` draw the buttons, for those who may reply.
+ * itself; null once all are sent. `withdraw(o)` and `retry(o)` draw the buttons, for those who may reply; `stopped`: the
+ * person asks for no more messages now, so nothing is offered to send again.
  */
-export function deliveryLine(items, { withdraw = null, retry = null } = {}) {
+export function deliveryLine(items, { withdraw = null, retry = null, stopped = false } = {}) {
   const of = (st) => items.filter((o) => o.state === st);
   const failed = of("failed")[0];
   if (failed) {
+    const provider = failed.error !== "expired" && failed.error !== "opted_out";
     return h(
       "div",
       { class: "delivery bad", role: "status" },
-      h("span", { text: failedText(failed) }),
-      retry && mayRetry(failed) ? retry(failed) : null,
-      mayRetry(failed) ? technicalDetails(failed.error) : null,
+      h("span", { text: failedText(failed, stopped) }),
+      retry && mayRetry(failed, stopped) ? retry(failed) : null,
+      provider ? technicalDetails(failed.error) : null,
     );
   }
   const kept = of("kept");

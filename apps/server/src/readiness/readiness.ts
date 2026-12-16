@@ -37,7 +37,7 @@ import { FEED_KEEP_DAYS } from "../suggestions/feed.js";
 import { chosenLists, itemsIn, loadChecksOf, loadItemsOf, type Checks, type ItemCandidate } from "../suggestions/lists.js";
 import { listWebhooks } from "../webhooks/webhooks.js";
 import { adapterOf } from "../channels/adapters/index.js";
-import { isRegisterError, missingFields, secretsOf, settingsOf, type ConnectionRow } from "../channels/store.js";
+import { isRegistered, missingFields, secretsOf, settingsOf, webhookUrlOf, type ConnectionRow } from "../channels/store.js";
 import { originOf } from "../lib/storedSecrets.js";
 import {
   applies,
@@ -194,7 +194,9 @@ export async function contexts(
       missing: missingFields(adapter, settings, secrets),
       unreadable: secrets === null,
       publicHttps: adapter.local === true || /^https:\/\//i.test(d.publicBaseUrl ?? "https://"),
-      registerFailed: isRegisterError(row.last_error),
+      // What the provider holds against what is saved (a fingerprint): a register refused or never made, a token or an
+      // address changed while off, PUBLIC_BASE_URL moved. Not what a later check or send found.
+      notRegistered: !!secrets && !!d.secretsKey && !!d.publicBaseUrl && isRegistered(adapter, row, { settings, secrets, webhookUrl: webhookUrlOf(d.publicBaseUrl, w.id) }) === false,
     };
   };
   const out: { w: WidgetRow; a: AssistantRow; ctx: ReadinessContext; confirmations: Confirmations; revisions: Revisions }[] = [];

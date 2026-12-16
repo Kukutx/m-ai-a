@@ -95,6 +95,7 @@ class El {
 
 type Rows = { rows: (El | null)[]; inputs: Map<{ name: string }, El> };
 let settingRows: (adapter: unknown, c: unknown, write: boolean) => Rows;
+let deliveryLine: (items: unknown[], opts?: { retry?: (o: unknown) => El; stopped?: boolean }) => El | null;
 let errorNotice: (err: unknown, form: unknown) => El;
 let ApiError: new (status: number, body: unknown) => Error;
 const doc = { activeElement: null as unknown };
@@ -127,12 +128,25 @@ beforeAll(async () => {
   g.history = { replaceState() {} };
   Object.defineProperty(globalThis, "navigator", { value: { languages: ["en"], language: "en" }, configurable: true });
   // @ts-expect-error plain browser module without types
-  ({ settingRows } = await import("../static/admin/views/channels.js"));
+  ({ settingRows, deliveryLine } = await import("../static/admin/views/channels.js"));
   // @ts-expect-error plain browser module without types
   ({ errorNotice, ApiError } = await import("../static/admin/lib/ui.js"));
 });
 
 describe("console: channel settings", () => {
+  it("offers «Try again» for a text the provider did not take, and not while the person asks for no more messages", () => {
+    const failed = [{ id: "out_1", state: "failed", error: "HTTP 403: Forbidden: bot was blocked by the user", expiresAt: null }];
+    const button = new El("button");
+    const retry = () => button;
+    const offered = (line: El | null) => !!line && line.all().includes(button);
+    expect(offered(deliveryLine(failed, { retry }))).toBe(true);
+    const stopped = deliveryLine(failed, { retry, stopped: true })!;
+    expect(offered(stopped)).toBe(false);
+    expect(stopped.textContent).toContain("asked for no more messages");
+    // The provider's own words stay under the technical details.
+    expect(stopped.textContent).toContain("bot was blocked by the user");
+  });
+
   it("marks a required setting with * and names it without the mark in an error, opening the fold it is in", () => {
     // The Telegram form as the console draws it from GET /channels/adapters, for someone who may change it.
     const telegram = JSON.parse(JSON.stringify(adapterInfo(adapterOf("telegram")!)));
