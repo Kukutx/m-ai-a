@@ -82,17 +82,6 @@ export async function insights(main) {
       tx("Nothing was blocked in this period."),
     ),
   ));
-  // A link from the new console's Insights (#/insights?open=<message>) opens the correction of that rated answer at
-  // once, once, as the assistants' links open an assistant.
-  const open = hashParam("open");
-  if (open) {
-    const p = new URLSearchParams(location.hash.split("?")[1] ?? "");
-    p.delete("open");
-    history.replaceState(null, "", `#/insights${p.size ? `?${p}` : ""}`);
-    const d = ins.quotesWithheld ? null : ins.downvoted.find((x) => x.messageId === open);
-    if (d?.question && allowed("knowledge:write"))
-      void safely(() => verifyAnswerDialog({ question: maskedText(d.question), answer: withoutCitations(d.answer ?? ""), assistantId: d.assistantId ?? null, fromVisitor: true }))();
-  }
 }
 
 /** In place of the lists that quote visitors: why they are not shown, and the figures that stay. */
