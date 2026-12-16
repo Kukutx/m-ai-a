@@ -33,6 +33,12 @@ describe("error words", () => {
     expect(errorWords(w, new ApiError(403, "forbidden", undefined, { role: "viewer" }, "x")).text).toBe("Your role (Viewer) does not allow this. Ask an administrator.");
     expect(errorWords(w, refused(404, "not_found"))).toEqual({ text: "Not found: it may have been deleted in the meantime. Reload the page.", technical: "server words", fields: [] });
     expect(errorWords(w, refused(500, "internal_error")).technical).toBeNull();
+    // A refusal of the whole request by its reason (adding a suggested question from Insights), without the server's words.
+    expect(errorWords(w, refused(400, "bad_request", "suggestions_full"))).toEqual({
+      text: "This list already has the most suggested questions it can hold (6): remove one in Assistants first.",
+      technical: null,
+      fields: [],
+    });
     expect(errorWords(w, refused(502, "gateway"))).toEqual({
       text: "The server could not do this (error 502). Try again; if it keeps happening, tell whoever runs the server.",
       technical: "gateway\nserver words",

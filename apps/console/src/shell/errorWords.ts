@@ -75,6 +75,13 @@ const CONFLICTS: Record<string, string> = {
   already_running: msg("This is already running or waiting to run. Try again once it has finished."),
 };
 
+/** Why a value was refused when the server gives a reason for the whole request (400 `details.reason`), not per field. */
+const REFUSALS: Record<string, string> = {
+  suggestions_full: msg("This list already has the most suggested questions it can hold (6): remove one in Assistants first."),
+  language_no_version: msg("The assistant no longer has a version in this language. Close this window and try again."),
+  suggestion_too_long: msg("The question is longer than 120 characters once personal data is masked: shorten it."),
+};
+
 /** Actions only an Owner may take (403 `owner_only`, by `details.action`); without one, the admin keys. */
 const OWNER_ONLY: Record<string, string> = {
   "settings.retention": msg("Only an Owner can change how long conversations are kept."),
@@ -268,6 +275,7 @@ export function errorWords({ t, lang }: Words, err: unknown, labels: Readonly<Re
     }
     return { text: [...new Set(fields.map((x) => x.text))].join("\n"), technical: unknown.join("\n") || null, fields: fields.map(({ path, text }) => ({ path, text })) };
   }
+  if (err.code === "bad_request" && err.reason && REFUSALS[err.reason]) return only(t(REFUSALS[err.reason]!));
   // Approving MCP tools: a person, not an admin key.
   if (err.code === "forbidden" && err.reason === "person_only") return only(t("Only a person signed in to the console can do this, not an admin key."));
   if (err.code === "forbidden" && err.reason === "owner_only") {
