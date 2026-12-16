@@ -1,4 +1,4 @@
-import { expect, expectAccessible, openPage, seed, signIn, test } from "./helpers.js";
+import { expect, expectAccessible, openPage, seed, signIn, test, withTestDatabase } from "./helpers.js";
 
 // Channels (1.0.52) in the console, with the simulator: no outside account and no model (extractive answers).
 // A channel starts off, is switched on from its form, answers what is written in Try it with its sources, and a
@@ -78,4 +78,35 @@ test("a simulator channel starts off, is switched on, answers in Try it and pass
   const readiness = await (await request.get(`/v1/admin/widgets/${id}/readiness`, { headers: headers() })).json();
   expect(readiness.items.find((i) => i.id === "channel")).toMatchObject({ state: "todo", reason: "off", fix: { page: "channels", id } });
   await request.delete(`/v1/admin/widgets/${id}`, { headers: headers() });
+});
+
+test("a refused switch-on shows in the list once the form closes, and leaves nothing unsaved", async ({ page, request }) => {
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: headers() })).json();
+  const name = unique("Telegram refused");
+  const created = await request.post("/v1/admin/widgets", { headers: headers(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "en" } });
+  expect(created.status()).toBe(201);
+  const id = (await created.json()).widget.id;
+  try {
+    expect((await request.put(`/v1/admin/widgets/${id}/channel`, { headers: headers(), data: { provider: "telegram", settings: {} } })).status()).toBe(200);
+    await signIn(page);
+    await openPage(page, "channels");
+    const row = page.locator("tr", { hasText: name });
+    await expect(row).toContainText("Off: fields to fill in");
+    await row.getByRole("button", { name: "Set up" }).click();
+    const form = page.locator("dialog[open]");
+    await form.locator('input[name="secrets.botToken"]').fill("000000:e2e-not-a-token");
+    // This server's address is http://: Telegram's register refuses it before calling anything.
+    const registered = page.waitForResponse((r) => r.url().includes(`/widgets/${id}/channel/register`));
+    await form.getByRole("button", { name: "Switch on" }).click();
+    expect((await (await registered).json()).code).toBe("not_https");
+    await form.locator(".top button", { hasText: "Close" }).click();
+    // The switch-on saved the form: closing asks nothing, and the list shows what was saved and the refusal.
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await expect(row).not.toContainText("fields to fill in");
+    await expect(row).toContainText("Last error");
+    await expect(row).toContainText("did not take this server's address");
+  } finally {
+    // In the database: deleting it through the API would ask Telegram about the bot's address.
+    await withTestDatabase((sql) => sql`DELETE FROM widgets WHERE id = ${id}`);
+  }
 });

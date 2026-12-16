@@ -244,7 +244,7 @@ const readout = (label, value, help, copy = true) =>
     { class: "field" },
     h("legend", { text: label }),
     // Copy beside the value it copies (a label around a button would press it on a click on the label).
-    h("div", { class: "row", style: "align-items:center;flex-wrap:nowrap;gap:8px" }, h("code", { class: "mono", style: "overflow-wrap:anywhere;min-width:0", text: value }), copy && value ? copyButton(value) : null),
+    h("div", { class: "row readout-value" }, h("code", { class: "mono", text: value }), copy && value ? copyButton(value) : null),
     help ? h("span", { class: "hint" }, help) : null,
   );
 
@@ -255,9 +255,9 @@ const readout = (label, value, help, copy = true) =>
  */
 export function generatedReadout(label, help, reveal) {
   const masked = "••••••••";
-  const code = h("code", { class: "mono", style: "overflow-wrap:anywhere;min-width:0", "aria-hidden": "true", text: masked });
+  const code = h("code", { class: "mono", "aria-hidden": "true", text: masked });
   const show = h("button", { class: "btn", type: "button", text: tx("Show") });
-  const box = h("div", { class: "row", style: "align-items:center;flex-wrap:nowrap;gap:8px" }, code, show);
+  const box = h("div", { class: "row readout-value" }, code, show);
   const msg = h("div");
   show.onclick = async () => {
     msg.replaceChildren();
@@ -596,6 +596,10 @@ function connectionForm(w, c, assistants, adapters) {
   const budget = h("input", { name: "budget", type: "number", min: 1, max: MAX_TOKEN_BUDGET, value: w.dailyTokenBudget ?? "", placeholder: tx("installation default") });
   const out = h("div", { "aria-live": "polite" });
   const msg = h("div");
+  // Something the list shows changed (a save, a refused switch-on, a test's result): the list is drawn again on closing.
+  let changed = false;
+  // Marks the form as saved (a switch-on saves it first and the form stays open when the provider refuses).
+  let clean = () => {};
   const testTo = h("input", { name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? "+39…" : "" });
   /** What the connection fields hold now: the settings, and the secrets typed (an empty one keeps the saved value). */
   const values = () => {
@@ -618,11 +622,13 @@ function connectionForm(w, c, assistants, adapters) {
     const theme = { ...w.theme, privacyUrl: privacy.value.trim() || null, privacyAck: { ...(w.theme?.privacyAck ?? {}), enabled: ack.checked } };
     const features = { ...w.features, sources: sources.checked, contactForm: leave.checked };
     w = await api("PATCH", `/widgets/${w.id}`, { assistantId: assistant.value, dailyTokenBudget: budget.value ? Number(budget.value) : null, theme, features });
+    changed = true;
     const saved = await api("PUT", `/widgets/${w.id}/channel`, { provider: adapter.id, settings, secrets });
     // Saved secrets are not typed again: their boxes say they are saved.
     for (const [f, input] of inputs) if (f.kind === "secret") input.value = "";
     markSaved(saved);
     savedSettings = settingsNow();
+    clean();
     return saved;
   };
   // What the provider is asked with is what the form shows: saved first.
@@ -672,6 +678,7 @@ function connectionForm(w, c, assistants, adapters) {
         try {
           const typed = values();
           const r = await api("POST", `/widgets/${w.id}/channel/${path}`, { ...typed, ...body?.() });
+          changed = true;
           // Values typed and not saved were what was tried: the saved connection is as it was.
           const unsaved = Object.keys(typed.secrets).length > 0 || JSON.stringify(typed.settings) !== savedSettings;
           out.replaceChildren(actionText(r, ok, adapter), ...(unsaved ? [h("p", { class: "small muted", style: "margin:4px 0 0", text: tx("Tried with the values typed here; the saved connection is unchanged until you save.") })] : []));
@@ -681,7 +688,13 @@ function connectionForm(w, c, assistants, adapters) {
         }
       }),
     });
+  // A refused switch-on: said in the form's status line; the list shows it once the form closes.
+  const refused = (r) => {
+    changed = true;
+    out.replaceChildren(actionText(r, "", adapter));
+  };
   const reopen = async () => {
+    changed = false;
     dlg.close();
     await route();
     const [now, conn, assistantsNow] = await Promise.all([api("GET", `/widgets/${w.id}`), api("GET", `/widgets/${w.id}/channel`), api("GET", "/assistants")]);
@@ -692,7 +705,7 @@ function connectionForm(w, c, assistants, adapters) {
         "fieldset",
         { class: "box" },
         h("legend", { text: tx("State") }),
-        h("div", { class: "row" }, badge, write ? switchButton(w, c, adapter, { done: reopen, beforeOn, report: (r) => out.replaceChildren(actionText(r, "", adapter)) }) : null),
+        h("div", { class: "row" }, badge, write ? switchButton(w, c, adapter, { done: reopen, beforeOn, report: refused }) : null),
         missingLine,
         h("div", { class: "small status-line" }, firstMessage(c), lastErrorLine(c, adapter)),
         write
@@ -716,6 +729,7 @@ function connectionForm(w, c, assistants, adapters) {
             const saved = await save();
             // On, and the provider refused the new settings: said here, the dialog stays open.
             if (saved.register && !saved.register.ok) return msg.replaceChildren(h("div", { class: "bad" }, tx("Saved, but the provider did not accept the new settings: its messages may not arrive."), " ", actionWhy(saved.register, adapter), technicalDetails(saved.register.detail)));
+            changed = false;
             dlg.close();
             route();
           } catch (err) {
@@ -748,9 +762,10 @@ function connectionForm(w, c, assistants, adapters) {
     h("h3", { class: "rd-heading", text: tx("Readiness check") }),
     readinessBox(w.id),
   );
-  if (write) guardUnsaved(form);
+  if (write) clean = guardUnsaved(form);
   else readOnly(form);
   const dlg = modal(write ? tx("Edit {0}", w.name) : w.name, form, { wide: true });
+  dlg.addEventListener("close", () => changed && route());
 }
 
 /**

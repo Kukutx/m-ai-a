@@ -1,7 +1,8 @@
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
 
 // Channels (1.0.52) on a phone: a channel's connection form fits the dialog, and a saved secret's hint keeps its link
-// («Where to find it») after «Saved: leave empty to keep it.», not the link's address as text.
+// («Where to find it») after «Saved: leave empty to keep it.», not the link's address as text; a value to copy takes the
+// whole width, «Copy» under it.
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 // A phone with its text at 125 % (Chrome on Android zooms the page by the text scale): 390 px are 312 CSS px.
@@ -31,6 +32,11 @@ test("a channel's connection form fits a phone, a saved secret's hint with its l
     });
     expect(wider).toEqual([]);
     expect(await form.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+    // A value to copy takes the whole width, with «Copy» under it: not a narrow column beside the button.
+    const address = form.locator("fieldset.field", { has: page.locator("legend", { hasText: "Address to paste at the provider" }) });
+    const [box, code, copy] = await Promise.all([address.boundingBox(), address.locator("code").boundingBox(), address.getByRole("button", { name: "Copy" }).boundingBox()]);
+    expect(code.width).toBeGreaterThan(box.width * 0.8);
+    expect(copy.y).toBeGreaterThanOrEqual(code.y + code.height - 1);
     const hint = form.locator('input[name="secrets.accessToken"] + .hint');
     await expect(hint).toContainText("Saved: leave empty to keep it. A system user's permanent token");
     await expect(hint.getByRole("link", { name: "Where to find it" })).toHaveAttribute("href", /^https:\/\/developers\.facebook\.com\//);
