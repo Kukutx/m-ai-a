@@ -514,7 +514,7 @@ Click its title. You see who wrote each message (**Anonymous person** or **Signe
 3. someone keeps the Inbox open during opening hours: requests appear there only, with no e-mail (unless technical support connects a help desk through webhooks). Above the list you can turn on **Sound when someone starts waiting** and **Browser notification when someone starts waiting**: they work only in that browser, while the console is open in a tab;
 4. the **Team name shown to visitors** is set if your organization prefers a team name to personal names.
 
-A request that ends without a person leaves **Waiting** and is listed under **Resolved**, marked **Nobody joined in time** (the **Maximum wait** passed) or **Cancelled by the person**, with how long the visitor waited. A reply still reaches the visitor while their chat is open: under such a request the reply box says so.
+A request that ends without a person leaves **Waiting** and is listed under **Resolved**, marked **Nobody joined in time** (the **Maximum wait** passed) or **Cancelled by the person**, with how long the person waited. On a website's chat a reply still reaches the person while their chat is open, and the reply box says so; on a messaging channel the reply goes out on that channel, as the line above the reply box says.
 
 ### Operator hours
 

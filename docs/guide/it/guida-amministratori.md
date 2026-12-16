@@ -514,7 +514,7 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Persona anonima** o *
 3. negli orari di servizio qualcuno tenga aperta la pagina: le richieste compaiono solo lì, senza e-mail (a meno che l'assistenza tecnica non colleghi un helpdesk tramite webhook). Sopra l'elenco puoi attivare **Suono quando qualcuno si mette in attesa** e **Notifica del browser quando qualcuno si mette in attesa**: valgono solo in quel browser, finché la console è aperta in una scheda;
 4. sia impostato il **Nome del team mostrato ai visitatori**, se la tua organizzazione preferisce un nome di ufficio ai nomi delle persone.
 
-Una richiesta che si conclude senza un operatore esce da **In attesa** e compare in **Risolte**, con l'indicazione **Nessuno ha risposto in tempo** (è trascorsa l'**Attesa massima**) o **Annullata dalla persona** e con il tempo di attesa. Una risposta arriva comunque al visitatore finché ha la chat aperta: sotto una richiesta così, il campo di risposta lo ricorda.
+Una richiesta che si conclude senza un operatore esce da **In attesa** e compare in **Risolte**, con l'indicazione **Nessuno ha risposto in tempo** (è trascorsa l'**Attesa massima**) o **Annullata dalla persona** e con il tempo di attesa. Nella chat di un sito una risposta arriva comunque alla persona finché ha la chat aperta, e il campo di risposta lo ricorda; su un canale di messaggistica la risposta parte su quel canale, come indica la riga sopra il campo di risposta.
 
 ### Orari degli operatori
 

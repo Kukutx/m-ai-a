@@ -43,6 +43,7 @@ let personLabel: (p: Person) => string;
 let personText: (p: Person, next?: string) => string;
 let personAddress: (p: Person) => string;
 let asker: (c: { channel?: Person; subjectKind: string; subjectId: string }) => string;
+let inboxBack: () => string;
 
 beforeAll(async () => {
   const g = globalThis as Record<string, unknown>;
@@ -76,6 +77,8 @@ beforeAll(async () => {
   ({ personLabel, personText, personAddress } = await import("../static/admin/views/channels.js"));
   // @ts-expect-error plain browser module without types
   ({ asker } = await import("../static/admin/views/conversations.js"));
+  // @ts-expect-error plain browser module without types
+  ({ inboxBack } = await import("../static/admin/views/replies.js"));
 });
 
 const dir = join(import.meta.dirname, "..", "static", "admin");
@@ -135,5 +138,31 @@ describe("console: a person on a messaging channel without a name", () => {
     expect(personLabel({ provider: "whatsapp", address: "wa_user_7f3a" })).toBe("Person on WhatsApp");
     expect(personLabel({ provider: "simulator", address: "sim_42" })).toBe("Person in the simulator");
     expect(personAddress({ provider: "simulator", address: null })).toBe("");
+  });
+});
+
+describe("console: «← Inbox» on Quick replies", () => {
+  const store = () => (globalThis as unknown as { sessionStorage: { setItem: (k: string, v: string) => void; removeItem: (k: string) => void } }).sessionStorage;
+
+  it("goes back to the Inbox's last address in this tab, with its view, channel and open request", () => {
+    store().removeItem("m-ai-a-admin-inbox-last");
+    expect(inboxBack()).toBe("#/inbox");
+    store().setItem("m-ai-a-admin-inbox-last", "#/inbox?tab=resolved&site=wgt_1&c=cnv_2");
+    expect(inboxBack()).toBe("#/inbox?tab=resolved&site=wgt_1&c=cnv_2");
+    store().setItem("m-ai-a-admin-inbox-last", "#/inbox");
+    expect(inboxBack()).toBe("#/inbox");
+  });
+
+  it("is the page's link back", () => {
+    const page = readFileSync(join(dir, "views", "replies.js"), "utf8");
+    expect(page.match(/^.*\brp-back\b.*$/m)?.[0]).toContain("href: inboxBack()");
+  });
+
+  it("follows only an Inbox address", () => {
+    for (const other of ["#/settings", "javascript:alert(1)", "https://example.com/#/inbox", "#/inboxes", "#/inbox?tab=x#/settings", ""]) {
+      store().setItem("m-ai-a-admin-inbox-last", other);
+      expect(inboxBack(), other).toBe("#/inbox");
+    }
+    store().removeItem("m-ai-a-admin-inbox-last");
   });
 });

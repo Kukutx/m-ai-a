@@ -14,9 +14,9 @@ Contents: [How it works](#how-it-works-in-one-minute) · [Before you start](#bef
 
 ## Before you start
 
-- **Sign in with your own account** (e-mail and password, or single sign-on), not with a shared admin key: the audit log records who did what, and visitors see your name.
+- **Sign in with your own account** (e-mail and password, or single sign-on), not with a shared admin key: the audit log records who did what, and people see your name.
 - **Your role.** **Agent**, **Admin** or **Owner** can answer. **Editor** and **Analyst** can read the Inbox but not reply.
-- **Keep the console open.** The Inbox list updates about every 8 seconds and an open conversation every few seconds. On every page of the console, the number of visitors waiting shows on the **Inbox** menu item and in the browser tab's title, such as "(2) …" (checked about every 25 seconds). Under **Alerts**, at the bottom of the Inbox's left column, you can turn on **Sound when someone starts waiting** and **Browser notification when someone starts waiting**: both are off at first, apply only to this browser, and work only while the console is open in a tab (the browser asks for permission to show notifications the first time). There is no e-mail: if nobody looks, the visitor waits.
+- **Keep the console open.** The Inbox list updates about every 8 seconds and an open conversation every few seconds. On every page of the console, the number of people waiting shows on the **Inbox** menu item and in the browser tab's title, such as "(2) …" (checked about every 25 seconds). Under **Alerts**, at the bottom of the Inbox's left column, you can turn on **Sound when someone starts waiting** and **Browser notification when someone starts waiting**: both are off at first, apply only to this browser, and work only while the console is open in a tab (the browser asks for permission to show notifications the first time). There is no e-mail: if nobody looks, the person waits.
 - **The assistant must offer the handoff.** If no request ever arrives, ask your administrator whether **Talk to a person** is turned on.
 
 ## The Inbox screen
@@ -134,6 +134,6 @@ If the visitor closed the page, they may see your reply the next time they open 
 
 **The visitor sent a file.** You see it in the conversation: click to open an image, or to download a file. While you handle the conversation, visitors can send files to you too, when the widget allows files to the team. Treat them as confidential.
 
-**Can I see older conversations of the same visitor?** In **Conversations**, if your role allows it, with the person's id: point at "Anonymous person" in the Inbox's list to read it.
+**Can I see older conversations of the same person?** In **Conversations**, if your role allows it, with the person's id: for an anonymous person it is in the tip of their request in the Inbox's list (point at the request).
 
 **The chat is paused.** If an administrator pauses the widget, the conversations you already handle go on in the **Inbox**, and you can still take over a waiting one: the visitor then sees your replies instead of the paused message. **Draft with AI** keeps working.

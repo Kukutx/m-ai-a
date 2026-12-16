@@ -166,7 +166,10 @@ describe("console: the Inbox's words fit every channel", () => {
 
   it("names no website or visitor in the Inbox, except the browser's own site settings", () => {
     const allowed = new Set(["The browser blocks notifications for this site: allow them in the browser's site settings, then turn this on again."]);
-    const website = texts("views/inbox.js").filter((t) => /\b(visitors?|sites?)\b/i.test(t) && !allowed.has(t));
-    expect(website).toEqual([]);
+    // With what the Inbox draws from Conversations (the transcript, the wait) and Verified answers («Correct this answer»).
+    for (const file of ["views/inbox.js", "views/conversations.js", "views/answers.js"]) {
+      const website = texts(file).filter((t) => /\b(visitors?|sites?)\b/i.test(t) && !allowed.has(t));
+      expect(website, file).toEqual([]);
+    }
   });
 });
