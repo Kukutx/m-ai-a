@@ -2823,5 +2823,18 @@
 "The current password is wrong.": "当前密码错误。",
 "The admin key is wrong.": "管理员密钥错误。",
 "Confirm it is you": "确认是你本人",
-"Code from your authenticator app": "身份验证器应用中的验证码"
+"Code from your authenticator app": "身份验证器应用中的验证码",
+"Someone else saved this meanwhile: reload to see their changes. If you save now, your version replaces theirs.": "在此期间有其他人保存了此项：请重新加载以查看对方的更改。如果现在保存，你的版本将替换对方的版本。",
+"Not saved. To see the other changes, close this window and open it again.": "没有保存。要查看对方的更改，请关闭此窗口并重新打开。",
+"The knowledge source “{0}” no longer exists: untick it, then save again.": "来源“{0}”已不存在：请取消勾选，然后重新保存。",
+"These knowledge sources no longer exist: {0}. Untick them, then save again.": "以下来源已不存在：{0}。请取消勾选，然后重新保存。",
+"The action “{0}” no longer exists: untick it, then save again.": "动作“{0}”已不存在：请取消勾选，然后重新保存。",
+"These actions no longer exist: {0}. Untick them, then save again.": "以下动作已不存在：{0}。请取消勾选，然后重新保存。",
+"The MCP server “{0}” no longer exists: untick it, then save again.": "MCP 服务器“{0}”已不存在：请取消勾选，然后重新保存。",
+"These MCP servers no longer exist: {0}. Untick them, then save again.": "以下 MCP 服务器已不存在：{0}。请取消勾选，然后重新保存。",
+"The playbook “{0}” no longer exists: untick it, then save again.": "操作手册“{0}”已不存在：请取消勾选，然后重新保存。",
+"These playbooks no longer exist: {0}. Untick them, then save again.": "以下操作手册已不存在：{0}。请取消勾选，然后重新保存。",
+"Someone else saved this assistant after this history was read: reload to see their changes. If you restore now, v{0} replaces their version.": "在读取此历史记录后，有其他人保存了这个助手：请重新加载以查看对方的更改。如果现在恢复，v{0} 将替换对方的版本。",
+"Not restored. To see the other changes, close this window and open the history again.": "没有恢复。要查看对方的更改，请关闭此窗口并重新打开历史记录。",
+"Restore anyway": "仍然恢复"
 }

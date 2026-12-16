@@ -7,7 +7,7 @@ import { LANG, LANGS, tx } from "../lib/i18n.js";
 import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
 import { onIdentityChange } from "../lib/session.js";
-import { announce, api, busy, busySubmit, confirmAction, errorNotice, field, h, icon, modal, notice, present, safely } from "../lib/ui.js";
+import { announce, api, busy, busySubmit, confirmAction, errorNotice, field, h, icon, modal, notice, present, safely, savedMeanwhile } from "../lib/ui.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
 export const VARIABLES = () => [["{operator}", tx("your name, as visitors see it")]];
@@ -195,6 +195,7 @@ function replyForm(r, onSaved) {
   const keyOnly = me?.type !== "user";
   const personal = h("input", { type: "checkbox", checked: r ? r.personal : !teamAllowed, disabled: !teamAllowed || keyOnly || !!r });
   const out = h("div");
+  const rev = r ? { revision: r.revision } : null;
   const form = h(
     "form",
     {
@@ -204,8 +205,10 @@ function replyForm(r, onSaved) {
           out.replaceChildren();
           const data = { title: title.value.trim(), body: body.value.trim(), language: language.value || null };
           try {
-            if (r) await api("PATCH", `/saved-replies/${encodeURIComponent(r.id)}`, data);
-            else await api("POST", "/saved-replies", { ...data, personal: personal.checked });
+            // An edit goes with the revision the form started from (see savedMeanwhile).
+            if (r) {
+              if (!(await savedMeanwhile("PATCH", `/saved-replies/${encodeURIComponent(r.id)}`, data, rev, {}, out))) return;
+            } else await api("POST", "/saved-replies", { ...data, personal: personal.checked });
             forget();
             onSaved();
           } catch (err) {

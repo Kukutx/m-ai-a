@@ -349,7 +349,14 @@ const FIELD_LABELS = () => ({
   "config.headers": tx("Headers (JSON, stored encrypted)"),
   "feed.headers": tx("Headers (JSON, stored encrypted)"),
   clientSecret: tx("Client secret"),
+  sourceIds: tx("Knowledge sources"),
+  actionIds: tx("Actions"),
+  mcpServerIds: tx("MCP servers"),
+  playbookIds: tx("Playbooks"),
 });
+/** How many items a list names that no longer exist (`details[].missing`), and their names as one text. */
+const gone = (d) => (Array.isArray(d.missing) ? d.missing.length : 0);
+const goneNames = (d) => new Intl.ListFormat(LANG, { type: "conjunction" }).format(d.names ?? d.missing ?? []);
 /** Refinements with a stable reason (`details[].reason`). */
 const REASONS = {
   origin_format: (f) => tx("{0}: write each website as an address such as https://www.example.com.", f),
@@ -363,6 +370,15 @@ const REASONS = {
   logo_size: (f) => tx("{0}: the image is too large.", f),
   logo_invalid: (f) => tx("{0}: the image is damaged or incomplete.", f),
   unknown_feed: (f) => tx("{0}: this feed no longer exists. Choose another, or None.", f),
+  // Items a list names that were deleted meanwhile (1.0.52), by their names in the form (see errorParts), else their ids.
+  unknown_source: (f, d) =>
+    gone(d) === 1 ? tx("The knowledge source “{0}” no longer exists: untick it, then save again.", goneNames(d)) : tx("These knowledge sources no longer exist: {0}. Untick them, then save again.", goneNames(d)),
+  unknown_action: (f, d) =>
+    gone(d) === 1 ? tx("The action “{0}” no longer exists: untick it, then save again.", goneNames(d)) : tx("These actions no longer exist: {0}. Untick them, then save again.", goneNames(d)),
+  unknown_mcp_server: (f, d) =>
+    gone(d) === 1 ? tx("The MCP server “{0}” no longer exists: untick it, then save again.", goneNames(d)) : tx("These MCP servers no longer exist: {0}. Untick them, then save again.", goneNames(d)),
+  unknown_playbook: (f, d) =>
+    gone(d) === 1 ? tx("The playbook “{0}” no longer exists: untick it, then save again.", goneNames(d)) : tx("These playbooks no longer exist: {0}. Untick them, then save again.", goneNames(d)),
   sort_needs_waiting: () => tx("The oldest-first order is only for requests that are waiting."),
   text_unstorable: (f) => tx("{0}: contains characters that cannot be saved.", f),
   text_not_visible: (f) => tx("{0}: contains invisible characters, or nothing visible.", f),
@@ -389,6 +405,9 @@ const REASONS = {
   name_is_email: (f) => tx("{0}: visitors would see this e-mail address: write a name.", f),
   range_too_long: (f, d) => tx("This period is too long for these figures: at most {0} days. Choose a longer step (a day or a month) or a shorter period.", fmtNumber(d.maximum)),
 };
+
+/** The box of one item of a list in the form (checkboxes named by the list's API path, valued by the item's id). */
+const listBox = (form, path, id) => (form && path ? [...form.querySelectorAll(`input[type="checkbox"][name="${CSS.escape(path)}"]`)].find((c) => c.value === id) ?? null : null);
 
 /** The form control for an API path ("theme.links.2.url"), by its name; the nearest named parent otherwise. */
 function findField(form, path) {
@@ -475,7 +494,10 @@ function errorParts(err, form) {
       const path = x.path ?? "";
       // The caller may name the value itself (x.label), such as one item of a list it sent.
       const label = x.label ?? pathLabel(path, form);
-      const known = x.code ? issueText(x, label) : null;
+      // Items of a list that no longer exist: named as their boxes in the form name them (an item with none, by its id).
+      const missing = Array.isArray(x.missing) ? x.missing.map(String) : null;
+      const names = missing?.map((id) => listBox(form, path, id)?.closest("label")?.querySelector(".check-name")?.textContent || id);
+      const known = x.code ? issueText(names ? { ...x, names } : x, label) : null;
       if (!known) unknown.push(`${x.path || "body"}: ${x.message}`);
       // One message per field: the first one this console can say in words.
       const same = fields.find((f) => f.path === path);
@@ -483,7 +505,7 @@ function errorParts(err, form) {
         if (known && same.generic) Object.assign(same, { text: known, generic: false });
         continue;
       }
-      fields.push({ path, text: known ?? tx("{0}: this value is not valid.", label ?? tx("A value")), generic: !known });
+      fields.push({ path, text: known ?? tx("{0}: this value is not valid.", label ?? tx("A value")), generic: !known, missing });
     }
     return { text: [...new Set(fields.map((x) => x.text))].join("\n"), fields, technical: unknown.join("\n") || null };
   }
@@ -531,12 +553,12 @@ export function errorNotice(err, form) {
 }
 
 let fieldMessages = 0;
-/** Marks one control as wrong, with the reason next to it; typing in it clears the mark. */
-export function markField(el, text) {
+/** Marks one control as wrong, with the reason next to it (after `at`: a box's label); typing in it clears the mark. */
+export function markField(el, text, at = el) {
   unmarkField(el);
   const id = `field-error-${++fieldMessages}`;
   const msg = h("span", { class: "hint bad", id, "data-field-error": "", text });
-  el.after(msg);
+  at.after(msg);
   el.setAttribute("aria-invalid", "true");
   el.dataset.errorId = id;
   el.setAttribute("aria-describedby", [el.getAttribute("aria-describedby"), id].filter(Boolean).join(" "));
@@ -557,11 +579,14 @@ export function unmarkField(el) {
 function markFields(form, fields) {
   for (const el of form.querySelectorAll("[data-error-id]")) unmarkField(el);
   let first = null;
-  for (const { path, text } of fields) {
-    const el = findField(form, path);
-    if (!el || el.dataset.errorId) continue;
-    markField(el, text);
-    first ??= el;
+  for (const { path, text, missing } of fields) {
+    // Items of a list that no longer exist: each one's box, the message under its label; else the list's first box.
+    const boxes = (missing ?? []).map((id) => listBox(form, path, id)).filter(Boolean);
+    for (const el of boxes.length ? boxes : [findField(form, path)]) {
+      if (!el || el.dataset.errorId) continue;
+      markField(el, text, missing && el.type === "checkbox" ? (el.closest("label") ?? el) : el);
+      first ??= el;
+    }
   }
   if (first) reveal(first);
 }
@@ -774,16 +799,38 @@ export function confirmAction(message, actionLabel, { danger = true, details = n
   });
 }
 
+/** What savedMeanwhile asks and says when the form has no words of its own for its item. */
+const MEANWHILE = () => ({
+  ask: tx("Someone else saved this meanwhile: reload to see their changes. If you save now, your version replaces theirs."),
+  notSaved: tx("Not saved. To see the other changes, close this window and open it again."),
+});
+
 /**
- * Before a form saves over an item someone else may have saved since the form opened: reads it again (`path`) and,
- * unless `same(item)`, asks first (texts.ask, **Save anyway**). Resolves the item read, the form's new starting
- * point, or null when the person does not save: then `msg` says how to see the other changes (texts.notSaved).
+ * Saves a form's edit of an item read at `base.revision` (1.0.52): the revision goes with it, and the server refuses the
+ * save (409 `changed`, under the lock the save takes, nothing saved) when someone else saved the item since. Then the
+ * person is asked first (texts.ask, texts.act or **Save anyway**), with what they typed still in the form: saving anyway sends it
+ * again with the revision the refusal names; not saving resolves null, and `msg` says how to see the other changes
+ * (texts.notSaved). Without a base (a new item) nothing is checked. Resolves what the server answered; its revision
+ * becomes the form's base, as does the one taken in by saving anyway, so the form asks once for the same save.
  */
-export async function savedMeanwhile(path, same, texts, msg) {
-  const now = await api("GET", path);
-  if (same(now) || (await confirmAction(texts.ask, tx("Save anyway")))) return now;
-  msg.replaceChildren(notice(texts.notSaved, true));
-  return null;
+export async function savedMeanwhile(method, path, body, base, texts, msg) {
+  const words = { ...MEANWHILE(), ...texts };
+  for (;;) {
+    const sent = base?.revision === undefined ? body : { ...body, revision: base.revision };
+    try {
+      const saved = await api(method, path, sent);
+      if (base && Number.isInteger(saved?.revision)) base.revision = saved.revision;
+      return saved;
+    } catch (err) {
+      const now = err instanceof ApiError && err.status === 409 && err.details?.reason === "changed" ? err.details.revision : undefined;
+      if (!base || !Number.isInteger(now)) throw err;
+      if (!(await confirmAction(words.ask, words.act ?? tx("Save anyway")))) {
+        msg.replaceChildren(notice(words.notSaved, true));
+        return null;
+      }
+      base.revision = now;
+    }
+  }
 }
 
 /**

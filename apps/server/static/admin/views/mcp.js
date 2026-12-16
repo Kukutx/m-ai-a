@@ -2,7 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { brandSlug } from "../lib/brand.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readOnly, safely, technicalDetails } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readOnly, safely, savedMeanwhile, technicalDetails } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { outboundProblem } from "./webhooks.js";
 
@@ -145,6 +145,8 @@ function mcpForm(x) {
   const nameRule = tx("Lowercase letters, digits and _, starting with a letter (up to 24), for example helpdesk.");
   explainPattern(f.name, nameRule);
   const msg = h("div");
+  // The revision this form's edits start from: the server's as listed, or as just created here (taken at the first edit).
+  let rev = null;
   const submit = h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Connect") });
   const form = h(
     "form",
@@ -164,7 +166,9 @@ function mcpForm(x) {
               enabled: f.enabled.checked,
             };
             if (f.headers.value.trim()) body.headers = parseJson(f.headers.value, f.headers);
-            const saved = await api(x ? "PATCH" : "POST", x ? `/mcp-servers/${x.id}` : "/mcp-servers", body);
+            // An edit goes with the revision the form started from (see savedMeanwhile).
+            const saved = x ? await savedMeanwhile("PATCH", `/mcp-servers/${x.id}`, body, (rev ??= { revision: x.revision }), {}, msg) : await api("POST", "/mcp-servers", body);
+            if (!saved) return;
             if (saved.lastError) {
               // Saved: from now on this form changes that server, and the list behind shows it.
               x = saved;

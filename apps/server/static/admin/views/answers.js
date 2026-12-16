@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, savedMeanwhile, showError } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { saveFile } from "./evals.js";
 
@@ -30,6 +30,8 @@ export async function answersDialog(s) {
   dlg.addEventListener("close", () => route());
   let items = [];
   let editing = null;
+  // The revision of the answer being edited, as read: a save over a newer one is asked about first (see savedMeanwhile).
+  let rev = null;
   // Counts the drafts opened in the editor, so a save that ends late only touches the draft it saved.
   let session = 0;
   const f = {
@@ -49,6 +51,7 @@ export async function answersDialog(s) {
   f.question.addEventListener("input", showMark);
   const edit = (a) => {
     editing = a;
+    rev = a ? { revision: a.revision } : null;
     session += 1;
     f.question.value = a?.question ?? "";
     f.answer.value = a?.answer ?? "";
@@ -193,15 +196,18 @@ export async function answersDialog(s) {
       onsubmit: (e) =>
         busySubmit(e, async () => {
           const target = editing;
+          const base = rev;
           const opened = session;
           const sent = { question: f.question.value, answer: f.answer.value };
           try {
-            const saved = await api("PUT", `/sources/${s.id}/answers`, { ...(target ? { id: target.id } : {}), ...sent });
+            const saved = target ? await savedMeanwhile("PUT", `/sources/${s.id}/answers`, { id: target.id, ...sent }, base, {}, msg) : await api("PUT", `/sources/${s.id}/answers`, sent);
+            if (!saved) return;
             // Clear the editor only if it still holds what was saved: another answer may be open now, or this one edited further.
             if (session === opened && f.question.value === sent.question && f.answer.value === sent.answer) edit(null);
             else if (!target && session === opened) {
               // A new answer's draft changed during the save: keep the text, and save further changes to that answer.
               editing = saved;
+              rev = { revision: saved.revision };
               formTitle.textContent = tx("Edit answer");
               cancel.hidden = false;
             }
@@ -321,7 +327,10 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             // A question copied from a visitor is masked by the server: roles that only read configuration see answers.
             // Added to an answer the source has: its first line stays, and so does its mark.
             const mark = fromVisitor && (own || !existing) ? { questionFromVisitor: visitorsWords(question) } : {};
-            const saved = await api("PUT", `/sources/${sourceId}/answers`, { ...(existing ? { id: existing.id } : {}), question: merged, answer, ...(fromVisitor ? { fromVisitor } : {}), ...mark });
+            // Saved over the answer as read just above: one saved since is asked about first (see savedMeanwhile).
+            const sent = { ...(existing ? { id: existing.id } : {}), question: merged, answer, ...(fromVisitor ? { fromVisitor } : {}), ...mark };
+            const saved = await savedMeanwhile("PUT", `/sources/${sourceId}/answers`, sent, existing ? { revision: existing.revision } : null, {}, msg);
+            if (!saved) return;
             if (!again) made = !existing;
             savedAnswer = saved;
             for (const { a, box } of useIn) {

@@ -377,7 +377,8 @@ test("a save that leaves the texts in other languages as they were keeps those s
     await adminApi(page, "PATCH", `/widgets/${widgetId}`, { texts: corrected });
     await widgetForm.getByLabel("Name", { exact: true }).fill("Stale e2e renamed");
     await widgetForm.getByRole("button", { name: "Save" }).click();
-    // Saved meanwhile: the console asks first.
+    // Saved meanwhile: the server refuses the save, and the console asks first.
+    allowConsoleError(page, /status of 409 .*\/v1\/admin\/widgets\/wgt_\w+$/);
     await page.locator("dialog[open]").last().getByRole("button", { name: "Save anyway" }).click();
     await expect(widgetForm).toBeHidden();
     await expect.poll(async () => (await adminApi(page, "GET", `/widgets/${widgetId}`)).name).toBe("Stale e2e renamed");
@@ -392,7 +393,8 @@ test("a save that leaves the texts in other languages as they were keeps those s
     await adminApi(page, "PATCH", `/assistants/${first.id}`, { texts: { it: { greeting: "Buongiorno!" } }, handoff: { ...first.handoff, messages: { it: "Un operatore ti risponderà presto." } } });
     await assistantForm.locator('[name="name"]').fill(`${first.name} renamed`);
     await assistantForm.getByRole("button", { name: "Save" }).click();
-    // Saved meanwhile: the console asks first.
+    // Saved meanwhile: the server refuses the save, and the console asks first.
+    allowConsoleError(page, /status of 409 .*\/v1\/admin\/assistants\/ast_\w+$/);
     await page.locator("dialog[open]").last().getByRole("button", { name: "Save anyway" }).click();
     await expect.poll(async () => (await adminApi(page, "GET", `/assistants/${first.id}`)).name).toBe(`${first.name} renamed`);
     const saved = await adminApi(page, "GET", `/assistants/${first.id}`);
@@ -433,7 +435,9 @@ test("a widget form saved after someone else saved the widget asks first, as the
     await theirs.locator('[name="texts.it.privacyUrl"]').fill(corrected);
     await theirs.getByRole("button", { name: "Save" }).click();
     await expect(theirs).toBeHidden();
-    // The first changes the Italian subtitle in the form opened before: asked first; on Cancel nothing is saved.
+    // The first changes the Italian subtitle in the form opened before: refused by the server and asked first; on
+    // Cancel nothing is saved.
+    allowConsoleError(page, /status of 409 .*\/v1\/admin\/widgets\/wgt_\w+$/);
     await mine.locator('[name="texts.it.subtitle"]').fill("Assistenza");
     await mine.getByRole("button", { name: "Save" }).click();
     const ask = page.locator("dialog[open]").last();
@@ -486,8 +490,9 @@ test("the assistant form opens with what someone else saved after the page loade
     await form.getByRole("button", { name: "Close" }).click();
     await expect(form).toHaveCount(0);
     await expect(edit).toBeFocused();
-    // Saved again by the other while the form is open: asked first; on Cancel nothing is saved, and the form says how
-    // to see the other changes.
+    // Saved again by the other while the form is open: refused by the server and asked first; on Cancel nothing is
+    // saved, and the form says how to see the other changes.
+    allowConsoleError(page, /status of 409 .*\/v1\/admin\/assistants\/ast_\w+$/);
     await edit.click();
     const again = page.locator("dialog[open]").first();
     await expect(again.locator('[name="texts.it.greeting"]')).toHaveValue("Buongiorno!");
@@ -580,7 +585,7 @@ test("Edit reads the item first: one form for a double click, the error when the
   }
 });
 
-test("the widget form asks once: refused by the server after Save anyway, the corrected save goes without asking again", async ({ page }) => {
+test("the widget form asks once: a value the server refuses is said first, then the corrected save asks, and Save anyway saves it", async ({ page }) => {
   await signIn(page);
   const [first] = await adminApi(page, "GET", "/assistants");
   const name = "Once e2e";
@@ -592,17 +597,20 @@ test("the widget form asks once: refused by the server after Save anyway, the co
     const form = page.getByRole("dialog", { name: `Edit ${name}` });
     await openCategory(page, "Texts for visitors");
     await form.getByRole("group", { name: "Texts for visitors" }).getByRole("tab", { name: /^Italiano/ }).click();
-    // Saved by someone else meanwhile; this form saves anyway an address the server refuses.
+    // Saved by someone else meanwhile; this form saves an address the server refuses: said first, nothing asked yet.
     await adminApi(page, "PATCH", `/widgets/${widgetId}`, { texts: { it: { subtitle: "Supporto" } } });
     allowConsoleError(page, /status of 400 .*\/v1\/admin\/widgets\/wgt_\w+$/);
+    allowConsoleError(page, /status of 409 .*\/v1\/admin\/widgets\/wgt_\w+$/);
     await form.locator('[name="texts.it.privacyUrl"]').fill("javascript:alert(1)");
     await form.getByRole("button", { name: "Save" }).click();
-    await page.locator("dialog[open]").last().getByRole("button", { name: "Save anyway" }).click();
     await expect(form.getByRole("alert")).toBeVisible();
-    // Corrected: saved without asking again, as the form already took the other save in.
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
+    // Corrected: asked once, then saved anyway.
     await form.locator('[name="texts.it.privacyUrl"]').fill("https://www.example.org/it/privacy");
     await form.getByRole("button", { name: "Save" }).click();
+    await page.locator("dialog[open]").last().getByRole("button", { name: "Save anyway" }).click();
     await expect(form).toBeHidden();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
     expect((await adminApi(page, "GET", `/widgets/${widgetId}`)).texts.it).toEqual({ subtitle: "Aiuto", privacyUrl: "https://www.example.org/it/privacy" });
   } finally {
     await adminApi(page, "DELETE", `/widgets/${widgetId}`);

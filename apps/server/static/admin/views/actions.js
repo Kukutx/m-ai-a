@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ actions
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, parseJson, readOnly, safely } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, parseJson, readOnly, safely, savedMeanwhile } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { actionTest } from "./playbooks.js";
 
@@ -83,6 +83,7 @@ function actionForm(x) {
   const nameRule = tx("Letters, digits, _ and -, starting with a letter (up to 64), for example get_order_status.");
   explainPattern(f.name, nameRule);
   const msg = h("div");
+  const rev = x ? { revision: x.revision } : null;
   const form = h(
     "form",
     {
@@ -103,7 +104,8 @@ function actionForm(x) {
               enabled: f.enabled.checked,
             };
             if (f.headers.value.trim()) body.headers = parseJson(f.headers.value, f.headers);
-            await api(x ? "PATCH" : "POST", x ? `/actions/${x.id}` : "/actions", body);
+            // An edit goes with the revision the form started from (see savedMeanwhile).
+            if (x ? !(await savedMeanwhile("PATCH", `/actions/${x.id}`, body, rev, {}, msg)) : !(await api("POST", "/actions", body))) return;
             dlg.close();
             route();
           } catch (err) {

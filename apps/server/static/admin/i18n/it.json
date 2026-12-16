@@ -2823,5 +2823,18 @@
 "The current password is wrong.": "La password attuale è errata.",
 "The admin key is wrong.": "La chiave di amministrazione è errata.",
 "Confirm it is you": "Conferma che sei tu",
-"Code from your authenticator app": "Codice dell'app di autenticazione"
+"Code from your authenticator app": "Codice dell'app di autenticazione",
+"Someone else saved this meanwhile: reload to see their changes. If you save now, your version replaces theirs.": "Nel frattempo qualcun altro ha salvato questo elemento: ricaricalo per vedere le sue modifiche. Se salvi ora, la tua versione sostituisce la sua.",
+"Not saved. To see the other changes, close this window and open it again.": "Non salvato. Per vedere le altre modifiche, chiudi questa finestra e aprila di nuovo.",
+"The knowledge source “{0}” no longer exists: untick it, then save again.": "La fonte «{0}» non esiste più: togli la spunta e salva di nuovo.",
+"These knowledge sources no longer exist: {0}. Untick them, then save again.": "Queste fonti non esistono più: {0}. Togli la spunta e salva di nuovo.",
+"The action “{0}” no longer exists: untick it, then save again.": "L'azione «{0}» non esiste più: togli la spunta e salva di nuovo.",
+"These actions no longer exist: {0}. Untick them, then save again.": "Queste azioni non esistono più: {0}. Togli la spunta e salva di nuovo.",
+"The MCP server “{0}” no longer exists: untick it, then save again.": "Il server MCP «{0}» non esiste più: togli la spunta e salva di nuovo.",
+"These MCP servers no longer exist: {0}. Untick them, then save again.": "Questi server MCP non esistono più: {0}. Togli la spunta e salva di nuovo.",
+"The playbook “{0}” no longer exists: untick it, then save again.": "La procedura «{0}» non esiste più: togli la spunta e salva di nuovo.",
+"These playbooks no longer exist: {0}. Untick them, then save again.": "Queste procedure non esistono più: {0}. Togli la spunta e salva di nuovo.",
+"Someone else saved this assistant after this history was read: reload to see their changes. If you restore now, v{0} replaces their version.": "Qualcun altro ha salvato questo assistente dopo che hai aperto la cronologia: ricaricala per vedere le sue modifiche. Se ripristini ora, la v{0} sostituisce la sua versione.",
+"Not restored. To see the other changes, close this window and open the history again.": "Non ripristinato. Per vedere le altre modifiche, chiudi questa finestra e apri di nuovo la cronologia.",
+"Restore anyway": "Ripristina comunque"
 }

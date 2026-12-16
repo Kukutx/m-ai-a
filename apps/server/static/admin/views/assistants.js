@@ -124,6 +124,14 @@ export async function assistants(main) {
 
 /** What the hint of a version's field says when the main text is empty and visitors read a built-in one. */
 const BUILT_IN = () => tx("Main text: the built-in one, in the visitor's language.");
+/** The lists of items an assistant uses, by their names in the API's body. */
+const LISTS = ["sourceIds", "actionIds", "mcpServerIds", "playbookIds"];
+/** The same items, in any order. */
+const sameItems = (x = [], y = []) => {
+  const a = new Set(x);
+  const b = new Set(y);
+  return a.size === b.size && [...a].every((id) => b.has(id));
+};
 
 function assistantForm(a, sources, models, actionList, mcpList, done, playbookList = [], widgetList = [], section = null) {
   const canWrite = allowed("config:write");
@@ -258,15 +266,15 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       .catch(() => templatePick.closest("label")?.remove());
   }
   const playbookChecks = playbookList.map((x) => {
-    const c = h("input", { type: "checkbox", value: x.id, checked: a?.playbookIds?.includes(x.id) });
+    const c = h("input", { type: "checkbox", name: "playbookIds", value: x.id, checked: a?.playbookIds?.includes(x.id) });
     return h("label", { class: "check parts" }, c, h("span", { class: "check-name", text: x.title }), h("code", { text: x.name }), x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }));
   });
   const actionChecks = actionList.map((x) => {
-    const c = h("input", { type: "checkbox", value: x.id, checked: a?.actionIds?.includes(x.id) });
+    const c = h("input", { type: "checkbox", name: "actionIds", value: x.id, checked: a?.actionIds?.includes(x.id) });
     return h("label", { class: "check parts" }, c, h("span", { class: "check-name", text: x.title }), h("code", { text: x.name }), x.confirm ? h("span", { class: "badge warn", text: tx("asks first") }) : null, x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }));
   });
   const mcpChecks = mcpList.map((x) => {
-    const c = h("input", { type: "checkbox", value: x.id, checked: a?.mcpServerIds?.includes(x.id) });
+    const c = h("input", { type: "checkbox", name: "mcpServerIds", value: x.id, checked: a?.mcpServerIds?.includes(x.id) });
     // In use: approved as listed now, allowed and the server on; the API says how a call runs only for those (confirm).
     const inUse = x.tools.filter((t) => typeof t.confirm === "boolean").length;
     const count = x.tools.length
@@ -286,7 +294,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   f.modelAlias.value = a?.modelAlias ?? "standard";
   // A feed of suggested questions holds no knowledge: it is chosen under "Also show".
   const sourceChecks = sources.filter((s) => s.type !== "suggestions").map((s) => {
-    const c = h("input", { type: "checkbox", value: s.id, checked: a?.sourceIds.includes(s.id) });
+    const c = h("input", { type: "checkbox", name: "sourceIds", value: s.id, checked: a?.sourceIds.includes(s.id) });
     return h("label", { class: "check parts" }, c, h("span", { class: "check-name", text: s.name }), h("span", { class: "badge", text: s.access.join(", ") }));
   });
   /** The ids ticked, and the assigned ones the form has no box for (attached since its lists were read): kept. */
@@ -422,8 +430,9 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     return out;
   };
   const notes = saveNotes();
-  // The version this form started from: a save over a newer one asks first (the API keeps the last save).
-  let baseVersion = a?.version;
+  // The revision this form started from (an assistant's is its version): the server refuses a save over a newer one,
+  // and the person is asked first (see savedMeanwhile).
+  const base = a ? { revision: a.revision ?? a.version } : null;
   /** The handoff message's versions, as the API takes them (handoff.messages). */
   const versionMessages = () => Object.fromEntries([...bar.versions()].map(([code, v]) => [code, v.message()]).filter(([, text]) => text));
   // The texts in other languages as the form opened them. Left so, a save does not send them: versions someone else
@@ -642,16 +651,16 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           };
           if (JSON.stringify(body.texts) === openedTexts) delete body.texts;
           if (JSON.stringify(body.handoff.messages) === openedMessages) delete body.handoff.messages;
+          // Only the lists of items the person changed: the others stay as saved, items someone else attached meanwhile too.
+          if (a) for (const k of LISTS) if (sameItems(body[k], a[k])) delete body[k];
           try {
-            if (a) {
-              const now = await savedMeanwhile(`/assistants/${a.id}`, (n) => n.version === baseVersion, {
-                ask: tx("Someone else saved this assistant meanwhile: reload to see their changes. If you save now, your version replaces theirs."),
-                notSaved: tx("Not saved. To see the other changes, close this window and open the assistant again."),
-              }, msg);
-              if (!now) return;
-              baseVersion = now.version;
-            }
-            const out = await api(a ? "PATCH" : "POST", a ? `/assistants/${a.id}` : "/assistants", body);
+            const out = a
+              ? await savedMeanwhile("PATCH", `/assistants/${a.id}`, body, base, {
+                  ask: tx("Someone else saved this assistant meanwhile: reload to see their changes. If you save now, your version replaces theirs."),
+                  notSaved: tx("Not saved. To see the other changes, close this window and open the assistant again."),
+                }, msg)
+              : await api("POST", "/assistants", body);
+            if (!out) return;
             saved?.();
             dlg.close();
             done();
@@ -1018,8 +1027,10 @@ async function versionHistory(a, refs) {
   }
   const current = list.items[0]?.version;
   const heads = [tx("Version"), tx("Saved"), tx("Changed"), ""];
+  const msg = h("div");
   body.replaceChildren(
     h("p", { class: "muted small", text: tx("Every save is kept. Compare any version with the live one, check it with a quality test (Quality tests → Run → Version), or restore it as a new version.") }),
+    msg,
     h(
       "table",
       { class: "stacked" },
@@ -1053,7 +1064,13 @@ async function versionHistory(a, refs) {
                       busy(e.currentTarget, async () => {
                         if (!(await confirmAction(tx("Restore v{0} of \"{1}\"? It is saved as a new version and goes live immediately.", v.version, a.name), tx("Restore"), { danger: false }))) return;
                         try {
-                          await api("POST", `/assistants/${a.id}/versions/${v.version}/restore`, {});
+                          // Restored over the live version this history shows: one saved since is asked about first.
+                          const out = await savedMeanwhile("POST", `/assistants/${a.id}/versions/${v.version}/restore`, {}, { revision: current }, {
+                            ask: tx("Someone else saved this assistant after this history was read: reload to see their changes. If you restore now, v{0} replaces their version.", v.version),
+                            notSaved: tx("Not restored. To see the other changes, close this window and open the history again."),
+                            act: tx("Restore anyway"),
+                          }, msg);
+                          if (!out) return;
                           dlg.close();
                           route();
                         } catch (err) {

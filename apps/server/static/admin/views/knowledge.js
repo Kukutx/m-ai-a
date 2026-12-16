@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, parseJson, present, safely, technicalDetails } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, parseJson, present, safely, savedMeanwhile, technicalDetails } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { answersDialog } from "./answers.js";
@@ -702,6 +702,8 @@ function sourceEdit(s) {
     sync: syncSelect(s.syncIntervalHours, s.type === "suggestions"),
   };
   const msg = h("div");
+  // The revision the page read: a save over a newer one is asked about first (see savedMeanwhile).
+  const rev = { revision: s.revision };
   const crawled = !isPushed(s);
   const apiBox = s.type === "api" ? apiSettings(s, () => f.url.value.trim()) : s.type === "suggestions" ? feedSettings(s, () => f.url.value.trim()) : null;
   apiBox?.show(true);
@@ -715,7 +717,7 @@ function sourceEdit(s) {
             const body = { name: f.name.value.trim(), description: f.description.value.trim() || null, access: csv(f.access.value) };
             if (crawled) Object.assign(body, { url: f.url.value.trim(), maxPages: Number(f.maxPages.value), syncIntervalHours: Number(f.sync.value) || null });
             if (apiBox) body[s.type === "suggestions" ? "feed" : "config"] = apiBox.value();
-            await api("PATCH", `/sources/${s.id}`, body);
+            if (!(await savedMeanwhile("PATCH", `/sources/${s.id}`, body, rev, {}, msg))) return;
             dlg.close();
             route();
           } catch (err) {

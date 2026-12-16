@@ -1239,8 +1239,9 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   // The texts in other languages as the form opened them. Left so, a save does not send them: versions someone else
   // saved meanwhile are kept (the API keeps what is not sent).
   const openedTexts = w && JSON.stringify(versionTexts(texts.bar.versions()));
-  // The widget as this form started from it: a save over a newer one asks first (the API keeps the last save).
-  let baseUpdated = w?.updatedAt;
+  // The revision this form started from: the server refuses a save over a newer one, and the person is asked first
+  // (see savedMeanwhile).
+  const base = w ? { revision: w.revision } : null;
   const notes = saveNotes();
   const msg = h("div");
   // Pause and Resume, at the top of General (they act at once, apart from Save): drawn once showNotice exists.
@@ -1343,15 +1344,13 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
         };
         if (JSON.stringify(body.texts) === openedTexts) delete body.texts;
         try {
-          if (w) {
-            const now = await savedMeanwhile(`/widgets/${w.id}`, (n) => n.updatedAt === baseUpdated, {
-              ask: tx("Someone else saved this widget meanwhile: reload to see their changes. If you save now, your version replaces theirs."),
-              notSaved: tx("Not saved. To see the other changes, close this window and open the widget again."),
-            }, msg);
-            if (!now) return;
-            baseUpdated = now.updatedAt;
-          }
-          const r = await api(w ? "PATCH" : "POST", w ? `/widgets/${w.id}` : "/widgets", body);
+          const r = w
+            ? await savedMeanwhile("PATCH", `/widgets/${w.id}`, body, base, {
+                ask: tx("Someone else saved this widget meanwhile: reload to see their changes. If you save now, your version replaces theirs."),
+                notSaved: tx("Not saved. To see the other changes, close this window and open the widget again."),
+              }, msg)
+            : await api("POST", "/widgets", body);
+          if (!r) return;
           dlg.close();
           done();
           if (!w) {

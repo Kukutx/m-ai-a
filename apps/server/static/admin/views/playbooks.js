@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ playbooks
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDuration, fmtNumber, guardUnsaved, h, headRow, modal, notCalledText, parseJson, showError } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDuration, fmtNumber, guardUnsaved, h, headRow, modal, notCalledText, parseJson, savedMeanwhile, showError } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 
 /** How many non-empty lines the steps have, in words. */
@@ -80,6 +80,7 @@ function playbookForm(x) {
   };
   for (const [k, el] of Object.entries(f)) el.name = k;
   const msg = h("div");
+  const rev = x ? { revision: x.revision } : null;
   const form = h(
     "form",
     {
@@ -87,7 +88,8 @@ function playbookForm(x) {
         busySubmit(e, async () => {
           const body = { name: f.name.value.trim(), title: f.title.value.trim(), description: f.description.value.trim(), instructions: f.instructions.value.trim(), enabled: f.enabled.checked };
           try {
-            await api(x ? "PATCH" : "POST", x ? `/playbooks/${x.id}` : "/playbooks", body);
+            // An edit goes with the revision the form started from (see savedMeanwhile).
+            if (x ? !(await savedMeanwhile("PATCH", `/playbooks/${x.id}`, body, rev, {}, msg)) : !(await api("POST", "/playbooks", body))) return;
             saved();
             dlg.close();
             route();
