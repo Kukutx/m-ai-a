@@ -12,20 +12,31 @@ export interface Column<T> {
   numeric?: boolean;
   /** A value of several parts or lines: on phones it sits under its label, aligned with it, not at the right. */
   stack?: boolean;
+  /** The row's menu: on phones at the top right of its block, beside the first column, without its label. */
+  corner?: boolean;
 }
 
 export function DataTable<T>({ label, rows, rowKey, columns }: { label: string; rows: readonly T[]; rowKey: (row: T) => string; columns: readonly Column<T>[] }) {
   const [first, ...rest] = columns;
   if (!first) return null;
+  const corner = rest.filter((c) => c.corner);
+  const facts = rest.filter((c) => !c.corner);
   return (
     <div className="rounded-lg border bg-card text-card-foreground tabular-nums">
       <ul className="divide-y lg:hidden" aria-label={label}>
         {rows.map((r) => (
           <li key={rowKey(r)} className="p-4">
-            <div className="break-words">{first.cell(r)}</div>
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1 break-words">{first.cell(r)}</div>
+              {corner.map((c) => (
+                <div key={c.head} className="-my-1 shrink-0">
+                  {c.cell(r)}
+                </div>
+              ))}
+            </div>
             <dl className="mt-2 flex flex-col gap-1.5 text-sm">
               {/* Label left, value right; a long value moves under its label instead of squeezing it. */}
-              {rest.map((c) =>
+              {facts.map((c) =>
                 c.stack ? (
                   <div key={c.head} className="flex flex-col gap-1">
                     <dt className="text-muted-foreground">{c.head}</dt>
