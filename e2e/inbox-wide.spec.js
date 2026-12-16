@@ -123,6 +123,7 @@ test("the list fits its column and the conversation keeps a readable width, on a
   expect(widths[0]).toBeGreaterThanOrEqual(300);
   expect(widths[1]).toBeGreaterThan(widths[0]);
   expect(widths[2]).toBeGreaterThanOrEqual(widths[1]);
+  expect(widths[2]).toBeGreaterThan(400);
   expect(widths[2]).toBeLessThanOrEqual(441);
 });
 
