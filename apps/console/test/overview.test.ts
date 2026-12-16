@@ -1,0 +1,240 @@
+// The Overview's figures and words: the change against the previous period, what needs a person (one line per kind of
+// problem, C18), the health report's alerts, and the getting-started steps.
+import { isValidElement, type ReactElement } from "react";
+import { describe, expect, it } from "vitest";
+import { CapacityAlertCode, type CapacityAlert, type McpServer, type ModelAliasInfo, type Overview, type WidgetReadiness } from "@m-ai-a/protocol";
+import { format, makeT } from "@m-ai-a/ui/i18n";
+import { formats } from "../src/format";
+import { CATALOGS } from "../src/i18n";
+import { alertText } from "../src/pages/overview/alertText";
+import { attentionLines, delta, helpful, rate, unansweredText, withAnswerText } from "../src/pages/overview/figures";
+import { setupSteps, whole, type SetupFacts } from "../src/pages/overview/SetupCard";
+
+const en = (text: string, ...args: unknown[]) => format(text, args);
+const w = { t: en, lang: "en" as const };
+const f = formats("en");
+const plural = (n: number, one: string, other: string) => en(n === 1 ? one : other, n);
+
+describe("the change against the previous period", () => {
+  it("compares counts in percent and shares in points, with the direction that is better", () => {
+    expect(delta(w, 120, 100, 7)).toEqual({ change: "+20%", text: "vs previous 7 days", tone: "neutral", arrow: "up" });
+    expect(delta(w, 0.9, 0.85, 30, { points: true, better: 1 })).toEqual({ change: "+5 pts", text: "vs previous 30 days", tone: "better", arrow: "up" });
+    expect(delta(w, 0.2, 0.25, 7, { points: true, better: 1 })).toMatchObject({ change: "−5 pts", tone: "worse", arrow: "down" });
+    // Fewer handed to a person is better.
+    expect(delta(w, 0.08, 0.09, 7, { points: true, better: -1 })).toEqual({ change: "−1 pt", text: "vs previous 7 days", tone: "better", arrow: "down" });
+    expect(delta(w, 0.5, 0.5, 7, { points: true, better: 1 })).toEqual({ change: "±0 pts", text: "vs previous 7 days", tone: "neutral", arrow: "level" });
+  });
+
+  it("says when there is nothing to compare with", () => {
+    expect(delta(w, null, 0.5, 7, { points: true })).toEqual({ change: null, text: "no data for the previous 7 days", tone: "neutral", arrow: null });
+    expect(delta(w, 5, 0, 90)).toEqual({ change: null, text: "none in the previous 90 days", tone: "neutral", arrow: null });
+    expect(delta(w, 0, 0, 90)).toEqual({ change: null, text: "same as the previous 90 days", tone: "neutral", arrow: null });
+  });
+
+  it("reads shares only where there is a whole", () => {
+    expect(rate(3, 0)).toBeNull();
+    expect(rate(1, 4)).toBe(0.25);
+    expect(helpful({ feedbackUp: 0, feedbackDown: 0 } as Overview["current"])).toBeNull();
+    expect(helpful({ feedbackUp: 3, feedbackDown: 1 } as Overview["current"])).toBe(0.75);
+  });
+
+  it("says a part of a whole in the number the whole takes, with the language's way of writing numbers", () => {
+    const italian = { t: makeT("it", CATALOGS), lang: "it" as const };
+    const fi = formats("it");
+    expect(withAnswerText(w, f, 0, 1)).toBe("0 of 1 conversation with an answer");
+    expect(withAnswerText(w, f, 1234, 12345)).toBe("1,234 of 12,345 conversations with an answer");
+    expect(withAnswerText(italian, fi, 1, 1)).toBe("1 su 1 conversazione con una risposta");
+    expect(withAnswerText(italian, fi, 1, 12345)).toBe("1 su 12.345 conversazioni con una risposta");
+    expect(unansweredText(w, f, 1, 1)).toBe("1 of 1 question without an answer");
+    expect(unansweredText(w, f, 1, 4)).toBe("1 of 4 questions without an answer");
+    expect(unansweredText(italian, fi, 0, 1)).toBe("0 su 1 domanda senza risposta");
+    expect(unansweredText(italian, fi, 12345, 23456)).toBe("12.345 su 23.456 domande senza risposta");
+  });
+});
+
+const quiet: Overview["attention"] = { waitingHandoffs: 0, knowledgeGaps: 0, downvoted: 0, failedAnswers: 0, failedSources: [], failedMcpServers: [] };
+const every = () => true;
+const lineWords = { ...w, pauseText: (p: { at: string; by: string | null }) => `paused ${p.at} by ${p.by}`, day: (iso: string) => `day ${iso}` };
+const notReady = (id: string, blocking: number): WidgetReadiness => ({
+  widgetId: id,
+  widgetName: `Widget ${id}`,
+  assistantId: "a1",
+  assistantName: "Help",
+  ready: false,
+  open: { blocking, advice: 0 },
+  items: [],
+  checkedAt: "2026-12-15T10:00:00Z",
+});
+
+describe("what needs a person", () => {
+  it("is empty when all is well", () => {
+    expect(attentionLines(lineWords, f, { attention: quiet, notReady: [], toApprove: [], alerts: [], can: every, days: 7 })).toEqual([]);
+  });
+
+  it("gives one line per kind of problem, however many things it has (C18)", () => {
+    const lines = attentionLines(lineWords, f, {
+      attention: {
+        ...quiet,
+        waitingHandoffs: 3,
+        knowledgeGaps: 1,
+        failedSources: [
+          { id: "s1", name: "Site", error: "timeout" },
+          { id: "s2", name: "Forms", error: null },
+          { id: "s3", name: "News", error: null },
+          { id: "s4", name: "FAQ", error: null },
+          { id: "s5", name: "Help", error: null },
+        ],
+        pausedWidgets: [
+          { id: "w1", name: "Main", pausedAt: "2026-12-15T09:00:00Z", pausedBy: "Anna", mode: "notice" },
+          { id: "w2", name: "Test", pausedAt: "2026-12-15T09:30:00Z", pausedBy: null, mode: "hide" },
+        ],
+      },
+      notReady: [notReady("w3", 2), notReady("w4", 1)],
+      toApprove: [],
+      alerts: [],
+      can: every,
+      days: 30,
+    });
+    expect(lines.map((l) => [l.kind, l.count, l.text])).toEqual([
+      ["waiting", 3, "3 visitors waiting for a person"],
+      ["gaps", 1, "1 question without an answer: write the answer"],
+      ["sources", 5, "Knowledge sync failed: Site, Forms, News and 2 more"],
+      ["paused", 2, "Widgets paused: Main and Test"],
+      ["readiness", 2, "2 widgets not ready (3 items to complete)"],
+    ]);
+    const byKind = Object.fromEntries(lines.map((l) => [l.kind, l]));
+    expect(byKind.gaps!.link).toEqual({ pageId: "insights", query: { days: 30 } });
+    // Several things: the list page, without one item's details.
+    expect(byKind.sources!.link).toEqual({ pageId: "knowledge", open: undefined });
+    expect(byKind.sources!.technical).toBeNull();
+    expect(byKind.paused!.detail).toBeNull();
+    // The readiness line opens the lists of the widgets not ready, not a page.
+    expect(byKind.readiness!.link).toBeNull();
+    expect(byKind.readiness!.readiness!.map((r) => r.widgetId)).toEqual(["w3", "w4"]);
+  });
+
+  it("opens the one thing when there is one, with what the server said", () => {
+    const lines = attentionLines(lineWords, f, {
+      attention: {
+        ...quiet,
+        failedSources: [{ id: "s1", name: "Site", error: "HTTP 503" }],
+        pausedWidgets: [{ id: "w1", name: "Main", pausedAt: "2026-12-15T09:00:00Z", pausedBy: "Anna", mode: "notice" }],
+        expiringModels: [{ id: "m1", name: "Cloud", model: "x", availableUntil: "2026-12-31", daysLeft: 16, availability: "expiring" }],
+      } as Overview["attention"],
+      notReady: [notReady("w3", 1)],
+      toApprove: [{ id: "x1", title: "Tickets", enabled: true, pendingTools: 1 } as McpServer],
+      alerts: [],
+      can: every,
+      days: 7,
+    });
+    const byKind = Object.fromEntries(lines.map((l) => [l.kind, l]));
+    expect(byKind.sources).toMatchObject({ text: "Knowledge sync failed: Site", link: { pageId: "knowledge", open: "s1" }, technical: "HTTP 503" });
+    expect(byKind.paused).toMatchObject({ text: "Widget paused: Main", link: { pageId: "widgets", open: "w1" }, detail: "paused 2026-12-15T09:00:00Z by Anna" });
+    expect(byKind.models).toMatchObject({ text: "AI model available until day 2026-12-31: Cloud", link: { pageId: "models" } });
+    expect(byKind.tools).toMatchObject({ count: 1, text: "1 tool to approve on Tickets", link: { pageId: "mcp", query: { tools: "x1" } } });
+    expect(byKind.readiness!.text).toBe("1 widget not ready (1 item to complete)");
+  });
+
+  it("lists a failed source once: not again when the health report explains it", () => {
+    const failed: CapacityAlert = { code: "source_sync_failed", severity: "critical", params: { source: "Site", error: "x", documents: 4 }, target: { type: "source", id: "s1", name: "Site" } };
+    const input = { attention: { ...quiet, failedSources: [{ id: "s1", name: "Site", error: "x" }, { id: "s2", name: "Forms", error: null }] }, notReady: [], toApprove: [], can: every, days: 7 };
+    expect(attentionLines(lineWords, f, { ...input, alerts: [failed] }).map((l) => l.text)).toEqual(["Knowledge sync failed: Forms"]);
+    // Without the health report (an older server, or it failed) both stay.
+    expect(attentionLines(lineWords, f, { ...input, alerts: null }).map((l) => l.text)).toEqual(["Knowledge sync failed: Site and Forms"]);
+  });
+
+  it("keeps out what the role cannot open: no waiting line, counts without a link", () => {
+    const lines = attentionLines(lineWords, f, {
+      attention: { ...quiet, waitingHandoffs: 2, knowledgeGaps: 4, downvoted: 1, failedAnswers: 2 },
+      notReady: [],
+      toApprove: [],
+      alerts: [],
+      can: (p) => p !== "conversations:read",
+      days: 7,
+    });
+    expect(lines.map((l) => [l.text, l.link])).toEqual([
+      ["4 questions without an answer", null],
+      ["1 answer rated not helpful", null],
+      ["2 answers failed with an error", null],
+    ]);
+  });
+
+  it("is complete in Italian", () => {
+    const it_ = { t: makeT("it", CATALOGS), lang: "it" as const, pauseText: () => "", day: (iso: string) => iso };
+    const lines = attentionLines(it_, formats("it"), {
+      attention: { ...quiet, waitingHandoffs: 1, failedAnswers: 2 },
+      notReady: [notReady("w3", 2), notReady("w4", 1)],
+      toApprove: [],
+      alerts: [],
+      can: every,
+      days: 7,
+    });
+    expect(lines.map((l) => l.text)).toEqual(["1 visitatore in attesa di un operatore", "2 risposte non riuscite per un errore", "2 widget non pronti (3 punti da completare)"]);
+  });
+});
+
+describe("the health report's alerts", () => {
+  it("words every alert code the server sends, with what to do", () => {
+    for (const code of CapacityAlertCode.options) {
+      const words = alertText({ ...w, plural }, f, { code, severity: "warning", params: {}, target: null }, 7);
+      expect(words.title, code).not.toBe(code);
+      expect(words.action, code).not.toBe("");
+    }
+  });
+
+  it("says what happened with the server's values, and where it is done", () => {
+    const fallbacks = alertText({ ...w, plural }, f, { code: "model_fallbacks", severity: "critical", params: { percent: 12, count: 30, total: 250, deployment: "main", cause: "credit" }, target: null }, 7);
+    expect(fallbacks.title).toBe("12% of answers needed a backup (30 of 250)");
+    expect(fallbacks.meaning).toContain("(the account has no credit left)");
+    expect(fallbacks.link).toEqual({ pageId: "models", label: "AI models", perm: "config:read" });
+    const failed = alertText({ ...w, plural }, f, { code: "source_sync_failed", severity: "critical", params: { source: "Site", error: "HTTP 503", documents: 0 }, target: null }, 7);
+    expect(failed).toMatchObject({ title: "The knowledge source \"Site\" could not be updated", technical: "HTTP 503", link: { pageId: "knowledge" } });
+    expect(failed.meaning).toBe("No page has been read: the assistant has no content from this source.");
+    // Done outside the console: no link.
+    expect(alertText({ ...w, plural }, f, { code: "storage_high", severity: "warning", params: { percent: 100, used: 1, cap: 1 }, target: null }, 7).link).toBeNull();
+  });
+});
+
+describe("getting started", () => {
+  const model = (available: boolean, name = "gpt"): ModelAliasInfo => ({ alias: "standard", deployments: [{ id: "d", provider: "p", model: name, available }] }) as ModelAliasInfo;
+  const facts = (over: Partial<SetupFacts> = {}): SetupFacts =>
+    ({
+      models: [model(true)],
+      sources: [{ documentCount: 3 }],
+      assistants: [{ id: "a" }],
+      widgets: [{ allowedOrigins: ["https://www.example.com"] }],
+      usage30: { runs: 5 },
+      ...over,
+    }) as SetupFacts;
+
+  it("counts the five steps the classic console counts", () => {
+    expect(setupSteps(facts()).steps.every((s) => s.done)).toBe(true);
+    const fresh = setupSteps(facts({ models: [model(true, "extractive"), model(false)], sources: [{ documentCount: 0 } as never], assistants: [], widgets: [], usage30: { runs: 0 } as never }));
+    expect(fresh.steps.map((s) => [s.title, s.done, s.pageId])).toEqual([
+      ["Connect an AI model", false, "models"],
+      ["Add your knowledge", false, "knowledge"],
+      ["Set up an assistant", false, "assistants"],
+      ["Allow your website", false, "widgets"],
+      ["Get the first questions", false, "widgets"],
+    ]);
+    expect(fresh.quick).toBe(true);
+  });
+
+  it("does not count a widget allowed only on this computer or everywhere as live", () => {
+    for (const origin of ["http://localhost:5173", "http://127.0.0.1", "http://[::1]:8080", "*"]) {
+      const r = setupSteps(facts({ widgets: [{ allowedOrigins: [origin] } as never] }));
+      expect(r.steps[3]!.done, origin).toBe(false);
+      expect(r.quick, origin).toBe(true);
+    }
+    expect(setupSteps(facts()).quick).toBe(false);
+  });
+
+  it("keeps a web address in a hint whole, so a narrow screen breaks the line around it", () => {
+    const parts = whole("Add your site (for example https://www.example.com/a/b) to a widget, or http://x.test");
+    const kept = parts.filter(isValidElement) as ReactElement<{ className: string; dir: string; children: string }>[];
+    expect(kept.map((k) => k.props.children)).toEqual(["https://www.example.com/a/b", "http://x.test"]);
+    for (const k of kept) expect([k.props.className, k.props.dir]).toEqual(["whitespace-nowrap", "ltr"]);
+    expect(parts.filter((x) => typeof x === "string").join("|")).toBe("Add your site (for example |) to a widget, or |");
+    expect(whole("No address here.")).toEqual(["No address here."]);
+  });
+});

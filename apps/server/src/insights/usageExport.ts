@@ -7,6 +7,7 @@
 import { isCalendarDay, USAGE_EXPORT_MAX_DAYS, type UsageBucket, type UsageExport, type UsageExportRow, type UsageGroup } from "@m-ai-a/protocol";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
+import { CSV_BOM, CSV_EOL, csvNumber, csvText, type CsvSeparator } from "../lib/csv.js";
 import { badRequest } from "../lib/errors.js";
 import { inSites, type Sites } from "../lib/siteFilter.js";
 import type { ModelRegistry } from "../models/registry.js";
@@ -295,14 +296,13 @@ export async function usageExport(d: UsageExportDeps, tenantId: string, q: Usage
 const CSV_GROUP: Record<UsageGroup, string> = { organisation: "organisation", assistant: "assistant", widget: "widget", connection: "connection" };
 
 /**
- * The export as CSV for spreadsheets: a byte order mark (UTF-8), one header row, CRLF line ends. Text cells are quoted,
- * and a text that starts like a formula (= + - @, a tab or a carriage return) gets a leading apostrophe so a spreadsheet
- * shows it as text. `semicolon` separates with ";" and writes decimals with a comma.
+ * The export as CSV for spreadsheets (lib/csv.ts: a byte order mark, quoted text kept from running as a formula, CRLF).
+ * `semicolon` separates with ";" and writes decimals with a comma.
  */
-export function usageCsv(e: UsageExport, separator: "comma" | "semicolon"): string {
+export function usageCsv(e: UsageExport, separator: CsvSeparator): string {
   const sep = separator === "semicolon" ? ";" : ",";
-  const text = (v: string | null) => (v === null ? "" : `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`);
-  const num = (v: number | null) => (v === null ? "" : separator === "semicolon" ? String(v).replace(".", ",") : String(v));
+  const text = csvText;
+  const num = (v: number | null) => csvNumber(v, separator);
   const g = CSV_GROUP[e.by];
   const head = ["bucket", "bucket_start", "bucket_end", `${g}_id`, `${g}_name`, "conversations", "handoffs", "resolved_by_assistant", "runs", "failed_runs", "input_tokens", "output_tokens", "estimated_cost", "cost_partial"];
   const lines = [head.join(sep)];
@@ -326,5 +326,5 @@ export function usageCsv(e: UsageExport, separator: "comma" | "semicolon"): stri
       ].join(sep),
     );
   }
-  return `﻿${lines.join("\r\n")}\r\n`;
+  return `${CSV_BOM}${lines.join(CSV_EOL)}${CSV_EOL}`;
 }

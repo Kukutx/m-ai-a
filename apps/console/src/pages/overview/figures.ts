@@ -1,0 +1,217 @@
+/**
+ * The Overview's figures as data (the classic console's views/overview.js): shares, the change against the previous
+ * period, and what needs a person, one line per kind of problem (plan §21 C18).
+ */
+import type { CapacityAlert, McpServer, Overview, OverviewPeriod, WidgetReadiness } from "@m-ai-a/protocol";
+import type { I18n } from "@m-ai-a/ui/i18n";
+import type { Formats } from "../../format";
+import { isOne } from "../../words";
+
+type Words = Pick<I18n, "t" | "lang">;
+
+export const rate = (n: number, d: number): number | null => (d ? n / d : null);
+
+/** "3 of 5 conversations with an answer": the noun in the number the total takes ("0 of 1 conversation"). */
+export const withAnswerText = ({ t, lang }: Words, f: Formats, resolved: number, engaged: number): string =>
+  isOne(lang, engaged) ? t("{0} of 1 conversation with an answer", f.num(resolved)) : t("{0} of {1} conversations with an answer", f.num(resolved), f.num(engaged));
+
+/** "2 of 10 questions without an answer", likewise. */
+export const unansweredText = ({ t, lang }: Words, f: Formats, unanswered: number, questions: number): string =>
+  isOne(lang, questions) ? t("{0} of 1 question without an answer", f.num(unanswered)) : t("{0} of {1} questions without an answer", f.num(unanswered), f.num(questions));
+export const helpful = (p: OverviewPeriod): number | null => rate(p.feedbackUp, p.feedbackUp + p.feedbackDown);
+
+export interface Delta {
+  /** The change itself ("+5 pts", "−20%"); null when there is nothing to compare with. */
+  change: string | null;
+  /** What it is compared with, or why there is no change to show. */
+  text: string;
+  /** Better or worse for the organisation; neutral when it did not move or has no direction. */
+  tone: "better" | "worse" | "neutral";
+  /** Up, down or level; null when there is nothing to compare with. */
+  arrow: "up" | "down" | "level" | null;
+}
+
+/** Change against the previous period: relative for counts, in points for shares. `better`: 1 up is good, -1 down is good, 0 neither. */
+export function delta({ t, lang }: Words, now: number | null, before: number | null, days: number, { points = false, better = 0 } = {}): Delta {
+  if (now === null || before === null) return { change: null, text: t("no data for the previous {0} days", days), tone: "neutral", arrow: null };
+  let d: number;
+  let label: string;
+  const sign = (x: number) => `${x > 0 ? "+" : x < 0 ? "−" : "±"}${Math.abs(x)}`;
+  if (points) {
+    d = Math.round((now - before) * 100);
+    label = isOne(lang, Math.abs(d)) ? t("{0} pt", sign(d)) : t("{0} pts", sign(d));
+  } else if (before === 0) {
+    return { change: null, text: now === 0 ? t("same as the previous {0} days", days) : t("none in the previous {0} days", days), tone: "neutral", arrow: null };
+  } else {
+    d = Math.round(((now - before) / before) * 100);
+    label = `${sign(d)}%`;
+  }
+  return {
+    change: label,
+    text: t("vs previous {0} days", days),
+    tone: !d || !better ? "neutral" : d * better > 0 ? "better" : "worse",
+    arrow: d > 0 ? "up" : d < 0 ? "down" : "level",
+  };
+}
+
+/** One line of "Needs attention": how many, what, where it is dealt with, and a detail for one thing. */
+export interface AttentionLine {
+  kind: string;
+  count: number;
+  text: string;
+  link: { pageId: string; open?: string; query?: Record<string, string | number> } | null;
+  /** For a single thing: what the server said (folded as technical) or a line under it. */
+  detail?: string | null;
+  technical?: string | null;
+  /** The widgets not ready: the line opens their readiness lists. */
+  readiness?: WidgetReadiness[];
+}
+
+export interface AttentionInput {
+  attention: Overview["attention"];
+  notReady: WidgetReadiness[];
+  toApprove: McpServer[];
+  /** The health report's alerts: a source they already name is not listed again here. */
+  alerts: CapacityAlert[] | null;
+  can: (perm: string) => boolean;
+  days: number;
+}
+
+/** Names in a line: up to three, then how many more. */
+function names({ t, lang }: Words, list: readonly string[]): string {
+  if (list.length <= 3) return new Intl.ListFormat(lang, { type: "conjunction" }).format(list);
+  return t("{0} and {1} more", list.slice(0, 3).join(", "), list.length - 3);
+}
+
+/**
+ * What needs a person, one line per kind of problem: a kind with several things names them in one line, and a
+ * failed source the health report already explains is not listed again (C18).
+ */
+export function attentionLines(w: Words & { pauseText: (p: { at: string; by: string | null; mode: string }) => string; day: (iso: string) => string }, f: Formats, input: AttentionInput): AttentionLine[] {
+  const { t, lang } = w;
+  const { attention: a, notReady, toApprove, alerts, can, days } = input;
+  const reads = can("conversations:read");
+  const lines: AttentionLine[] = [];
+  const one = (n: number) => isOne(lang, n);
+
+  if (a.waitingHandoffs && reads)
+    lines.push({
+      kind: "waiting",
+      count: a.waitingHandoffs,
+      text: one(a.waitingHandoffs) ? t("1 visitor waiting for a person") : t("{0} visitors waiting for a person", f.num(a.waitingHandoffs)),
+      link: { pageId: "inbox" },
+    });
+  // The questions and answers themselves are in Insights only for roles that read conversations: others get the count.
+  if (a.knowledgeGaps)
+    lines.push({
+      kind: "gaps",
+      count: a.knowledgeGaps,
+      text: reads
+        ? one(a.knowledgeGaps)
+          ? t("1 question without an answer: write the answer")
+          : t("{0} questions without an answer: write the answers", f.num(a.knowledgeGaps))
+        : one(a.knowledgeGaps)
+          ? t("1 question without an answer")
+          : t("{0} questions without an answer", f.num(a.knowledgeGaps)),
+      link: reads ? { pageId: "insights", query: { days } } : null,
+    });
+  if (a.downvoted)
+    lines.push({
+      kind: "downvoted",
+      count: a.downvoted,
+      text: reads
+        ? one(a.downvoted)
+          ? t("1 answer rated not helpful: correct it")
+          : t("{0} answers rated not helpful: correct them", f.num(a.downvoted))
+        : one(a.downvoted)
+          ? t("1 answer rated not helpful")
+          : t("{0} answers rated not helpful", f.num(a.downvoted)),
+      link: reads ? { pageId: "insights", query: { days } } : null,
+    });
+  if (a.failedAnswers)
+    lines.push({
+      kind: "failed",
+      count: a.failedAnswers,
+      text: one(a.failedAnswers) ? t("1 answer failed with an error") : t("{0} answers failed with an error", f.num(a.failedAnswers)),
+      link: reads ? { pageId: "conversations" } : null,
+    });
+
+  // A source the health report explains (what it means, what to do) is not listed twice on the page.
+  const explained = new Set((alerts ?? []).filter((x) => x.code === "source_sync_failed" && x.target).map((x) => x.target!.id));
+  const sources = a.failedSources.filter((s) => !explained.has(s.id));
+  if (sources.length)
+    lines.push({
+      kind: "sources",
+      count: sources.length,
+      text: t("Knowledge sync failed: {0}", names(w, sources.map((s) => s.name))),
+      link: { pageId: "knowledge", open: sources.length === 1 ? sources[0]!.id : undefined },
+      technical: sources.length === 1 ? sources[0]!.error : null,
+    });
+  if (a.failedMcpServers.length)
+    lines.push({
+      kind: "mcp",
+      count: a.failedMcpServers.length,
+      text: t("MCP server not reachable: {0}", names(w, a.failedMcpServers.map((s) => s.name))),
+      link: { pageId: "mcp" },
+      technical: a.failedMcpServers.length === 1 ? a.failedMcpServers[0]!.error : null,
+    });
+  // New or changed tools are off until an Owner or Admin approves them as listed now.
+  const pending = toApprove.reduce((n, x) => n + (x.pendingTools ?? 0), 0);
+  if (pending)
+    lines.push({
+      kind: "tools",
+      count: pending,
+      text: one(pending)
+        ? t("1 tool to approve on {0}", names(w, toApprove.map((x) => x.title)))
+        : t("{0} tools to approve on {1}", f.num(pending), names(w, toApprove.map((x) => x.title))),
+      link: toApprove.length === 1 ? { pageId: "mcp", query: { tools: toApprove[0]!.id } } : { pageId: "mcp" },
+      detail: one(pending) ? t("The assistant does not use it until an Owner or Admin approves it.") : t("The assistant does not use them until an Owner or Admin approves them."),
+    });
+  // A model that retires or a key that expires: connect the next one before the day.
+  const expiring = a.expiringModels ?? [];
+  if (expiring.length) {
+    const first = expiring[0]!;
+    lines.push({
+      kind: "models",
+      count: expiring.length,
+      text:
+        expiring.length === 1
+          ? first.availability === "expired"
+            ? t("AI model past its end date: {0} ({1})", first.name, w.day(first.availableUntil))
+            : t("AI model available until {1}: {0}", first.name, w.day(first.availableUntil))
+          : t("AI models near or past their end date: {0}", names(w, expiring.map((m) => m.name))),
+      link: { pageId: "models" },
+      detail: t("Connect the next model before that date, then run the quality tests."),
+    });
+  }
+  // Paused widgets answer nobody until someone resumes them.
+  const paused = a.pausedWidgets ?? [];
+  if (paused.length) {
+    const first = paused[0]!;
+    lines.push({
+      kind: "paused",
+      count: paused.length,
+      text: paused.length === 1 ? t("Widget paused: {0}", first.name) : t("Widgets paused: {0}", names(w, paused.map((p) => p.name))),
+      link: { pageId: "widgets", open: paused.length === 1 ? first.id : undefined },
+      detail: paused.length === 1 ? w.pauseText({ at: first.pausedAt, by: first.pausedBy, mode: first.mode }) : null,
+    });
+  }
+  // One line for every widget not ready, opening their readiness lists (C18).
+  if (notReady.length) {
+    const items = notReady.reduce((n, r) => n + r.open.blocking, 0);
+    lines.push({
+      kind: "readiness",
+      count: notReady.length,
+      text: one(notReady.length)
+        ? one(items)
+          ? t("1 widget not ready (1 item to complete)")
+          : t("1 widget not ready ({0} items to complete)", f.num(items))
+        : one(items)
+          ? t("{0} widgets not ready (1 item to complete)", f.num(notReady.length))
+          : t("{0} widgets not ready ({1} items to complete)", f.num(notReady.length), f.num(items)),
+      link: null,
+      readiness: notReady,
+    });
+  }
+  return lines;
+}

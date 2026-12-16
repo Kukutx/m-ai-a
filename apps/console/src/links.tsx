@@ -48,10 +48,26 @@ export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(funct
       </Link>
     );
   }
+  const icon = <ExternalLink aria-hidden="true" className="ms-1 inline-block size-3.5 align-baseline" />;
+  // The icon stays with the last word: a line never starts with it alone. One outer span, so a
+  // flex parent (a button) sees one item and adds no gap inside the label.
+  const words = typeof children === "string" ? /^([\s\S]*?)(\S+)\s*$/.exec(children) : null;
   return (
     <a ref={ref} {...rest} href={classicHref({ pageId, open, query })} target="_blank" rel="noopener">
-      {children}
-      <ExternalLink aria-hidden="true" className="ms-1 inline-block size-3.5 align-baseline" />
+      {words ? (
+        <span>
+          {words[1]}
+          <span className="whitespace-nowrap">
+            {words[2]}
+            {icon}
+          </span>
+        </span>
+      ) : (
+        <>
+          {children}
+          {icon}
+        </>
+      )}
       <span className="sr-only"> {t("(classic console, new tab)")}</span>
     </a>
   );

@@ -200,6 +200,19 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     expect(theirs).not.toContain(ids.oldB);
     // Everyone else's export keeps every site.
     expect(await text(analystAll, "days=30")).toContain(ids.oldB);
+    // As a spreadsheet (1.0.52): the same conversations, one row per message under the header, as a file.
+    const r = await req("GET", "/v1/admin/conversations/export?days=30&format=csv&separator=semicolon", analystA);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toContain("text/csv");
+    expect(r.headers.get("content-disposition")).toMatch(/^attachment; filename="conversations-\d{4}-\d{2}-\d{2}\.csv"$/);
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    const [head, ...rows] = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes).slice(1).split("\r\n");
+    expect(head).toBe("conversation_id;conversation_title;conversation_started_at;widget_id;assistant_id;visitor;visitor_kind;message_id;message_at;written_by;team_member;message;status;rating;rating_comment;offered_person");
+    expect(rows.at(-1)).toBe("");
+    expect(rows.some((row) => row.startsWith(`"${ids.oldA}";`))).toBe(true);
+    expect(rows.join("\n")).not.toContain(ids.oldB);
+    expect(rows.join("\n")).not.toContain("TARI");
   });
 
   it("lets admins limit a person to some sites, and back to all", async () => {

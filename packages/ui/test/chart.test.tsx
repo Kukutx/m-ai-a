@@ -169,6 +169,20 @@ describe("decoration", () => {
     expect(svgs).toHaveLength(2);
     for (const svg of svgs) expect(svg.getAttribute("aria-hidden")).toBe("true");
   });
+
+  it("draws a share where more is worse in the attention colour, any other in the accent", () => {
+    const { container } = render(
+      <>
+        <ProgressRing value={0.4} />
+        <ProgressRing value={0.4} tone="attention" />
+      </>,
+    );
+    const [good, bad] = [...container.querySelectorAll("svg")];
+    expect([good!.dataset.tone, bad!.dataset.tone]).toEqual(["accent", "attention"]);
+    expect(good!.classList.contains("text-chart-1")).toBe(true);
+    expect(bad!.classList.contains("text-attention")).toBe(true);
+    expect(bad!.classList.contains("text-chart-1")).toBe(false);
+  });
 });
 
 describe("trend", () => {
