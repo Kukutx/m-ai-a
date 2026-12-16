@@ -1,7 +1,7 @@
 // Shared building blocks: DOM helper, numbers, API client and its errors, dialogs, unsaved-changes guard,
 // form fields, icons, theme and language pickers.
 import { LANG, LANGS, setLang, tx } from "./i18n.js";
-import { contactHref, currentBrand, PRODUCT_NAME, useBrand } from "./brand.js";
+import { brandLogo, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
 
 export const KEY = "m-ai-a-admin-key";
@@ -979,13 +979,16 @@ export function icon(name) {
   return svg;
 }
 /**
- * The organization's name and logo (Settings), or the product's. `subtitle` is the default line under
- * the name (none in the mobile bar); `b` draws another brand, for a preview.
+ * The organization's name and logo (Settings), else the installation's mark, else the product's (brandName,
+ * brandLogo); a logo that does not load gives way to the built-in icon. `subtitle` is the default line under the name
+ * (none in the mobile bar); `b` draws another brand, for a preview.
  */
 export function brand(subtitle, b = currentBrand()) {
-  const mark = b.logo ? h("span", { class: "mark logo" }, h("img", { src: b.logo, alt: "" })) : h("span", { class: "mark" }, icon("logo"));
+  const logo = brandLogo(b);
+  const builtIn = () => h("span", { class: "mark" }, icon("logo"));
+  const mark = logo ? h("span", { class: "mark logo" }, h("img", { src: logo, alt: "", onerror: () => mark.replaceWith(builtIn()) })) : builtIn();
   const sub = subtitle ? b.subtitle || subtitle : null;
-  return h("div", { class: "brand", "data-subtitle": subtitle ?? "" }, mark, h("span", { class: "brand-text" }, b.name || PRODUCT_NAME, sub ? h("small", { text: sub }) : null));
+  return h("div", { class: "brand", "data-subtitle": subtitle ?? "" }, mark, h("span", { class: "brand-text" }, brandName(b), sub ? h("small", { text: sub }) : null));
 }
 
 /** "Need help? …" with the support contact set in Settings; empty and hidden without one. */

@@ -36,6 +36,7 @@ import {
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
 import { ChevronsUpDown, KeyRound, LogOut, UserRound } from "lucide-react";
+import { brandLogos, brandName, useTabIcon } from "../brand";
 import { useThemeChoice } from "../prefs";
 import { useSession } from "../session/session";
 import { BrandMark } from "../signin/AuthLayout";
@@ -65,6 +66,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const themeName = (me?.brand as { theme?: string | null } | undefined)?.theme;
   React.useEffect(() => setThemeName(themeName), [themeName]);
   React.useEffect(() => setBrandAccent(accent, theme), [accent, theme]);
+  useTabIcon(me ? brandLogos(me.brand) : []);
   if (!me) return null;
 
   return (
@@ -86,13 +88,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** The organisation's mark and name; with no logo, the name alone. */
+/** The organisation's mark and name, else the installation's, else the product's name (brandName, brandLogos); with no logo, the name alone. */
 function Brand({ me }: { me: Me }) {
   const { t } = useI18n();
-  const name = me.brand.name ?? "m-ai-a";
+  const name = brandName(me.brand);
   return (
     <div className="flex min-w-0 items-center gap-2.75">
-      <BrandMark logoUrl={me.brand.logo} className="size-8.5" />
+      <BrandMark sources={brandLogos(me.brand)} className="size-8.5" />
       <div className="grid min-w-0 leading-tight">
         <span className="truncate font-heading text-lg font-bold text-heading">{name}</span>
         <span className="truncate text-xs text-muted-foreground">{me.brand.subtitle ?? t("Admin console")}</span>

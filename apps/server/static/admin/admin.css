@@ -266,6 +266,8 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .login-intro .brand .mark{width:2.5rem;height:2.5rem;border-radius:var(--radius-control)}
 .login-intro .brand small{font-family:var(--font-text);font-size:.75rem;font-weight:500}
 .login-logo{display:flex;align-items:center;gap:.75rem}
+.login-org{display:flex;align-items:center;gap:.625rem;margin:0 0 1.25rem;font-family:var(--font-heading);font-size:var(--text-lg);font-weight:700;line-height:1.2;color:var(--ink);overflow-wrap:anywhere}
+.login-org img{display:block;width:auto;height:auto;max-width:10rem;max-height:2.25rem}
 .login-logo img{display:block;height:2.5rem;width:auto;max-width:100%}
 .login-logo-name{font-family:var(--font-heading);font-size:var(--text-2xl);font-weight:700;line-height:1;color:var(--ink);letter-spacing:-.01em;overflow-wrap:anywhere}
 .login-text{max-width:25rem;margin:auto 0}

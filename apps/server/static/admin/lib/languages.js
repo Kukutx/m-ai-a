@@ -95,11 +95,13 @@ let bars = 0;
  * - mainLanguage(): the language of the main texts, or null (the tab then reads "Main texts");
  * - version(code): the fields of a version, { el, missing(), onScreen(), refresh(mainLanguage) } and what the form reads;
  * - beforeAdd(): false when no version can be added yet (it says why);
- * - onSelect(code): a tab was chosen (null: the main texts).
+ * - onSelect(code): a tab was chosen (null: the main texts);
+ * - languages(): the languages "Add a language" offers, as [code, own name] (default: the chat's interface languages);
+ * - note, allAdded: what the bar says about who reads which texts, and when every language has texts (default: the chat's).
  * Returns { el, versions() (language → version, in tab order), current() (the open tab's language, null for the main
  * texts), refresh(), reveal(control) }.
  */
-export function languageBar({ legend, main, codes, mainLanguage, version, beforeAdd = () => true, onSelect = null }) {
+export function languageBar({ legend, main, codes, mainLanguage, version, beforeAdd = () => true, onSelect = null, languages = interfaceLanguages, note = null, allAdded = null }) {
   const id = `langs-${++bars}`;
   const list = h("div", { class: "lang-tabs", role: "tablist", "aria-label": tx("Languages of these texts") });
   const pages = [];
@@ -113,7 +115,7 @@ export function languageBar({ legend, main, codes, mainLanguage, version, before
     h("legend", { text: legend }),
     h("div", { class: "lang-bar" }, list, add),
     menu,
-    h("p", { class: "small muted lang-note", text: tx("Visitors whose language has its own texts read them; everyone else reads the main texts.") }),
+    h("p", { class: "small muted lang-note", text: note ?? tx("Visitors whose language has its own texts read them; everyone else reads the main texts.") }),
     panels,
   );
   const changed = () => root.dispatchEvent(new Event("change", { bubbles: true }));
@@ -184,7 +186,7 @@ export function languageBar({ legend, main, codes, mainLanguage, version, before
     if (!beforeAdd()) return;
     // The main texts' language is not offered: its texts are the main ones. Auto counts as the installation's.
     const taken = new Set([...versions.keys(), mainLanguage() ?? installationLanguage()]);
-    const left = interfaceLanguages().filter(([code]) => !taken.has(code));
+    const left = languages().filter(([code]) => !taken.has(code));
     choices.replaceChildren(
       ...(left.length
         ? left.map(([code, name]) =>
@@ -203,7 +205,7 @@ export function languageBar({ legend, main, codes, mainLanguage, version, before
               },
             }),
           )
-        : [h("span", { class: "small muted", text: tx("Every language the chat has an interface for already has texts here.") })]),
+        : [h("span", { class: "small muted", text: allAdded ?? tx("Every language the chat has an interface for already has texts here.") })]),
     );
     menu.hidden = false;
     add.setAttribute("aria-expanded", "true");

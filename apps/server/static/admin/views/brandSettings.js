@@ -1,5 +1,5 @@
 // ------------------------------------------------------------------ settings: console look (brand)
-import { accentContrast, accentTokens, currentTheme, darkTheme, LOGO_MAX_BYTES, LOGO_TYPES, PRODUCT_NAME, rememberBrand } from "../lib/brand.js";
+import { accentContrast, accentTokens, brandName, currentBrand, currentTheme, darkTheme, LOGO_MAX_BYTES, LOGO_TYPES, rememberBrand } from "../lib/brand.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { api, brand, busy, busySubmit, confirmAction, errorNotice, field, fmtNumber, guardUnsaved, h, notice, setBrand, supportLine } from "../lib/ui.js";
@@ -32,8 +32,11 @@ export function brandCard(saved) {
   let logo = saved.logo;
   let logoChanged = false;
   let accent = saved.accentColor;
+  // Without a name or logo of its own the console shows the installation's mark (its sign-in page's), else the product's.
+  const page = currentBrand().page;
+  const withPage = (b) => ({ ...b, page });
   // Named by their place in the API's body, so a refused save marks the field at fault.
-  const name = h("input", { name: "brand.name", value: saved.name ?? "", maxlength: 60, placeholder: PRODUCT_NAME });
+  const name = h("input", { name: "brand.name", value: saved.name ?? "", maxlength: 60, placeholder: brandName({ page }) });
   const subtitle = h("input", { name: "brand.subtitle", value: saved.subtitle ?? "", maxlength: 60, placeholder: tx("Admin console") });
   const contact = h("input", { name: "brand.supportContact", value: saved.supportContact ?? "", maxlength: 120, placeholder: tx("e.g. IT help desk, ext. 1234") });
   const msg = h("div");
@@ -89,7 +92,13 @@ export function brandCard(saved) {
 
   function update() {
     const d = draft();
-    logoBox.replaceChildren(d.logo ? h("img", { src: d.logo, alt: tx("Current logo") }) : h("span", { class: "muted small", text: tx("Built-in icon") }));
+    logoBox.replaceChildren(
+      d.logo
+        ? h("img", { src: d.logo, alt: tx("Current logo") })
+        : page?.logo
+          ? h("img", { src: page.logo, alt: tx("The sign-in page's logo"), onerror: (e) => e.currentTarget.replaceWith(h("span", { class: "muted small", text: tx("Built-in icon") })) })
+          : h("span", { class: "muted small", text: tx("Built-in icon") }),
+    );
     removeLogo.hidden = !d.logo;
     // Warnings for the light theme; the dark theme picks a readable shade by itself.
     const c = d.accentColor ? accentContrast(d.accentColor) : null;
@@ -106,7 +115,7 @@ export function brandCard(saved) {
     const t = d.accentColor ? accentTokens(d.accentColor)[darkTheme() ? "dark" : "light"] : null;
     preview.style.cssText = t ? Object.entries(t).map(([k, v]) => `${k}:${v}`).join(";") : "";
     preview.replaceChildren(
-      h("div", { class: "brand-preview-side" }, brand(tx("Admin console"), d), h("span", { class: "nav-item", "aria-current": "page" }, tx("Settings"))),
+      h("div", { class: "brand-preview-side" }, brand(tx("Admin console"), withPage(d)), h("span", { class: "nav-item", "aria-current": "page" }, tx("Settings"))),
       h("div", { class: "brand-preview-main" }, h("span", { class: "btn primary" }, tx("Save")), d.supportContact ? supportLine(d) : h("p", { class: "small muted", text: tx("No support contact.") })),
     );
   }
@@ -116,7 +125,7 @@ export function brandCard(saved) {
   async function save(body, done) {
     try {
       const r = await api("PATCH", "/settings", { brand: body });
-      setBrand(r.brand, "console");
+      setBrand(withPage(r.brand), "console");
       refreshSignInCache();
       clean();
       done(r.brand);
@@ -152,7 +161,7 @@ export function brandCard(saved) {
       h(
         "div",
         { class: "two" },
-        field(tx("Name"), name, tx("Shown in the menu, on the sign-in page and in the browser tab. Empty: {0}.", PRODUCT_NAME)),
+        field(tx("Name"), name, tx("Shown in the menu, on the sign-in page and in the browser tab. Empty: {0}.", brandName({ page }))),
         field(tx("Subtitle"), subtitle, tx("The line under the name. Empty: \"Admin console\" in each person's language.")),
       ),
       // Logo and colour are groups of controls, shown unboxed like the fields beside them.
@@ -163,7 +172,18 @@ export function brandCard(saved) {
           "fieldset",
           { class: "field" },
           h("legend", { text: tx("Logo or icon") }),
-          h("div", { class: "logo-field" }, logoBox, h("div", {}, h("div", { class: "row" }, choose, removeLogo, file), h("p", { class: "hint", text: tx("PNG, JPEG or WebP, up to {0} KB. A square image works best. Also used as the icon of the browser tab.", fmtNumber(LOGO_MAX_BYTES / 1024)) }))),
+          h(
+            "div",
+            { class: "logo-field" },
+            logoBox,
+            h(
+              "div",
+              {},
+              h("div", { class: "row" }, choose, removeLogo, file),
+              h("p", { class: "hint", text: tx("PNG, JPEG or WebP, up to {0} KB. A square image works best. Also used as the icon of the browser tab.", fmtNumber(LOGO_MAX_BYTES / 1024)) }),
+              page?.logo ? h("p", { class: "hint", text: tx("Without one: the logo of the sign-in page.") }) : null,
+            ),
+          ),
           logoMsg,
         ),
         h(

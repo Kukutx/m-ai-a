@@ -65,7 +65,7 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
     built.push(s);
     return createApp(s);
   };
-  const EMPTY = { title: null, text: null, logo: null, logoName: null, mascot: null, background: null, serviceText: null, serviceLogo: null, poweredByName: null, poweredByLogo: null };
+  const EMPTY = { title: null, text: null, logo: null, logoName: null, mascot: null, background: null, serviceText: null, serviceLogo: null, poweredByName: null, poweredByLogo: null, language: null, texts: {} };
 
   beforeAll(async () => {
     sql = createSql(DB!, 5);
@@ -104,6 +104,32 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
     // Before signing in, the page reads them (no other settings come with them).
     const brand = (await call(app, null, "GET", "/auth/brand")).body;
     expect(brand.page).toMatchObject({ title: "Gestisci l'assistente", text: "Accedi per continuare.", logo: "/immagini/logo.png", mascot: null });
+  });
+
+  it("keeps the texts' language and their versions in other languages; texts saved without one are in the installation's (1.0.52)", async () => {
+    // Saved before 1.0.52: no language named, so the installation's (DEFAULT_LANGUAGE, "en" here) applies.
+    expect((await admin("GET", "/settings/sign-in-page")).page).toMatchObject({ title: "Gestisci l'assistente", language: null, texts: {} });
+    expect((await call(app, null, "GET", "/auth/brand")).body).toMatchObject({ language: "en", page: { language: null } });
+    const versions = { en: { title: "Manage the assistant", serviceText: "A service of Example" }, zh: { text: "登录后继续。" } };
+    const saved = await admin("PATCH", "/settings/sign-in-page", { language: "it", texts: versions });
+    expect(saved.page).toMatchObject({ title: "Gestisci l'assistente", language: "it", texts: versions });
+    // Another field alone keeps them; the versions are replaced as a whole, and null removes them.
+    expect((await admin("PATCH", "/settings/sign-in-page", { logoName: "M-AI-A" })).page).toMatchObject({ language: "it", texts: versions });
+    expect((await call(app, null, "GET", "/auth/brand")).body.page).toMatchObject({ language: "it", texts: versions, logoName: "M-AI-A" });
+    expect((await admin("PATCH", "/settings/sign-in-page", { texts: { en: { title: "Welcome" } } })).page.texts).toEqual({ en: { title: "Welcome" } });
+    for (const body of [{ language: "it-IT" }, { language: "" }, { texts: { "en-GB": { title: "Hi" } } }, { texts: { en: { title: "x".repeat(81) } } }, { texts: { en: { text: "" } } }]) {
+      const r = await call(app, adminKey, "PATCH", "/v1/admin/settings/sign-in-page", body);
+      expect(r.status, JSON.stringify(body)).toBe(400);
+    }
+    // Signed in, the consoles read the installation's mark from it (their menu and tab when the organization has none).
+    expect((await admin("GET", "/me")).brand.page).toMatchObject({ logoName: "M-AI-A", logo: "/immagini/logo.png", language: "it" });
+    expect((await admin("PATCH", "/settings/sign-in-page", { language: null, texts: null, logoName: null })).page).toMatchObject({ language: null, texts: {}, logoName: null });
+  });
+
+  it("reads a stored version that no longer passes the checks as not set, keeping the others", async () => {
+    await sql`UPDATE instance_settings SET value = value || ${sql.json({ texts: { en: { title: "Welcome" }, de: { title: "x".repeat(300) }, "EN-gb": { title: "Hi" } } })} WHERE key = 'sign-in-page'`;
+    expect((await admin("GET", "/settings/sign-in-page")).page.texts).toEqual({ en: { title: "Welcome" } });
+    await admin("PATCH", "/settings/sign-in-page", { texts: null });
   });
 
   it("takes images only from this server, and texts that fit on the page", async () => {

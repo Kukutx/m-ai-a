@@ -1,7 +1,8 @@
 /**
  * The console's sign-in page for the whole installation (1.0.51): the texts beside the form, the images (addresses on
  * this server, hosted by the installation) and the lines about who provides the service. In instance_settings under
- * 'sign-in-page'; empty by default (the product's generic texts, no images). The same rules as the vendor details:
+ * 'sign-in-page'; empty by default (the product's generic texts, no images). Its texts are in `language` (null: the
+ * installation's), with versions in other languages in `texts` (1.0.52). The same rules as the vendor details:
  * the installation's only tenant changes it while the platform API is off, else the platform operator.
  */
 import { SignInPagePatch, type SignInPage, type SignInPageView } from "@m-ai-a/protocol";
@@ -23,16 +24,28 @@ export const EMPTY_SIGN_IN_PAGE: SignInPage = {
   serviceLogo: null,
   poweredByName: null,
   poweredByLogo: null,
+  language: null,
+  texts: {},
 };
 const FIELDS = Object.keys(EMPTY_SIGN_IN_PAGE) as (keyof SignInPage)[];
 
-/** A stored page; a field that no longer passes the checks counts as not set. */
+/**
+ * A stored page; a field that no longer passes the checks counts as not set, and so does a language's version (the
+ * others stay). Texts saved before 1.0.52 have no `language`: they are in the installation's (null).
+ */
 export function toSignInPage(raw: unknown): SignInPage {
-  const out: SignInPage = { ...EMPTY_SIGN_IN_PAGE };
+  const out: SignInPage = { ...EMPTY_SIGN_IN_PAGE, texts: {} };
   const stored = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   for (const key of FIELDS) {
+    if (key === "texts") continue;
     const r = SignInPagePatch.shape[key].safeParse(stored[key] ?? null);
     if (r.success && r.data !== undefined) (out as Record<string, unknown>)[key] = r.data;
+  }
+  const versions = stored.texts && typeof stored.texts === "object" ? Object.entries(stored.texts as Record<string, unknown>) : [];
+  for (const [code, version] of versions) {
+    const r = SignInPagePatch.shape.texts.safeParse({ [code]: version });
+    const v = r.success ? r.data?.[code] : undefined;
+    if (v && Object.keys(v).length) out.texts![code] = v;
   }
   return out;
 }
