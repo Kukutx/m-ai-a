@@ -17,7 +17,13 @@ let currentTheme: () => string;
 let accentVars: (colors: Vars, names: readonly string[]) => Vars;
 let attribute: string | null = null;
 let shadeForWhite: (hex: string) => string;
-let cleanBrand: (b: unknown) => { page: Record<string, string> | null };
+let cleanBrand: (b: unknown) => { page: Record<string, unknown> | null; language: string | null };
+type Brand = { name?: string | null; logo?: string | null; page?: Record<string, unknown> | null; language?: string | null };
+let brandName: (b: Brand) => string;
+let brandLogos: (b: Brand) => string[];
+let signInTexts: (b: Brand, lang: string) => { title: string | null; text: string | null; serviceText: string | null };
+let tabIcon: (sources: (string | null | undefined)[], done?: (href: string) => void) => void;
+let PRODUCT_NAME: string;
 
 const ADMIN = join(import.meta.dirname, "..", "static", "admin");
 
@@ -27,7 +33,7 @@ beforeAll(async () => {
   g.document ??= { documentElement: { getAttribute: (name: string) => (name === "data-console-theme" ? attribute : null) } };
   Object.defineProperty(globalThis, "navigator", { value: { languages: ["en"], language: "en" }, configurable: true });
   // @ts-expect-error plain browser module without types
-  ({ accentTokens, brandCss, accentContrast, currentTheme, shadeForWhite, cleanBrand } = await import("../static/admin/lib/brand.js"));
+  ({ accentTokens, brandCss, accentContrast, currentTheme, shadeForWhite, cleanBrand, brandName, brandLogos, signInTexts, tabIcon, PRODUCT_NAME } = await import("../static/admin/lib/brand.js"));
   // @ts-expect-error plain browser module without types
   ({ accentVars } = await import("../static/admin/lib/themeVars.js"));
 });
@@ -121,5 +127,89 @@ describe("an organisation's colour in the classic console", () => {
     expect(c.page).toBeCloseTo(Math.min(tokens.contrast("#ffe600", light.background), tokens.contrast("#ffe600", light.card)), 5);
     expect(c.page).toBeLessThan(4.5);
     expect(c.text).toBeCloseTo(tokens.contrast("#ffe600", light["primary-foreground"]), 5);
+  });
+});
+
+describe("the console's name and icon (1.0.52)", () => {
+  const page = { logo: "/immagini/marchio.png", logoName: "Marchio" };
+  const orgLogo = "data:image/png;base64,iVBORw0KGgo=";
+
+  it("are the organization's, else the installation's mark, else the product's, each on its own", () => {
+    expect(PRODUCT_NAME).toBe("M-AI-A");
+    const brand = (b: unknown) => cleanBrand(b) as Brand;
+    expect(brandName(brand({ name: "Comune di Esempio", page }))).toBe("Comune di Esempio");
+    expect(brandName(brand({ page }))).toBe("Marchio");
+    expect(brandName(brand({ page: { logo: page.logo } }))).toBe("M-AI-A");
+    expect(brandName(brand({}))).toBe("M-AI-A");
+    // Tried in turn (the menu and the tab): the organization's logo, then the installation's mark.
+    expect(brandLogos(brand({ logo: orgLogo, page }))).toEqual([orgLogo, page.logo]);
+    // The sign-in page gets the organization's logo as an address.
+    expect(brandLogos(brand({ logoUrl: "/auth/brand/logo?v=1", page }))).toEqual(["/auth/brand/logo?v=1", page.logo]);
+    expect(brandLogos(brand({ name: "Comune di Esempio", page }))).toEqual([page.logo]);
+    expect(brandLogos(brand({ page: { logoName: "Marchio" } }))).toEqual([]);
+  });
+
+  it("put in the tab the first picture that loads, and the built-in icon when none does", async () => {
+    const link = { href: "", type: "", removeAttribute(name: string) { if (name === "type") this.type = ""; } };
+    const doc = globalThis.document as unknown as { querySelector?: (s: string) => unknown };
+    const before = doc.querySelector;
+    doc.querySelector = (selector: string) => (selector === "link[rel=icon]" ? link : null);
+    const loads = new Set([orgLogo, page.logo]);
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(value: string) {
+        setTimeout(() => (loads.has(value) ? this.onload?.() : this.onerror?.()));
+      }
+    }
+    const g = globalThis as Record<string, unknown>;
+    const image = g.Image;
+    g.Image = FakeImage;
+    const icon = (sources: (string | null | undefined)[]) => new Promise<string>((resolve) => tabIcon(sources, resolve));
+    try {
+      expect(await icon([orgLogo, page.logo])).toBe(orgLogo);
+      expect(link.type).toBe("image/png");
+      expect(await icon([null, page.logo])).toBe(page.logo);
+      expect(link.type).toBe("");
+      // A picture that does not load gives way to the next, then to the built-in icon.
+      expect(await icon(["/immagini/mancante.png", page.logo])).toBe(page.logo);
+      expect(await icon(["/immagini/mancante.png", null])).toBe("./icon.svg");
+      expect(link.type).toBe("image/svg+xml");
+      expect(await icon([])).toBe("./icon.svg");
+    } finally {
+      g.Image = image;
+      doc.querySelector = before;
+    }
+  });
+});
+
+describe("the sign-in page's texts in the person's language (1.0.52)", () => {
+  const italian = { title: "Benvenuti", text: "Accedi per configurare M-AI-A.", serviceText: "Un servizio di Esempio", logoName: "M-AI-A" };
+  const texts = (page: Record<string, unknown>, language: string | null, lang: string) => signInTexts(cleanBrand({ page, language }) as Brand, lang);
+  const none = { title: null, text: null, serviceText: null };
+
+  it("are the main texts only in their own language, and nothing (the console's own) in another", () => {
+    expect(texts({ ...italian, language: "it" }, "en", "it")).toEqual({ title: "Benvenuti", text: "Accedi per configurare M-AI-A.", serviceText: "Un servizio di Esempio" });
+    expect(texts({ ...italian, language: "it" }, "en", "en")).toEqual(none);
+    expect(texts({ ...italian, language: "it" }, "en", "zh")).toEqual(none);
+  });
+
+  it("are in the installation's language when the page names none, as saved before 1.0.52", () => {
+    expect(texts(italian, "it", "it").title).toBe("Benvenuti");
+    expect(texts(italian, "it", "en")).toEqual(none);
+    expect(texts(italian, "en", "en").title).toBe("Benvenuti");
+    expect(texts(italian, "en", "it")).toEqual(none);
+  });
+
+  it("take a language's own version, field by field, and never the main text in its place", () => {
+    const page = { ...italian, language: "it", texts: { en: { title: "Welcome" }, zh: { title: "欢迎", text: "登录", serviceText: "示例的服务" } } };
+    expect(texts(page, "en", "en")).toEqual({ title: "Welcome", text: null, serviceText: null });
+    expect(texts(page, "en", "zh")).toEqual({ title: "欢迎", text: "登录", serviceText: "示例的服务" });
+    expect(texts(page, "en", "it").title).toBe("Benvenuti");
+  });
+
+  it("keep only versions of the right shape", () => {
+    const page = cleanBrand({ page: { language: "IT", texts: { en: { title: "Welcome", other: "x" }, "en-GB": { title: "Hi" }, zh: { title: "" }, de: { title: "x".repeat(81) } } } }).page;
+    expect(page).toEqual({ texts: { en: { title: "Welcome" } } });
   });
 });

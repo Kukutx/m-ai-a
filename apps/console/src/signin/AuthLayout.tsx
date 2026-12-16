@@ -3,11 +3,13 @@
  * beside the form (the installation's sign-in page, else the product's own), one card with the step, help, "Powered
  * by" and the language, and the installation's picture with a greeting. On phones the texts and a small picture
  * head the page and the card rises from the bottom. Every image is the installation's and optional: without them the
- * page is complete (two columns, no background).
+ * page is complete (two columns, no background). The texts are the installation's in the person's language, else the
+ * console's own in it (signInPageTexts): never two languages on one page. The installation's mark stays when the
+ * organisation has its own name or logo: those head the card, as a tenant's brand on a product's sign-in page.
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { SignInBrand, SignInPage } from "@m-ai-a/protocol";
+import { signInPageTexts, type SignInBrand, type SignInPage } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { IconTile } from "@m-ai-a/ui/components/icon-tile";
@@ -15,6 +17,7 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { ChevronLeft } from "lucide-react";
+import { brandLogos, brandName, useTabIcon } from "../brand";
 import { useThemeChoice } from "../prefs";
 import { api } from "../session/api";
 import { PrefsMenu } from "../shell/PrefsMenu";
@@ -45,12 +48,28 @@ function returningHere(): boolean {
 }
 
 /**
- * The organisation's logo beside its name (Settings, branding), drawn as it comes: a mark with its own shape.
- * Without one, nothing: the name stands alone and the layout closes up (no letter in a box).
+ * The logo beside the name, drawn as it comes (a mark with its own shape): the first of `sources` that loads (the
+ * organisation's, then the installation's mark, brandLogos). Without one, nothing: the name stands alone and the
+ * layout closes up (no letter in a box).
  */
-export function BrandMark({ logoUrl, className = "size-10" }: { logoUrl?: string | null; className?: string }) {
-  if (!logoUrl) return null;
-  return <img src={logoUrl} alt="" className={`${className} shrink-0 object-contain`} />;
+export function BrandMark({ sources, className = "size-10", alt = "", onMissing }: { sources: readonly string[]; className?: string; alt?: string; onMissing?: () => void }) {
+  const [failed, setFailed] = React.useState(0);
+  const key = sources.join("\n");
+  React.useEffect(() => setFailed(0), [key]);
+  const src = sources[failed];
+  if (!src) return null;
+  return (
+    <img
+      key={src}
+      src={src}
+      alt={alt}
+      className={`${className} shrink-0 object-contain`}
+      onError={() => {
+        if (failed + 1 >= sources.length) onMissing?.();
+        setFailed((n) => n + 1);
+      }}
+    />
+  );
 }
 
 /**
@@ -98,12 +117,14 @@ export interface StepHead {
 }
 
 export function AuthLayout({ title, description, back, icon, tone = "brand", bubble, wide = false, children }: StepHead & { children: React.ReactNode }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const preview = React.useContext(Preview);
   const live = useSignInBrand().data as SignInLook | undefined;
   const brand = preview?.brand ?? live;
   const page = brand?.page ?? {};
-  const name = brand?.name ?? "m-ai-a";
+  const name = brandName(brand);
+  const texts = signInPageTexts(page, brand?.language, lang);
+  useTabIcon(brand ? brandLogos(brand) : []);
   const [theme] = useThemeChoice();
   const accent = brand?.accentColor ?? null;
   const themeName = brand?.theme;
@@ -128,24 +149,38 @@ export function AuthLayout({ title, description, back, icon, tone = "brand", bub
     document.title = `${title} · ${name}`;
   }, [title, name]);
 
-  // The mark above the texts: the organisation's own name (and logo) when it has them, else the installation's logo.
-  const own = !!(brand?.logoUrl || brand?.name);
+  // The mark above the texts: the installation's logo (with its name) when it has one, else the organisation's own name
+  // and logo, else the product's. The organisation's own name and logo then head the card instead.
+  const [orgLogoMissing, setOrgLogoMissing] = React.useState(false);
+  React.useEffect(() => setOrgLogoMissing(false), [brand?.logoUrl]);
+  const orgLogo = brand?.logoUrl && !orgLogoMissing ? brand.logoUrl : null;
+  const own = !!(orgLogo || brand?.name);
+  // An organisation's logo without its name says what it is; with the name beside it, it is decoration.
+  const orgLogoAlt = brand?.name ? "" : t("Organization logo");
   const [logoMissing, setLogoMissing] = React.useState(false);
-  const mark =
-    !own && page.logo && !logoMissing ? (
-      <div className="flex items-center gap-3">
-        <PageImage src={page.logo} alt={page.logoName ? "" : name} className="h-8 w-auto max-w-50 md:h-10" onMissing={() => setLogoMissing(true)} />
-        {page.logoName ? <span className="font-heading text-2xl font-bold text-heading md:text-3xl">{page.logoName}</span> : null}
+  React.useEffect(() => setLogoMissing(false), [page.logo]);
+  const installationMark = !!page.logo && !logoMissing;
+  const mark = installationMark ? (
+    <div className="flex items-center gap-3">
+      <PageImage src={page.logo!} alt={page.logoName ? "" : brandName({ page })} className="h-8 w-auto max-w-50 md:h-10" onMissing={() => setLogoMissing(true)} />
+      {page.logoName ? <span className="font-heading text-2xl font-bold text-heading md:text-3xl">{page.logoName}</span> : null}
+    </div>
+  ) : (
+    <div className="flex items-center gap-3">
+      <BrandMark sources={brandLogos({ logoUrl: brand?.logoUrl })} alt={orgLogoAlt} />
+      <div className="leading-tight">
+        <div className="font-heading text-lg font-bold text-heading">{name}</div>
+        <div className="text-sm text-muted-foreground">{t("Admin console")}</div>
       </div>
-    ) : (
-      <div className="flex items-center gap-3">
-        <BrandMark logoUrl={brand?.logoUrl} />
-        <div className="leading-tight">
-          <div className="font-heading text-lg font-bold text-heading">{name}</div>
-          <div className="text-sm text-muted-foreground">{t("Admin console")}</div>
-        </div>
+    </div>
+  );
+  const organisation =
+    installationMark && own ? (
+      <div data-organisation="" className="mb-5 flex items-center gap-2.5 font-heading text-lg font-bold text-heading">
+        <BrandMark sources={brandLogos({ logoUrl: brand?.logoUrl })} className="h-9 w-auto max-w-40" alt={orgLogoAlt} onMissing={() => setOrgLogoMissing(true)} />
+        {brand?.name ? <span className="min-w-0 break-words">{brand.name}</span> : null}
       </div>
-    );
+    ) : null;
   const powered = page.poweredByName || page.poweredByLogo;
   const [poweredLogoMissing, setPoweredLogoMissing] = React.useState(false);
 
@@ -171,13 +206,14 @@ export function AuthLayout({ title, description, back, icon, tone = "brand", bub
             {/* A long line wraps inside the label (phones, large text) instead of running past it. */}
             <span className="whitespace-normal">{brand?.subtitle ?? t("Admin console")}</span>
           </Badge>
-          <p className="mt-2.5 font-heading text-xl font-bold text-heading max-md:leading-tight md:mt-4.5 md:text-4xl">{page.title ?? t("Manage your digital assistant")}</p>
-          <p className="mt-3 hidden text-lg text-foreground md:block">{page.text ?? t("Sign in to set up the assistant and follow its work.")}</p>
+          <p className="mt-2.5 font-heading text-xl font-bold text-heading max-md:leading-tight md:mt-4.5 md:text-4xl">{texts.title ?? t("Manage your digital assistant")}</p>
+          <p className="mt-3 hidden text-lg text-foreground md:block">{texts.text ?? t("Sign in to set up the assistant and follow its work.")}</p>
         </div>
-        {page.serviceText || page.serviceLogo ? (
+        {/* The service's logo is decorative, as in the classic console: the mark's name (logoName) is not its name. */}
+        {texts.serviceText || page.serviceLogo ? (
           <p className="hidden items-center gap-3.5 text-sm text-muted-foreground md:flex">
-            {page.serviceLogo ? <PageImage src={page.serviceLogo} alt={page.serviceText ? "" : (page.logoName ?? "")} className={cn("h-6.5 w-auto max-w-40", INVERT_IN_DARK)} /> : null}
-            {page.serviceText ? <span>{page.serviceText}</span> : null}
+            {page.serviceLogo ? <PageImage src={page.serviceLogo} alt="" className={cn("h-6.5 w-auto max-w-40", INVERT_IN_DARK)} /> : null}
+            {texts.serviceText ? <span>{texts.serviceText}</span> : null}
           </p>
         ) : null}
       </header>
@@ -187,6 +223,7 @@ export function AuthLayout({ title, description, back, icon, tone = "brand", bub
         className="relative -mt-4.5 flex flex-col items-center rounded-t-2xl bg-card px-5.5 pt-7.5 pb-8.5 shadow-sm md:col-start-2 md:row-span-2 md:row-start-1 md:mt-0 md:rounded-2xl md:px-9.5 md:pt-10 md:pb-7 md:shadow-xl xl:row-span-1"
       >
         <div ref={cardRef} className={cn("w-full", wide ? "max-w-120" : "max-w-100")}>
+          {organisation}
           {back ? (
             <Button wrap type="button" variant="link" size="inline" className="mb-4.5" onClick={back.onClick}>
               <ChevronLeft aria-hidden="true" />

@@ -2,7 +2,7 @@
 // Models this tenant connects itself (a cloud API key or its own model server), and which model
 // serves each alias. Models from the server's configuration are listed but changed there.
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { address, api, busy, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDuration, guardUnsaved, h, headRow, modal, notice, present, safely, showError, technicalDetails, viewerZone } from "../lib/ui.js";
+import { address, api, busy, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDuration, guardUnsaved, h, headRow, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, viewerZone } from "../lib/ui.js";
 import { allowed } from "../lib/auth.js";
 import { route } from "../lib/nav.js";
 import { fmtDay } from "../lib/readiness.js";
@@ -414,10 +414,10 @@ function modelForm(x, names, markings, first) {
   let preset = x ? presetOf(x) : PRESETS[0];
   const f = {
     preset: h("select", { name: "provider" }, PRESETS.map((p) => h("option", { value: p.id, text: presetLabel(p), selected: p === preset }))),
-    name: h("input", { name: "name", value: x?.name ?? "", required: true, maxlength: 100 }),
-    baseUrl: h("input", { name: "baseUrl", value: x?.baseUrl ?? "", type: "url", maxlength: 2048, placeholder: "https://…/v1" }),
-    apiKey: h("input", { name: "apiKey", type: "password", autocomplete: "off", maxlength: 4096, value: "" }),
-    model: h("input", { name: "model", value: x?.model ?? "", required: true, list: "ga-model-names", maxlength: 200 }),
+    name: h("input", { ...NOT_SIGN_IN, name: "name", value: x?.name ?? "", required: true, maxlength: 100 }),
+    baseUrl: h("input", { ...NOT_SIGN_IN, name: "baseUrl", value: x?.baseUrl ?? "", type: "url", maxlength: 2048, placeholder: "https://…/v1" }),
+    apiKey: secretInput({ name: "apiKey", maxlength: 4096, value: "" }),
+    model: h("input", { ...NOT_SIGN_IN, name: "model", value: x?.model ?? "", required: true, list: "ga-model-names", maxlength: 200 }),
     vision: h("input", { type: "checkbox", checked: x?.vision ?? false }),
     contextTokens: h("input", { name: "contextTokens", type: "number", min: MIN_CONTEXT, max: MAX_CONTEXT, step: 1, value: x?.contextTokens ?? "" }),
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),

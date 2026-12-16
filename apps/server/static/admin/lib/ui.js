@@ -1,7 +1,7 @@
 // Shared building blocks: DOM helper, numbers, API client and its errors, dialogs, unsaved-changes guard,
 // form fields, icons, theme and language pickers.
 import { LANG, LANGS, setLang, tx } from "./i18n.js";
-import { contactHref, currentBrand, PRODUCT_NAME, useBrand } from "./brand.js";
+import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
 
 export const KEY = "m-ai-a-admin-key";
@@ -648,21 +648,92 @@ export function notice(text, error = false) {
 /** Why a control is missing for this role (an owner-only action): one line under the list. */
 export const ownerNote = (text) => h("p", { class: "owner-note muted small", text });
 
+// ------------------------------------------------------------------ secrets of services
+/**
+ * On a field of a form that holds a service's secret (its client id, a name, an address): password managers (the
+ * browser's own, 1Password, LastPass, Bitwarden, Dashlane) fill in no sign-in of the person's there.
+ */
+export const NOT_SIGN_IN = { autocomplete: "off", "data-1p-ignore": "", "data-lpignore": "true", "data-bwignore": "", "data-form-type": "other" };
+/**
+ * A service's secret (a client secret, an API key, a channel's token, an admin key asked again), never the person's own
+ * password: browsers ignore autocomplete="off" on a password field and fill the saved sign-in, but not a "new-password".
+ */
+export const secretInput = (props) => h("input", { spellcheck: "false", autocapitalize: "off", ...props, ...NOT_SIGN_IN, type: "password", autocomplete: "new-password" });
+
 // ------------------------------------------------------------------ unsaved changes
 const guarded = new Set();
+const FIELDS = "input, select, textarea";
+/** Each field's value as drawn or last saved. */
+const drawn = new WeakMap();
+/** Per guarded form, the fields that sent an input or change since it was drawn or saved. */
+const touched = new WeakMap();
+/** Forms changed in a way no field's value shows (rows or languages added or removed, markUnsaved): changed until saved. */
+const reshaped = new WeakSet();
+
+/** A field's value as the unsaved check compares it: on or off, the options chosen, else its text. */
+export function fieldValue(el) {
+  if (el.type === "checkbox" || el.type === "radio") return el.checked ? "on" : "";
+  if (el.tagName === "SELECT" && el.multiple) return [...el.selectedOptions].map((o) => o.value).join("\n");
+  return el.value;
+}
+const fieldsIn = (node) => (node.matches?.(FIELDS) ? [node] : [...(node.querySelectorAll?.(FIELDS) ?? [])]);
+/**
+ * Takes what the fields under `node` show as how they are drawn: "all" of them (drawn or saved), those the person has
+ * not changed ("untouched"), or only those not taken yet ("new": fields that just appeared).
+ */
+function remember(form, node, which) {
+  const sent = touched.get(form);
+  for (const el of fieldsIn(node)) if (which === "all" || (!sent.has(el) && (which === "untouched" || !drawn.has(el)))) drawn.set(el, fieldValue(el));
+}
+/** Whether a field that sent an event differs from what was drawn or saved, or the form changed its shape. */
+function differs(form) {
+  if (reshaped.has(form)) return true;
+  for (const el of touched.get(form)) if (form.contains(el) && (!drawn.has(el) || fieldValue(el) !== drawn.get(el))) return true;
+  return false;
+}
+function settle(form) {
+  touched.get(form)?.clear();
+  reshaped.delete(form);
+  delete form.dataset.dirty;
+}
+
 /**
  * Asks before unsaved changes in `form` are lost: Escape or Close on its dialog, Back, the menu, the
  * language, signing out, closing the tab. Returns a function to call once the form is saved.
+ * A form is changed when a field's value differs from what was drawn or last saved: typed and put back is no change, and
+ * neither is an event that changes no value (a browser's autofill of nothing new, a redraw). An input or change event
+ * sent by a part of the form that is no field (a row or a language added or removed), or by a file field (a file chosen,
+ * which the page may read and empty the field), counts as a change until saved.
  * A field that only drives a one-off action (a test's recipient) carries `data-unsaved="ignore"`: typing in it is no change.
  */
 export function guardUnsaved(form) {
-  const dirty = (e) => {
-    if (!e.target?.closest?.('[data-unsaved="ignore"]')) form.dataset.dirty = "1";
-  };
-  form.addEventListener("input", dirty);
-  form.addEventListener("change", dirty);
+  if (!touched.has(form)) {
+    touched.set(form, new Set());
+    remember(form, form, "all");
+    // Values set right after the form is guarded, in the same turn, are still how it is drawn.
+    queueMicrotask(() => remember(form, form, "untouched"));
+    // Fields drawn later (a row, a language's texts) start from what they show when they appear (every browser has
+    // MutationObserver; the unit tests' small DOM does not).
+    if (typeof MutationObserver === "function")
+      new MutationObserver((records) => {
+        for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) remember(form, n, "new");
+      }).observe(form, { childList: true, subtree: true });
+    const update = (e) => {
+      const t = e.target;
+      if (t?.closest?.('[data-unsaved="ignore"]')) return;
+      if (t?.matches?.(FIELDS) && t.type !== "file") touched.get(form).add(t);
+      else reshaped.add(form);
+      if (differs(form)) form.dataset.dirty = "1";
+      else delete form.dataset.dirty;
+    };
+    form.addEventListener("input", update);
+    form.addEventListener("change", update);
+  }
   guarded.add(form);
-  return () => delete form.dataset.dirty;
+  return () => {
+    remember(form, form, "all");
+    settle(form);
+  };
 }
 function dirtyForms(within = document) {
   for (const f of guarded) if (!f.isConnected) guarded.delete(f);
@@ -674,14 +745,18 @@ export const hasUnsaved = (within) => dirtyForms(within).length > 0;
 export const inSavedForm = (el) => [...guarded].some((f) => f.contains(el) && !f.dataset.dirty);
 /** Marks the guarded forms holding `el` as changed: a draft put back into a page drawn again is still unsaved. */
 export function markUnsaved(el) {
-  for (const f of guarded) if (f.contains(el)) f.dataset.dirty = "1";
+  for (const f of guarded) {
+    if (!f.contains(el)) continue;
+    reshaped.add(f);
+    f.dataset.dirty = "1";
+  }
 }
 /** Resolves true when nothing unsaved would be lost, or the person agrees to lose it. */
 export async function mayLeave(within = document) {
   const dirty = dirtyForms(within);
   if (!dirty.length) return true;
   const ok = await confirmAction(tx("You have changes that are not saved. Leave without saving them?"), tx("Leave without saving"));
-  if (ok) for (const f of dirty) delete f.dataset.dirty;
+  if (ok) for (const f of dirty) settle(f);
   return ok;
 }
 window.addEventListener("beforeunload", (e) => {
@@ -1061,13 +1136,20 @@ export function icon(name) {
   return svg;
 }
 /**
- * The organization's name and logo (Settings), or the product's. `subtitle` is the default line under
- * the name (none in the mobile bar); `b` draws another brand, for a preview.
+ * The organization's name and logo (Settings), else the installation's mark, else the product's (brandName,
+ * brandLogos); a picture that does not load gives way to the next, then to the built-in icon, as the tab's icon does.
+ * `subtitle` is the default line under the name (none in the mobile bar); `b` draws another brand, for a preview.
  */
 export function brand(subtitle, b = currentBrand()) {
-  const mark = b.logo ? h("span", { class: "mark logo" }, h("img", { src: b.logo, alt: "" })) : h("span", { class: "mark" }, icon("logo"));
+  const builtIn = () => h("span", { class: "mark" }, icon("logo"));
+  const markOf = ([first, ...rest]) => {
+    if (!first) return builtIn();
+    const el = h("span", { class: "mark logo" }, h("img", { src: first, alt: "", onerror: () => el.replaceWith(markOf(rest)) }));
+    return el;
+  };
+  const mark = markOf(brandLogos(b));
   const sub = subtitle ? b.subtitle || subtitle : null;
-  return h("div", { class: "brand", "data-subtitle": subtitle ?? "" }, mark, h("span", { class: "brand-text" }, b.name || PRODUCT_NAME, sub ? h("small", { text: sub }) : null));
+  return h("div", { class: "brand", "data-subtitle": subtitle ?? "" }, mark, h("span", { class: "brand-text" }, brandName(b), sub ? h("small", { text: sub }) : null));
 }
 
 /** "Need help? …" with the support contact set in Settings; empty and hidden without one. */
