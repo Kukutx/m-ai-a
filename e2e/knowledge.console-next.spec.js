@@ -122,10 +122,10 @@ test.describe("Knowledge, computer", () => {
     await admin(request, "DELETE", `/sources/${made.id}`);
   });
 
-  test("a refused save names the field in words and takes the focus there; a save overtaken keeps what was typed", async ({ page, request }) => {
+  test("a refused save names the field in words and takes the focus there", async ({ page, request }) => {
     const s = await admin(request, "POST", "/sources", { name: "E2E refused", type: "manual", url: null, access: ["public"], maxPages: 1 });
-    // The refusals below are answered on purpose; the browser logs each 4xx response.
-    allowConsoleError(page, /status of 40[09]/);
+    // The refusal below is answered on purpose; the browser logs the 4xx response.
+    allowConsoleError(page, /status of 400/);
     try {
       await openKnowledge(page);
       await sourceRow(page, "E2E refused").getByRole("button", { name: "More actions for E2E refused" }).click();
@@ -143,25 +143,43 @@ test.describe("Knowledge, computer", () => {
       await expect(dialog.getByLabel("Name")).toHaveAttribute("aria-invalid", "true");
       await expect(dialog.getByText("Name: too long (at most 200 characters).").first()).toBeVisible();
       await page.unroute(`**/v1/admin/sources/${s.id}`);
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await expect(dialog).toBeHidden();
+      expect(await admin(request, "GET", `/sources/${s.id}`)).toMatchObject({ name: "E2E refused, renamed" });
+    } finally {
+      await admin(request, "DELETE", `/sources/${s.id}`);
+    }
+  });
 
-      // Someone else saved meanwhile (409 changed): nothing is lost; reloading keeps this person's name and takes
-      // the other's description.
-      await admin(request, "PATCH", `/sources/${s.id}`, { description: "Written by someone else" });
-      let refused = false;
-      await page.route(`**/v1/admin/sources/${s.id}`, (route) => {
-        if (route.request().method() !== "PATCH" || refused) return route.fallback();
-        refused = true;
-        return route.fulfill({ status: 409, json: { error: { code: "conflict", message: "Changed", details: { reason: "changed" } } } });
-      });
+  test("a source saved by someone else while its form is open: nothing typed is lost, and reloading keeps it", async ({ page, request }) => {
+    const s = await admin(request, "POST", "/sources", { name: "E2E overtaken", type: "manual", url: null, access: ["public"], maxPages: 1 });
+    // The server's revision check refuses the first save on purpose; the browser logs the 409 response.
+    allowConsoleError(page, /status of 409/);
+    try {
+      await openKnowledge(page);
+      await sourceRow(page, "E2E overtaken").getByRole("button", { name: "More actions for E2E overtaken" }).click();
+      await page.getByRole("menuitem", { name: "Edit" }).click();
+      const dialog = page.getByRole("dialog", { name: "Edit E2E overtaken" });
+      await dialog.getByLabel("Name").fill("E2E overtaken, renamed");
+      // Someone else saves the source through the API meanwhile; the form still holds the revision it read.
+      const other = await admin(request, "PATCH", `/sources/${s.id}`, { description: "Written by someone else" });
+      expect(other.revision).toBe(s.revision + 1);
       await dialog.getByRole("button", { name: "Save" }).click();
       await expect(dialog.getByText("Someone else saved a change meanwhile, so this was not saved.", { exact: false })).toBeVisible();
+      await expect(dialog.getByLabel("Name")).toHaveValue("E2E overtaken, renamed");
+      expect(await admin(request, "GET", `/sources/${s.id}`)).toMatchObject({ name: "E2E overtaken", revision: other.revision });
+      // Reloading takes the other's description and keeps this person's name; then the save goes through.
       await dialog.getByRole("button", { name: "Reload and keep my changes" }).click();
       await expect(dialog.getByText("Reloaded as saved by the other person, with your changes kept.", { exact: false })).toBeVisible();
-      await expect(dialog.getByLabel("Name")).toHaveValue("E2E refused, renamed");
+      await expect(dialog.getByLabel("Name")).toHaveValue("E2E overtaken, renamed");
       await expect(dialog.getByLabel("Description")).toHaveValue("Written by someone else");
       await dialog.getByRole("button", { name: "Save" }).click();
       await expect(dialog).toBeHidden();
-      expect(await admin(request, "GET", `/sources/${s.id}`)).toMatchObject({ name: "E2E refused, renamed", description: "Written by someone else" });
+      expect(await admin(request, "GET", `/sources/${s.id}`)).toMatchObject({
+        name: "E2E overtaken, renamed",
+        description: "Written by someone else",
+        revision: other.revision + 1,
+      });
     } finally {
       await admin(request, "DELETE", `/sources/${s.id}`);
     }
@@ -295,6 +313,38 @@ test.describe("Knowledge, computer", () => {
       expect(download.suggestedFilename()).toMatch(/\.csv$/);
       const text = (await (await download.createReadStream()).toArray()).join("");
       expect(text).toContain("Where is the e2e office?");
+    } finally {
+      await admin(request, "DELETE", `/sources/${s.id}`);
+    }
+  });
+
+  test("an answer saved by someone else while it is being edited: nothing typed is lost, and reloading keeps it", async ({ page, request }) => {
+    const s = await admin(request, "POST", "/sources", { name: "E2E answer overtaken", type: "answers", url: null, access: ["public"], maxPages: 1 });
+    const saved = await admin(request, "PUT", `/sources/${s.id}/answers`, { question: "When is the e2e desk open?", answer: "Mornings." });
+    // The server's revision check refuses the first save on purpose; the browser logs the 409 response.
+    allowConsoleError(page, /status of 409/);
+    try {
+      await openKnowledge(page);
+      await sourceRow(page, "E2E answer overtaken").getByRole("button", { name: "Answers", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "E2E answer overtaken · verified answers" });
+      await dialog.getByRole("button", { name: "Edit the answer to When is the e2e desk open?" }).click();
+      await dialog.getByLabel("Answer", { exact: true }).fill("From nine to one, Monday to Friday.");
+      // Someone else adds a wording through the API meanwhile; the editor still holds the revision it read.
+      const other = await admin(request, "PUT", `/sources/${s.id}/answers`, { id: saved.id, question: "When is the e2e desk open?\nE2E desk hours", answer: "Mornings." });
+      expect(other.revision).toBe(saved.revision + 1);
+      await dialog.getByRole("button", { name: "Save answer" }).click();
+      await expect(dialog.getByText("Someone else saved a change meanwhile, so this was not saved.", { exact: false })).toBeVisible();
+      await expect(dialog.getByLabel("Answer", { exact: true })).toHaveValue("From nine to one, Monday to Friday.");
+      // Reloading takes the other's wording and keeps this person's answer; then the save goes through.
+      await dialog.getByRole("button", { name: "Reload and keep my changes" }).click();
+      await expect(dialog.getByText("Reloaded as saved by the other person, with your changes kept.", { exact: false })).toBeVisible();
+      await expect(dialog.getByLabel("Question")).toHaveValue("When is the e2e desk open?\nE2E desk hours");
+      await expect(dialog.getByLabel("Answer", { exact: true })).toHaveValue("From nine to one, Monday to Friday.");
+      await dialog.getByRole("button", { name: "Save answer" }).click();
+      await expect(dialog.getByText("Saved.")).toBeVisible();
+      expect(await admin(request, "GET", `/sources/${s.id}/answers`)).toEqual([
+        expect.objectContaining({ id: saved.id, question: "When is the e2e desk open?\nE2E desk hours", answer: "From nine to one, Monday to Friday.", revision: other.revision + 1 }),
+      ]);
     } finally {
       await admin(request, "DELETE", `/sources/${s.id}`);
     }
