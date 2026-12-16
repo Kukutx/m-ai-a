@@ -21,7 +21,8 @@ try {
 // Loaded after admin.css, so the brand's colours come later and win.
 try {
   const cache = JSON.parse(localStorage.getItem("m-ai-a-admin-brand") || "{}");
-  const entry = (sessionStorage.getItem("m-ai-a-admin-key") && cache.console) || cache.signin;
+  // Signed in in this tab: with its own credential, or on the browser's console session (lib/session.js).
+  const entry = ((sessionStorage.getItem("m-ai-a-admin-key") || sessionStorage.getItem("m-ai-a-admin-cookie")) && cache.console) || cache.signin;
   if (entry && typeof entry.css === "string" && entry.css) {
     const style = document.createElement("style");
     style.id = "brand-style";

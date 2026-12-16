@@ -21,32 +21,39 @@ describe("count axis", () => {
 });
 
 describe("day labels", () => {
-  /** Where each label lies, as wide as the longest (0.8 of a slot; the slot holds its air): the first starts at its
-   *  day, the last ends at its day, the others are centred. */
-  const spans = (n: number, w: number, slot: number) =>
-    dayLabels(n, w, slot).map((i) => {
+  /** Where each label lies, every one as wide as the widest: the first starts at its day, the last ends at its day,
+   *  the others are centred. */
+  const spans = (n: number, w: number, labelW: number, air: number) =>
+    dayLabels(n, w, labelW, air).map((i) => {
       const at = n > 1 ? (i * w) / (n - 1) : w / 2;
-      const long = 0.8 * slot;
-      return n > 1 && i === 0 ? [at, at + long] : n > 1 && i === n - 1 ? [at - long, at] : [at - long / 2, at + long / 2];
+      return n > 1 && i === 0 ? [at, at + labelW] : n > 1 && i === n - 1 ? [at - labelW, at] : [at - labelW / 2, at + labelW / 2];
     });
 
-  it("keeps the last, the first where the two ends do not touch, and never lets two labels touch", () => {
-    // 14 days on a laptop: the 13th day sits 43 px from the last, whose label ends at its day; it is left out.
-    expect(dayLabels(14, 560, 64)).toEqual([0, 2, 4, 6, 8, 10, 13]);
-    expect(dayLabels(0, 560, 64)).toEqual([]);
-    expect(dayLabels(1, 560, 64)).toEqual([0]);
+  it("keeps the last, the first where the two ends do not touch, and the ones between where they clear both", () => {
+    // 14 days on a laptop, labels 41 px ("14 Dec"), 12 apart: every second day; the 12th is too near the last.
+    expect(dayLabels(14, 560, 41, 12)).toEqual([0, 2, 4, 6, 8, 10, 13]);
+    expect(dayLabels(0, 560, 41, 12)).toEqual([]);
+    expect(dayLabels(1, 560, 41, 12)).toEqual([0]);
     // Two days 60 px apart: their labels would overlap, so only the last is named.
-    expect(dayLabels(2, 60, 64)).toEqual([1]);
-    expect(dayLabels(2, 120, 64)).toEqual([0, 1]);
-    for (const n of [2, 3, 7, 14, 30, 31, 90, 91])
-      for (const w of [60, 100, 180, 260, 330, 560, 900, 1200])
-        for (const slot of [64, 80]) {
-          const shown = dayLabels(n, w, slot);
-          expect(shown.at(-1)).toBe(n - 1);
-          if (w >= 2 * slot) expect(shown[0]).toBe(0);
-          const at = spans(n, w, slot);
-          for (let k = 1; k < at.length; k++) expect(at[k]![0]!).toBeGreaterThanOrEqual(at[k - 1]![1]!);
+    expect(dayLabels(2, 60, 41, 12)).toEqual([1]);
+    expect(dayLabels(2, 120, 41, 12)).toEqual([0, 1]);
+    // Wider labels (a longer month, larger text): fewer of them.
+    expect(dayLabels(14, 560, 80, 12)).toEqual([0, 6, 9, 13]);
+  });
+
+  it("never lets two labels come nearer than their air, however wide the labels are", () => {
+    const near: string[] = [];
+    for (const [labelW, air] of [[30, 8], [41, 12], [64, 12], [90, 16], [150, 12]] as const)
+      for (let n = 2; n <= 91; n++)
+        for (let w = 30; w <= 1200; w += 7) {
+          const shown = dayLabels(n, w, labelW, air);
+          if (shown.at(-1) !== n - 1) near.push(`n=${n} w=${w}: no last`);
+          if (w >= 2 * labelW + air && shown[0] !== 0) near.push(`n=${n} w=${w}: no first`);
+          const at = spans(n, w, labelW, air);
+          for (let k = 1; k < at.length; k++)
+            if (at[k]![0]! < at[k - 1]![1]! + air - 1e-6) near.push(`n=${n} w=${w} label ${labelW}: ${shown[k - 1]} and ${shown[k]}`);
         }
+    expect(near.slice(0, 5)).toEqual([]);
   });
 });
 
@@ -161,6 +168,20 @@ describe("decoration", () => {
     const svgs = container.querySelectorAll("svg");
     expect(svgs).toHaveLength(2);
     for (const svg of svgs) expect(svg.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("draws a share where more is worse in the attention colour, any other in the accent", () => {
+    const { container } = render(
+      <>
+        <ProgressRing value={0.4} />
+        <ProgressRing value={0.4} tone="attention" />
+      </>,
+    );
+    const [good, bad] = [...container.querySelectorAll("svg")];
+    expect([good!.dataset.tone, bad!.dataset.tone]).toEqual(["accent", "attention"]);
+    expect(good!.classList.contains("text-chart-1")).toBe(true);
+    expect(bad!.classList.contains("text-attention")).toBe(true);
+    expect(bad!.classList.contains("text-chart-1")).toBe(false);
   });
 });
 

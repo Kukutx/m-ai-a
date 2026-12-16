@@ -1,20 +1,33 @@
 /**
- * CSV files for spreadsheet apps (usage, verified answers): UTF-8 with a byte order mark (so Excel reads it as UTF-8),
- * CRLF line ends, and text cells quoted and kept as text.
+ * Files for spreadsheets (the usage, conversations and verified answers exports): UTF-8 with a byte order mark, one
+ * header row, CRLF line ends. Text cells are quoted, and a text that starts like a formula (= + - @, a tab or a carriage
+ * return, also after apostrophes) gets a leading apostrophe, so a spreadsheet shows it as text and never runs it; an
+ * import that removes that one apostrophe gets the text back as it was ("'=A1" is written "''=A1"). `semicolon`
+ * separates with ";", for spreadsheets in Italian and many other languages; their numbers then take a decimal comma.
  */
+export type CsvSeparator = "comma" | "semicolon";
 
-/**
- * A text that starts like a formula in a spreadsheet (= + - @, a tab or a carriage return), also after apostrophes:
- * "'=A1" gets one more, so an import that removes the export's apostrophe gives it back as it was.
- */
-export const CSV_FORMULA = /^'*[=+\-@\t\r]/;
+export const CSV_BOM = "\uFEFF";
+export const CSV_EOL = "\r\n";
 
-/** A text cell: quoted, and with a leading apostrophe when it starts like a formula, so a spreadsheet shows it as text. */
-export const csvCell = (value: string): string => `"${(CSV_FORMULA.test(value) ? `'${value}` : value).replace(/"/g, '""')}"`;
+/** A text cell; null is an empty cell. */
+export function csvText(v: string | null | undefined): string {
+  if (v === null || v === undefined) return "";
+  return `"${(/^'*[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
+}
 
-/** The separator a CSV query names: `semicolon` for spreadsheets that expect `;` (a decimal comma), else `,`. */
-export const csvSeparator = (separator: "comma" | "semicolon"): string => (separator === "semicolon" ? ";" : ",");
+/** A number cell; null is an empty cell. */
+export function csvNumber(v: number | null, separator: CsvSeparator): string {
+  if (v === null) return "";
+  return separator === "semicolon" ? String(v).replace(".", ",") : String(v);
+}
 
-/** A whole file of text cells, the first row included. */
-export const csvFile = (rows: string[][], separator: "comma" | "semicolon"): string =>
-  `\uFEFF${rows.map((r) => r.map(csvCell).join(csvSeparator(separator))).join("\r\n")}\r\n`;
+/** The cells of one row, joined. */
+export function csvRow(cells: readonly string[], separator: CsvSeparator): string {
+  return cells.join(separator === "semicolon" ? ";" : ",");
+}
+
+/** A whole file of text cells, the header row included. */
+export function csvFile(rows: readonly (readonly string[])[], separator: CsvSeparator): string {
+  return `${CSV_BOM}${rows.map((r) => csvRow(r.map(csvText), separator)).join(CSV_EOL)}${CSV_EOL}`;
+}

@@ -4,7 +4,7 @@
  * same-origin rules of routes/signIn.ts (registered before these).
  */
 import type { Context, Hono } from "hono";
-import { MySecurity, PasskeyAdd, PasskeyRename, PasskeySetup, PasskeySignIn, SecondFactorCode, SetupPending, SignInStep, StepUpInput, TotpConfirm, TotpSetup, PasswordChange, RecoveryCodes, WebAuthnJSON } from "@m-ai-a/protocol";
+import { type ConfirmProof, MySecurity, PasskeyAdd, PasskeyRename, PasskeySetup, PasskeySignIn, SecondFactorCode, SetupPending, SignInStep, StepUpInput, TotpConfirm, TotpSetup, PasswordChange, RecoveryCodes, WebAuthnJSON } from "@m-ai-a/protocol";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import { z } from "zod";
 import { secondFactors } from "../../auth/console.js";
@@ -14,6 +14,7 @@ import { requestMeta, secondFactorRequired, type AccountRow } from "../../auth/s
 import { sha256 } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { iso, isoOrNull } from "../../lib/time.js";
+import { confirmWith } from "../consoleSession.js";
 import { actorName, param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { manageable, signInResetAllowed } from "./accounts.js";
@@ -102,6 +103,12 @@ export function secondFactorRoutes(app: Hono<AppEnv>, s: Services): void {
     if (!account) throw badRequest("no such console user", { reason: "not_a_user" });
     return account;
   };
+  /** On a session in the browser's cookie, the proofs this person's step-ups may use (ADR 0008); none in Authorization. */
+  const strict = (c: Context<AppEnv>, a: AccountRow): { proofs?: ConfirmProof[] } => {
+    const session = c.get("cookieSession");
+    return session ? { proofs: confirmWith(session, a) } : {};
+  };
+
   /** Changes to passwords and factors are for people who sign in with a password here. */
   const withPassword = async (c: Context<AppEnv>): Promise<AccountRow> => {
     const account = await me(c);
@@ -116,8 +123,12 @@ export function secondFactorRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c) => {
       const a = await me(c);
-      const sessions = await sql<{ token_hash: Buffer; method: string; factor: string | null; created_at: Date; last_seen_at: Date; ip: string | null; user_agent: string | null }[]>`
-        SELECT token_hash, method, factor, created_at, last_seen_at, ip, user_agent FROM console_sessions WHERE user_id = ${a.id} AND expires_at > now() ORDER BY created_at DESC`;
+      const idle = s.cfg.CONSOLE_IDLE_MINUTES;
+      const sessions = await sql<{ token_hash: Buffer; method: string; factor: string | null; created_at: Date; last_seen_at: Date; ip: string | null; user_agent: string | null; public_id: string | null; carrier: string }[]>`
+        SELECT token_hash, method, factor, created_at, last_seen_at, ip, user_agent, public_id, carrier FROM console_sessions
+        WHERE user_id = ${a.id} AND expires_at > now()
+          AND (carrier = 'bearer' OR ${idle} = 0 OR last_seen_at > now() - make_interval(mins => ${idle}))
+        ORDER BY created_at DESC`;
       const current = c.get("consoleToken");
       const currentHash = current ? sha256(current) : null;
       const body: MySecurity = {
@@ -139,6 +150,8 @@ export function secondFactorRoutes(app: Hono<AppEnv>, s: Services): void {
           ip: x.ip,
           userAgent: x.user_agent,
           current: currentHash !== null && x.token_hash.equals(currentHash),
+          ...(x.public_id ? { id: x.public_id } : {}),
+          ...(x.carrier === "cookie" ? { browser: true } : {}),
         })),
       };
       return c.json(body);
@@ -146,21 +159,29 @@ export function secondFactorRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "put", path: "/v1/admin/me/password", tag: ME, summary: "Change my password",
-      description: "With the current password. Ends my other sessions; the current one stays. `403 step_up` for a wrong current password.",
-      auth: "admin", body: PasswordChange, response: { status: 204 },
+      description:
+        "With the current password. Ends my other sessions; the current one stays. `403 step_up` for a wrong current password. " +
+        "On a session in the browser's cookie, a person with an authenticator app also sends `code`.",
+      auth: "admin", body: PasswordChange, response: { status: 204 }, confirm: { action: "me.password", when: "in-body" },
     },
     async (c, { body }) => {
       const a = await withPassword(c);
-      await factors.changePassword(a, body.current, body.password, c.get("consoleToken"), requestMeta(c), (p) => passwordRule(p, { email: a.email, organisation: a.tenant_name }));
+      await factors.changePassword(a, body.current, body.password, c.get("consoleToken"), requestMeta(c), (p) => passwordRule(p, { email: a.email, organisation: a.tenant_name }), {
+        code: body.code,
+        ...strict(c, a),
+      });
       return c.body(null, 204);
     });
 
   route(app, {
       method: "post", path: "/v1/admin/me/totp", tag: ME, summary: "Start adding an authenticator app",
       description: "With `current` (password) or `code` (from an authenticator app already set up). The one that works now stays until a code confirms the new one.",
-      auth: "admin", body: StepUpInput, response: { status: 200, schema: TotpSetup },
+      auth: "admin", body: StepUpInput, response: { status: 200, schema: TotpSetup }, confirm: { action: "me.totp", when: "in-body" },
     },
-    async (c, { body }) => c.json(await factors.addTotp(await withPassword(c), body, requestMeta(c))));
+    async (c, { body }) => {
+      const a = await withPassword(c);
+      return c.json(await factors.addTotp(a, { ...body, ...strict(c, a) }, requestMeta(c)));
+    });
 
   route(app, {
       method: "post", path: "/v1/admin/me/totp/confirm", tag: ME, summary: "Confirm the new authenticator app",
@@ -172,26 +193,33 @@ export function secondFactorRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "delete", path: "/v1/admin/me/totp", tag: ME, summary: "Remove my authenticator app",
       description: "With `current` or `code`. Owners and admins cannot remove their last second factor (`409 second_factor_required`). Ends my other sessions.",
-      auth: "admin", body: StepUpInput, response: { status: 204 },
+      auth: "admin", body: StepUpInput, response: { status: 204 }, confirm: { action: "me.totp", when: "in-body" },
     },
     async (c, { body }) => {
-      await factors.removeTotp(await withPassword(c), body, c.get("consoleToken"), requestMeta(c));
+      const a = await withPassword(c);
+      await factors.removeTotp(a, { ...body, ...strict(c, a) }, c.get("consoleToken"), requestMeta(c));
       return c.body(null, 204);
     });
 
   route(app, {
       method: "post", path: "/v1/admin/me/recovery-codes", tag: ME, summary: "Make a new set of recovery codes",
       description: "With `current` or `code`. The old set stops working; the new codes are shown once.",
-      auth: "admin", body: StepUpInput, response: { status: 200, schema: RecoveryCodes },
+      auth: "admin", body: StepUpInput, response: { status: 200, schema: RecoveryCodes }, confirm: { action: "me.recovery-codes", when: "in-body" },
     },
-    async (c, { body }) => c.json({ codes: await factors.newRecoveryCodes(await withPassword(c), body, requestMeta(c)) }));
+    async (c, { body }) => {
+      const a = await withPassword(c);
+      return c.json({ codes: await factors.newRecoveryCodes(a, { ...body, ...strict(c, a) }, requestMeta(c)) });
+    });
 
   route(app, {
       method: "post", path: "/v1/admin/me/passkeys/options", tag: ME, summary: "Start adding a passkey",
       description: "With `current` (password) or `code`. The challenge belongs to this session and lasts 5 minutes.",
-      auth: "admin", body: StepUpInput, response: { status: 200, schema: WebAuthnJSON },
+      auth: "admin", body: StepUpInput, response: { status: 200, schema: WebAuthnJSON }, confirm: { action: "me.passkeys", when: "in-body" },
     },
-    async (c, { body }) => c.json(await factors.addPasskeyOptions(await withPassword(c), body, c.get("consoleToken"), requestMeta(c))));
+    async (c, { body }) => {
+      const a = await withPassword(c);
+      return c.json(await factors.addPasskeyOptions(a, { ...body, ...strict(c, a) }, c.get("consoleToken"), requestMeta(c)));
+    });
 
   route(app, {
       method: "post", path: "/v1/admin/me/passkeys", tag: ME, summary: "Add the passkey",
@@ -212,10 +240,11 @@ export function secondFactorRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "delete", path: "/v1/admin/me/passkeys/{id}", tag: ME, summary: "Remove one of my passkeys",
       description: "With `current` or `code`. Owners and admins cannot remove their last second factor (`409 second_factor_required`). Ends my other sessions.",
-      auth: "admin", body: StepUpInput, response: { status: 204 },
+      auth: "admin", body: StepUpInput, response: { status: 204 }, confirm: { action: "me.passkeys", when: "in-body" },
     },
     async (c, { body }) => {
-      if (!(await factors.removePasskey(await withPassword(c), param(c, "id"), body, c.get("consoleToken"), requestMeta(c)))) throw notFound("passkey");
+      const a = await withPassword(c);
+      if (!(await factors.removePasskey(a, param(c, "id"), { ...body, ...strict(c, a) }, c.get("consoleToken"), requestMeta(c)))) throw notFound("passkey");
       return c.body(null, 204);
     });
 
@@ -230,7 +259,7 @@ export function secondFactorRoutes(app: Hono<AppEnv>, s: Services): void {
 
   // ------------------------------------------------------------------ for owners and admins
   route(app, {
-      method: "delete", path: "/v1/admin/users/{id}/second-factors", tag: "Admin: team", summary: "Reset a person's second factor",
+      method: "delete", path: "/v1/admin/users/{id}/second-factors", tag: "Admin: team", summary: "Reset a person's second factor", confirm: { action: "users.second-factor-reset", when: "always" },
       description:
         "Removes their authenticator app, passkeys and recovery codes, and ends their sessions. Owners and admins set one up again at their next " +
         "sign-in, without postponing. Not for yourself (use My account). For an owner or admin, only owners reset it (`403 owner_only`, action `users.sign-in-reset`).",

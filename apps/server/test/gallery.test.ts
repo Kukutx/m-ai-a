@@ -277,6 +277,8 @@ describe.skipIf(!DB)("demo gallery", () => {
     expect(directives.get("object-src")).toEqual(["'none'"]);
     expect(directives.get("base-uri")).toEqual(["'none'"]);
     expect(directives.get("frame-ancestors")).toEqual(["'none'"]);
+    // Injected markup cannot post a form anywhere (the widget's own forms are sent by script).
+    expect(directives.get("form-action")).toEqual(["'none'"]);
     for (const path of ["/demo", "/demo/demo.js"]) {
       const res = await app.request(path);
       expect(res.status, path).toBe(200);
@@ -287,5 +289,11 @@ describe.skipIf(!DB)("demo gallery", () => {
     // No inline script, which the rule would block: the page's script is its own file.
     const html = await (await app.request("/demo")).text();
     expect(html.match(/<script\b[^>]*>/g)).toEqual(['<script src="/demo/demo.js">']);
+  });
+
+  it("serves the console with a rule that lets a form post to this server only", async () => {
+    const res = await app.request("/admin/");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-security-policy")).toContain("form-action 'self'");
   });
 });

@@ -54,6 +54,12 @@ export const PER_IP = {
   codes: { limit: 30, seconds: 15 * MINUTE },
   /** The sign-in page asking for the ways to sign in (each visit, each "Try again"): generous, for offices (and test runs) behind one address. */
   methods: { limit: 300, seconds: 15 * MINUTE },
+  /** The console asking who its cookie is (each new tab and reload), generous like `methods`. */
+  probe: { limit: 300, seconds: 15 * MINUTE },
+  /** Calls that set the console's cookie: the hand-over of a classic session, signing in with an admin key. */
+  cookieSignIn: { limit: 30, seconds: 15 * MINUTE },
+  /** Confirming an action again on a session in the cookie (codes, passwords, keys). */
+  confirm: { limit: 30, seconds: 15 * MINUTE },
 } as const;
 
 /** Forgot-password mails per account (beyond: still 202, no mail). */

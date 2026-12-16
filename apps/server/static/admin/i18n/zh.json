@@ -2638,5 +2638,10 @@
 "Second message after the greeting": "问候语之后的第二条消息",
 "Short, e.g. what the assistant can help with. On the welcome page with picture it is the paragraph under the greeting.": "简短，例如说明助手可以帮忙处理哪些事。在带图片的欢迎页上，它是问候语下方的一段文字。",
 "You have access to the console. Choose the password for your first sign-in.": "你已获得控制台的访问权限。请为首次登录设置密码。",
-"For the account {0}.": "账户 {0}。"
+"For the account {0}.": "账户 {0}。",
+"Try the new console": "试用新版控制台",
+"This sign-in cannot confirm this change yet. Sign in to the classic console with your password or the admin key to make it.": "以这种方式登录暂时无法确认此更改。请用密码或管理员密钥登录经典控制台后再进行。",
+"This change gives a way in to the console or to restricted content. Confirm it is you to go on.": "此更改会开放进入控制台或受限内容的途径。请确认是你本人后继续。",
+"Confirm it is you": "确认是你本人",
+"Code from your authenticator app": "身份验证器应用中的验证码"
 }

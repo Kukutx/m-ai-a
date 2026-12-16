@@ -4,9 +4,10 @@
  * Target (design note "Sessione della console nel browser" §2.3): an HttpOnly cookie the page cannot read, a fixed
  * console header on every request, and a header with the session's public id.
  *
- * DEVELOPMENT BRIDGE until the server's cookie session lands: today's sign-in answers a bearer token, which is
- * kept in this module's memory only (never in storage, the address or the DOM) and lost on reload. The cookie PR
- * removes `bridge*` below; until then the server's CONSOLE_PREVIEW stays off in every release (§5).
+ * DEVELOPMENT BRIDGE until this console signs in through the server's cookie session: today's sign-in answers a
+ * bearer token, which is kept in this module's memory only (never in storage, the address or the DOM) and lost on
+ * reload. The server has the cookie session (#172); moving this console onto it and removing `bridge*` below is
+ * lane C's follow-up. Until then the server's CONSOLE_PREVIEW stays off in every release (§5, docs/configuration.md).
  */
 
 /** Fixed console header (§2.3 check 1). Its name is a placeholder until the server reads it. */
@@ -93,6 +94,22 @@ export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
   const res = await request(path, opts, "application/json");
   if (res.status === 204 || res.status === 202) return undefined as T;
   return (await res.json().catch(() => null)) as T;
+}
+
+/** The pictures a page may show from a blob: raster images only. Anything else, SVG included, is offered as a download. */
+export const isPicture = (contentType: string | null): boolean => ["image/png", "image/jpeg", "image/gif", "image/webp"].includes((contentType ?? "").split(";")[0]!.trim().toLowerCase());
+
+/**
+ * A picture behind the sign-in (a visitor's attached image), for a thumbnail: null when the server answers anything but
+ * a raster image. Once the new console moves onto #172's cookie session, a plain <img src> works and this helper can go.
+ */
+export async function blob(path: string, opts: Pick<CallOptions, "signal"> = {}): Promise<Blob | null> {
+  const res = await request(path, opts, "image/png, image/jpeg, image/gif, image/webp");
+  if (!isPicture(res.headers.get("content-type"))) {
+    await res.body?.cancel();
+    return null;
+  }
+  return res.blob();
 }
 
 /** Files still on their way; `abortDownloads` stops them when the person changes. */

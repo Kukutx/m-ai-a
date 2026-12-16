@@ -111,14 +111,24 @@ function Sparkline({ values, className }: { values: readonly number[]; className
   )
 }
 
-/** A share as a ring (48 in her spec): the track, and the share from the top, clockwise, with round ends. */
-function ProgressRing({ value, className }: { value: number | null; className?: string }) {
+/**
+ * A share as a ring (48 in her spec): the track, and the share from the top, clockwise, with round ends. In the accent
+ * when more is better; in the attention colour when more is worse, so a full ring never reads as a good score. The
+ * track is lighter in dark mode, where the light one's step from the card would hardly show.
+ */
+function ProgressRing({ value, tone = "accent", className }: { value: number | null; tone?: "accent" | "attention"; className?: string }) {
   const r = 21
   const c = 2 * Math.PI * r
   const share = value === null ? 0 : Math.min(1, Math.max(0, value))
   return (
-    <svg aria-hidden="true" data-slot="progress-ring" viewBox="0 0 48 48" className={cn("size-12 shrink-0 -rotate-90 text-chart-1", className)}>
-      <circle cx={24} cy={24} r={r} fill="none" className="stroke-track" strokeWidth={6} />
+    <svg
+      aria-hidden="true"
+      data-slot="progress-ring"
+      data-tone={tone}
+      viewBox="0 0 48 48"
+      className={cn("size-12 shrink-0 -rotate-90", tone === "attention" ? "text-attention" : "text-chart-1", className)}
+    >
+      <circle cx={24} cy={24} r={r} fill="none" className="stroke-track dark:stroke-foreground/15" strokeWidth={6} />
       {share > 0 ? <circle cx={24} cy={24} r={r} fill="none" stroke="currentColor" strokeWidth={6} strokeLinecap="round" strokeDasharray={`${share * c} ${c}`} /> : null}
     </svg>
   )
@@ -148,21 +158,39 @@ export interface TrendSeries {
 }
 
 /**
- * The days that get a label under a trend `plotW` wide, a label taking at most a `slot`: as many as fit, always the
- * last. The first label starts at its day and the last ends at its day, the others are centred on theirs: one between
- * is kept only 1.25 slots from both ends, and the first only when the two ends are 1.75 slots apart, else they would
- * touch.
+ * The days that get a label under a trend `plotW` wide, no label wider than `labelW`, at least `air` between two:
+ * always the last, and as many others as fit. The first label starts at its day and the last ends at its day, the
+ * others are centred on theirs, a whole number of days apart that clears one label and its air. The first is kept
+ * only when it clears the last, one between only when it clears the labels at both ends.
  */
-function dayLabels(n: number, plotW: number, slot: number): number[] {
+function dayLabels(n: number, plotW: number, labelW: number, air: number): number[] {
   if (n < 2) return n === 1 ? [0] : []
-  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(plotW / slot))))
   const gap = plotW / (n - 1)
-  const first = plotW >= 1.75 * slot
+  const every = Math.max(1, Math.ceil((labelW + air) / gap))
+  const first = plotW >= 2 * labelW + air
+  const end = 1.5 * labelW + air
   return Array.from({ length: n }, (_, i) => i).filter(
-    (i) =>
-      i === n - 1 ||
-      (i === 0 ? first : i % every === 0 && i * gap >= 1.25 * slot && (n - 1 - i) * gap >= 1.25 * slot),
+    (i) => i === n - 1 || (i === 0 ? first : i % every === 0 && i * gap >= end && (n - 1 - i) * gap >= end),
   )
+}
+
+/** The width of the widest day label `size` px tall, guessed: 0.62 of the size a character, as the count axis. */
+const guessLabel = (days: readonly string[], size: number): number => Math.max(0, ...days.map((d) => d.length)) * 0.62 * size
+
+/**
+ * The width of the widest day label: measured in `ruler`, a hidden label of the chart (semibold, as the marked day's),
+ * else guessed where nothing is laid out (tests).
+ */
+function widestLabel(days: readonly string[], ruler: SVGTextElement | null, size: number): number {
+  let widest = 0
+  if (ruler && typeof ruler.getComputedTextLength === "function") {
+    for (const day of days) {
+      ruler.textContent = day
+      widest = Math.max(widest, ruler.getComputedTextLength())
+    }
+    ruler.textContent = ""
+  }
+  return widest || guessLabel(days, size)
 }
 
 /** Where a box `boxW` wide starts: centred over `at`, kept inside a chart `W` wide (at its start when wider). */
@@ -227,6 +255,8 @@ function TrendChart({
   const wrap = React.useRef<HTMLDivElement>(null)
   const boxRef = React.useRef<HTMLDivElement>(null)
   const [width, setWidth] = React.useState(0)
+  const ruler = React.useRef<SVGTextElement>(null)
+  const [labelW, setLabelW] = React.useState(0)
   const [boxSize, setBoxSize] = React.useState({ w: 0, h: 0 })
   const [active, setActive] = React.useState<number | null>(null)
   const id = React.useId()
@@ -255,7 +285,18 @@ function TrendChart({
   const plotH = H - top - bottom
   const x = (i: number) => left + (n > 1 ? (i / (n - 1)) * plotW : plotW / 2)
   const y = (v: number) => top + plotH - (v / peak) * plotH
-  const shown = dayLabels(n, plotW, 64 * zoom)
+  // The day labels are 2xs (11 px at the browser's 16), measured again once the web fonts are in (until then text is
+  // in a fallback): as many as fit with the widest of them, 12 px apart at least.
+  React.useLayoutEffect(() => {
+    const measure = () => setLabelW(widestLabel(days, ruler.current, 11 * zoom))
+    measure()
+    let live = true
+    void document.fonts?.ready.then(() => live && measure())
+    return () => {
+      live = false
+    }
+  }, [days, zoom])
+  const shown = dayLabels(n, plotW, labelW || guessLabel(days, 11 * zoom), 12 * zoom)
 
   const pick = (clientX: number) => {
     const el = wrap.current
@@ -306,6 +347,8 @@ function TrendChart({
       >
         <svg aria-hidden="true" width={W} height={H} className="block max-w-full overflow-visible text-chart-1">
           <AreaFade id={`${id}-area`} from={0.32} />
+          {/* Measures the day labels (widestLabel): written and read in a layout effect, never seen. */}
+          <text ref={ruler} className="invisible text-2xs font-semibold" />
           {ticks.map((t) => (
             <g key={t}>
               <line x1={left} x2={W - 8} y1={y(t)} y2={y(t)} className="stroke-chart-grid" strokeDasharray="4 4" />

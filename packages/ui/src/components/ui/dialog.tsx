@@ -59,8 +59,12 @@ function DialogContent({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
-  /** m-ai-a: "screen" covers the whole screen, a page of its own over the one below (signing in again). */
-  size?: "default" | "screen"
+  /**
+   * m-ai-a: "screen" covers the whole screen, a page of its own over the one below (signing in again); "reader", for a
+   * long read (a conversation), is the whole screen on a phone, its header at the start beside the close button, and
+   * a dialog from sm up.
+   */
+  size?: "default" | "screen" | "reader"
 }) {
   const [recordOpener, returnFocus] = useReturnFocus(onCloseAutoFocus) // m-ai-a: lib/return-focus.ts
   return (
@@ -77,7 +81,9 @@ function DialogContent({
           "fixed z-50 bg-background duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 overflow-y-auto overscroll-contain",
           size === "screen"
             ? "inset-0"
-            : "top-[50%] left-[50%] grid max-h-[calc(100dvh-(--spacing(8)))] w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
+            : size === "reader"
+              ? "inset-0 grid content-start gap-4 p-4 *:data-[slot=dialog-header]:pe-8 *:data-[slot=dialog-header]:text-start sm:inset-auto sm:top-[50%] sm:left-[50%] sm:max-h-[calc(100dvh-(--spacing(8)))] sm:w-full sm:max-w-[calc(100%-(--spacing(8)))] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg sm:border sm:p-6 sm:shadow-lg sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95"
+              : "top-[50%] left-[50%] grid max-h-[calc(100dvh-(--spacing(8)))] w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
           className
         )}
         onCloseAutoFocus={returnFocus}

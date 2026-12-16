@@ -3875,6 +3875,8 @@ export const AuthMethods = z.object({
   password: z.object({ enabled: z.boolean(), forgotPassword: z.boolean() }),
   /** No console account has a password and no single sign-on is set up (a new installation): the admin key comes first. */
   keyFirst: z.boolean(),
+  /** The new console's preview is on (`CONSOLE_PREVIEW`): the session in the browser's cookie exists. Left out when off. */
+  consolePreview: z.literal(true).optional(),
 });
 export type AuthMethods = z.infer<typeof AuthMethods>;
 
@@ -3946,7 +3948,8 @@ export type TotpSetup = z.infer<typeof TotpSetup>;
 export const TotpConfirm = z.object({ code: z.string().trim().min(6).max(12) });
 /** Confirms a change to the second factor: the current password, or a current code from the authenticator app. */
 export const StepUpInput = z.object({ current: PasswordText.optional(), code: z.string().trim().max(40).optional() });
-export const PasswordChange = z.object({ current: PasswordText, password: PasswordText });
+/** `code`: on a session in the browser's cookie, a person with an authenticator app confirms with a current code too (1.0.52). */
+export const PasswordChange = z.object({ current: PasswordText, password: PasswordText, code: z.string().trim().max(40).optional() });
 /** Recovery codes, shown once. */
 export const RecoveryCodes = z.object({ codes: z.array(z.string()) });
 
@@ -3983,10 +3986,91 @@ export const MySecurity = z.object({
       userAgent: z.string().nullable(),
       /** The session making this request. */
       current: z.boolean(),
+      /** The session's public id (not a credential); left out for sessions opened before 1.0.52. */
+      id: z.string().optional(),
+      /** Held in the browser's cookie (the new console), not sent in Authorization (1.0.52). */
+      browser: z.boolean().optional(),
     }),
   ),
 });
 export type MySecurity = z.infer<typeof MySecurity>;
+
+// ---------------------------------------------------------------------------
+// The console's session in the browser (1.0.52, only with CONSOLE_PREVIEW; ADR 0008). An HttpOnly cookie the page
+// cannot read; every request with it carries CONSOLE_HEADER (value "1") and, to /v1/admin, CONSOLE_SESSION_HEADER with
+// the session's public id. Refusals carry `details.reason`: console_header, fetch_site, origin (+ `expected`),
+// session_ended, session_changed (+ `session`), cookie_ambiguous, json_required, credential_invalid,
+// confirm_unavailable, confirm_required (+ `action`, `methods`), step_up (+ `methods`), cookie_only.
+// ---------------------------------------------------------------------------
+
+/** Sent with every request of a console page (the value is "1"): a page of another site cannot send it. */
+export const CONSOLE_HEADER = "x-m-ai-a-console";
+/** The public id of the session the tab believes it is in, with every request to /v1/admin on the cookie. */
+export const CONSOLE_SESSION_HEADER = "x-m-ai-a-session";
+
+/**
+ * Calls that give or widen a way in: on a session in the cookie, each is refused (`403`, `reason: confirm_required`,
+ * `action`) until the person confirms it with POST /v1/admin/session/confirm, which binds the proof to this exact
+ * request. Sessions and keys sent in Authorization are never asked.
+ */
+export const ConfirmAction = z.enum([
+  "keys.create",
+  "sso.change",
+  "sso.remove",
+  "settings.local-passwords",
+  "users.invite",
+  "users.grant",
+  "users.password-link",
+  "users.second-factor-reset",
+  "widgets.create",
+  "widgets.identity-secret",
+  "me.password",
+  "me.totp",
+  "me.passkeys",
+  "me.recovery-codes",
+  "platform.key",
+]);
+export type ConfirmAction = z.infer<typeof ConfirmAction>;
+
+/** How a session confirms: a code of the person's authenticator app, the person's password (only without a second factor), or the key again (a key's session). */
+export const ConfirmProof = z.enum(["totp", "password", "key"]);
+export type ConfirmProof = z.infer<typeof ConfirmProof>;
+
+/** A session held in the browser's cookie, as the probe, the hand-over and the key sign-in describe it. */
+export const ConsoleSessionInfo = z.object({
+  /** Public id: send it as CONSOLE_SESSION_HEADER. Not a credential. */
+  id: z.string(),
+  expiresAt: Timestamp,
+  /** The session ends this many minutes after the last request from a console page (0: no such limit): send POST /v1/admin/session/keep-alive while a page is open. */
+  idleMinutes: z.number().int().min(0),
+  method: z.enum(["sso", "password", "key"]),
+  factor: SecondFactorMethod.nullable(),
+  actor: z.object({ type: z.enum(["api_key", "user"]), id: Id, name: z.string().nullable(), email: z.string().nullable(), role: Role }),
+  tenantId: Id,
+  /** The proofs this session can confirm with now (empty: none in this version, e.g. single sign-on). */
+  confirmWith: z.array(ConfirmProof),
+});
+export type ConsoleSessionInfo = z.infer<typeof ConsoleSessionInfo>;
+/** GET /auth/console-session: the cookie's session, or null. */
+export const ConsoleSessionProbe = z.object({ session: ConsoleSessionInfo.nullable() });
+export type ConsoleSessionProbe = z.infer<typeof ConsoleSessionProbe>;
+/** The answer of a call that set the cookie (the token itself is only in Set-Cookie). */
+export const ConsoleSessionStarted = z.object({ session: ConsoleSessionInfo });
+export type ConsoleSessionStarted = z.infer<typeof ConsoleSessionStarted>;
+/** POST /auth/console-session/key. */
+export const ConsoleKeySignIn = z.object({ key: z.string().trim().min(1).max(200) });
+/** POST /v1/admin/session/confirm: the request about to be repeated, exactly, and one proof. */
+export const ConfirmInput = z.object({
+  method: z.enum(["POST", "PUT", "PATCH", "DELETE"]),
+  /** The path as it will be requested, with its query, e.g. `/v1/admin/users/usr_…`. */
+  path: z.string().min(4).max(2000).regex(/^\/v1\//, "a path of the API, starting with /v1/"),
+  /** The JSON body as it will be sent; left out or null when it has none. Compared by value (key order and spacing do not matter). */
+  body: z.unknown().optional(),
+  code: z.string().trim().max(40).optional(),
+  password: PasswordText.optional(),
+  key: z.string().trim().max(200).optional(),
+});
+export type ConfirmInput = z.infer<typeof ConfirmInput>;
 
 // ---------------------------------------------------------------------------
 // Evaluations: test suites of questions with expectations, run against an

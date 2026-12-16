@@ -112,6 +112,12 @@ export async function overview(main) {
       usageDetails(usage, models, days, exportFrom),
     ),
   );
+  // A link from the new console's Getting started (#/overview?open=quick-setup) opens Quick setup at once, once, as
+  // the assistants' links open an assistant.
+  if (hashParam("open") === "quick-setup") {
+    history.replaceState(null, "", days === 7 ? "#/overview" : `#/overview?days=${days}`);
+    if (allowed("config:write")) opener((e, signal) => quickStart(signal))();
+  }
 }
 
 /** The usage export (GET /usage/export) as a CSV download, in the separator spreadsheets expect in the console's language. */

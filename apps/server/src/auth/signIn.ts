@@ -36,6 +36,7 @@ import { metrics } from "../lib/metrics.js";
 import { activeTraceIds } from "../lib/telemetry.js";
 import { iso } from "../lib/time.js";
 import { createSession, secondFactors, toConsoleUser, userExtras, type SecondFactor, type UserRow } from "./console.js";
+import { hasLiveCookieSession } from "./cookieSession.js";
 import {
   BACKOFF_FAILURES_PER_HOUR,
   BACKOFF_TRY_SECONDS,
@@ -465,7 +466,9 @@ export class SignIns {
   ): Promise<SignInStep> {
     const s = await createSession(tx, account.id, this.s.cfg.CONSOLE_SESSION_HOURS, { ip: meta.ip, userAgent: meta.userAgent }, "password", factor);
     await tx`UPDATE console_users SET last_login_at = now() WHERE id = ${account.id}`;
-    await this.audit(tx, account, "auth.login", { method: "password", factor }, meta);
+    // A classic sign-in while the person has a live session in a browser's cookie (the new console, CONSOLE_PREVIEW) is marked.
+    const browser = this.s.cfg.CONSOLE_PREVIEW && (await hasLiveCookieSession(tx, account.id, this.s.cfg.CONSOLE_IDLE_MINUTES));
+    await this.audit(tx, account, "auth.login", { method: "password", factor, ...(browser ? { browserSession: true } : {}) }, meta);
     await this.succeeded(tx, account, meta, factor === "totp" || factor === "passkey" || factor === "recovery", counted);
     metrics.signIns.inc({ outcome: "done" });
     const user = (await this.account(account.id, tx))!;

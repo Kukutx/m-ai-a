@@ -14,7 +14,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { answerRows, answersFileDisposition, answersFileText, AnswersFileError, cellText, headerColumns, isHeader, parseDelimited, readAnswersFile, SKIPPED_KEPT, utf8WithStrayBytes } from "../src/knowledge/answersFile.js";
-import { csvCell, csvFile } from "../src/lib/csv.js";
+import { csvFile, csvText } from "../src/lib/csv.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
@@ -44,14 +44,14 @@ const problem = (f: () => unknown) => {
 
 describe("a CSV cell", () => {
   it("is quoted with its quotes doubled, and kept as text when it starts like a formula", () => {
-    expect(csvCell('Ufficio "Anagrafe", sede\ncentrale')).toBe('"Ufficio ""Anagrafe"", sede\ncentrale"');
-    for (const start of ["=", "+", "-", "@", "\t", "\r"]) expect(csvCell(`${start}SUM(A1)`)).toBe(`"'${start}SUM(A1)"`);
-    expect(csvCell('=HYPERLINK("https://example.com","x")')).toBe(`"'=HYPERLINK(""https://example.com"",""x"")"`);
+    expect(csvText('Ufficio "Anagrafe", sede\ncentrale')).toBe('"Ufficio ""Anagrafe"", sede\ncentrale"');
+    for (const start of ["=", "+", "-", "@", "\t", "\r"]) expect(csvText(`${start}SUM(A1)`)).toBe(`"'${start}SUM(A1)"`);
+    expect(csvText('=HYPERLINK("https://example.com","x")')).toBe(`"'=HYPERLINK(""https://example.com"",""x"")"`);
     // Inside the text, the same characters are text.
-    expect(csvCell("1+1=2")).toBe('"1+1=2"');
+    expect(csvText("1+1=2")).toBe('"1+1=2"');
     // An apostrophe before a formula sign gets one more (an import removes one); before anything else it stays alone.
-    expect(csvCell("'=A1")).toBe(`"''=A1"`);
-    expect(csvCell("'Ciao")).toBe(`"'Ciao"`);
+    expect(csvText("'=A1")).toBe(`"''=A1"`);
+    expect(csvText("'Ciao")).toBe(`"'Ciao"`);
     expect(csvFile([["question", "answer"], ["Q?", "A."]], "semicolon")).toBe('\uFEFF"question";"answer"\r\n"Q?";"A."\r\n');
   });
 });
