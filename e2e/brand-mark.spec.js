@@ -138,6 +138,7 @@ test("the sign-in page shows one language: the installation's texts in theirs, t
     await expect(form.getByText("Saved.")).toBeVisible();
     await expect.poll(async () => (await (await admin(request, "GET", "/settings/sign-in-page")).json()).page.texts).toEqual({ en: { title: "Welcome to the console", serviceText: "M-AI-A is a service of Example" } });
     // English has its own texts now: it is not offered for the main texts, whose version it would hide.
+    await form.getByRole("tab", { name: "Italiano" }).click();
     await form.locator("select[name=language]").focus();
     await expect(form.locator("select[name=language] option[value=en]")).toBeDisabled();
     await expect(form.locator("select[name=language] option[value=zh]")).toBeEnabled();
