@@ -299,6 +299,12 @@ const CONFLICTS = () => ({
   name_taken: tx("This name is already in use: choose another one."),
   already_handled: tx("Someone else has already handled this. Reload the page to see the current state."),
   not_open: tx("This item is not open any more: it changed meanwhile. Close this window to see the list as it is now."),
+  not_a_channel: tx("This widget is for a website: channels are widgets of their own, under Channels."),
+  not_connected: tx("Connect the channel before switching it on."),
+  missing_fields: tx("Fill in the required fields before switching the channel on."),
+  secret_unreadable: tx("The channel's secrets cannot be read on this server: enter them again."),
+  unknown_provider: tx("This server has no adapter for this channel any more: choose another channel."),
+  not_simulator: tx("Only the simulator can play a message."),
   changed: tx("This item changed while you were reading it. Close this window to see the list as it is now."),
   already_running: tx("This is already running or waiting to run. Try again once it has finished."),
 });
@@ -363,6 +369,12 @@ const REASONS = {
   web_url: (f) => tx("{0}: only web addresses starting with https:// or http:// are accepted.", f),
   url_parentheses: (f) => tx("{0}: parentheses in the address must come in pairs.", f),
   privacy_url_needed: () => tx("To ask visitors to confirm they have read the privacy notice, enter its address."),
+  channel_setting: (f) => tx("{0}: not a valid value for this channel.", f),
+  channel_secret: (f) => tx("{0}: not a secret of this channel.", f),
+  channel_provider: (f) => tx("{0}: not a channel this server can connect.", f),
+  channel_access: () => tx("A channel is for everyone: nobody signs in on a messaging service."),
+  channel_credentials: (f) => tx("{0}: write the address without a user name or password. Tokens and keys go in their own fields.", f),
+  channel_host: (f) => tx("{0}: this server calls only the provider's own https:// address. Another address or port must first be allowed by whoever runs the server.", f),
   secret_origin_changed: (f) => tx("{0}: what is saved is sent only to the address it was saved for. Enter it again to use this address.", f),
   placeholder_in_host: (f) => tx("{0}: write the site in the address. Only the path and the query may take values from the arguments.", f),
   country: (f) => tx("{0}: choose a country from the list.", f),
@@ -513,7 +525,7 @@ export function errorNotice(err, form) {
   // A mistake found in the browser (such as JSON that does not parse) stays marked on its control.
   if (form && err?.field instanceof HTMLElement && form.contains(err.field)) {
     markField(err.field, err.message);
-    err.field.focus();
+    reveal(err.field);
   }
   return h("div", { class: "notice error pre", role: "alert", "data-session-ended": err?.code === "session_ended" }, p.text, technicalDetails(p.technical));
 }
@@ -551,8 +563,27 @@ function markFields(form, fields) {
     markField(el, text);
     first ??= el;
   }
-  first?.focus();
+  if (first) reveal(first);
 }
+
+/** Gives a control the focus, opening the folded groups around it first («Advanced settings»), so its mark is seen. */
+function reveal(el) {
+  for (let d = el.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
+  el.focus();
+}
+
+// A field the browser finds invalid inside a closed fold: the browser cannot point at it, so Save seemed to do nothing.
+// The fold opens and the browser's message shows on the field, in every form.
+document.addEventListener(
+  "invalid",
+  (e) => {
+    const el = e.target;
+    if (!el.closest?.("details:not([open])")) return;
+    reveal(el);
+    requestAnimationFrame(() => el.reportValidity());
+  },
+  true,
+);
 
 /** JSON.parse with a plain message that says where the mistake is; `input`, when given, is marked with it. */
 export function parseJson(text, input) {
@@ -597,9 +628,12 @@ const guarded = new Set();
 /**
  * Asks before unsaved changes in `form` are lost: Escape or Close on its dialog, Back, the menu, the
  * language, signing out, closing the tab. Returns a function to call once the form is saved.
+ * A field that only drives a one-off action (a test's recipient) carries `data-unsaved="ignore"`: typing in it is no change.
  */
 export function guardUnsaved(form) {
-  const dirty = () => (form.dataset.dirty = "1");
+  const dirty = (e) => {
+    if (!e.target?.closest?.('[data-unsaved="ignore"]')) form.dataset.dirty = "1";
+  };
   form.addEventListener("input", dirty);
   form.addEventListener("change", dirty);
   guarded.add(form);
@@ -945,6 +979,7 @@ const ICONS = {
   models: "M7 7h10v10H7zM10 10h4v4h-4zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
   mcp: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
   widgets: "M3 5h18v14H3zM3 9h18M10 13l-2 2 2 2M14 13l2 2-2 2",
+  channels: "M7 3h10v18H7zM11 17.5h2M10 6h4",
   evals: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5",
   webhooks: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   team: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 21a6.5 6.5 0 0 1 13 0M16 3.3a4 4 0 0 1 0 7.4M18 14.2a6.5 6.5 0 0 1 3.5 6.8",

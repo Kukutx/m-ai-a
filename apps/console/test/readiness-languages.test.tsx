@@ -48,6 +48,18 @@ describe("readiness in words", () => {
     expect(ids.filter((id) => !CHECK_TITLES[id])).toEqual([]);
   });
 
+  it("words a channel's items as the classic console does", () => {
+    const item = (reason: string | null, params: Record<string, unknown>, state: ReadinessItem["state"] = "todo") => ({ id: "channel", reason, params, state });
+    expect(describeItem(en, installation, item("not_registered", { provider: "telegram" }))).toBe(
+      "Telegram does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.",
+    );
+    expect(describeItem(it_, installation, item("missing_fields", { fields: ["botToken", "customField"] }))).toBe("Campi del canale ancora da compilare: Token del bot, customField.");
+    expect(describeItem(it_, installation, item(null, { provider: "simulator" }, "ok"))).toBe("Collegato a Simulatore e acceso.");
+    expect(describeItem(en, installation, { id: "privacy_notice", reason: "channel_missing", params: {}, state: "todo" })).toBe(
+      "The channel links no privacy notice. Enter its address in the channel's settings, under Answers.",
+    );
+  });
+
   it("says what an item found, by its check and reason", () => {
     const item = (id: string, reason: string | null, params: Record<string, unknown> = {}, state: ReadinessItem["state"] = "todo") => ({ id, reason, params, state });
     expect(describeItem(en, installation, item("sources", "failed", { sources: ["Website", "Guide"] }))).toBe(
