@@ -50,6 +50,14 @@ export const forbidden = (message = "not allowed", details?: unknown) => new Api
 export const conflictBecause = (message: string, reason: string, extra: Record<string, unknown> = {}) =>
   new ApiError(ErrorCode.Conflict, message, { reason, ...extra });
 export const conflict = (message: string) => new ApiError(ErrorCode.Conflict, message);
+/**
+ * Refuses an edit made from an older read (409 `changed`, with the stored `revision`): `sent` is the revision the
+ * client read, `stored` the one read under the row lock the write holds. Nothing to check when nothing was sent.
+ */
+export function refuseOlderRevision(what: string, sent: number | undefined, stored: number): void {
+  if (sent !== undefined && sent !== stored)
+    throw conflictBecause(`the ${what} was saved by someone else since it was read: read it again`, "changed", { revision: stored });
+}
 /** The widget is paused (1.0.45): what visitors could start is refused; a conversation with a person goes on. */
 export const widgetPaused = () => new ApiError(ErrorCode.WidgetPaused, "this assistant is paused by its administrators: try again later");
 /** The widget is for signed-in users only and the caller is anonymous. */
