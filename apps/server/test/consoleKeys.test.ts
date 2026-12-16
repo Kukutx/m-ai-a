@@ -188,10 +188,13 @@ async function keysTable(as: string, by: typeof signedInWith = { type: "user", i
   const card = main.all("div").find((d) => d.all("h2").some((x) => x.textContent === "API keys"))!;
   const rows = card.all("tbody")[0]!.all("tr");
   const row = (name: string) => rows.find((r) => r.textContent.includes(name))!;
+  // The scopes a new key can have: in the New key dialog.
+  card.all("button").find((b) => b.textContent === "New key")!.listeners.click!({});
+  const dialog = ui.body.children.at(-1) as El;
   return {
     buttons: (name: string) => row(name).all("button").map((b) => b.textContent),
     text: (name: string) => row(name).textContent,
-    scopes: card.all("option").map((o) => o.value),
+    scopes: dialog.all("select").find((s) => s.attrs.name === "scopes")!.all("option").map((o) => o.value),
   };
 }
 

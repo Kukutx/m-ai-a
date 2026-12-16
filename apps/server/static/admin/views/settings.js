@@ -115,7 +115,7 @@ export async function settings(main) {
   );
 }
 
-/** API keys: the list, renaming and revoking, and new keys (each new secret stays on screen until the page changes). */
+/** API keys: the list, renaming and revoking, and New key (its dialog shows the secret once). */
 function keysCard(keys) {
   const rows = h("tbody");
   const draw = (list) => rows.replaceChildren(...list.map(keyRow));
@@ -155,7 +155,12 @@ function keysCard(keys) {
           ),
     );
   draw(keys);
+  const add = h("button", { class: "btn primary", type: "button", text: tx("New key"), onclick: () => newKeyDialog(reload) });
+  return h("div", { class: "card" }, h("h2", { text: tx("API keys") }), h("div", { class: "row", style: "margin-bottom:12px" }, add), h("table", {}, headRow(tx("Name"), tx("Scope"), tx("Last used"), ""), rows));
+}
 
+/** A new API key, in a dialog: its form, then its secret, shown once, until the dialog is closed. */
+function newKeyDialog(reload) {
   const name = h("input", { name: "name", placeholder: tx("Key name"), required: true, maxlength: 100 });
   const scope = h("select", { name: "scopes" }, Object.entries(SCOPES()).filter(([v]) => !ownerOnly([v])).map(([v, t]) => h("option", { value: v, text: t })));
   // What the key reads, as a person signed in with these groups would (everyone's knowledge always).
@@ -164,24 +169,21 @@ function keysCard(keys) {
     signedIn: tx("Also the knowledge for anyone signed in"),
     groups: tx("Also the knowledge of these groups"),
   });
-  const accessField = access.el;
-  const showAccess = () => (accessField.hidden = scope.value !== "mcp");
+  const showAccess = () => (access.el.hidden = scope.value !== "mcp");
   scope.addEventListener("change", showAccess);
   showAccess();
   const msg = h("div");
-  // The secrets of the keys made on this visit, newest first: making another one does not hide them.
-  const created = h("div");
   const form = h(
     "form",
     {
-      style: "margin-top:12px",
       onsubmit: (e) =>
         busySubmit(e, async () => {
           try {
-            const r = await api("POST", "/keys", { name: name.value.trim(), scopes: [scope.value], access: scope.value === "mcp" ? access.tags() : ["public"] });
-            msg.replaceChildren();
             const mcp = scope.value === "mcp";
-            created.prepend(
+            const r = await api("POST", "/keys", { name: name.value.trim(), scopes: [scope.value], access: mcp ? access.tags() : ["public"] });
+            saved();
+            // The form gives way to the secret: it is never shown again once the dialog closes.
+            form.replaceWith(
               h(
                 "div",
                 {},
@@ -192,10 +194,9 @@ function keysCard(keys) {
                     ? tx("Copy it now into the MCP settings of your AI tool. Whoever has it can read the knowledge this key may read.")
                     : tx("Copy it now and keep it somewhere safe, such as a password manager. Whoever has it can change everything in this console."),
                 }),
+                h("div", { class: "row end form-actions" }, h("button", { class: "btn primary", type: "button", text: tx("Done"), onclick: () => dlg.close() })),
               ),
             );
-            name.value = "";
-            saved();
             await reload();
             announce(tx("Key created. Copy it now: it is shown only once."));
           } catch (err) {
@@ -204,12 +205,12 @@ function keysCard(keys) {
         }),
     },
     h("div", { class: "two" }, field(tx("Name"), name), field(tx("Scope"), scope)),
-    accessField,
+    access.el,
     msg,
-    h("div", { class: "row" }, h("button", { class: "btn", type: "submit", text: tx("Create key") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create key") })),
   );
   const saved = guardUnsaved(form);
-  return h("div", { class: "card" }, h("h2", { text: tx("API keys") }), h("table", {}, headRow(tx("Name"), tx("Scope"), tx("Last used"), ""), rows), created, form);
+  const dlg = modal(tx("New key"), form);
 }
 
 /** Erase a visitor's data (right to erasure), with what was found. */

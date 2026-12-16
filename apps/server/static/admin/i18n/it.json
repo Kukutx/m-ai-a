@@ -967,7 +967,7 @@
 "Copy link": "Copia link",
 "Unlock": "Sblocca",
 "Sign-in attempts of {0} are let through again.": "I tentativi di accesso di {0} sono di nuovo consentiti.",
-"No console users yet. Invite people below.": "Nessun utente della console. Invita le persone qui sotto.",
+"No console users yet.": "Nessun utente della console.",
 "They sign in with single sign-on using this address, or with a password they set through a link.": "La persona invitata accede con il single sign-on usando questo indirizzo, oppure con una password impostata tramite un link.",
 "They get an e-mail with a link to set their password.": "Riceverà un'e-mail con un link per impostare la password.",
 "You get a link to send them.": "Riceverai un link da inviare alla persona.",
@@ -2884,5 +2884,6 @@
 "answer rated not helpful": "risposta valutata non utile",
 "answer failed with an error": "risposta non riuscita per un errore",
 "widget to finish before going live": "widget da completare prima della pubblicazione",
-"widgets to finish before going live": "widget da completare prima della pubblicazione"
+"widgets to finish before going live": "widget da completare prima della pubblicazione",
+"New key": "Nuova chiave"
 }

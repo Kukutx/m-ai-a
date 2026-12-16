@@ -451,15 +451,21 @@ test("a page drawn again after a save shows what the server has, not the text se
   const shown = page.locator("section.page:not(.pending)");
   try {
     await signIn(page);
-    // Team > Invite: the form is empty again for the next person (the same address again would be refused).
+    // Team > Invite: the dialog closes, the person is listed, and the next Invite starts empty.
     await openPage(page, "team");
-    const invite = shown.locator("form", { has: page.getByRole("button", { name: "Invite", exact: true }) });
+    await shown.getByRole("button", { name: "Invite", exact: true }).click();
+    const invite = page.getByRole("dialog", { name: "Invite" });
     await invite.locator('input[name="email"]').fill(email);
     await invite.locator('input[name="name"]').fill("Invited e2e");
     await invite.getByRole("button", { name: "Invite", exact: true }).click();
+    await expect(invite).toHaveCount(0);
     await expect(shown.getByRole("row").filter({ hasText: email })).toBeVisible();
+    // Where passwords are allowed, the set-password link opens next: closed with Escape.
+    while (await page.locator("dialog[open]").count()) await page.keyboard.press("Escape");
+    await shown.getByRole("button", { name: "Invite", exact: true }).click();
     await expect(invite.locator('input[name="email"]')).toHaveValue("");
     await expect(invite.locator('input[name="name"]')).toHaveValue("");
+    await page.keyboard.press("Escape");
 
     // Settings > Restore the default look: the name, subtitle, support contact and colour code set before are gone.
     const brand = { name: "Comune e2e", subtitle: "Ufficio e2e", supportContact: "URP 1234", accentColor: "#0b5394" };
@@ -498,19 +504,17 @@ test("a draft kept through a redraw stays unsaved: the next redraw keeps it and 
   try {
     await signIn(page);
     await openPage(page, "team");
-    const invite = shown.locator("form", { has: page.getByRole("button", { name: "Invite", exact: true }) });
-    await invite.locator('input[name="email"]').fill("not-sent-yet@example.com");
-    await invite.locator('input[name="name"]').fill("Not sent yet");
-    // Two actions on a row, each drawing the page again: the Invite form keeps what was typed both times.
+    const domains = shown.locator('input[name="allowedDomains"]');
+    await domains.fill("not-saved-yet.example.com");
+    // Two actions on a row, each drawing the page again: the single sign-on form keeps what was typed both times.
     const person = shown.getByRole("row").filter({ hasText: email });
     await person.getByRole("button", { name: "Disable" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Disable" }).click();
     await expect(person.getByRole("button", { name: "Enable" })).toBeVisible();
     await person.getByRole("button", { name: "Enable" }).click();
     await expect(person.getByRole("button", { name: "Disable" })).toBeVisible();
-    await expect(invite.locator('input[name="email"]')).toHaveValue("not-sent-yet@example.com");
-    await expect(invite.locator('input[name="name"]')).toHaveValue("Not sent yet");
-    // Still not sent: another page asks first.
+    await expect(domains).toHaveValue("not-saved-yet.example.com");
+    // Still not saved: another page asks first.
     await page.locator('.nav [data-view="overview"]').click();
     const ask = page.locator("dialog[open]").last();
     await expect(ask).toContainText("Leave without saving your changes?");

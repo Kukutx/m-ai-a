@@ -967,7 +967,7 @@
 "Copy link": "复制链接",
 "Unlock": "解除锁定",
 "Sign-in attempts of {0} are let through again.": "{0} 的登录尝试已重新放行。",
-"No console users yet. Invite people below.": "尚无控制台用户。请在下方邀请成员。",
+"No console users yet.": "还没有控制台用户。",
 "They sign in with single sign-on using this address, or with a password they set through a link.": "对方可使用此地址通过单点登录，或使用通过链接设置的密码登录。",
 "They get an e-mail with a link to set their password.": "对方会收到一封含设置密码链接的邮件。",
 "You get a link to send them.": "你会收到一个链接，发给对方即可。",
@@ -2884,5 +2884,6 @@
 "answer rated not helpful": "条回答被评为没帮助",
 "answer failed with an error": "条回答出错失败",
 "widget to finish before going live": "个聊天组件需在上线前完成设置",
-"widgets to finish before going live": "个聊天组件需在上线前完成设置"
+"widgets to finish before going live": "个聊天组件需在上线前完成设置",
+"New key": "新建密钥"
 }

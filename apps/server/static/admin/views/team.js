@@ -255,11 +255,21 @@ export async function team(main) {
       ),
     );
   }
-  if (!users.length) rows.append(h("tr", {}, h("td", { colspan: 7, class: "muted", text: tx("No console users yet. Invite people below.") })));
+  if (!users.length) rows.append(h("tr", {}, h("td", { colspan: 7, class: "muted", text: tx("No console users yet.") })));
+  // Invite opens its form in a dialog, as every other «New»; what it said after an invitation shows on the page.
+  const invite = h("button", { class: "btn primary", type: "button", text: tx("Invite"), onclick: () => inviteDialog({ mail, passwords, sso: sso.enabled, firstOwner: isOwner() && !users.some((u) => u.role === "owner") }) });
+  const note = invited ? notice(invited) : null;
+  invited = null;
 
   main.append(
-    h("div", { class: "card" }, h("h2", { text: tx("People") }), h("table", { class: "stacked" }, headRow(tx("Person"), tx("Role"), tx("Status"), tx("Sign-in"), tx("Two-step verification"), tx("Last sign-in"), ""), rows)),
-    h("div", { class: "card" }, h("h2", { text: tx("Invite") }), inviteForm({ mail, passwords, sso: sso.enabled, firstOwner: isOwner() && !users.some((u) => u.role === "owner") })),
+    h(
+      "div",
+      { class: "card" },
+      h("h2", { text: tx("People") }),
+      h("div", { class: "row", style: "margin-bottom:12px" }, invite),
+      note,
+      h("table", { class: "stacked" }, headRow(tx("Person"), tx("Role"), tx("Status"), tx("Sign-in"), tx("Two-step verification"), tx("Last sign-in"), ""), rows),
+    ),
     ssoCard(sso, { passwords }),
   );
   // A server before 1.0.44 has no switch; without single sign-on there is nothing to switch.
@@ -336,17 +346,21 @@ function passwordsCard(sso, { on, users }) {
   return h("div", { class: "card" }, h("h2", { text: tx("Passwords") }), form);
 }
 
-/** What the invite card says once the page shows again after an invitation (an Admin who invited an Admin). */
+/** What the page says once it shows again after an invitation (an Admin who invited an Admin). */
 let invited = null;
 onIdentityChange(() => (invited = null));
+
+/** The invitation form, in a dialog. */
+function inviteDialog(opts) {
+  modal(tx("Invite"), inviteForm(opts));
+}
 
 function inviteForm({ mail, passwords, sso, firstOwner }) {
   const email = h("input", { name: "email", type: "email", required: true, maxlength: 320, placeholder: tx("name@company.com") });
   const name = h("input", { name: "name", maxlength: 100, placeholder: tx("Optional") });
   // No Owner account yet (a new organization): the first person invited is usually its Owner.
   const role = roleSelect(firstOwner ? "owner" : "editor");
-  const msg = h("div", {}, invited ? notice(invited) : null);
-  invited = null;
+  const msg = h("div");
   const form = h(
     "form",
     {
@@ -358,6 +372,7 @@ function inviteForm({ mail, passwords, sso, firstOwner }) {
             // Where passwords are allowed, the invited person gets a link to set one (for an Owner or Admin, from an Owner).
             const fromOwner = passwords && !isOwner() && (u.role === "owner" || u.role === "admin");
             if (fromOwner) invited = tx("The set-password link will be sent to {0} by an Owner.", u.email);
+            form.closest("dialog")?.close();
             route();
             if (passwords && !fromOwner) await passwordLink(u, mail).catch(showError);
           } catch (err) {
@@ -383,7 +398,7 @@ function inviteForm({ mail, passwords, sso, firstOwner }) {
     ),
     field(tx("Role"), role, null, tx("Only owners can manage owners and full-access API keys, single sign-on and the retention period, and delete an assistant or a widget with its conversations.")),
     msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Invite") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Invite") })),
   );
   const saved = guardUnsaved(form);
   return form;
