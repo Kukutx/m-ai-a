@@ -123,8 +123,6 @@ export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): 
   let inRound = 0;
   let over = false;
   let held = false;
-  /** Closed or followed with the pointer on it: a hover brings it back only once the pointer has left. */
-  let quiet = false;
   /** The single line started by itself stays until it is closed or followed. */
   let stay = false;
   let closed = false;
@@ -211,8 +209,8 @@ export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): 
       const was = over;
       over = on || h;
       held = h;
-      if (!over) quiet = false;
-      if (over && !was && !visible && o.hover && !quiet) {
+      // Only a new arrival brings it: closed under the pointer, it comes back once the pointer has left and come again.
+      if (over && !was && !visible && o.hover) {
         next();
         put(false);
       }
@@ -223,14 +221,12 @@ export function hintSequence(o: HintOptions, view: HintView, clock: HintClock): 
       closed = true;
       auto = "off";
       timed.stop();
-      quiet = over;
       gone();
     },
     end() {
       ended = true;
       auto = "off";
       timed.stop();
-      quiet = over;
       gone();
     },
     freeze(h) {
