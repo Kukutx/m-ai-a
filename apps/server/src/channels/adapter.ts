@@ -118,6 +118,8 @@ export interface ChannelAdapter {
   check?(conn: Connection, signal: AbortSignal): Promise<ActionResult>;
   /** Remove this server's address at the provider (the channel is deleted); best effort. */
   unregister?(conn: Connection, signal: AbortSignal): Promise<ActionResult>;
+  /** Who the secrets act as at the provider (a Telegram bot's id): another one is another account, whose address comes off. */
+  account?(conn: Pick<Connection, "secrets" | "settings">): string | null;
   /** Show the person that an answer is being written (where `capabilities().typing`); failures are ignored. */
   typing?(conn: Connection, address: string, signal: AbortSignal): Promise<void>;
   /** The adapter's test record: one entry for each of EVIDENCE_TOPICS (channelText.test.ts checks it). */

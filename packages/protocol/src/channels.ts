@@ -131,6 +131,16 @@ export const ChannelStatus = z.object({
 });
 export type ChannelStatus = z.infer<typeof ChannelStatus>;
 
+/** The result of registering, checking or testing a connection at the provider. */
+export const ChannelActionResult = z.object({
+  ok: z.boolean(),
+  /** A stable code when it failed (`unreachable`, `refused`, `not_supported`, `not_https`, `window_closed`, `opted_out`, `missing_fields`…). */
+  code: z.string().nullable(),
+  /** What the provider said, without secrets. */
+  detail: z.string().nullable(),
+});
+export type ChannelActionResult = z.infer<typeof ChannelActionResult>;
+
 export const ChannelConnection = z.object({
   widgetId: Id,
   provider: z.string(),
@@ -150,18 +160,14 @@ export const ChannelConnection = z.object({
   status: ChannelStatus,
   createdAt: Timestamp,
   updatedAt: Timestamp,
+  /**
+   * Only in the answer to a save (PUT): a channel that is on was given this server's address at the provider again,
+   * because what the provider calls with changed (1.0.52); null when that was not needed.
+   */
+  register: ChannelActionResult.nullable().optional(),
 });
 export type ChannelConnection = z.infer<typeof ChannelConnection>;
 
-/** The result of registering, checking or testing a connection at the provider. */
-export const ChannelActionResult = z.object({
-  ok: z.boolean(),
-  /** A stable code when it failed (`unreachable`, `refused`, `not_supported`, `not_https`, `window_closed`, `opted_out`, `missing_fields`…). */
-  code: z.string().nullable(),
-  /** What the provider said, without secrets. */
-  detail: z.string().nullable(),
-});
-export type ChannelActionResult = z.infer<typeof ChannelActionResult>;
 
 export const ChannelTestRequest = z.object({
   /** The address to send to, as the provider names it (a phone number in international format, a chat id). */

@@ -446,6 +446,114 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       }
     });
 
+    /** A Bot API stand-in that knows each bot apart: the tokens it takes, and each bot's address and secret token. */
+    function bots() {
+      const valid = new Set<string>();
+      const hooks = new Map<string, { url: string; secret: string }>();
+      const api = provider((c) => {
+        const [, token, method] = /^\/bot([^/]+)\/(\w+)$/.exec(c.path) ?? [];
+        if (!token || !valid.has(token)) return { status: 401, body: { ok: false, error_code: 401, description: "Unauthorized" } };
+        const bot = token.split(":")[0]!;
+        if (method === "getMe") return { status: 200, body: { ok: true, result: { id: Number(bot), is_bot: true, username: `desk_${bot}_bot` } } };
+        if (method === "setWebhook") hooks.set(bot, { url: String(c.body?.url), secret: String(c.body?.secret_token) });
+        if (method === "deleteWebhook") hooks.delete(bot);
+        if (method === "getWebhookInfo") return { status: 200, body: { ok: true, result: { url: hooks.get(bot)?.url ?? "", pending_update_count: 0 } } };
+        return { status: 200, body: { ok: true, result: true } };
+      });
+      const calls = (method: string, token?: string) => api.calls.filter((c) => c.path.endsWith(`/${method}`) && (!token || c.path.startsWith(`/bot${token}/`))).length;
+      return { api, valid, hooks, calls };
+    }
+
+    it("registers a channel that is on again at once when a new token of the same bot is saved, so the bot's calls keep passing", async () => {
+      const t = bots();
+      const port = await t.api.start();
+      try {
+        const OLD = "555000111:AAH-first-token-abcdefghijklmnopq";
+        const NEW = "555000111:AAH-second-token-abcdefghijklmnop";
+        t.valid.add(OLD);
+        const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name: "Telegram renewed", defaultLocale: "en" }, 201);
+        const id = w.widget.id;
+        const save = (secrets: Record<string, string>) => admin("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: { apiBaseUrl: `http://127.0.0.1:${port}` }, secrets }, 200);
+        const channelItem = async () => (await admin("GET", `/widgets/${id}/readiness`, undefined, 200)).items.find((i: { id: string }) => i.id === "channel");
+        // Off: a save registers nothing (switching on does).
+        expect((await save({ botToken: OLD })).register).toBeNull();
+        expect(t.calls("setWebhook")).toBe(0);
+        await admin("POST", `/widgets/${id}/channel/register`, undefined, 200);
+        await admin("POST", `/widgets/${id}/resume`, undefined, 200);
+        const first = t.hooks.get("555000111")!.secret;
+        const raw = (n: number) => JSON.stringify(text(4242, `hello ${n}`));
+        const call = (n: number) => req("POST", `/v1/channels/${id}/webhook`, { raw: raw(n), headers: { "x-telegram-bot-api-secret-token": t.hooks.get("555000111")!.secret } });
+        expect((await call(1)).status).toBe(200);
+        // The form saved again unchanged: nothing is registered, and the bot keeps its address.
+        expect((await save({})).register).toBeNull();
+        expect(t.calls("setWebhook")).toBe(1);
+        // BotFather's /revoke: the old token stops working, the same bot gets a new one, saved while the channel is on.
+        t.valid.delete(OLD);
+        t.valid.add(NEW);
+        const saved = await save({ botToken: NEW });
+        expect(saved.register).toEqual({ ok: true, code: null, detail: "@desk_555000111_bot" });
+        expect(saved.status.lastError).toBeNull();
+        // The bot now calls with the new secret, which passes; the old one no longer does. Its address was not taken off.
+        const second = t.hooks.get("555000111")!.secret;
+        expect(second).not.toBe(first);
+        expect((await call(2)).status).toBe(200);
+        expect((await req("POST", `/v1/channels/${id}/webhook`, { raw: raw(3), headers: { "x-telegram-bot-api-secret-token": first } })).status).toBe(401);
+        expect(t.calls("deleteWebhook")).toBe(0);
+        expect(await channelItem()).toMatchObject({ state: "ok" });
+
+        // Refused (a token Telegram does not take): said in the answer, kept as the last error, and readiness says so.
+        const WRONG = "555000111:AAH-wrong-token-abcdefghijklmnopq";
+        const refused = await save({ botToken: WRONG });
+        expect(refused.register).toMatchObject({ ok: false, code: "refused" });
+        expect(refused.status.lastError).toMatch(/^register: refused: HTTP 401/);
+        expect((await admin("GET", `/widgets/${id}/channel`, undefined, 200)).status.lastError).toMatch(/^register: refused/);
+        expect(await channelItem()).toMatchObject({ state: "todo", reason: "not_registered", params: { provider: "telegram" } });
+        // Once Telegram takes it, the next save registers again (the last one failed) and the error is gone.
+        t.valid.add(WRONG);
+        const fixed = await save({});
+        expect(fixed.register).toMatchObject({ ok: true });
+        expect(fixed.status.lastError).toBeNull();
+        expect(await channelItem()).toMatchObject({ state: "ok" });
+        await s.channels!.idle();
+        await admin("DELETE", `/widgets/${id}`, undefined, 204);
+      } finally {
+        t.api.close();
+      }
+    });
+
+    it("takes the old bot's address off with its own token when another bot's token is saved, only while it points here", async () => {
+      const t = bots();
+      const port = await t.api.start();
+      try {
+        const FIRST = "555000222:AAH-first-bot-abcdefghijklmnopqrs";
+        const SECOND = "777000333:AAH-second-bot-abcdefghijklmnopqr";
+        const THIRD = "888000444:AAH-third-bot-abcdefghijklmnopqrs";
+        for (const k of [FIRST, SECOND, THIRD]) t.valid.add(k);
+        const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name: "Telegram other bot", defaultLocale: "en" }, 201);
+        const id = w.widget.id;
+        const save = (botToken: string) => admin("PUT", `/widgets/${id}/channel`, { provider: "telegram", settings: { apiBaseUrl: `http://127.0.0.1:${port}` }, secrets: { botToken } }, 200);
+        await save(FIRST);
+        await admin("POST", `/widgets/${id}/channel/register`, undefined, 200);
+        expect(t.hooks.get("555000222")?.url).toBe(`https://assistant.example.com/v1/channels/${id}/webhook`);
+        // Another bot: the first one's address comes off, asked with the first bot's own token.
+        await save(SECOND);
+        await waitFor(() => t.calls("deleteWebhook", FIRST) === 1, 10_000, "the first bot's deleteWebhook");
+        expect(t.hooks.has("555000222")).toBe(false);
+        // The second bot was set to another server since: moving to a third bot leaves that address alone.
+        await admin("POST", `/widgets/${id}/channel/register`, undefined, 200);
+        t.hooks.set("777000333", { url: "https://elsewhere.example/hook", secret: "theirs" });
+        await save(THIRD);
+        await waitFor(() => t.calls("getWebhookInfo", SECOND) === 1, 10_000, "the second bot's getWebhookInfo");
+        await sleep(200);
+        expect(t.calls("deleteWebhook", SECOND)).toBe(0);
+        expect(t.hooks.get("777000333")?.url).toBe("https://elsewhere.example/hook");
+        await s.channels!.idle();
+        await admin("DELETE", `/widgets/${id}`, undefined, 204);
+      } finally {
+        t.api.close();
+      }
+    });
+
     it("makes a new webhook secret when the bot token changes, so the old bot's calls no longer pass", async () => {
       const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name: "Telegram new bot", defaultLocale: "it" }, 201);
       const id = w.widget.id;

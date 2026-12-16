@@ -71,7 +71,8 @@ In the console: **Channels → New channel** (name, assistant, language, channel
 - `/start` gets the greeting with the assistant's suggested questions as buttons. A button carries an opaque id (`c_…`), never the person's words, and is answered in the webhook's own answer (`answerCallbackQuery`).
 - Repeated updates are dropped by `update_id` (with the bot's id, so a new bot token starts afresh). On a `429` the worker waits for `retry_after`. A person who blocks the bot (`403`) receives nothing more until they write again.
 - No reply window: replies are sent whenever they are ready.
-- Deleting the channel, or its assistant, removes its webhook at Telegram when that is still the server's address (`deleteWebhook`); a failure is only logged.
+- Deleting the channel, or its assistant, removes its webhook at Telegram when that is still the server's address (`deleteWebhook`); a failure is only logged. So does saving another bot's token: the old bot's webhook is removed with the old token, under the same condition.
+- A new token makes a new webhook secret, so a leaked pair stops working together. While the channel is on, the save itself registers again (`setWebhook` with the new secret) whenever the token, the webhook secret or the Bot API address changed, or the last register failed; the answer's `register` says how it went. A refusal is kept as the connection's last error (`register: …`), shown on the Channels page and by the readiness check (`not_registered`), until a register works.
 - Telegram is a sub-processor of the channel, with its own terms and servers (see [Privacy and data](#privacy-and-data)).
 
 ### WhatsApp
@@ -113,7 +114,7 @@ The switch is the widget's **pause** (1.0.45): a channel widget is created pause
 
 - **Switch on** is refused until the channel is ready: `409 not_connected`, `secret_unreadable` (secrets saved under another `SECRET_KEY`: enter them again) or `missing_fields` (`details.fields`). The console saves the form first; on Telegram it registers the address first.
 - **While off**, the provider's handshake still works and messages are still checked and stored; a person who writes is told once per pause that the assistant is paused (nothing with the pause mode `hide`), and what they sent meanwhile is not answered later. Conversations a person has taken over go on.
-- The **readiness check** of a channel widget has a `channel` item instead of allowed websites: `not_connected`, `secrets_unreadable`, `missing_fields` (`params.fields`), `not_https` (`PUBLIC_BASE_URL` is not `https://`; the simulator works without) or `off`. Its "not paused" advice does not apply (the channel item says off). Items fixed in the widget's settings open **Channels**. The data-protection review covers the channel's provider and the site of its provider address: connecting one, changing it, or moving the provider address to another site (a gateway) opens the review again.
+- The **readiness check** of a channel widget has a `channel` item instead of allowed websites: `not_connected`, `secrets_unreadable`, `missing_fields` (`params.fields`), `not_registered` (the provider refused this server's address the last time it was set: switch the channel off and on again), `not_https` (`PUBLIC_BASE_URL` is not `https://`; the simulator works without) or `off`. Its "not paused" advice does not apply (the channel item says off). Items fixed in the widget's settings open **Channels**. The data-protection review covers the channel's provider and the site of its provider address: connecting one, changing it, or moving the provider address to another site (a gateway) opens the review again.
 
 ## What a person sees
 

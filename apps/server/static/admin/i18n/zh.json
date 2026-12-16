@@ -2517,6 +2517,8 @@
 "The provider can call only a public https:// address: set the server's public address (PUBLIC_BASE_URL) to its https address.": "服务商只能调用公开的 https:// 地址：请将服务器的公开地址（PUBLIC_BASE_URL）设为其 https 地址。",
 "The channel is off: people who write are told it is paused. Switch it on under Channels when it is ready.": "该渠道已关闭：来信的人会收到助手已暂停的提示。准备好后请在“渠道”中开启。",
 "Connected to {0} and on.": "已连接到 {0} 并已开启。",
+"Saved, but the provider did not accept the new settings: its messages may not arrive.": "已保存，但服务商未接受新的设置：其消息可能无法送达。",
+"{0} refused this server's address after the last change, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.": "{0} 在上次更改后拒绝了本服务器的地址，消息可能无法送达。请在“渠道”中检查连接，然后关闭并重新开启该渠道。",
 "This widget is for a website: channels are widgets of their own, under Channels.": "该组件用于网站：渠道是单独的组件，请在“渠道”中管理。",
 "Connect the channel before switching it on.": "请先连接该渠道，再开启。",
 "Fill in the required fields before switching the channel on.": "开启渠道前请先填写必填项。",

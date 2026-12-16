@@ -322,6 +322,30 @@ export async function noteConnection(sql: Tx, widgetId: string, what: { in?: tru
     WHERE widget_id = ${widgetId}`;
 }
 
+/** A connection's last error that came from setting this server's address at the provider. */
+const REGISTER_ERROR = "register: ";
+export const isRegisterError = (error: string | null | undefined): boolean => !!error?.startsWith(REGISTER_ERROR);
+
+/**
+ * What setting this server's address at the provider found, kept with the connection: a failure as its last error (the
+ * Channels page and the readiness check show it), a success clears one a register left (a send's error stays).
+ */
+export async function noteRegister(sql: Tx, widgetId: string, r: { ok: boolean; code: string | null; detail: string | null }): Promise<void> {
+  if (!r.ok) return noteConnection(sql, widgetId, { error: `${REGISTER_ERROR}${r.code ?? "refused"}: ${r.detail ?? ""}`.slice(0, 300) });
+  await sql`UPDATE channel_connections SET last_error = NULL, last_error_at = NULL WHERE widget_id = ${widgetId} AND starts_with(coalesce(last_error, ''), ${REGISTER_ERROR})`;
+}
+
+/**
+ * Whether the provider must be given this server's address again: none before, or a secret (a token, the webhook
+ * secret) or an address the calls go to changed.
+ */
+export function reachChanged(adapter: ChannelAdapter, before: Connection | null, now: Connection): boolean {
+  if (!before) return true;
+  return adapter.fields.some(
+    (f) => (isSecretField(f) && (before.secrets[f.name] ?? null) !== (now.secrets[f.name] ?? null)) || (f.kind === "url" && (before.settings[f.name] ?? null) !== (now.settings[f.name] ?? null)),
+  );
+}
+
 /**
  * The connection for the admin API: secrets as set or not, generated values shown only where the provider needs them,
  * and only to those who may change the connection (`showGenerated`: config:write). A verify token can be what checks a

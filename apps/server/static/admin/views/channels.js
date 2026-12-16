@@ -442,7 +442,9 @@ function connectionForm(w, c, assistants, adapters) {
         busySubmit(ev, async () => {
           msg.replaceChildren();
           try {
-            await save();
+            const saved = await save();
+            // On, and the provider refused the new settings: said here, the dialog stays open.
+            if (saved.register && !saved.register.ok) return msg.replaceChildren(h("div", { class: "bad" }, tx("Saved, but the provider did not accept the new settings: its messages may not arrive."), " ", actionWhy(saved.register), technicalDetails(saved.register.detail)));
             dlg.close();
             route();
           } catch (err) {

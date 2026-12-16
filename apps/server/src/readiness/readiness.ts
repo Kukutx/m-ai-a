@@ -37,7 +37,7 @@ import { FEED_KEEP_DAYS } from "../suggestions/feed.js";
 import { chosenLists, itemsIn, loadChecksOf, loadItemsOf, type Checks, type ItemCandidate } from "../suggestions/lists.js";
 import { listWebhooks } from "../webhooks/webhooks.js";
 import { adapterOf } from "../channels/adapters/index.js";
-import { missingFields, secretsOf, settingsOf, type ConnectionRow } from "../channels/store.js";
+import { isRegisterError, missingFields, secretsOf, settingsOf, type ConnectionRow } from "../channels/store.js";
 import { originOf } from "../lib/storedSecrets.js";
 import {
   applies,
@@ -194,6 +194,7 @@ export async function contexts(
       missing: missingFields(adapter, settings, secrets),
       unreadable: secrets === null,
       publicHttps: adapter.local === true || /^https:\/\//i.test(d.publicBaseUrl ?? "https://"),
+      registerFailed: isRegisterError(row.last_error),
     };
   };
   const out: { w: WidgetRow; a: AssistantRow; ctx: ReadinessContext; confirmations: Confirmations; revisions: Revisions }[] = [];

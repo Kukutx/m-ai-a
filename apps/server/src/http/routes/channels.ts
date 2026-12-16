@@ -22,15 +22,18 @@ import {
   type ChannelThread,
 } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
-import type { Connection } from "../../channels/adapter.js";
+import type { ChannelAdapter, Connection } from "../../channels/adapter.js";
 import { adapterInfo, adapterOf, ADAPTERS } from "../../channels/adapters/index.js";
 import { hmacSha256Hex } from "../../channels/adapters/http.js";
 import { SIMULATOR_SIGNATURE } from "../../channels/adapters/simulator.js";
 import {
   connectionDeps,
   getConnection,
+  isRegisterError,
   noReplyAfterJoined,
   noteConnection,
+  noteRegister,
+  reachChanged,
   resolveConnection,
   saveConnection,
   saveLearned,
@@ -67,6 +70,13 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
   const mayReply = (c: Context<AppEnv>) => can(c.get("actor").role, "conversations:reply");
   /** Only people who may change a connection see its generated values (a verify token, a signing secret). */
   const mayWrite = (c: Context<AppEnv>) => can(c.get("actor").role, "config:write");
+  /** Set this server's address at the provider; what it found is kept with the connection (noteRegister). */
+  const registerNoted = async (widgetId: string, adapter: ChannelAdapter, conn: Connection, signal: AbortSignal) => {
+    const r = await adapter.register!(conn, signal);
+    if (r.ok && r.settings) await saveLearned(sql, widgetId, r.settings);
+    await noteRegister(sql, widgetId, r);
+    return { ok: r.ok, code: r.code, detail: r.detail };
+  };
   const toThread = (r: ThreadRowLite, showAddress: boolean): ChannelThread => ({
     id: r.id,
     widgetId: r.widget_id,
@@ -173,7 +183,10 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
         "and `missing` in the answer show what to enter. In production (NODE_ENV=production) an address must be https:// to the provider's own " +
         "host (`hosts`) on the default port, or one listed in CHANNEL_PROVIDER_HOSTS (400 `channel_host`); an address with a user name or " +
         "password is refused everywhere (400 `channel_credentials`). Changing the provider takes this server's address off the old one where " +
-        "it can (Telegram's deleteWebhook, only while the bot still points here). The switch is the widget's pause: " +
+        "it can (Telegram's deleteWebhook, only while the bot still points here), and so does a token of another bot, with the old bot's token. " +
+        "A channel that is on is registered again at once (as …/register) when a secret, a token or an address it is called with changed, or " +
+        "when its last register failed: `register` in the answer says how that went (null: not needed), and a failure is also the " +
+        "connection's last error and the readiness check's `not_registered`. The switch is the widget's pause: " +
         "POST /v1/admin/widgets/{id}/resume switches the channel on once no required field is missing (`missing`), …/pause off.",
       auth: "admin", body: ChannelConnectionInput, response: { status: 200, schema: ChannelConnection },
     },
@@ -185,9 +198,22 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       const before = await getConnection(sql, widget.tenant_id, widget.id);
       const old = before && before.provider !== body.provider ? adapterOf(before.provider) : null;
       const oldConn = old?.unregister ? resolveConnection(old, before!, deps()) : null;
+      // The same provider: what its calls were made with until now.
+      const was = before && before.provider === body.provider ? resolveConnection(adapter, before, deps()) : null;
       const row = await sql.begin((tx) => saveConnection(tx, s.secretsKey, widget, adapter, body, deps().policy, s.log));
       if (old && oldConn) void unregisterAll([{ adapter: old, conn: oldConn }], s.log);
-      return c.json(await toChannelConnection(sql, row, adapter, widget, deps(), mayWrite(c)));
+      const now = resolveConnection(adapter, row, deps());
+      // Another account at the same provider (another Telegram bot's token): the old one's address comes off too, with its
+      // own token, only while it still points here.
+      const account = was && now && adapter.unregister && adapter.account ? [adapter.account(was), adapter.account(now)] : null;
+      if (was && account?.[0] && account[1] && account[0] !== account[1]) void unregisterAll([{ adapter, conn: was }], s.log);
+      // A channel that is on gets this server's address again at once when what the provider calls with changed (a new
+      // token renews the webhook secret; an address moved), or when the last register failed: otherwise the provider's
+      // calls stop passing. The outcome is in the answer; a failure is also the connection's last error.
+      const again = adapter.register && now && !widget.paused_at && (reachChanged(adapter, was, now) || isRegisterError(row.last_error));
+      const register = again ? await registerNoted(widget.id, adapter, now, c.req.raw.signal) : null;
+      const saved = register ? ((await getConnection(sql, widget.tenant_id, widget.id)) ?? row) : row;
+      return c.json({ ...(await toChannelConnection(sql, saved, adapter, widget, deps(), mayWrite(c))), register });
     });
 
   route(app, {
@@ -195,15 +221,13 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "For adapters that can (`capabilities.register`; Telegram: getMe, then setWebhook with the generated secret token, `allowed_updates` " +
         "message and callback_query, one connection at a time). Others are set in the provider's own console with `webhookUrl`. Needs " +
-        "PUBLIC_BASE_URL to be the server's public https address (`not_https`).",
+        "PUBLIC_BASE_URL to be the server's public https address (`not_https`). A failure is kept as the connection's last error (1.0.52) until a register works.",
       auth: "admin", response: { status: 200, schema: ChannelActionResult },
     },
     async (c) => {
       const { widget, conn, adapter } = await connectionOf(c);
       if (!adapter.register) return c.json({ ok: false, code: "not_supported", detail: "set the address in the provider's console" });
-      const r = await adapter.register(conn, c.req.raw.signal);
-      if (r.ok && r.settings) await saveLearned(sql, widget.id, r.settings);
-      return c.json({ ok: r.ok, code: r.code, detail: r.detail });
+      return c.json(await registerNoted(widget.id, adapter, conn, c.req.raw.signal));
     });
 
   route(app, {

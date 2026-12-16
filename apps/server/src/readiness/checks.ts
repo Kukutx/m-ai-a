@@ -100,6 +100,8 @@ export interface ReadinessChannel {
   unreadable: boolean;
   /** The address the provider calls is public https (PUBLIC_BASE_URL), or the adapter needs none (the simulator). */
   publicHttps: boolean;
+  /** The last time this server's address was set at the provider, the provider refused it: its calls may not pass. */
+  registerFailed?: boolean;
 }
 
 /** Webhook events that carry no visitors' data; every other event does (a new event counts until listed here). */
@@ -482,6 +484,7 @@ export const CHECKS: CheckDef[] = [
       if (c.missing.length) return todo("missing_fields", { fields: c.missing });
       if (!c.publicHttps) return todo("not_https");
       if (!c.enabled) return todo("off");
+      if (c.registerFailed) return todo("not_registered", { provider: c.provider });
       return ok(null, { provider: c.provider });
     },
   },

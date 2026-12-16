@@ -227,6 +227,8 @@ export const telegram: ChannelAdapter = {
       return { ok: false, code: "unreachable", detail: f.ok ? null : f.error };
     }
   },
+  // The bot: the token's first part. A new token of the same bot (BotFather's /revoke) is the same account.
+  account: (conn) => str(conn.secrets.botToken).split(":")[0] || null,
   unregister: async (conn, signal) => {
     const token = conn.secrets.botToken;
     if (!token) return { ok: false, code: "missing_fields", detail: "botToken" };

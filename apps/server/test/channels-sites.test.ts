@@ -258,9 +258,16 @@ describe.skipIf(!DB)("channels for a person limited to some sites (postgres, sim
     expect(own.thread).toMatchObject({ address: PERSON_A });
     expect(stateOf(own, A.kept)).toBe("kept");
     expect(await anna("POST", `/conversations/${A.conv}/channel/outgoing/${A.kept}/cancel`)).toEqual({ state: "cancelled" });
+    const messageIds = async () => (await sql<{ id: string }[]>`SELECT id FROM messages WHERE conversation_id = ${A.conv}`).map((m) => m.id);
+    const known = new Set(await messageIds());
+    // Taken from a colleague (Marco): no take-over greeting on a channel, there the person reads «Anna joined…» with her reply.
     expect(await anna("POST", `/conversations/${A.conv}/assign`, { force: true })).toMatchObject({ mode: "human" });
+    expect((await messageIds()).filter((id) => !known.has(id))).toEqual([]);
     const reply = await anna("POST", `/conversations/${A.conv}/reply`, { content: "Anna here." }, 201);
     await waitFor(async () => (await anna("GET", `/conversations/${A.conv}/channel`)).items.some((i: { messageId: string | null; state: string }) => i.messageId === reply.id && i.state === "kept"), "Anna's reply kept for the person");
+    expect((await messageIds()).filter((id) => !known.has(id))).toEqual([reply.id]);
+    const texts = (await anna("GET", `/conversations/${A.conv}/channel`)).items as { messageId: string | null; kind: string }[];
+    expect(texts.filter((i) => i.messageId && !known.has(i.messageId)).map((i) => i.messageId)).toEqual([reply.id]);
     expect(await anna("POST", `/conversations/${A.conv}/release`, { resolve: false })).toMatchObject({ mode: "assistant" });
     expect(await anna("POST", `/conversations/${A.conv}/release`, { resolve: true })).toMatchObject({ mode: "assistant" });
 
