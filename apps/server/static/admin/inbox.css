@@ -23,6 +23,10 @@ main:has(>.page.ib-page){padding-bottom:16px}
 /* A site's name takes two lines in the column of views rather than being cut off. */
 .ib-site .ib-view-name{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3}
 .ib-dot{width:8px;height:8px;border-radius:50%;flex:none;background:hsl(var(--hue,220) 58% 52%)}
+/* In the column of views: what kind of channel (a website's chat, a messaging channel), in the channel's colour. */
+.ib-kind{display:inline-flex;flex:none;color:hsl(var(--hue,220) 58% 52%)}
+.ib-kind>.icon{width:15px;height:15px}
+.ib-more-wait{color:var(--fg);font-weight:600}
 .ib-saved{display:flex;align-items:center}
 .ib-saved .ib-view{flex:1}
 .ib-x{all:unset;cursor:pointer;width:22px;height:22px;display:grid;place-items:center;border-radius:6px;color:var(--muted);opacity:0}
@@ -45,6 +49,14 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-listtitle h2{margin:0;font-size:.96875rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ib-listtitle>.btn{margin-left:auto;padding:4px 10px}
 .ib-listtitle>.btn.on{color:var(--active-fg);background:var(--fill-active)}
+/* The channel chosen, removable, where the column of views cannot show it (narrower screens, below). */
+.ib-chips{display:none;flex-wrap:wrap;gap:6px}
+.ib-chip{display:inline-flex;align-items:center;gap:2px;max-width:100%;padding:2px 2px 2px 10px;border-radius:var(--radius-pill);background:var(--fill-active);color:var(--active-fg);font-size:.8125rem}
+.ib-chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-chip-x{all:unset;flex:none;cursor:pointer;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;font-size:1rem;line-height:1}
+.ib-chip-x:hover{background:var(--hover)}
+.ib-chip-x:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media (hover:none){.ib-chip-x{width:36px;height:36px}}
 .ib-search{width:100%}
 .ib-filters{display:flex;flex-wrap:wrap;gap:8px}
 .ib-filters[hidden]{display:none}
@@ -91,13 +103,12 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-time{flex:none;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .ib-time.late{color:var(--warn);font-weight:600}
 .ib-line2{font-size:.8125rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* Wraps rather than running past the column (1.0.52): what does not fit goes to a second line, each part whole or cut with «…». */
+/* Wraps rather than running past the column (1.0.52): the channel, its mark and name never apart, has a line of its
+   own; who handles it, how it ended and the wait follow below, each whole or cut with «…» (whole in its tip). */
 .ib-line3{display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;min-width:0;font-size:.75rem;color:var(--muted)}
-.ib-line3>:not(.ib-dot){max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ib-from{display:flex;min-width:0;margin-right:auto;white-space:nowrap}
-.ib-from>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.ib-from-site{flex:0 1 auto}
-.ib-from-asst{flex:0 1000 auto}
+.ib-line3>*{max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-from{display:flex;align-items:center;gap:6px;flex:1 0 100%}
+.ib-from>.ib-from-site{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .ib-line3 .badge{font-size:.75rem;padding:0 7px}
 .ib-waited{flex:0 1 auto}
 .ib-empty{margin:auto;padding:40px 20px;max-width:30ch;text-align:center;color:var(--muted)}
@@ -113,18 +124,25 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-none p{margin:0}
 .ib-head{display:grid;gap:3px;padding:12px var(--ib-pad,18px);border-bottom:1px solid var(--border);min-width:0}
 .ib-back{display:none;justify-self:start}
-.ib-head-top{display:flex;align-items:flex-start;gap:12px;min-width:0;margin-bottom:2px}
+/* The buttons go under the title when both do not fit (a long title, a large zoom), never over it. */
+.ib-head-top{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 12px;min-width:0;margin-bottom:2px}
 .ib-head-top h2{flex:1 0 12em;min-width:0;margin:4px 0 0;font-size:1rem;overflow-wrap:anywhere}
-.ib-head-meta{display:flex;align-items:center;gap:6px;font-size:.78125rem;color:var(--muted);min-width:0}
-.ib-head-meta>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ib-head-meta>.ib-head-person{flex:none;max-width:100%;color:var(--fg)}
-.ib-head-meta>.ib-head-from{flex:0 1 auto;margin-left:-2px}
+/* Who asks (whole, with the channel's mark) and where from, then the wait and the reason: lines that wrap (1.0.52); the
+   reason at most three lines, the rest behind «Show all». */
+.ib-head-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;font-size:.78125rem;color:var(--muted);min-width:0}
+.ib-head-meta>span{min-width:0;overflow-wrap:anywhere}
+.ib-head-meta>.ib-head-person{display:inline-flex;align-items:baseline;gap:6px;color:var(--fg)}
+.ib-head-person>.ib-dot{align-self:center}
+.ib-head-meta>.ib-head-from{margin-left:-2px}
+.ib-head-why{font-size:.78125rem;line-height:1.45;color:var(--muted);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+.ib-head-why.open{display:block}
+.ib-head-all{justify-self:start;font-size:.78125rem}
 .ib-contact{font-size:.78125rem;margin-top:4px;padding:5px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn) 9%,var(--panel));overflow-wrap:anywhere}
-.ib-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;flex:0 1 auto;min-width:0}
-/* Under the buttons: the name visitors will see, with where to change it. */
-.ib-as{order:1;flex-basis:100%;text-align:end;font-size:.78125rem;color:var(--muted)}
-/* It takes the buttons' width rather than setting it, so the title keeps the rest of the header's row (1.0.52). */
-.ib-head-top>.ib-actions>.ib-as{contain:inline-size}
+.ib-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;flex:0 0 auto;max-width:100%;min-width:0}
+.ib-actions .btn{max-width:100%;white-space:normal}
+/* Under the buttons, on the header's whole width: the name the person will see, with where to change it. */
+.ib-as{justify-self:end;text-align:end;font-size:.78125rem;color:var(--muted)}
+.ib-nowrap{white-space:nowrap}
 /* «Change»: opens a dialog, worded and underlined as a link. */
 .ib-link{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 .ib-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
@@ -225,10 +243,11 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-rail-group .ib-more{display:none}
   .ib-rail-foot{display:flex;flex-wrap:wrap;margin:0 0 0 auto;padding:0 0 0 6px;border:0;border-left:1px solid var(--border)}
   .ib-foot-link{white-space:nowrap}
+  .ib-chips{display:flex}
 }
 @media (max-width:900px){
   .ib{display:block;height:auto;min-height:0;border:0;background:none;box-shadow:none;overflow:visible}
-  /* The views wrap as chips, all in sight; the sites are in Filters. */
+  /* The views wrap as chips, all in sight; the channels are in Filters, the one chosen above the list. */
   .ib-rail{background:none;border:0;padding:0 0 8px;gap:6px}
   .ib-rail>.ib-views,.ib-mine>.ib-views{gap:6px}
   .ib-rail .ib-view{border:1px solid var(--border);background:var(--panel)}
@@ -251,7 +270,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .page:has(.ib.has-open) .page-head{display:none}
   .ib-composer{position:sticky;bottom:0;z-index:2;background:var(--panel);border-radius:0 0 var(--radius) var(--radius);padding:8px 10px;gap:6px}
   .ib-input{min-height:0;height:62px;padding:8px 10px}
-  .ib-as{text-align:start}
+  .ib-as{justify-self:start;text-align:start}
   .ib-head{padding:10px 12px}
   .ib-actions .btn{padding:6px 12px}
 }

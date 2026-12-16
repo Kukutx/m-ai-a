@@ -12,7 +12,7 @@ import { attachmentThumbs, endedBadge, endedText, messageBody, runTraces, traceB
 import { outsideHoursBanner } from "./hours.js";
 import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onChannel, personLabel, personText, windowBar, windowOpen } from "./channels.js";
 import { quickReplies } from "./replies.js";
-import { channelRail, fromText, siteDot, sourceSelects, sources } from "../lib/sites.js";
+import { channelOrder, channelRail, fromText, siteDot, siteHue, sourceSelects, sources } from "../lib/sites.js";
 
 /** The last activity in few characters, as in mail lists: the time today, the day this year, else the date. */
 function shortWhen(s) {
@@ -65,8 +65,26 @@ function contactLine(k, channel = null) {
  */
 const subjectText = (c) => (c.channel ? personText(c.channel) : c.subjectKind === "anonymous" ? tx("Anonymous person") : c.subjectId.slice(0, 40));
 
-/** The same words, spaces and case aside: a request's reason that only repeats its title says nothing more. */
-const sameText = (a, b) => !!a && !!b && a.trim().replace(/\s+/g, " ").toLocaleLowerCase() === b.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+/**
+ * Whether a request's reason only repeats its title: the same words, or the title and more (spaces and case aside). The
+ * whole reason stays in the conversation's header.
+ */
+export const repeats = (reason, title) => {
+  const plain = (t) => t.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+  return !!reason && !!title && !!plain(title) && plain(reason).startsWith(plain(title));
+};
+
+/**
+ * What changed in the open conversation while it was shown (1.0.47), said above it. Ended with nobody joining: a reply
+ * still reaches the person, on a messaging channel there, on a website while their chat is open. Else someone took it
+ * over, handed it back or resolved it.
+ */
+export function changedText(latest, ended) {
+  if (!ended) return tx("This conversation changed meanwhile: someone took it over, handed it back or resolved it.");
+  return latest.channel
+    ? tx("The request ended meanwhile with nobody joining. You can still reply {0}.", onChannel(latest.channel.provider))
+    : tx("The request ended meanwhile with nobody joining. A reply still reaches the person while their chat is open.");
+}
 
 /** The name people see when this person answers: set in My account and kept with the account, else the first name. */
 export const visitorName = () => me?.visitorName ?? "";
@@ -76,7 +94,7 @@ export const visitorName = () => me?.visitorName ?? "";
  * conversation (1.0.52), so the operator stays where they were. Empty: the first name, never the whole name nor the
  * e-mail address. `onSaved` runs after a save.
  */
-export function nameForm(onSaved = () => {}) {
+export function nameForm(onSaved = () => {}, { dialog = false } = {}) {
   const first = () => (me.publicName ? "" : (me.visitorName ?? ""));
   const input = h("input", { name: "publicName", "data-label": tx("Name people see"), maxlength: 80, autocomplete: "off", value: me.publicName ?? "", placeholder: first() });
   const out = h("div");
@@ -85,8 +103,8 @@ export function nameForm(onSaved = () => {}) {
   const form = h(
     "form",
     {
-      class: "row",
-      style: "align-items:flex-end",
+      class: dialog ? "ib-name-dlg" : "row",
+      style: dialog ? null : "align-items:flex-end",
       onsubmit: (e) =>
         busySubmit(e, async () => {
           out.replaceChildren();
@@ -95,6 +113,7 @@ export function nameForm(onSaved = () => {}) {
             input.value = me.publicName ?? "";
             input.placeholder = first();
             help.textContent = hint();
+            saved();
             announce(tx("Saved."));
             onSaved();
           } catch (err) {
@@ -102,9 +121,18 @@ export function nameForm(onSaved = () => {}) {
           }
         }),
     },
-    h("div", { style: "flex:1 1 260px;max-width:420px" }, field(tx("Name people see"), input, help)),
-    h("button", { class: "btn", type: "submit", text: tx("Save") }),
+    h("div", { style: dialog ? null : "flex:1 1 260px;max-width:420px" }, field(tx("Name people see"), input, help)),
+    dialog
+      ? h(
+          "div",
+          { class: "row end" },
+          h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => form.closest("dialog")?.close() }),
+          h("button", { class: "btn primary", type: "submit", text: tx("Save") }),
+        )
+      : h("button", { class: "btn", type: "submit", text: tx("Save") }),
   );
+  // Typed and not saved: closing the dialog or leaving the page asks first, as for every form.
+  const saved = guardUnsaved(form);
   return h("div", { class: "ib-name-form" }, form, out);
 }
 /**
@@ -129,6 +157,18 @@ export async function adoptBrowserName() {
 
 /** Whether the Inbox's filters are open: kept while the console is open, so choosing in them does not close them. */
 let filtersOpen = false;
+/** The channels' order in the column of views: set when the Inbox first opens in this console, then kept (channelOrder). */
+let railOrder = null;
+/** Where the focus goes once the next page is drawn: the open conversation's heading, or its reply box. */
+let focusNext = null;
+/** Focuses `el` once its page is on screen (a page is drawn hidden, then shown). */
+function focusWhenShown(el, tries = 60) {
+  requestAnimationFrame(() => {
+    if (!el.isConnected) return;
+    if (el.closest(".page.pending")) return tries ? focusWhenShown(el, tries - 1) : undefined;
+    el.focus({ preventScroll: true });
+  });
+}
 
 // Saved views: a name and its filters, per person, in this browser.
 const viewsKey = () => `m-ai-a-admin-inbox-views:${me?.id ?? ""}`;
@@ -193,30 +233,36 @@ function staleSetting(hours) {
 function staleBody(hours) {
   const input = h("input", { type: "number", min: 1, max: 720, value: hours, style: "width:6em", "aria-label": tx("Hours") });
   const note = h("span", { class: "muted", "aria-live": "polite" });
-  const save = h("button", {
-    class: "btn",
-    type: "button",
-    text: tx("Save"),
-    onclick: (e) =>
-      busy(e.currentTarget, async () => {
-        const n = Number(input.value);
-        if (!Number.isInteger(n) || n < 1 || n > 720) return (note.textContent = tx("From 1 to 720 hours."));
-        try {
-          await api("PATCH", "/settings", { inboxStaleHours: n });
-          input.closest("dialog")?.close();
-          route();
-        } catch (err) {
-          note.textContent = errorText(err);
-        }
-      }),
-  });
-  return h(
+  const form = h(
+    "form",
+    {
+      class: "ib-more-body",
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          const n = Number(input.value);
+          if (!Number.isInteger(n) || n < 1 || n > 720) return (note.textContent = tx("From 1 to 720 hours."));
+          try {
+            await api("PATCH", "/settings", { inboxStaleHours: n });
+            saved();
+            form.closest("dialog")?.close();
+            route();
+          } catch (err) {
+            note.textContent = errorText(err);
+          }
+        }),
+    },
+    h("span", { class: "muted", text: tx("A request nobody took for this long goes to Unanswered. Nothing is closed by itself: it may hold a contact to call back.") }),
+    h("div", { class: "row" }, input, h("span", { text: tx("hours") })),
+    note,
+    h(
       "div",
-      { class: "ib-more-body" },
-      h("span", { class: "muted", text: tx("A request nobody took for this long goes to Unanswered. Nothing is closed by itself: it may hold a contact to call back.") }),
-      h("div", { class: "row" }, input, h("span", { text: tx("hours") }), save),
-      note,
+      { class: "row end" },
+      h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => form.closest("dialog")?.close() }),
+      h("button", { class: "btn primary", type: "submit", text: tx("Save") }),
+    ),
   );
+  const saved = guardUnsaved(form);
+  return form;
 }
 
 export async function inbox(main) {
@@ -244,6 +290,10 @@ export async function inbox(main) {
     return p.toString();
   };
   const withFilters = (base) => [base, filterQuery()].filter(Boolean).join("&");
+  // Where «← Inbox» on Quick replies goes back to: this list, with its view, channel and open request.
+  try {
+    sessionStorage.setItem("m-ai-a-admin-inbox-last", location.hash);
+  } catch {}
 
   // What the page needs, at once: the counts, the sites' and assistants' names, the hours (only for roles that may read them).
   const [counts, src, hoursView] = await Promise.all([
@@ -282,7 +332,14 @@ export async function inbox(main) {
   // Channels (a website's widget or a messaging channel), only when there are several: those with requests waiting
   // first, then by name. Set as the page is drawn: a channel stays where the eye left it while the counts change.
   const bySite = counts?.waitingBySite ?? {};
-  const chans = channelRail(widgets, bySite, site);
+  railOrder = channelOrder(widgets, bySite, railOrder);
+  const chans = channelRail(widgets, bySite, site, 8, railOrder);
+  const waitingText = (n) => tx("{0} waiting", fmtNumber(n));
+  // A channel's number is of its requests waiting, in every view: said in its tip and to screen readers.
+  const siteCount = (n) => (n ? h("span", { class: "ib-count quiet", title: waitingText(n), "aria-label": waitingText(n), text: fmtNumber(n) }) : null);
+  // What kind of channel, in its colour: a website's chat or a messaging channel.
+  const kindMark = (w) =>
+    h("span", { class: "ib-kind", style: `--hue:${siteHue(w.id)}`, title: w.kind === "channel" ? tx("Messaging channel") : tx("Website") }, icon(w.kind === "channel" ? "channels" : "globe"));
   const siteLink = (w) =>
     h(
       "a",
@@ -290,15 +347,21 @@ export async function inbox(main) {
         class: `ib-view ib-site${w.id === site ? " current" : ""}`,
         href: `#/inbox?${new URLSearchParams({ tab: view.id, ...(w.id === site ? {} : { site: w.id }), ...(assistant ? { assistant } : {}), ...(q ? { q } : {}) })}`,
         "aria-current": w.id === site ? "true" : "false",
+        "data-site": w.id,
         title: w.id === site ? tx("Show every channel") : tx("Only {0}", w.name),
       },
-      siteDot(w.id),
+      kindMark(w),
       h("span", { class: "ib-view-name", dir: "auto", text: w.name }),
-      bySite[w.id] ? h("span", { class: "ib-count quiet", text: fmtNumber(bySite[w.id]) }) : null,
+      siteCount(bySite[w.id]),
     );
-  // The others behind a click, counted: open from the start when the channel chosen is one of them.
+  // The idle ones behind a click, counted: open from the start when the channel chosen is one of them. Requests that
+  // start waiting there meanwhile are counted on it until the page is drawn again, which brings that channel in sight.
+  const moreText = (by) => {
+    const n = chans.hidden.reduce((sum, w) => sum + (by[w.id] ?? 0), 0);
+    return [tx("More channels ({0})", fmtNumber(chans.hidden.length)), ...(n ? [h("span", { class: "ib-more-wait", text: ` · ${waitingText(n)}` })] : [])];
+  };
   const moreSites = chans.hidden.length
-    ? h("details", { class: "ib-more", open: chans.open }, h("summary", { text: tx("More channels ({0})", fmtNumber(chans.hidden.length)) }), h("div", { class: "ib-views" }, chans.hidden.map(siteLink)))
+    ? h("details", { class: "ib-more", open: chans.open }, h("summary", {}, ...moreText(bySite)), h("div", { class: "ib-views" }, chans.hidden.map(siteLink)))
     : null;
   const mine = savedViews();
   const rail = h(
@@ -403,6 +466,8 @@ export async function inbox(main) {
         drawBulk();
       };
       const open = h("a", { class: "ib-open", href: "#" });
+      // Opened from the list (by click or Enter): the conversation's heading takes the focus.
+      open.addEventListener("click", () => (focusNext = "heading"));
       el = h("div", { class: "ib-item", role: "listitem" }, canReply ? check : null, open);
       nodes.set(c.id, el);
     }
@@ -422,15 +487,14 @@ export async function inbox(main) {
     // Where it came from, only where the list can hold more than one (1.0.52): with a channel or an assistant chosen,
     // or only one of them, the same name on every row is noise.
     const chanName = !site && widgets.length > 1 ? (src.siteName.get(c.widgetId) ?? "") : "";
-    const asstName = !assistant && assistants.length > 1 ? (src.assistantName.get(c.assistantId) ?? "") : "";
     // A person on a channel (1.0.52): who writes is the row's name, as in a messaging app, with the channel's mark; the
     // request (or the first question) goes below. Those who may not see who it is read the question, as for anyone else.
     const person = c.channel && (c.channel.name || c.channel.address) ? personLabel(c.channel) : null;
     const title = person ?? (maskedText(c.title) || tx("(untitled)"));
     // The reason for the request, unless it only repeats the title above it: then who asked.
-    const reason = c.handoffReason && !sameText(c.handoffReason, c.title) ? maskedText(c.handoffReason) : null;
+    const reason = c.handoffReason && !repeats(c.handoffReason, c.title) ? maskedText(c.handoffReason) : null;
     const second = reason ?? (person ? maskedText(c.title) || tx("(untitled)") : subjectText(c));
-    const key = JSON.stringify([c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, asstName, c.channel ?? null]);
+    const key = JSON.stringify([c.title, c.handoffReason, c.subjectId, c.mode, c.assignee?.name, time, ended, !!c.handoffOutsideHours, !!c.handoffContact, from, chanName, c.channel ?? null]);
     if (el.dataset.key !== key) {
       el.dataset.key = key;
       const line1 = h(
@@ -450,16 +514,9 @@ export async function inbox(main) {
       );
       // The third line only when it has something to say; it wraps rather than running past the column.
       const third = present(
-        chanName ? siteDot(c.widgetId) : null,
-        // The channel stays readable; the assistant's name gives way first.
-        chanName || asstName
-          ? h(
-              "span",
-              { class: "ib-from", title: from },
-              chanName ? h("span", { class: "ib-from-site", dir: "auto", text: chanName }) : null,
-              asstName ? h("span", { class: "ib-from-asst", dir: "auto", text: chanName ? `\u00a0· ${asstName}` : asstName }) : null,
-            )
-          : null,
+        // The channel, its mark and name as one, on a line of its own (the assistant is in its tip and in the
+        // conversation's header); who handles it, how it ended and the wait go below.
+        chanName ? h("span", { class: "ib-from", title: from }, siteDot(c.widgetId), h("span", { class: "ib-from-site", dir: "auto", text: chanName })) : null,
         // Who handles it; not in Mine, where it is always you.
         c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok", text: c.assignee?.name ?? tx("person") }) : null,
         ended ? h("span", { class: endedBadge(c), text: ended }) : null,
@@ -554,13 +611,28 @@ export async function inbox(main) {
         })
       : null;
   const n = countOf(view);
+  const listCount = h("span", { class: "muted", hidden: n === null || n === undefined, text: n === null || n === undefined ? "" : fmtNumber(n) });
+  // The channel chosen, named and removable here too: on a narrow screen the column of views cannot show it.
+  const chip = site
+    ? h(
+        "div",
+        { class: "ib-chips" },
+        h(
+          "span",
+          { class: "ib-chip" },
+          h("span", { dir: "auto", text: tx("Channel: {0}", siteName.get(site) ?? site) }),
+          h("button", { type: "button", class: "ib-chip-x", title: tx("Remove the channel filter"), "aria-label": tx("Remove the channel filter"), text: "×", onclick: () => go({ site: "", c: null }) }),
+        ),
+      )
+    : null;
   const listPane = h(
     "section",
     { class: "ib-listpane", "aria-label": view.heading ?? view.label },
     h(
       "div",
       { class: "ib-listhead" },
-      h("div", { class: "ib-listtitle" }, h("h2", { text: view.heading ?? view.label }), n !== null && n !== undefined ? h("span", { class: "muted", text: fmtNumber(n) }) : null, filtersButton),
+      h("div", { class: "ib-listtitle" }, h("h2", { text: view.heading ?? view.label }), listCount, filtersButton),
+      chip,
       search,
       filters,
       ...present(outsideHoursBanner(hoursView)),
@@ -574,13 +646,19 @@ export async function inbox(main) {
   const pane = h("section", { class: "ib-pane", "aria-label": tx("Conversation") });
   main.closest(".page")?.classList.add("ib-page");
   main.append(h("div", { class: `ib${openId ? " has-open" : ""}` }, rail, listPane, pane));
-  // The column is drawn anew with the page: a channel chosen behind «More channels» is scrolled into its sight.
-  if (chans.open)
-    requestAnimationFrame(() => {
-      const chosen = rail.querySelector(".ib-site.current");
-      const below = chosen ? chosen.getBoundingClientRect().bottom - rail.getBoundingClientRect().bottom : 0;
-      if (below > 0) rail.scrollTop += below + 12;
-    });
+  // The column and the list are drawn anew with the page: the channel chosen (behind «More channels» too) and the
+  // request open (from a link, say) are scrolled into their sight, inside their own column only.
+  const intoSight = (box, el) => {
+    if (!el) return;
+    const b = box.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 12;
+    else if (r.top < b.top) box.scrollTop -= b.top - r.top + 12;
+  };
+  requestAnimationFrame(() => {
+    if (chans.open) intoSight(rail, rail.querySelector(".ib-site.current"));
+    if (openId) intoSight(list, nodes.get(openId));
+  });
 
   let conv = null;
   if (!openId) {
@@ -613,6 +691,7 @@ export async function inbox(main) {
   // Refresh the queue and the counts while the page is open, without redrawing what someone is using.
   const stateOf = (c) => JSON.stringify([c.mode ?? null, c.assignee?.id ?? null, c.assignee?.name ?? null, c.handoffRequestedAt ?? null, c.handoffResolvedAt ?? null, c.handoffReleasedAt ?? null, c.handoffEnded ?? null]);
   let stale = null;
+  let lastWaiting = counts?.waiting;
   const tick = async () => {
     if (!list.isConnected) return;
     try {
@@ -634,10 +713,25 @@ export async function inbox(main) {
       // The counts beside the views, in place.
       const now = await api("GET", `/conversations/counts${filterQuery() ? `?${filterQuery()}` : ""}`).catch(() => null);
       if (now && rail.isConnected) {
+        // Every number on the page at once (the views, the channels, the list's own, the menu's), so none disagree.
         for (const v of views) {
           const link = rail.querySelector(`[data-view="${v.id}"]`);
           if (link) link.replaceWith(viewLink(v, now));
         }
+        // The channels keep their places: only their numbers change.
+        const by = now.waitingBySite ?? {};
+        for (const a of rail.querySelectorAll(".ib-site[data-site]")) {
+          a.querySelector(".ib-count")?.remove();
+          const c = siteCount(by[a.dataset.site]);
+          if (c) a.append(c);
+        }
+        rail.querySelector(".ib-more > summary")?.replaceChildren(...moreText(by));
+        const m = countOf(view, now);
+        listCount.hidden = m === null || m === undefined;
+        listCount.textContent = listCount.hidden ? "" : fmtNumber(m);
+        // The menu's number and the tab's title, asked again as soon as the number waiting changed.
+        if (now.waiting !== lastWaiting) checkWaitingNow();
+        lastWaiting = now.waiting;
       }
       if (added) announce(plural(added, tx("{0} new conversation in this list.", fmtNumber(added)), tx("{0} new conversations in this list.", fmtNumber(added))));
       if (conv && !stale) {
@@ -647,12 +741,7 @@ export async function inbox(main) {
           if (!active || active === document.body || active === main || !main.contains(active)) return route();
           // Ended with nobody joining (1.0.47): on a website a reply still reaches the person while their chat is open; on
           // a messaging channel it goes out there, as the line above the reply box says.
-          const ended = latest.handoffEnded !== conv.handoffEnded && endedText(latest);
-          const said = !ended
-            ? tx("This conversation changed meanwhile: someone took it over, handed it back or resolved it.")
-            : latest.channel
-              ? tx("The request ended meanwhile with nobody joining. You can still reply {0}.", onChannel(latest.channel.provider))
-              : tx("The request ended meanwhile with nobody joining. A reply still reaches the person while their chat is open.");
+          const said = changedText(latest, latest.handoffEnded !== conv.handoffEnded && endedText(latest));
           stale = h("div", { class: "notice warn row", role: "status" }, h("span", { text: said }), h("button", { class: "btn", type: "button", text: tx("Show the latest"), onclick: () => route() }));
           pane.prepend(stale);
         }
@@ -706,19 +795,32 @@ function held(root) {
  * conversation (1.0.52; My account has it too). Drawn again in place once saved.
  */
 function nameLine() {
+  const change = h("button", {
+    class: "ib-link",
+    type: "button",
+    text: visitorName() ? tx("Change") : tx("Set your name"),
+    onclick: () => {
+      const dlg = modal(
+        tx("Your name in replies"),
+        nameForm(
+          () => {
+            dlg.close();
+            // Drawn again with the new name; the focus stays on «Change», where it was.
+            const next = nameLine();
+            line.replaceWith(next);
+            next.querySelector(".ib-link")?.focus();
+          },
+          { dialog: true },
+        ),
+      );
+    },
+  });
+  // «· Change» stays with the name before it: the line breaks earlier, never just before it.
   const line = h(
-    "span",
+    "div",
     { class: "ib-as" },
     visitorName() ? tx("The person sees you as {0}", visitorName()) : tx("The person sees the team's name"),
-    " · ",
-    h("button", {
-      class: "ib-link",
-      type: "button",
-      text: visitorName() ? tx("Change") : tx("Set your name"),
-      onclick: () => {
-        const dlg = modal(tx("Your name in replies"), nameForm(() => (dlg.close(), line.replaceWith(nameLine()))));
-      },
-    }),
+    h("span", { class: "ib-nowrap" }, "\u00a0·\u00a0", change),
   );
   return line;
 }
@@ -986,6 +1088,27 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     }
   };
   const from = fromText(ctx.src, state);
+  // Opened from the list or after a send, the focus comes here (focusNext): screen readers start at the heading.
+  const heading = h("h2", { dir: "auto", tabindex: "-1", text: maskedText(state?.title) || tx("Conversation") });
+  // Who asks, whole, then where from (channel · assistant); then how long they have waited and why, the wait first:
+  // lines that wrap, the reason at most three of them, the rest a click away.
+  const asker = provider ? personText(state.channel, from) : subjectText(state);
+  const why = [waitState(state), state?.handoffReason ? maskedText(state.handoffReason) : null].filter(Boolean).join(" · ");
+  const whyLine = why ? h("div", { class: "ib-head-why", dir: "auto", text: why }) : null;
+  const whyAll = whyLine
+    ? h("button", {
+        class: "ib-link ib-head-all",
+        type: "button",
+        hidden: true,
+        "aria-expanded": "false",
+        text: tx("Show all"),
+        onclick: (e) => {
+          const open = whyLine.classList.toggle("open");
+          e.currentTarget.textContent = open ? tx("Show less") : tx("Show all");
+          e.currentTarget.setAttribute("aria-expanded", String(open));
+        },
+      })
+    : null;
   const header = h(
     "div",
     { class: "ib-head" },
@@ -993,13 +1116,11 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     h(
       "div",
       { class: "ib-head-top" },
-      h("h2", { dir: "auto", text: maskedText(state?.title) || tx("Conversation") }),
+      heading,
       canReply
       ? h(
           "div",
           { class: "ib-actions" },
-          // Who the person will meet, before taking over: the name of My account, changed in a dialog without leaving.
-          human || me?.type !== "user" ? null : nameLine(),
           human ? null : h("button", { class: "btn primary", type: "button", text: tx("Take over"), onclick: (e) => busy(e.currentTarget, () => act(takeOver, "mine")) }),
           human
             ? h("button", {
@@ -1016,14 +1137,16 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         )
       : null,
     ),
-    // Where it comes from and who asks, on one line; then why and for how long (1.0.47), on one more.
-    // On a channel, who writes comes first and stays whole; where it comes from gives way.
-    provider
-      ? h("div", { class: "ib-head-meta", dir: "auto", title: [personText(state.channel, from), from].filter(Boolean).join(" · ") }, siteDot(state.widgetId), h("span", { class: "ib-head-person", text: personText(state.channel, from) }), from ? h("span", { class: "ib-head-from", text: `· ${from}` }) : null)
-      : h("div", { class: "ib-head-meta", dir: "auto", title: [from, state?.subjectId].filter(Boolean).join(" · ") }, siteDot(state.widgetId), h("span", { text: [from, subjectText(state)].filter(Boolean).join(" · ") })),
-    state?.handoffReason || waitState(state)
-      ? h("div", { class: "ib-head-meta", dir: "auto" }, h("span", { text: [state.handoffReason ? maskedText(state.handoffReason) : null, waitState(state)].filter(Boolean).join(" · ") }))
-      : null,
+    // Who the person will meet, before taking over: the name of My account, changed in a dialog without leaving.
+    canReply && !human && me?.type === "user" ? nameLine() : null,
+    h(
+      "div",
+      { class: "ib-head-meta", dir: "auto", title: [asker, from, provider ? null : state?.subjectId].filter(Boolean).join(" · ") },
+      h("span", { class: "ib-head-person" }, siteDot(state.widgetId), asker),
+      from ? h("span", { class: "ib-head-from", text: `· ${from}` }) : null,
+    ),
+    whyLine,
+    whyAll,
     state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null,
     // Who may not reply still sees whether a reply would reach the person.
     provider && !canReply ? bar : null,
@@ -1121,11 +1244,13 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
                 if (!(await takeFromOther(err))) throw Object.assign(new Error(""), { declined: true });
                 await api("POST", `/conversations/${id}/reply`, { content });
                 checkWaitingNow();
+                focusNext = "reply";
                 ctx.follow("mine");
                 return route();
               }
               if (!human) {
                 checkWaitingNow();
+                focusNext = "reply";
                 ctx.follow("mine");
                 return route();
               }
@@ -1174,6 +1299,11 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   });
   sendHint.textContent = hintText();
   pane.append(...present(header, thread, form));
+  const focusTo = focusNext === "reply" && form ? input : focusNext ? heading : null;
+  focusNext = null;
+  if (focusTo) focusWhenShown(focusTo);
+  // «Show all» only when the reason is cut.
+  if (whyLine) requestAnimationFrame(() => (whyAll.hidden = whyLine.scrollHeight <= whyLine.clientHeight + 1));
   await draw();
   // A page still being prepared opens at its top: its newest message is brought into view once it shows.
   const preparing = thread.closest(".pending");

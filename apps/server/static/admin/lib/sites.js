@@ -28,15 +28,33 @@ export async function sources() {
 export const fromText = (src, c) => [src.siteName.get(c.widgetId), src.assistantName.get(c.assistantId)].filter(Boolean).join(" · ");
 
 /**
- * The Inbox's channels (1.0.52: a website's widget and a messaging channel alike), as its column of views lists them:
- * those with requests waiting first, the most waiting first, then the rest by name. The first `shown` are in sight; the
- * others behind «More channels», open from the start when the one chosen is among them.
+ * The order of the Inbox's channels (1.0.52: a website's widget and a messaging channel alike): those with requests
+ * waiting first, the most waiting first, then the rest by name. Set once, when the Inbox first opens (`before`: the
+ * order already set, kept as it is; channels new since then go after it, by name), so no channel moves while someone
+ * works: as ids.
  */
-export function channelRail(widgets, waitingBy = {}, current = "", shown = 8) {
+export function channelOrder(widgets, waitingBy = {}, before = null) {
   const waiting = (w) => waitingBy[w.id] ?? 0;
-  const order = [...widgets].sort((a, b) => waiting(b) - waiting(a) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-  const hidden = order.slice(shown);
-  return { shown: order.slice(0, shown), hidden, open: !!current && hidden.some((w) => w.id === current) };
+  const byWaiting = (a, b) => waiting(b) - waiting(a) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+  if (!before) return [...widgets].sort(byWaiting).map((w) => w.id);
+  const known = new Set(before);
+  return [...before, ...widgets.filter((w) => !known.has(w.id)).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map((w) => w.id)];
+}
+
+/**
+ * The Inbox's channels as its column of views lists them, in `order` (see channelOrder): the first `shown` in sight,
+ * and any other with requests waiting too, so waiting work is never out of sight; only idle ones go behind «More
+ * channels», open from the start when the one chosen is among them.
+ */
+export function channelRail(widgets, waitingBy = {}, current = "", shown = 8, order = channelOrder(widgets, waitingBy)) {
+  const byId = new Map(widgets.map((w) => [w.id, w]));
+  const inSight = [];
+  const hidden = [];
+  order
+    .map((id) => byId.get(id))
+    .filter(Boolean)
+    .forEach((w, i) => (i < shown || (waitingBy[w.id] ?? 0) > 0 ? inSight : hidden).push(w));
+  return { shown: inSight, hidden, open: !!current && hidden.some((w) => w.id === current) };
 }
 
 /**

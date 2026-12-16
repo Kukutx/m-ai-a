@@ -2822,5 +2822,12 @@
 "Confirm it is you": "确认是你本人",
 "Code from your authenticator app": "身份验证器应用中的验证码",
 "The request ended meanwhile with nobody joining. You can still reply {0}.": "该请求在此期间已结束，无人接入。你仍可{0}回复。",
-"All channels": "所有渠道"
+"All channels": "所有渠道",
+"{0} waiting": "{0} 个在等待",
+"Messaging channel": "消息渠道",
+"Website": "网站",
+"Channel: {0}": "渠道：{0}",
+"Remove the channel filter": "移除渠道筛选",
+"Show all": "显示全部",
+"Show less": "收起"
 }

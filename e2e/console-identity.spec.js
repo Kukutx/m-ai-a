@@ -64,8 +64,10 @@ async function keySignIn(page, key) {
 async function onlyB(page, tenantId) {
   await expect(count(page)).toHaveText("2");
   await expect(page).toHaveTitle(/^\(2\) /);
-  const shared = await page.evaluate((t) => localStorage.getItem(`m-ai-a-admin-waiting:${t}`), tenantId);
-  expect(shared).not.toContain("cnv_a_waiting");
+  // What the tabs share is kept per organization and person: B's, and none holds A's request.
+  const shared = await page.evaluate((t) => Object.keys(localStorage).filter((k) => k.startsWith(`m-ai-a-admin-waiting:${t}:`)).map((k) => localStorage.getItem(k)), tenantId);
+  expect(shared.length).toBeGreaterThan(0);
+  expect(shared.join("")).not.toContain("cnv_a_waiting");
 }
 
 test.beforeEach(async ({ page }) => {

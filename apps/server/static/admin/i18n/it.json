@@ -2664,8 +2664,8 @@
 "Withdrawn: not sent.": "Ritirato: non inviato.",
 "Recipient": "Destinatario",
 "Reply {0}…  Type / for quick replies": "Rispondi {0}…  Digita / per le risposte rapide",
-"The person sees the team's name": "La persona vede il nome del team",
-"The person sees you as {0}": "La persona ti vede come {0}",
+"The person sees the team's name": "Ti presenti con il nome del team",
+"The person sees you as {0}": "Ti presenti come {0}",
 "Ctrl+Enter to send. The person gets your reply {0}.": "Ctrl+Invio per inviare. La persona riceve la tua risposta {0}.",
 "Request left {0}: reply in this chat.": "Richiesta lasciata {0}: rispondi in questa chat.",
 "Asked them whether they want to talk to someone on the team.": "Ha chiesto alla persona se vuole parlare con un operatore.",
@@ -2822,5 +2822,12 @@
 "Confirm it is you": "Conferma che sei tu",
 "Code from your authenticator app": "Codice dell'app di autenticazione",
 "The request ended meanwhile with nobody joining. You can still reply {0}.": "Nel frattempo la richiesta si è chiusa senza che nessuno la prendesse in carico. Puoi comunque rispondere {0}.",
-"All channels": "Tutti i canali"
+"All channels": "Tutti i canali",
+"{0} waiting": "{0} in attesa",
+"Messaging channel": "Canale di messaggistica",
+"Website": "Sito web",
+"Channel: {0}": "Canale: {0}",
+"Remove the channel filter": "Togli il filtro del canale",
+"Show all": "Mostra tutto",
+"Show less": "Mostra meno"
 }

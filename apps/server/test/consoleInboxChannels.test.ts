@@ -144,7 +144,7 @@ describe("console: the Inbox's words fit every channel", () => {
       ["Show every channel", "Mostra tutti i canali", "显示所有渠道"],
       ["All channels", "Tutti i canali", "所有渠道"],
       ["Anonymous person", "Persona anonima", "匿名用户"],
-      ["The person sees you as {0}", "La persona ti vede come {0}", "对方看到你的名字：{0}"],
+      ["The person sees you as {0}", "Ti presenti come {0}", "对方看到你的名字：{0}"],
       ["Write a reply…  Type / for quick replies", "Scrivi una risposta…  Digita / per le risposte rapide", "写下回复……  输入 / 使用快捷回复"],
     ];
     const inbox = new Set([...texts("views/inbox.js"), ...texts("lib/sites.js")]);
