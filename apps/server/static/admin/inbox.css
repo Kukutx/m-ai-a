@@ -84,8 +84,8 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-open:focus-visible::after{outline:2px solid var(--accent);outline-offset:-2px}
 .ib-line1{display:flex;align-items:baseline;gap:8px;min-width:0}
 .ib-title{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* A person on a channel (1.0.52): the channel's mark before their name. */
-.ib-chan{flex:none;align-self:center;font-size:.6875rem;font-weight:600;line-height:1.5;padding:0 6px;border-radius:var(--radius-pill);background:var(--code);color:var(--muted)}
+/* A person on a channel (1.0.52): the channel's mark before what they asked. */
+.ib-chan{display:inline-block;margin-inline-end:6px;font-size:.6875rem;font-weight:600;line-height:1.5;padding:0 6px;border-radius:var(--radius-pill);background:var(--code);color:var(--muted)}
 .ib-time{flex:none;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .ib-time.late{color:var(--warn);font-weight:600}
 .ib-line2{font-size:.8125rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -109,6 +109,8 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-head-top h2{flex:1 0 12em;min-width:0;margin:4px 0 0;font-size:1rem;overflow-wrap:anywhere}
 .ib-head-meta{display:flex;align-items:center;gap:6px;font-size:.78125rem;color:var(--muted);min-width:0}
 .ib-head-meta>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib-head-meta>.ib-head-person{flex:none;max-width:100%;color:var(--fg)}
+.ib-head-meta>.ib-head-from{flex:0 1 auto;margin-left:-2px}
 .ib-contact{font-size:.78125rem;margin-top:4px;padding:5px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn) 9%,var(--panel));overflow-wrap:anywhere}
 .ib-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;flex:0 1 auto;min-width:0}
 /* Under the buttons: the name visitors will see, with where to change it. */

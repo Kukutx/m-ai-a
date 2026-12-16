@@ -47,10 +47,15 @@ function contactOf(p) {
   const address = p?.address && !(p.provider === "telegram" && name) ? addressText(p.provider, p.address) : null;
   return [name, address].filter(Boolean);
 }
-/** «Name · number · WhatsApp», or «Person on WhatsApp» for those who do not see who it is. */
-export const personText = (p) => {
+/**
+ * «Name · number · WhatsApp», or «Person on WhatsApp» for those who do not see who it is. `next`: the text shown right
+ * after it; a channel it already names is not named twice.
+ */
+export const personText = (p, next = "") => {
   const who = contactOf(p);
-  return who.length ? [...who, channelName(p.provider)].join(" · ") : tx("Person {0}", onChannel(p.provider));
+  if (!who.length) return tx("Person {0}", onChannel(p.provider));
+  const channel = channelName(p.provider);
+  return (next.toLocaleLowerCase().includes(channel.toLocaleLowerCase()) ? who : [...who, channel]).join(" · ");
 };
 /** The person's label on their messages: their name, else their number, else «Person on WhatsApp». */
 export const personLabel = (p) => contactOf(p)[0] ?? tx("Person {0}", onChannel(p.provider));
@@ -118,11 +123,18 @@ export async function channelTexts(conversationId) {
     }
     const byMessage = new Map();
     const lines = [];
-    for (const o of items) {
-      if (o.messageId) byMessage.set(o.messageId, [...(byMessage.get(o.messageId) ?? []), o]);
-      else lines.push([o]);
-    }
-    return { ...page, items, byMessage, lines };
+    // Where each message's first text and each line come in the order they were queued to be sent.
+    const order = new Map();
+    items.forEach((o, i) => {
+      if (o.messageId) {
+        byMessage.set(o.messageId, [...(byMessage.get(o.messageId) ?? []), o]);
+        if (!order.has(o.messageId)) order.set(o.messageId, i);
+      } else {
+        lines.push([o]);
+        order.set(o.id, i);
+      }
+    });
+    return { ...page, items, byMessage, lines, order };
   } catch {
     return null;
   }

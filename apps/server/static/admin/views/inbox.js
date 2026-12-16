@@ -380,11 +380,16 @@ export async function inbox(main) {
         h(
           "span",
           { class: "ib-line1" },
-          c.channel ? h("span", { class: "ib-chan", text: channelName(c.channel.provider) }) : null,
           h("span", { class: "ib-title", dir: "auto", text: person ?? (maskedText(c.title) || tx("(untitled)")) }),
           h("span", { class: `ib-time${age !== null && age > staleMs ? " late" : ""}`, title: since ? tx("Waiting since {0}", fmtDate(since)) : [fmtDate(c.updatedAt), waitedText(c)].filter(Boolean).join(" · "), text: time }),
         ),
-        h("span", { class: "ib-line2", dir: "auto", title: c.channel ? undefined : c.subjectId, text: c.handoffReason ? maskedText(c.handoffReason) : person ? maskedText(c.title) || tx("(untitled)") : subjectText(c) }),
+        h(
+          "span",
+          { class: "ib-line2", dir: "auto", title: c.channel ? undefined : c.subjectId },
+          // The channel's mark before what they asked: the name above keeps the whole width.
+          c.channel ? h("span", { class: "ib-chan", text: channelName(c.channel.provider) }) : null,
+          c.handoffReason ? maskedText(c.handoffReason) : person ? maskedText(c.title) || tx("(untitled)") : subjectText(c),
+        ),
         h(
           "span",
           { class: "ib-line3" },
@@ -605,6 +610,21 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const sendHint = h("span", { class: "ib-hint" });
   // Each reply's delivery line, by message id, filled from the channel state.
   const slots = new Map();
+  // The thread scrolls by itself on a wide screen; on a phone the page scrolls, the reply box staying at hand.
+  const scroller = () => {
+    if (getComputedStyle(thread).overflowY !== "visible") return thread;
+    let el = thread.parentElement;
+    while (el && !(/auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight)) el = el.parentElement;
+    return el ?? document.scrollingElement;
+  };
+  const atThreadEnd = () => {
+    const s = scroller();
+    return s.scrollHeight - s.scrollTop - s.clientHeight < 40;
+  };
+  const toThreadEnd = () => {
+    const s = scroller();
+    s.scrollTop = s.scrollHeight;
+  };
   const hintText = () => {
     // A closed reply window is said once, in the line above the reply field.
     if (provider && chan?.window && !windowOpen(chan.window)) return tx("Ctrl+Enter to send");
@@ -639,7 +659,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const drawChannel = () => {
     if (!chan) return;
     // Whether the thread shows its end, read before anything above or below it changes its height.
-    const atEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40;
+    const atEnd = atThreadEnd();
     sendHint.textContent = hintText();
     // The counts say what the thread shows: one per reply (a long one goes in several texts) and per line of the channel.
     const counts = { kept: 0, failed: 0 };
@@ -652,14 +672,15 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       if (items) count(items);
       slot.replaceChildren(...present(items ? deliveryLine(items, actions) : null));
     }
-    // The lines the channel sent by itself (who joined, handed back, closed), in their place among the messages.
+    // The lines the channel sent by itself (who joined, handed back, closed), in their place among the messages: in the
+    // order they were sent among the replies (who joined goes before the reply it was queued with), by time otherwise.
     for (const el of thread.querySelectorAll(".chan-event")) el.remove();
     const shown = [...thread.querySelectorAll(".ib-msg[data-at]")];
     for (const items of chan.lines) {
       const at = items[0].createdAt;
       if (shown.length && at < shown[0].dataset.at) continue;
       count(items);
-      const next = shown.find((el) => el.dataset.at > at);
+      const next = shown.find((el) => (chan.order.has(el.dataset.id) ? chan.order.get(el.dataset.id) > chan.order.get(items[0].id) : el.dataset.at > at));
       const day = next?.previousElementSibling;
       const before = day?.classList.contains("ib-day") && dayOf(at) !== dayOf(next.dataset.at) ? day : next;
       const line = eventLine(items, "ib-event", { withdraw: null, retry: actions.retry });
@@ -667,7 +688,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       else thread.append(line);
     }
     bar.replaceChildren(...present(windowBar(provider, chan.window, counts)));
-    if (atEnd) thread.scrollTop = thread.scrollHeight;
+    if (atEnd) toThreadEnd();
   };
   const loadChannel = async () => {
     const now = await channelTexts(id);
@@ -697,7 +718,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         out.push(
           h(
             "div",
-            { class: `ib-msg ${kind}`, "data-at": m.createdAt },
+            { class: `ib-msg ${kind}`, "data-at": m.createdAt, "data-id": m.id },
             h(
               "div",
               { class: "ib-msg-who" },
@@ -712,7 +733,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         );
       });
       thread.replaceChildren(...out);
-      thread.scrollTop = thread.scrollHeight;
+      toThreadEnd();
       chanUntil = Date.now() + 15_000;
     }
     if (!provider) return;
@@ -799,7 +820,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       : null,
     ),
     // Where it comes from and who asks, on one line; then why and for how long (1.0.47), on one more.
-    h("div", { class: "ib-head-meta", dir: "auto", title: [from, state?.subjectId].filter(Boolean).join(" · ") }, siteDot(state.widgetId), h("span", { text: [from, subjectText(state)].filter(Boolean).join(" · ") })),
+    // On a channel, who writes comes first and stays whole; where it comes from gives way.
+    provider
+      ? h("div", { class: "ib-head-meta", dir: "auto", title: [personText(state.channel, from), from].filter(Boolean).join(" · ") }, siteDot(state.widgetId), h("span", { class: "ib-head-person", text: personText(state.channel, from) }), from ? h("span", { class: "ib-head-from", text: `· ${from}` }) : null)
+      : h("div", { class: "ib-head-meta", dir: "auto", title: [from, state?.subjectId].filter(Boolean).join(" · ") }, siteDot(state.widgetId), h("span", { text: [from, subjectText(state)].filter(Boolean).join(" · ") })),
     state?.handoffReason || waitState(state)
       ? h("div", { class: "ib-head-meta", dir: "auto" }, h("span", { text: [state.handoffReason ? maskedText(state.handoffReason) : null, waitState(state)].filter(Boolean).join(" · ") }))
       : null,
@@ -954,6 +978,16 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   sendHint.textContent = hintText();
   pane.append(...present(header, thread, form));
   await draw();
+  // A page still being prepared opens at its top: its newest message is brought into view once it shows.
+  const preparing = thread.closest(".pending");
+  if (preparing) {
+    const shown = new MutationObserver(() => {
+      if (preparing.classList.contains("pending")) return;
+      shown.disconnect();
+      toThreadEnd();
+    });
+    shown.observe(preparing, { attributes: true, attributeFilter: ["class"] });
+  }
   // Live updates of the open conversation.
   const timer = setInterval(() => (pane.isConnected ? draw().catch(() => {}) : clearInterval(timer)), 2500);
 }

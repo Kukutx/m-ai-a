@@ -210,15 +210,17 @@ async function transcript(c) {
     };
     // The lines the channel sent by itself (who joined, handed back, closed), in their place among the messages.
     const lines = (chan?.lines ?? []).filter((x) => x[0].createdAt >= page.items[0].createdAt);
-    const linesBefore = (at) => {
+    // In the order they were sent among the replies (who joined goes before the reply it was queued with), by time otherwise.
+    const linesBefore = (m) => {
       const out = [];
-      while (lines.length && (at === null || lines[0][0].createdAt < at)) out.push(eventLine(lines.shift(), "msg-event"));
+      const before = (o) => (m === null ? true : chan.order.has(m.id) ? chan.order.get(o.id) < chan.order.get(m.id) : o.createdAt < m.createdAt);
+      while (lines.length && before(lines[0][0])) out.push(eventLine(lines.shift(), "msg-event"));
       return out;
     };
     body.replaceChildren(
       c.channel ? h("p", { class: "small muted", dir: "auto", text: personText(c.channel) }) : "",
       wait ? h("p", { class: "small muted", text: `${tx("Request for a person")}: ${wait}` }) : "",
-      ...page.items.flatMap((m, i) => [...linesBefore(m.createdAt), message(m, i)]),
+      ...page.items.flatMap((m, i) => [...linesBefore(m), message(m, i)]),
       ...linesBefore(null),
     );
   } catch (err) {
