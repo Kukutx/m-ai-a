@@ -126,6 +126,10 @@ export const title = (page) => page.locator("section.page:not(.pending) #page-ti
 export async function openPage(page, view) {
   await page.locator(`.nav [data-view="${view}"]`).click();
   await expect(page).toHaveURL(new RegExp(`#/${view}`));
+  // The page on screen stays until the new one has its content, and the new one starts only once the address change is
+  // handled: wait for the new page itself, or a row of the same name on the page before (a widget and its assistant)
+  // can take the next click.
+  await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", new RegExp(`^#/${view}(?:[/?]|$)`));
   await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
   await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
 }
