@@ -22,7 +22,7 @@ test("a viewer opens every page of their menu without a refusal", async ({ page 
   }
   await openPage(page, "insights");
   // The figures stay; the lists that quote visitors are replaced by one card that says why.
-  await expect(page.getByRole("heading", { name: "What visitors wrote" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What people wrote" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Knowledge gaps" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Top questions" })).toHaveCount(0);
   await expectAccessible(page);

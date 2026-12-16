@@ -481,11 +481,11 @@ If the first model of an alias fails before it starts writing (key refused, no c
 
 ## Conversations
 
-**What it is for.** All conversations, newest first. The list shows **Conversation** (its title is the first question; "Handoff requested" when the visitor asked for a person), **Visitor** ("signed in" or "anonymous", with the visitor id), **Messages** and **Last activity**. **Load more** shows older ones. Above the list, **Search titles and visitors** and **Last activity** narrow the conversations loaded so far (use **Load more** to search older ones). At the top, **Export last 30 days (CSV)** and **Export last 30 days (NDJSON)**.
+**What it is for.** All conversations, newest first. The list shows **Conversation** (its title is the first question; "Handoff requested" when the person asked for someone on the team; below it "signed in" or "anonymous", with the person's id), **Channel**, **Messages** and **Last activity**. **Load more** shows older ones. Above the list, **Search titles and people** and **Last activity** narrow the conversations loaded so far (use **Load more** to search older ones). At the top, **Export last 30 days (CSV)** and **Export last 30 days (NDJSON)**.
 
 ### Read a conversation
 
-Click its title. You see who wrote each message (**Visitor**, **Assistant** or the name of a person on your team), the ratings ("helpful", "not helpful"), answers that failed or were stopped, and the sources of each answer. Personal data masked by the assistant shows as "[e-mail hidden]", "[phone number hidden]" and so on. When the assistant offered a person, its turn reads "Asked the visitor whether they want to talk to a person." (after its own words, if any): it is not an answer, so it has no **Correct this answer**. A conversation with a request for a person says at the top how its wait stands: how long the visitor has waited and when the request ends if nobody joins, or how it ended and how long they waited.
+Click its title. You see who wrote each message (**Anonymous person** or **Signed-in person**, on a messaging channel the person's name or number, **Assistant** or the name of a person on your team), the ratings ("helpful", "not helpful"), answers that failed or were stopped, and the sources of each answer. Personal data masked by the assistant shows as "[e-mail hidden]", "[phone number hidden]" and so on. When the assistant offered a person, its turn reads "Asked the person whether they want to talk to someone on the team." (after its own words, if any): it is not an answer, so it has no **Correct this answer**. A conversation with a request for a person says at the top how its wait stands: how long the person has waited and when the request ends if nobody joins, or how it ended and how long they waited.
 
 ### Understand an answer
 
@@ -565,13 +565,13 @@ The page says whether the team is available now. The widget's start screen shows
 
 - **Figures**: **Conversations**, **Resolved by the assistant**, **Questions**, **Answered from knowledge**, **Handoffs to people**, **Satisfaction**, **Ratings**.
 - **Topics**: press **Analyze the last … days** to group the questions by what people need. The groups that go worst come first, with the share of problems and a **Suggested article** to write or update, with an outline. It runs in the background and sends the questions to the AI model.
-- **Knowledge gaps**: the questions without an answer, most frequent first. **Write the answer** saves a verified answer; **Add to a test set** makes it a test question. A question copied from a visitor stays marked *A visitor's words* until you rewrite its first line, and until then it is not offered as a suggested question.
+- **Knowledge gaps**: the questions without an answer, most frequent first. **Write the answer** saves a verified answer; **Add to a test set** makes it a test question. A question copied from what someone wrote stays marked *A person's words* until you rewrite its first line, and until then it is not offered as a suggested question.
 - **Searches without results**: searches typed in a search box connected to the assistant that found nothing.
 - **Answers rated not helpful**, with the visitor's comment, and **Correct this answer**.
 - **Top questions**: **Add to suggested questions** puts one into an assistant's suggested questions, in the language you choose, with personal data masked. Rewrite it as your team would ask it: until you do, it is marked as a visitor's words.
 - **Tools** used, **Guardrails** (refused questions and replaced answers).
 
-The **Viewer** role (statistics only) sees the figures, the topics and the tools, but not what visitors wrote: instead of knowledge gaps, searches without results, rated answers and top questions it sees one box, **What visitors wrote**, that says why. Its figures still count everything. Topics grouped by shared words (when no AI model could group them) are named after a visitor's question, so the viewer sees them as **Group 1**, **Group 2**…, without a suggested article; so are all topics of analyses made before this version. A viewer does read verified answers and test questions: questions copied there from a visitor are saved with e-mail addresses, tax codes, IBAN, VAT, card and phone numbers masked.
+The **Viewer** role (statistics only) sees the figures, the topics and the tools, but not what people wrote: instead of knowledge gaps, searches without results, rated answers and top questions it sees one box, **What people wrote**, that says why. Its figures still count everything. Topics grouped by shared words (when no AI model could group them) are named after a visitor's question, so the viewer sees them as **Group 1**, **Group 2**…, without a suggested article; so are all topics of analyses made before this version. A viewer does read verified answers and test questions: questions copied there from a visitor are saved with e-mail addresses, tax codes, IBAN, VAT, card and phone numbers masked.
 
 **Common mistakes.** Reading **Resolved by the assistant** as satisfaction: a visitor who leaves without rating counts as resolved. Read it together with **Satisfaction** and **Handoffs to people**.
 
@@ -688,7 +688,7 @@ Keys made before version 1.0.45 start with `ea_admin_` or `ea_mcp_` instead of `
 
 ### Erase a visitor's data
 
-1. Find the visitor id in **Conversations**, column **Visitor** (`user:…` for a signed-in visitor, `anon:…` for an anonymous one).
+1. Find the person's id in **Conversations**, under the conversation's title (`user:…` for a signed-in person, `anon:…` for an anonymous one; column **Person ID** in the CSV export).
 2. Paste it in **Subject id**, press **Erase** and confirm "Erase every conversation of …?".
 3. You read "N conversations deleted." What the assistant remembered about that person is deleted too, and the erasure is recorded in the **Audit log**.
 
