@@ -645,10 +645,9 @@ const touched = new WeakMap();
 /** Forms changed in a way no field's value shows (rows or languages added or removed, markUnsaved): changed until saved. */
 const reshaped = new WeakSet();
 
-/** A field's value as the unsaved check compares it: on or off, the files or options chosen, else its text. */
+/** A field's value as the unsaved check compares it: on or off, the options chosen, else its text. */
 export function fieldValue(el) {
   if (el.type === "checkbox" || el.type === "radio") return el.checked ? "on" : "";
-  if (el.type === "file") return [...(el.files ?? [])].map((f) => `${f.name}:${f.size}`).join("\n");
   if (el.tagName === "SELECT" && el.multiple) return [...el.selectedOptions].map((o) => o.value).join("\n");
   return el.value;
 }
@@ -678,7 +677,8 @@ function settle(form) {
  * language, signing out, closing the tab. Returns a function to call once the form is saved.
  * A form is changed when a field's value differs from what was drawn or last saved: typed and put back is no change, and
  * neither is an event that changes no value (a browser's autofill of nothing new, a redraw). An input or change event
- * sent by a part of the form that is no field (a row or a language added or removed) counts as a change until saved.
+ * sent by a part of the form that is no field (a row or a language added or removed), or by a file field (a file chosen,
+ * which the page may read and empty the field), counts as a change until saved.
  * A field that only drives a one-off action (a test's recipient) carries `data-unsaved="ignore"`: typing in it is no change.
  */
 export function guardUnsaved(form) {
@@ -696,7 +696,7 @@ export function guardUnsaved(form) {
     const update = (e) => {
       const t = e.target;
       if (t?.closest?.('[data-unsaved="ignore"]')) return;
-      if (t?.matches?.(FIELDS)) touched.get(form).add(t);
+      if (t?.matches?.(FIELDS) && t.type !== "file") touched.get(form).add(t);
       else reshaped.add(form);
       if (differs(form)) form.dataset.dirty = "1";
       else delete form.dataset.dirty;

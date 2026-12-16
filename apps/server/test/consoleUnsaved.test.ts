@@ -144,6 +144,22 @@ describe("unsaved changes: values against what was drawn or saved", () => {
     expect(changed(form)).toBe(false);
   });
 
+  it("a file chosen is a change until saved, also when the page reads it and empties the field", async () => {
+    const { form, saved, name } = drawForm();
+    const file = ui.h("input", { type: "file" });
+    form.append(file);
+    // Its empty value is how it was drawn.
+    await turn();
+    // The page's own listener runs first: it reads the file and empties the field (a logo is kept as a picture).
+    file.addEventListener("change", () => (file.value = ""));
+    send(file, "change");
+    expect(changed(form)).toBe(true);
+    send(name);
+    expect(changed(form)).toBe(true);
+    saved();
+    expect(changed(form)).toBe(false);
+  });
+
   it("markUnsaved (a draft put back into a page drawn again) stays a change until saved", () => {
     const { form, saved, name } = drawForm();
     ui.markUnsaved(name);

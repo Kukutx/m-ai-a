@@ -423,6 +423,9 @@ function ssoCard(sso, { passwords }) {
               allowedDomains: csv(domains.value),
               autoProvisionRole: auto.value || null,
             });
+            // The secret box shows empty once saved (stored, never shown): that is how the form now starts.
+            const newSecret = !!clientSecret.value;
+            clientSecret.value = "";
             saved();
             // With passwords off, signing out before trying it could leave only admin keys.
             msg.replaceChildren(
@@ -432,8 +435,7 @@ function ssoCard(sso, { passwords }) {
                   : tx("Saved. Sign out and use “Sign in with single sign-on” to try it; your API key keeps working."),
               ),
             );
-            if (clientSecret.value) unreadable?.closest(".hint")?.remove();
-            clientSecret.value = "";
+            if (newSecret) unreadable?.closest(".hint")?.remove();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }

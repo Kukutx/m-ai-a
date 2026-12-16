@@ -601,7 +601,7 @@ function connectionForm(w, c, assistants, adapters) {
   // Marks the form as saved (a switch-on saves it first and the form stays open when the provider refuses).
   let clean = () => {};
   // Only for the test message: never an unsaved setting.
-  const testTo = h("input", { name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? "+39…" : "", "data-unsaved": "ignore" });
+  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? "+39…" : "", "data-unsaved": "ignore" });
   /** What the connection fields hold now: the settings, and the secrets typed (an empty one keeps the saved value). */
   const values = () => {
     const settings = {};

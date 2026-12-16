@@ -79,6 +79,38 @@ test("Users and access: the single sign-on secret is no sign-in field; typed and
   await expect(page).toHaveURL(/#\/overview$/);
 });
 
+test("a logo chosen asks before leaving, though its file field is emptied once read", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "settings");
+  const form = shown(page).locator("form", { has: page.getByRole("button", { name: "Choose an image…" }) });
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+  await form.locator("input[type=file]").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: png });
+  await expect(form.getByRole("button", { name: "Remove logo" })).toBeVisible();
+  await page.locator('.nav [data-view="overview"]').click();
+  await expect(asked(page)).toBeVisible();
+  await asked(page).getByRole("button", { name: "Leave without saving" }).click();
+  await expect(page).toHaveURL(/#\/overview$/);
+});
+
+test("Users and access: after a new single sign-on secret is saved, its empty box typed in and put back asks nothing", async ({ page }) => {
+  // The save itself is not the point here (it would check the issuer): the server's answer is stood in for.
+  await page.route("**/v1/admin/sso", (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 200, contentType: "application/json", body: "{}" }) : route.fallback()));
+  await signIn(page);
+  await openPage(page, "team");
+  const sso = shown(page).locator("form", { has: page.locator('input[name="clientSecret"]') });
+  await sso.locator('input[name="issuer"]').fill("https://login.example.com/v2.0");
+  await sso.locator('input[name="clientId"]').fill("client-e2e");
+  const secret = sso.locator('input[name="clientSecret"]');
+  await secret.fill("secret-e2e");
+  await sso.getByRole("button", { name: "Save" }).click();
+  await expect(sso.getByText(/^Saved\./)).toBeVisible();
+  await expect(secret).toHaveValue("");
+  await secret.pressSequentially("x");
+  await secret.press("Backspace");
+  await openPage(page, "overview");
+  await expect(asked(page)).toHaveCount(0);
+});
+
 test("a form in a dialog (a model to connect) closes without a question when nothing changed; its API key is no sign-in field", async ({ page }) => {
   await signIn(page);
   await openPage(page, "models");
