@@ -110,3 +110,37 @@ test("a refused switch-on shows in the list once the form closes, and leaves not
     await withTestDatabase((sql) => sql`DELETE FROM widgets WHERE id = ${id}`);
   }
 });
+
+test("a test message's recipient is no unsaved change: closing asks nothing, while a setting typed still asks", async ({ page, request }) => {
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: headers() })).json();
+  const name = unique("Simulator unsaved");
+  const created = await request.post("/v1/admin/widgets", { headers: headers(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "en" } });
+  expect(created.status()).toBe(201);
+  const id = (await created.json()).widget.id;
+  try {
+    expect((await request.put(`/v1/admin/widgets/${id}/channel`, { headers: headers(), data: { provider: "simulator", settings: {} } })).status()).toBe(200);
+    await signIn(page);
+    await openPage(page, "channels");
+    const row = page.locator("tr", { hasText: name });
+    const form = page.locator("dialog[open]");
+    const close = () => form.first().locator(".top button", { hasText: "Close" }).click();
+    // Only the recipient typed (nothing sent): Close closes the form at once.
+    await row.getByRole("button", { name: "Set up" }).click();
+    await form.getByText("Send a test message").click();
+    await form.locator('input[name="testTo"]').fill("+390000000002");
+    await close();
+    await expect(form).toHaveCount(0);
+    // A setting typed too: Close asks first.
+    await row.getByRole("button", { name: "Set up" }).click();
+    await form.getByText("Send a test message").click();
+    await form.locator('input[name="testTo"]').fill("+390000000002");
+    await form.locator('input[name="privacyUrl"]').fill("https://www.example.com/privacy");
+    await close();
+    const ask = form.last();
+    await expect(ask).toContainText("You have changes that are not saved. Leave without saving them?");
+    await ask.getByRole("button", { name: "Leave without saving" }).click();
+    await expect(form).toHaveCount(0);
+  } finally {
+    await withTestDatabase((sql) => sql`DELETE FROM widgets WHERE id = ${id}`);
+  }
+});

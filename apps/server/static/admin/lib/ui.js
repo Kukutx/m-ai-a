@@ -628,9 +628,12 @@ const guarded = new Set();
 /**
  * Asks before unsaved changes in `form` are lost: Escape or Close on its dialog, Back, the menu, the
  * language, signing out, closing the tab. Returns a function to call once the form is saved.
+ * A field that only drives a one-off action (a test's recipient) carries `data-unsaved="ignore"`: typing in it is no change.
  */
 export function guardUnsaved(form) {
-  const dirty = () => (form.dataset.dirty = "1");
+  const dirty = (e) => {
+    if (!e.target?.closest?.('[data-unsaved="ignore"]')) form.dataset.dirty = "1";
+  };
   form.addEventListener("input", dirty);
   form.addEventListener("change", dirty);
   guarded.add(form);

@@ -19,7 +19,7 @@ export const channelName = (provider) => ({ whatsapp: "WhatsApp", telegram: "Tel
  */
 const CC2 = new Set("20 27 30 31 32 33 34 36 39 40 41 43 44 45 46 47 48 49 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 81 82 84 86 90 91 92 93 94 95 98".split(" "));
 
-/** A person's address as people read it: a phone number spaced (+39 340 123 4567); a chat id as it is. */
+/** A person's address as people read it: a phone number spaced (+39 3xx xxx xxxx); a chat id as it is. */
 export function addressText(provider, address) {
   const digits = /^\+?(\d{8,15})$/.exec(address ?? "")?.[1];
   if (!digits || provider === "telegram") return address ?? "";
@@ -600,7 +600,8 @@ function connectionForm(w, c, assistants, adapters) {
   let changed = false;
   // Marks the form as saved (a switch-on saves it first and the form stays open when the provider refuses).
   let clean = () => {};
-  const testTo = h("input", { name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? "+39…" : "" });
+  // Only for the test message: never an unsaved setting.
+  const testTo = h("input", { name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? "+39…" : "", "data-unsaved": "ignore" });
   /** What the connection fields hold now: the settings, and the secrets typed (an empty one keeps the saved value). */
   const values = () => {
     const settings = {};
