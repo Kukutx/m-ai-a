@@ -1,0 +1,15 @@
+{
+  "{0} main text not yet in this language": "{0} testo principale non ancora in questa lingua",
+  "{0} main texts not yet in this language": "{0} testi principali non ancora in questa lingua",
+  "Add a language": "Aggiungi una lingua",
+  "Add the texts in:": "Aggiungi i testi in:",
+  "Before saving, check:": "Prima di salvare, verifica:",
+  "Every language the chat has an interface for already has texts here.": "Tutte le lingue in cui la chat ha un'interfaccia hanno già i loro testi.",
+  "Languages of these texts": "Lingue di questi testi",
+  "Main texts": "Testi principali",
+  "Remove": "Rimuovi",
+  "Remove the texts in {0}? They are deleted when you save.": "Rimuovere i testi in {0}? Vengono eliminati al salvataggio.",
+  "Remove this language": "Rimuovi questa lingua",
+  "The number beside a language counts the main texts not yet written in it: there its visitors read the main text.": "Il numero accanto a una lingua conta i testi principali non ancora scritti in quella lingua: lì i suoi visitatori leggono il testo principale.",
+  "Visitors whose language has its own texts read them; everyone else reads the main texts.": "I visitatori la cui lingua ha testi propri leggono quelli; tutti gli altri leggono i testi principali."
+}

@@ -1,0 +1,194 @@
+// @vitest-environment happy-dom
+// Where the focus goes when a dialog or the phone's menu closes that no Trigger opened.
+import * as React from "react";
+import { flushSync } from "react-dom";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../src/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../src/components/ui/sheet";
+
+afterEach(cleanup);
+
+function Page({ fromMenu = false, keepFocus }: { fromMenu?: boolean; keepFocus?: (e: Event) => void }) {
+  const [open, setOpen] = React.useState(false);
+  const [row, setRow] = React.useState(true);
+  const [menu, setMenu] = React.useState(false);
+  const title = React.useRef<HTMLHeadingElement>(null);
+  return (
+    <main>
+      <h1 ref={title} tabIndex={-1}>
+        Page
+      </h1>
+      <button id="actions" onClick={() => setMenu(true)}>
+        Actions
+      </button>
+      {menu ? (
+        <div role="menu" aria-labelledby="actions">
+          <button
+            role="menuitem"
+            onClick={() => {
+              setMenu(false);
+              setOpen(true);
+            }}
+          >
+            Remove
+          </button>
+        </div>
+      ) : null}
+      {row && !fromMenu ? <button onClick={() => setOpen(true)}>Delete the row</button> : null}
+      <button>Elsewhere</button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent onCloseAutoFocus={keepFocus}>
+          <DialogTitle>Please confirm</DialogTitle>
+          <DialogDescription>The row is deleted.</DialogDescription>
+          <button autoFocus onClick={() => setOpen(false)}>
+            Cancel
+          </button>
+          <button
+            onClick={() => {
+              setRow(false);
+              setOpen(false);
+            }}
+          >
+            Delete
+          </button>
+          <button
+            onClick={() => {
+              flushSync(() => setOpen(false));
+              title.current?.focus();
+            }}
+          >
+            Open another page
+          </button>
+        </DialogContent>
+      </Dialog>
+    </main>
+  );
+}
+
+const button = (name: string) => screen.getByRole("button", { name });
+
+function open(name: string, role = "button") {
+  const b = screen.getByRole(role, { name });
+  b.focus();
+  fireEvent.click(b);
+}
+
+describe("focus after a dialog closes", () => {
+  it("goes back to the button that opened it, though the dialog moved it to its own button and has no Trigger", async () => {
+    render(<Page />);
+    open("Delete the row");
+    expect(document.activeElement).toBe(button("Cancel"));
+    fireEvent.click(button("Cancel"));
+    await waitFor(() => expect(document.activeElement).toBe(button("Delete the row")));
+  });
+
+  it("goes to the page's title when that button is gone", async () => {
+    render(<Page />);
+    open("Delete the row");
+    fireEvent.click(button("Delete"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Page" })));
+  });
+
+  it("goes to the menu's button when a menu item opened it, as the item closes with its menu", async () => {
+    render(<Page fromMenu />);
+    open("Actions");
+    open("Remove", "menuitem");
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(button("Cancel"));
+    await waitFor(() => expect(document.activeElement).toBe(button("Actions")));
+  });
+
+  it("stays where the closing moved it", async () => {
+    render(<Page />);
+    open("Delete the row");
+    fireEvent.click(button("Open another page"));
+    const title = screen.getByRole("heading", { name: "Page" });
+    expect(document.activeElement).toBe(title);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(document.activeElement).toBe(title);
+  });
+
+  it("leaves the choice to a caller that makes its own", async () => {
+    render(
+      <Page
+        keepFocus={(e) => {
+          e.preventDefault();
+          setTimeout(() => elsewhere.focus(), 10);
+        }}
+      />
+    );
+    const elsewhere = button("Elsewhere");
+    const opener = button("Delete the row");
+    const visits = vi.fn();
+    opener.addEventListener("focus", visits);
+    open("Delete the row");
+    visits.mockClear();
+    fireEvent.click(button("Cancel"));
+    await waitFor(() => expect(document.activeElement).toBe(elsewhere));
+    expect(visits).not.toHaveBeenCalled();
+  });
+
+  it("goes back to a button that dropped the focus while busy (the sign-in opened during its call), once it works again", async () => {
+    function Busy() {
+      const [busy, setBusy] = React.useState(false);
+      const [open, setOpen] = React.useState(false);
+      return (
+        <main>
+          <h1 tabIndex={-1}>Page</h1>
+          <button
+            disabled={busy}
+            onClick={(e) => {
+              setBusy(true);
+              e.currentTarget.blur(); // as a browser does with a focused button that becomes disabled
+              setTimeout(() => {
+                setOpen(true);
+                setBusy(false);
+              }, 0);
+            }}
+          >
+            Save
+          </button>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent>
+              <DialogTitle>Sign in again</DialogTitle>
+              <DialogDescription>The session ended.</DialogDescription>
+              <button onClick={() => setOpen(false)}>Sign in</button>
+            </DialogContent>
+          </Dialog>
+        </main>
+      );
+    }
+    render(<Busy />);
+    const save = button("Save");
+    open("Save");
+    const signIn = await screen.findByRole("button", { name: "Sign in" });
+    await waitFor(() => expect(document.activeElement).toBe(signIn));
+    fireEvent.click(signIn);
+    await waitFor(() => expect(document.activeElement).toBe(save));
+  });
+
+  it("goes back to the menu button when the phone's menu closes with Escape", async () => {
+    function Drawer() {
+      const [open, setOpen] = React.useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Open the menu</button>
+          <Sheet open={open} onOpenChange={setOpen}>
+            <SheetContent side="left">
+              <SheetTitle>Menu</SheetTitle>
+              <SheetDescription>The pages</SheetDescription>
+              <a href="#overview">Overview</a>
+            </SheetContent>
+          </Sheet>
+        </>
+      );
+    }
+    render(<Drawer />);
+    const menuButton = button("Open the menu");
+    open("Open the menu");
+    await waitFor(() => expect(document.activeElement).not.toBe(menuButton));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(menuButton));
+  });
+});

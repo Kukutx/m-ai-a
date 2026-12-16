@@ -51,6 +51,11 @@ export const consoleShape = {
   focus: { width: "2px", offset: "2px", halo: "3px" },
   /** The smallest a control can be, at any density: 24 CSS px at 100 % text (WCAG 2.5.8). */
   targetMin: "1.5rem",
+  /**
+   * How tall a row or a segment is on a touch screen (menu items, tabs, the side menu's entries): 44 CSS px at 100 %
+   * text, as Apple's 44 pt and Material's 48 dp. Buttons keep their size there (the kit's touch-target, styles.css).
+   */
+  targetTouch: "2.75rem",
   /** The side menu: open, folded to its icons, and as a drawer on phones (at most 85 % of the screen there). */
   sidebar: { width: "16rem", widthIcon: "3rem", widthMobile: "18rem" },
 } as const;

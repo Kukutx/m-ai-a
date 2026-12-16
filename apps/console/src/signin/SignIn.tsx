@@ -13,6 +13,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from 
 import { Input } from "@m-ai-a/ui/components/input";
 import { Label } from "@m-ai-a/ui/components/label";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
+import { hasUnsavedChanges } from "@m-ai-a/ui/components/unsaved-changes";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, KeyRound } from "lucide-react";
 import { ApiError, api } from "../session/api";
@@ -34,7 +35,8 @@ type Step =
   | { kind: "codes"; codes: string[]; token: string }
   | { kind: "codes-left"; left: number; token: string };
 
-export function SignIn({ ended = false }: { ended?: boolean }) {
+/** `ended`: the session ended (it says so); `kept`: over the pages, which keep what was typed (SignInAgain). */
+export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?: boolean }) {
   const { t } = useI18n();
   const session = useSession();
   const methods = useQuery({ queryKey: ["auth", "methods"], queryFn: () => api<AuthMethods>("/auth/methods") });
@@ -44,10 +46,11 @@ export function SignIn({ ended = false }: { ended?: boolean }) {
   const restart = (notice?: string) => setStep({ kind: "password", notice });
 
   // The admin key and forgotten-password screens get an entry in the browser's history, so Back (also Android's)
-  // returns to the sign-in instead of leaving the console.
+  // returns to the sign-in instead of leaving the console. Not over the pages (kept): the history is theirs, and it
+  // stays as it is while the sign-in covers them (their Back does nothing then).
   const pushed = React.useRef(false);
   const openSub = (next: Step) => {
-    if (!pushed.current) {
+    if (!kept && !pushed.current) {
       history.pushState(history.state, "");
       pushed.current = true;
     }
@@ -110,8 +113,12 @@ export function SignIn({ ended = false }: { ended?: boolean }) {
       return (
         <PasswordStep
           methods={methods.data}
-          notice={current.notice ?? (ended ? t("Your session ended. Sign in again to go on.") : undefined)}
+          notice={
+            current.notice ??
+            (kept ? t("Your session ended. Sign in again to go on: what you typed is kept.") : ended ? t("Your session ended. Sign in again to go on.") : undefined)
+          }
           onAnswer={follow}
+          losesTyped={kept && hasUnsavedChanges()}
           onKey={() => openSub({ kind: "key" })}
           onForgot={() => openSub({ kind: "forgot" })}
         />
@@ -204,12 +211,15 @@ function PasswordStep({
   methods,
   notice,
   onAnswer,
+  losesTyped = false,
   onKey,
   onForgot,
 }: {
   methods: AuthMethods;
   notice?: string;
   onAnswer: (a: SignInStep) => Promise<void>;
+  /** Over pages holding typed text: single sign-on leaves the page, so it says that text is lost. */
+  losesTyped?: boolean;
   onKey: () => void;
   onForgot: () => void;
 }) {
@@ -302,9 +312,16 @@ function PasswordStep({
                 <Input id="signin-tenant" name="tenant" autoComplete="organization" />
               </Field>
             ) : null}
-            <Button wrap type="button" variant="outline" className="w-full" onClick={sso}>
-              {t("Sign in with single sign-on")}
-            </Button>
+            <div className="flex flex-col gap-2">
+              <Button wrap type="button" variant="outline" className="w-full" onClick={sso} aria-describedby={losesTyped ? "signin-sso-loses" : undefined}>
+                {t("Sign in with single sign-on")}
+              </Button>
+              {losesTyped ? (
+                <p id="signin-sso-loses" className="text-sm text-muted-foreground">
+                  {t("Single sign-on reloads the page: what you typed is lost.")}
+                </p>
+              ) : null}
+            </div>
           </>
         ) : null}
         {/* A flex box, not a line of text: the button's top meets the padding instead of following the text's baseline. */}
