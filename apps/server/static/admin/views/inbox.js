@@ -595,6 +595,37 @@ const dayOf = (iso) => new Date(iso).toDateString();
 const timeOf = (iso) => new Date(iso).toLocaleTimeString(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit" });
 const dateOf = (iso) => new Date(iso).toLocaleDateString(document.documentElement.lang || undefined, { weekday: "short", day: "numeric", month: "short" });
 
+/**
+ * What is open (a «Details») or in focus under `root`, to give to a copy of it drawn anew: `back(copy)` opens the same and
+ * focuses the same control, found where it was with the same kind and text (a «Details» heading may say a new time).
+ * False when the focus was there and its control is not.
+ */
+function held(root) {
+  const path = (el) => {
+    const p = [];
+    for (let n = el; n !== root; n = n.parentElement) p.unshift([...n.parentElement.children].indexOf(n));
+    return p;
+  };
+  const open = [...root.querySelectorAll("details[open]")].map(path);
+  const active = document.activeElement;
+  const had = active && root.contains(active) ? { at: path(active), tag: active.tagName, text: active.textContent } : null;
+  return (copy) => {
+    const at = (p) => p.reduce((n, i) => n?.children[i] ?? null, copy);
+    for (const p of open) {
+      const d = at(p);
+      if (d?.tagName === "DETAILS") d.open = true;
+    }
+    if (!had) return true;
+    const el = at(had.at);
+    if (!el || el.tagName !== had.tag || (el.tagName !== "SUMMARY" && el.textContent !== had.text)) return false;
+    if (el !== document.activeElement) {
+      if (!el.matches("a[href], button, input, select, textarea, summary, [tabindex]")) el.tabIndex = -1;
+      el.focus({ preventScroll: true });
+    }
+    return true;
+  };
+}
+
 async function conversationPane(pane, id, conv, canReply, ctx) {
   const thread = h("div", { class: "ib-thread", "aria-live": "off" });
   const state = conv;
@@ -647,6 +678,37 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     }
     if (now !== said) announce(now);
   };
+  // The text a button is acting on: its own handler moves the focus once done, so a redraw meanwhile leaves it.
+  let acting = null;
+  // What each slot, the bar and the channel's own lines show now: drawn again only when that changes.
+  const drawn = new WeakMap();
+  let eventsKey = null;
+  /** Puts `next` in `box` unless it shows the same already; what was open or in focus there stays. False: the focus was lost. */
+  const swapIn = (box, next) => {
+    const key = next ? next.outerHTML : "";
+    if (drawn.get(box) === key) return true;
+    drawn.set(box, key);
+    const back = held(box);
+    box.replaceChildren(...present(next));
+    return back(box);
+  };
+  /** The first text of the reply or line the focus is in, when it lost the focus: it then moves to what that text shows. */
+  const outOf = (el) => el?.closest?.("[data-out]")?.dataset.out.split(" ")[0] ?? null;
+  /**
+   * What is open or in focus in the thread, by the message or channel line it belongs to: given back once the thread is
+   * drawn anew (a new message), so an opened «Details» and the focus on a button stay where they were.
+   */
+  const keepThread = () => {
+    const keyOf = (a) => (a.matches(".ib-msg[data-id]") ? `msg:${a.dataset.id}` : a.matches(".chan-event[data-out]") ? `out:${a.dataset.out}` : null);
+    const active = document.activeElement;
+    const kept = [...thread.children].filter((a) => keyOf(a) && (a.querySelector("details[open]") || a.contains(active))).map((a) => [keyOf(a), held(a), a.contains(active) ? outOf(active) : null]);
+    return () => {
+      for (const [k, back, out] of kept) {
+        const a = [...thread.children].find((el) => keyOf(el) === k);
+        if (!(a && back(a)) && out && out !== acting) focusState(out);
+      }
+    };
+  };
   /** A button on a text of the channel: the action, then the channel state read again (sent or changed meanwhile shows there). */
   const textAction = (text, path, ask) => (o) =>
     h("button", {
@@ -662,7 +724,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
             if (err.code !== "conflict") showError(errorText(err));
           }
           chanUntil = Date.now() + 15_000;
-          await loadChannel();
+          acting = o.id;
+          try {
+            await loadChannel();
+          } finally {
+            acting = null;
+          }
           // The button went with the state it acted on: the focus moves to what the text shows now, read out.
           focusState(o.id);
         }),
@@ -689,30 +756,47 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       const st = deliveryState(items);
       if (st) counts[st]++;
     };
+    // A button whose line changed under the focus: the focus moves to what that text shows now.
+    const lost = [];
+    const losing = document.activeElement;
     for (const [mid, slot] of slots) {
       const items = chan.byMessage.get(mid);
       if (items) count(items);
       // A withdrawn reply was never sent: its bubble is muted.
       slot.parentElement?.classList.toggle("withdrawn", !!items?.length && items.every((o) => o.state === "cancelled"));
-      slot.replaceChildren(...present(items ? deliveryLine(items, { ...actions, stopped, sent: true }) : null));
+      const was = slot.contains(losing) ? outOf(losing) : null;
+      if (!swapIn(slot, items ? deliveryLine(items, { ...actions, stopped, sent: true }) : null) && was) lost.push(was);
     }
     // The lines the channel sent by itself (who joined, handed back, closed), in their place among the messages: in the
     // order they were sent among the replies (who joined goes before the reply it was queued with), by time otherwise.
-    for (const el of thread.querySelectorAll(".chan-event")) el.remove();
     const shown = [...thread.querySelectorAll(".ib-msg[data-at]")];
+    const planned = [];
     for (const items of chan.lines) {
       const at = items[0].createdAt;
       if (shown.length && at < shown[0].dataset.at) continue;
       const next = shown.find((el) => (chan.order.has(el.dataset.id) ? chan.order.get(el.dataset.id) > chan.order.get(items[0].id) : el.dataset.at > at));
-      const day = next?.previousElementSibling;
+      let day = next?.previousElementSibling;
+      while (day?.classList.contains("chan-event")) day = day.previousElementSibling;
       const before = day?.classList.contains("ib-day") && dayOf(at) !== dayOf(next.dataset.at) ? day : next;
-      const line = eventLine(items, "ib-event", { withdraw: null, retry: actions.retry, stopped });
-      if (before) before.before(line);
-      else thread.append(line);
+      planned.push([eventLine(items, "ib-event", { withdraw: null, retry: actions.retry, stopped }), before]);
     }
-    bar.replaceChildren(...present(windowBar(provider, chan.window, counts)));
+    // Placed again only when one of them or its place changed.
+    const key = planned.map(([line, before]) => `${before ? (before.dataset.id ?? before.textContent) : ""}\n${line.outerHTML}`).join("\n");
+    if (key !== eventsKey) {
+      eventsKey = key;
+      const old = new Map([...thread.querySelectorAll(".chan-event")].map((el) => [el.dataset.out, [held(el), el.contains(losing) ? outOf(losing) : null]]));
+      for (const el of thread.querySelectorAll(".chan-event")) el.remove();
+      for (const [line, before] of planned) {
+        if (before) before.before(line);
+        else thread.append(line);
+        const [back, was] = old.get(line.dataset.out) ?? [];
+        if (back && !back(line) && was) lost.push(was);
+      }
+    }
+    swapIn(bar, windowBar(provider, chan.window, counts));
     if (atEnd) toThreadEnd();
     if (focused) focusState(focused.id, focused.said);
+    for (const out of lost) if (out !== acting && out !== focused?.id) focusState(out);
   };
   const loadChannel = async () => {
     const now = await channelTexts(id);
@@ -725,8 +809,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const draw = async () => {
     const msgs = await api("GET", `/conversations/${id}/messages?limit=200`);
     const changed = msgs.items.length !== lastCount;
+    let giveBack = null;
     if (changed) {
       lastCount = msgs.items.length;
+      giveBack = keepThread();
       const traces = await runTraces(id);
       slots.clear();
       let day = null;
@@ -757,13 +843,16 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         );
       });
       thread.replaceChildren(...out);
+      eventsKey = null;
       toThreadEnd();
       chanUntil = Date.now() + 15_000;
     }
-    if (!provider) return;
-    if (changed || !chan || chan.kept || chan.waiting || Date.now() < chanUntil) await loadChannel();
-    // The window closes with time alone.
-    else drawChannel();
+    if (provider) {
+      if (changed || !chan || chan.kept || chan.waiting || Date.now() < chanUntil) await loadChannel();
+      // The window closes with time alone.
+      else drawChannel();
+    }
+    giveBack?.();
   };
   const act = async (fn, nextTab) => {
     try {
