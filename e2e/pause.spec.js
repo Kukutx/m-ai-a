@@ -58,119 +58,124 @@ async function askAndWait(page, widgetId, question, anonymousId) {
 const pausedText = "The assistant is paused for now. Please try again later.";
 
 test("pauses and resumes a widget from the console: the chat hidden, then a notice, then back", async ({ page, browser, request, baseURL }) => {
-  const name = "Pause test widget";
+  // A name of its own per attempt: a retry finds the first attempt's widget in the shared database (the clean-up below
+  // does not run when an attempt times out).
+  const name = `Pause test widget ${Date.now()}`;
   const widgetId = await pausableWidget(request, baseURL, name);
+  try {
+    // A visitor already has the chat open while it runs.
+    const early = await visitor(browser, widgetId);
+    await launcher(early.page).click();
+    const input = early.page.getByRole("textbox").last();
+    await expect(input).toBeVisible();
 
-  // A visitor already has the chat open while it runs.
-  const early = await visitor(browser, widgetId);
-  await launcher(early.page).click();
-  const input = early.page.getByRole("textbox").last();
-  await expect(input).toBeVisible();
+    // Pause it from the Widgets list: hide the chat, the default.
+    await signIn(page);
+    await openPage(page, "widgets");
+    const row = page.locator("tr", { hasText: name });
+    await row.getByRole("button", { name: "Pause" }).click();
+    const dialog = page.getByRole("dialog", { name: `Pause ${name}` });
+    await expect(dialog).toContainText("new questions are refused at once");
+    // An answer the model is writing finishes, unless it then needs a tool (the server stops it there).
+    await expect(dialog).toContainText("(an answer already being written finishes, unless it then needs a tool)");
+    await expect(dialog.getByRole("radio", { name: /Hide the chat/ })).toBeChecked();
+    await dialog.getByRole("button", { name: "Pause" }).click();
+    await expect(row.locator(".badge.warn")).toHaveText("Paused");
+    // The badge says "Paused" once; the text goes on with since when and by whom.
+    await expect(row.locator(".badge.warn + .muted")).toHaveText(/^since .+ by .+\. Visitors see no chat button\.$/);
+    await expect(row.getByRole("button", { name: "Resume" })).toBeVisible();
 
-  // Pause it from the Widgets list: hide the chat, the default.
-  await signIn(page);
-  await openPage(page, "widgets");
-  const row = page.locator("tr", { hasText: name });
-  await row.getByRole("button", { name: "Pause" }).click();
-  const dialog = page.getByRole("dialog", { name: `Pause ${name}` });
-  await expect(dialog).toContainText("new questions are refused at once");
-  // An answer the model is writing finishes, unless it then needs a tool (the server stops it there).
-  await expect(dialog).toContainText("(an answer already being written finishes, unless it then needs a tool)");
-  await expect(dialog.getByRole("radio", { name: /Hide the chat/ })).toBeChecked();
-  await dialog.getByRole("button", { name: "Pause" }).click();
-  await expect(row.locator(".badge.warn")).toHaveText("Paused");
-  // The badge says "Paused" once; the text goes on with since when and by whom.
-  await expect(row.locator(".badge.warn + .muted")).toHaveText(/^since .+ by .+\. Visitors see no chat button\.$/);
-  await expect(row.getByRole("button", { name: "Resume" })).toBeVisible();
+    // The chat already open: the next question gets the paused screen, the question stays in the box.
+    await input.fill("When is the office open?");
+    await input.press("Enter");
+    await expect(early.page.locator("#ga-paused-text")).toHaveText(pausedText);
+    await expect(early.page.locator(".ga-footer")).toBeHidden();
+    await early.close();
 
-  // The chat already open: the next question gets the paused screen, the question stays in the box.
-  await input.fill("When is the office open?");
-  await input.press("Enter");
-  await expect(early.page.locator("#ga-paused-text")).toHaveText(pausedText);
-  await expect(early.page.locator(".ga-footer")).toBeHidden();
-  await early.close();
+    // A page loaded now: no button.
+    const hidden = await visitor(browser, widgetId);
+    await expect(hidden.page.locator("[data-m-ai-a]")).toBeAttached();
+    await hidden.page.waitForFunction(() => window.MAiA?.version);
+    await hidden.page.waitForTimeout(500);
+    await expect(launcher(hidden.page)).toBeHidden();
+    // Opened from the page's own link: the paused screen, with the notice and the link.
+    await hidden.page.evaluate(() => window.MAiA.open());
+    await expect(hidden.page.locator("#ga-paused-text")).toHaveText(pausedText);
+    await expect(hidden.page.locator(".ga-paused")).toContainText("closed for maintenance until 18:00");
+    await expect(hidden.page.getByRole("link", { name: /Contact the office/ })).toBeVisible();
+    await hidden.close();
 
-  // A page loaded now: no button.
-  const hidden = await visitor(browser, widgetId);
-  await expect(hidden.page.locator("[data-m-ai-a]")).toBeAttached();
-  await hidden.page.waitForFunction(() => window.MAiA?.version);
-  await hidden.page.waitForTimeout(500);
-  await expect(launcher(hidden.page)).toBeHidden();
-  // Opened from the page's own link: the paused screen, with the notice and the link.
-  await hidden.page.evaluate(() => window.MAiA.open());
-  await expect(hidden.page.locator("#ga-paused-text")).toHaveText(pausedText);
-  await expect(hidden.page.locator(".ga-paused")).toContainText("closed for maintenance until 18:00");
-  await expect(hidden.page.getByRole("link", { name: /Contact the office/ })).toBeVisible();
-  await hidden.close();
+    // The overview says so.
+    await openPage(page, "overview");
+    await expect(page.locator(".attention")).toContainText(`Widget paused: ${name}`);
+    // The readiness check too, as advice nobody confirms.
+    await page.goto(`/admin/#/widgets?readiness=${widgetId}`);
+    const advice = page.locator('dialog[open] section.readiness [data-check="paused"]');
+    await expect(advice).toContainText("The chat is not paused");
+    await expect(advice).toContainText("Visitors see no chat button. Questions are refused until it is resumed");
+    await expect(advice.getByRole("button", { name: /Confirm/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
 
-  // The overview says so.
-  await openPage(page, "overview");
-  await expect(page.locator(".attention")).toContainText(`Widget paused: ${name}`);
-  // The readiness check too, as advice nobody confirms.
-  await page.goto(`/admin/#/widgets?readiness=${widgetId}`);
-  const advice = page.locator('dialog[open] section.readiness [data-check="paused"]');
-  await expect(advice).toContainText("The chat is not paused");
-  await expect(advice).toContainText("Visitors see no chat button. Questions are refused until it is resumed");
-  await expect(advice.getByRole("button", { name: /Confirm/ })).toHaveCount(0);
-  await page.keyboard.press("Escape");
+    // Resume from the list, then pause again showing a notice.
+    await openPage(page, "widgets");
+    await row.getByRole("button", { name: "Resume" }).click();
+    await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Resume" }).click();
+    await expect(row.locator(".badge.warn")).toHaveCount(0);
+    await row.getByRole("button", { name: "Pause" }).click();
+    await dialog.getByRole("radio", { name: /Show a notice instead/ }).check();
+    await dialog.getByRole("button", { name: "Pause" }).click();
+    await expect(row).toContainText("Visitors see that the chat is paused");
 
-  // Resume from the list, then pause again showing a notice.
-  await openPage(page, "widgets");
-  await row.getByRole("button", { name: "Resume" }).click();
-  await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Resume" }).click();
-  await expect(row.locator(".badge.warn")).toHaveCount(0);
-  await row.getByRole("button", { name: "Pause" }).click();
-  await dialog.getByRole("radio", { name: /Show a notice instead/ }).check();
-  await dialog.getByRole("button", { name: "Pause" }).click();
-  await expect(row).toContainText("Visitors see that the chat is paused");
+    // The button stays; the chat says it is paused, with nothing to ask.
+    const notice = await visitor(browser, widgetId);
+    await expect(launcher(notice.page)).toBeVisible();
+    await launcher(notice.page).click();
+    await expect(notice.page.locator("#ga-paused-text")).toHaveText(pausedText);
+    await expect(notice.page.getByRole("link", { name: /Contact the office/ })).toBeVisible();
+    await expect(notice.page.locator(".ga-footer")).toBeHidden();
+    await expectAccessible(notice.page);
+    // The text takes the focus at a desktop open, so it is read first; no ring, after a click or from the keyboard alike.
+    await expect(notice.page.locator("#ga-paused-text")).toBeFocused();
+    expect(await ring(notice.page)).toBe("none");
+    await notice.page.evaluate(() => window.MAiA.close());
+    await launcher(notice.page).focus();
+    await notice.page.keyboard.press("Enter");
+    await expect(notice.page.locator("#ga-paused-text")).toBeFocused();
+    expect(await ring(notice.page)).toBe("none");
+    await notice.close();
 
-  // The button stays; the chat says it is paused, with nothing to ask.
-  const notice = await visitor(browser, widgetId);
-  await expect(launcher(notice.page)).toBeVisible();
-  await launcher(notice.page).click();
-  await expect(notice.page.locator("#ga-paused-text")).toHaveText(pausedText);
-  await expect(notice.page.getByRole("link", { name: /Contact the office/ })).toBeVisible();
-  await expect(notice.page.locator(".ga-footer")).toBeHidden();
-  await expectAccessible(notice.page);
-  // The text takes the focus at a desktop open, so it is read first; no ring, after a click or from the keyboard alike.
-  await expect(notice.page.locator("#ga-paused-text")).toBeFocused();
-  expect(await ring(notice.page)).toBe("none");
-  await notice.page.evaluate(() => window.MAiA.close());
-  await launcher(notice.page).focus();
-  await notice.page.keyboard.press("Enter");
-  await expect(notice.page.locator("#ga-paused-text")).toBeFocused();
-  expect(await ring(notice.page)).toBe("none");
-  await notice.close();
+    // Resume from the widget's own form: the chat answers again.
+    await row.getByRole("button", { name: "Edit" }).click();
+    const form = page.getByRole("dialog", { name: `Edit ${name}` });
+    const status = form.locator(".pause-box");
+    await expect(status).toContainText("Paused since");
+    // What visitors see changes there without resuming.
+    await status.getByRole("button", { name: "Change what visitors see" }).click();
+    // Paused already: the dialog is about what visitors see, without what pausing does.
+    const change = page.getByRole("dialog", { name: "Change what visitors see" });
+    await expect(change).not.toContainText("new questions are refused at once");
+    await expect(change.getByRole("radio", { name: /Show a notice instead/ })).toBeChecked();
+    await change.getByRole("radio", { name: /Hide the chat/ }).check();
+    await change.getByRole("button", { name: "Save" }).click();
+    await expect(status).toContainText("Visitors see no chat button.");
+    await expect(row).toContainText("Visitors see no chat button.");
+    await form.getByRole("button", { name: "Resume" }).click();
+    await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Resume" }).click();
+    // A pause refuses new questions at once; it does not cut every answer off.
+    await expect(status).toContainText("The chat is running. Pause it to refuse new questions at once, for example during an incident.");
+    await expect(status.getByRole("button", { name: "Pause" })).toBeVisible();
+    await expect(row.locator(".badge.warn")).toHaveCount(0);
 
-  // Resume from the widget's own form: the chat answers again.
-  await row.getByRole("button", { name: "Edit" }).click();
-  const form = page.getByRole("dialog", { name: `Edit ${name}` });
-  const status = form.locator(".pause-box");
-  await expect(status).toContainText("Paused since");
-  // What visitors see changes there without resuming.
-  await status.getByRole("button", { name: "Change what visitors see" }).click();
-  // Paused already: the dialog is about what visitors see, without what pausing does.
-  const change = page.getByRole("dialog", { name: "Change what visitors see" });
-  await expect(change).not.toContainText("new questions are refused at once");
-  await expect(change.getByRole("radio", { name: /Show a notice instead/ })).toBeChecked();
-  await change.getByRole("radio", { name: /Hide the chat/ }).check();
-  await change.getByRole("button", { name: "Save" }).click();
-  await expect(status).toContainText("Visitors see no chat button.");
-  await expect(row).toContainText("Visitors see no chat button.");
-  await form.getByRole("button", { name: "Resume" }).click();
-  await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Resume" }).click();
-  // A pause refuses new questions at once; it does not cut every answer off.
-  await expect(status).toContainText("The chat is running. Pause it to refuse new questions at once, for example during an incident.");
-  await expect(status.getByRole("button", { name: "Pause" })).toBeVisible();
-  await expect(row.locator(".badge.warn")).toHaveCount(0);
-
-  const back = await visitor(browser, widgetId);
-  await launcher(back.page).click();
-  const ask = back.page.getByRole("textbox").last();
-  await ask.fill("How do I add the assistant to my website?");
-  await ask.press("Enter");
-  await expect(back.page.locator(".ga-msg-assistant").last()).toContainText(/script/i, { timeout: 15_000 });
-  await back.close();
+    const back = await visitor(browser, widgetId);
+    await launcher(back.page).click();
+    const ask = back.page.getByRole("textbox").last();
+    await ask.fill("How do I add the assistant to my website?");
+    await ask.press("Enter");
+    await expect(back.page.locator(".ga-msg-assistant").last()).toContainText(/script/i, { timeout: 15_000 });
+    await back.close();
+  } finally {
+    await request.delete(`/v1/admin/widgets/${widgetId}`, { headers: { authorization: `Bearer ${seed().adminKey}` } });
+  }
 });
 
 /**
