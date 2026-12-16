@@ -61,7 +61,7 @@ function contactLine(k, channel = null) {
 }
 /**
  * Who asked: a person on a channel by name and number (to those who may reply), a signed-in person by their id, else
- * «Anonymous person» (1.0.52: no longer with a short code, which told an operator nothing; the full id is in its tip).
+ * «Anonymous person» (1.0.53: no longer with a short code, which told an operator nothing; the full id is in its tip).
  */
 const subjectText = (c) => (c.channel ? personText(c.channel) : c.subjectKind === "anonymous" ? tx("Anonymous person") : c.subjectId.slice(0, 40));
 
@@ -91,7 +91,7 @@ export const visitorName = () => me?.visitorName ?? "";
 
 /**
  * The name people see when this person answers (1.0.51), kept with the account: on My account, and in a dialog from a
- * conversation (1.0.52), so the operator stays where they were. Empty: the first name, never the whole name nor the
+ * conversation (1.0.53), so the operator stays where they were. Empty: the first name, never the whole name nor the
  * e-mail address. `onSaved` runs after a save.
  */
 export function nameForm(onSaved = () => {}, { dialog = false } = {}) {
@@ -490,7 +490,7 @@ export async function inbox(main) {
     const time = since ? fmtElapsed(age) : shortWhen(c.updatedAt);
     const ended = since ? null : endedText(c);
     const from = fromText(src, c);
-    // Where it came from, only where the list can hold more than one (1.0.52): with a channel or an assistant chosen,
+    // Where it came from, only where the list can hold more than one (1.0.53): with a channel or an assistant chosen,
     // or only one of them, the same name on every row is noise.
     const chanName = !site && widgets.length > 1 ? (src.siteName.get(c.widgetId) ?? "") : "";
     // A person on a channel (1.0.52): who writes is the row's name, as in a messaging app, with the channel's mark; the
@@ -592,7 +592,7 @@ export async function inbox(main) {
     saveName,
     h("button", { class: "btn primary", type: "submit", text: tx("Save") }),
   );
-  // Closed until asked for (1.0.52), active filters or not: «Filters (1)» says one is on, and the channel chosen is
+  // Closed until asked for (1.0.53), active filters or not: «Filters (1)» says one is on, and the channel chosen is
   // marked in the column of views. Once opened it stays open while the page changes with what is chosen in it.
   const filters = h(
     "div",
@@ -669,13 +669,34 @@ export async function inbox(main) {
   });
 
   let conv = null;
+  // Nothing open in a waiting view: the request waiting longest (the list's first, oldest first) a click away, kept
+  // current by the refresh.
+  const oldestSlot = h("p", { class: "ib-oldest" });
+  const drawOldest = () => {
+    const oldest = !openId && (view.id === "waiting" || view.id === "unanswered") ? items[0] : null;
+    oldestSlot.replaceChildren(
+      ...(oldest
+        ? [
+            h("a", {
+              class: "btn primary",
+              href: `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, c: oldest.id }).filter(([, x]) => x))}`,
+              onclick: () => wantFocus("heading"),
+              text: tx("Open the one waiting longest"),
+            }),
+          ]
+        : []),
+    );
+    oldestSlot.hidden = !oldest;
+  };
   if (!openId) {
+    drawOldest();
     pane.append(
       h(
         "div",
         { class: "ib-none" },
         icon("inbox"),
         h("p", { text: items.length ? tx("Choose a request on the left.") : tx("No request to handle here.") }),
+        oldestSlot,
       ),
     );
   } else {
@@ -718,6 +739,7 @@ export async function inbox(main) {
       items = fresh;
       cursor = next;
       drawList();
+      drawOldest();
       // The counts beside the views, in place.
       const now = await api("GET", `/conversations/counts${filterQuery() ? `?${filterQuery()}` : ""}`).catch(() => null);
       if (now && rail.isConnected) {
@@ -751,7 +773,7 @@ export async function inbox(main) {
           // a messaging channel it goes out there, as the line above the reply box says.
           const said = changedText(latest, latest.handoffEnded !== conv.handoffEnded && endedText(latest));
           stale = h("div", { class: "notice warn row", role: "status" }, h("span", { text: said }), h("button", { class: "btn", type: "button", text: tx("Show the latest"), onclick: () => route() }));
-          pane.prepend(stale);
+          (pane.querySelector(".ib-conv") ?? pane).prepend(stale);
         }
       }
     } catch {
@@ -800,7 +822,7 @@ function held(root) {
 
 /**
  * «The person sees you as Anna · Change»: the name of My account, which a dialog changes without leaving the
- * conversation (1.0.52; My account has it too). Drawn again in place once saved.
+ * conversation (1.0.53; My account has it too). Drawn again in place once saved.
  */
 function nameLine() {
   const change = h("button", {
@@ -1101,6 +1123,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // Who asks, whole, then where from (channel · assistant); then how long they have waited and why, the wait first:
   // lines that wrap, the reason at most three of them, the rest a click away.
   const asker = provider ? personText(state.channel, from) : subjectText(state);
+  // A channel's address (a number, a username) when the name shown is not it.
+  const address = provider && !asker.includes(personAddress(state.channel)) ? personAddress(state.channel) : null;
   const why = [waitState(state), state?.handoffReason ? maskedText(state.handoffReason) : null].filter(Boolean).join(" · ");
   const whyLine = why ? h("div", { class: "ib-head-why", dir: "auto", text: why }) : null;
   const whyAll = whyLine
@@ -1117,6 +1141,27 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         },
       })
     : null;
+  // On a wide screen, the request's details in a column of their own beside the conversation, as mature help desks
+  // show them (inbox.css: when the pane holds the conversation's column and about 320 px more); the header then keeps
+  // the title, the buttons and the name. Each line only when there is something to say.
+  const siteLabel = ctx.src.siteName.get(state?.widgetId);
+  const asstLabel = ctx.src.assistantName.get(state?.assistantId);
+  const detail = (label, ...value) => (value.some(Boolean) ? [h("dt", { text: label }), h("dd", { dir: "auto" }, ...value)] : []);
+  const details = h(
+    "aside",
+    { class: "ib-details", "aria-label": tx("Details") },
+    h("h3", { text: tx("Details") }),
+    h(
+      "dl",
+      {},
+      ...detail(tx("Who asks"), asker, address ? h("div", { class: "muted", dir: "ltr", text: address }) : null),
+      ...detail(tx("Channel"), siteLabel ? siteDot(state.widgetId) : null, siteLabel),
+      ...detail(tx("Assistant"), asstLabel),
+      ...detail(tx("Status"), waitState(state)),
+      ...detail(tx("Reason"), state?.handoffReason ? maskedText(state.handoffReason) : null),
+    ),
+    state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null,
+  );
   const header = h(
     "div",
     { class: "ib-head" },
@@ -1147,18 +1192,24 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     ),
     // Who the person will meet, before taking over: the name of My account, changed in a dialog without leaving.
     canReply && !human && me?.type === "user" ? nameLine() : null,
+    // Who asks, where from, the wait and the reason, the contact left: here, or in «Details» beside the conversation
+    // when the pane is wide enough for both (inbox.css).
     h(
       "div",
-      { class: "ib-head-meta", dir: "auto", title: [asker, provider ? (asker.includes(personAddress(state.channel)) ? null : personAddress(state.channel)) : state?.subjectId, from].filter(Boolean).join(" · ") },
-      // Text that wraps word by word: the «·» between them ends the person's part (inbox.css), so a line never starts
-      // with it; the channel's mark goes with its name, as in the rows, held to its first word.
-      h("span", { class: "ib-head-person", text: asker }),
-      from ? " " : null,
-      from ? h("span", { class: "ib-head-from" }, h("span", { class: "ib-nowrap" }, siteDot(state.widgetId), from.split(" ")[0]), from.includes(" ") ? from.slice(from.indexOf(" ")) : null) : null,
+      { class: "ib-head-info" },
+      h(
+        "div",
+        { class: "ib-head-meta", dir: "auto", title: [asker, address ?? (provider ? null : state?.subjectId), from].filter(Boolean).join(" · ") },
+        // Text that wraps word by word: the «·» between them ends the person's part (inbox.css), so a line never starts
+        // with it; the channel's mark goes with its name, as in the rows, held to its first word.
+        h("span", { class: "ib-head-person", text: asker }),
+        from ? " " : null,
+        from ? h("span", { class: "ib-head-from" }, h("span", { class: "ib-nowrap" }, siteDot(state.widgetId), from.split(" ")[0]), from.includes(" ") ? from.slice(from.indexOf(" ")) : null) : null,
+      ),
+      whyLine,
+      whyAll,
+      state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null,
     ),
-    whyLine,
-    whyAll,
-    state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null,
     // Who may not reply still sees whether a reply would reach the person.
     provider && !canReply ? bar : null,
   );
@@ -1309,11 +1360,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) form?.requestSubmit();
   });
   sendHint.textContent = hintText();
-  pane.append(...present(header, thread, form));
+  pane.append(h("div", { class: "ib-body" }, h("div", { class: "ib-conv" }, ...present(header, thread, form)), details));
   const want = focusNext && Date.now() - focusNext.at < 5000 ? focusNext : null;
   if (want) focusWhenShown(want.to === "reply" && form ? input : heading, () => focusNext === want && (focusNext = null));
-  // «Show all» only when the reason is cut.
-  if (whyLine) requestAnimationFrame(() => (whyAll.hidden = whyLine.scrollHeight <= whyLine.clientHeight + 1));
+  // «Show all» only when the reason is cut (or shown whole after a click), measured again when its width changes.
+  const measureWhy = () => (whyAll.hidden = !whyLine.classList.contains("open") && whyLine.scrollHeight <= whyLine.clientHeight + 1);
+  if (whyLine) typeof ResizeObserver === "function" ? new ResizeObserver(measureWhy).observe(whyLine) : requestAnimationFrame(measureWhy);
   await draw();
   // A page still being prepared opens at its top: its newest message is brought into view once it shows.
   const preparing = thread.closest(".pending");

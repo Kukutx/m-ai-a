@@ -1,5 +1,5 @@
 /**
- * Console: words for every channel outside the Inbox (1.0.52). Quick replies, Conversations and Insights say «person»
+ * Console: words for every channel outside the Inbox (1.0.53). Quick replies, Conversations and Insights say «person»
  * and «channel», not «visitor» and «site»; a person on a messaging channel without a name is «Person on Telegram»,
  * never a chat id, which stays for a tip. The console modules run on a small stand-in for the browser's DOM, in English.
  */

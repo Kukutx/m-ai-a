@@ -1,4 +1,4 @@
-// The Inbox on a laptop and on wide external screens (1.0.52): the list column holds its rows without a sideways scroll
+// The Inbox on a laptop and on wide external screens (1.0.53): the list column holds its rows without a sideways scroll
 // and grows a little with the screen, the conversation reads in a column of bounded width, and the column of views lists
 // the channels with requests waiting first, eight in sight and the idle others behind «More channels», open from the
 // start when the channel chosen is among them. Then, after the review of the screens: a row's channel is one unit on a
@@ -325,7 +325,8 @@ test("on a narrower screen the channel chosen is named above the list, and remov
 });
 
 test("the conversation's header: who asks whole, the wait first, the reason in three lines with the rest on demand; buttons never over the title, in Italian", async ({ page }) => {
-  await page.setViewportSize({ width: 2560, height: 1440 });
+  // At 1920 the details are in the header (wider, they have a column of their own: the next test).
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await signIn(page, { lang: "it" });
   const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${made.longReason.id}`);
   const head = shown.locator(".ib-head");
@@ -360,6 +361,51 @@ test("the conversation's header: who asks whole, the wait first, the reason in t
     };
   });
   expect(layout).toEqual({ overTitle: false, outOfBox: false });
+});
+
+test("on a 2560 screen the request's details have a column beside the conversation, said once; narrower they are in the header", async ({ page }) => {
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await signIn(page, { lang: "it" });
+  const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${made.longReason.id}`);
+  const details = shown.locator(".ib-details");
+  await expect(details).toBeVisible();
+  await expect(details.locator("h3")).toHaveText("Dettagli");
+  await expect(details.locator("dt")).toHaveText(["Chi chiede", "Canale", "Assistente", "Stato", "Motivo"]);
+  const dd = details.locator("dd");
+  await expect(dd.nth(0)).toHaveText("Persona anonima");
+  await expect(dd.nth(1)).toHaveText(made.widgets[0].name);
+  await expect(dd.nth(2)).toHaveText(made.assistant.name);
+  await expect(dd.nth(3)).toHaveText(/^in attesa da /);
+  // The reason whole, nothing cut.
+  await expect(dd.nth(4)).toContainText("numero 14 della richiesta");
+  expect(await dd.nth(4).evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  // Said once: the header keeps the title, the buttons and the name.
+  await expect(shown.locator(".ib-head-info")).toBeHidden();
+  // The conversation keeps its column of readable width, beside the details.
+  const thread = await shown.locator(".ib-thread").boundingBox();
+  const side = await details.boundingBox();
+  expect(thread.x + thread.width).toBeLessThanOrEqual(side.x + 1);
+  expect((await shown.locator(".ib-input").boundingBox()).width).toBeLessThanOrEqual(COLUMN + 1);
+  // At 1920 the pane holds the conversation only: the details go back to the header, the reason cut with «Show all».
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await expect(details).toBeHidden();
+  await expect(shown.locator(".ib-head-info")).toBeVisible();
+  await expect(shown.locator(".ib-head-all")).toBeVisible();
+});
+
+test("with nothing open in Waiting, the request waiting longest is a click away, and its heading takes the focus", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page);
+  const shown = await inboxAt(page, "#/inbox?tab=waiting");
+  // The list is oldest first: its first row.
+  const first = await shown.locator(".ib-open").first().getAttribute("href");
+  const offer = shown.locator(".ib-none").getByRole("link", { name: "Open the one waiting longest" });
+  await expect(offer).toHaveAttribute("href", first);
+  await offer.click();
+  await expect(page.locator(`section.page:not(.pending)[data-route="${first}"] .ib-head h2`)).toBeFocused();
+  // Not in a view of requests someone already took.
+  const active = await inboxAt(page, "#/inbox?tab=active");
+  await expect(active.locator(".ib-none .btn")).toHaveCount(0);
 });
 
 test("the focus follows the work: the heading of a request opened with Enter, «Change» after saving the name, the reply box after sending", async ({ page }) => {

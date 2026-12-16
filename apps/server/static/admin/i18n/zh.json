@@ -2830,5 +2830,8 @@
 "Channel: {0}": "渠道：{0}",
 "Remove the channel filter": "移除渠道筛选",
 "Show all": "显示全部",
-"Show less": "收起"
+"Show less": "收起",
+"Who asks": "提问人",
+"Reason": "原因",
+"Open the one waiting longest": "打开等待最久的请求"
 }

@@ -73,7 +73,7 @@ function withStepUp(sec, title, action) {
 }
 
 /**
- * The name people see when this person answers in the Inbox (1.0.51: here, no longer beside every reply; 1.0.52: the
+ * The name people see when this person answers in the Inbox (1.0.51: here, no longer beside every reply; 1.0.53: the
  * same form in a dialog from a conversation). Kept with the account, so the same on every device.
  */
 function visitorNameCard() {

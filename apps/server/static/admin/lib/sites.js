@@ -1,4 +1,4 @@
-// Where a conversation comes from (1.0.51): its site (widget; a channel in the Inbox's words since 1.0.52) and assistant,
+// Where a conversation comes from (1.0.51): its site (widget; a channel in the Inbox's words since 1.0.53) and assistant,
 // as a name and a small mark of its own, and the filters by site and assistant of the Inbox, Conversations and Insights.
 // People limited to some sites get only those from the server.
 import { allowed } from "./auth.js";
@@ -28,7 +28,7 @@ export async function sources() {
 export const fromText = (src, c) => [src.siteName.get(c.widgetId), src.assistantName.get(c.assistantId)].filter(Boolean).join(" · ");
 
 /**
- * The order of the Inbox's channels (1.0.52: a website's widget and a messaging channel alike): those with requests
+ * The order of the Inbox's channels (1.0.53: a website's widget and a messaging channel alike): those with requests
  * waiting first, the most waiting first, then the rest by name. Set once, when the Inbox first opens (`before`: the
  * order already set, kept as it is; channels new since then go after it, by name), so no channel moves while someone
  * works: as ids.

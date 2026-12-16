@@ -2830,5 +2830,8 @@
 "Channel: {0}": "Canale: {0}",
 "Remove the channel filter": "Togli il filtro del canale",
 "Show all": "Mostra tutto",
-"Show less": "Mostra meno"
+"Show less": "Mostra meno",
+"Who asks": "Chi chiede",
+"Reason": "Motivo",
+"Open the one waiting longest": "Apri quella in attesa da più tempo"
 }
