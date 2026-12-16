@@ -107,11 +107,11 @@ main:has(>.page.ib-page){padding-bottom:16px}
    mature help desks (Help Scout, Front): on a wide screen the person's messages and the answers stay close together,
    the scroll bar and the dividers still span the pane. --ib-pad is the side space; 100cqi is the pane's width. */
 .ib-pane{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative;--ib-pad:max(18px,calc((100cqi - 52rem) / 2))}
-.ib-pane>.notice{margin:10px var(--ib-pad) 0}
+.ib-pane>.notice{margin:10px var(--ib-pad,18px) 0}
 .ib-none{margin:auto;padding:40px 24px;text-align:center;color:var(--muted);display:grid;justify-items:center;gap:10px;max-width:32ch}
 .ib-none>.icon{width:36px;height:36px;stroke-width:1.25;opacity:.55}
 .ib-none p{margin:0}
-.ib-head{display:grid;gap:3px;padding:12px var(--ib-pad);border-bottom:1px solid var(--border);min-width:0}
+.ib-head{display:grid;gap:3px;padding:12px var(--ib-pad,18px);border-bottom:1px solid var(--border);min-width:0}
 .ib-back{display:none;justify-self:start}
 .ib-head-top{display:flex;align-items:flex-start;gap:12px;min-width:0;margin-bottom:2px}
 .ib-head-top h2{flex:1 0 12em;min-width:0;margin:4px 0 0;font-size:1rem;overflow-wrap:anywhere}
@@ -123,15 +123,21 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;flex:0 1 auto;min-width:0}
 /* Under the buttons: the name visitors will see, with where to change it. */
 .ib-as{order:1;flex-basis:100%;text-align:end;font-size:.78125rem;color:var(--muted)}
+/* It takes the buttons' width rather than setting it, so the title keeps the rest of the header's row (1.0.52). */
+.ib-head-top>.ib-actions>.ib-as{contain:inline-size}
 /* «Change»: opens a dialog, worded and underlined as a link. */
 .ib-link{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 .ib-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
-.ib-thread{flex:1;min-height:0;overflow-y:auto;padding:16px var(--ib-pad);display:flex;flex-direction:column;gap:10px}
+.ib-thread{flex:1;min-height:0;overflow-y:auto;padding:16px var(--ib-pad,18px);display:flex;flex-direction:column;gap:10px}
 .ib-day{align-self:center;font-size:.75rem;color:var(--muted);padding:2px 0}
 .ib-msg{display:grid;gap:3px;max-width:min(80%,680px)}
 .ib-msg.visitor{align-self:flex-start}
 .ib-msg.person,.ib-msg.ai{align-self:flex-end;justify-items:end}
-.ib-msg-who{display:flex;align-items:center;gap:8px;font-size:.75rem;color:var(--muted)}
+/* Who wrote, when, and the buttons beside it wrap on a narrow pane (a phone with larger text) instead of pushing the
+   message past the edge (1.0.52). */
+.ib-msg{min-width:0}
+.ib-msg-who{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:.75rem;color:var(--muted)}
+.ib-msg.person .ib-msg-who,.ib-msg.ai .ib-msg-who{justify-content:flex-end}
 .ib-msg-who time{color:var(--muted);font-variant-numeric:tabular-nums}
 .ib-msg-who .btn{margin:0!important;padding:0 6px!important;font-size:.75rem;border-color:transparent;background:transparent;color:var(--muted)}
 .ib-msg-who .btn:hover{background:var(--hover);color:var(--fg)}
@@ -161,7 +167,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-head .chan-bar{margin-top:4px}
 
 /* ------------------------------------------------------------ composer */
-.ib-composer{display:grid;gap:8px;padding:12px var(--ib-pad) 14px;border-top:1px solid var(--border);position:relative}
+.ib-composer{display:grid;gap:8px;padding:12px var(--ib-pad,18px) 14px;border-top:1px solid var(--border);position:relative}
 .ib-input{width:100%;min-height:76px;max-height:40vh;resize:vertical;padding:10px 12px;border-radius:10px;font:inherit}
 .ib-note{font-size:.78125rem;color:var(--muted)}
 .ib-note:empty{display:none}
