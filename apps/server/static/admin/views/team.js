@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, copyButton, csv, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, notice, ownerNote, readOnly, roleName, safely, showError } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, copyButton, csv, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { onIdentityChange } from "../lib/session.js";
 
@@ -395,12 +395,12 @@ function ssoCard(sso, { passwords }) {
   const owner = isOwner();
   // With passwords off it is the only way people sign in: it stays on, with the same provider.
   const kept = sso.updatedAt && !passwords;
-  const issuer = h("input", { name: "issuer", value: sso.issuer, required: true, maxlength: 2048, placeholder: "https://login.microsoftonline.com/<tenant-id>/v2.0" });
-  const clientId = h("input", { name: "clientId", value: sso.clientId, required: true });
-  const clientSecret = h("input", { name: "clientSecret", type: "password", autocomplete: "off", placeholder: sso.hasClientSecret ? (owner ? tx("Stored. Leave empty to keep it.") : tx("Stored")) : owner ? tx("Client secret") : "" });
+  const issuer = h("input", { ...NOT_SIGN_IN, name: "issuer", value: sso.issuer, required: true, maxlength: 2048, placeholder: "https://login.microsoftonline.com/<tenant-id>/v2.0" });
+  const clientId = h("input", { ...NOT_SIGN_IN, name: "clientId", value: sso.clientId, required: true });
+  const clientSecret = secretInput({ name: "clientSecret", placeholder: sso.hasClientSecret ? (owner ? tx("Stored. Leave empty to keep it.") : tx("Stored")) : owner ? tx("Client secret") : "" });
   // Saved with another server key (SECRET_KEY): it counts as missing until it is entered again.
   const unreadable = sso.clientSecretUnreadable ? h("span", { class: "bad", text: owner ? tx("Client secret not readable: enter it again.") : tx("Client secret not readable: an Owner must enter it again.") }) : null;
-  const domains = h("input", { name: "allowedDomains", value: sso.allowedDomains.join(", "), placeholder: tx("company.com, subsidiary.com") });
+  const domains = h("input", { ...NOT_SIGN_IN, name: "allowedDomains", value: sso.allowedDomains.join(", "), placeholder: tx("company.com, subsidiary.com") });
   const auto = h("select", { name: "autoProvisionRole" }, h("option", { value: "", text: tx("Off: invited people only") }), ROLES.filter(([r]) => r !== "owner").map(([r, label]) => h("option", { value: r, text: tx("On, as {0}", label), selected: sso.autoProvisionRole === r })));
   const enabled = h("input", { type: "checkbox", checked: sso.updatedAt ? sso.enabled : true });
   if (kept) {

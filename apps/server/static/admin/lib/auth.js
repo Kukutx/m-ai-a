@@ -5,7 +5,7 @@ import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
 import { RETURNING_KEY, WAY_KEY, passwordForm, signInCard, stepHead } from "./signin.js";
 import { changeIdentity, cookieSession, forgetKept, handOver, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, probe, sessionHeaders, signInMethods, useSession } from "./session.js";
-import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, setBrand, showError, signedInHere } from "./ui.js";
+import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere } from "./ui.js";
 
 export let me = null;
 export const allowed = (perm) => !perm || (me?.permissions ?? []).includes(perm);
@@ -254,7 +254,9 @@ onConfirmRequired(({ method, path, body, methods }) => {
     const input =
       how === "totp"
         ? h("input", { name: "code", autocomplete: "one-time-code", inputmode: "numeric", maxlength: 7, spellcheck: "false", required: true })
-        : h("input", { type: "password", name: how === "key" ? "adminKey" : "current", autocomplete: how === "key" ? "off" : "current-password", required: true });
+        : how === "key"
+          ? secretInput({ name: "adminKey", required: true })
+          : h("input", { type: "password", name: "current", autocomplete: "current-password", required: true });
     const label = { totp: tx("Code from your authenticator app"), password: tx("Current password"), key: tx("Admin key") }[how];
     // A refused proof names what was asked.
     const wrong = { totp: tx("The code is wrong. Check that your phone's time is correct."), password: tx("The current password is wrong."), key: tx("The admin key is wrong.") }[how];

@@ -1,0 +1,102 @@
+// The console asks before leaving a form only when something in it changed (1.0.52). Opening a page and leaving it asks
+// nothing, also when the browser sends input and change events that change no value (a password manager's autofill of
+// nothing new, a redraw); a value typed and put back asks nothing either; a real edit still asks. A service's secret
+// is no sign-in: password managers are told not to fill the person's login there.
+import { expect, menuViews, openPage, signIn, test } from "./helpers.js";
+
+const ASK = "You have changes that are not saved. Leave without saving them?";
+const shown = (page) => page.locator("section.page:not(.pending)");
+const asked = (page) => page.locator("dialog[open]", { hasText: ASK });
+/** Fields a password manager fills: text boxes, password boxes and text areas. */
+const TYPED = "input:not([type]), input[type=text], input[type=email], input[type=password], input[type=url], input[type=search], input[type=tel], input[type=number], textarea";
+
+/** Sends input and change from every typed field of the forms under `root`, values unchanged: what an autofill of nothing new sends. */
+const touchAll = (root) =>
+  root.locator("form").evaluateAll((forms, typed) => {
+    let n = 0;
+    for (const f of forms)
+      for (const el of f.querySelectorAll(typed)) {
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        n++;
+      }
+    return n;
+  }, TYPED);
+
+/** The password boxes under `root` that a password manager could fill with the sign-in: none may be left. */
+const fillable = (root) =>
+  root.locator("input[type=password]").evaluateAll((els) => els.filter((el) => el.getAttribute("autocomplete") !== "new-password").map((el) => el.name));
+
+test("every page of the menu is left without a question when nothing was changed, also after events that change no value", async ({ page }) => {
+  await signIn(page);
+  const views = await menuViews(page);
+  expect(views).toContain("team");
+  let touched = 0;
+  for (const view of [...views, views[0]]) {
+    // The menu leaves the page before: it asked nothing, or the new page would not be drawn.
+    await openPage(page, view);
+    await expect(asked(page)).toHaveCount(0);
+    touched += await touchAll(shown(page));
+    expect(await fillable(shown(page)), view).toEqual([]);
+  }
+  // The pages did have fields to send events from.
+  expect(touched).toBeGreaterThan(10);
+});
+
+test("Users and access: the single sign-on secret is no sign-in field; typed and put back asks nothing, a real edit asks", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "team");
+  const sso = shown(page).locator("form", { has: page.locator('input[name="clientSecret"]') });
+  const secret = sso.locator('input[name="clientSecret"]');
+  const clientId = sso.locator('input[name="clientId"]');
+  await expect(secret).toHaveAttribute("type", "password");
+  await expect(secret).toHaveAttribute("autocomplete", "new-password");
+  await expect(secret).toHaveAttribute("data-1p-ignore", "");
+  await expect(secret).toHaveAttribute("data-lpignore", "true");
+  // The text box before the secret is where a password manager puts the user name.
+  await expect(clientId).toHaveAttribute("autocomplete", "off");
+  await expect(clientId).toHaveAttribute("data-lpignore", "true");
+
+  // Typed and put back: the form is as it was drawn.
+  const was = await clientId.inputValue();
+  await clientId.pressSequentially("x");
+  await clientId.press("Backspace");
+  await expect(clientId).toHaveValue(was);
+  await openPage(page, "overview");
+  await expect(asked(page)).toHaveCount(0);
+
+  // A real edit asks; staying keeps it, leaving drops it.
+  await openPage(page, "team");
+  const invite = shown(page).locator("form", { has: page.getByRole("button", { name: "Invite", exact: true }) });
+  await invite.locator('input[name="email"]').fill("not-sent@example.com");
+  await page.locator('.nav [data-view="overview"]').click();
+  await expect(asked(page)).toBeVisible();
+  await asked(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(page).toHaveURL(/#\/team$/);
+  await expect(invite.locator('input[name="email"]')).toHaveValue("not-sent@example.com");
+  await page.locator('.nav [data-view="overview"]').click();
+  await asked(page).getByRole("button", { name: "Leave without saving" }).click();
+  await expect(page).toHaveURL(/#\/overview$/);
+});
+
+test("a form in a dialog (a model to connect) closes without a question when nothing changed; its API key is no sign-in field", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "models");
+  await shown(page).getByRole("button", { name: "Connect a model" }).click();
+  const dialog = page.getByRole("dialog", { name: "Connect a model" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('input[name="apiKey"]')).toHaveAttribute("autocomplete", "new-password");
+  expect(await fillable(dialog)).toEqual([]);
+  expect(await touchAll(dialog)).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(asked(page)).toHaveCount(0);
+
+  // A real edit asks before the dialog closes.
+  await shown(page).getByRole("button", { name: "Connect a model" }).click();
+  await dialog.locator('input[name="name"]').fill("Changed");
+  await page.keyboard.press("Escape");
+  await expect(asked(page)).toBeVisible();
+  await asked(page).getByRole("button", { name: "Leave without saving" }).click();
+  await expect(dialog).toHaveCount(0);
+});

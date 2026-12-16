@@ -5,7 +5,7 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, opener, ownerNote, readOnly, safely, showError, technicalDetails } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readOnly, safely, secretInput, showError, technicalDetails } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
@@ -462,7 +462,7 @@ function switchButton(w, c, adapter, { done, beforeOn = async () => true, report
 /** A new channel: its name, assistant, language and provider; the connection follows. */
 async function newChannel(assistants, adapters) {
   await installation();
-  const name = h("input", { name: "name", required: true, maxlength: 100, placeholder: tx("e.g. Telegram help desk") });
+  const name = h("input", { ...NOT_SIGN_IN, name: "name", required: true, maxlength: 100, placeholder: tx("e.g. Telegram help desk") });
   const assistant = h("select", { name: "assistant" }, assistants.map((a) => h("option", { value: a.id, text: a.name })));
   const language = h("select", { name: "language" }, interfaceLanguages().map(([code, label]) => h("option", { value: code, selected: code === installationLanguage(), text: label })));
   const provider = h("select", { name: "provider" }, adapters.map((a) => h("option", { value: a.id, text: adapterTitle(a) })));
@@ -516,7 +516,7 @@ export function settingRows(adapter, c, write) {
       // Write-only: the saved value is never shown, only that there is one (to those who only read, in words).
       if (!write) return field(label, h("span", { style: "font-weight:normal", text: c?.secrets?.[f.name] ? tx("saved") : tx("Not set") }));
       // Saved: dots in the box (a sentence there is cut on a phone), and what to do under it.
-      input = h("input", { name: `secrets.${f.name}`, type: "password", autocomplete: "off", placeholder: c?.secrets?.[f.name] ? "••••••••" : "" });
+      input = secretInput({ name: `secrets.${f.name}`, placeholder: c?.secrets?.[f.name] ? "••••••••" : "" });
       savedMark = h("span", { text: `${tx("Saved: leave empty to keep it.")} ` });
       savedMark.hidden = !c?.secrets?.[f.name];
       savedMarks.set(f.name, [input, savedMark]);
@@ -537,7 +537,7 @@ export function settingRows(adapter, c, write) {
     } else if (f.kind === "choice") {
       input = h("select", { name: `settings.${f.name}` }, (f.options ?? []).map((o) => h("option", { value: o, selected: o === value, text: choiceText(f, o) })));
     } else {
-      input = h("input", { name: `settings.${f.name}`, type: f.kind === "number" ? "number" : f.kind === "url" ? "url" : "text", min: f.kind === "number" ? 0 : undefined, value: value ?? "", required: f.required });
+      input = h("input", { ...NOT_SIGN_IN, name: `settings.${f.name}`, type: f.kind === "number" ? "number" : f.kind === "url" ? "url" : "text", min: f.kind === "number" ? 0 : undefined, value: value ?? "", required: f.required });
     }
     inputs.set(f, input);
     // An address moved to another origin: the saved secrets sent there are cleared on saving unless typed again (said here first).
