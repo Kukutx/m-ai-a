@@ -56,7 +56,8 @@ export function ulid(now?: number): string {
     lastTime = time;
     lastRandom = freshRandom();
   } else if (!increment(lastRandom)) {
-    // 2^80 ids in one millisecond cannot happen in practice; should it, the sequence borrows the next millisecond.
+    // The random part cannot reach its top within one millisecond in practice; should it, the sequence borrows the next
+    // millisecond instead of wrapping.
     lastTime += 1;
     lastRandom = freshRandom();
   }
