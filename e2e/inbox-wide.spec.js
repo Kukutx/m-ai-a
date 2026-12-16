@@ -127,17 +127,21 @@ test("the list fits its column and the conversation keeps a readable width, on a
   expect(widths[2]).toBeLessThanOrEqual(441);
 });
 
-test("a reason that only repeats the title gives way to who asked; a long wait line wraps", async ({ page }) => {
+test("a reason that only repeats the title gives way to who asked; a long wait line wraps, in Italian on a laptop", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  await signIn(page);
+  await signIn(page, { lang: "it" });
   await page.goto("/admin/#/inbox?tab=resolved");
-  const row = page.locator(`.ib-open[href*="${made.resolved.id}"]`);
-  await expect(row.locator(".ib-line2")).toHaveText("Anonymous person");
-  await expect(row.locator(".ib-line3")).toContainText("Nobody joined in time");
-  await expect(row.locator(".ib-waited")).toHaveText("waited 5 min");
-  // Channel, assistant, outcome and wait do not fit one line of the laptop's list: the line wraps, nothing is cut.
+  const list = page.locator("section.page:not(.pending) .ib-list");
+  const row = list.locator(`.ib-open[href*="${made.resolved.id}"]`);
+  await expect(row.locator(".ib-line2")).toHaveText("Persona anonima");
+  await expect(row.locator(".ib-line3")).toContainText("Nessuno ha risposto in tempo");
+  await expect(row.locator(".ib-waited")).toContainText("ha atteso 5");
+  // Channel, assistant, outcome and wait do not fit one line of the laptop's list: the line wraps, nothing is cut
+  // and nothing runs past the column (1.0.51 scrolled sideways here).
   const cut = await row.locator(".ib-line3 > :not(.ib-dot)").evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
   expect(cut).toEqual([]);
+  expect((await overflow(page)).list).toBeLessThanOrEqual(0);
+  expect((await overflow(page)).rows).toBeLessThanOrEqual(0);
 });
 
 test("channels with requests waiting come first; «More channels» counts and lists only the others", async ({ page, request }) => {
