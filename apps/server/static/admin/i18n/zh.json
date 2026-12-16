@@ -1359,7 +1359,6 @@
 "Knowledge sync failed: {0}": "知识库同步失败：{0}",
 "visitors waiting for a person": "位访客在等待工作人员",
 "Handed to a person": "转给工作人员",
-"no data for the previous {0} days": "前 {0} 天没有数据",
 "No conversations in this period yet.": "这段时间还没有对话。",
 "{0} of conversations": "占对话的 {0}",
 "{0} vs previous {1} days": "比前 {1} 天 {0}",
@@ -1703,7 +1702,6 @@
 "An earlier build of the index failed, so searching your knowledge is slower, more so as it grows.": "此前创建索引失败，因此在知识库中搜索会变慢，知识库越大越慢。",
 "Ask whoever manages the server to restart it, which builds the index again; if this comes back, the server's log says why the build failed.": "请服务器维护人员重启服务器，以重新创建索引；如果此提醒再次出现，服务器日志会说明创建失败的原因。",
 "Ask whoever manages the server to check the search model \"{0}\" in the server's configuration: it may be stopped or unreachable.": "请让服务器管理员检查服务器配置中的搜索模型“{0}”：它可能已停止或无法访问。",
-"Models, budgets and storage are within their limits.": "模型、额度和存储都在正常范围内。",
 "urgent": "紧急",
 "to watch": "需关注",
 "What to do: {0}": "建议：{0}",
@@ -1913,7 +1911,6 @@
 "The last day the model or its key can be used, when the provider retires the model or the key expires. The Overview and the readiness check warn ahead of it.": "模型或其密钥可使用的最后一天，即服务商停用模型或密钥到期的日期。概览和上线前检查会提前提醒。",
 "AI model past its end date: {0} ({1})": "AI 模型已过停用日期：{0}（{1}）",
 "AI model available until {1}: {0}": "AI 模型可用至 {1}：{0}",
-"readiness items to complete for the widget {0}": "项待完成：聊天组件 {0} 上线前检查",
 "not stated": "未说明",
 "How answers are marked as AI-generated": "回答如何标记为 AI 生成",
 "AI marking: {0}": "AI 标记：{0}",
@@ -2879,5 +2876,13 @@
 "Group names, comma-separated": "群组名称，用逗号分隔",
 "Only the knowledge for everyone": "仅限面向所有人的知识",
 "Also the knowledge for anyone signed in": "以及面向已登录用户的知识",
-"Also the knowledge of these groups": "以及这些群组的知识"
+"Also the knowledge of these groups": "以及这些群组的知识",
+"visitor waiting for a person": "位访客在等待工作人员",
+"question without an answer: write the answer": "个问题没答上：去写答案",
+"question without an answer": "个问题没答上",
+"answer rated not helpful: correct it": "条回答被评为没帮助：去修正",
+"answer rated not helpful": "条回答被评为没帮助",
+"answer failed with an error": "条回答出错失败",
+"widget to finish before going live": "个聊天组件需在上线前完成设置",
+"widgets to finish before going live": "个聊天组件需在上线前完成设置"
 }

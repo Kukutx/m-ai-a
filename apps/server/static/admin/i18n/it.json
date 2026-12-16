@@ -1359,7 +1359,6 @@
 "Knowledge sync failed: {0}": "Aggiornamento della fonte non riuscito: {0}",
 "visitors waiting for a person": "visitatori in attesa di un operatore",
 "Handed to a person": "Passate a un operatore",
-"no data for the previous {0} days": "nessun dato per i {0} giorni precedenti",
 "No conversations in this period yet.": "Ancora nessuna conversazione in questo periodo.",
 "{0} of conversations": "{0} delle conversazioni",
 "{0} vs previous {1} days": "{0} rispetto ai {1} giorni precedenti",
@@ -1703,7 +1702,6 @@
 "An earlier build of the index failed, so searching your knowledge is slower, more so as it grows.": "Una precedente creazione dell'indice non è riuscita, quindi la ricerca nella base di conoscenza è più lenta, e lo diventa sempre di più man mano che cresce.",
 "Ask whoever manages the server to restart it, which builds the index again; if this comes back, the server's log says why the build failed.": "Chiedi a chi gestisce il server di riavviarlo, così l'indice viene ricreato; se l'avviso ricompare, il log del server indica perché la creazione non è riuscita.",
 "Ask whoever manages the server to check the search model \"{0}\" in the server's configuration: it may be stopped or unreachable.": "Chiedi a chi gestisce il server di controllare il modello di ricerca «{0}» nella configurazione del server: potrebbe essere fermo o non raggiungibile.",
-"Models, budgets and storage are within their limits.": "Modelli, limiti di token e spazio di archiviazione sono nella norma.",
 "urgent": "urgente",
 "to watch": "da seguire",
 "What to do: {0}": "Cosa fare: {0}",
@@ -1913,7 +1911,6 @@
 "The last day the model or its key can be used, when the provider retires the model or the key expires. The Overview and the readiness check warn ahead of it.": "L'ultimo giorno in cui si possono usare il modello o la sua chiave, quando il fornitore ritira il modello o la chiave scade. La Panoramica e la verifica prima della pubblicazione avvisano in anticipo.",
 "AI model past its end date: {0} ({1})": "Modello di IA oltre la data di fine: {0} ({1})",
 "AI model available until {1}: {0}": "Modello di IA utilizzabile fino al {1}: {0}",
-"readiness items to complete for the widget {0}": "punti da completare prima della pubblicazione del widget {0}",
 "not stated": "non indicato",
 "How answers are marked as AI-generated": "Come le risposte sono contrassegnate come generate dall'IA",
 "AI marking: {0}": "Contrassegno IA: {0}",
@@ -2879,5 +2876,13 @@
 "Group names, comma-separated": "Nomi dei gruppi, separati da virgole",
 "Only the knowledge for everyone": "Solo la conoscenza per tutti",
 "Also the knowledge for anyone signed in": "Anche la conoscenza per chi ha effettuato l'accesso",
-"Also the knowledge of these groups": "Anche la conoscenza di questi gruppi"
+"Also the knowledge of these groups": "Anche la conoscenza di questi gruppi",
+"visitor waiting for a person": "visitatore in attesa di un operatore",
+"question without an answer: write the answer": "domanda senza risposta: scrivi la risposta",
+"question without an answer": "domanda senza risposta",
+"answer rated not helpful: correct it": "risposta valutata non utile: correggila",
+"answer rated not helpful": "risposta valutata non utile",
+"answer failed with an error": "risposta non riuscita per un errore",
+"widget to finish before going live": "widget da completare prima della pubblicazione",
+"widgets to finish before going live": "widget da completare prima della pubblicazione"
 }

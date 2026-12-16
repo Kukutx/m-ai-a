@@ -43,7 +43,8 @@ export async function overview(main) {
   const pct = (r) => (r === null ? "—" : new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 }).format(r));
   /** Change against the previous period: relative for counts, in points for rates. `better` is +1, -1 or 0 (neutral). */
   const delta = (now, before, { points = false, better = 0 } = {}) => {
-    if (now === null || before === null) return h("div", { class: "delta muted", text: tx("no data for the previous {0} days", days) });
+    // Nothing to compare with: no line (the same words in every tile said nothing).
+    if (now === null || before === null) return null;
     let d;
     let label;
     if (points) {
@@ -188,19 +189,19 @@ function roundedTop(x, base, w, hgt, r) {
 function attentionCard(a, days, notReady = [], toApprove = []) {
   const item = (n, text, href, detail) => h("li", {}, h("span", { class: "badge warn", text: String(n) }), " ", href ? h("a", { href, text }) : h("span", { text }), detail ? h("div", { class: "small muted clamp", text: detail }) : null);
   const rows = [
-    a.waitingHandoffs && allowed("conversations:read") ? item(a.waitingHandoffs, tx("visitors waiting for a person"), "#/inbox") : null,
+    a.waitingHandoffs && allowed("conversations:read") ? item(a.waitingHandoffs, plural(a.waitingHandoffs, tx("visitor waiting for a person"), tx("visitors waiting for a person")), "#/inbox") : null,
     // The questions and answers themselves are in Insights only for roles that read conversations: others get the count.
     a.knowledgeGaps
       ? allowed("conversations:read")
-        ? item(a.knowledgeGaps, tx("questions without an answer: write the answers"), `#/insights?days=${days}`)
-        : item(a.knowledgeGaps, tx("questions without an answer"))
+        ? item(a.knowledgeGaps, plural(a.knowledgeGaps, tx("question without an answer: write the answer"), tx("questions without an answer: write the answers")), `#/insights?days=${days}`)
+        : item(a.knowledgeGaps, plural(a.knowledgeGaps, tx("question without an answer"), tx("questions without an answer")))
       : null,
     a.downvoted
       ? allowed("conversations:read")
-        ? item(a.downvoted, tx("answers rated not helpful: correct them"), `#/insights?days=${days}`)
-        : item(a.downvoted, tx("answers rated not helpful"))
+        ? item(a.downvoted, plural(a.downvoted, tx("answer rated not helpful: correct it"), tx("answers rated not helpful: correct them")), `#/insights?days=${days}`)
+        : item(a.downvoted, plural(a.downvoted, tx("answer rated not helpful"), tx("answers rated not helpful")))
       : null,
-    a.failedAnswers ? item(a.failedAnswers, tx("answers failed with an error"), allowed("conversations:read") ? "#/conversations" : null) : null,
+    a.failedAnswers ? item(a.failedAnswers, plural(a.failedAnswers, tx("answer failed with an error"), tx("answers failed with an error")), allowed("conversations:read") ? "#/conversations" : null) : null,
     ...a.failedSources.map((x) => item("!", tx("Knowledge sync failed: {0}", x.name), "#/knowledge", x.error)),
     ...a.failedMcpServers.map((x) => item("!", tx("MCP server not reachable: {0}", x.name), "#/mcp", x.error)),
     // New or changed tools are off until an Owner or Admin approves them as listed now.
@@ -223,7 +224,15 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
     ),
     // Paused widgets answer nobody until someone resumes them.
     ...(a.pausedWidgets ?? []).map((x) => item("!", tx("Widget paused: {0}", x.name), `#/widgets?open=${encodeURIComponent(x.id)}`, pauseText({ at: x.pausedAt, by: x.pausedBy, mode: x.mode }))),
-    ...notReady.map((w) => item(w.open.blocking, tx("readiness items to complete for the widget {0}", w.widgetName), `#/widgets?readiness=${encodeURIComponent(w.widgetId)}`)),
+    // One line for all the widgets not ready yet, their names under it: one per widget filled the card.
+    notReady.length
+      ? item(
+          notReady.length,
+          plural(notReady.length, tx("widget to finish before going live"), tx("widgets to finish before going live")),
+          notReady.length === 1 ? `#/widgets?readiness=${encodeURIComponent(notReady[0].widgetId)}` : "#/widgets",
+          notReady.map((w) => w.widgetName).join(", "),
+        )
+      : null,
   ].filter(Boolean);
   return h(
     "div",
@@ -495,7 +504,7 @@ function alertText(a, days) {
 }
 
 function alertList(alerts, days) {
-  if (!alerts.length) return h("p", { class: "muted" }, h("span", { class: "badge ok", text: tx("all good") }), " ", tx("Models, budgets and storage are within their limits."));
+  if (!alerts.length) return h("p", { class: "muted" }, h("span", { class: "badge ok", text: tx("all good") }));
   return h(
     "ul",
     { class: "health" },
