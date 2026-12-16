@@ -1,8 +1,9 @@
 // Whoever signs in next sees nothing of the one before. An answer the console asked for while one organization was
 // signed in arrives after the next one signed in (Sign out then Sign in, or "Sign in again" with another organization's
 // key): it is dropped, and the next one's own answers show (lib/session.js changeIdentity). The late answer is the
-// Inbox count of visitors waiting, which the console asks for on its own after signing in. "Sign in again" closed with
-// Esc asks again at the next refused request, and what was typed stays until it is saved.
+// Inbox count of visitors waiting, which the console asks for on its own after signing in. The quick replies kept for
+// the one before are forgotten. "Sign in again" closed with Esc asks again at the next refused request, and what was
+// typed stays until it is saved.
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { adminKeyForm, allowConsoleError, expect, seed, test, title, withTestDatabase } from "./helpers.js";
@@ -90,6 +91,45 @@ test("an answer asked for before Sign out does not show for whoever signs in nex
   await onlyB(page, b.tenantId);
   await answerLate(page, held);
   await onlyB(page, b.tenantId);
+});
+
+test("the quick replies kept for whoever signed out do not show for whoever signs in next", async ({ page, request }) => {
+  const a = seed().adminKey;
+  const b = await otherOrganization();
+  const name = `First organization's reply ${Date.now()}`;
+  const reply = await request.post("/v1/admin/saved-replies", { headers: { authorization: `Bearer ${a}` }, data: { title: name, body: "Only theirs.", personal: false } });
+  expect(reply.status(), await reply.text()).toBe(201);
+  // The Inbox's picker, opened in the page with the console's own module (the list it keeps lasts a minute).
+  const picked = () =>
+    page.evaluate(async () => {
+      const { quickReplies } = await import("/admin/views/replies.js");
+      const input = document.createElement("textarea");
+      const { button, picker } = quickReplies(input, {});
+      const box = document.createElement("div");
+      box.append(input, button, picker);
+      document.body.append(box);
+      button.click();
+      const list = picker.querySelector(".qr-list");
+      for (let i = 0; i < 100 && !list.querySelector(".qr-item, .qr-empty, .notice"); i++) await new Promise((r) => setTimeout(r, 50));
+      const text = list.textContent;
+      box.remove();
+      return text;
+    });
+  try {
+    await page.goto("/admin/");
+    await keySignIn(page, a);
+    expect(await picked()).toContain(name);
+
+    await page.locator("details.account summary").click();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.locator(".login")).toBeVisible();
+    await keySignIn(page, b.key);
+    const forB = await picked();
+    expect(forB).not.toContain(name);
+    expect(forB).toContain("No quick replies yet.");
+  } finally {
+    await request.delete(`/v1/admin/saved-replies/${(await reply.json()).id}`, { headers: { authorization: `Bearer ${a}` } });
+  }
 });
 
 test("an answer asked for before Sign in again with another organization's key does not show for it", async ({ page, request }) => {
