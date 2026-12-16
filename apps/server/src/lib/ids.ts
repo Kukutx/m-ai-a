@@ -64,6 +64,14 @@ export function ulid(now?: number): string {
   return encode(lastTime, lastRandom);
 }
 
+/**
+ * A time-sortable ULID with fresh random bits, outside the sequence of `ulid()`: for ids shown on every answer that
+ * name no row (the request id), so they sort by time in logs and take nothing from the ids of rows.
+ */
+export function randomUlid(now: number = Date.now()): string {
+  return encode(now, freshRandom());
+}
+
 export type IdPrefix =
   | "ten" | "key" | "ast" | "wgt" | "conv" | "msg" | "run" | "src" | "doc" | "chk" | "job" | "anon" | "act" | "whk" | "evt" | "call" | "mcp" | "aud" | "usr" | "evs" | "evc" | "evr" | "mem" | "pbk" | "att" | "tpr" | "ans" | "mdl" | "sgi" | "psk" | "rep";
 

@@ -1,6 +1,6 @@
-/** `ulid()`: monotonic within a process (the ULID spec's monotonic mode), an explicit time kept as given. */
+/** `ulid()`: monotonic within a process (the ULID spec's monotonic mode), an explicit time kept as given; `randomUlid()` outside it. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { newId, ulid } from "../src/lib/ids.js";
+import { newId, randomUlid, ulid } from "../src/lib/ids.js";
 
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const timeOf = (id: string) => [...id.slice(0, 10)].reduce((t, ch) => t * 32 + ALPHABET.indexOf(ch), 0);
@@ -64,6 +64,22 @@ describe("ulid", () => {
     const c = ulid();
     expect(a < b && b < c).toBe(true);
     expect([a, b, c].map(timeOf)).toEqual([ms, ms, ms]);
+  });
+});
+
+describe("randomUlid", () => {
+  it("keeps the time and takes nothing from the sequence", () => {
+    const ms = Date.now() + 60;
+    vi.spyOn(Date, "now").mockReturnValue(ms);
+    const before = ulid();
+    const outside = [randomUlid(), randomUlid()];
+    const after = ulid();
+    expect(outside.map(timeOf)).toEqual([ms, ms]);
+    expect(outside[0]).not.toBe(outside[1]);
+    // The next id of the sequence is the one before plus one, as if nothing had been drawn in between.
+    const last = (id: string) => ALPHABET.indexOf(id.at(-1)!);
+    expect(last(after)).toBe((last(before) + 1) % 32);
+    expect(after > before).toBe(true);
   });
 });
 
