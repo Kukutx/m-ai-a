@@ -44,7 +44,7 @@ import {
   wouldLeaveNoSsoOwner,
 } from "../../auth/localPasswords.js";
 import { authorizationUrl, completeLogin, discover, newAuthRequest, OidcError, type AuthRequest } from "../../auth/oidc.js";
-import { canManageRole, permissionsOf, requireOwner, scopable } from "../../auth/permissions.js";
+import { canManageRole, permissionsOf, requireOwner, scopable, sitesOf, widensSites } from "../../auth/permissions.js";
 import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
 import { readSignInPage } from "../../lib/signInPage.js";
@@ -59,10 +59,18 @@ import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { matchesEtag } from "../middleware.js";
 import { manageable } from "./accounts.js";
+import { clearSessionCookie } from "../consoleSession.js";
+import { hasLiveCookieSession } from "../../auth/cookieSession.js";
 import { signIns } from "./signIn.js";
 
+/**
+ * The signed sign-in state. On an https address (1.0.52) it is `__Host-ga_oidc` on path `/`: the browser accepts it only
+ * host-only and Secure, so another host name of the same domain cannot plant its own state and code and sign this
+ * browser in to another account. Over http it stays `ga_oidc` on /auth/oidc, without the prefix the browser would refuse.
+ */
 const STATE_COOKIE = "ga_oidc";
-/** A sign-in started before 1.0.45 carries the old cookie name: read and cleared too, until 1.0.48. */
+const HOST_STATE_COOKIE = "__Host-ga_oidc";
+/** A sign-in started before 1.0.45 carries the old cookie name: read and cleared too (http only), until 1.0.48. */
 const OLD_STATE_COOKIE = "ea_oidc"; // alias until 1.0.48
 const STATE_PATH = "/auth/oidc";
 
@@ -78,6 +86,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   const oldStateKey = new Uint8Array(oldSaltKey(stateKeys)!);
   const redirectUri = ssoRedirectUri(cfg.PUBLIC_BASE_URL);
   const secure = cfg.PUBLIC_BASE_URL.startsWith("https://");
+  const state = secure ? { name: HOST_STATE_COOKIE, path: "/" } : { name: STATE_COOKIE, path: STATE_PATH };
   const allowPrivate = cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS;
   const consoleUrl = (fragment: Record<string, string>) => `${cfg.PUBLIC_BASE_URL.replace(/\/+$/, "")}/admin/#/login?${new URLSearchParams(fragment)}`;
 
@@ -183,7 +192,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       const req = newAuthRequest();
       const pending: PendingLogin = { ...req, tenantId };
       const jwt = await new SignJWT({ ...pending }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("10m").sign(stateKey);
-      setCookie(c, STATE_COOKIE, jwt, { path: STATE_PATH, httpOnly: true, secure, sameSite: "Lax", maxAge: 600 });
+      setCookie(c, state.name, jwt, { path: state.path, httpOnly: true, secure, sameSite: "Lax", maxAge: 600 });
       const hint = c.req.query("login_hint");
       return c.redirect(authorizationUrl(meta, { clientId: sso.client_id, redirectUri, req, loginHint: hint && hint.length <= 320 ? hint : undefined }), 302);
     } catch (err) {
@@ -192,9 +201,13 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   });
 
   app.get("/auth/oidc/callback", async (c) => {
-    const raw = getCookie(c, STATE_COOKIE) ?? getCookie(c, OLD_STATE_COOKIE);
-    deleteCookie(c, STATE_COOKIE, { path: STATE_PATH, secure });
-    if (getCookie(c, OLD_STATE_COOKIE) !== undefined) deleteCookie(c, OLD_STATE_COOKIE, { path: STATE_PATH, secure });
+    // On https only the prefixed name: a state without the prefix may have been planted by another host name of the domain.
+    const raw = secure ? getCookie(c, HOST_STATE_COOKIE) : (getCookie(c, STATE_COOKIE) ?? getCookie(c, OLD_STATE_COOKIE));
+    deleteCookie(c, state.name, { path: state.path, secure });
+    // Leftovers of the names before (a sign-in started before the upgrade fails once: "try again").
+    for (const old of [STATE_COOKIE, OLD_STATE_COOKIE]) {
+      if (old !== state.name && getCookie(c, old) !== undefined) deleteCookie(c, old, { path: STATE_PATH, secure });
+    }
     const fail = (message: string) => c.redirect(consoleUrl({ error: message }), 302);
     let pending: PendingLogin;
     try {
@@ -226,7 +239,8 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         await audit(c, sso.tenant_id, "auth.login-denied", { id: null, name: identity.email ?? identity.subject }, { reason: result.reason });
         return fail(result.reason);
       }
-      await audit(c, sso.tenant_id, "auth.login", { id: result.user.id, name: result.user.email });
+      const browser = cfg.CONSOLE_PREVIEW && (await hasLiveCookieSession(sql, result.user.id, cfg.CONSOLE_IDLE_MINUTES));
+      await audit(c, sso.tenant_id, "auth.login", { id: result.user.id, name: result.user.email }, browser ? { browserSession: true } : null);
       if (result.user.role === "owner") await afterOwnerSignIn(c, sso.tenant_id, identity.issuer, sso.updated_at);
       return c.redirect(consoleUrl({ code: await createLoginCode(sql, result.user.id) }), 302);
     } catch (err) {
@@ -284,10 +298,15 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json({ publicName: u.public_name, visitorName: visitorNameOf(u) });
     });
 
-  route(app, { method: "post", path: "/v1/admin/logout", tag: A, summary: "End the console session", auth: "admin", response: { status: 204 } },
+  route(app, {
+      method: "post", path: "/v1/admin/logout", tag: A, summary: "End the console session",
+      description: "A session in the browser's cookie (CONSOLE_PREVIEW) ends and its cookie is cleared. An admin key in Authorization is not affected.",
+      auth: "admin", response: { status: 204 },
+    },
     async (c) => {
       const token = c.get("consoleToken");
       if (token) await endSession(sql, token);
+      if (c.get("cookieSession")) clearSessionCookie(c, cfg);
       return c.body(null, 204);
     });
 
@@ -300,7 +319,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "post", path: "/v1/admin/users", tag: A, summary: "Invite a console user",
+      method: "post", path: "/v1/admin/users", confirm: { action: "users.invite", when: "always" }, tag: A, summary: "Invite a console user",
       description:
         "The person signs in with single sign-on using this e-mail address, or, where the organization allows passwords, with a password set " +
         "through a link (POST /v1/admin/users/{id}/password-link).",
@@ -332,8 +351,11 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   }
 
   route(app, {
-      method: "patch", path: "/v1/admin/users/{id}", tag: A, summary: "Change a user's name, role or status",
-      description: "Changing the role or disabling ends the user's sessions. A change that would leave the organization without an enabled owner is refused (409, `reason: last_owner`).",
+      method: "patch", path: "/v1/admin/users/{id}", confirm: { action: "users.grant", when: "on-change" }, tag: A, summary: "Change a user's name, role or status",
+      description:
+        "Changing the role or disabling ends the user's sessions. A change that would leave the organization without an enabled owner is refused (409, `reason: last_owner`). " +
+        "A role that can do more, more sites for a person (every site after some, or a site not had), or enabling a person, is confirmed again " +
+        "on a session in the browser's cookie.",
       auth: "admin", body: ConsoleUserPatch, response: { status: 200, schema: ConsoleUser },
     },
     async (c, { body }) => {
@@ -354,6 +376,12 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         if (body.widgetScope && !scopable(next.role)) throw scopeRefused(next.role);
         if (await wouldRemoveLastOwner(tx, now, next)) throw conflictBecause(LAST_OWNER, "last_owner");
         if (await wouldLeaveNoSsoOwner(tx, tenantId, now.id, next)) throw lastSsoOwnerRefusal();
+        // A role that can do more, a person enabled again, or more sites (they see more conversations): confirmed again
+        // on a session in the browser's cookie.
+        const had = permissionsOf(now.role);
+        const sites = sitesOf(next.role, widgetScope !== undefined ? widgetScope : now.widget_scope);
+        const grants = (now.disabled && !next.disabled) || permissionsOf(next.role).some((p) => !had.includes(p)) || widensSites(sitesOf(now.role, now.widget_scope), sites);
+        if (grants) await c.get("confirm")?.("users.grant", tx);
         return updateUser(tx, tenantId, u.id, { ...body, ...(body.role === now.role ? { role: undefined } : {}), widgetScope });
       });
       return c.json(toConsoleUser(updated!));
@@ -386,7 +414,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "put", path: "/v1/admin/sso", tag: A, summary: "Configure single sign-on (OpenID Connect)",
+      method: "put", path: "/v1/admin/sso", confirm: { action: "sso.change", when: "always" }, tag: A, summary: "Configure single sign-on (OpenID Connect)",
       description:
         "The issuer's discovery document is checked before saving. Register `redirectUri` with your identity provider. " +
         "Only owners change anything here; another role may send the saved values unchanged, without `clientSecret` (any secret it sends is refused, even the stored one, so the answer cannot confirm a guess). " +
@@ -435,7 +463,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "delete", path: "/v1/admin/sso", tag: A, summary: "Remove single sign-on",
+      method: "delete", path: "/v1/admin/sso", confirm: { action: "sso.remove", when: "always" }, tag: A, summary: "Remove single sign-on",
       description:
         "People who signed in with it are signed out; passwords and API keys keep working. Refused while the organization's passwords are off " +
         "(`409 passwords_off`): turn them on first.",

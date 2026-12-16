@@ -6,6 +6,7 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, LANGS, tx } from "../lib/i18n.js";
 import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
+import { onIdentityChange } from "../lib/session.js";
 import { announce, api, busy, busySubmit, confirmAction, errorNotice, field, h, icon, modal, notice, present, safely } from "../lib/ui.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
@@ -18,6 +19,8 @@ const load = () => {
   return cache.list;
 };
 const forget = () => (cache = null);
+// Someone else signs in: the list kept (or still on its way) was the one before's.
+onIdentityChange(forget);
 
 /** The console's language and replies for every language first, then the others. */
 const ordered = (list) => [...list].sort((a, b) => Number(!(a.language === null || a.language === LANG)) - Number(!(b.language === null || b.language === LANG)));

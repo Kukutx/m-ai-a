@@ -33,6 +33,7 @@ import { searchRoutes } from "./routes/search.js";
 import { playbookRoutes } from "./routes/playbooks.js";
 import { opsRoutes } from "./routes/ops.js";
 import { publicRoutes } from "./routes/public.js";
+import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from "./routes/consoleSession.js";
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
 import { themedPage } from "./consolePage.js";
 import { pageTheme } from "../lib/consoleTheme.js";
@@ -59,6 +60,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   signInRoutes(app, s);
   secondFactorRoutes(app, s);
   accountRoutes(app, s);
+  consoleSessionRoutes(app, s);
   inboxRoutes(app, s);
   evalRoutes(app, s);
   readinessRoutes(app, s);
@@ -75,7 +77,7 @@ export function resolveWidgetDir(configured: string | undefined): string {
 export const CONSOLE_DIR = join(here, "..", "..", "static");
 
 /** The classic console's page rule. */
-export const CONSOLE_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'";
+export const CONSOLE_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'";
 
 /** The brand fonts of @m-ai-a/tokens (fonts.css and its WOFF2 files, one copy in the repository), or null without the package. */
 export function resolveFontsDir(): string | null {
@@ -94,7 +96,7 @@ export function resolveFontsDir(): string | null {
  * constructed stylesheets), and no page may frame it.
  */
 export const DEMO_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const tooLarge = (c: Context) => {
   const body: ErrorBody = { error: { code: ErrorCode.BadRequest, message: "request body too large" } };
@@ -207,6 +209,9 @@ export function createApp(s: Services): Hono<AppEnv> {
   }
   app.use("/v1/platform/*", bodyLimit({ maxSize: 64 * 1024, onError: tooLarge }));
   app.use("/v1/platform/*", platformAuth(s));
+  // The browser's console session: with CONSOLE_PREVIEW off its routes do not exist (before anything reads them).
+  const gate = consoleSessionGate(s);
+  for (const p of CONSOLE_SESSION_PATHS) app.use(p, gate);
   app.use("/v1/admin/*", adminAuth(s));
   app.use("/v1/admin/*", siteScope(s));
   app.use("/v1/admin/*", auditTrail(s));
