@@ -3,6 +3,7 @@
 // above the greeting. Each set and unset, an address the widget may not show, and an image that cannot be loaded.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/app.js";
+import { STYLES } from "../src/styles.js";
 import { languageFile } from "./language-files.js";
 
 type Json = Record<string, unknown>;
@@ -322,15 +323,18 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
   // happy-dom does not carry custom properties into a shadow tree, as browsers do: the accent an image inherits there.
   const ACCENT = "#0e6674";
   let accentNow = ACCENT;
+  /** --ga-mark-colour on the header's picture; "" elsewhere. */
+  let headerMarkNow = "";
   beforeEach(() => {
     accentNow = ACCENT;
+    headerMarkNow = "";
     const real = window.getComputedStyle.bind(window);
     vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element, pseudo?: string | null) => {
       const style = real(el, pseudo);
       if (!(el instanceof HTMLImageElement)) return style;
-      return new Proxy(style, {
-        get: (t, k) => (k === "getPropertyValue" ? (n: string) => (n === "--ga-accent" ? ` ${accentNow}` : t.getPropertyValue(n)) : Reflect.get(t, k)),
-      });
+      const value = (n: string) =>
+        n === "--ga-accent" ? ` ${accentNow}` : n === "--ga-mark-colour" ? (el.closest(".ga-avatar") && headerMarkNow ? ` ${headerMarkNow}` : "") : style.getPropertyValue(n);
+      return new Proxy(style, { get: (t, k) => (k === "getPropertyValue" ? value : Reflect.get(t, k)) });
     });
   });
   afterEach(() => vi.restoreAllMocks());
@@ -340,6 +344,26 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
     expect(src.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
     return decodeURIComponent(src.slice(src.indexOf(",") + 1));
   };
+
+  it("sits straight on a header in the accent (1.0.52), in the header's text colour, with no disc behind it", () => {
+    const css = STYLES.replace(/\/\*[\s\S]*?\*\//g, "");
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => [sel!.trim(), body!] as const);
+    for (const [sel, body] of rules.filter(([sel]) => sel.includes(".ga-in-accent"))) expect(`${sel}{${body}}`).not.toMatch(/(^|[{;])\s*(background|padding)\s*:/);
+    expect(rules).toContainEqual([":host([data-ga-header=solid]) .ga-avatar-own .ga-look-img", "--ga-mark-colour:var(--ga-header-fg)"]);
+  });
+
+  it("is drawn in the header's text colour in a header in the accent, and in the accent beside answers", async () => {
+    headerMarkNow = "#ffffff";
+    const header = onApi("mark.svg");
+    files.set(header, { type: SVG, body: mark() });
+    const w = mount({ headerIconUrl: header, messageIconUrl: header });
+    await opened(w);
+    await until(() => w.$(".ga-avatar img")?.getAttribute("src")?.startsWith("data:"));
+    expect(shown(w.$(".ga-avatar img")!)).toContain(`--maia-colore:#ffffff;--ga-accent:#ffffff`);
+    await ask(w);
+    await until(() => w.$(".ga-msg-icon")?.getAttribute("src"));
+    expect(shown(w.$(".ga-msg-icon")!)).toContain(`--maia-colore:${ACCENT}`);
+  });
 
   it("is shown in the widget's accent, in the header, beside answers and above the greeting, read once", async () => {
     const header = onApi("mark.svg");
@@ -357,7 +381,7 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
       expect(svg).toContain('<circle class="r" cx="5" cy="5" r="5"');
     }
     expect(w.$(".ga-avatar img")!.getAttribute("data-src")).toBe(header);
-    // Marked, so a header in the accent sets it on a disc (styles.ts); a picture in its own colours is not.
+    // Marked, so it is drawn again when the colour changes; a picture in its own colours is not.
     expect(w.$(".ga-avatar img")!.classList.contains("ga-in-accent")).toBe(true);
     await ask(w);
     await until(() => w.$(".ga-msg-icon")?.getAttribute("src"));
