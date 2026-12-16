@@ -169,8 +169,9 @@ dialog{border:1px solid var(--border);border-radius:var(--radius);background:var
 dialog::backdrop{background:var(--overlay)}
 /* Title and Close stay fixed; only the body scrolls. */
 dialog[open]{display:flex;flex-direction:column;padding:0;overflow:hidden}
-dialog>.top{flex:none;margin:0;padding:16px 22px 12px;border-bottom:1px solid var(--border)}
-dialog>.top h2{margin:0}
+dialog>.top{flex:none;margin:0;padding:16px 22px 12px;border-bottom:1px solid var(--border);flex-wrap:nowrap}
+dialog>.top h2{margin:0;min-width:0;overflow-wrap:anywhere}
+dialog>.top>.dlg-close{flex:none}
 .dlg-body{flex:1 1 auto;min-height:0;overflow:auto;padding:16px 22px 20px}
 fieldset.box{border:1px solid var(--border);border-radius:var(--radius-control);padding:12px;display:grid;gap:10px}
 fieldset.box legend{font-weight:600;font-size:.8125rem;padding:0 4px}
@@ -828,6 +829,8 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .help-block>p{margin:0}
 .help-block>.help-text{margin-top:4px}
 .help-block>p.check-hint{margin:2px 0 0 24px}
+/* A line's «?» follows its text; under a field it stays at the field's right edge. */
+.help-block>.hint-line>:first-child,.hint-line>.check-hint:first-child{flex:0 1 auto}
 .stat .help-block{margin:0}
 /* Close (×) at the top right of a dialog; the form's Cancel and its main button at the bottom right. */
 .btn.icon-btn{padding:6px;line-height:0}
