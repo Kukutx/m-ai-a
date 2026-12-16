@@ -16,9 +16,9 @@ const site = "https://comune.example.it";
 /**
  * Milliseconds of CPU time this thread spends in `read`, for the bounds on reading time. Not the clock's time: on a busy
  * machine that also counts the time other processes held the CPU (a 2-second bound once measured 2.1 s that way),
- * which says nothing of the code. Older Node.js releases lack process.threadCpuUsage: there, the process's CPU time.
+ * which says nothing of the code.
  */
-const cpu = (since?: NodeJS.CpuUsage) => (typeof process.threadCpuUsage === "function" ? process.threadCpuUsage(since) : process.cpuUsage(since));
+const cpu = (since?: NodeJS.CpuUsage) => process.threadCpuUsage(since);
 const cpuMs = (since: NodeJS.CpuUsage) => {
   const used = cpu(since);
   return (used.user + used.system) / 1000;

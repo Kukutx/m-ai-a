@@ -10,14 +10,12 @@ const html = (md: string, citation?: (n: number) => Node | null) => {
 
 /**
  * Milliseconds of CPU time this thread spends in `run`, for the bounds on rendering time: the clock's time also counts
- * the time other processes held the CPU on a busy machine, which says nothing of the code. Older Node.js releases lack
- * process.threadCpuUsage: there, the process's CPU time.
+ * the time other processes held the CPU on a busy machine, which says nothing of the code.
  */
 const cpuMs = (run: () => void) => {
-  const cpu = (since?: NodeJS.CpuUsage) => (typeof process.threadCpuUsage === "function" ? process.threadCpuUsage(since) : process.cpuUsage(since));
-  const start = cpu();
+  const start = process.threadCpuUsage();
   run();
-  const used = cpu(start);
+  const used = process.threadCpuUsage(start);
   return (used.user + used.system) / 1000;
 };
 
