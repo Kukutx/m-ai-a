@@ -956,6 +956,8 @@ test.describe("Verified answers from Insights and Conversations", () => {
     // The rated replies follow a conversation's rules: no button on a person's reply, an offer of a person, a handoff
     // alone or a reply cut short; an uncited reply starts with an empty Answer.
     const rated = card(page, "Answers rated not helpful");
+    // Six rows: the first five show, the sixth one click away.
+    await rated.getByRole("button", { name: "Show all (6)" }).click();
     for (const what of ["A person of the team replied", "Only offered a person", "Only handed over", "Stopped half-way"]) {
       const row = rated.getByRole("listitem").filter({ hasText: `${what} ${tag}` });
       await expect(row).toBeVisible();
