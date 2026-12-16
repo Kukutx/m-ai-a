@@ -2854,7 +2854,6 @@
 "Files work with any model; images need a model that supports them (AI models).": "文件适用于任何模型；图片需要支持图片的模型（AI 模型）。",
 "Images and documents (PDF, Word, text), also ones the assistant cannot read. They are kept with the conversation.": "图片和文档（PDF、Word、文本），包括助手无法读取的文件。文件会随对话保存。",
 "After the wait limit, or outside operator hours: an e-mail or phone number and a short message, shown in the Inbox.": "等待超时或在服务时间之外：留下电子邮件或电话号码和简短留言，显示在收件箱中。",
-"More about {0}": "关于“{0}”的更多信息",
 "Standard": "标准",
 "Fast": "快速",
 "Private": "私有",

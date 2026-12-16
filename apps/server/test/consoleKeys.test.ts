@@ -251,7 +251,7 @@ describe("console: owner-only actions", () => {
     const main = new El("main");
     await ui.settings(main);
     const label = main.all("label").find((l) => l.all("input").some((i) => i.attrs.name === "retentionDays"))!;
-    return { readOnly: "readonly" in label.all("input")[0]!.attrs, hint: label.all("span")[0]!.textContent };
+    return { readOnly: "readonly" in label.all("input")[0]!.attrs, hint: label.all("span").find((s) => s.className === "hint")!.textContent };
   }
 
   it("shows the retention period read-only to an Admin, with the reason", async () => {

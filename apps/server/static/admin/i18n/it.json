@@ -2854,7 +2854,6 @@
 "Files work with any model; images need a model that supports them (AI models).": "I file funzionano con ogni modello; le immagini richiedono un modello che le supporti (Modelli di IA).",
 "Images and documents (PDF, Word, text), also ones the assistant cannot read. They are kept with the conversation.": "Immagini e documenti (PDF, Word, testo), anche quelli che l'assistente non sa leggere. Restano con la conversazione.",
 "After the wait limit, or outside operator hours: an e-mail or phone number and a short message, shown in the Inbox.": "Dopo il tempo di attesa o fuori orario: un'e-mail o un numero di telefono e un breve messaggio, visibili in Richieste all'operatore.",
-"More about {0}": "Maggiori informazioni su {0}",
 "Standard": "Standard",
 "Fast": "Veloce",
 "Private": "Privato",

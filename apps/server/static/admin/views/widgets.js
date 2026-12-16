@@ -425,7 +425,7 @@ function checkWithHint(input, label, hint, more) {
   input.setAttribute("aria-describedby", id);
   const line = h("p", { id, class: "muted small check-hint", text: hint });
   if (!more) return h("div", {}, h("label", { class: "check" }, input, label), line);
-  const { button, text } = helpToggle(more, label, { tag: "p", cls: "muted small check-hint help-text" });
+  const { button, text } = helpToggle(more, { tag: "p", cls: "muted small check-hint help-text" });
   return h("div", {}, h("label", { class: "check" }, input, label), h("div", { class: "hint-line" }, line, button), text);
 }
 

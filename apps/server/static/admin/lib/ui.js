@@ -993,6 +993,7 @@ export const opener = (handler, gate = { opening: false }) => {
 };
 
 // ------------------------------------------------------------------ form fields
+let fieldNames = 0;
 /**
  * A labelled control with an optional hint (a text, or an element such as a warning) and `more`, the details behind
  * «?» (docs/console-texts.md); the control remembers its label for error messages.
@@ -1001,8 +1002,18 @@ export function field(label, input, hint, more) {
   if (input instanceof HTMLElement && typeof label === "string" && !input.dataset.label) input.dataset.label = label;
   const shown = hint ? h("span", { class: "hint" }, hint) : null;
   if (!more) return h("label", {}, label, input, shown);
-  const { button, text } = helpToggle(more, typeof label === "string" ? label : "");
-  return h("label", {}, label, input, h("span", { class: "hint-line" }, shown ?? h("span", { class: "hint" }), button), text);
+  const { button, text } = helpToggle(more);
+  // The «?» sits inside the label: the field is named by its label alone and reads its hint as a description, so
+  // "Read more" is not part of its name.
+  const name = h("span", { id: `field-name-${++fieldNames}` }, label);
+  if (input instanceof HTMLElement && ["INPUT", "SELECT", "TEXTAREA"].includes(input.tagName)) {
+    input.setAttribute("aria-labelledby", name.id);
+    if (shown) {
+      shown.id = `${name.id}-hint`;
+      input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), shown.id].filter(Boolean).join(" "));
+    }
+  }
+  return h("label", {}, name, input, h("span", { class: "hint-line" }, shown ?? h("span", { class: "hint" }), button), text);
 }
 
 let helps = 0;
@@ -1010,10 +1021,10 @@ let helps = 0;
  * «?» and the text it opens (a disclosure): the details a person reads only when they want them. `tag` and `cls` make
  * the text match the line it belongs to.
  */
-export function helpToggle(more, name = "", { tag = "span", cls = "hint help-text" } = {}) {
+export function helpToggle(more, { tag = "span", cls = "hint help-text" } = {}) {
   const id = `help-${++helps}`;
   const text = h(tag, { class: cls, id, hidden: true }, more);
-  const button = h("button", { type: "button", class: "hint-more", "aria-expanded": "false", "aria-controls": id, title: tx("Read more"), "aria-label": name ? tx("More about {0}", name) : tx("Read more"), text: "?" });
+  const button = h("button", { type: "button", class: "hint-more", "aria-expanded": "false", "aria-controls": id, title: tx("Read more"), "aria-label": tx("Read more"), text: "?" });
   button.addEventListener("click", (e) => {
     // Inside a label: the click opens the text, it does not go to the field.
     e.preventDefault();
@@ -1065,7 +1076,7 @@ export function typeName(alias) {
 /** A short line on a page or in a dialog, with its details behind «?» when there are any; `id` names the line (aria-describedby). */
 export function helpLine(line, more, cls = "muted small", id = undefined) {
   if (!more) return h("p", { class: cls, id }, line);
-  const { button, text } = helpToggle(more, "", { tag: "p", cls: `${cls} help-text` });
+  const { button, text } = helpToggle(more, { tag: "p", cls: `${cls} help-text` });
   return h("div", { class: "help-block" }, h("p", { class: `${cls} hint-line`, id }, h("span", {}, line), button), text);
 }
 
