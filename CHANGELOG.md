@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.53 (Unreleased)
+
+### Fixes
+
+- **The line under an answer, in its place.** With **When author and time show** on hover (the default), the line with the author and the time now shows right under the words, where it is with **Always**, before the sources, the buttons and the suggested questions, instead of under the whole message; its space stays there, so nothing moves when it comes on hover, keyboard focus or a tap. The suggested questions under an answer and on the start screen are at most as wide as the visitor's own messages, so a long one wraps there and every one ends at the same edge.
+
 ## 1.0.52 (Unreleased)
 
 ### Before you upgrade

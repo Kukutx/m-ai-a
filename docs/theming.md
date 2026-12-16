@@ -155,7 +155,7 @@ style them with its own CSS selectors, e.g. `[data-m-ai-a][data-ga-header=solid]
 | `data-ga-messages` | `bubble` (default), `boxed` (answers in a soft box) | |
 | `data-ga-feedback` | `icons` (default), `text` (text buttons) | `feedbackStyle` |
 | `data-ga-meta` | `none` (default: the time under the visitor's messages), `name-time` ("You · 11:39"). In both, every message has a muted line under it: "Name · AI · 11:39" under the assistant's answers, "● Marco · 11:39" under replies by people on the team | `messageMeta` |
-| `data-ga-meta-show` | `hover` (default, 1.0.50): the line under a message shows while the pointer is on the message, while it has the focus, or after a tap on it (a tap elsewhere hides it), in the space kept for it, so nothing moves; screen readers always read it. The line under a reply by a person on the team and "not sent" always show. `always`: as before 1.0.50 | `messageMetaShow` |
+| `data-ga-meta-show` | `hover` (default, 1.0.50): the line under a message shows while the pointer is on the message, while it has the focus, or after a tap on it (a tap elsewhere hides it), in its place under the words (1.0.53: before the sources, the buttons and the suggested questions, as with `always`), its space kept, so nothing moves; screen readers always read it. The line under a reply by a person on the team and "not sent" always show. `always`: as before 1.0.50 | `messageMetaShow` |
 | `data-ga-sections` | `false` (default), `true` (headings on the start screen, with `welcomeStyle: hero`) | `sections` |
 
 The host element also carries `lang` (the language of the button and the hint, see [Languages](#languages)) and `data-m-ai-a`.

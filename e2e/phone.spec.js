@@ -68,7 +68,7 @@ test("the language menu on a phone: inside the screen, and the choice applies at
   }
 });
 
-test("a tap on an answer shows its line right under the words, not under its quick replies; a tap on another message moves it", async ({ page }) => {
+test("a tap on an answer shows its line right under the words, not under its quick replies; a second tap hides it, a tap on another message moves it", async ({ page }) => {
   const answer = await answerWithReplies(page);
   const meta = answer.locator(".ga-meta");
   await expect(meta).toHaveCSS("opacity", "0");
@@ -78,6 +78,11 @@ test("a tap on an answer shows its line right under the words, not under its qui
   const shown = await partsOf(answer);
   expect(shown).toEqual(before);
   expectInOrder(shown);
+  // A second tap hides it again (no hover left behind by the tap keeps it), a third shows it.
+  await answer.locator(".ga-content p").first().tap({ position: { x: 4, y: 4 } });
+  await expect(meta).toHaveCSS("opacity", "0");
+  await answer.locator(".ga-content p").first().tap({ position: { x: 4, y: 4 } });
+  await expect(meta).toHaveCSS("opacity", "1");
   // The visitor's question shows its own line, under its bubble; the answer's goes.
   const question = page.locator(".ga-msg-user").last();
   await question.locator(".ga-bubble").tap();

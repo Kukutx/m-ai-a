@@ -197,13 +197,16 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 /* messageMetaShow "hover" (1.0.50, the default): the line shows when the pointer, the keyboard focus or a tap reaches the
    message, in the place it has with "always" (right under the words, before the sources, the buttons and the quick
    replies), its space kept there, so nothing moves when it comes; still read by screen readers. A reply by a person on the
-   team and a question not sent keep theirs in view. */
+   team and a question not sent keep theirs in view. The pointer only where it can hover: on a touch screen the hover a
+   tap leaves behind would keep the line once a second tap hid it, so the tap alone shows and hides it there. */
 :host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){opacity:0;pointer-events:none;transition:opacity .15s ease}
-:host([data-ga-meta-show=hover]) :is(.ga-msg:hover,.ga-msg:focus-within,.ga-msg.ga-meta-on) .ga-meta{opacity:1;pointer-events:auto}
+:host([data-ga-meta-show=hover]) :is(.ga-msg:focus-within,.ga-msg.ga-meta-on) .ga-meta{opacity:1;pointer-events:auto}
+@media (hover:hover){:host([data-ga-meta-show=hover]) .ga-msg:hover .ga-meta{opacity:1;pointer-events:auto}}
 /* The same for the copy and rating buttons of earlier answers (as in ChatGPT and Claude): in place, so nothing moves;
    the latest answer keeps them in view. A button reached with the keyboard shows them. */
 :host([data-ga-meta-show=hover]) .ga-msg:not(:last-child)>.ga-actions{opacity:0;pointer-events:none;transition:opacity .15s ease}
-:host([data-ga-meta-show=hover]) :is(.ga-msg:hover,.ga-msg:focus-within,.ga-msg.ga-meta-on)>.ga-actions{opacity:1;pointer-events:auto}
+:host([data-ga-meta-show=hover]) :is(.ga-msg:focus-within,.ga-msg.ga-meta-on)>.ga-actions{opacity:1;pointer-events:auto}
+@media (hover:hover){:host([data-ga-meta-show=hover]) .ga-msg:hover>.ga-actions{opacity:1;pointer-events:auto}}
 /* Under the question whether to continue (1.0.50): the greeting only, the quick replies once the visitor chose. */
 .ga-resume~.ga-welcome .ga-suggestions{display:none}
 @media (prefers-reduced-motion:reduce){.ga-meta,.ga-actions{transition:none!important}}

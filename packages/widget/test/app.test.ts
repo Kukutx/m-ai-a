@@ -3563,6 +3563,10 @@ describe("a calm panel (1.0.50)", () => {
     const parts = [...w.$(".ga-msg-assistant")!.children].map((e) => e.className.split(" ")[0]).filter((c) => c != "ga-sr");
     expect(parts.slice(parts.indexOf("ga-content"))).toEqual(["ga-content", "ga-meta", "ga-sources", "ga-actions", "ga-followups"]);
     expect(STYLES).not.toMatch(/ga-meta[^{}]*\{[^}]*position:absolute/);
+    // The pointer shows the line and the buttons only where it can hover; on touch screens the tap alone does.
+    expect(STYLES).not.toMatch(/^[^@\n]*\.ga-msg:hover/m);
+    expect(STYLES).toContain("@media (hover:hover){:host([data-ga-meta-show=hover]) .ga-msg:hover .ga-meta{opacity:1;");
+    expect(STYLES).toContain("@media (hover:hover){:host([data-ga-meta-show=hover]) .ga-msg:hover>.ga-actions{opacity:1;");
     w.handle.destroy();
     const v = mount("institutional", { messageMetaShow: "always" }, answered());
     await asked(v);
