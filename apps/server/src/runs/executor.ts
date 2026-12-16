@@ -873,7 +873,8 @@ export class RunExecutor {
           maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS,
           signal,
           language,
-          ...(tools.size && !lastStep ? { tools: [...tools.values()].map((t) => t.def) } : {}),
+          // The last step keeps the tools defined (the transcript holds tool calls) but lets none be called: the model answers.
+          ...(tools.size ? { tools: [...tools.values()].map((t) => t.def), ...(lastStep ? { toolChoice: "none" as const } : {}) } : {}),
           beforeFailover,
           // A call that ends early (stopped, deleted, cut off, failed over) still used tokens: they count.
           onPartialUsage: (u) => {
@@ -911,7 +912,9 @@ export class RunExecutor {
             cited = chunk.sources;
           }
         }
-        if (!calls.length || refused || answerTerm) break;
+        // A provider that calls a tool all the same on the last step: no tool runs, the answer is what it wrote.
+        if (lastStep && calls.length) this.log.warn({ run: job.runId, deployment: deploymentId, tools: calls.map((c) => c.name) }, "tool calls on the last step not run");
+        if (!calls.length || refused || answerTerm || lastStep) break;
         await flush(true);
         marks = streamedMarks(() => cited ?? sources);
         transcript.push({ role: "assistant", content: stepText, toolCalls: calls, ...(raw ? { raw } : {}) });

@@ -47,7 +47,7 @@ import { authorizationUrl, completeLogin, discover, newAuthRequest, OidcError, t
 import { canManageRole, permissionsOf, requireOwner, scopable, sitesOf, widensSites } from "../../auth/permissions.js";
 import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
-import { readSignInPage } from "../../lib/signInPage.js";
+import { readSignInPage, signInPageFor } from "../../lib/signInPage.js";
 import { readConsoleTheme } from "../../lib/consoleTheme.js";
 import { deriveKey, oldSaltKey } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
@@ -264,16 +264,17 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, { method: "get", path: "/v1/admin/me", tag: A, summary: "The caller: API key or console user, role, permissions and the console brand", auth: "admin", response: { status: 200, schema: Me } },
     async (c) => {
       const a = c.get("actor");
-      const [orgBrand, theme, [t], [u]] = await Promise.all([
+      const [orgBrand, theme, signInPage, [t], [u]] = await Promise.all([
         readBrand(sql, a.tenantId),
         readConsoleTheme(sql),
+        readSignInPage(sql),
         sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${a.tenantId}`,
         a.type === "user" ? sql<{ public_name: string | null; name: string | null }[]>`SELECT public_name, name FROM console_users WHERE tenant_id = ${a.tenantId} AND id = ${a.id}` : [],
       ]);
       return c.json({
         type: a.type, id: a.id, name: a.name, email: a.email, role: a.role, permissions: permissionsOf(a.role), tenantId: a.tenantId,
         tenantName: t?.name ?? "", widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
-        brand: { ...orgBrand, theme: theme.name },
+        brand: { ...orgBrand, theme: theme.name, page: await signInPageFor(sql, signInPage, a.tenantId) },
       });
     });
 

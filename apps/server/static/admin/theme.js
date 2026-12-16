@@ -30,14 +30,19 @@ try {
     document.head.append(style);
   }
   const brand = (entry && entry.brand) || {};
+  // The organization's logo and name, else the installation's mark (its sign-in page's logo and name); lib/brand.js
+  // checks that the picture loads and sets the built-in icon when it does not.
+  const page = (brand.page && typeof brand.page === "object" && brand.page) || {};
+  const logo = brand.logo || page.logo;
   const link = document.querySelector("link[rel=icon]");
-  if (link && typeof brand.logo === "string" && /^data:image\/(png|jpeg|webp);base64,/.test(brand.logo)) {
-    link.href = brand.logo;
-    link.type = brand.logo.slice(5, brand.logo.indexOf(";"));
-  } else if (link && typeof brand.logo === "string" && /^\/(?!\/)[\w\-./?=&%~]*$/.test(brand.logo)) {
-    // The sign-in page's logo address.
-    link.href = brand.logo;
+  if (link && typeof logo === "string" && /^data:image\/(png|jpeg|webp);base64,/.test(logo)) {
+    link.href = logo;
+    link.type = logo.slice(5, logo.indexOf(";"));
+  } else if (link && typeof logo === "string" && /^\/(?![/\\])[\w\-./%~@+]*(?:\?[\w\-./%~@+=&]*)?$/.test(logo) && !/(^|\/)\.\.(\/|$|\?)/.test(logo)) {
+    // An address on this server: the sign-in page's logo, or the installation's mark.
+    link.href = logo;
     link.removeAttribute("type");
   }
-  if (typeof brand.name === "string" && brand.name) document.title = brand.name;
+  const name = brand.name || page.logoName;
+  if (typeof name === "string" && name) document.title = name;
 } catch {}

@@ -115,6 +115,12 @@ export interface ChatRequest {
   signal: AbortSignal;
   /** Tools the model may call. Providers without tool support ignore them. */
   tools?: ToolDef[];
+  /**
+   * `none`: the model must answer in text, no tool may be called (the last step of a tool loop). Anthropic gets the
+   * tools with tool_choice none: its API refuses a transcript with tool calls whose tools are not defined (400). Other
+   * providers get no tools, as before 1.0.52.
+   */
+  toolChoice?: "none";
   /** Language of the answer (en, it, zh...), for text a provider writes itself (extractive). */
   language?: string;
   /** The assistant's form of address (1.0.47), for that text; absent = `default`. */

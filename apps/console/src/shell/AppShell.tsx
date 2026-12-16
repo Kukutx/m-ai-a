@@ -36,6 +36,7 @@ import {
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
 import { ChevronsUpDown, KeyRound, LogOut, UserRound } from "lucide-react";
+import { brandLogos, brandName, useTabIcon } from "../brand";
 import { useThemeChoice } from "../prefs";
 import { useSession } from "../session/session";
 import { BrandMark } from "../signin/AuthLayout";
@@ -65,6 +66,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const themeName = (me?.brand as { theme?: string | null } | undefined)?.theme;
   React.useEffect(() => setThemeName(themeName), [themeName]);
   React.useEffect(() => setBrandAccent(accent, theme), [accent, theme]);
+  useTabIcon(me ? brandLogos(me.brand) : []);
   if (!me) return null;
 
   return (
@@ -86,16 +88,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** The organisation's mark and name; with no logo, the name alone. */
-function Brand({ me }: { me: Me }) {
+/**
+ * The organisation's mark and name, else the installation's, else the product's name (brandName, brandLogos); with no
+ * logo, the name alone. In the menu the name and the subtitle wrap, so they show whole at any length and text size (each
+ * has at most 60 characters). In the phone bar (`compact`) each keeps one line, the whole text as its tooltip; the menu,
+ * one tap away, shows them whole.
+ */
+function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const { t } = useI18n();
-  const name = me.brand.name ?? "m-ai-a";
+  const name = brandName(me.brand);
+  const subtitle = me.brand.subtitle ?? t("Admin console");
+  const line = compact ? "truncate" : "wrap-anywhere";
   return (
-    <div className="flex min-w-0 items-center gap-2.75">
-      <BrandMark logoUrl={me.brand.logo} className="size-8.5" />
+    // In the menu the mark (size-8.5) is centred on the name's first line and the subtitle's (--lines, their text-lg and
+    // text-xs lines): a one-line name sits centred on it, and a name that wraps goes on below it. The phone bar keeps one
+    // line each, centred.
+    <div
+      className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start [--lines:calc(var(--text-lg)*var(--text-lg--line-height)_+_var(--text-xs)*var(--text-xs--line-height))]"}`}
+    >
+      <BrandMark sources={brandLogos(me.brand)} className={`size-8.5 ${compact ? "" : "mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(8.5))/2))]"}`} />
       <div className="grid min-w-0 leading-tight">
-        <span className="truncate font-heading text-lg font-bold text-heading">{name}</span>
-        <span className="truncate text-xs text-muted-foreground">{me.brand.subtitle ?? t("Admin console")}</span>
+        <span className={`${line} font-heading text-lg font-bold text-heading ${compact ? "" : "pt-[max(--spacing(0),calc((--spacing(8.5)_-_var(--lines))/2))]"}`} title={compact ? name : undefined}>
+          {name}
+        </span>
+        <span className={`${line} text-xs text-muted-foreground`} title={compact ? subtitle : undefined}>
+          {subtitle}
+        </span>
       </div>
     </div>
   );
@@ -109,7 +127,7 @@ function PhoneBar({ me }: { me: Me }) {
     <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 sm:px-6 md:hidden">
       <SidebarTrigger className="-ml-1" aria-label={t("Open the menu")} />
       <Separator orientation="vertical" className="data-[orientation=vertical]:h-5" />
-      <Brand me={me} />
+      <Brand me={me} compact />
     </header>
   );
 }

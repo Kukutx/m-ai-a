@@ -47,5 +47,6 @@
   "Who supplies and runs this installation, for the documents a data-protection officer or a tender asks for. One set for the whole server.": "Chi fornisce e gestisce questa installazione, per i documenti che chiedono il DPO di un ente o una gara. Valgono per tutto il server.",
   "{0} day": "{0} giorno",
   "{0} month": "{0} mese",
-  "{0} months": "{0} mesi"
+  "{0} months": "{0} mesi",
+  "The sign-in page's logo": "Il logo della pagina di accesso"
 }

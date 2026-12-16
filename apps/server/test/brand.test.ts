@@ -10,9 +10,10 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 
 /**
  * What the sign-in page reads besides the organization's brand (1.0.51): the installation's sign-in page (nothing set:
- * every field null) and the theme it is drawn in. Both belong to the installation, so a shared one sends them too.
+ * every field null, no versions in other languages) and the theme it is drawn in. Both belong to the installation, so a
+ * shared one sends them too.
  */
-const SIGN_IN_PAGE = { page: Object.fromEntries(Object.keys(SignInPage.shape).map((k) => [k, null])), theme: "m-ai-a" };
+const SIGN_IN_PAGE = { page: { ...Object.fromEntries(Object.keys(SignInPage.shape).map((k) => [k, null])), texts: {} }, theme: "m-ai-a" };
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { defaultLanguage, setDefaultLanguage } from "../src/i18n/messages.js";
@@ -159,8 +160,8 @@ describe.skipIf(!DB)("console brand (postgres)", () => {
 
   it("starts with the product default everywhere", async () => {
     expect((await admin("GET", "/settings", undefined, 200)).brand).toEqual(DEFAULT_BRAND);
-    // The signed-in console also gets the installation's theme with the brand.
-    expect((await admin("GET", "/me", undefined, 200)).brand).toEqual({ ...DEFAULT_BRAND, theme: "m-ai-a" });
+    // The signed-in console also gets the installation's theme and sign-in page (1.0.52) with the brand.
+    expect((await admin("GET", "/me", undefined, 200)).brand).toEqual({ ...DEFAULT_BRAND, ...SIGN_IN_PAGE });
     const r = await app.request("/auth/brand");
     expect(r.status).toBe(200);
     // The installation language (DEFAULT_LANGUAGE, 1.0.43) comes with it, for the console before sign-in.
@@ -194,7 +195,8 @@ describe.skipIf(!DB)("console brand (postgres)", () => {
     expect(two.brand).toEqual({ ...DEFAULT_BRAND, accentColor: "#1a5fb4", logo: png, supportContact: "IT help desk, ext. 1234" });
     const three = await admin("PATCH", "/settings", { weeklyDigest: true }, 200);
     expect(three.brand).toEqual(two.brand);
-    expect((await admin("GET", "/me")).brand).toEqual({ ...two.brand, theme: "m-ai-a" });
+    // With the installation's sign-in page (1.0.52): its mark stands in where the organization has none.
+    expect((await admin("GET", "/me")).brand).toEqual({ ...two.brand, ...SIGN_IN_PAGE });
     const log = await admin("GET", "/audit-log?action=settings.update", undefined, 200);
     expect(log.items).toHaveLength(3);
     expect(log.items[2].changes.brand).toMatchObject({ name: "City of Example", accentColor: "#1A5FB4" });
