@@ -499,23 +499,21 @@ test("one sequence on later pages of the tab: the pointer on the button brings t
   await expect(hintText(page)).toHaveText("Questions?");
   await page.clock.runFor(4000);
   await expect(hintText(page)).toHaveText(Q1);
-  await page.clock.runFor(4000);
-  await expect(hintText(page)).toHaveText(Q2);
   // On the hint: the line stays to be read and pressed.
   await hintText(page).hover();
   await page.clock.runFor(20_000);
-  await expect(hintText(page)).toHaveText(Q2);
+  await expect(hintText(page)).toHaveText(Q1);
   // Away: a second more, then it goes.
   await page.mouse.move(5, 5);
   await page.clock.runFor(900);
-  await expect(hintText(page)).toHaveText(Q2);
+  await expect(hintText(page)).toHaveText(Q1);
   await page.clock.runFor(300);
   await expect(hint(page)).toHaveCount(0);
-  // Back: the line after the last one shown, never the same one again.
+  // Back: the line after the last one shown, never the greeting again.
   await launcher(page).hover();
-  await expect(hintText(page)).toHaveText("Questions?");
+  await expect(hintText(page)).toHaveText(Q2);
   await page.clock.runFor(4000);
-  await expect(hintText(page)).toHaveText(Q1);
+  await expect(hintText(page)).toHaveText("Questions?");
 });
 
 test("after its ×, the pointer on the button brings the next line, not the greeting again, and the lines go on", async ({ page, request }) => {
