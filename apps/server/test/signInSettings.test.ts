@@ -12,6 +12,7 @@ import { withConsoleTheme } from "../src/http/consolePage.js";
 import type { Services } from "../src/http/env.js";
 import { forgetConsoleTheme, pageTheme } from "../src/lib/consoleTheme.js";
 import { createLogger } from "../src/lib/log.js";
+import { signInPageFor, type StoredSignInPage } from "../src/lib/signInPage.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
 
@@ -31,6 +32,19 @@ describe("the theme on a console's page", () => {
     expect(twice.match(/data-console-theme/g)).toHaveLength(1);
     expect(twice).toContain('data-console-theme="other-theme"');
     for (const bad of ['x" onload="alert(1)', "Institutional", "a b", ""]) expect(withConsoleTheme(page, bad)).toBe(page);
+  });
+});
+
+describe("the sign-in page's mark in a signed-in console", () => {
+  const page = { title: "Accedi", logo: "/immagini/marchio.png", logoName: "Marchio" } as unknown as StoredSignInPage["page"];
+  const saved = (updatedByTenant: string | null): StoredSignInPage => ({ page, updatedAt: null, updatedBy: null, updatedByTenant });
+  const tenants = (n: number) => (async () => [{ n }]) as unknown as Sql;
+
+  it("is kept when the operator, this organization or the only one saved it; another organization's is left out (1.0.52)", async () => {
+    expect(await signInPageFor(tenants(1), saved("gone"), "t1")).toMatchObject({ logo: page.logo, logoName: "Marchio" });
+    expect(await signInPageFor(tenants(2), saved("gone"), "t1")).toMatchObject({ logo: null, logoName: null, title: "Accedi" });
+    expect(await signInPageFor(tenants(2), saved("t1"), "t1")).toMatchObject({ logo: page.logo });
+    expect(await signInPageFor(tenants(2), saved(null), "t1")).toMatchObject({ logo: page.logo });
   });
 });
 
