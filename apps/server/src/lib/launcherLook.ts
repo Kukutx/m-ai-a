@@ -24,10 +24,12 @@ const some = (s: string | null | undefined) => !!s?.trim();
  * so a widget saved with it serves the config it served before: the size 56, the hint once, a moving image without a
  * still one (or none); the round style without a button text in any language, and the pill with one in every
  * language (each is what the button is anyway); `launcherLabelMode: "always"` or on a round button; the hint on hover
- * without a hint message in any language, the rotating hint without a suggested question to show (`asks`), and
- * `teaserPlacement` / `teaserClosable` at defaults or without a hint. While the widget is paused (`pause`) no hint
- * shows, so the hint's settings change nothing; hidden, no button shows either, so none does. `look` is set when
- * one is left: the loader then fetches the file that draws them, and reads nothing else to decide.
+ * without a hint message in any language, or off (`false`) on a button that is not a picture (`avatar`,
+ * `avatar-capsule`: absent, those show it on hover since 1.0.52; the others do not), the rotating hint without a
+ * suggested question to show (`asks`), and `teaserPlacement` / `teaserClosable` at defaults or without a hint. While
+ * the widget is paused (`pause`) no hint shows, so the hint's settings change nothing; hidden, no button shows either,
+ * so none does. `look` is set when one is left: the loader then fetches the file that draws them, and reads nothing
+ * else to decide.
  */
 export function launcherLookOf(
   theme: Theme,
@@ -51,7 +53,8 @@ export function launcherLookOf(
   const hasHint = greets || rotates;
   if (t.launcherSize === 56) delete t.launcherSize;
   if (t.teaserMode === "once" || !rotates) delete t.teaserMode;
-  if (t.teaserOnHover !== true || !greets) delete t.teaserOnHover;
+  const picture = t.launcherStyle === "avatar" || t.launcherStyle === "avatar-capsule";
+  if (!greets || (t.teaserOnHover !== true && !(t.teaserOnHover === false && picture))) delete t.teaserOnHover;
   if (t.teaserPlacement !== "beside" || !hasHint) delete t.teaserPlacement;
   if (t.teaserClosable !== false || !hasHint) delete t.teaserClosable;
   if (!t.iconUrlAnimated || !t.iconUrl) delete t.iconUrlAnimated;
