@@ -570,7 +570,8 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
         // The saved values sent again are the saved connection: what it answers is kept, as without them.
         t.valid.delete(SAVED);
         expect(await admin("POST", `/widgets/${id}/channel/check`, { settings: { apiBaseUrl: `http://127.0.0.1:${port}` } }, 200)).toMatchObject({ ok: false, code: "refused" });
-        expect((await sql`SELECT last_error FROM channel_connections WHERE widget_id = ${id}`)[0]!.last_error).toMatch(/^refused/);
+        expect((await sql`SELECT last_error FROM channel_connections WHERE widget_id = ${id}`)[0]!.last_error).toMatch(/^check: refused/);
+        expect((await admin("GET", `/widgets/${id}/channel`, undefined, 200)).status.lastErrorAbout).toBe("check");
         await s.channels!.idle();
         await admin("DELETE", `/widgets/${id}`, undefined, 204);
       } finally {

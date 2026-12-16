@@ -11,6 +11,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { McpServerInput } from "@m-ai-a/protocol";
 import { createCookieSession } from "../src/auth/cookieSession.js";
+import { channelSubject, createConversation } from "../src/db/store.js";
 import { backgroundIdle } from "../src/lib/background.js";
 import { createMcpServer } from "../src/mcp/servers.js";
 import { installDemoGallery } from "../src/templates/gallery.js";
@@ -30,11 +31,12 @@ const UNREACHED: Record<string, string> = {
 };
 
 /** The GETs not walked: they never read the console's cookie. */
-const OTHERS = /^\/(?:v1\/(?:platform|conversations|runs|messages|memories|search|help|widgets|sessions)\b|mcp$|widget\/|healthz$|readyz$|metrics$)/;
+const OTHERS = /^\/(?:v1\/(?:platform|conversations|runs|messages|memories|search|help|widgets|sessions|channels)\b|mcp$|widget\/|healthz$|readyz$|metrics$)/;
 
 /** Query strings a route needs. */
 const QUERY: Record<string, string> = {
   "GET /v1/admin/assistants/{id}/search": "q=return",
+  "GET /v1/admin/channels/threads": "address=0042",
   "GET /v1/admin/model-connections/location": "provider=openai-compatible&baseUrl=https%3A%2F%2Fmodels.example.com%2Fv1",
   "GET /v1/admin/usage/export": "from=2026-01-01",
 };
@@ -137,6 +139,17 @@ describe.skipIf(!DB)("every GET of the console (postgres)", () => {
     given["GET /v1/admin/sources/{id}/answers"] = `/v1/admin/sources/${answers.id}/answers`;
     const evalRun = await made(`/evals/${sites[0]!.suiteId}/runs`, {});
     given["GET /v1/admin/eval-runs/{id}"] = `/v1/admin/eval-runs/${evalRun.id}`;
+    // A channel widget on the simulator (nothing leaves the test) and a person on it, older than the visitor's
+    // conversation so that the conversations' routes keep walking that one.
+    const channel = (await made("/widgets", { kind: "channel", assistantId: sites[0]!.assistantId, name: "Channel", defaultLocale: "en", theme: { privacyUrl: "https://example.com/privacy" } })).widget.id as string;
+    const connected = await t.call(token, "PUT", `/widgets/${channel}/channel`, { provider: "simulator", settings: {} });
+    if (connected.status !== 200) throw new Error(`PUT channel: ${connected.status} ${JSON.stringify(connected.body)}`);
+    await sql`INSERT INTO channel_threads (id, tenant_id, widget_id, address, display_name) VALUES ('thr_gets_0001', ${t.tenantId}, ${channel}, '+100000000042', 'Channel person')`;
+    const onChannel = await createConversation(sql, { tenantId: t.tenantId, widgetId: channel, subjectId: channelSubject("thr_gets_0001"), assistantId: sites[0]!.assistantId, subjectKind: "anonymous" }, null);
+    await sql`UPDATE channel_threads SET conversation_id = ${onChannel.id} WHERE id = 'thr_gets_0001'`;
+    await sql`UPDATE conversations SET created_at = now() - interval '1 day', updated_at = now() - interval '1 day' WHERE id = ${onChannel.id}`;
+    given["GET /v1/admin/widgets/{id}/channel"] = `/v1/admin/widgets/${channel}/channel`;
+    given["GET /v1/admin/conversations/{id}/channel"] = `/v1/admin/conversations/${onChannel.id}/channel`;
     // The brand fonts' stylesheet (1.0.51): the folder itself is not listed.
     given["GET /admin/fonts/*"] = "/admin/fonts/fonts.css";
     // Nothing still running writes while the GETs are walked (no worker takes queued jobs in this test).
