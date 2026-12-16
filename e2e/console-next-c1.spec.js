@@ -6,10 +6,21 @@
 // every control in order, each with a visible focus ring.
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
-import { expect, seed, test } from "./helpers.js";
+import { consolePages, expect, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const key = () => seed(preview.state).adminKey;
+
+/**
+ * A link to a page goes where the page table says now: to the new console once the page moved, else to its classic
+ * page, in a new tab. So a page moving breaks nothing here.
+ */
+async function expectPageLink(link, id, search = "") {
+  const moved = consolePages().find((p) => p.id === id)?.built;
+  await expect(link).toHaveAttribute("href", moved ? `/console/${id}${search}` : `/admin/#/${id}${search}`);
+  if (moved) await expect(link).not.toHaveAttribute("target", "_blank");
+  else await expect(link).toHaveAttribute("target", "_blank");
+}
 
 /** A visitor of the demo widget asks a question (answered from the built-in knowledge) and, with `person`, asks for a person. */
 async function visitor(request, baseURL, question, { person = false } = {}) {
@@ -109,23 +120,21 @@ test.describe("the Overview in the new console", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByRole("main")).toBeFocused();
 
-    // The welcome: the period in a sentence, the visitor waiting, and the way to them (the inbox is still classic: a new tab).
+    // The welcome: the period in a sentence, the visitor waiting, and the way to them.
     const welcome = page.getByRole("heading", { level: 2, name: /^Good (morning|afternoon|evening)/ });
     await expect(welcome).toBeVisible();
     await expect(page.locator("#main")).toContainText(/In the last 7 days your assistants had \d+ conversations\./);
     await expect(page.locator("#main")).toContainText("1 visitor is waiting for a person.");
     const requests = page.getByRole("link", { name: /Go to the requests/ });
-    await expect(requests).toHaveAttribute("href", "/admin/#/inbox");
-    await expect(requests).toHaveAttribute("target", "_blank");
+    await expectPageLink(requests, "inbox");
 
     // Five figures, each with its change against the previous period.
     const figures = page.getByRole("region", { name: "The period's figures" });
     // Each name links to where it is looked into: pages still in the classic console say so, and open a new tab.
     await expect(figures.locator('[data-slot="card-description"]')).toHaveText([/^Conversations/, /^Resolved by the assistant/, /^Handed to a person/, /^Questions without an answer/, /^Helpful ratings/]);
-    // Conversations moved here (wave 1): its link stays in the new console.
-    await expect(figures.getByRole("link", { name: "Conversations", exact: true })).toHaveAttribute("href", "/console/conversations");
-    // Insights moved here too, with the period.
-    await expect(figures.getByRole("link", { name: "Helpful ratings", exact: true })).toHaveAttribute("href", "/console/insights?days=7");
+    await expectPageLink(figures.getByRole("link", { name: "Conversations", exact: true }), "conversations");
+    // Insights with the period.
+    await expectPageLink(figures.getByRole("link", { name: "Helpful ratings", exact: true }), "insights", "?days=7");
     await expect(figures).toContainText(/vs previous 7 days|none in the previous 7 days|no data for the previous 7 days/);
 
     // What needs a person: one line per kind; the visitor waiting first, with the way to the inbox.
