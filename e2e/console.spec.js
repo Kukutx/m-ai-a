@@ -1074,6 +1074,51 @@ test("«Correct this answer»: starts from the answer already saved, hides what 
   expect(JSON.stringify([saved, cases])).not.toContain(email);
 });
 
+test("Insights' answers rated not helpful get «Correct this answer» by a conversation's rules", async ({ page }) => {
+  test.setTimeout(60_000);
+  await signIn(page);
+  const tag = Date.now().toString(36);
+  // A real conversation behind the rows the dialog opens (it reads what the visitor wrote); the others are not opened.
+  const conversationId = await page.evaluate(async (widgetId) => {
+    const post = (path, body, token) =>
+      fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }).then((r) => r.json());
+    const { token } = await post("/v1/sessions", { widgetId, anonymousId: `e2e-classic-rated-${Date.now()}` });
+    return (await post("/v1/conversations", {}, token)).id;
+  }, seed().widgetId);
+  const { assistantId } = await adminApi(page, "GET", `/widgets/${seed().widgetId}`);
+  const now = new Date().toISOString();
+  const rows = [
+    { question: `With sources ${tag}`, answer: "From 9 to 12 [1]." },
+    { question: `Nothing found ${tag}`, answer: "I found nothing about this.", cited: false },
+    { question: `A person replied ${tag}`, answer: "I checked: from 9.", byPerson: true },
+    { question: `Offered a person ${tag}`, answer: "Would you like to talk to a person?", handoffProposed: true },
+    { question: `Only handed over ${tag}`, answer: "", handoff: true, cited: false },
+    { question: `Cut short ${tag}`, answer: "From", complete: false },
+  ];
+  await page.route("**/v1/admin/insights?*", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    const downvoted = rows.map((r, i) => ({ conversationId, messageId: `msg_e2e_${tag}_${i}`, assistantId, comment: null, createdAt: now, complete: true, byPerson: false, cited: true, handoff: false, handoffProposed: false, ...r }));
+    await route.fulfill({ response: res, json: { ...body, quotesWithheld: false, downvoted } });
+  });
+  await openPage(page, "insights");
+  const row = (q) => page.locator("tr", { hasText: q });
+  for (const q of [`A person replied ${tag}`, `Offered a person ${tag}`, `Only handed over ${tag}`, `Cut short ${tag}`]) {
+    await expect(row(q)).toHaveCount(1);
+    await expect(row(q).getByRole("button", { name: "Correct this answer" })).toHaveCount(0);
+  }
+  const dialog = page.locator("dialog[open]", { has: page.getByRole("heading", { name: "Save as verified answer" }) });
+  // The reply is the starting point only when it cites the knowledge, without its marks.
+  await row(`With sources ${tag}`).getByRole("button", { name: "Correct this answer" }).click();
+  await expect(dialog.getByRole("textbox", { name: /^Answer/ })).toHaveValue("From 9 to 12.");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  await row(`Nothing found ${tag}`).getByRole("button", { name: "Correct this answer" }).click();
+  await expect(dialog.getByRole("textbox", { name: /^Answer/ })).toHaveValue("");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
 test("creates a knowledge source and finds it in the list", async ({ page }) => {
   await signIn(page);
   await openPage(page, "knowledge");

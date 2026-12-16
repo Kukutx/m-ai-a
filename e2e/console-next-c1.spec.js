@@ -670,14 +670,15 @@ test.describe("Insights in the new console", () => {
       expect(cases.map((x) => ({ question: x.question, mustInclude: x.mustInclude }))).toEqual([{ question, mustInclude: ["Sunday", "opening hours"] }]);
 
       // The answer rated not helpful, under the question it answered; its correction opens here, from the reply without
-      // its citation marks (the saves themselves: "Verified answers from Insights and Conversations" below).
+      // its citation marks when it cites the knowledge, else empty, as in a conversation (the saves themselves:
+      // "Verified answers from Insights and Conversations" below).
       const ratedRow = card(page, "Answers rated not helpful").getByRole("listitem").filter({ hasText: `Not what I asked, ${tag}` });
       await expect(ratedRow).toContainText(question);
       const correct = ratedRow.getByRole("button", { name: `Correct this answer: ${question}`, exact: true });
       await correct.click();
       const fixing = page.getByRole("dialog", { name: "Save as verified answer" });
       await expect(fixing.getByRole("textbox", { name: "Question" })).toHaveValue(question);
-      await expect(fixing.getByRole("textbox", { name: "Answer" })).toHaveValue(answer.content.replace(/ ?\[\d{1,2}\]/g, "").trim());
+      await expect(fixing.getByRole("textbox", { name: "Answer" })).toHaveValue(answer.citations?.length ? answer.content.replace(/ ?\[\d{1,2}\]/g, "").trim() : "");
       await page.keyboard.press("Escape");
       await expect(fixing).toBeHidden();
       await expect(correct).toBeFocused();
@@ -889,7 +890,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     // office's number in the reply stays. Made-up details: an example.com address, numbers from the unassigned +39 00.
     const email = `luca.verdi.${tag}@example.com`;
     const ratedQuestion = `How do I renew my identity card ${tag}? Write to ${email} or call +39 000 000 0000`;
-    const ratedChat = await chat(request, baseURL, `e2e-rated-${tag}`, ratedQuestion);
+    const ratedChat = await chat(request, baseURL, `e2e-rated-visitor-${tag}`, ratedQuestion);
     const { assistantId } = await (await request.get(`/v1/admin/widgets/${seed(preview.state).widgetId}`, { headers: admin() })).json();
     const assistants = await (await request.get("/v1/admin/assistants", { headers: admin() })).json();
     // A gap a verified answer already covers: its save races one made meanwhile by someone else.
