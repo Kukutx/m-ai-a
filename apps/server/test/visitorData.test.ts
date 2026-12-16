@@ -30,6 +30,10 @@ describe("a reply's text without the visitor's personal data", () => {
   it("does not break a longer word or number that holds a detail", () => {
     const text = "Codes XRSSMRA80A00H501UY and 39000000000012 and mluca.verdi@example.com.au stay as they are.";
     expect(withoutVisitorData(text, visitor)).toEqual({ text, masked: [] });
+    // Longer on one side only: before it, and after it.
+    for (const word of ["XRSSMRA80A00H501U", "RSSMRA80A00H501UY", "mluca.verdi@example.com", "luca.verdi@example.com.au"]) {
+      expect(withoutVisitorData(`Code ${word}.`, visitor), word).toEqual({ text: `Code ${word}.`, masked: [] });
+    }
   });
 
   it("masks nothing when the visitor wrote no personal data", () => {

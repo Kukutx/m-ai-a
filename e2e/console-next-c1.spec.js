@@ -848,7 +848,10 @@ test.describe("Verified answers from Insights and Conversations", () => {
   /** Insights with these gaps and rated answers, whatever the database holds. */
   async function insightsWith(page, { gaps = [], downvoted = [] }) {
     await page.route("**/v1/admin/insights?*", async (route) => {
-      const res = await route.fetch();
+      // Whatever assistant is chosen, these lists (an assistant made up for the filter is not the server's).
+      const url = new URL(route.request().url());
+      url.searchParams.delete("assistantId");
+      const res = await route.fetch({ url: url.href });
       const body = await res.json();
       const now = new Date().toISOString();
       await route.fulfill({
@@ -913,6 +916,12 @@ test.describe("Verified answers from Insights and Conversations", () => {
       ],
     });
 
+    // A second assistant in the filter, so the list can be shown for one assistant or another.
+    await page.route("**/v1/admin/assistants", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: [...(await res.json()), { ...assistants[0], id: "ast_e2e_other", name: `Another assistant ${tag}`, sourceIds: [] }] });
+    });
     await signIn(page, "/console/insights?days=7");
     const gaps = card(page, "Knowledge gaps");
     const gapRow = gaps.getByRole("listitem").filter({ hasText: `registry office open ${tag}` });
@@ -934,6 +943,14 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(written).toHaveAttribute("aria-disabled", "true");
     await written.click({ force: true });
     await expect(dialog).toHaveCount(0);
+    // The mark holds for the site and assistant shown when it was saved: another assistant's list offers it again.
+    const assistantFilter = page.getByRole("combobox", { name: "Assistant" });
+    await assistantFilter.selectOption("ast_e2e_other");
+    await expect(page).toHaveURL(/assistant=ast_e2e_other/);
+    await expect(write).toBeVisible();
+    await expect(written).toHaveCount(0);
+    await assistantFilter.selectOption("");
+    await expect(written).toBeVisible();
 
     // The rated replies follow a conversation's rules: no button on a person's reply, an offer of a person, a handoff
     // alone or a reply cut short; an uncited reply starts with an empty Answer.

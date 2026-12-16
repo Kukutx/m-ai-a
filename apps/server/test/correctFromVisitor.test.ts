@@ -155,6 +155,11 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     const plain = await admin("PUT", `/sources/${source}/answers`, { question: "Office hours", answer: REPLY });
     expect(plain.answer).toBe(REPLY);
     await call(tokens.editor!, "PUT", `/sources/${source}/answers`, { question: "x", answer: REPLY, conversationId: "conv_missing" }, 404);
+    // Someone limited to another site does not find the conversation (no masking that tells what its visitor wrote).
+    await call(tokens.elsewhere!, "PUT", `/sources/${source}/answers`, { question: "y", answer: REPLY, conversationId: rated.cited!.conv }, 404);
+    // Typed by the team (not a visitor's words), the question is still masked for this visitor's details.
+    const typed = await call(tokens.editor!, "PUT", `/sources/${source}/answers`, { question: "Reply to luca.verdi@example.com about opening hours", answer: "From 9.", conversationId: rated.cited!.conv });
+    expect(typed.question).toBe("Reply to [email] about opening hours");
 
     const suite = (await admin("POST", "/evals", { name: "Frequent", assistantId }, 201)).id;
     // Test sets are configuration (config:write).

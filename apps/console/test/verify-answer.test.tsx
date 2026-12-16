@@ -213,6 +213,13 @@ describe("saving a verified answer from another page", () => {
     await waitFor(() => expect(document.activeElement).toBe(first));
   });
 
+  it("while it loads, the focus is on the dialog itself, not on Cancel", async () => {
+    api.mockImplementation(() => new Promise(() => {}));
+    show(<VerifyAnswerDialog question="When is the desk open?" answer="From nine." onClose={() => {}} />);
+    await screen.findByText("Loading…");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("dialog")));
+  });
+
   it("after a failed save puts the focus on the reason, just above the actions", async () => {
     serve({ puts: [], refusePut: true });
     show(<VerifyAnswerDialog question="When is the desk open?" answer="From nine." onClose={() => {}} />);
