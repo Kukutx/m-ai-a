@@ -6,10 +6,11 @@
  * The answer goes into an answers source (or a new one); a question that source already answers, in any wording,
  * gets its answer replaced instead of a second one. The assistants chosen read the source from then on, and a test
  * set can check the answer on every run. Trying again after a later step failed updates the answer saved the first
- * time, never a second one.
+ * time, never a second one. A save someone else's save overtook (409 `changed`) keeps what was typed and offers to read
+ * the answer again.
  */
 import * as React from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { VERIFIED_ANSWER_MAX, VERIFIED_QUESTION_MAX, type Assistant, type EvalSuite, type KnowledgeSource, type VerifiedAnswer } from "@m-ai-a/protocol";
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
@@ -23,7 +24,7 @@ import { AlertCircle, AlertTriangle } from "lucide-react";
 import { answerFor, firstQuestion, mergeLines, VISITOR_WORDS } from "../../../knowledge/answers";
 import { api } from "../../../session/api";
 import { useQueryKey, useSession } from "../../../session/session";
-import { ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
+import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { AreaField, focusRefused, labelsIn, refusedOf, SelectField } from "../fields";
 
@@ -70,6 +71,9 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
   /** The source an earlier try made, and the assistants it added the source to, so trying again does not repeat them. */
   const made = React.useRef<KnowledgeSource | null>(null);
   const added = React.useRef(new Map<string, string[]>());
+  /** The answer a save found saved by someone else meanwhile (409 `changed`), to read again. */
+  const [overtaken, setOvertaken] = React.useState<{ sourceId: string; id: string } | null>(null);
+  const [reloaded, setReloaded] = React.useState<"kept" | "gone" | null>(null);
   const box = React.useRef<HTMLFormElement>(null);
   const dirty = question !== asked || answer !== suggested;
   const guard = useUnsavedGuard(dirty && !saving);
@@ -87,9 +91,24 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
     // Only when a save ends refused.
   }, [error]);
 
+  const reload = useMutation({
+    mutationFn: (o: { sourceId: string; id: string }) =>
+      api<VerifiedAnswer[]>(`/v1/admin/sources/${o.sourceId}/answers`).then((list) => list.find((a) => a.id === o.id) ?? null),
+    onSuccess: (fresh, o) => {
+      // An answer an earlier try saved is someone else's too now: the next save adds these question lines to it, as to
+      // an answer the source had. Any other is read again when saving.
+      if (earlier.current?.saved.id === o.id) earlier.current = fresh ? { saved: fresh, made: false } : null;
+      setReloaded(fresh ? "kept" : "gone");
+      setError(null);
+    },
+  });
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
+    setReloaded(null);
+    reload.reset();
+    let writing: { sourceId: string; id: string } | null = null;
     // What was submitted, even if the fields change while the requests run.
     const q = question;
     const text = answer;
@@ -117,10 +136,13 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
       if (merged.length > VERIFIED_QUESTION_MAX) throw new TooLong(t("The question lines are too long together ({0} of {1} characters): remove some.", merged.length.toLocaleString(lang), VERIFIED_QUESTION_MAX.toLocaleString(lang)));
       // Added to an answer the source has: its first line stays, and so does its mark.
       const mark = fromVisitor && (own || !existing) ? { questionFromVisitor: fromVisitor && firstQuestion(q) === firstQuestion(asked) } : {};
+      writing = existing ? { sourceId: target, id: existing.id } : null;
+      // With the revision it was read at: a save of someone else's since then is not written over.
       const saved = await api<VerifiedAnswer>(`/v1/admin/sources/${target}/answers`, {
         method: "PUT",
-        body: { ...(existing ? { id: existing.id } : {}), question: merged, answer: text, ...(fromVisitor ? { fromVisitor } : {}), ...mark },
+        body: { ...(existing ? { id: existing.id, revision: existing.revision } : {}), question: merged, answer: text, ...(fromVisitor ? { fromVisitor } : {}), ...mark },
       });
+      writing = null;
       earlier.current = { saved, made: again ? again.made : !existing };
       for (const a of assistants.data ?? []) {
         const now = added.current.get(a.id) ?? a.sourceIds;
@@ -140,6 +162,7 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
       setSaving(false);
       onClose();
     } catch (err) {
+      setOvertaken(changedMeanwhile(err) ? writing : null);
       setLabels(labelsIn(box.current));
       setError(err);
       setSaving(false);
@@ -237,7 +260,23 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
                   hint={t("Checks on every run that the assistant still gives this answer.")}
                 />
               ) : null}
-              {words ? (
+              {reloaded ? (
+                <p role="status" className="text-sm">
+                  {reloaded === "kept"
+                    ? t("Reloaded as saved by the other person, with your changes kept. Check them, then save.")
+                    : t("Someone else deleted this answer meanwhile: saving adds it again.")}
+                </p>
+              ) : null}
+              {overtaken && changedMeanwhile(error) ? (
+                <div className="flex flex-col items-start gap-2">
+                  <ErrorNotice error={error} />
+                  <Button type="button" variant="outline" disabled={reload.isPending} onClick={() => reload.mutate(overtaken)}>
+                    {reload.isPending ? <Spinner aria-hidden="true" /> : null}
+                    {t("Reload and keep my changes")}
+                  </Button>
+                  {reload.isError ? <ErrorNotice error={reload.error} /> : null}
+                </div>
+              ) : words ? (
                 error instanceof TooLong ? (
                   <Alert variant="destructive">
                     <AlertCircle />
