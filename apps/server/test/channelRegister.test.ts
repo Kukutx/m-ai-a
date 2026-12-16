@@ -164,10 +164,10 @@ describe.skipIf(!DB)("channels: what Telegram holds against what is saved", () =
       expect(await admin("POST", `/widgets/${c.id}/channel/test`, { to: "4242", text: "Test" }, 200)).toMatchObject({ ok: true });
       expect((await c.call("611000111")).status).toBe(401);
       expect(await c.item()).toMatchObject({ state: "todo", reason: "not_registered" });
-      expect((await admin("GET", `/widgets/${c.id}/channel`, undefined, 200)).status.lastError).toMatch(/^register: refused/);
+      expect((await admin("GET", `/widgets/${c.id}/channel`, undefined, 200)).status).toMatchObject({ lastError: expect.stringMatching(/^register: refused/), lastErrorAbout: "register" });
       // A send that fails replaces the last error; Telegram still holds the old secret, and the check still says so.
       expect(await admin("POST", `/widgets/${c.id}/channel/test`, { to: "400", text: "Test" }, 200)).toMatchObject({ ok: false });
-      expect((await admin("GET", `/widgets/${c.id}/channel`, undefined, 200)).status.lastError).toMatch(/chat not found/);
+      expect((await admin("GET", `/widgets/${c.id}/channel`, undefined, 200)).status).toMatchObject({ lastError: expect.stringMatching(/chat not found/), lastErrorAbout: "send" });
       expect(await c.item()).toMatchObject({ state: "todo", reason: "not_registered" });
       // A register that works: Telegram holds the new secret, and the check says so.
       t.refuse(false);
@@ -188,6 +188,10 @@ describe.skipIf(!DB)("channels: what Telegram holds against what is saved", () =
       expect(await admin("POST", `/widgets/${c.id}/channel/register`, undefined, 200)).toMatchObject({ ok: false, code: "refused" });
       expect(await c.item()).toMatchObject({ state: "todo", reason: "not_registered" });
       t.refuse(false);
+      // A «Test connection» Telegram refuses is the last error, said as a check's.
+      t.valid.delete(NEW);
+      expect(await admin("POST", `/widgets/${c.id}/channel/check`, {}, 200)).toMatchObject({ ok: false });
+      expect((await admin("GET", `/widgets/${c.id}/channel`, undefined, 200)).status).toMatchObject({ lastError: expect.stringMatching(/^check: /), lastErrorAbout: "check" });
     } finally {
       t.close();
     }

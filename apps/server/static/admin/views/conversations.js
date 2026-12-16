@@ -191,9 +191,11 @@ async function transcript(c) {
       // An answer's trace; on a visitor's message, its question's when that ended without an answer.
       const t = traces.get(m.id);
       const state = m.status !== "complete" ? m.status : m.role === "user" && t ? t.status : null;
+      // A withdrawn reply was never sent: its text is muted.
+      const texts = m.role !== "user" ? chan?.byMessage.get(m.id) : null;
       return h(
         "div",
-        { class: "msg" },
+        { class: texts?.length && texts.every((o) => o.state === "cancelled") ? "msg withdrawn" : "msg" },
         h(
           "div",
           { class: "who" },
@@ -206,7 +208,7 @@ async function transcript(c) {
         messageBody(m, t, !!c.channel),
         attachmentThumbs(c.id, m),
         m.citations.length ? h("div", { class: "small muted", text: tx("Sources: {0}", m.citations.map((x) => `[${x.index}] ${x.title}`).join(" · ")) }) : null,
-        m.role !== "user" && chan?.byMessage.has(m.id) ? deliveryLine(chan.byMessage.get(m.id), { stopped }) : null,
+        m.role !== "user" && chan?.byMessage.has(m.id) ? deliveryLine(chan.byMessage.get(m.id), { stopped, sent: true }) : null,
       );
     };
     // The lines the channel sent by itself (who joined, handed back, closed), in their place among the messages.

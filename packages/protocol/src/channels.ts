@@ -125,6 +125,11 @@ export const ChannelStatus = z.object({
   /** The last error of a send or a check, without secrets. */
   lastError: z.string().nullable(),
   lastErrorAt: Timestamp.nullable(),
+  /**
+   * What the last error was about: `register` (the provider did not take this server's address; kept until a register
+   * works), `check` (a «Test connection» of the saved values), `send` (one text to one person, or a test message).
+   */
+  lastErrorAbout: z.enum(["register", "check", "send"]).nullable(),
   /** Messages sent since the first day of this month (UTC): the provider may bill past a free number. */
   sentThisMonth: z.number().int(),
   /** Outgoing texts kept until the person writes again (the reply window had closed), and texts that failed. */

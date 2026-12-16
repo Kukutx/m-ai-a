@@ -93,9 +93,11 @@ class El {
   }
 }
 
-type Rows = { rows: (El | null)[]; inputs: Map<{ name: string }, El> };
+type Rows = { rows: (El | null)[]; inputs: Map<{ name: string }, El>; markSaved: (c: unknown) => void };
 let settingRows: (adapter: unknown, c: unknown, write: boolean) => Rows;
-let deliveryLine: (items: unknown[], opts?: { retry?: (o: unknown) => El; stopped?: boolean }) => El | null;
+let deliveryLine: (items: unknown[], opts?: { retry?: (o: unknown) => El; stopped?: boolean; sent?: boolean }) => El | null;
+let lastErrorLine: (c: unknown) => El | null;
+let windowBar: (provider: string, w: unknown, counts: { kept: number; failed: number }) => El | null;
 let errorNotice: (err: unknown, form: unknown) => El;
 let ApiError: new (status: number, body: unknown) => Error;
 const doc = { activeElement: null as unknown };
@@ -128,7 +130,7 @@ beforeAll(async () => {
   g.history = { replaceState() {} };
   Object.defineProperty(globalThis, "navigator", { value: { languages: ["en"], language: "en" }, configurable: true });
   // @ts-expect-error plain browser module without types
-  ({ settingRows, deliveryLine } = await import("../static/admin/views/channels.js"));
+  ({ settingRows, deliveryLine, lastErrorLine, windowBar } = await import("../static/admin/views/channels.js"));
   // @ts-expect-error plain browser module without types
   ({ errorNotice, ApiError } = await import("../static/admin/lib/ui.js"));
 });
@@ -145,6 +147,49 @@ describe("console: channel settings", () => {
     expect(stopped.textContent).toContain("asked for no more messages");
     // The provider's own words stay under the technical details.
     expect(stopped.textContent).toContain("bot was blocked by the user");
+  });
+
+  it("keeps the «Where to find it» link under a saved secret, and says «Saved» again after a save", () => {
+    const telegram = JSON.parse(JSON.stringify(adapterInfo(adapterOf("telegram")!)));
+    const hintOf = (input: El) => input.parentElement!.children.find((x): x is El => x instanceof El && x.className === "hint")!;
+    const saved = settingRows(telegram, { provider: "telegram", settings: {}, secrets: { botToken: true }, missing: [] }, true);
+    const token = [...saved.inputs].find(([f]) => f.name === "botToken")![1];
+    const hint = hintOf(token);
+    // Texts and elements only: a list among them would be printed as text, a link as its address.
+    expect(hint.children.every((x) => typeof x === "string" || x instanceof El)).toBe(true);
+    expect(hint.textContent).toMatch(/^Saved: leave empty to keep it\. From @BotFather/);
+    expect(hint.all().find((e) => e.tagName === "A")!.attrs.href).toMatch(/^https:\/\/core\.telegram\.org\//);
+    expect(token.attrs.placeholder).toBe("••••••••");
+    // Nothing saved yet; once a save stored the token, its emptied box says it is saved.
+    const fresh = settingRows(telegram, null, true);
+    const box = [...fresh.inputs].find(([f]) => f.name === "botToken")![1];
+    const mark = hintOf(box).children[0] as El;
+    expect(mark.hidden).toBe(true);
+    fresh.markSaved({ secrets: { botToken: true } });
+    expect(mark.hidden).toBe(false);
+    expect(box.attrs.placeholder).toBe("••••••••");
+  });
+
+  it("says what a channel's last error was about, with the provider's words under technical details", () => {
+    const line = (lastError: string, lastErrorAbout: string) => lastErrorLine({ provider: "telegram", status: { lastError, lastErrorAt: "2026-12-16T02:56:00Z", lastErrorAbout } })!.textContent;
+    expect(line("HTTP 400: Bad Request: chat not found", "send")).toMatch(/^Last error, .+: One text to one person was not delivered\.Technical detailsHTTP 400/);
+    expect(line("register: refused: Bad Request: bad webhook", "register")).toContain("Telegram did not take this server's address: messages may not arrive.");
+    expect(line("check: refused: Unauthorized", "check")).toContain("Test connection: The provider refused the request");
+    expect(lastErrorLine({ provider: "telegram", status: { lastError: null, lastErrorAt: null, lastErrorAbout: null } })).toBeNull();
+  });
+
+  it("says a closed window holds replies only when one waits, counting replies; a sent reply says so", () => {
+    const closed = { closesAt: "2026-01-01T00:00:00Z", hours: 24 };
+    const none = windowBar("whatsapp", closed, { kept: 0, failed: 0 })!.textContent;
+    expect(none).toContain("Window closed · replies go when the person writes again");
+    expect(none).not.toMatch(/a reply waits|Replies waiting/);
+    expect(windowBar("whatsapp", closed, { kept: 1, failed: 0 })!.textContent).toContain("Replies waiting: 1");
+    const sent = [{ id: "out_1", state: "sent" }, { id: "out_2", state: "sent" }];
+    expect(deliveryLine(sent)).toBeNull();
+    const line = deliveryLine(sent, { sent: true })!;
+    expect(line.textContent).toBe("Sent");
+    // Each line names its texts, for the focus to find it after «Try again».
+    expect(line.attrs["data-out"]).toBe("out_1 out_2");
   });
 
   it("marks a required setting with * and names it without the mark in an error, opening the fold it is in", () => {

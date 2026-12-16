@@ -738,6 +738,7 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .delivery{margin-top:6px;font-size:.78125rem;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
 .warn{color:var(--warn)}
 .delivery.bad{color:var(--danger)}
+.msg.withdrawn>.body{opacity:.6}
 
 /* ---------------------------------------------------------------- settings in categories (lib/sections.js) */
 /* Nearly the whole window: the categories on the left, one category in the middle, the preview on the right, Save at the bottom. */

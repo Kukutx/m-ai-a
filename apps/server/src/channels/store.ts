@@ -357,6 +357,10 @@ export const noReplyAfterJoined = (sql: Tx, besides?: ReturnType<Tx>) => sql`NOT
 
 /** A connection's last error that came from setting this server's address at the provider. */
 const REGISTER_ERROR = "register: ";
+/** A «Test connection» that failed, as the last error. */
+export const CHECK_ERROR = "check: ";
+/** What a last error was about: a register, a check, or a text to one person (every other writer). */
+const errorAbout = (e: string | null) => (e === null ? null : e.startsWith(REGISTER_ERROR) ? "register" : e.startsWith(CHECK_ERROR) ? "check" : "send");
 
 /**
  * What a provider's call, a check, a test or a send found. An error replaces the last one; a success (`error: null`)
@@ -479,6 +483,7 @@ export async function toChannelConnection(
       lastOutAt: isoOrNull(row.last_out_at),
       lastError: row.last_error,
       lastErrorAt: isoOrNull(row.last_error_at),
+      lastErrorAbout: errorAbout(row.last_error),
       sentThisMonth: Number(counts?.sent ?? 0),
       kept: Number(counts?.kept ?? 0),
       failed: Number(counts?.failed ?? 0),

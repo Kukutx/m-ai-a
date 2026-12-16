@@ -28,6 +28,7 @@ import { adapterInfo, adapterOf, ADAPTERS } from "../../channels/adapters/index.
 import { hmacSha256Hex } from "../../channels/adapters/http.js";
 import { SIMULATOR_SIGNATURE } from "../../channels/adapters/simulator.js";
 import {
+  CHECK_ERROR,
   connectionDeps,
   getConnection,
   noReplyAfterJoined,
@@ -260,7 +261,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       const r = await adapter.check(conn, c.req.raw.signal);
       if (!saved) return c.json({ ok: r.ok, code: r.code, detail: r.detail });
       if (r.ok && r.settings) await saveLearned(sql, widget.id, r.settings);
-      await noteConnection(sql, widget.id, { error: r.ok ? null : `${r.code ?? "refused"}: ${r.detail ?? ""}`.slice(0, 300) });
+      await noteConnection(sql, widget.id, { error: r.ok ? null : `${CHECK_ERROR}${r.code ?? "refused"}: ${r.detail ?? ""}`.slice(0, 300) });
       return c.json({ ok: r.ok, code: r.code, detail: r.detail });
     });
 

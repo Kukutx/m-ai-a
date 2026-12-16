@@ -648,6 +648,13 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
           }
           chanUntil = Date.now() + 15_000;
           await loadChannel();
+          // The button went with the state it acted on: the focus moves to what the text shows now, read out.
+          const now = thread.querySelector(`.delivery[data-out~="${o.id}"]`) ?? thread.querySelector(`.chan-event[data-out~="${o.id}"]`);
+          if (now) {
+            now.tabIndex = -1;
+            now.focus();
+            announce(now.textContent);
+          }
         }),
     });
   const actions = canReply
@@ -660,10 +667,13 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (!chan) return;
     // Whether the thread shows its end, read before anything above or below it changes its height.
     const atEnd = atThreadEnd();
+    // A text's line with the focus (after «Try again» or «Withdraw reply») keeps it when drawn again; a new state is read out.
+    const had = document.activeElement?.matches?.("[data-out]") && thread.contains(document.activeElement) ? document.activeElement : null;
+    const focused = had ? { out: had.dataset.out, line: had.classList.contains("delivery"), text: had.textContent } : null;
     sendHint.textContent = hintText();
     // The person asks for no more messages (STOP, or blocked the channel): nothing is offered to send again.
     const stopped = !!chan.thread?.optedOutAt;
-    // The counts say what the thread shows: one per reply (a long one goes in several texts) and per line of the channel.
+    // The counts are of replies, one each (a long one goes in several texts); the channel's own lines show theirs in place.
     const counts = { kept: 0, failed: 0 };
     const count = (items) => {
       const st = deliveryState(items);
@@ -672,7 +682,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     for (const [mid, slot] of slots) {
       const items = chan.byMessage.get(mid);
       if (items) count(items);
-      slot.replaceChildren(...present(items ? deliveryLine(items, { ...actions, stopped }) : null));
+      // A withdrawn reply was never sent: its bubble is muted.
+      slot.parentElement?.classList.toggle("withdrawn", !!items?.length && items.every((o) => o.state === "cancelled"));
+      slot.replaceChildren(...present(items ? deliveryLine(items, { ...actions, stopped, sent: true }) : null));
     }
     // The lines the channel sent by itself (who joined, handed back, closed), in their place among the messages: in the
     // order they were sent among the replies (who joined goes before the reply it was queued with), by time otherwise.
@@ -681,7 +693,6 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     for (const items of chan.lines) {
       const at = items[0].createdAt;
       if (shown.length && at < shown[0].dataset.at) continue;
-      count(items);
       const next = shown.find((el) => (chan.order.has(el.dataset.id) ? chan.order.get(el.dataset.id) > chan.order.get(items[0].id) : el.dataset.at > at));
       const day = next?.previousElementSibling;
       const before = day?.classList.contains("ib-day") && dayOf(at) !== dayOf(next.dataset.at) ? day : next;
@@ -691,6 +702,12 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     }
     bar.replaceChildren(...present(windowBar(provider, chan.window, counts)));
     if (atEnd) toThreadEnd();
+    const again = focused && [...thread.querySelectorAll("[data-out]")].find((el) => el.dataset.out === focused.out && el.classList.contains("delivery") === focused.line);
+    if (again && again !== document.activeElement) {
+      again.tabIndex = -1;
+      again.focus({ preventScroll: true });
+      if (again.textContent !== focused.text) announce(again.textContent);
+    }
   };
   const loadChannel = async () => {
     const now = await channelTexts(id);
@@ -833,7 +850,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     // Who may not reply still sees whether a reply would reach the person.
     provider && !canReply ? bar : null,
   );
-  const input = h("textarea", { class: "ib-input", placeholder: !human ? tx("Replying takes the conversation over from the assistant…") : provider ? tx("Reply to the person {0}…  Type / for quick replies", onChannel(provider)) : tx("Reply to the visitor…  Type / for quick replies"), rows: 3, "aria-label": tx("Reply") });
+  const input = h("textarea", { class: "ib-input", placeholder: !human ? tx("Replying takes the conversation over from the assistant…") : provider ? tx("Reply {0}…  Type / for quick replies", onChannel(provider)) : tx("Reply to the visitor…  Type / for quick replies"), rows: 3, "aria-label": tx("Reply") });
   const draftNote = h("div", { class: "ib-note", "aria-live": "polite" });
   // Bumped on every edit and send, so a draft that arrives after the person changed the reply is dropped.
   let revision = 0;

@@ -79,17 +79,18 @@ export const mayRetry = (o, stopped = false) => o.state === "failed" && !stopped
 
 /**
  * What became of one reply (the texts that carry it: a long one goes in several) or of one line the channel sent by
- * itself; null once all are sent. `withdraw(o)` and `retry(o)` draw the buttons, for those who may reply; `stopped`: the
- * person asks for no more messages now, so nothing is offered to send again.
+ * itself; null once all are sent, or «Sent» with `sent`. `withdraw(o)` and `retry(o)` draw the buttons, for those who may
+ * reply; `stopped`: the person asks for no more messages now, so nothing is offered to send again. `data-out`: its texts.
  */
-export function deliveryLine(items, { withdraw = null, retry = null, stopped = false } = {}) {
+export function deliveryLine(items, { withdraw = null, retry = null, stopped = false, sent = false } = {}) {
   const of = (st) => items.filter((o) => o.state === st);
+  const ids = items.map((o) => o.id).join(" ");
   const failed = of("failed")[0];
   if (failed) {
     const provider = failed.error !== "expired" && failed.error !== "opted_out";
     return h(
       "div",
-      { class: "delivery bad", role: "status" },
+      { class: "delivery bad", role: "status", "data-out": ids },
       h("span", { text: failedText(failed, stopped) }),
       retry && mayRetry(failed, stopped) ? retry(failed) : null,
       provider ? technicalDetails(failed.error) : null,
@@ -100,13 +101,14 @@ export function deliveryLine(items, { withdraw = null, retry = null, stopped = f
     const until = kept.map((o) => o.expiresAt).filter(Boolean).sort()[0];
     return h(
       "div",
-      { class: "delivery warn", role: "status" },
+      { class: "delivery warn", role: "status", "data-out": ids },
       h("span", { text: until ? tx("Waiting: sent when the person writes, until {0}.", fmtDate(until)) : tx("Waiting: sent when the person writes again.") }),
       withdraw ? withdraw(kept[0]) : null,
     );
   }
-  if (of("waiting").length) return h("div", { class: "delivery muted", text: tx("Sending…") });
-  if (of("cancelled").length === items.length) return h("div", { class: "delivery muted", text: tx("Withdrawn: not sent.") });
+  if (of("waiting").length) return h("div", { class: "delivery muted", "data-out": ids, text: tx("Sending…") });
+  if (of("cancelled").length === items.length) return h("div", { class: "delivery muted", "data-out": ids, text: tx("Withdrawn: not sent.") });
+  if (sent && of("sent").length === items.length) return h("div", { class: "delivery muted", "data-out": ids, text: tx("Sent") });
   return null;
 }
 
@@ -149,14 +151,15 @@ export async function channelTexts(conversationId) {
 export const eventLine = (items, cls, opts) =>
   h(
     "div",
-    { class: `chan-event ${cls}`, "data-at": items[0].createdAt },
+    { class: `chan-event ${cls}`, "data-at": items[0].createdAt, "data-out": items.map((o) => o.id).join(" ") },
     h("span", { class: "chan-event-text", dir: "auto", title: fmtDate(items[0].createdAt), text: items.map((o) => o.text).join("") }),
     deliveryLine(items, opts),
   );
 
 /**
  * The reply window and what waits or was not delivered, in one short line; the whole sentence under «Details».
- * `counts`: the replies and lines the thread shows as waiting (`kept`) and not delivered (`failed`).
+ * `counts`: the replies the thread shows as waiting (`kept`) and not delivered (`failed`); the channel's own lines show
+ * their state where they are.
  */
 export function windowBar(provider, w, counts) {
   const parts = [];
@@ -167,13 +170,13 @@ export function windowBar(provider, w, counts) {
     full = tx("Replies reach the person {0} until {1}, {2} hours after their last message.", onChannel(provider), fmtDate(w.closesAt), fmtNumber(w.hours));
   } else if (w) {
     closed = true;
-    parts.push(tx("Window closed · a reply waits for the person"));
+    parts.push(tx("Window closed · replies go when the person writes again"));
     full = w.closesAt
       ? tx("Not delivered if you reply now: {0} takes replies only within {1} hours of the person's last message ({2}). Your reply is kept and sent if they write again.", channelName(provider), fmtNumber(w.hours), fmtDate(Date.parse(w.closesAt) - w.hours * 3_600_000))
       : tx("Not delivered if you reply now: {0} takes replies only within {1} hours of the person's last message. Your reply is kept and sent if they write.", channelName(provider), fmtNumber(w.hours));
   }
-  if (counts.kept) parts.push(tx("Waiting: {0}", fmtNumber(counts.kept)));
-  if (counts.failed) parts.push(tx("Not delivered: {0}", fmtNumber(counts.failed)));
+  if (counts.kept) parts.push(tx("Replies waiting: {0}", fmtNumber(counts.kept)));
+  if (counts.failed) parts.push(tx("Replies not delivered: {0}", fmtNumber(counts.failed)));
   if (!parts.length) return null;
   const cls = `chan-bar${closed ? " warn" : ""}${counts.failed ? " has-failed" : ""}`;
   if (!full) return h("div", { class: cls, role: "status", text: parts.join(" · ") });
@@ -282,6 +285,23 @@ function actionText(r, ok, adapter = null) {
   return h("div", { class: "bad" }, actionWhy(r, adapter), technicalDetails(r.detail));
 }
 
+/**
+ * A channel's last error in plain words, by what it was about: the provider did not take this server's address (a
+ * register), a «Test connection» failed, or one text to one person was not delivered, which says nothing of the channel
+ * as a whole. The provider's own words go under technical details.
+ */
+export function lastErrorLine(c, adapter = null) {
+  const s = c.status;
+  if (!s.lastError) return null;
+  const about =
+    s.lastErrorAbout === "register"
+      ? tx("{0} did not take this server's address: messages may not arrive.", channelName(c.provider))
+      : s.lastErrorAbout === "check"
+        ? tx("Test connection: {0}", actionWhy({ code: /^check: (\w+)/.exec(s.lastError)?.[1] ?? null }, adapter))
+        : tx("One text to one person was not delivered.");
+  return h("div", { class: "bad" }, h("span", { text: `${tx("Last error, {0}:", fmtDate(s.lastErrorAt))} ${about}` }), technicalDetails(s.lastError));
+}
+
 export async function channels(main) {
   const write = allowed("config:write");
   const [channelList, assistants, adapters] = await Promise.all([api("GET", "/channels"), api("GET", "/assistants"), api("GET", "/channels/adapters"), installation()]);
@@ -325,7 +345,7 @@ export async function channels(main) {
                             c.status.sentThisMonth ? h("div", { text: tx("Sent this month: {0}", fmtNumber(c.status.sentThisMonth)) }) : null,
                             c.status.kept ? h("div", { class: "warn", text: tx("Waiting for the person to write again: {0}", fmtNumber(c.status.kept)) }) : null,
                             c.status.failed ? h("div", { class: "bad", text: tx("Texts not delivered: {0}", fmtNumber(c.status.failed)) }) : null,
-                            c.status.lastError ? h("div", { class: "bad" }, tx("Last error, {0}:", fmtDate(c.status.lastErrorAt)), technicalDetails(c.status.lastError)) : null,
+                            lastErrorLine(c, adapterOf(c.provider)),
                           ]
                         : "—",
                     ),
@@ -446,18 +466,22 @@ async function newChannel(assistants, adapters) {
  */
 export function settingRows(adapter, c, write) {
   const inputs = new Map();
+  // Each secret's box and its «Saved» line, shown as saved again after a save (markSaved).
+  const savedMarks = new Map();
   const row = (f) => {
     const [label, help] = fieldText(f);
     const hint = f.helpUrl ? [help, " ", h("a", { href: f.helpUrl, target: "_blank", rel: "noopener", text: tx("Where to find it") })] : help;
     const value = c?.settings?.[f.name] ?? f.default;
     let input;
-    let secretHint = null;
+    let savedMark = null;
     if (f.kind === "secret") {
       // Write-only: the saved value is never shown, only that there is one (to those who only read, in words).
       if (!write) return field(label, h("span", { style: "font-weight:normal", text: c?.secrets?.[f.name] ? tx("saved") : tx("Not set") }));
       // Saved: dots in the box (a sentence there is cut on a phone), and what to do under it.
       input = h("input", { name: `secrets.${f.name}`, type: "password", autocomplete: "off", placeholder: c?.secrets?.[f.name] ? "••••••••" : "" });
-      if (c?.secrets?.[f.name]) secretHint = tx("Saved: leave empty to keep it");
+      savedMark = h("span", { text: `${tx("Saved: leave empty to keep it.")} ` });
+      savedMark.hidden = !c?.secrets?.[f.name];
+      savedMarks.set(f.name, [input, savedMark]);
     } else if (f.kind === "generated") {
       // Shown only to those who may change the channel (the server sends it to them alone).
       if (!f.shown || !write) return null;
@@ -487,7 +511,8 @@ export function settingRows(adapter, c, write) {
       });
     }
     // Required by the adapter, or by these settings (the server lists what is missing).
-    const shown = settingField(label, input, secretHint ? [secretHint, ". ", hint] : hint, f.required || c?.missing?.includes(f.name));
+    // One flat list: a list inside it would be printed as text (a link as its address).
+    const shown = settingField(label, input, savedMark ? [savedMark, ...[hint].flat()] : hint, f.required || c?.missing?.includes(f.name));
     if (f.onlyWith) only.push([shown, f.onlyWith]);
     return [shown, moved];
   };
@@ -505,14 +530,22 @@ export function settingRows(adapter, c, write) {
   const rows = [...adapter.fields.filter((f) => !f.advanced).flatMap(row), advanced.length ? folded : null];
   showOnly();
   for (const w of new Set(only.map(([, x]) => x.field))) [...inputs].find(([x]) => x.name === w)?.[1].addEventListener("change", showOnly);
-  return { rows, inputs };
+  /** Shows which secrets are saved now: after a save their boxes are emptied, and say so. */
+  const markSaved = (conn) => {
+    for (const [name, [input, mark]] of savedMarks) {
+      const saved = !!conn?.secrets?.[name];
+      mark.hidden = !saved;
+      input.setAttribute("placeholder", saved ? "••••••••" : "");
+    }
+  };
+  return { rows, inputs, markSaved };
 }
 
 /** The connection: fields from the adapter, the address to paste at the provider, how answers read, and the state. */
 function connectionForm(w, c, assistants, adapters) {
   const write = allowed("config:write");
   const adapter = adapters.find((a) => a.id === c?.provider) ?? adapters[0];
-  const { rows, inputs } = settingRows(adapter, c, write);
+  const { rows, inputs, markSaved } = settingRows(adapter, c, write);
   const assistant = h("select", { name: "assistant" }, assistants.map((a) => h("option", { value: a.id, selected: a.id === w.assistantId, text: a.name })));
   const privacy = h("input", { name: "privacyUrl", type: "url", value: w.theme?.privacyUrl ?? "", placeholder: "https://example.com/privacy" });
   const ack = h("input", { name: "privacyAck", type: "checkbox", checked: w.theme?.privacyAck?.enabled === true });
@@ -535,14 +568,19 @@ function connectionForm(w, c, assistants, adapters) {
     }
     return { settings, secrets };
   };
+  // The settings as last saved, to tell values typed since (a check or test tries what the form shows, saved or not).
+  const settingsNow = () => JSON.stringify(values().settings);
+  let savedSettings = settingsNow();
   const save = async () => {
     const { settings, secrets } = values();
     const theme = { ...w.theme, privacyUrl: privacy.value.trim() || null, privacyAck: { ...(w.theme?.privacyAck ?? {}), enabled: ack.checked } };
     const features = { ...w.features, sources: sources.checked, contactForm: leave.checked };
     w = await api("PATCH", `/widgets/${w.id}`, { assistantId: assistant.value, dailyTokenBudget: budget.value ? Number(budget.value) : null, theme, features });
     const saved = await api("PUT", `/widgets/${w.id}/channel`, { provider: adapter.id, settings, secrets });
-    // Saved secrets are not typed again.
+    // Saved secrets are not typed again: their boxes say they are saved.
     for (const [f, input] of inputs) if (f.kind === "secret") input.value = "";
+    markSaved(saved);
+    savedSettings = settingsNow();
     return saved;
   };
   // What the provider is asked with is what the form shows: saved first.
@@ -590,8 +628,11 @@ function connectionForm(w, c, assistants, adapters) {
         out.replaceChildren(h("span", { class: "muted", text: tx("Working…") }));
         msg.replaceChildren();
         try {
-          const r = await api("POST", `/widgets/${w.id}/channel/${path}`, { ...values(), ...body?.() });
-          out.replaceChildren(actionText(r, ok, adapter));
+          const typed = values();
+          const r = await api("POST", `/widgets/${w.id}/channel/${path}`, { ...typed, ...body?.() });
+          // Values typed and not saved were what was tried: the saved connection is as it was.
+          const unsaved = Object.keys(typed.secrets).length > 0 || JSON.stringify(typed.settings) !== savedSettings;
+          out.replaceChildren(actionText(r, ok, adapter), ...(unsaved ? [h("p", { class: "small muted", style: "margin:4px 0 0", text: tx("Tried with the values typed here; the saved connection is unchanged until you save.") })] : []));
         } catch (err) {
           out.replaceChildren();
           msg.replaceChildren(errorNotice(err, form));
@@ -611,7 +652,7 @@ function connectionForm(w, c, assistants, adapters) {
         h("legend", { text: tx("State") }),
         h("div", { class: "row" }, badge, write ? switchButton(w, c, adapter, { done: reopen, beforeOn, report: (r) => out.replaceChildren(actionText(r, "", adapter)) }) : null),
         missingLine,
-        h("div", { class: "small status-line" }, firstMessage(c), c.status.lastError ? h("div", { class: "bad" }, tx("Last error, {0}:", fmtDate(c.status.lastErrorAt)), technicalDetails(c.status.lastError)) : null),
+        h("div", { class: "small status-line" }, firstMessage(c), lastErrorLine(c, adapter)),
         write
           ? h(
               "div",

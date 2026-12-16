@@ -136,6 +136,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-event{align-self:center;max-width:min(90%,560px)}
 .chan-event-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .chan-event .delivery{margin-top:0;justify-content:center}
+.ib-msg.withdrawn .ib-msg-body{opacity:.6}
 /* The reply window and what waits or failed: one short line, the whole sentence under Details. */
 .chan-bar-slot:empty{display:none}
 .chan-bar{font-size:.78125rem;color:var(--muted);background:var(--code);border-radius:8px;padding:5px 10px}
