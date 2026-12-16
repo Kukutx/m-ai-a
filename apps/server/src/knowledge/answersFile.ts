@@ -22,9 +22,9 @@ export class AnswersFileError extends Error {
 const notText = () => new AnswersFileError("file_binary", "the file is not text: save it as CSV and import it again");
 
 /**
- * The text of a file, decoded once: UTF-16 by its byte order mark; UTF-8 by its byte order mark (a byte that is not
- * UTF-8 becomes U+FFFD); else UTF-8, else Windows-1252. A spreadsheet (.xlsx and .ods are ZIP archives, old .xls files
- * OLE documents) and a file mostly made of control characters or bytes that are not text are refused.
+ * The text of a file. UTF-16 by its byte order mark; UTF-8 by its byte order mark, a stray byte read as Windows-1252
+ * (an apostrophe pasted from an older program); else UTF-8, else Windows-1252. A spreadsheet (.xlsx and .ods are ZIP
+ * archives, old .xls files OLE documents) and a file mostly made of control characters are refused.
  */
 export function answersFileText(bytes: Uint8Array): string {
   if (!bytes.length) throw new AnswersFileError("file_empty", "the file is empty");
@@ -35,13 +35,13 @@ export function answersFileText(bytes: Uint8Array): string {
   let text: string;
   if (starts(0xff, 0xfe)) text = new TextDecoder("utf-16le").decode(bytes);
   else if (starts(0xfe, 0xff)) text = new TextDecoder("utf-16be").decode(bytes);
-  else if (bytes.includes(0)) throw notText();
-  else if (starts(0xef, 0xbb, 0xbf)) text = new TextDecoder("utf-8").decode(bytes);
   else {
+    if (bytes.includes(0)) throw notText();
+    // A valid file is decoded natively; only one that is not UTF-8 takes a second pass.
     try {
       text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch {
-      text = new TextDecoder("windows-1252").decode(bytes);
+      text = starts(0xef, 0xbb, 0xbf) ? utf8WithStrayBytes(bytes) : new TextDecoder("windows-1252").decode(bytes);
     }
   }
   // Text has few control characters; a file that is mostly made of them is something else.
@@ -53,6 +53,47 @@ export function answersFileText(bytes: Uint8Array): string {
   }
   if (odd > sample.length * 0.02) throw notText();
   return text.replace(/^\uFEFF/, "");
+}
+
+/** Windows-1252's characters for the bytes 0x80 to 0xFF. */
+const CP1252_HIGH = new TextDecoder("windows-1252").decode(Uint8Array.from({ length: 128 }, (_, i) => 128 + i));
+/** The UTF-16 the platform keeps a Uint16Array in. */
+const UTF16 = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1 ? "utf-16le" : "utf-16be";
+
+/**
+ * UTF-8 whose bytes that do not form a UTF-8 character are each read as Windows-1252, in one pass: the UTF-16 units go
+ * into one array (never more than the bytes), decoded once. Overlong forms and surrogates are not UTF-8 either.
+ */
+export function utf8WithStrayBytes(bytes: Uint8Array): string {
+  const out = new Uint16Array(bytes.length);
+  let n = 0;
+  for (let i = 0; i < bytes.length; ) {
+    const b = bytes[i]!;
+    if (b < 0x80) {
+      out[n++] = b;
+      i++;
+      continue;
+    }
+    const size = b >= 0xc2 && b <= 0xdf ? 2 : b >= 0xe0 && b <= 0xef ? 3 : b >= 0xf0 && b <= 0xf4 ? 4 : 0;
+    let ok = size > 0 && i + size <= bytes.length;
+    for (let k = 1; ok && k < size; k++) ok = (bytes[i + k]! & 0xc0) === 0x80;
+    const next = bytes[i + 1]!;
+    if (ok && ((b === 0xe0 && next < 0xa0) || (b === 0xed && next >= 0xa0) || (b === 0xf0 && next < 0x90) || (b === 0xf4 && next >= 0x90))) ok = false;
+    if (!ok) {
+      out[n++] = CP1252_HIGH.charCodeAt(b - 0x80);
+      i++;
+      continue;
+    }
+    let cp = size === 2 ? b & 0x1f : size === 3 ? b & 0x0f : b & 0x07;
+    for (let k = 1; k < size; k++) cp = (cp << 6) | (bytes[i + k]! & 0x3f);
+    if (cp > 0xffff) {
+      cp -= 0x10000;
+      out[n++] = 0xd800 + (cp >> 10);
+      out[n++] = 0xdc00 + (cp & 0x3ff);
+    } else out[n++] = cp;
+    i += size;
+  }
+  return new TextDecoder(UTF16).decode(out.subarray(0, n));
 }
 
 /** A record of the file: its cells, `row` as a spreadsheet numbers it (the first is 1) and `line`, the file line it starts on. */
@@ -122,6 +163,16 @@ export const parseDelimited = (text: string): FileRecord[] => [...records(text, 
 /** The same with a separator given. */
 export const parseRows = (text: string, sep: string): FileRecord[] => [...records(text, sep)];
 
+/** Line ends in a text ("\r\n", "\r" or "\n"), counted without building a list of them (a cell may be the whole file). */
+function lineEnds(t: string): number {
+  let n = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    if (c === 10 || (c === 13 && t.charCodeAt(i + 1) !== 10)) n++;
+  }
+  return n;
+}
+
 /**
  * Records one by one, with their place in the file (a row's line is later than its number when cells above hold line
  * breaks); empty rows are left out. A quotation mark opens a quoted cell only at a cell's start; a doubled one inside
@@ -165,7 +216,7 @@ export function* records(text: string, sep: string): Generator<FileRecord> {
           break;
         }
         cell = parts.join("");
-        line += (cell.match(/\r\n|\r|\n/g) ?? []).length;
+        line += lineEnds(cell);
         // What follows the closing quote up to the separator stays in the cell, as spreadsheet apps read it.
         const end = plainEnd(i);
         cell += text.slice(i, end);

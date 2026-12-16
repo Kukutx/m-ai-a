@@ -13,7 +13,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { answerRows, answersFileDisposition, answersFileText, AnswersFileError, cellText, headerColumns, isHeader, parseDelimited, readAnswersFile, SKIPPED_KEPT } from "../src/knowledge/answersFile.js";
+import { answerRows, answersFileDisposition, answersFileText, AnswersFileError, cellText, headerColumns, isHeader, parseDelimited, readAnswersFile, SKIPPED_KEPT, utf8WithStrayBytes } from "../src/knowledge/answersFile.js";
 import { csvCell, csvFile } from "../src/lib/csv.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -63,12 +63,25 @@ describe("a file of verified answers", () => {
     expect(answersFileText(utf16be("Città?\tSì\n"))).toBe("Città?\tSì\n");
     // "Città?;Sì €" as an older Excel saves it (Windows-1252), not valid UTF-8.
     expect(answersFileText(new Uint8Array([0x43, 0x69, 0x74, 0x74, 0xe0, 0x3f, 0x3b, 0x53, 0xec, 0x20, 0x80]))).toBe("Città?;Sì €");
-    // UTF-8 by its byte order mark, decoded once: a stray byte (a Windows-1252 apostrophe pasted in) becomes U+FFFD, the
-    // rest stays UTF-8.
-    const answer = "All'anagrafe, dal lunedì al venerdì, dalle 9 alle 12, il giovedì anche dalle 15 alle 17.";
-    const stray = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8("question;answer\nDov"), 0x92, ...utf8(`è l'ufficio?;${answer}\n`)]);
-    expect(answersFileText(stray)).toBe(`question;answer\nDov\uFFFDè l'ufficio?;${answer}\n`);
-    expect(readAnswersFile(stray).ok.map((r) => r.question)).toEqual(["Dov\uFFFDè l'ufficio?"]);
+    // UTF-8 by its byte order mark with one stray Windows-1252 apostrophe pasted in: the rest stays UTF-8, the header too.
+    const stray = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8("question;answer\nDov"), 0x92, ...utf8("è?;Qui\n")]);
+    expect(answersFileText(stray)).toBe("question;answer\nDov’è?;Qui\n");
+    expect(readAnswersFile(stray).ok.map((r) => r.question)).toEqual(["Dov’è?"]);
+    // A longer one: Italian letters saved as Windows-1252 among UTF-8 ones, an emoji and a euro sign.
+    const CP: Record<string, number> = { à: 0xe0, è: 0xe8, ì: 0xec, ò: 0xf2, ù: 0xf9, "’": 0x92, "€": 0x80 };
+    const cp = (t: string) => [...t].flatMap((c) => (CP[c] !== undefined ? [CP[c]!] : [...utf8(c)]));
+    const rows = Array.from({ length: 300 }, (_, i) => [`Città ${i}: dov’è l’ufficio?`, `Sì, è aperto lunedì 😀 e costa 5 €; più tardi no.`]);
+    const mixed = new Uint8Array([
+      0xef, 0xbb, 0xbf,
+      ...rows.flatMap(([q, a], i) => [...(i % 2 ? cp(q!) : utf8(q!)), 0x09, ...utf8(a!.slice(0, 10)), ...cp(a!.slice(10)), 0x0a]),
+    ]);
+    expect(answersFileText(mixed)).toBe(rows.map(([q, a]) => `${q}\t${a}\n`).join(""));
+    expect(readAnswersFile(mixed).ok.map((r) => [r.question, r.answer])).toEqual(rows);
+    // Valid UTF-8 comes out as the native decoder gives it, characters of four bytes too.
+    const valid = "Perché 😀 costa 5 € — 常见问题 ✓\n".repeat(50);
+    expect(utf8WithStrayBytes(utf8(valid))).toBe(valid);
+    // An encoded surrogate and an overlong form are not UTF-8: each of their bytes is read as Windows-1252.
+    expect(utf8WithStrayBytes(new Uint8Array([0x61, 0xed, 0xa0, 0x80, 0x62, 0xe0, 0x80, 0x80]))).toBe("a\u00ed\u00a0\u20acb\u00e0\u20ac\u20ac");
   });
 
   it("reads the worst 5 MB files in well under a second", () => {
@@ -89,8 +102,9 @@ describe("a file of verified answers", () => {
       return b;
     };
     const times = {
-      // A byte order mark, then bytes that are not UTF-8 everywhere (a’a’… read as Windows-1252 before 1.0.52).
+      // A byte order mark, then bytes that are not UTF-8 everywhere: a’a’a’ rows, and nothing but 0x92.
       bomStray: time(fill([0xef, 0xbb, 0xbf], [0x61, 0x92, 0x61, 0x92, 0x61, 0x92, 0x0a])),
+      bomAllStray: time(fill([0xef, 0xbb, 0xbf], [0x92])),
       // No byte order mark and not UTF-8: Windows-1252, a short row per line.
       cp1252Rows: time(fill([], [0x51, 0x92, 0x3b, 0x41, 0x0a])),
       // Rows of one cell, all left out.
