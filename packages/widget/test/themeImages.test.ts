@@ -3,6 +3,7 @@
 // above the greeting. Each set and unset, an address the widget may not show, and an image that cannot be loaded.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/app.js";
+import { STYLES } from "../src/styles.js";
 import { languageFile } from "./language-files.js";
 
 type Json = Record<string, unknown>;
@@ -340,6 +341,15 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
     expect(src.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
     return decodeURIComponent(src.slice(src.indexOf(",") + 1));
   };
+
+  it("sits on a white disc in a header in the accent (1.0.52), not on a tint of the accent", () => {
+    const rule = STYLES.match(/:host\(\[data-ga-header=solid\]\) \.ga-avatar-own \.ga-look-img\.ga-in-accent\{([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    const background = [...rule![1]!.matchAll(/(?:^|;)background:([^;]+)/g)].map((m) => m[1]);
+    // The last declaration wins: white, whatever the accent and the colour scheme.
+    expect(background.at(-1)).toBe("#fff");
+    expect(rule![1]).not.toContain("color-mix");
+  });
 
   it("is shown in the widget's accent, in the header, beside answers and above the greeting, read once", async () => {
     const header = onApi("mark.svg");
