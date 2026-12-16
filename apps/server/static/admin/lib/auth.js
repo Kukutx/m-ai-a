@@ -4,7 +4,7 @@ import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
 import { RETURNING_KEY, WAY_KEY, passwordForm, signInCard, stepHead } from "./signin.js";
-import { changeIdentity, cookieSession, handOver, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, probe, sessionHeaders, signInMethods, useSession } from "./session.js";
+import { changeIdentity, cookieSession, forgetKept, handOver, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, probe, sessionHeaders, signInMethods, useSession } from "./session.js";
 import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, setBrand, showError, signedInHere } from "./ui.js";
 
 export let me = null;
@@ -359,10 +359,11 @@ async function resumed(before, dlg, quiet = false) {
   const next = await api("GET", "/me");
   if (!sameIdentity(before, next)) {
     // The same person whose role or sites changed, with something typed: the page reloads for them, as for a changed
-    // role found by a request, so the browser asks first and Stay keeps what was typed.
+    // role found by a request, so the browser asks first and Stay keeps what was typed. What modules kept is forgotten;
+    // their requests on the way are theirs and go on, so a save already sent still answers after Stay.
     if (samePerson(before, next) && hasUnsaved()) {
       dlg?.close();
-      changeIdentity();
+      forgetKept();
       location.reload();
       return;
     }

@@ -106,6 +106,17 @@ describe("a request of whoever is signed in", () => {
     sent[0]!.answer({ status: 200, body: { id: "usr_b" } });
     expect(await outcome(asked)).toMatchObject({ value: { data: { id: "usr_b" } } });
   });
+
+  it("the same person whose role or sites changed: each module forgets, and their request on its way still answers", async () => {
+    let forgot = 0;
+    session.onIdentityChange(() => forgot++);
+    const asked = session.requestAs("/v1/admin/sources", { method: "POST" }, (r: { json: () => unknown }) => r.json());
+    session.forgetKept();
+    expect(forgot).toBe(1);
+    expect(sent[0]!.init.signal!.aborted).toBe(false);
+    sent[0]!.answer({ status: 201, body: { id: "src_saved" } });
+    expect(await outcome(asked)).toMatchObject({ value: { data: { id: "src_saved" } } });
+  });
 });
 
 describe("api() on the browser's console session", () => {

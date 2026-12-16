@@ -300,6 +300,109 @@ test("the same person signed in again after their sites were widened, with somet
   await expect(field).toHaveCount(0);
 });
 
+/** The knowledge form opened from Knowledge, with a manual source's name typed. */
+async function typedSource(page, name) {
+  await page.getByRole("button", { name: "Add knowledge" }).click();
+  const form = page.locator("dialog[open] form").filter({ has: page.locator('input[name="name"]') });
+  await form.locator('select[name="type"]').selectOption("manual");
+  await form.locator('input[name="name"]').fill(name);
+  return form;
+}
+const sourcesNamed = async (name) => (await withTestDatabase((sql) => sql`SELECT count(*)::int AS n FROM knowledge_sources WHERE name = ${name}`, preview.database))[0].n;
+
+test("a tab's own sign-in ends while someone else of the organization is in the cookie: what was typed there is not kept for them", async ({ page, context, request, baseURL }) => {
+  allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
+  const p1 = await editorWithPassword(request, baseURL);
+  const p2 = await editorWithPassword(request, baseURL);
+  const prompts = [];
+  page.on("dialog", (d) => {
+    prompts.push(d.type());
+    return d.dismiss();
+  });
+  // p1 signs in in this tab, on their own sign-in (not the cookie), and types a draft.
+  await passwordSignIn(page, p1);
+  expect(await page.evaluate((k) => !!sessionStorage.getItem(k), KEY)).toBe(true);
+  await page.evaluate(() => (location.hash = "#/knowledge"));
+  await expect(title(page)).toHaveText(/Knowledge/);
+  const draft = `Typed by the one before ${Date.now()}`;
+  const form = await typedSource(page, draft);
+
+  // p2 signs in in this browser (the cookie); p1's own sign-in ends; p1 clicks Add.
+  await cookieOf(context, baseURL, p2);
+  await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = (SELECT id FROM console_users WHERE email = ${p1})`, preview.database);
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+
+  // The console is drawn for p2 without asking, and p1's draft is gone: nothing of it can be saved as p2.
+  await expect(named(page)).toHaveText(p2);
+  expect((await pageApi(page, "GET", "/me")).email).toBe(p2);
+  await expect(page.locator('dialog[open] input[name="name"]')).toHaveCount(0);
+  expect(prompts).toEqual([]);
+  expect(await sourcesNamed(draft)).toBe(0);
+});
+
+test("the same person's save sent on their new session while the page asks who they are now still answers after Stay", async ({ page, context, request, baseURL }) => {
+  allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
+  await english(page);
+  const email = await editorWithPassword(request, baseURL);
+  const id = (await (await admin(request, "GET", "/users")).json()).find((u) => u.email === email).id;
+  const assistantId = (await (await admin(request, "POST", "/assistants", { name: "Save on the way" })).json()).id;
+  const site = (await (await admin(request, "POST", "/widgets", { assistantId, name: "One site" })).json()).widget.id;
+  const prompts = [];
+  page.on("dialog", (d) => {
+    prompts.push(d.type());
+    return d.dismiss();
+  });
+  await cookieOf(context, baseURL, email);
+  await page.goto("/admin/#/knowledge");
+  await expect(title(page)).toHaveText(/Knowledge/);
+  const draft = `Saved while the page asked ${Date.now()}`;
+  const form = await typedSource(page, draft);
+  // Something a module kept for the page drawn before (readiness notes shown after a save).
+  const SHOWN = "m-ai-a-admin-readiness-shown";
+  await page.evaluate((k) => sessionStorage.setItem(k, JSON.stringify({ wgt_drawn_before: 1 })), SHOWN);
+
+  // Their sites are narrowed and they sign in again elsewhere. The page's question who they are now is held; Add is
+  // clicked meanwhile and reaches the server on the new session; its answer is held until after the browser's prompt.
+  expect((await admin(request, "PATCH", `/users/${id}`, { widgetScope: [site] })).status()).toBe(200);
+  await cookieOf(context, baseURL, email);
+  const gate = () => {
+    let open = () => {};
+    const done = new Promise((r) => (open = r));
+    return { done, open };
+  };
+  const [meHeld, meGo, saveSent, saveGo] = [gate(), gate(), gate(), gate()];
+  let holdMe = true;
+  await page.route("**/v1/admin/me", async (route) => {
+    if (!holdMe) return route.continue();
+    holdMe = false;
+    meHeld.open();
+    await meGo.done;
+    await route.continue().catch(() => {});
+  });
+  await page.route("**/v1/admin/sources", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const res = await route.fetch();
+    saveSent.open();
+    await saveGo.done;
+    await route.fulfill({ response: res }).catch(() => {});
+  });
+  await lookAgain(page);
+  await meHeld.done;
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await saveSent.done;
+  meGo.open();
+  await expect.poll(() => prompts).toEqual(["beforeunload"]);
+  saveGo.open();
+
+  // Stay: the save answers, and the page says so (the form closes, nothing is left unsaved).
+  await expect(form).toHaveCount(0);
+  expect(await page.evaluate(() => import("/admin/lib/ui.js").then((ui) => ui.hasUnsaved()))).toBe(false);
+  expect(await sourcesNamed(draft)).toBe(1);
+  // What was kept for the page drawn before is forgotten.
+  expect(await page.evaluate((k) => sessionStorage.getItem(k), SHOWN)).toBeNull();
+  expect(prompts).toEqual(["beforeunload"]);
+});
+
 test("a tab whose key ended and that finds someone else of the organization in the cookie starts afresh for them", async ({ page, context, request, baseURL }) => {
   allowConsoleError(page, /status of 401 .*\/v1\/admin\//);
   const mine = await freshKey(request);
