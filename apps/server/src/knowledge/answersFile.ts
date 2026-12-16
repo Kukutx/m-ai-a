@@ -255,26 +255,31 @@ export interface AnswersFileRows {
 
 /**
  * Question and answer pairs of the records, and the rows left out with why. A first row naming the columns is skipped
- * and says where the question and the answer are; without one they are the first two cells, and a row with more is
- * left out (its cells would be read in the wrong places). Valid rows past `max` are counted, not kept: a file of more
+ * and says where the question and the answer are, and a row with a cell past the columns it names is left out; without
+ * one they are the first two cells, and a row with more is left out (its cells would be read in the wrong places). Valid rows past `max` are counted, not kept: a file of more
  * is refused whole, so nothing more of it is built.
  */
 export function answerRows(recs: Iterable<FileRecord>, max = Infinity): AnswersFileRows {
   const out: AnswersFileRows = { ok: [], okCount: 0, skipped: [], skippedCount: 0 };
   let columns: { question: number; answer: number } | null = null;
+  /** The cells a row may fill: those the first row names, or the first two. */
+  let width = 2;
   let first = true;
   for (const r of recs) {
     if (first) {
       first = false;
       columns = headerColumns(r.cells);
-      if (columns) continue;
+      if (columns) {
+        width = Math.max(filled(r.cells), columns.question + 1, columns.answer + 1);
+        continue;
+      }
     }
     const question = cellText(r.cells[columns?.question ?? 0]);
     const answer = cellText(r.cells[columns?.answer ?? 1]);
     let code: VerifiedAnswerFileSkip["code"] | null = null;
     let params: VerifiedAnswerFileSkip["params"] | undefined;
     if (r.unclosed) code = "unclosed_quote";
-    else if (!columns && filled(r.cells) > 2) code = "extra_columns";
+    else if (filled(r.cells) > width) [code, params] = ["extra_columns", columns ? { columns: width } : undefined];
     else if (!question) code = "question_missing";
     else if (!answer) code = "answer_missing";
     else if (NOT_TEXT_CHARS.test(question) || NOT_TEXT_CHARS.test(answer)) code = "not_text";

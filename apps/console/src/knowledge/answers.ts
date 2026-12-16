@@ -61,7 +61,9 @@ export function skipReason({ t, lang }: Words, s: Pick<VerifiedAnswerFileSkip, "
     case "not_text":
       return t("it holds characters that are not text");
     case "extra_columns":
-      return t("more than two columns: add a first row that names the question and answer columns, or remove the others");
+      return s.params && "columns" in s.params
+        ? t("a cell past the {0} columns the first row names: remove it, or name its column in the first row", num(s.params.columns))
+        : t("more than two columns: add a first row that names the question and answer columns, or remove the others");
     case "duplicate_question":
       return s.params && "row" in s.params ? t("the same question is in row {0}, which was imported instead", num(s.params.row)) : t("the same question is in a later row, which was imported instead");
     default:

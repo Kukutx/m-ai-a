@@ -94,7 +94,7 @@ describe("a file of verified answers", () => {
     ]);
   });
 
-  it("reads the columns a first row names; without one, a row of more than two cells is left out", () => {
+  it("reads the columns a first row names, and leaves out a row with a cell past them; without one, past the first two", () => {
     expect(headerColumns(["id", "domanda", "risposta"])).toEqual({ question: 1, answer: 2 });
     expect(headerColumns(["Answer", "Question"])).toEqual({ question: 1, answer: 0 });
     expect(headerColumns(["Domanda", "Testo"])).toEqual({ question: 0, answer: 1 });
@@ -106,6 +106,14 @@ describe("a file of verified answers", () => {
       { row: 1, line: 1, code: "extra_columns" },
       { row: 2, line: 2, code: "extra_columns" },
     ]);
+    // With a first row naming two columns, a third cell is not dropped silently; an empty one is no cell.
+    const named = readAnswersFile(utf8("domanda;risposta\nOrari?;Lun-Ven 9-12; Sab 9-11\nDove?;Qui;\n"));
+    expect(named.ok.map((r) => [r.question, r.answer])).toEqual([["Dove?", "Qui"]]);
+    expect(named.skipped).toEqual([{ row: 2, line: 2, code: "extra_columns", params: { columns: 2 } }]);
+    // A column the first row names and the import does not read is no extra cell.
+    expect(readAnswersFile(utf8("note;domanda;risposta\nvedi sito;Orari?;9-12\n")).ok.map((r) => [r.question, r.answer])).toEqual([["Orari?", "9-12"]]);
+    // A first row naming the question alone: the answer is the next column, and a cell past it is extra.
+    expect(readAnswersFile(utf8("domanda;\nOrari?;9-12;x\nDove?;Qui\n")).skipped).toEqual([{ row: 2, line: 2, code: "extra_columns", params: { columns: 2 } }]);
   });
 
   it("keeps the first rows left out and counts the rest, and builds no valid row past the limit", () => {
@@ -271,9 +279,10 @@ describe.skipIf(!DB)("verified answers as files (postgres)", () => {
     expect(none.status).toBe(400);
   });
 
-  it("saves a file of more rows than one transaction holds in batches, all of them", async () => {
+  it("saves a file of more rows than one transaction holds in batches, all of them, up to the limit exactly", async () => {
     const src = (await admin("POST", "/sources", { name: "Batches", type: "answers" }, 201)).id;
-    const rows = VERIFIED_IMPORT_ROWS_MAX + 2;
+    // As many as a file may hold (one more is refused above): two batches.
+    const rows = ANSWERS_FILE_ROWS_MAX;
     const text = Array.from({ length: rows }, (_, i) => `Batch question ${i}?;Batch answer ${i}.`).join("\n");
     const r = await request(adminKey, "POST", `/sources/${src}/answers/import-file`, { form: fileForm(text) });
     expect(await r.json()).toEqual({ created: rows, updated: 0, unchanged: 0, skipped: [], skippedCount: 0 });
@@ -281,12 +290,15 @@ describe.skipIf(!DB)("verified answers as files (postgres)", () => {
     // Importing it again changes nothing: a stopped import is completed this way.
     const again = await request(adminKey, "POST", `/sources/${src}/answers/import-file`, { form: fileForm(text) });
     expect(await again.json()).toEqual({ created: 0, updated: 0, unchanged: rows, skipped: [], skippedCount: 0 });
-  });
+    // 2000 rows, twice: some 25 s on a laptop's test database.
+  }, 90_000);
 
-  it("embeds a batch's new rows in one call, and rows already indexed in none", async () => {
+  it("embeds a batch's new rows together, a request's worth at a time, each with its own vector, and rows already indexed not again", async () => {
     const calls: number[] = [];
     const ingest = s.ingest as { embeddings: unknown };
-    ingest.embeddings = { id: "fake", model: "answers-model", embed: async (texts: string[]) => (calls.push(texts.length), texts.map(() => [1, 0, 0])) };
+    // A vector of its own for each text (its row's number), so a vector given to another row shows.
+    const own = (t: string) => [Number(/\d+/.exec(t)![0]), 1, 2];
+    ingest.embeddings = { id: "fake", model: "answers-model", batchSize: 64, embed: async (texts: string[]) => (calls.push(texts.length), texts.map(own)) };
     try {
       const src = (await admin("POST", "/sources", { name: "Embedded", type: "answers" }, 201)).id;
       const rows = VERIFIED_IMPORT_ROWS_MAX + 2;
@@ -294,11 +306,13 @@ describe.skipIf(!DB)("verified answers as files (postgres)", () => {
       const text = Array.from({ length: rows }, (_, i) => row(i)).join("\n");
       const send = async (t: string) => (await request(adminKey, "POST", `/sources/${src}/answers/import-file`, { form: fileForm(t) })).json();
       expect(await send(text)).toMatchObject({ created: rows });
-      expect(calls).toEqual([VERIFIED_IMPORT_ROWS_MAX, 2]);
-      const [vectors] = await sql<{ n: number }[]>`
-        SELECT count(*)::int AS n FROM chunks c JOIN documents d ON d.id = c.document_id
+      // Batch 1: 1000 texts in requests of 64; batch 2: the last two.
+      expect(calls).toEqual([...Array(15).fill(64), 40, 2]);
+      const stored = await sql<{ title: string; v: string }[]>`
+        SELECT d.title, c.embedding::text AS v FROM chunks c JOIN documents d ON d.id = c.document_id
         WHERE d.source_id = ${src} AND c.embedding_model = 'answers-model' AND c.embedding IS NOT NULL`;
-      expect(vectors!.n).toBe(rows);
+      expect(stored).toHaveLength(rows);
+      expect(stored.filter((c) => JSON.stringify(JSON.parse(c.v)) !== JSON.stringify(own(c.title)))).toEqual([]);
       // The same file again embeds nothing; one changed row is embedded alone.
       calls.length = 0;
       expect(await send(text)).toMatchObject({ unchanged: rows });
@@ -308,6 +322,25 @@ describe.skipIf(!DB)("verified answers as files (postgres)", () => {
     } finally {
       ingest.embeddings = null;
     }
+  });
+
+  it("says what it saved when a later batch fails, and importing the file again finishes it", async () => {
+    const src = (await admin("POST", "/sources", { name: "Stops midway", type: "answers" }, 201)).id;
+    const rows = VERIFIED_IMPORT_ROWS_MAX + 2;
+    const text = Array.from({ length: rows }, (_, i) => `Stop question ${i}?;Stop answer ${i}.`).join("\n");
+    // The second batch fails in the database.
+    await sql.unsafe(`CREATE FUNCTION stop_import() RETURNS trigger AS $$ BEGIN IF NEW.question = 'Stop question ${rows - 1}?' THEN RAISE EXCEPTION 'stopped'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER stop_import BEFORE INSERT ON verified_answers FOR EACH ROW EXECUTE FUNCTION stop_import();`);
+    try {
+      const r = await request(adminKey, "POST", `/sources/${src}/answers/import-file`, { form: fileForm(text) });
+      expect(r.status).toBe(500);
+      expect((await r.json()).error).toMatchObject({ code: "import_incomplete", details: { created: VERIFIED_IMPORT_ROWS_MAX, updated: 0, unchanged: 0, cause: "internal_error" } });
+      expect(await admin("GET", `/sources/${src}/answers`)).toHaveLength(VERIFIED_IMPORT_ROWS_MAX);
+    } finally {
+      await sql.unsafe("DROP TRIGGER stop_import ON verified_answers; DROP FUNCTION stop_import();");
+    }
+    const again = await request(adminKey, "POST", `/sources/${src}/answers/import-file`, { form: fileForm(text) });
+    expect(await again.json()).toEqual({ created: 2, updated: 0, unchanged: VERIFIED_IMPORT_ROWS_MAX, skipped: [], skippedCount: 0 });
   });
 
   it("lists the earlier of two rows with the same first question line, and imports the later", async () => {

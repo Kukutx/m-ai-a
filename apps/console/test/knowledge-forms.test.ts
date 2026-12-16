@@ -197,5 +197,6 @@ describe("verified answers", () => {
     expect(skipReason(w, { code: "question_missing" })).toBe("no question");
     expect(skipReason(w, { code: "duplicate_question", params: { row: 1200 } })).toBe("the same question is in row 1,200, which was imported instead");
     expect(skipReason(w, { code: "extra_columns" })).toMatch(/^more than two columns/);
+    expect(skipReason(w, { code: "extra_columns", params: { columns: 3 } })).toBe("a cell past the 3 columns the first row names: remove it, or name its column in the first row");
   });
 });

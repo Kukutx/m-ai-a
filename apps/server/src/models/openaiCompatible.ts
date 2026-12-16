@@ -288,13 +288,35 @@ export function embeddingsBatchWarning(batch: number | undefined, setting: strin
   return `${setting} is ${batch}: an embeddings answer is read up to 256 MiB, room for ${most} large vectors; with more texts per request, an answer of long vectors fails as too large. Set ${most} or less if it does`;
 }
 
+/**
+ * The vectors of one embeddings answer, each at the place its `index` names (by position when the server gives none).
+ * An answer with another count than the texts sent, or with an index missing, repeated or out of range, is refused as
+ * the request failing: matched by position, its vectors would go to other texts.
+ */
+export function vectorsByIndex(data: { index?: number; embedding?: unknown }[] | undefined, count: number): number[][] {
+  const items = Array.isArray(data) ? data : [];
+  const out: number[][] = new Array(count);
+  let placed = 0;
+  items.forEach((d, i) => {
+    const at = d.index ?? i;
+    if (Number.isInteger(at) && at >= 0 && at < count && !out[at] && Array.isArray(d.embedding)) {
+      out[at] = d.embedding as number[];
+      placed++;
+    }
+  });
+  if (items.length !== count || placed !== count) throw new ModelError(`embeddings answered ${placed} usable vectors of ${items.length} for ${count} texts`, false);
+  return out;
+}
+
 export class OpenAICompatibleEmbeddings implements EmbeddingModel {
   readonly id: string;
   readonly model: string;
   readonly baseUrl: string;
   readonly privateOverride: boolean | undefined;
   readonly region: Region | undefined;
+  readonly batchSize: number;
   constructor(private readonly o: Omit<OpenAICompatibleOptions, "requiresKey" | "vision"> & { batchSize?: number | undefined }) {
+    this.batchSize = o.batchSize ?? 64;
     this.id = o.id;
     this.model = o.model;
     this.baseUrl = o.baseUrl;
@@ -305,7 +327,7 @@ export class OpenAICompatibleEmbeddings implements EmbeddingModel {
   async embed(texts: string[], signal?: AbortSignal): Promise<number[][]> {
     if (texts.length === 0) return [];
     const out: number[][] = [];
-    const size = this.o.batchSize ?? 64;
+    const size = this.batchSize;
     for (let i = 0; i < texts.length; i += size) {
       const batch = texts.slice(i, i + size);
       const res = await fetch(`${this.o.baseUrl.replace(/\/$/, "")}/embeddings`, {
@@ -322,9 +344,8 @@ export class OpenAICompatibleEmbeddings implements EmbeddingModel {
         const text = await errorText(res);
         throw new ModelError(`embeddings ${res.status}: ${text.slice(0, 300)}`, isRetryableStatus(res.status), res.status);
       }
-      const json = JSON.parse(await readText(res, embeddingsAnswerBytes(batch.length))) as { data: { index: number; embedding: number[] }[] };
-      const sorted = [...json.data].sort((a, b) => a.index - b.index);
-      for (const d of sorted) out.push(d.embedding);
+      const json = JSON.parse(await readText(res, embeddingsAnswerBytes(batch.length))) as { data?: { index?: number; embedding?: unknown }[] };
+      out.push(...vectorsByIndex(json.data, batch.length));
     }
     return out;
   }

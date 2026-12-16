@@ -15,19 +15,25 @@ const admin = async (request, method, path, data) => {
   return res.status() === 204 ? null : res.json();
 };
 
+const server = join(import.meta.dirname, "..", "apps", "server");
+
+/** Runs `fn` with a connection to the preview's database. */
+async function withDatabase(fn) {
+  const postgres = (await import(pathToFileURL(createRequire(join(server, "package.json")).resolve("postgres")).href)).default;
+  const sql = postgres(preview.database, { max: 1, onnotice: () => {} });
+  try {
+    return await fn(sql);
+  } finally {
+    await sql.end();
+  }
+}
+
 /** A session of a new person with this role, as the sign-in would give it (no password to type). */
 async function sessionOf(request, role) {
   const email = `${role}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
   const { id } = await admin(request, "POST", "/users", { email, name: `${role[0].toUpperCase()}${role.slice(1)} Example`, role });
-  const server = join(import.meta.dirname, "..", "apps", "server");
-  const postgres = (await import(pathToFileURL(createRequire(join(server, "package.json")).resolve("postgres")).href)).default;
   const { createLoginCode, redeemLoginCode } = await import(pathToFileURL(join(server, "dist", "auth", "console.js")).href);
-  const sql = postgres(preview.database, { max: 1, onnotice: () => {} });
-  try {
-    return (await redeemLoginCode(sql, await createLoginCode(sql, id), 1, { ip: null, userAgent: "e2e" })).token;
-  } finally {
-    await sql.end();
-  }
+  return withDatabase(async (sql) => (await redeemLoginCode(sql, await createLoginCode(sql, id), 1, { ip: null, userAgent: "e2e" })).token);
 }
 
 /** Opens Knowledge signed in with a credential (the admin key, or a person's session), in English unless told. */
@@ -346,6 +352,39 @@ test.describe("Knowledge, computer", () => {
         expect.objectContaining({ id: saved.id, question: "When is the e2e desk open?\nE2E desk hours", answer: "From nine to one, Monday to Friday.", revision: other.revision + 1 }),
       ]);
     } finally {
+      await admin(request, "DELETE", `/sources/${s.id}`);
+    }
+  });
+
+  test("an import that stops after a batch says how many rows it saved; importing the file again finishes it", async ({ page, request }) => {
+    // Two imports of 1002 rows.
+    test.setTimeout(120_000);
+    const s = await admin(request, "POST", "/sources", { name: "E2E stops midway", type: "answers", url: null, access: ["public"], maxPages: 1 });
+    // The stop is made on purpose (the second batch fails in the database); the browser logs the 500 response.
+    allowConsoleError(page, /status of 500/);
+    const file = {
+      name: "answers.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(Array.from({ length: 1002 }, (_, i) => `E2E stop question ${i}?,E2E stop answer ${i}.`).join("\n")),
+    };
+    try {
+      await withDatabase((sql) =>
+        sql.unsafe(`CREATE OR REPLACE FUNCTION e2e_stop_import() RETURNS trigger AS $$ BEGIN IF NEW.question = 'E2E stop question 1001?' THEN RAISE EXCEPTION 'stopped'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql;
+          DROP TRIGGER IF EXISTS e2e_stop_import ON verified_answers;
+          CREATE TRIGGER e2e_stop_import BEFORE INSERT ON verified_answers FOR EACH ROW EXECUTE FUNCTION e2e_stop_import();`),
+      );
+      await openKnowledge(page);
+      await sourceRow(page, "E2E stops midway").getByRole("button", { name: "Answers", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "E2E stops midway · verified answers" });
+      await dialog.locator('input[type="file"]').setInputFiles(file);
+      // 1002 rows take some seconds.
+      await expect(dialog.getByText("1,000 rows saved, then the import stopped. Import the same file again to finish", { exact: false })).toBeVisible({ timeout: 60_000 });
+      await expect(dialog.getByText("E2E stop question 999?")).toBeVisible();
+      await withDatabase((sql) => sql.unsafe("DROP TRIGGER e2e_stop_import ON verified_answers; DROP FUNCTION e2e_stop_import();"));
+      await dialog.locator('input[type="file"]').setInputFiles(file);
+      await expect(dialog.getByText("Import finished: 2 new answers and 1,000 answers unchanged.")).toBeVisible({ timeout: 60_000 });
+    } finally {
+      await withDatabase((sql) => sql.unsafe("DROP TRIGGER IF EXISTS e2e_stop_import ON verified_answers; DROP FUNCTION IF EXISTS e2e_stop_import();"));
       await admin(request, "DELETE", `/sources/${s.id}`);
     }
   });

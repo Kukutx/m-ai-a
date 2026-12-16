@@ -32,9 +32,8 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
   const queryClient = useQueryClient();
   const rights = useKnowledgeRights();
   const f = formats(lang);
-  const docsKey = key("sources", s.id, "documents");
   const docs = useInfiniteQuery({
-    queryKey: docsKey,
+    queryKey: key("sources", s.id, "documents"),
     queryFn: ({ pageParam, signal }) => api<KnowledgeDocument[]>(`/v1/admin/sources/${s.id}/documents?limit=${PAGE}&offset=${pageParam}`, { signal }),
     initialPageParam: 0,
     getNextPageParam: (last, pages) => (last.length === PAGE ? pages.reduce((n, p) => n + p.length, 0) : undefined),
@@ -68,7 +67,7 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
   const close = () => guard.leave(finish);
   const refresh = async () => {
     changed.current = true;
-    await queryClient.invalidateQueries({ queryKey: docsKey });
+    await queryClient.invalidateQueries({ queryKey: key("sources", s.id, "documents") });
   };
 
   return (

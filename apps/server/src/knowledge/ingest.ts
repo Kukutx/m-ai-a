@@ -9,7 +9,7 @@ import type { SourceSyncError, SourceSyncNote } from "@m-ai-a/protocol";
 import { recordAudit } from "../lib/audit.js";
 import { sha256Hex } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
-import type { EmbeddingModel } from "../models/types.js";
+import { ModelError, type EmbeddingModel } from "../models/types.js";
 import { CHUNKER_VERSION, chunkText } from "./chunk.js";
 import { extractDocument, parseLlmsTxt, UnsupportedDocumentError } from "./extract.js";
 import { crawl, crawlScope, fetchRobots, inScope, normalizeUrl, RobotsUnreachable, robotsAllows } from "./crawl.js";
@@ -31,6 +31,8 @@ export interface IngestDeps {
   secretsKey?: Buffer;
   /** Pause between the requests of an api source sync (ms). */
   apiPageDelayMs?: number;
+  /** Waits before each new try of an embeddings request refused for a while (prepareDocuments); tests shorten them. */
+  embedRetryMs?: readonly number[];
 }
 
 export interface DocumentPayload {
@@ -134,13 +136,33 @@ export async function prepareDocument(deps: Pick<IngestDeps, "embeddings" | "log
   return { hash: documentHash(doc), model: deps.embeddings?.model ?? null, chunks, vectors: await embedChunks(deps, doc, chunks) };
 }
 
+/** Waits before each new try of an embeddings request refused for a while (429, 5xx, a dropped connection): 7 s at most. */
+const EMBED_RETRY_MS = [1000, 2000, 4000];
+
+/** One request's worth of texts embedded, tried again after a temporary refusal; a vector per text or it throws. */
+async function embedTrying(model: EmbeddingModel, texts: string[], waits: readonly number[]): Promise<number[][]> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const made = await model.embed(texts);
+      if (made.length !== texts.length) throw new ModelError(`embeddings answered ${made.length} vectors for ${texts.length} texts`, false);
+      return made;
+    } catch (err) {
+      const wait = waits[attempt];
+      const temporary = (err instanceof ModelError && err.retryable) || (err instanceof TypeError && /fetch failed/i.test(err.message));
+      if (wait === undefined || !temporary) throw err;
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+}
+
 /**
- * prepareDocument for many documents with one embeddings call for all their chunks (the model sends it in its own
- * batches), so a file of answers takes a request per batch of texts, not one per row. When the call fails, every
- * chunk is stored without a vector, as in embedChunks: keyword search works, and the backfill embeds them later.
+ * prepareDocument for many documents, their chunks embedded together a request's worth at a time (the model's
+ * batchSize), so a file of answers takes a request per batch of texts, not one per row. A request refused for a while
+ * is tried again; one that still fails leaves its chunks without vectors, as in embedChunks (keyword search works,
+ * and the backfill embeds them later), and the vectors of the other requests are kept.
  */
 export async function prepareDocuments(
-  deps: Pick<IngestDeps, "embeddings" | "log">,
+  deps: Pick<IngestDeps, "embeddings" | "log" | "embedRetryMs">,
   docs: Pick<DocumentPayload, "externalId" | "title" | "url" | "content">[],
 ): Promise<PreparedDocument[]> {
   const model = deps.embeddings?.model ?? null;
@@ -148,12 +170,14 @@ export async function prepareDocuments(
   const texts = deps.embeddings ? docs.flatMap((d, i) => chunked[i]!.map((c) => embeddedText(c.heading, d.title, c.content))) : [];
   const unique = [...new Set(texts)];
   const vectors = new Map<string, number[]>();
-  if (unique.length) {
+  const size = Math.max(1, deps.embeddings?.batchSize ?? 64);
+  for (let i = 0; i < unique.length; i += size) {
+    const part = unique.slice(i, i + size);
     try {
-      const made = await deps.embeddings!.embed(unique);
-      unique.forEach((t, i) => made[i] && vectors.set(t, made[i]));
+      const made = await embedTrying(deps.embeddings!, part, deps.embedRetryMs ?? EMBED_RETRY_MS);
+      part.forEach((t, k) => vectors.set(t, made[k]!));
     } catch (err) {
-      deps.log.warn({ err, docs: docs.length }, "embedding failed; storing chunks without new vectors");
+      deps.log.warn({ err, texts: part.length }, "embedding failed; storing these chunks without vectors for the backfill");
     }
   }
   let at = 0;

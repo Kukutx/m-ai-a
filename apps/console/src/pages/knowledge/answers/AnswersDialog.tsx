@@ -55,8 +55,7 @@ export function AnswersDialog({ source: s, onClose, onCloseAutoFocus }: { source
   const key = useQueryKey();
   const queryClient = useQueryClient();
   const rights = useKnowledgeRights();
-  const answersKey = key("sources", s.id, "answers");
-  const answers = useQuery({ queryKey: answersKey, queryFn: ({ signal }) => api<VerifiedAnswer[]>(`/v1/admin/sources/${s.id}/answers`, { signal }) });
+  const answers = useQuery({ queryKey: key("sources", s.id, "answers"), queryFn: ({ signal }) => api<VerifiedAnswer[]>(`/v1/admin/sources/${s.id}/answers`, { signal }) });
   const [view, setView] = React.useState<View>({ kind: "list" });
   const [opened, setOpened] = React.useState<Draft>(EMPTY);
   const [draft, setDraft] = React.useState<Draft>(EMPTY);
@@ -89,7 +88,7 @@ export function AnswersDialog({ source: s, onClose, onCloseAutoFocus }: { source
   };
   const refresh = async () => {
     changed.current = true;
-    await queryClient.invalidateQueries({ queryKey: answersKey });
+    await queryClient.invalidateQueries({ queryKey: key("sources", s.id, "answers") });
   };
 
   React.useEffect(() => {
@@ -318,6 +317,11 @@ function ImportFile({ source: s, onImported }: { source: KnowledgeSource; onImpo
     onSuccess: async (r) => {
       if (r.created || r.updated) await onImported();
     },
+    // Stopped after some batches were saved: the list shows them.
+    onError: async (err) => {
+      const d = incomplete(err);
+      if (d && (d.created || d.updated)) await onImported();
+    },
   });
   const r = load.data;
   const saved = r ? r.created + r.updated + r.unchanged : 0;
@@ -382,7 +386,15 @@ function ImportFile({ source: s, onImported }: { source: KnowledgeSource; onImpo
   );
 }
 
-/** A file refused whole: a spreadsheet or binary file, too many rows, or the console's words for the error. */
+/** What an import that stopped after some batches saved (`import_incomplete`), else null. */
+function incomplete(error: unknown): { created: number; updated: number; unchanged: number } | null {
+  if (!(error instanceof ApiError) || error.code !== "import_incomplete") return null;
+  const d = (error.details ?? {}) as Record<string, unknown>;
+  const n = (v: unknown) => (typeof v === "number" ? v : 0);
+  return { created: n(d.created), updated: n(d.updated), unchanged: n(d.unchanged) };
+}
+
+/** A file refused whole: a spreadsheet or binary file, too many rows, an import stopped midway, or the console's words for the error. */
 function ImportRefused({ error }: { error: unknown }) {
   const { t, lang } = useI18n();
   if (error instanceof ApiError && (error.code === "file_spreadsheet" || error.code === "file_binary")) {
@@ -400,6 +412,21 @@ function ImportRefused({ error }: { error: unknown }) {
       <Alert variant="destructive">
         <AlertTriangle />
         <AlertDescription>{t("The file has {0} rows to import: one file holds at most {1}. Split it into smaller files.", num(d.rows ?? 0), num(d.limit ?? ANSWERS_FILE_ROWS_MAX))}</AlertDescription>
+      </Alert>
+    );
+  }
+  const d = incomplete(error);
+  if (d) {
+    const saved = d.created + d.updated + d.unchanged;
+    const num = formats(lang).num;
+    return (
+      <Alert variant="destructive">
+        <AlertTriangle />
+        <AlertDescription>
+          {isOne(lang, saved)
+            ? t("{0} row saved, then the import stopped. Import the same file again to finish: its rows replace those answers, with no doubles.", num(saved))
+            : t("{0} rows saved, then the import stopped. Import the same file again to finish: its rows replace those answers, with no doubles.", num(saved))}
+        </AlertDescription>
       </Alert>
     );
   }

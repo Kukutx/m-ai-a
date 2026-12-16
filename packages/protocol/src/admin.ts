@@ -1941,7 +1941,7 @@ export const VERIFIED_IMPORT_ROWS_MAX = 1000;
 /**
  * Valid rows one file of verified answers may hold (1.0.52): 2000, so that an import ends within the minute a proxy in
  * front of the server commonly allows: with embeddings requests of 1 s (one per 64 new or changed rows) and the writes,
- * 2000 new rows take about 50 s.
+ * 2000 new rows of one passage each (an answer up to about 1000 characters) take about 50 s; longer answers take more.
  */
 export const ANSWERS_FILE_ROWS_MAX = 2000;
 /** Largest file of verified answers the server reads (1.0.52): 5 MB. */
@@ -2027,7 +2027,8 @@ export type AnswersExportQuery = z.infer<typeof AnswersExportQuery>;
  * Why a row of an imported file was left out (1.0.52): `unclosed_quote` (a quotation mark is not closed, so the rest
  * of the file was read as one cell), `question_missing`, `answer_missing`, `question_too_long` and `answer_too_long`
  * (with `params.length` and `params.max`, in characters), `not_text` (control characters a text has not),
- * `extra_columns` (more than two cells, in a file whose first row does not name the question and answer columns),
+ * `extra_columns` (more than two cells in a file whose first row does not name the question and answer columns; with
+ * `params.columns`, a cell past the columns its first row names),
  * `duplicate_question` (a later row, `params.row`, has the same first question line and was imported instead).
  */
 export const VerifiedAnswerFileSkipCode = z.enum([
@@ -2050,15 +2051,18 @@ export const VerifiedAnswerFileSkip = z.object({
   row: z.number().int().nullable(),
   line: z.number().int().nullable(),
   code: VerifiedAnswerFileSkipCode,
-  params: z.union([z.object({ length: z.number().int(), max: z.number().int() }), z.object({ row: z.number().int() })]).optional(),
+  params: z
+    .union([z.object({ length: z.number().int(), max: z.number().int() }), z.object({ row: z.number().int() }), z.object({ columns: z.number().int() })])
+    .optional(),
 });
 export type VerifiedAnswerFileSkip = z.infer<typeof VerifiedAnswerFileSkip>;
 
 /**
  * An imported file of verified answers (1.0.52): its valid rows were saved in batches of VERIFIED_IMPORT_ROWS_MAX, each
  * in its own transaction (`created`, `updated`, `unchanged`); `skippedCount` rows were left out, of which `skipped`
- * lists the first 1000 in the file's order. An import stopped midway keeps the batches saved: importing the same file
- * again completes it (its rows replace the answers with the same first question line).
+ * lists the first 1000 in the file's order. An import stopped midway keeps the batches saved and answers
+ * `import_incomplete` with their counts: importing the same file again completes it (its rows replace the answers
+ * with the same first question line).
  */
 export const VerifiedAnswerFileImportResult = z.object({
   created: z.number().int(),
