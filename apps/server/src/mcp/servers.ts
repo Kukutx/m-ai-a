@@ -2,6 +2,7 @@ import type { McpRemoteTool, McpServer, McpServerInput } from "@m-ai-a/protocol"
 import type { Sql } from "../db/pool.js";
 import { detachFromAssistants, inTransaction } from "../db/store.js";
 import { encrypt } from "../lib/crypto.js";
+import { refuseOlderRevision } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import type { RunTool } from "../runs/tools.js";
@@ -36,6 +37,8 @@ export interface McpServerRow {
   /** Stable code of last_error (1.0.42); older releases leave it as it was. */
   last_error_code?: string | null;
   refreshed_at: Date | null;
+  /** 064: how many times it was saved (1.0.52). Absent on rows built by older code (= 0). */
+  revision?: number;
   created_at: Date;
   updated_at: Date;
 }
@@ -61,6 +64,7 @@ export const toMcpServer = (r: McpServerRow, key: Buffer, whole = true): McpServ
   lastError: lastErrorOf(r, key),
   lastErrorCode: lastErrorOf(r, key) ? ((r.last_error_code ?? null) as McpServer["lastErrorCode"]) : null,
   refreshedAt: r.refreshed_at ? iso(r.refreshed_at) : null,
+  revision: r.revision ?? 0,
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
@@ -88,13 +92,14 @@ export async function createMcpServer(sql: Tx, key: Buffer, tenantId: string, a:
   return rows[0]!;
 }
 
-export async function updateMcpServer(sql: Tx, key: Buffer, tenantId: string, id: string, p: Partial<McpServerInput>): Promise<McpServerRow | null> {
+export async function updateMcpServer(sql: Tx, key: Buffer, tenantId: string, id: string, p: Partial<McpServerInput> & { revision?: number }): Promise<McpServerRow | null> {
   // Read and write under a row lock, in one transaction (the caller's, or a new one): a save that began meanwhile waits,
   // then reads this one's values instead of writing back what it read before. NO KEY UPDATE, not FOR UPDATE: the id
   // never changes, and a row that refers to this one (a foreign key takes FOR KEY SHARE) need not wait.
   return inTransaction(sql, async (tx) => {
     const [c] = await tx<McpServerRow[]>`SELECT * FROM mcp_servers WHERE tenant_id = ${tenantId} AND id = ${id} FOR NO KEY UPDATE`;
     if (!c) return null;
+    refuseOlderRevision("MCP server", p.revision, c.revision ?? 0);
     // Saved headers (credentials) go only to the origin they were saved for: another one needs them again.
     if (p.url !== undefined && p.headers === undefined && c.headers && secretMoves(c.url, p.url)) throw secretOriginChanged("headers", "headers", c.url);
     const headers = p.headers !== undefined ? (Object.keys(p.headers).length ? encrypt(key, JSON.stringify(p.headers)) : null) : c.headers;
@@ -105,7 +110,7 @@ export async function updateMcpServer(sql: Tx, key: Buffer, tenantId: string, id
         name = ${p.name ?? c.name}, title = ${p.title ?? c.title}, url = ${p.url ?? c.url},
         headers = ${headers}, header_names = ${headerNames},
         confirm = ${p.confirm ?? c.confirm}, require_user = ${p.requireUser ?? c.require_user},
-        allowed_tools = ${allowed ? allowed : null}, enabled = ${p.enabled ?? c.enabled}, updated_at = now(),
+        allowed_tools = ${allowed ? allowed : null}, enabled = ${p.enabled ?? c.enabled}, revision = revision + 1, updated_at = now(),
         -- Approvals and the tool list hold for this address: at another one the tools are listed again and wait for a person.
         approved_tools = CASE WHEN url = ${p.url ?? c.url} THEN approved_tools ELSE '[]'::jsonb END,
         tools = CASE WHEN url = ${p.url ?? c.url} THEN tools ELSE '[]'::jsonb END,

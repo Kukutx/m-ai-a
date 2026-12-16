@@ -45,6 +45,22 @@ export function refusedDomains(domains: readonly string[]): RefusedDomain[] {
   });
 }
 
+/** The lists of an assistant that name other items, in the order their errors are listed. */
+const LINKED = [
+  { field: "sourceIds", table: "knowledge_sources", what: "knowledge sources", one: "knowledge source", reason: "unknown_source" },
+  { field: "actionIds", table: "actions", what: "actions", one: "action", reason: "unknown_action" },
+  { field: "mcpServerIds", table: "mcp_servers", what: "MCP servers", one: "MCP server", reason: "unknown_mcp_server" },
+  { field: "playbookIds", table: "playbooks", what: "playbooks", one: "playbook", reason: "unknown_playbook" },
+] as const;
+
+/** The ids of `ids` the tenant has no row of in `table`. */
+async function missingIds(sql: Tx, tenantId: string, table: (typeof LINKED)[number]["table"], ids: string[] | undefined): Promise<string[]> {
+  if (!ids?.length) return [];
+  const rows = await sql<{ id: string }[]>`SELECT id FROM ${sql(table)} WHERE tenant_id = ${tenantId} AND id = ANY(${ids})`;
+  const found = new Set(rows.map((r) => r.id));
+  return ids.filter((id) => !found.has(id));
+}
+
 /** Refuses (400) a template, feed, playbook, MCP server, action, model alias or knowledge source the tenant does not have. */
 export async function validateAssistantRefs(sql: Tx, models: ModelRegistry, tenantId: string, input: AssistantRefs): Promise<void> {
   const refused = refusedDomains(input.officialSources?.domains ?? []);
@@ -61,39 +77,23 @@ export async function validateAssistantRefs(sql: Tx, models: ModelRegistry, tena
     if (!feed) throw badRequest("unknown suggestions source", [{ path: "suggestionSources.feedSourceId", message: "no such suggestions source", code: "custom", reason: "unknown_feed", missing: [feedId] }]);
     if (feed.type !== "suggestions") throw badRequest("suggestionSources.feedSourceId must be a source of type suggestions", { reason: "not_a_feed" });
   }
-  if (input.playbookIds?.length) {
-    const rows = await sql<{ id: string }[]>`
-      SELECT id FROM playbooks WHERE tenant_id = ${tenantId} AND id = ANY(${input.playbookIds})`;
-    const found = new Set(rows.map((r) => r.id));
-    const missing = input.playbookIds.filter((id) => !found.has(id));
-    if (missing.length) throw badRequest("unknown playbooks", { missing });
+  // Every listed item that does not exist, on its list's field, so the console marks the field (an item deleted while
+  // the form was open: untick it, or read the assistant again).
+  const missing: ((typeof LINKED)[number] & { missing: string[] })[] = [];
+  for (const l of LINKED) {
+    const ids = await missingIds(sql, tenantId, l.table, input[l.field]);
+    if (ids.length) missing.push({ ...l, missing: ids });
   }
-  if (input.mcpServerIds?.length) {
-    const rows = await sql<{ id: string }[]>`
-      SELECT id FROM mcp_servers WHERE tenant_id = ${tenantId} AND id = ANY(${input.mcpServerIds})`;
-    const found = new Set(rows.map((r) => r.id));
-    const missing = input.mcpServerIds.filter((id) => !found.has(id));
-    if (missing.length) throw badRequest("unknown MCP servers", { missing });
-  }
-  if (input.actionIds?.length) {
-    const rows = await sql<{ id: string }[]>`
-      SELECT id FROM actions WHERE tenant_id = ${tenantId} AND id = ANY(${input.actionIds})`;
-    const found = new Set(rows.map((r) => r.id));
-    const missing = input.actionIds.filter((id) => !found.has(id));
-    if (missing.length) throw badRequest("unknown actions", { missing });
-  }
+  if (missing.length)
+    throw badRequest(
+      `unknown ${missing.map((l) => l.what).join(", ")}`,
+      missing.map((l) => ({ path: l.field, message: `no such ${l.one}`, code: "custom", reason: l.reason, missing: l.missing })),
+    );
   const tenantModels = models.forTenant(tenantId);
   if (input.modelAlias !== undefined && !tenantModels.hasAlias(input.modelAlias)) {
     throw badRequest(`unknown model alias "${input.modelAlias}"`, { aliases: tenantModels.describe().map((m) => m.alias) });
   }
-  if (input.sourceIds?.length) {
-    const rows = await sql<{ id: string }[]>`
-      SELECT id FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id = ANY(${input.sourceIds})`;
-    const found = new Set(rows.map((r) => r.id));
-    const missing = input.sourceIds.filter((id) => !found.has(id));
-    if (missing.length) throw badRequest("unknown knowledge sources", { missing });
-    await refuseFeedsAsKnowledge(sql, tenantId, input.sourceIds);
-  }
+  if (input.sourceIds?.length) await refuseFeedsAsKnowledge(sql, tenantId, input.sourceIds);
 }
 
 /** A suggestions source holds no knowledge: an assistant shows it through suggestionSources.feedSourceId. */
