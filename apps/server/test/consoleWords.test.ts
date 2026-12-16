@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
+import { msToSeconds, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
 
 // Words the console builds from values (static/admin/lib/words.js): plain functions, no page needed.
 describe("console words", () => {
@@ -31,5 +31,14 @@ describe("console words", () => {
     expect(utcMidnightClock("zh", new Date("2026-12-16T03:00:00Z"), "Asia/Shanghai")).toBe("08:00");
     // The reader's format: a 12-hour clock where the language uses one.
     expect(utcMidnightClock("en-US", new Date("2026-12-16T15:00:00Z"), "America/New_York")).toMatch(/^07:00\sPM$/);
+  });
+
+  it("shows an action's timeout in seconds and sends it in milliseconds", () => {
+    expect(msToSeconds(10_000)).toBe("10");
+    expect(msToSeconds(2500)).toBe("2.5");
+    expect(secondsToMs("10")).toBe(10_000);
+    // A value saved in milliseconds comes back unchanged when saved again as shown.
+    expect(secondsToMs(msToSeconds(2501))).toBe(2501);
+    expect(secondsToMs("1.5")).toBe(1500);
   });
 });

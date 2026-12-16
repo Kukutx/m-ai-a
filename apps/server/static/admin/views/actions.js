@@ -2,6 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { address, api, busySubmit, confirmAction, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, parseJson, readOnly, safely, helpLine, formActions } from "../lib/ui.js";
+import { msToSeconds, secondsToMs } from "../lib/words.js";
 import { route } from "../lib/nav.js";
 import { actionTest } from "./playbooks.js";
 
@@ -74,7 +75,8 @@ function actionForm(x) {
     url: h("input", { name: "url", value: x?.url ?? "", required: true, maxlength: 2048, placeholder: "https://api.example.com/orders/{orderId}" }),
     parameters: h("textarea", { name: "parameters", class: "mono", rows: 7, value: JSON.stringify(x?.parameters ?? { type: "object", properties: { orderId: { type: "string", description: tx("Order number") } }, required: ["orderId"] }, null, 2) }),
     headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: x?.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", x.headerNames.join(", ")) : '{ "Authorization": "Bearer …" }' }),
-    timeoutMs: h("input", { name: "timeoutMs", type: "number", min: 1000, max: 30000, step: 1, value: x?.timeoutMs ?? 10000 }),
+    // Typed in seconds, kept in milliseconds (the API's timeoutMs); the name stays, so the server's refusal lands here.
+    timeoutMs: h("input", { name: "timeoutMs", type: "number", min: 1, max: 30, step: "any", value: msToSeconds(x?.timeoutMs ?? 10000) }),
     confirm: h("input", { type: "checkbox", checked: x?.confirm ?? false }),
     requireUser: h("input", { type: "checkbox", checked: x?.requireUser ?? false }),
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),
@@ -97,7 +99,7 @@ function actionForm(x) {
               method: f.method.value,
               url: f.url.value.trim(),
               parameters: parseJson(f.parameters.value || "{}", f.parameters),
-              timeoutMs: Number(f.timeoutMs.value),
+              timeoutMs: secondsToMs(f.timeoutMs.value),
               confirm: f.confirm.checked,
               requireUser: f.requireUser.checked,
               enabled: f.enabled.checked,
@@ -113,7 +115,7 @@ function actionForm(x) {
     },
     h("div", { class: "two" }, field(tx("Tool name"), f.name, tx("For example get_order_status.")), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
     field(tx("Description"), f.description),
-    h("div", { class: "two" }, field(tx("Method"), f.method), field(tx("Timeout (ms)"), f.timeoutMs, tx("From 1,000 to 30,000 (1 to 30 seconds)."))),
+    h("div", { class: "two" }, field(tx("Method"), f.method), field(tx("Timeout (seconds)"), f.timeoutMs, tx("From 1 to 30."))),
     field(tx("URL"), f.url, null, tx("{name} placeholders take the arguments' values. Other arguments go to the query string (GET, DELETE) or the JSON body.")),
     field(tx("Parameters (JSON Schema)"), f.parameters),
     field(tx("Headers (JSON, stored encrypted)"), f.headers, x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : null),

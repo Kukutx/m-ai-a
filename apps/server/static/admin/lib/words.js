@@ -29,3 +29,9 @@ export function utcMidnightClock(lang, now = new Date(), timeZone = undefined) {
   const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
   return next.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", ...(timeZone ? { timeZone } : {}) });
 }
+
+/** A duration the API keeps in milliseconds, as a person types it: in seconds (2500 → "2.5"). */
+export const msToSeconds = (ms) => String(Number(ms) / 1000);
+
+/** Seconds as typed in a number field → whole milliseconds for the API ("2.5" → 2500). */
+export const secondsToMs = (value) => Math.round(Number(value) * 1000);
