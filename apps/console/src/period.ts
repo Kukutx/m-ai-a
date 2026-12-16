@@ -27,3 +27,8 @@ export function pageSearch(search: Record<string, unknown>): PageSearch {
   }
   return out;
 }
+
+/** A page's search without empty filters, for the address. */
+export function cleanSearch(s: PageSearch): PageSearch {
+  return Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined && v !== "")) as PageSearch;
+}

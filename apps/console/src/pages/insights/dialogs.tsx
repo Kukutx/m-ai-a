@@ -1,0 +1,241 @@
+/**
+ * What Insights does with a visitor's question: add it to a test set (the classic console's addToSuite, views/evals.js)
+ * or to an assistant's suggested questions (addSuggestionDialog, views/insights.js). Both start from the question as
+ * shown (masked), ask before typed text is dropped, and stay open with the reason when the server refuses. Neither
+ * resource carries a revision: a case is added to the set, and a suggestion is added to the list as it is when saved
+ * (the server leaves a question already there as it is), so nothing someone saved meanwhile is written over.
+ */
+import * as React from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Assistant, EvalSuite } from "@m-ai-a/protocol";
+import { Button } from "@m-ai-a/ui/components/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
+import { Field, FieldDescription, FieldLabel } from "@m-ai-a/ui/components/field";
+import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
+import { Skeleton } from "@m-ai-a/ui/components/skeleton";
+import { Spinner } from "@m-ai-a/ui/components/spinner";
+import { Textarea } from "@m-ai-a/ui/components/textarea";
+import { useI18n } from "@m-ai-a/ui/i18n";
+import { languageName, useInstallation } from "../../languages/installation";
+import { PageLink } from "../../links";
+import { api } from "../../session/api";
+import { useQueryKey } from "../../session/session";
+import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
+import { useUnsavedGuard } from "../../shell/unsaved";
+import { phrases, suggestionBody } from "./insightsText";
+
+/** Saving, the refusal, and closing: the dialog stays while a save is on its way, and asks before typed text goes. */
+function useSave(dirty: boolean, onClose: () => void) {
+  const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState<unknown>(null);
+  const guard = useUnsavedGuard(dirty);
+  const close = () => (busy ? undefined : guard.leave(onClose));
+  const save = async (call: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      await call();
+      onClose();
+    } catch (err) {
+      setFailed(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, failed, guard, close, save };
+}
+
+/** A question as a case of a test set, with the phrases its answer must hold. */
+export function AddToTestSetDialog({ question, onClose }: { question: string; onClose: () => void }) {
+  const { t } = useI18n();
+  const key = useQueryKey();
+  const queryClient = useQueryClient();
+  const id = React.useId();
+  const suites = useQuery({ queryKey: key("evals"), queryFn: ({ signal }) => api<{ items: EvalSuite[] }>("/v1/admin/evals", { signal }) });
+  const list = suites.data?.items ?? [];
+  const [suite, setSuite] = React.useState("");
+  const chosen = suite || list[0]?.id || "";
+  const [text, setText] = React.useState(question);
+  const [must, setMust] = React.useState("");
+  const { busy, failed, guard, close, save } = useSave(Boolean(suite) || text !== question || must !== "", onClose);
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void save(async () => {
+      await api(`/v1/admin/evals/${encodeURIComponent(chosen)}/cases`, { method: "POST", body: { cases: [{ question: text.trim(), mustInclude: phrases(must), fromVisitor: true }] } });
+      await queryClient.invalidateQueries({ queryKey: key("evals") });
+    });
+  };
+  return (
+    <Dialog open onOpenChange={(open) => open || close()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("Add to a test set")}</DialogTitle>
+          <DialogDescription>{t("The question becomes a case of the test set: each run asks it again and checks the answer.")}</DialogDescription>
+        </DialogHeader>
+        {suites.isPending ? (
+          <Skeleton className="h-40 w-full" />
+        ) : suites.isError ? (
+          <LoadError title={t("The test sets could not be loaded")} error={suites.error} retry={() => void suites.refetch()} />
+        ) : !list.length ? (
+          <p>
+            {t("There is no test set yet.")}{" "}
+            <PageLink pageId="evals" className="font-medium text-primary underline underline-offset-4">
+              {t("Create one in Quality tests")}
+            </PageLink>
+          </p>
+        ) : (
+          <form id={`${id}-form`} onSubmit={submit} className="flex flex-col gap-4">
+            <Field>
+              <FieldLabel htmlFor={`${id}-suite`}>{t("Test set")}</FieldLabel>
+              <NativeSelect id={`${id}-suite`} value={chosen} onChange={(e) => setSuite(e.target.value)}>
+                {list.map((s) => (
+                  <NativeSelectOption key={s.id} value={s.id}>
+                    {s.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`${id}-question`}>{t("Question")}</FieldLabel>
+              <Textarea id={`${id}-question`} rows={2} maxLength={4000} dir="auto" required value={text} onChange={(e) => setText(e.target.value)} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`${id}-must`}>{t("Must include")}</FieldLabel>
+              <Textarea id={`${id}-must`} rows={2} dir="auto" value={must} onChange={(e) => setMust(e.target.value)} aria-describedby={`${id}-must-hint`} />
+              <FieldDescription id={`${id}-must-hint`}>{t("One phrase per line (optional)")}</FieldDescription>
+            </Field>
+            {/* The server names a case's fields under cases.0. */}
+            <div aria-live="polite" className="empty:hidden">
+              {failed ? <ErrorNotice error={failed} labels={{ "cases.0.question": t("Question"), "cases.0.mustInclude": t("Must include") }} /> : null}
+            </div>
+          </form>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={close} disabled={busy}>
+            {t("Cancel")}
+          </Button>
+          {list.length ? (
+            <Button type="submit" form={`${id}-form`} disabled={busy}>
+              {busy ? <Spinner aria-hidden="true" /> : null}
+              {t("Add")}
+            </Button>
+          ) : null}
+        </DialogFooter>
+      </DialogContent>
+      {guard.prompt}
+    </Dialog>
+  );
+}
+
+/**
+ * A visitor's question as a suggested question of an assistant, in the list of one of its languages. The server masks
+ * personal data; while the text stays as the visitor wrote it, the console marks where it came from.
+ */
+export function AddSuggestionDialog({ question, onClose }: { question: string; onClose: () => void }) {
+  const { t } = useI18n();
+  const key = useQueryKey();
+  const queryClient = useQueryClient();
+  const installation = useInstallation().data;
+  const id = React.useId();
+  const assistants = useQuery({ queryKey: key("assistants"), queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }) });
+  const list = assistants.data ?? [];
+  const [picked, setPicked] = React.useState("");
+  const a = list.find((x) => x.id === picked) ?? list[0];
+  const [language, setLanguage] = React.useState("");
+  const asked = question.trim();
+  const [text, setText] = React.useState(asked);
+  const { busy, failed, guard, close, save } = useSave(Boolean(picked) || Boolean(language) || text !== asked, onClose);
+  const versions = a ? Object.keys(a.texts ?? {}).filter((code) => code !== a.mainLanguage) : [];
+  const lang = versions.includes(language) ? language : "";
+  const current = a ? ((lang ? a.texts?.[lang]?.suggestions : a.suggestions) ?? []) : [];
+  const visitors = text.trim() === asked;
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!a) return;
+    void save(async () => {
+      await api(`/v1/admin/assistants/${encodeURIComponent(a.id)}/suggestions`, { method: "POST", body: suggestionBody(text, asked, lang) });
+      await queryClient.invalidateQueries({ queryKey: key("assistants") });
+    });
+  };
+  return (
+    <Dialog open onOpenChange={(open) => open || close()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("Add to suggested questions")}</DialogTitle>
+          <DialogDescription>{t("Personal data such as e-mail addresses and phone numbers is masked when saved. Visitors see it on the chat's start screen, in this language.")}</DialogDescription>
+        </DialogHeader>
+        {assistants.isPending ? (
+          <Skeleton className="h-40 w-full" />
+        ) : assistants.isError ? (
+          <LoadError title={t("The assistants could not be loaded")} error={assistants.error} retry={() => void assistants.refetch()} />
+        ) : !a ? (
+          <p>
+            {t("There is no assistant yet.")}{" "}
+            <PageLink pageId="assistants" className="font-medium text-primary underline underline-offset-4">
+              {t("Create one in Assistants")}
+            </PageLink>
+          </p>
+        ) : (
+          <form id={`${id}-form`} onSubmit={submit} className="flex flex-col gap-4">
+            <Field>
+              <FieldLabel htmlFor={`${id}-assistant`}>{t("Assistant")}</FieldLabel>
+              <NativeSelect
+                id={`${id}-assistant`}
+                value={a.id}
+                onChange={(e) => {
+                  setPicked(e.target.value);
+                  setLanguage("");
+                }}
+              >
+                {list.map((x) => (
+                  <NativeSelectOption key={x.id} value={x.id}>
+                    {x.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            {versions.length ? (
+              <Field>
+                <FieldLabel htmlFor={`${id}-language`}>{t("Language")}</FieldLabel>
+                <NativeSelect id={`${id}-language`} value={lang} onChange={(e) => setLanguage(e.target.value)}>
+                  <NativeSelectOption value="">{a.mainLanguage ? languageName(a.mainLanguage, installation) : t("Main texts")}</NativeSelectOption>
+                  {versions.map((code) => (
+                    <NativeSelectOption key={code} value={code}>
+                      {languageName(code, installation)}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Field>
+            ) : null}
+            <Field>
+              <FieldLabel htmlFor={`${id}-text`}>{t("Suggested question")}</FieldLabel>
+              <Textarea id={`${id}-text`} rows={2} maxLength={120} dir="auto" required value={text} onChange={(e) => setText(e.target.value)} aria-describedby={`${id}-mark ${id}-current`} />
+              <FieldDescription id={`${id}-mark`} role="status">
+                {visitors ? t("A visitor's words: rewrite them as the team would ask.") : null}
+              </FieldDescription>
+            </Field>
+            <p id={`${id}-current`} dir="auto" className="text-sm text-muted-foreground">
+              {current.length ? t("Already suggested: {0}", current.join(" · ")) : t("No suggested questions in this language yet.")}
+            </p>
+            <div aria-live="polite" className="empty:hidden">
+              {failed ? <ErrorNotice error={failed} labels={{ text: t("Suggested question") }} /> : null}
+            </div>
+          </form>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={close} disabled={busy}>
+            {t("Cancel")}
+          </Button>
+          {a ? (
+            <Button type="submit" form={`${id}-form`} disabled={busy}>
+              {busy ? <Spinner aria-hidden="true" /> : null}
+              {t("Add")}
+            </Button>
+          ) : null}
+        </DialogFooter>
+      </DialogContent>
+      {guard.prompt}
+    </Dialog>
+  );
+}

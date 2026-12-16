@@ -7,6 +7,7 @@ import kitIt from "@m-ai-a/ui/texts/it.json";
 import itCommon from "./it/common.json";
 import itConversations from "./it/conversations.json";
 import itGallery from "./it/gallery.json";
+import itInsights from "./it/insights.json";
 import itLanguages from "./it/languages.json";
 import itOverview from "./it/overview.json";
 import itReadiness from "./it/readiness.json";
@@ -22,6 +23,7 @@ export const FILES: Record<string, Catalog> = {
   "it/common.json": itCommon,
   "it/conversations.json": itConversations,
   "it/gallery.json": itGallery,
+  "it/insights.json": itInsights,
   "it/languages.json": itLanguages,
   "it/overview.json": itOverview,
   "it/readiness.json": itReadiness,
@@ -34,5 +36,5 @@ export const FILES: Record<string, Catalog> = {
 };
 
 export const CATALOGS: Partial<Record<Lang, Catalog>> = {
-  it: { ...kitIt, ...itCommon, ...itShell, ...itSettings, ...itShared, ...itReadiness, ...itLanguages, ...itSignin, ...itUsage, ...itWidgets, ...itGallery, ...itOverview, ...itConversations },
+  it: { ...kitIt, ...itCommon, ...itShell, ...itSettings, ...itShared, ...itReadiness, ...itLanguages, ...itSignin, ...itUsage, ...itWidgets, ...itGallery, ...itOverview, ...itConversations, ...itInsights },
 };

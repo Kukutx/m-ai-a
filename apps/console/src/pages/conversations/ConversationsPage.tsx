@@ -25,7 +25,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { Download, Ellipsis, MessagesSquare, Search, Trash2 } from "lucide-react";
 import { csvSemicolon, formats } from "../../format";
-import type { PageSearch } from "../../period";
+import { cleanSearch, type PageSearch } from "../../period";
 import { ApiError, api, download } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
@@ -49,11 +49,6 @@ function listQuery(f: { site: string; assistant: string; q: string }, cursor: st
   if (f.q) p.set("q", f.q);
   if (cursor) p.set("cursor", cursor);
   return p.toString();
-}
-
-/** The address's search without empty filters. */
-function cleanSearch(s: PageSearch): PageSearch {
-  return Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined && v !== "")) as PageSearch;
 }
 
 export function ConversationsPage() {

@@ -1,7 +1,7 @@
-// The new console's Overview (React, preview at /console/), against the server with CONSOLE_PREVIEW on (e2e/preview.js),
-// as the classic Overview's scenarios in console.spec.js: the period's figures with their change, a visitor waiting,
-// what needs a person (one line per kind of problem), the health report for the period, the export as a spreadsheet,
-// and the widgets not ready with their lists. On a laptop (1440, English, light) and a phone (390, Italian, browser
+// The new console's Overview, Conversations and Insights (React, preview at /console/), against the server with
+// CONSOLE_PREVIEW on (e2e/preview.js). The Overview as the classic one's scenarios in console.spec.js: the period's
+// figures with their change, a visitor waiting, what needs a person (one line per kind of problem), the health report
+// for the period, the export as a spreadsheet, and the widgets not ready with their lists. On a laptop (1440, English, light) and a phone (390, Italian, browser
 // text at 125 %, dark). Each screen: no sideways scrolling, no serious axe finding (WCAG 2.2 AA); the keyboard reaches
 // every control in order, each with a visible focus ring.
 import AxeBuilder from "@axe-core/playwright";
@@ -120,11 +120,12 @@ test.describe("the Overview in the new console", () => {
 
     // Five figures, each with its change against the previous period.
     const figures = page.getByRole("region", { name: "The period's figures" });
-    // Each name links to where it is looked into (still the classic pages: they say so, and open a new tab).
+    // Each name links to where it is looked into: pages still in the classic console say so, and open a new tab.
     await expect(figures.locator('[data-slot="card-description"]')).toHaveText([/^Conversations/, /^Resolved by the assistant/, /^Handed to a person/, /^Questions without an answer/, /^Helpful ratings/]);
     // Conversations moved here (wave 1): its link stays in the new console.
     await expect(figures.getByRole("link", { name: "Conversations", exact: true })).toHaveAttribute("href", "/console/conversations");
-    await expect(figures.getByRole("link", { name: "Helpful ratings (classic console, new tab)" })).toHaveAttribute("href", "/admin/#/insights?days=7");
+    // Insights moved here too, with the period.
+    await expect(figures.getByRole("link", { name: "Helpful ratings", exact: true })).toHaveAttribute("href", "/console/insights?days=7");
     await expect(figures).toContainText(/vs previous 7 days|none in the previous 7 days|no data for the previous 7 days/);
 
     // What needs a person: one line per kind; the visitor waiting first, with the way to the inbox.
@@ -461,5 +462,131 @@ test.describe("Conversations in the new console", () => {
     await transcript.getByRole("button", { name: "Dettagli" }).click();
     await expect(page.getByRole("dialog", { name: "Dettagli della risposta" })).toBeVisible();
     await expectScreenOk(page);
+  });
+});
+
+test.describe("Insights in the new console", () => {
+  test.describe.configure({ mode: "serial" });
+  const admin = () => ({ authorization: `Bearer ${key()}` });
+  /** A card of the page by its title. */
+  const card = (page, title) => page.locator('[data-slot="card"]').filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+
+  test("a laptop: the figures, a gap to a test set, a top question to the suggested ones, a rating, the topics", async ({ page, request, baseURL }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    // Letters, so no run of digits reads as a phone number and is masked.
+    const tag = Date.now().toString(36);
+    const question = `When is the municipal swimming pool open on Sundays, ${tag}?`;
+    // Asked three times, about what the built-in knowledge does not cover: a gap, and among the top questions.
+    const chats = [];
+    for (let i = 0; i < 3; i++) chats.push(await chat(request, baseURL, `e2e-insights-${tag}-${i}`, question));
+    // One answer rated not helpful, with a comment.
+    const visitor = { origin: baseURL, authorization: `Bearer ${chats[0].token}` };
+    const { items: messages } = await (await request.get(`/v1/conversations/${chats[0].id}/messages`, { headers: visitor })).json();
+    const answer = messages.findLast((m) => m.role === "assistant");
+    const rated = await request.post(`/v1/messages/${answer.id}/feedback`, { headers: visitor, data: { rating: "down", comment: `Not what I asked, ${tag}` } });
+    expect(rated.status(), await rated.text()).toBe(204);
+
+    const { assistantId } = await (await request.get(`/v1/admin/widgets/${seed(preview.state).widgetId}`, { headers: admin() })).json();
+    const assistantPath = `/v1/admin/assistants/${assistantId}`;
+    const { suggestions: before } = await (await request.get(assistantPath, { headers: admin() })).json();
+    const suiteName = `Insights e2e ${tag}`;
+    const suite = await (await request.post("/v1/admin/evals", { headers: admin(), data: { name: suiteName, assistantId } })).json();
+    // Room for one more suggested question; the list as it was afterwards.
+    expect((await request.patch(assistantPath, { headers: admin(), data: { suggestions: before.slice(0, 2) } })).ok()).toBe(true);
+    try {
+      await signIn(page, "/console/insights?days=7");
+      await expect(page.getByRole("heading", { name: "Insights", level: 1 })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Insights" })).toHaveAttribute("aria-current", "page");
+      const figures = page.getByRole("region", { name: "The period's figures" });
+      await expect(figures.locator('[data-slot="card-description"]')).toHaveText(["Conversations", "Resolved by the assistant", "Questions", "Answered from knowledge", "Handoffs to people", "Satisfaction"]);
+      await expect(figures).toContainText(/Helpful: \d+ · not helpful: [1-9]\d*/);
+      await expectScreenOk(page);
+
+      // A knowledge gap becomes a case of a test set; Escape asks before the typed phrases go.
+      const gap = card(page, "Knowledge gaps").getByRole("listitem").filter({ hasText: question });
+      await expect(gap).toContainText("3×");
+      const toSuite = gap.getByRole("button", { name: "Add to a test set" });
+      await toSuite.click();
+      const suiteDialog = page.getByRole("dialog", { name: "Add to a test set" });
+      await suiteDialog.getByRole("combobox", { name: "Test set" }).selectOption({ label: suiteName });
+      await expect(suiteDialog.getByRole("textbox", { name: "Question" })).toHaveValue(question);
+      const must = suiteDialog.getByRole("textbox", { name: "Must include" });
+      await must.fill("Sunday\n\nopening hours");
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Keep editing" }).click();
+      await expect(must).toHaveValue("Sunday\n\nopening hours");
+      await expectScreenOk(page);
+      await suiteDialog.getByRole("button", { name: "Add" }).click();
+      await expect(suiteDialog).toBeHidden();
+      await expect(toSuite).toBeFocused();
+      const { items: cases } = await (await request.get(`/v1/admin/evals/${suite.id}/cases`, { headers: admin() })).json();
+      expect(cases.map((x) => ({ question: x.question, mustInclude: x.mustInclude }))).toEqual([{ question, mustInclude: ["Sunday", "opening hours"] }]);
+
+      // The answer rated not helpful, under the question it answered.
+      await expect(card(page, "Answers rated not helpful").getByRole("listitem").filter({ hasText: `Not what I asked, ${tag}` })).toContainText(question);
+
+      // A top question becomes a suggested question: marked as a visitor's words until it is rewritten.
+      const top = card(page, "Top questions").getByRole("listitem").filter({ hasText: question });
+      await expect(top).toContainText("3×");
+      const toSuggested = top.getByRole("button", { name: "Add to suggested questions" });
+      await toSuggested.click();
+      const suggest = page.getByRole("dialog", { name: "Add to suggested questions" });
+      await suggest.getByRole("combobox", { name: "Assistant" }).selectOption(assistantId);
+      const text = suggest.getByRole("textbox", { name: "Suggested question" });
+      await expect(text).toHaveValue(question);
+      await expect(suggest.getByRole("status")).toHaveText("A visitor's words: rewrite them as the team would ask.");
+      const rewritten = `When does the swimming pool open on Sunday? ${tag}`;
+      await text.fill(rewritten);
+      await expect(suggest.getByRole("status")).toHaveText("");
+      await expectScreenOk(page);
+      await suggest.getByRole("button", { name: "Add" }).click();
+      await expect(suggest).toBeHidden();
+      await expect(toSuggested).toBeFocused();
+      expect((await (await request.get(assistantPath, { headers: admin() })).json()).suggestions).toEqual([...before.slice(0, 2), rewritten]);
+
+      // The topics: the button is off while the analysis runs, the focus on the card's title; then the groups.
+      const topics = card(page, "Topics");
+      await topics.getByRole("button", { name: "Analyze the last 7 days" }).click();
+      await expect(topics.getByRole("heading", { name: "Topics" })).toBeFocused();
+      await expect(topics.getByRole("table", { name: "Topics" })).toBeVisible({ timeout: 60_000 });
+      await expect(topics.getByRole("button", { name: "Analyze the last 7 days" })).toBeEnabled();
+      await expect(topics).toContainText(/distinct questions · grouped by/);
+      await expectScreenOk(page);
+
+      // Another period goes into the address, and the analysis follows it.
+      await page.getByRole("radio", { name: "30 days" }).click();
+      await expect(page).toHaveURL(/\/console\/insights\?days=30$/);
+      await expect(topics.getByRole("button", { name: "Analyze the last 30 days" })).toBeVisible();
+
+      const stops = await keyboardWalk(page);
+      // The period is one stop, the chosen one.
+      for (const name of ["30 days", "Add to a test set", "Add to suggested questions", "Analyze the last 30 days"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
+    } finally {
+      await request.patch(assistantPath, { headers: admin(), data: { suggestions: before } });
+      await request.delete(`/v1/admin/evals/${suite.id}`, { headers: admin() });
+    }
+  });
+
+  test("a phone in Italian with larger text, dark: the figures, the lists and a dialog fit and read", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
+    await signIn(page, "/console/insights?days=7");
+    await expect(page.getByRole("heading", { name: "Analisi", level: 1 })).toBeVisible();
+    await expect(page.getByRole("region", { name: "I dati del periodo" })).toContainText("Risposte basate sulle fonti");
+    await expect(card(page, "Domande più frequenti").getByRole("listitem").first()).toBeVisible();
+    await expectScreenOk(page);
+    await card(page, "Domande più frequenti").getByRole("button", { name: "Aggiungi alle domande suggerite" }).first().click();
+    const suggest = page.getByRole("dialog", { name: "Aggiungi alle domande suggerite" });
+    await expect(suggest.getByRole("textbox", { name: "Domanda suggerita" })).toBeVisible();
+    await expectScreenOk(page);
+    // Nothing typed: Escape closes at once.
+    await page.keyboard.press("Escape");
+    await expect(suggest).toBeHidden();
   });
 });
