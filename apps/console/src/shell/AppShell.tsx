@@ -93,7 +93,7 @@ function Brand({ me }: { me: Me }) {
   const { t } = useI18n();
   const name = brandName(me.brand);
   return (
-    <div className="flex min-w-0 items-center gap-2.75">
+    <div className="flex min-w-0 items-center gap-2">
       <BrandMark sources={brandLogos(me.brand)} className="size-8.5" />
       <div className="grid min-w-0 leading-tight">
         <span className="truncate font-heading text-lg font-bold text-heading">{name}</span>
