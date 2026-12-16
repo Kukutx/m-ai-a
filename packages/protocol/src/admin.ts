@@ -1109,10 +1109,13 @@ const ThemeExtras = {
   /**
    * The hint next to the button (1.0.48). `once` (absent): `teaser`, once per browser tab. `rotate`: `teaser`, then the
    * suggested questions in the visitor's language, 4 seconds each, then 8 seconds without, at most 3 rounds a page,
-   * until the visitor closes it or opens the chat; a click on a question asks it.
+   * until the visitor closes it, opens the chat or comes onto the button or the hint; a click on a question asks it.
    */
   teaserMode: z.enum(["once", "rotate"]).optional(),
-  /** `teaser` also while the pointer is over the button or the button has the keyboard focus (1.0.48); absent = off. */
+  /**
+   * The hint also while the pointer is over the button or the button has the keyboard focus (1.0.48); absent = on for
+   * `avatar` and `avatar-capsule` (1.0.52), off for the other styles.
+   */
   teaserOnHover: z.boolean().optional(),
   /**
    * Where the hint appears (1.0.49): `above` (absent, above the button) or `beside` (beside the button, replacing any

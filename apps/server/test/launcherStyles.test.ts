@@ -13,6 +13,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
+import { launcherLookOf } from "../src/lib/launcherLook.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
@@ -35,6 +36,58 @@ function asBefore(text: string, name: string): boolean {
   return JSON.stringify(now) === JSON.stringify(JSON.parse(BEFORE[name]!));
 }
 const NEW = ["launcherStyle", "launcherSize", "teaserMode", "teaserOnHover", "iconUrlAnimated"];
+
+describe("the hint on hover in the public theme (1.0.52)", () => {
+  const look = (theme: Record<string, unknown>, ...rest: [Record<string, { teaser?: string | null }>?, boolean?, ("notice" | "hide" | null)?]) =>
+    launcherLookOf(theme as Parameters<typeof launcherLookOf>[0], ...rest).theme;
+
+  it("keeps it turned off on a picture button, where absent shows it; elsewhere off is what absent is", () => {
+    for (const launcherStyle of ["avatar", "avatar-capsule"]) {
+      expect(look({ launcherStyle, teaser: "Ciao!", teaserOnHover: false }), launcherStyle).toHaveProperty("teaserOnHover", false);
+      // A greeting in a language version counts too.
+      expect(look({ launcherStyle, teaserOnHover: false }, { en: { teaser: "Hello!" } }), launcherStyle).toHaveProperty("teaserOnHover", false);
+      expect(look({ launcherStyle, teaser: "Ciao!", teaserOnHover: true }), launcherStyle).toHaveProperty("teaserOnHover", true);
+      // Absent stays absent (the widget shows it on a picture by itself).
+      expect(look({ launcherStyle, teaser: "Ciao!" }), launcherStyle).not.toHaveProperty("teaserOnHover");
+      // Off stays off without a saved greeting too: the page may bring one (data-teaser), and absent would show it.
+      expect(look({ launcherStyle, teaserOnHover: false }), launcherStyle).toHaveProperty("teaserOnHover", false);
+      expect(look({ launcherStyle, launcherLabel: "Chiedi", teaserOnHover: false }), launcherStyle).toHaveProperty("teaserOnHover", false);
+      // Paused, no hint shows at all.
+      expect(look({ launcherStyle, teaser: "Ciao!", teaserOnHover: false }, {}, true, "notice"), launcherStyle).not.toHaveProperty("teaserOnHover");
+    }
+    for (const launcherStyle of ["icon", "pill", undefined]) {
+      expect(look({ launcherStyle, launcherLabel: "Aiuto", teaser: "Ciao!", teaserOnHover: false }), String(launcherStyle)).not.toHaveProperty("teaserOnHover");
+      expect(look({ launcherStyle, launcherLabel: "Aiuto", teaser: "Ciao!", teaserOnHover: true }), String(launcherStyle)).toHaveProperty("teaserOnHover", true);
+    }
+  });
+
+  it("keeps it where the hover shows the rotating questions without a greeting; not without a question to show", () => {
+    expect(look({ launcherStyle: "pill", launcherLabel: "Aiuto", teaserMode: "rotate", teaserOnHover: true })).toHaveProperty("teaserOnHover", true);
+    expect(look({ launcherStyle: "avatar", teaserMode: "rotate", teaserOnHover: false })).toHaveProperty("teaserOnHover", false);
+    expect(look({ launcherStyle: "pill", launcherLabel: "Aiuto", teaserMode: "rotate", teaserOnHover: true }, {}, false)).not.toHaveProperty("teaserOnHover");
+  });
+
+  it("keeps the close buttons off where there is one to hide: a hint, or the text always shown beside a picture", () => {
+    expect(look({ teaser: "Ciao!", teaserClosable: false })).toHaveProperty("teaserClosable", false);
+    expect(look({ teaserMode: "rotate", teaserClosable: false })).toHaveProperty("teaserClosable", false);
+    expect(look({ launcherStyle: "avatar-capsule", launcherLabel: "Chiedi a noi", teaserClosable: false })).toHaveProperty("teaserClosable", false);
+    // Nothing to close: left out, as before.
+    expect(look({ launcherStyle: "avatar-capsule", launcherLabel: "Chiedi a noi", launcherLabelMode: "hover", teaserClosable: false })).not.toHaveProperty("teaserClosable");
+    expect(look({ launcherStyle: "avatar", launcherLabel: "Chiedi a noi", teaserClosable: false })).not.toHaveProperty("teaserClosable");
+    expect(look({ launcherStyle: "avatar-capsule", teaserClosable: false })).not.toHaveProperty("teaserClosable");
+  });
+
+  it("paused with a notice, the text beside a picture still shows: its close button stays off; the hint's settings go", () => {
+    const capsule = { launcherStyle: "avatar-capsule", launcherLabel: "Chiedi a noi", teaser: "Ciao!", teaserClosable: false, teaserPlacement: "beside" };
+    expect(look(capsule, {}, true, "notice")).toHaveProperty("teaserClosable", false);
+    expect(look(capsule, {}, true, "notice")).not.toHaveProperty("teaserPlacement");
+    expect(launcherLookOf(capsule as Parameters<typeof launcherLookOf>[0], {}, true, "notice").look).toBe(true);
+    // No text beside the picture, or hidden: nothing to close.
+    expect(look({ ...capsule, launcherStyle: "avatar" }, {}, true, "notice")).not.toHaveProperty("teaserClosable");
+    expect(look({ ...capsule, launcherLabelMode: "hover" }, {}, true, "notice")).not.toHaveProperty("teaserClosable");
+    expect(look(capsule, {}, true, "hide")).not.toHaveProperty("teaserClosable");
+  });
+});
 
 describe.skipIf(!DB)("button styles and moving hints in the public config (postgres)", () => {
   let sql: Sql;
@@ -184,6 +237,8 @@ describe.skipIf(!DB)("button styles and moving hints in the public config (postg
       ["round with a button text", { theme: { launcherStyle: "icon", launcherLabel: "Aiuto" } }],
       ["round with a button text in a language", { defaultLocale: "it", theme: { launcherStyle: "icon" }, texts: { en: { launcherLabel: "Help" } } }],
       ["moving image with a still one", { theme: { iconUrl: "https://cdn.example.org/still.png", iconUrlAnimated: "https://cdn.example.org/moving.webp" } }],
+      // A picture shows the greeting on hover unless it is turned off (1.0.52): off is served.
+      ["a picture with the hint on hover turned off", { theme: { launcherStyle: "avatar", iconUrl: "https://cdn.example.org/still.png", teaser: "Ciao!", teaserOnHover: false } }],
     ] as const) {
       const w = await widget(extra);
       // The suggested questions show (a language model answers).
