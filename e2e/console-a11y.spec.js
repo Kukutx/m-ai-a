@@ -262,7 +262,7 @@ test("Run and Run all give the focus to the run they started", async ({ page }) 
     await signIn(page);
     await openPage(page, "assistants");
     await page.getByRole("row").filter({ hasText: "Run focus e2e" }).getByRole("button", { name: "Edit" }).click();
-    await page.getByRole("dialog").getByLabel("Model alias").selectOption("fast");
+    await page.getByRole("dialog").getByLabel("Model type").selectOption("fast");
     await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
     const offer = page.getByRole("dialog", { name: "Run the quality tests again?" });
     const line = (name) => offer.getByRole("listitem").filter({ hasText: name });

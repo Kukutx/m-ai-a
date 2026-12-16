@@ -164,7 +164,7 @@ function signInPageForm(view) {
     },
     h("p", { class: "muted", text: tx("Texts and pictures beside the sign-in form. Empty: the product's own.") }),
     bar.el,
-    h("div", { class: "two" }, field(tx("Logo above the texts"), f.logo, IMAGE_HINT()), field(tx("Name beside the logo"), f.logoName, tx("Also read out in place of the logo. Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name."))),
+    h("div", { class: "two" }, field(tx("Logo above the texts"), f.logo, IMAGE_HINT()), field(tx("Name beside the logo"), f.logoName, tx("Also read out in place of the logo."), tx("Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name."))),
     h("div", { class: "two" }, field(tx("Picture beside the form"), f.mascot, tx("Shown on computers and tablets, small on phones, with a greeting.")), field(tx("Page background"), f.background, tx("Light theme only."))),
     h("div", { class: "two" }, field(tx("\"Powered by\" name"), f.poweredByName), field(tx("\"Powered by\" logo"), f.poweredByLogo, IMAGE_HINT())),
     saved.p,

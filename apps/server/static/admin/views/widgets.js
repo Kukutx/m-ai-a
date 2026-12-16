@@ -1453,7 +1453,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
               field(
                 tx("Daily token budget"),
                 f.budget,
-                tx("Per day, for this widget only. Empty: the limit in Settings."),
+                tx("Per day. Empty: the limit in Settings."),
                 tx("Once it reaches the limit, the widget answers only with quotes from your knowledge. The count starts again every day at {0}.", utcMidnightClock(LANG)),
               ),
             ),
@@ -1602,13 +1602,14 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
               field(
                 tx("When the chat is opened again"),
                 f.resumeConversation,
-                tx("On shared computers the next person starts a new conversation."),
+                tx("For shared computers: ask, or start a new one."),
                 tx("Whoever opens the chat next does not see the previous conversation until they choose to continue it. If the chat stays open while changing page, the conversation continues."),
               ),
               field(
                 tx("New conversation after minutes without activity"),
                 f.resumeAfterMinutes,
-                tx("After this time without activity the chat opens again with a new conversation, without asking. 0 = never."),
+                tx("Then it starts afresh without asking. 0: never."),
+                tx("After this time without activity, the chat opens with a new conversation."),
               ),
             ),
           ),
@@ -1626,7 +1627,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
             checkWithHint(
               f.contactForm,
               tx("Leave-a-contact form"),
-              tx("When nobody can answer, people leave a contact and a message. Turn on only once your privacy notice covers it."),
+              tx("A contact and message when nobody answers. Turn on only once your privacy notice covers it."),
               tx("After the wait limit, or outside operator hours: an e-mail or phone number and a short message, shown in the Inbox."),
             ),
           ),

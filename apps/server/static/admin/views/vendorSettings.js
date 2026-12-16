@@ -90,7 +90,7 @@ export function vendorCard(view) {
     h(
       "div",
       { class: "two" },
-      field(tx("Support period (months)"), f.supportPeriodMonths, tx("How long each version receives security updates after its release.")),
+      field(tx("Support period (months)"), f.supportPeriodMonths, tx("Security updates for each version.")),
       field(tx("Hosting provider"), f.hostingProvider, tx("Who hosts the server: a cloud provider, a data centre or the organization itself.")),
     ),
     h("label", {}, tx("Hosting country"), f.hostingCountry, countryHint),

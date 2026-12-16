@@ -162,7 +162,7 @@ test("pauses and resumes a widget from the console: the chat hidden, then a noti
     await form.getByRole("button", { name: "Resume" }).click();
     await page.getByRole("dialog", { name: /^Resume "/ }).getByRole("button", { name: "Resume" }).click();
     // A pause refuses new questions at once; it does not cut every answer off.
-    await expect(status).toContainText("The chat is running. Pause it to refuse new questions at once, for example during an incident.");
+    await expect(status).toContainText("The chat is running. Pause it to stop new questions at once.");
     await expect(status.getByRole("button", { name: "Pause" })).toBeVisible();
     await expect(row.locator(".badge.warn")).toHaveCount(0);
 
@@ -512,7 +512,7 @@ test("the Resume confirmation cuts a long notice at a whole word only when that 
       ]) {
         await widgetRow(zh, name).getByRole("button", { name: "编辑" }).click();
         await zh.locator("dialog[open] .pause-box").getByRole("button", { name: "恢复" }).click();
-        const zhConfirm = zh.getByRole("dialog", { name: "请确认" });
+        const zhConfirm = zh.getByRole("dialog", { name: `恢复「${name}」？` });
         await expect(zhConfirm.locator(".notice-stays p").last()).toHaveText(where);
         await zhConfirm.getByRole("button", { name: "取消" }).click();
         await zh.locator("dialog[open]").getByRole("button", { name: "关闭" }).first().click();

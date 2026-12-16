@@ -60,7 +60,7 @@ test("asks before deleting, in the console's own dialog", async ({ page }) => {
   await expect(page.locator("main")).toContainText("hooks.example.com");
   await page.getByRole("button", { name: "Delete" }).first().click();
   const dialog = page.locator("dialog[open]");
-  await expect(dialog).toHaveAccessibleDescription(/Delete this webhook\?/);
+  await expect(dialog).toHaveAccessibleName("Delete this webhook?");
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.locator("main")).toContainText("hooks.example.com");
@@ -264,7 +264,7 @@ test("writes an assistant's texts in another language, under a language bar, and
     await expect(greeting).toHaveValue(it.greeting);
     await expect(panel.locator('[name="handoff.messages.it"]')).toHaveValue(it.message);
     await panel.getByRole("button", { name: "Remove this language" }).click();
-    await expect(page.locator("dialog[open]").last()).toHaveAccessibleDescription(/Remove the texts in Italiano\?/);
+    await expect(page.locator("dialog[open]").last()).toHaveAccessibleName(/Remove the texts in Italiano\?/);
     await page.locator("dialog[open]").last().getByRole("button", { name: "Cancel" }).click();
     await expect(italian).toBeVisible();
     await panel.getByRole("button", { name: "Remove this language" }).click();
@@ -822,7 +822,7 @@ test("connects an AI model and explains why a private address is refused", async
   // The test server keeps the default: no calls to private addresses typed in the console.
   await dialog.getByRole("button", { name: "Test the connection" }).click();
   await expect(dialog.locator(".notice.error")).toContainText("OUTBOUND_ALLOW_PRIVATE_NETWORKS");
-  await dialog.getByRole("textbox", { name: "Another alias" }).fill("support");
+  await dialog.getByRole("textbox", { name: "Another type" }).fill("support");
   await dialog.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   const main = page.locator("main");
@@ -831,7 +831,7 @@ test("connects an AI model and explains why a private address is refused", async
   await expect(main.locator(".chain").first()).toContainText("connected here");
   await page.getByRole("button", { name: "Disconnect" }).click();
   await page.locator("dialog[open]").getByRole("button", { name: "Disconnect" }).click();
-  await expect(main).toContainText("No models connected here yet");
+  await expect(main).toContainText("No models connected here");
 });
 
 test("saves the vendor details, sets a model's region by hand and exports usage as a spreadsheet", async ({ page }) => {
@@ -2135,7 +2135,7 @@ test("Run all starts the other quality tests when one is already running or fail
     await signIn(page);
     await openPage(page, "assistants");
     await page.locator("main tr", { hasText: "Run all e2e" }).getByRole("button", { name: "Edit" }).click();
-    await page.locator("dialog[open]").getByLabel("Model alias").selectOption("fast");
+    await page.locator("dialog[open]").getByLabel("Model type").selectOption("fast");
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     const offer = page.locator("dialog[open]", { hasText: "Run the quality tests again?" });
     await expect(offer).toContainText("Run all first · Run all e2e");
@@ -2177,7 +2177,7 @@ async function assistantWithOffer(page, name) {
 /** Edits the assistant on the Assistants page to answer with another alias, and saves. */
 async function changeAlias(page, name, alias) {
   await page.locator("main tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
-  await page.locator("dialog[open]").getByLabel("Model alias").selectOption(alias);
+  await page.locator("dialog[open]").getByLabel("Model type").selectOption(alias);
   await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
 }
 

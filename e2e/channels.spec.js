@@ -13,7 +13,7 @@ test("a simulator channel starts off, is switched on, answers in Try it and pass
   const name = unique("Simulator e2e");
   await signIn(page);
   await openPage(page, "channels");
-  await expect(page.locator("section.page:not(.pending)")).toContainText("Every channel is off until you switch it on.");
+  await expect(page.locator("section.page:not(.pending)")).toContainText("A new channel is off until you switch it on.");
 
   await page.getByRole("button", { name: "New channel" }).click();
   const create = page.locator("dialog[open]");

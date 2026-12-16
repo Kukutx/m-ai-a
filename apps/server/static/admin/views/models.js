@@ -116,7 +116,7 @@ export async function models(main) {
               ),
             ),
           )
-        : h("p", { class: "muted", text: tx("No models added here. The ones below come from the server.") }),
+        : h("p", { class: "muted", text: tx("No models connected here. The ones below come from the server.") }),
     ),
     h(
       "div",
@@ -124,7 +124,7 @@ export async function models(main) {
       h("h2", { text: tx("Model order") }),
       helpLine(
         tx("The order in which models are tried."),
-        tx("If a model does not answer, the next one takes over. Use the arrows to change the order. Quotes only answers with passages from your knowledge, without a model, and always comes last."),
+        tx("Use the arrows to change the order. Quotes only answers with passages from your knowledge, without a model, and always comes last."),
       ),
       h("table", {}, headRow(tx("Type"), tx("Order")), h("tbody", {}, aliases.map((m) => h("tr", {}, h("td", {}, aliasName(m.alias)), aliasChain(m, write, list, first))))),
     ),
