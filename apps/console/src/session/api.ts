@@ -59,7 +59,9 @@ export interface CallOptions {
 /** One request, refused or not: the response when the server agreed, else an ApiError with its code. */
 async function request(path: string, opts: CallOptions, accept: string): Promise<Response> {
   const headers: Record<string, string> = { Accept: accept, [CONSOLE_HEADER]: "1" };
-  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  // A FormData body (files) goes as is: the browser writes its multipart Content-Type with the boundary.
+  const form = opts.body instanceof FormData;
+  if (opts.body !== undefined && !form) headers["Content-Type"] = "application/json";
   // The sign-in this request is sent for: a refusal ends that sign-in only, never one made since.
   const sentFor = opts.credential !== undefined ? { credential: opts.credential } : path.startsWith("/v1/") ? bridge : null;
   if (sentFor) headers.Authorization = `Bearer ${sentFor.credential}`;
@@ -68,7 +70,7 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
     res = await fetch(path, {
       method: opts.method ?? "GET",
       headers,
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      body: opts.body === undefined ? undefined : form ? (opts.body as FormData) : JSON.stringify(opts.body),
       credentials: "same-origin",
       cache: "no-store",
       signal: opts.signal,

@@ -58,7 +58,7 @@ export const GROUPS: readonly Group[] = [
     pages: [
       { id: "assistants", title: msg("Assistants"), icon: Bot, perm: "config:read", built: false },
       { id: "models", title: msg("AI models"), icon: Server, perm: "config:read", built: false },
-      { id: "knowledge", title: msg("Knowledge"), icon: BookOpen, perm: "config:read", built: false },
+      { id: "knowledge", title: msg("Knowledge"), icon: BookOpen, perm: "config:read", built: true },
       { id: "actions", title: msg("Actions"), icon: Zap, perm: "config:read", built: false },
       { id: "playbooks", title: msg("Playbooks"), icon: ListChecks, perm: "config:read", built: false },
       { id: "mcp", title: msg("MCP servers"), icon: Plug, perm: "config:read", built: false },

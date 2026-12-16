@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, ErrorCode, STORABLE_TEXT_HINT, type ErrorBody } from "@m-ai-a/protocol";
+import { ANSWERS_FILE_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, ErrorCode, STORABLE_TEXT_HINT, type ErrorBody } from "@m-ai-a/protocol";
 import { auditTrail } from "../lib/audit.js";
 import { ApiError } from "../lib/errors.js";
 import { UnreadableSecretError } from "../lib/storedSecrets.js";
@@ -189,7 +189,18 @@ export function createApp(s: Services): Hono<AppEnv> {
   // File uploads get a larger limit; everything else in the admin API stays small.
   const adminLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: tooLarge });
   const uploadLimit = bodyLimit({ maxSize: 100 * 1024 * 1024, onError: tooLarge });
-  app.use("/v1/admin/*", (c, next) => (/^\/v1\/admin\/sources\/[^/]+\/files$/.test(c.req.path) ? uploadLimit(c, next) : adminLimit(c, next)));
+  // A file of verified answers: its own limit, with the form's few bytes around it, refused with the file's code.
+  const answersFileLimit = bodyLimit({
+    maxSize: ANSWERS_FILE_MAX_BYTES + 64 * 1024,
+    onError: (c) => c.json({ error: { code: ErrorCode.FileTooLarge, message: "the file is too large", details: { limit: ANSWERS_FILE_MAX_BYTES } } } satisfies ErrorBody, 413),
+  });
+  app.use("/v1/admin/*", (c, next) =>
+    /^\/v1\/admin\/sources\/[^/]+\/files$/.test(c.req.path)
+      ? uploadLimit(c, next)
+      : /^\/v1\/admin\/sources\/[^/]+\/answers\/import-file$/.test(c.req.path)
+        ? answersFileLimit(c, next)
+        : adminLimit(c, next),
+  );
   app.use("/mcp", bodyLimit({ maxSize: 256 * 1024, onError: tooLarge }));
   app.use("/auth/*", bodyLimit({ maxSize: 16 * 1024, onError: tooLarge }));
   // Visitor uploads (images and files) are the only large public bodies.

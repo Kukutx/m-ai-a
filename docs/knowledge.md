@@ -183,6 +183,34 @@ A news API at `https://www.example.com/api/v1/news` returns the list itself, wit
 
 Each news item becomes a document titled after the news, with the text, the further information (its HTML read as text) and the useful links, dated with `date`. A news item whose three body fields are all empty is not stored (its earlier copy, if any, stays). Items are told apart by title and date. Without a `url` field or `urlTemplate`, citations show the title without a link; if the site has a page per news item, add its address pattern as `urlTemplate`.
 
+## Why a sync failed
+
+A source whose last sync failed carries `syncError` (1.0.52), why, as a code with its figures that the console words in its language with what to do, while `lastError` keeps the server's own words for the technical details. It is `null` while a sync is queued or running, after one that did not fail, and when the server cannot tell why (the console then says only that the sync failed). Addresses in it are shown as the source's `url` is: only the origin to roles that may not see the whole address of an `api` or `suggestions` source.
+
+| `code` | `params` | The sync failed because |
+| --- | --- | --- |
+| `site_unreachable` | `url`, `reason` | the site, the API or the feed gave no answer at `url` (a website's origin). `reason`: `timeout`, `refused` (nothing listens there), `not_found` (no such name), `lookup_failed` (the name could not be looked up now), `closed` (the connection was cut), `no_route`, `tls` (its certificate or secure connection), `other` |
+| `private_network` | `url` | `url` is on a private network, which the server does not call unless `INGEST_ALLOW_PRIVATE_NETWORKS=true` |
+| `reserved_address` | `url` | `url` is reserved (a cloud metadata service): never called |
+| `address_not_allowed` | `reason` | the source's address, or one the site redirected to, has a user name and password in it (`credentials`) or is not `http` or `https` (`protocol`): never called |
+| `http_status` | `status`, `url` | `url` (the single page, the sitemap, llms.txt, the API or the feed) answered HTTP `status` |
+| `robots_unreachable` | `status`, `url` | the website's `robots.txt` at `url` answered HTTP `status` (a server error or `429`): its rules are unknown, so no page was read |
+| `throttled` | `status` | the API or the feed kept asking to wait (`429` or `503`) after the sync waited and tried again |
+| `no_pages` | `failed` | no page gave a document: `failed` pages failed for different reasons (when all failed alike, that cause is the code); `0`: the pages read have no text to keep (too short, marked `noindex`, or not a document) |
+| `not_json` | | the API or the feed did not answer JSON |
+| `items_not_found` | `path` | no list of items at `path` (empty: the response itself was to be the list) |
+| `no_text` | `items`, `total` | `items` of the `total` items read have no text in the content fields (a renamed field?): nothing was changed |
+| `list_empty` | `listedBy` | the list (`api`, `sitemap` or `llms_txt`) is empty, so nothing was removed: see [accepting a shorter list](#accepting-a-shorter-list) |
+| `list_incomplete` | | a page of the list could not be read and the pages read listed nothing |
+| `feed_empty` | | the feed answered no items: its last items were kept |
+| `feed_no_text` | `items`, `field` | none of the feed's `items` items has a usable text at `field`: its last items were kept |
+| `settings_missing` | | the source has no address or settings to read it with |
+| `headers_unreadable` | | its saved headers were saved under another `SECRET_KEY`: enter them again |
+| `headers_need_https` | | headers are set and the address is plain `http`, so they would travel in clear: nothing was sent |
+| `stopped` | | the sync stopped without finishing (its worker stopped, or it ran longer than `JOB_MAX_RUN_MS`) |
+
+A client meets codes it does not know (a later server's) and reads `params` by code; servers before 1.0.52 leave `syncError` out.
+
 ## Suggested questions and the sources
 
 The suggested questions on the chat's start screen are checked against the sources ahead of time (1.0.43), never while a visitor waits, so a question the assistant cannot answer is not offered when it matters.
