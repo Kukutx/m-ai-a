@@ -136,6 +136,7 @@ test("the sign-in page shows one language: the installation's texts in theirs, t
     await form.locator('input[name="texts.en.serviceText"]').fill("M-AI-A is a service of Example");
     await form.getByRole("button", { name: "Save" }).click();
     await expect(form.getByText("Saved.")).toBeVisible();
+    await expect.poll(async () => (await (await admin(request, "GET", "/settings/sign-in-page")).json()).page.texts).toEqual({ en: { title: "Welcome to the console", serviceText: "M-AI-A is a service of Example" } });
     // Through the API too: a version in Chinese.
     await admin(request, "PATCH", "/settings/sign-in-page", { texts: { en: { title: "Welcome to the console", serviceText: "M-AI-A is a service of Example" }, zh: { title: "欢迎使用控制台", text: "登录以配置 M-AI-A。" } } });
     await expectPage("en-US", { title: "Welcome to the console", text: BUILT_IN.text, service: "M-AI-A is a service of Example" });
