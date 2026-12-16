@@ -1141,10 +1141,24 @@ test.describe("Verified answers from Insights and Conversations", () => {
       return r.left >= reply.left - 0.5 && r.right <= reply.right + 0.5;
     });
     expect(inside).toBe(true);
-    // Wrapped, its lines start at its check mark, not centred.
-    const lines = await saved.evaluate((b) => ({ align: getComputedStyle(b).textAlign, justify: getComputedStyle(b).justifyContent }));
-    expect(lines.align).toMatch(/^(start|left)$/);
-    expect(lines.justify).toMatch(/^(flex-)?start$/);
+    // Wrapped, its lines start at its left edge, the first one with the check mark: not centred. Measured where they
+    // are drawn: browsers name the same alignment differently (Chromium 159 says "flow-start" for flex-start).
+    const starts = await saved.evaluate((b) => {
+      const s = getComputedStyle(b);
+      const edge = b.getBoundingClientRect().left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft);
+      const range = document.createRange();
+      const text = [...b.querySelectorAll("*"), b].flatMap((e) => [...e.childNodes]).filter((n) => n.nodeType === 3 && n.textContent.trim());
+      const lines = new Map();
+      for (const node of text) {
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects()) if (r.width) lines.set(Math.round(r.top), Math.min(lines.get(Math.round(r.top)) ?? Infinity, r.left));
+      }
+      const tops = [...lines.keys()].sort((x, y) => x - y);
+      return { mark: Math.round(b.querySelector("svg").getBoundingClientRect().left - edge), later: tops.slice(1).map((top) => Math.round(lines.get(top) - edge)) };
+    });
+    expect(Math.abs(starts.mark)).toBeLessThanOrEqual(1);
+    expect(starts.later.length).toBeGreaterThan(0);
+    for (const offset of starts.later) expect(Math.abs(offset)).toBeLessThanOrEqual(1);
     await expectScreenOk(page);
   });
 
