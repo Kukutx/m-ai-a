@@ -11,7 +11,7 @@
  */
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { VERIFIED_ANSWER_MAX, VERIFIED_QUESTION_MAX, type Assistant, type EvalSuite, type KnowledgeSource, type VerifiedAnswer } from "@m-ai-a/protocol";
+import { VERIFIED_ANSWER_MAX, VERIFIED_QUESTION_MAX, type Assistant, type KnowledgeSource, type VerifiedAnswer } from "@m-ai-a/protocol";
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Checkbox } from "@m-ai-a/ui/components/checkbox";
@@ -26,6 +26,7 @@ import { api } from "../../../session/api";
 import { useQueryKey, useSession } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../../shell/unsaved";
+import { useTestSets } from "../../../testSets";
 import { AreaField, focusRefused, labelsIn, refusedOf, SelectField } from "../fields";
 
 const FORM = "verify";
@@ -55,7 +56,7 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
   const sources = useQuery({ queryKey: key("sources"), queryFn: ({ signal }) => api<KnowledgeSource[]>("/v1/admin/sources", { signal }) });
   const assistants = useQuery({ queryKey: key("assistants"), enabled: config, queryFn: ({ signal }) => api<Assistant[]>("/v1/admin/assistants", { signal }) });
   // The test sets are optional here: without them the choice is simply not offered.
-  const suites = useQuery({ queryKey: key("evals"), enabled: config, queryFn: ({ signal }) => api<{ items: EvalSuite[] }>("/v1/admin/evals", { signal }).then((r) => r.items).catch(() => []) });
+  const suites = useTestSets(config);
 
   const answerSources = React.useMemo(() => (sources.data ?? []).filter((s) => s.type === "answers"), [sources.data]);
   const [pick, setPick] = React.useState<string | null>(null);
