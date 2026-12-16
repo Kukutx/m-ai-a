@@ -1,5 +1,5 @@
 import { addOverlays, bilingualWidget, expect, expectAccessible, seed, test, widgetOnTop } from "./helpers.js";
-import { answerWithReplies, expectInOrder, partsOf } from "./answer-parts.js";
+import { answerWithReplies, expectInOrder, partsOf, questionEnds } from "./answer-parts.js";
 
 // The widget as a visitor meets it on a website: the demo page embeds the seeded widget with the
 // real loader. The server has no model provider, so answers quote the seeded knowledge.
@@ -39,6 +39,7 @@ test("the line under an answer shows right under its words, its place kept; the 
   await expect(meta).toHaveCSS("opacity", "0");
   const away = await partsOf(answer);
   expectInOrder(away);
+  expect(await questionEnds(page.locator(".ga-msg-user").last())).toBeLessThan(1);
   // The pointer on the words shows it where it was: nothing moves, and it is not under the quick replies.
   await answer.locator(".ga-content p").first().hover({ position: { x: 4, y: 4 } });
   await expect(meta).toHaveCSS("opacity", "1");

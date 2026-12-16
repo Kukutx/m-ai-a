@@ -46,6 +46,8 @@ export const partsOf = (answer) =>
     return {
       width: Math.round(a.querySelector(".ga-followups").getBoundingClientRect().width),
       content: part(".ga-content"),
+      // What the line sits under: the words, or the note on them (the test server answers with quoted passages).
+      above: box(a.querySelector(".ga-meta").previousElementSibling),
       meta: part(".ga-meta"),
       sources: part(".ga-sources"),
       actions: part(".ga-actions"),
@@ -54,11 +56,21 @@ export const partsOf = (answer) =>
     };
   });
 
-/** The line right under the words, then the sources, the buttons and the quick replies, each after the one before. */
+/**
+ * The line right under the words and the note on them, then the sources, the buttons and the quick replies, each after
+ * the one before. On hover its height comes out of the space before the sources (4px more at most there, 12 without it),
+ * and it clears their title.
+ */
 export function expectInOrder(p) {
-  expect(p.meta.top).toBeGreaterThanOrEqual(p.content.bottom);
-  expect(p.meta.top - p.content.bottom).toBeLessThan(12);
-  expect(p.meta.bottom).toBeLessThanOrEqual(p.sources.top);
+  expect(p.above.top).toBeGreaterThanOrEqual(p.content.top);
+  expect(p.meta.top).toBeGreaterThanOrEqual(p.above.bottom);
+  expect(p.meta.top - p.above.bottom).toBeLessThanOrEqual(4);
+  expect(p.sources.top - p.above.bottom).toBeLessThanOrEqual(16);
+  expect(p.meta.bottom).toBeLessThanOrEqual(p.sources.top + 2);
   expect(p.sources.bottom).toBeLessThanOrEqual(p.actions.top);
   expect(p.actions.bottom).toBeLessThanOrEqual(p.followups.top);
 }
+
+/** A question's line takes no room of its own on hover: its message ends at its bubble. */
+export const questionEnds = (question) =>
+  question.evaluate((m) => Math.abs(m.getBoundingClientRect().bottom - m.querySelector(".ga-bubble").getBoundingClientRect().bottom));

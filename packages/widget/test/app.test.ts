@@ -2158,9 +2158,10 @@ describe("the AI notice", () => {
     w.handle.open();
     await until(() => w.$$(".ga-msg-assistant").length === 2);
     const [bot, person] = w.$$(".ga-msg-assistant");
-    // "Assistente del Comune · IA · 11:39" directly under the answer, nothing above it but the name read out.
+    // "Assistente del Comune · IA · 11:39" directly under the answer (on hover beside the copy and rating icons right
+    // under it), nothing above it but the name read out.
     expect(bot!.querySelectorAll(".ga-meta")).toHaveLength(1);
-    const line = bot!.querySelector(".ga-content + .ga-meta")!;
+    const line = bot!.querySelector(".ga-content + .ga-actions > .ga-meta")!;
     expect(line.querySelector("b")!.textContent).toBe("Assistente del Comune");
     expect(line.querySelector("b + .ga-ai [aria-hidden=true]")!.textContent).toBe(IT.aiTag);
     expect(line.querySelector(".ga-ai .ga-sr")!.textContent).toBe(IT.aiAssistant);
@@ -3531,14 +3532,14 @@ describe("a calm panel (1.0.50)", () => {
     { index: 1, documentId: "d1", title: "Agevolazioni", url: "https://www.comune.example.com/agevolazioni", snippet: "…" },
     { index: 2, documentId: "d2", title: "Tributi", url: "https://www.comune.example.com/tributi", snippet: "…" },
   ];
-  const answered = (more: [string, Json][] = []): Route => (path) => {
+  const answered = (more: [string, Json][] = [], citations = cites): Route => (path) => {
     if (path === "/v1/runs/run_1/events")
       return sse([
         ["message.started", { messageId: "msg_a" }],
         ["tool.started", { callId: "c1", name: "search", title: "Consultazione della procedura" }],
         ["tool.completed", { callId: "c1", name: "search", isError: false }],
         ["message.delta", { messageId: "msg_a", text: ANSWER }],
-        ["message.completed", { message: msg({ id: "msg_a", role: "assistant", content: ANSWER, citations: cites }) }],
+        ["message.completed", { message: msg({ id: "msg_a", role: "assistant", content: ANSWER, citations }) }],
         ["message.suggestions", { messageId: "msg_a", suggestions: ["Uno?", "Due?", "Tre?", "Quattro?"] }],
         ...more,
         ["run.completed", { usage: null }],
@@ -3557,7 +3558,11 @@ describe("a calm panel (1.0.50)", () => {
     expect(w.host.getAttribute("data-ga-meta-show")).toBe("hover");
     // Still there for screen readers, out of the way for the eye (styles.ts).
     expect(w.$$(".ga-meta").map((e) => e.className)).toEqual(["ga-meta", "ga-meta"]);
-    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){opacity:0;");
+    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){margin-top:2px;opacity:0;");
+    // Its height out of the space already there: none of its own under a question, the space before the sources and the
+    // quick replies shared (e2e/widget.spec.js and e2e/phone.spec.js measure it).
+    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-msg>.ga-meta:not(.ga-meta-keep):last-child{margin-bottom:calc(-2px - var(--ga-fs-xs) * 1.3)}");
+    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep)+:is(.ga-sources,.ga-followups){margin-top:calc(14px - var(--ga-fs-xs) * 1.3)}");
     // In the place it has with "always": right under the words, before the sources, the buttons and the quick replies,
     // not laid under the whole message (e2e/widget.spec.js measures it in a browser).
     const parts = [...w.$(".ga-msg-assistant")!.children].map((e) => e.className.split(" ")[0]).filter((c) => c != "ga-sr");
@@ -3571,6 +3576,22 @@ describe("a calm panel (1.0.50)", () => {
     const v = mount("institutional", { messageMetaShow: "always" }, answered());
     await asked(v);
     expect(v.host.getAttribute("data-ga-meta-show")).toBe("always");
+  });
+
+  it("on hover the line joins the copy and rating icons when they are right under the words; 'always' and text feedback keep it on its own", async () => {
+    const w = mount("institutional", {}, answered([], []));
+    await asked(w);
+    const row = w.$(".ga-msg-assistant .ga-actions")!;
+    expect(row.previousElementSibling!.className).toBe("ga-content");
+    expect([...row.children].map((e) => e.className)).toEqual(["ga-icon-btn ga-copy", "ga-icon-btn", "ga-icon-btn", "ga-meta"]);
+    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-actions>.ga-meta{margin:0;margin-inline-start:6px;min-width:0}");
+    w.handle.destroy();
+    for (const theme of [{ messageMetaShow: "always" }, { feedbackStyle: "text" }]) {
+      const v = mount("institutional", theme, answered([], []));
+      await asked(v);
+      expect(v.$(".ga-msg-assistant .ga-content + .ga-meta + .ga-actions")).not.toBeNull();
+      v.handle.destroy();
+    }
   });
 
   it("a tap on a message shows its line, a tap elsewhere hides it; a mouse click or a tap on a button does nothing", async () => {

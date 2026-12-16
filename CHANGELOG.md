@@ -6,7 +6,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 
 ### Fixes
 
-- **The line under an answer, in its place.** With **When author and time show** on hover (the default), the line with the author and the time now shows right under the words, where it is with **Always**, before the sources, the buttons and the suggested questions, instead of under the whole message; its space stays there, so nothing moves when it comes on hover, keyboard focus or a tap. The suggested questions under an answer and on the start screen are at most as wide as the visitor's own messages, so a long one wraps there and every one ends at the same edge.
+- **The line under an answer, in its place.** With **When author and time show** on hover (the default), the line with the author and the time now shows right under the words, before the sources and the suggested questions, instead of under the whole message; when the copy and rating icons come right under the words, it shows beside them. It takes its room from the space already there, so the conversation is spaced as before when the line is hidden (at most 4px more before the sources), and nothing moves when it comes on hover, keyboard focus or a tap. The suggested questions under an answer and on the start screen are at most as wide as the visitor's own messages, so a long one wraps there and every one ends at the same edge.
 
 ## 1.0.52 (Unreleased)
 

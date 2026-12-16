@@ -1,5 +1,5 @@
 import { addOverlays, bilingualWidget, expect, expectAccessible, openPage, seed, signIn, test, title, widgetOnTop } from "./helpers.js";
-import { answerWithReplies, expectInOrder, partsOf } from "./answer-parts.js";
+import { answerWithReplies, expectInOrder, partsOf, questionEnds } from "./answer-parts.js";
 
 test("uses the menu drawer on a phone", async ({ page }) => {
   await signIn(page);
@@ -92,4 +92,5 @@ test("a tap on an answer shows its line right under the words, not under its qui
   expect(line.y).toBeGreaterThanOrEqual(bubble.y + bubble.height);
   expect(line.y - (bubble.y + bubble.height)).toBeLessThan(12);
   expect(Math.round(line.x + line.width)).toBe(Math.round(bubble.x + bubble.width));
+  expect(await questionEnds(question)).toBeLessThan(1);
 });

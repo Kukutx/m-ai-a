@@ -288,13 +288,17 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   // Never an empty box: a failed answer with no text shows only the error, a step under way (an approval card) only itself.
   if (content.firstChild) wrap.appendChild(content);
   if (offer && !answered) wrap.appendChild(offer);
-  // Under the answer or reply, from its start, so it does not jump in.
-  wrap.appendChild(metaLine(env, vm));
+  // Under the answer or reply, from its start, so it does not jump in. Shown on hover, under the notes on its words
+  // instead, so its height comes out of the space before what follows (styles.ts).
+  const meta = metaLine(env, vm);
+  const hover = env.vars!.metaShow === "hover" && !meta.classList.contains("ga-meta-keep");
+  if (!hover) wrap.appendChild(meta);
 
   const note = (text: string) => wrap.appendChild(h("div", { class: "ga-note", text }));
   // Only under passages: the "nothing found" answer of the same mode quotes none.
   if (done && vm.quotes && vm.citations.length) note(t.quotesOnly);
   if (stopped) note(t.stopped);
+  if (hover) wrap.appendChild(meta);
   // Stopped by a pause: what the paused screen says, and where to get help meanwhile (once the input is gone, under
   // the conversation instead: see the paused view in app.ts).
   if (stopped && vm.paused && d.nav.view !== "paused") wrap.appendChild(pausedScreen(env, true));
@@ -320,7 +324,12 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   if (vm.handoff && (!repeats || vm.handoff.url || vm.handoff.recorded === false)) wrap.appendChild(handoffBox(env, vm.handoff, repeats));
   if (vm.handoff?.recorded === false && done) appendForm(d, wrap, vm);
   // An offer of a person alone is not an answer (1.0.47): nothing to copy or rate; the assistant's words with it are.
-  if (done && vm.content && !vm.author && !(said && text === said)) wrap.appendChild(actions(d, vm));
+  if (done && vm.content && !vm.author && !(said && text === said)) {
+    const row = wrap.appendChild(actions(d, vm));
+    // Shown on hover with nothing between it and the icons: the line beside them, in the row it would otherwise push
+    // down, so the answer at rest is spaced as without it.
+    if (env.vars!.metaShow === "hover" && env.vars!.feedback === "icons" && row.previousElementSibling === meta) row.appendChild(meta);
+  }
   if (done && vm.suggestions.length && !chat.answering && last && d.nav.view !== "paused") {
     // Quick replies (1.0.50), at most 3: small chips named as a group, the heading read out only.
     const box = h("div", { class: "ga-followups", role: "group", "aria-labelledby": `ga-related-${vm.key}` }, h("div", { class: "ga-followups-label ga-sr", id: `ga-related-${vm.key}`, text: t.related }));
