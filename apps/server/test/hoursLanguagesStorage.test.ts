@@ -65,6 +65,9 @@ describe("nothing changes while nothing new is set", () => {
     const order = "by their event days, else a date";
     // 1.0.51: source numbers as plain text, never as a link's text.
     const plain = ", as plain text and never as a link's text";
+    // 1.0.53: source numbers are their index attribute's, never the model's own.
+    const index = { now: "with the number of their index attribute in square brackets right after the sentence they support, for example [3] or [7][12]", was: "with their number in square brackets right after the sentence they support, for example [1] or [2][3]" };
+    const asGiven = " Use that number as given: a source with index=\"12\" is [12], also in a tool's results, whose numbers go on from those given before; never number the sources yourself (1, 2, 3 in the order you use them).";
     for (const [name, p] of promptCases(AnswerStyle.parse)) {
       if (p.system) {
         const prompt = buildSystemPrompt(p.system);
@@ -72,8 +75,10 @@ describe("nothing changes while nothing new is set", () => {
         expect(prompt, name).toContain(dates);
         expect(prompt, name).toContain(order);
         expect(prompt, name).toContain(plain);
-        // Keep checking every byte outside the three additions for dated events and the one on source numbers.
-        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, ""));
+        expect(prompt, name).toContain(index.now);
+        expect(prompt, name).toContain(asGiven);
+        // Keep checking every byte outside the three additions for dated events and the two on source numbers.
+        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, ""));
       } else now[name] = digest(buildUserTurn(p.user!));
     }
     expect(Object.keys(now).length).toBeGreaterThan(400);
