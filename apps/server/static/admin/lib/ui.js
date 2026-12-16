@@ -1018,6 +1018,28 @@ export function field(label, input, hint, more) {
   return h("label", {}, name, input, h("span", { class: "hint-line" }, shown, button), text);
 }
 
+/**
+ * Shows or hides the hint of a `field` and its «?»: hidden, its longer text closes and the field no longer reads the
+ * hint as its description (a description is read even when hidden).
+ */
+export function showHint(label, show) {
+  const line = label.querySelector(":scope > .hint-line, :scope > .hint");
+  if (!line) return;
+  line.hidden = !show;
+  const button = line.querySelector(".hint-more");
+  if (button && !show) {
+    button.setAttribute("aria-expanded", "false");
+    label.querySelector(":scope > .help-text")?.setAttribute("hidden", "");
+  }
+  const hint = line.matches(".hint") ? line : line.querySelector(".hint");
+  const input = label.querySelector("input, select, textarea");
+  if (!hint?.id || !input) return;
+  const ids = (input.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => id && id !== hint.id);
+  if (show) ids.push(hint.id);
+  if (ids.length) input.setAttribute("aria-describedby", ids.join(" "));
+  else input.removeAttribute("aria-describedby");
+}
+
 let helps = 0;
 /**
  * «?» and the text it opens (a disclosure): the details a person reads only when they want them. `tag` and `cls` make

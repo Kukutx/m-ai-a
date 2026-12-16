@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessChooser, accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, parseJson, present, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
+import { accessChooser, accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, parseJson, present, safely, showHint, technicalDetails, helpLine, formActions } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { answersDialog } from "./answers.js";
@@ -616,7 +616,8 @@ function sourceForm(done) {
     descriptionField.hidden = isFeed;
     f.url.required = !pushed;
     f.url.placeholder = isApi ? "https://example.com/api/v1/news" : isFeed ? "https://example.com/api/content-feed/v1/ricerche_popolari" : "https://example.com/help/";
-    urlField.querySelector(".hint").hidden = isApi || isFeed;
+    // The start page and how a site is crawled: only for crawled sites.
+    showHint(urlField, !isApi && !isFeed);
     pagesField.firstChild.textContent = isApi || isFeed ? tx("Max items") : tx("Max pages");
     // At most 100 items of a feed are read: the top of the list.
     f.maxPages.max = isFeed ? 100 : 5000;

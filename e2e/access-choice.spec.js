@@ -74,6 +74,21 @@ test("a source's readers: chosen, refused when unclear, saved unchanged, switche
     await page.getByRole("button", { name: "Add knowledge" }).click();
     await add.getByLabel("Name").fill(feed);
     const url = add.getByRole("textbox", { name: "URL", exact: true });
+    const urlLabel = add.locator("label").filter({ has: page.getByRole("textbox", { name: "URL", exact: true }) });
+    // The start page's hint and its «?» are for crawled sites only, and close when hidden.
+    await expect(url).toHaveAccessibleDescription("The site's start page, or a sitemap.");
+    await urlLabel.getByRole("button", { name: "Read more" }).click();
+    await expect(urlLabel.getByText(/Links are followed on the same site/)).toBeVisible();
+    await add.getByLabel("Type").selectOption("api");
+    await expect(urlLabel.getByText("The site's start page, or a sitemap.")).toBeHidden();
+    await expect(urlLabel.getByRole("button", { name: "Read more" })).toBeHidden();
+    await expect(urlLabel.getByText(/Links are followed on the same site/)).toBeHidden();
+    await expect(url).toHaveAccessibleDescription("");
+    await add.getByLabel("Type").selectOption("website");
+    await expect(url).toHaveAccessibleDescription("The site's start page, or a sitemap.");
+    await expect(urlLabel.getByRole("button", { name: "Read more" })).toHaveAttribute("aria-expanded", "false");
+    await expect(urlLabel.getByText(/Links are followed on the same site/)).toBeHidden();
+
     await add.getByRole("group", { name: "Who can read it" }).getByRole("radio", { name: "Only these groups" }).check();
     await add.getByLabel("Type").selectOption("suggestions");
     await expect(add.getByRole("group", { name: "Who can read it" })).toBeHidden();
