@@ -309,3 +309,12 @@ export async function openCategory(page, name) {
     .getByRole("tab", { name: new RegExp(`^${name}`) })
     .click();
 }
+
+/**
+ * The new console's pages and whether each has moved to it, as its page table says now (apps/console/src/shell/nav.ts):
+ * a test reads this instead of assuming, so a page moving breaks no unrelated test.
+ */
+export const consolePages = () =>
+  [...readFileSync(join(import.meta.dirname, "..", "apps", "console", "src", "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)",[^}]*?built: (true|false) \}/g)].map(
+    ([, id, built]) => ({ id, built: built === "true" }),
+  );

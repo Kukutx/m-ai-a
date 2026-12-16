@@ -3,11 +3,10 @@
 // with a recovery code. On a phone (390x844, browser text at 130 %, Italian) and a laptop (1366x768, English), light.
 // Each screen: no sideways scrolling, no serious axe finding (WCAG 2.2 AA), no credential in the browser's storage.
 import AxeBuilder from "@axe-core/playwright";
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { clearSignInLimits, expect, seed, test } from "./helpers.js";
+import { clearSignInLimits, consolePages, expect, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const PW = "a quiet bookshelf in the corner";
@@ -17,14 +16,6 @@ const { Secret, TOTP } = otp.TOTP ? otp : otp.default;
 const codeOf = (key) => new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(key.replace(/\s/g, "")) }).generate();
 
 test.beforeEach(() => clearSignInLimits(preview.database));
-
-/**
- * The menu's pages and whether each has moved, as the console's page table says now (apps/console/src/shell/nav.ts),
- * so a page moving breaks no step here.
- */
-const PAGE_TABLE = [...readFileSync(join(import.meta.dirname, "..", "apps", "console", "src", "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)",[^}]*?built: (true|false) \}/g)].map(
-  ([, id, built]) => ({ id, built: built === "true" }),
-);
 
 const admin = (request, method, path, data) => request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed(preview.state).adminKey}` }, data });
 
@@ -147,8 +138,9 @@ for (const size of SIZES) {
 
       // A page not built yet (while one is left) sends to the classic console. On a phone the menu is a drawer that
       // closes on a choice.
-      expect(PAGE_TABLE.map((p) => p.id)).toContain("widgets");
-      const classic = PAGE_TABLE.find((p) => !p.built && p.id !== "account");
+      const pages = consolePages();
+      expect(pages.map((p) => p.id)).toContain("widgets");
+      const classic = pages.find((p) => !p.built && p.id !== "account");
       if (size.name === "phone") await page.getByRole("button", { name: T.openMenu }).click();
       else await expect(page.getByRole("navigation", { name: T.pages }).getByRole("link", { name: T.widgets })).toHaveAttribute("aria-current", "page");
       if (size.name === "phone") await expectScreenOk(page);
