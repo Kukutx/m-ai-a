@@ -155,9 +155,9 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       201,
     );
     expect(w.widget.paused).toMatchObject({ mode: "notice" });
-    const conn = await admin("PUT", `/widgets/${w.widget.id}/channel`, { provider: "simulator", settings: { markup: "stars", ...settings } }, 200);
+    await admin("PUT", `/widgets/${w.widget.id}/channel`, { provider: "simulator", settings: { markup: "stars", ...settings } }, 200);
     if (opts.on !== false) await admin("POST", `/widgets/${w.widget.id}/resume`, undefined, 200);
-    return { id: w.widget.id as string, secret: conn.generated.secret as string };
+    return { id: w.widget.id as string, secret: (await admin("POST", `/widgets/${w.widget.id}/channel/reveal`, undefined, 200)).generated.secret as string };
   }
 
   beforeAll(async () => {

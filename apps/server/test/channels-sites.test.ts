@@ -112,9 +112,9 @@ describe.skipIf(!DB)("channels for a person limited to some sites (postgres, sim
   async function channelWidget(name: string) {
     const admin = as(adminKey);
     const w = await admin("POST", "/widgets", { kind: "channel", assistantId: (await admin("POST", "/assistants", { name: `${name} assistant`, followUps: false, queryRewrite: false }, 201)).id, name, defaultLocale: "en" }, 201);
-    const conn = await admin("PUT", `/widgets/${w.widget.id}/channel`, { provider: "simulator", settings: { markup: "plain" } });
+    await admin("PUT", `/widgets/${w.widget.id}/channel`, { provider: "simulator", settings: { markup: "plain" } });
     await admin("POST", `/widgets/${w.widget.id}/resume`);
-    return { id: w.widget.id as string, secret: conn.generated.secret as string };
+    return { id: w.widget.id as string, secret: (await admin("POST", `/widgets/${w.widget.id}/channel/reveal`)).generated.secret as string };
   }
 
   /** A person writes to the channel; their reply window then closes, and a person of the team answers: the answer is kept. */

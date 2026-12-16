@@ -158,8 +158,6 @@ export const ChannelConnection = z.object({
   secrets: z.record(z.string(), z.boolean()),
   /** Secret fields saved under another SECRET_KEY: enter them again. */
   secretsUnreadable: z.boolean(),
-  /** Generated fields the console shows to copy at the provider (a verify token, say); empty for a role without config:write. */
-  generated: z.record(z.string(), z.string()),
   /** The address the provider calls (this server's PUBLIC_BASE_URL). */
   webhookUrl: z.string(),
   /** Missing required fields, by name: the channel cannot be switched on before they are filled in. */
@@ -174,6 +172,15 @@ export const ChannelConnection = z.object({
   register: ChannelActionResult.nullable().optional(),
 });
 export type ChannelConnection = z.infer<typeof ChannelConnection>;
+
+/**
+ * The values the server made that are copied into the provider's console (fields of kind `generated` that are `shown`:
+ * WhatsApp's verify token, the simulator's signing secret), by field name (1.0.52). Only from
+ * POST /v1/admin/widgets/{id}/channel/reveal, which asks again on a console session in the browser's cookie: a verify
+ * token can alone let a gateway's calls in, and the signing secret plays incoming messages.
+ */
+export const ChannelGenerated = z.object({ generated: z.record(z.string(), z.string()) });
+export type ChannelGenerated = z.infer<typeof ChannelGenerated>;
 
 
 /**

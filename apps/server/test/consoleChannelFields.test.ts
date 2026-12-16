@@ -170,6 +170,44 @@ describe("console: channel settings", () => {
     expect(box.attrs.placeholder).toBe("••••••••");
   });
 
+  it("shows a value the server made only when asked (its own call), then with «Copy»; hidden again after a save", async () => {
+    const whatsapp = JSON.parse(JSON.stringify(adapterInfo(adapterOf("whatsapp")!)));
+    const conn = { widgetId: "wgt_1", provider: "whatsapp", settings: {}, secrets: { accessToken: true }, missing: [] };
+    const box = () => {
+      const r = settingRows(whatsapp, conn, true);
+      const el = r.rows.find((x): x is El => x instanceof El && x.tagName === "FIELDSET" && x.children[0] instanceof El && x.children[0].textContent === "Verify token")!;
+      return { r, el, code: () => el.all().find((e) => e.tagName === "CODE")!, button: () => el.all().find((e) => e.tagName === "BUTTON")! };
+    };
+    const { r, el, code, button } = box();
+    expect(code().textContent).toBe("••••••••");
+    expect(button().textContent).toBe("Show");
+    const calls: [string, string][] = [];
+    const g = globalThis as Record<string, unknown>;
+    const fetchWas = g.fetch;
+    g.fetch = async (url: string, init: { method: string }) => {
+      calls.push([init.method, url]);
+      return { ok: true, status: 200, json: async () => ({ generated: { verifyToken: "made-by-the-server" } }) };
+    };
+    try {
+      await (button() as unknown as { onclick: () => Promise<void> }).onclick();
+    } finally {
+      g.fetch = fetchWas;
+    }
+    expect(calls).toEqual([["POST", "/v1/admin/widgets/wgt_1/channel/reveal"]]);
+    expect(code().textContent).toBe("made-by-the-server");
+    expect(button().textContent).toBe("Copy");
+    expect(doc.activeElement).toBe(button());
+    // A save may make it anew: it is hidden again, to be asked for again.
+    r.markSaved(conn);
+    expect(code().textContent).toBe("••••••••");
+    expect(button().textContent).toBe("Show");
+    expect(el.all().some((e) => e.textContent.includes("made-by-the-server"))).toBe(false);
+    // Those who only read get no box for it; a channel not saved yet has nothing to ask for.
+    const legends = (rows: (El | null)[]) => rows.flatMap((x) => (x instanceof El ? [x, ...x.all()] : [])).filter((e) => e.tagName === "LEGEND").map((e) => e.textContent);
+    expect(legends(r.rows)).toContain("Verify token");
+    expect(legends(settingRows(whatsapp, conn, false).rows)).not.toContain("Verify token");
+  });
+
   it("says what a channel's last error was about, with the provider's words under technical details", () => {
     const line = (lastError: string, lastErrorAbout: string) => lastErrorLine({ provider: "telegram", status: { lastError, lastErrorAt: "2026-12-16T02:56:00Z", lastErrorAbout } })!.textContent;
     expect(line("HTTP 400: Bad Request: chat not found", "send")).toMatch(/^Last error, .+: One text to one person was not delivered\.Technical detailsHTTP 400/);

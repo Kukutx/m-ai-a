@@ -229,6 +229,17 @@ describe.skipIf(!DB)("channels: what Telegram holds against what is saved", () =
       expect(refused.error.details.reason).toBe("not_registered");
       expect((await admin("GET", `/widgets/${c.id}`, undefined, 200)).paused).not.toBeNull();
       t.refuse(false);
+      // A channel already on is left as it is, also while Telegram lacks the saved connection: nothing is tried, it stays on.
+      await admin("POST", `/widgets/${c.id}/resume`, undefined, 200);
+      const NEWEST = "622000111:AAH-fourth-token-abcdefghijklmno";
+      t.valid.add(NEWEST);
+      t.refuse(true);
+      expect((await c.save({ botToken: NEWEST })).register).toMatchObject({ ok: false });
+      const tried = setWebhooks();
+      expect((await admin("POST", `/widgets/${c.id}/resume`, undefined, 200)).paused).toBeNull();
+      expect(setWebhooks()).toBe(tried);
+      expect(await c.item()).toMatchObject({ state: "todo", reason: "not_registered" });
+      t.refuse(false);
     } finally {
       t.close();
     }

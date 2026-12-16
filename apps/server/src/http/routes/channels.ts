@@ -12,6 +12,7 @@ import {
   ChannelAdapterList,
   ChannelConnection,
   ChannelConnectionInput,
+  ChannelGenerated,
   ChannelList,
   ChannelSimulateRequest,
   ChannelTestRequest,
@@ -30,6 +31,7 @@ import { SIMULATOR_SIGNATURE } from "../../channels/adapters/simulator.js";
 import {
   CHECK_ERROR,
   connectionDeps,
+  generatedOf,
   getConnection,
   noReplyAfterJoined,
   noteConnection,
@@ -71,8 +73,6 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
   const deps = () => connectionDeps(s);
   /** Only people who may reply to visitors see a person's address (a phone number). */
   const mayReply = (c: Context<AppEnv>) => can(c.get("actor").role, "conversations:reply");
-  /** Only people who may change a connection see its generated values (a verify token, a signing secret). */
-  const mayWrite = (c: Context<AppEnv>) => can(c.get("actor").role, "config:write");
   const toThread = (r: ThreadRowLite, showAddress: boolean): ChannelThread => ({
     id: r.id,
     widgetId: r.widget_id,
@@ -180,7 +180,21 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       if (!row) throw notFound("channel connection");
       const adapter = adapterOf(row.provider);
       if (!adapter) throw conflictBecause(`this server has no adapter "${row.provider}"`, "unknown_provider");
-      return c.json(await toChannelConnection(sql, row, adapter, widget, deps(), mayWrite(c)));
+      return c.json(await toChannelConnection(sql, row, adapter, widget, deps()));
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/widgets/{id}/channel/reveal", confirm: { action: "channels.reveal", when: "always" }, tag: A,
+      summary: "Show a channel's values to copy",
+      description:
+        "The values this server made that are pasted into the provider's console (`generated`, by field name: WhatsApp's verify token, the " +
+        "simulator's signing secret). The connection's other answers do not carry them: a verify token alone lets a gateway's calls in " +
+        "(`verification` header), and the signing secret plays incoming messages. 409 `secret_unreadable` when they were saved under another SECRET_KEY.",
+      auth: "admin", response: { status: 200, schema: ChannelGenerated },
+    },
+    async (c) => {
+      const { adapter, conn } = await connectionOf(c);
+      return c.json({ generated: generatedOf(adapter, conn) });
     });
 
   route(app, {
@@ -189,7 +203,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
         "Creates or changes the connection: the adapter (`provider`), settings and secrets (write-only: a value replaces, null clears, one left " +
         "out is kept; never returned, logged or written to the audit log). Generated values (a verify token, a webhook secret) are made on " +
         "creation and when the provider changes, and one that goes with a secret (`renewWith`: a webhook secret with its bot token) when that " +
-        "secret changes; one shown to copy (`generated`) may be replaced with a value of yours. A saved secret is only " +
+        "secret changes; one shown to copy (POST …/channel/reveal) may be replaced with a value of yours. A saved secret is only " +
         "sent to the address it was saved for: changing an address field (`url`) to another origin clears each secret sent there (the field's " +
         "`sentTo` in GET /v1/admin/channels/adapters) that the same request does not send again, and a generated one is made again; `secrets` " +
         "and `missing` in the answer show what to enter. In production (NODE_ENV=production) an address must be https:// to the provider's own " +
@@ -227,7 +241,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
       const r = now && !widget.paused_at ? await registerIfStale(sql, deps(), widget, c.req.raw.signal) : null;
       const register = r ? { ok: r.ok, code: r.code, detail: r.detail } : null;
       const saved = register ? ((await getConnection(sql, widget.tenant_id, widget.id)) ?? row) : row;
-      return c.json({ ...(await toChannelConnection(sql, saved, adapter, widget, deps(), mayWrite(c))), register });
+      return c.json({ ...(await toChannelConnection(sql, saved, adapter, widget, deps())), register });
     });
 
   route(app, {
@@ -456,7 +470,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
         widgetRows.map(async (w) => {
           const row = await getConnection(sql, w.tenant_id, w.id);
           const adapter = row ? adapterOf(row.provider) : null;
-          return { widget: toWidget(w, s.secretsKey), connection: row && adapter ? await toChannelConnection(sql, row, adapter, w, deps(), mayWrite(c)) : null };
+          return { widget: toWidget(w, s.secretsKey), connection: row && adapter ? await toChannelConnection(sql, row, adapter, w, deps()) : null };
         }),
       );
       return c.json({ items });

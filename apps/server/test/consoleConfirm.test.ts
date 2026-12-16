@@ -43,6 +43,8 @@ describe.skipIf(!DB)("confirming again on a console session in the browser (post
       const tab = await k.keyTab();
       const w = (await t.admin("POST", "/widgets", { assistantId: (await t.admin("POST", "/assistants", { name: "A" })).body.id, name: "W" })).body.widget;
       const u = await t.user("viewer");
+      const ch = (await t.admin("POST", "/widgets", { kind: "channel", assistantId: w.assistantId, name: "Channel", defaultLocale: "en" })).body.widget.id as string;
+      expect((await t.admin("PUT", `/widgets/${ch}/channel`, { provider: "simulator", settings: {} })).status).toBe(200);
       const calls: [string, string, unknown, string][] = [
         ["POST", "/keys", { name: "ci" }, "keys.create"],
         ["PUT", "/sso", { issuer: "https://idp.example", clientId: "c" }, "sso.change"],
@@ -52,6 +54,7 @@ describe.skipIf(!DB)("confirming again on a console session in the browser (post
         ["DELETE", `/users/${u.id}/second-factors`, undefined, "users.second-factor-reset"],
         ["POST", "/widgets", { assistantId: w.assistantId, name: "W2" }, "widgets.create"],
         ["POST", `/widgets/${w.id}/rotate-secret`, undefined, "widgets.identity-secret"],
+        ["POST", `/widgets/${ch}/channel/reveal`, undefined, "channels.reveal"],
       ];
       for (const [method, path, body, action] of calls) {
         const r = await k.admin(tab, method, path, body);
@@ -64,6 +67,30 @@ describe.skipIf(!DB)("confirming again on a console session in the browser (post
       // The same calls with the key in Authorization, as before.
       expect((await t.admin("POST", "/keys", { name: "ci" })).status).toBe(201);
       expect((await t.admin("POST", `/widgets/${w.id}/rotate-secret`)).status).toBe(200);
+      expect((await t.admin("POST", `/widgets/${ch}/channel/reveal`)).body.generated.secret).toMatch(/\S{16,}/);
+    });
+
+    it("gives a channel's values to copy only from the reveal call, once the person confirmed it (1.0.52)", async () => {
+      const tab = await k.keyTab();
+      const assistantId = (await t.admin("POST", "/assistants", { name: "Channel" })).body.id;
+      const ch = (await t.admin("POST", "/widgets", { kind: "channel", assistantId, name: "Simulator", defaultLocale: "en" })).body.widget.id as string;
+      const path = `/widgets/${ch}/channel`;
+      const saved = await k.admin(tab, "PUT", path, { provider: "simulator", settings: {} });
+      expect(saved.status).toBe(200);
+      const secret = (await t.admin("POST", `${path}/reveal`)).body.generated.secret as string;
+      expect(secret).toMatch(/\S{16,}/);
+      // The connection's answers carry no generated value, on either carrier.
+      for (const r of [saved, await k.admin(tab, "GET", path), await t.admin("GET", path), await k.admin(tab, "GET", "/channels")]) {
+        expect(r.status).toBe(200);
+        expect(JSON.stringify(r.body)).not.toContain(secret);
+      }
+      refusedFor(await k.admin(tab, "POST", `${path}/reveal`), "channels.reveal");
+      expect((await k.confirm(tab, { method: "POST", path: `/v1/admin${path}/reveal`, key: t.adminKey })).status).toBe(204);
+      const shown = await k.admin(tab, "POST", `${path}/reveal`);
+      expect(shown.status).toBe(200);
+      expect(shown.body.generated).toEqual({ secret });
+      // The proof is used once.
+      refusedFor(await k.admin(tab, "POST", `${path}/reveal`), "channels.reveal");
     });
 
     it("ask on a change of access only: a raised role or a person enabled again; lowering, renaming, disabling go through", async () => {

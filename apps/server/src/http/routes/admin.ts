@@ -554,14 +554,16 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         "Questions, new conversations, searches and help-center reads are taken again at once on every server instance (a pause an instance still " +
         "holds in its copy of the widget is confirmed on the database first); pages loaded from now on show the chat as before (within a minute). " +
         "Nothing to do when it runs. Recorded in the audit log (`widgets.resume`). " +
-        "A channel widget (1.0.52) is switched on: it needs its connection with every required field (409 `not_connected`, `missing_fields` " +
-        "with `fields`, or `secret_unreadable`), and where the server sets its own address at the provider (Telegram) and the provider does " +
-        "not hold the saved connection's, it is set first; when the provider refuses, the channel stays off (409 `not_registered`).",
+        "A channel widget (1.0.52) that is off is switched on: it needs its connection with every required field (409 `not_connected`, " +
+        "`missing_fields` with `fields`, or `secret_unreadable`), and where the server sets its own address at the provider (Telegram) and the " +
+        "provider does not hold the saved connection's, it is set first; when the provider refuses, the channel stays off (409 `not_registered`). " +
+        "A channel that is already on is left as it is, as any widget that runs (POST …/channel/register sets the address again).",
       auth: "admin", response: { status: 200, schema: Widget },
     },
     async (c) => {
       const saved = await getWidget(sql, tid(c), param(c, "id"));
-      if (saved?.kind === "channel") {
+      // Only a channel that is off is switched on here; one already on is left as it is.
+      if (saved?.kind === "channel" && saved.paused_at) {
         await assertChannelReady(sql, s.secretsKey, saved);
         // On through the API as through the console: the provider gets this server's address first when it lacks it.
         const r = await registerIfStale(sql, connectionDeps(s), saved, c.req.raw.signal);

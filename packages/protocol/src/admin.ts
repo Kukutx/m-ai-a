@@ -3905,6 +3905,7 @@ export const ConfirmAction = z.enum([
   "users.second-factor-reset",
   "widgets.create",
   "widgets.identity-secret",
+  "channels.reveal",
   "me.password",
   "me.totp",
   "me.passkeys",

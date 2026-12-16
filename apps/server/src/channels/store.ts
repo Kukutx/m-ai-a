@@ -414,8 +414,11 @@ export async function noteRegister(sql: Tx, widgetId: string, provider: string, 
 /**
  * Sets this server's address at the provider with `conn` (the saved connection) and keeps what it found. Saves wait for
  * each other (saveConnection), not for the provider: when the saved connection moved on during the call, the provider may
- * hold the older one, so it is set again with the newer (at most twice more). The provider and the saved connection end
- * alike, and when they do not, the readiness check says so. No lock is held during the provider's call.
+ * hold the older one, so it is set again with the newer (at most twice more). The fingerprint written is always that of
+ * what this call sent, which is what the provider holds when calls are applied in the order they were made. Two
+ * registers of one channel can still overlap (two saves close together), and when the provider applies them in another
+ * order than their answers say, it may keep the older values while the newer fingerprint is recorded; nothing here
+ * detects that yet. No lock is held during the provider's call.
  */
 export async function registerConnection(sql: Tx, deps: ConnectionDeps, widgetId: string, adapter: ChannelAdapter, conn: Connection, signal: AbortSignal): Promise<ActionResult> {
   for (let again = 0; ; again++) {
@@ -449,17 +452,20 @@ export function sameConnection(a: Pick<Connection, "settings" | "secrets">, b: P
 }
 
 /**
- * The connection for the admin API: secrets as set or not, generated values shown only where the provider needs them,
- * and only to those who may change the connection (`showGenerated`: config:write). A verify token can be what checks a
- * gateway's calls, and the simulator's signing secret plays incoming messages: a role that only reads must not hold them.
+ * The connection for the admin API: secrets as set or not, and no generated value. A verify token can be what checks a
+ * gateway's calls, and the simulator's signing secret plays incoming messages: they come only from generatedOf, behind a
+ * call that asks again (POST …/channel/reveal).
  */
+/** The generated values copied into the provider's console (`shown`), by field name. */
+export const generatedOf = (adapter: ChannelAdapter, conn: Connection): Record<string, string> =>
+  Object.fromEntries(adapter.fields.filter((f) => f.kind === "generated" && f.shown && conn.secrets[f.name]).map((f) => [f.name, conn.secrets[f.name]!]));
+
 export async function toChannelConnection(
   sql: Tx,
   row: ConnectionRow,
   adapter: ChannelAdapter,
   widget: Pick<WidgetRow, "paused_at">,
   deps: { key: Buffer; publicBaseUrl: string },
-  showGenerated: boolean,
 ): Promise<ChannelConnection> {
   const secrets = secretsOf(deps.key, row);
   const settings = settingsOf(adapter, row.settings ?? {});
@@ -475,7 +481,6 @@ export async function toChannelConnection(
     settings,
     secrets: Object.fromEntries(adapter.fields.filter((f) => f.kind === "secret").map((f) => [f.name, Boolean(secrets?.[f.name])])),
     secretsUnreadable: isUnreadable(deps.key, row.secrets_enc),
-    generated: showGenerated ? Object.fromEntries(adapter.fields.filter((f) => f.kind === "generated" && f.shown && secrets?.[f.name]).map((f) => [f.name, secrets![f.name]!])) : {},
     webhookUrl: webhookUrlOf(deps.publicBaseUrl, row.widget_id),
     missing: missingFields(adapter, settings, secrets),
     status: {

@@ -248,6 +248,42 @@ const readout = (label, value, help, copy = true) =>
     help ? h("span", { class: "hint" }, help) : null,
   );
 
+/**
+ * A value the server made, to paste into the provider's console (a verify token, a signing secret): hidden until the
+ * person asks for it, then shown with «Copy». `reveal` gets it (POST …/channel/reveal, which may first ask the person to
+ * confirm it is them); `hideValue()` hides it again, for a value that a save may have made anew.
+ */
+export function generatedReadout(label, help, reveal) {
+  const masked = "••••••••";
+  const code = h("code", { class: "mono", style: "overflow-wrap:anywhere;min-width:0", "aria-hidden": "true", text: masked });
+  const show = h("button", { class: "btn", type: "button", text: tx("Show") });
+  const box = h("div", { class: "row", style: "align-items:center;flex-wrap:nowrap;gap:8px" }, code, show);
+  const msg = h("div");
+  show.onclick = async () => {
+    msg.replaceChildren();
+    show.disabled = true;
+    try {
+      const value = await reveal();
+      code.textContent = value;
+      code.removeAttribute("aria-hidden");
+      const copy = copyButton(value);
+      box.replaceChildren(code, copy);
+      copy.focus();
+    } catch (err) {
+      msg.replaceChildren(errorNotice(err));
+    } finally {
+      show.disabled = false;
+    }
+  };
+  const el = h("fieldset", { class: "field" }, h("legend", { text: label }), box, help ? h("span", { class: "hint" }, help) : null, msg);
+  el.hideValue = () => {
+    code.textContent = masked;
+    code.setAttribute("aria-hidden", "true");
+    box.replaceChildren(code, show);
+  };
+  return el;
+}
+
 /** The state of an outgoing text, in words. */
 export const OUT_STATES = () => ({ waiting: tx("sending…"), sent: tx("sent"), failed: tx("not delivered"), kept: tx("waiting for the person to write again"), cancelled: tx("withdrawn") });
 
@@ -468,6 +504,8 @@ export function settingRows(adapter, c, write) {
   const inputs = new Map();
   // Each secret's box and its «Saved» line, shown as saved again after a save (markSaved).
   const savedMarks = new Map();
+  // Generated values shown on request, hidden again after a save (it may make them anew).
+  const generated = [];
   const row = (f) => {
     const [label, help] = fieldText(f);
     const hint = f.helpUrl ? [help, " ", h("a", { href: f.helpUrl, target: "_blank", rel: "noopener", text: tx("Where to find it") })] : help;
@@ -483,9 +521,12 @@ export function settingRows(adapter, c, write) {
       savedMark.hidden = !c?.secrets?.[f.name];
       savedMarks.set(f.name, [input, savedMark]);
     } else if (f.kind === "generated") {
-      // Shown only to those who may change the channel (the server sends it to them alone).
+      // Only for those who may change the channel, and only when asked: the server gives it out on its own call.
       if (!f.shown || !write) return null;
-      return readout(label, c?.generated?.[f.name] ?? "", hint);
+      if (!c?.widgetId) return readout(label, "", hint);
+      const shown = generatedReadout(label, hint, async () => (await api("POST", `/widgets/${c.widgetId}/channel/reveal`)).generated?.[f.name] ?? "");
+      generated.push(shown);
+      return shown;
     } else if (f.kind === "readonly") {
       return value ? readout(label, String(value), hint, false) : null;
     } else if (f.kind === "boolean") {
@@ -532,6 +573,7 @@ export function settingRows(adapter, c, write) {
   for (const w of new Set(only.map(([, x]) => x.field))) [...inputs].find(([x]) => x.name === w)?.[1].addEventListener("change", showOnly);
   /** Shows which secrets are saved now: after a save their boxes are emptied, and say so. */
   const markSaved = (conn) => {
+    for (const g of generated) g.hideValue();
     for (const [name, [input, mark]] of savedMarks) {
       const saved = !!conn?.secrets?.[name];
       mark.hidden = !saved;

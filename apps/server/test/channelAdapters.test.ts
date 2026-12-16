@@ -193,8 +193,9 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       const conn = await admin("PUT", `/widgets/${widgetId}/channel`, { provider: "telegram", settings: { apiBaseUrl: `http://127.0.0.1:${TELEGRAM_PORT}` }, secrets: { botToken: BOT_TOKEN } }, 200);
       expect(conn.secrets).toEqual({ botToken: true });
       expect(JSON.stringify(conn)).not.toContain(BOT_TOKEN);
-      // The webhook secret is the server's: never shown.
-      expect(conn.generated).toEqual({});
+      // The webhook secret is the server's: never shown, not even on asking.
+      expect(conn).not.toHaveProperty("generated");
+      expect(await admin("POST", `/widgets/${widgetId}/channel/reveal`, undefined, 200)).toEqual({ generated: {} });
       const r = await admin("POST", `/widgets/${widgetId}/channel/register`, undefined, 200);
       expect(r).toEqual({ ok: true, code: null, detail: "@comune_example_bot" });
       const set = telegramApi.calls.find((c) => c.path.endsWith("/setWebhook"))!;
@@ -664,7 +665,8 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
         settings: { phoneNumberId: "106540352242922", apiBaseUrl: `http://127.0.0.1:${GRAPH_PORT}` },
         secrets: { accessToken: "EAAG-test-access-token", appSecret: APP_SECRET },
       }, 200);
-      verifyToken = conn.generated.verifyToken;
+      expect(conn).not.toHaveProperty("generated");
+      verifyToken = (await admin("POST", `/widgets/${widgetId}/channel/reveal`, undefined, 200)).generated.verifyToken;
       expect(verifyToken.length).toBeGreaterThanOrEqual(24);
       expect(conn.webhookUrl).toBe(`https://assistant.example.com/v1/channels/${widgetId}/webhook`);
       const ok = await req("GET", `/v1/channels/${widgetId}/webhook?hub.mode=subscribe&hub.challenge=1158201444&hub.verify_token=${encodeURIComponent(verifyToken)}`);
@@ -732,17 +734,19 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       try {
         const w = await admin("POST", "/widgets", { kind: "channel", assistantId, name: "WhatsApp moved", defaultLocale: "en" }, 201);
         const id = w.widget.id;
-        const saved = await admin("PUT", `/widgets/${id}/channel`, {
+        await admin("PUT", `/widgets/${id}/channel`, {
           provider: "whatsapp",
           settings: { phoneNumberId: "106540352242922", apiBaseUrl: `http://127.0.0.1:${GRAPH_PORT}` },
           secrets: { accessToken: "TOKEN-A-of-the-organisation", appSecret: "app-secret-1" },
         }, 200);
+        const token = async () => (await admin("POST", `/widgets/${id}/channel/reveal`, undefined, 200)).generated.verifyToken as string;
+        const before = await token();
         // The review's attack (P1): another address, and only the app secret typed (it is never sent anywhere).
         const moved = await admin("PUT", `/widgets/${id}/channel`, { provider: "whatsapp", settings: { apiBaseUrl: `http://127.0.0.1:${otherPort}` }, secrets: { appSecret: "attacker-chosen" } }, 200);
         expect(moved.secrets).toEqual({ accessToken: false, appSecret: true });
         expect(moved.missing).toContain("accessToken");
         // The verify token checks Meta's calls to this server and is never sent to the provider: it stays.
-        expect(moved.generated.verifyToken).toBe(saved.generated.verifyToken);
+        expect(await token()).toBe(before);
         await admin("POST", `/widgets/${id}/channel/check`, undefined, 200);
         await admin("POST", `/widgets/${id}/channel/test`, { to: "16505550009", text: "x" }, 200);
         expect(other.calls.length).toBe(2);

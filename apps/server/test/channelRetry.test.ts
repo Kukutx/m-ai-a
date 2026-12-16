@@ -91,8 +91,8 @@ describe.skipIf(!DB)("channels: sending a text again", () => {
     const a = await call("POST", "/assistants", { name: "Help", followUps: false, queryRewrite: false });
     const w = await call("POST", "/widgets", { kind: "channel", assistantId: a.body.id, name: "Retry", defaultLocale: "en", theme: { privacyUrl: "https://example.com/privacy" } });
     widgetId = w.body.widget.id;
-    const conn = await call("PUT", `/widgets/${widgetId}/channel`, { provider: "simulator", settings: { markup: "plain", maxText: 50 } });
-    secret = conn.body.generated.secret;
+    expect((await call("PUT", `/widgets/${widgetId}/channel`, { provider: "simulator", settings: { markup: "plain", maxText: 50 } })).status).toBe(200);
+    secret = (await call("POST", `/widgets/${widgetId}/channel/reveal`)).body.generated.secret;
     expect((await call("POST", `/widgets/${widgetId}/resume`)).status).toBe(200);
   });
 

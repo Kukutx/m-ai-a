@@ -371,12 +371,15 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
       expect(failed).toEqual([]);
     });
 
-    it("reads a channel's connection without its generated values, which only those who may change it get", async () => {
+    it("reads a channel's connection without its generated values, which only those who may change it get, on asking", async () => {
       const seen = await viewer("GET", `/widgets/${ids.channel}/channel`);
-      expect(seen.body).toMatchObject({ provider: "simulator", generated: {} });
-      expect((await viewer("GET", "/channels")).body.items.find((x: { widget: { id: string } }) => x.widget.id === ids.channel).connection.generated).toEqual({});
-      const asAdmin = await as("admin")("GET", `/widgets/${ids.channel}/channel`);
-      expect(asAdmin.body.generated.secret).toMatch(/\S{16,}/);
+      expect(seen.body).toMatchObject({ provider: "simulator" });
+      expect(seen.body).not.toHaveProperty("generated");
+      expect((await viewer("GET", "/channels")).body.items.find((x: { widget: { id: string } }) => x.widget.id === ids.channel).connection).not.toHaveProperty("generated");
+      expect((await viewer("POST", `/widgets/${ids.channel}/channel/reveal`)).status).toBe(403);
+      const admin = as("admin");
+      expect((await admin("GET", `/widgets/${ids.channel}/channel`)).body).not.toHaveProperty("generated");
+      expect((await admin("POST", `/widgets/${ids.channel}/channel/reveal`)).body.generated.secret).toMatch(/\S{16,}/);
     });
 
     it("refuses every other admin route with 403, before reading the request", async () => {
