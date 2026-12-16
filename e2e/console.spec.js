@@ -745,7 +745,12 @@ test("starts a new widget in the installation's language and keeps its texts in 
     id = widget.id;
     expect(widget.defaultLocale).toBe(defaults.language);
     expect(widget.texts).toEqual({ [other.code]: { subtitle: "Subtitle in another language" } });
+    // Its identity secret is shown once: closing before copying it asks first.
     await created.getByRole("button", { name: "Close" }).first().click();
+    const ask = page.getByRole("dialog", { name: "Close without copying?" });
+    await expect(ask).toHaveAccessibleDescription("It is not shown again.");
+    await ask.getByRole("button", { name: "Close anyway" }).click();
+    await expect(created).toHaveCount(0);
 
     // Opened again: the tab is there; removed with confirmation and saved, the version is gone.
     await page.locator("tr", { hasText: "Languages e2e" }).getByRole("button", { name: "Edit" }).click();

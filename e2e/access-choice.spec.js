@@ -103,7 +103,7 @@ test("a source's readers: chosen, refused when unclear, saved unchanged, switche
   }
 });
 
-test("a new key reads everyone's knowledge and what its choice adds", async ({ page, request }) => {
+test("a new key reads everyone's knowledge and what its choice adds, and its secret is not closed away unasked", async ({ page, request }) => {
   const stamp = Date.now();
   const names = [`Signed-in key ${stamp}`, `Admin key ${stamp}`];
   try {
@@ -121,6 +121,15 @@ test("a new key reads everyone's knowledge and what its choice adds", async ({ p
     expect((await created).access).toEqual(["public", "users"]);
     await expect(dialog.getByText("API key (shown once)")).toBeVisible();
 
+    // Escape before copying asks first; Cancel keeps the key in view.
+    await page.keyboard.press("Escape");
+    const ask = page.getByRole("dialog", { name: "Close without copying?" });
+    await expect(ask).toHaveAccessibleDescription("It is not shown again.");
+    await ask.getByRole("button", { name: "Cancel" }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(dialog.getByText("API key (shown once)")).toBeVisible();
+    // Copied: it closes at once.
+    await dialog.getByRole("button", { name: "Copy" }).click();
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     const keys = await (await request.get("/v1/admin/keys", { headers: headers() })).json();
@@ -139,6 +148,7 @@ test("a new key reads everyone's knowledge and what its choice adds", async ({ p
     await dialog.getByRole("button", { name: "Create key" }).click();
     expect(await admin).toMatchObject({ scopes: ["admin"], access: ["public"] });
     await expect(dialog.getByText("API key (shown once)")).toBeVisible();
+    // Done is the person's own choice: no question.
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
   } finally {

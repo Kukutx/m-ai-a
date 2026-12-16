@@ -757,9 +757,9 @@ export function readOnly(form) {
 export function modal(title, content, { wide = false, full = false } = {}) {
   // Where the focus goes back when the dialog closes: the control that opened it, also when it was busy (disabled) meanwhile.
   const opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : lastFocus;
-  // Asks first when a form in it has unsaved changes (see guardUnsaved).
+  // Asks first when a form in it has unsaved changes (see guardUnsaved), or a secret shown once was not copied.
   const close = async () => {
-    if (await mayLeave(dlg)) dlg.close();
+    if ((await mayLeave(dlg)) && (await secretKept(dlg))) dlg.close();
   };
   // Only the body scrolls: the title and Close stay in view in long dialogs.
   const dlg = h(
@@ -772,7 +772,7 @@ export function modal(title, content, { wide = false, full = false } = {}) {
   // A settings editor in categories (lib/sections.js): nearly the whole window, its parts scroll on their own.
   if (full) dlg.classList.add("sf-dialog");
   dlg.addEventListener("cancel", (e) => {
-    if (!hasUnsaved(dlg)) return;
+    if (!hasUnsaved(dlg) && !uncopiedSecret(dlg)) return;
     e.preventDefault();
     close();
   });
@@ -795,6 +795,11 @@ export function modal(title, content, { wide = false, full = false } = {}) {
   for (const attempt of opening) attempt.abort("dialog");
   return dlg;
 }
+
+/** A secret shown once (a new key, a signing secret) not copied yet: it marks itself `data-uncopied` until its Copy. */
+const uncopiedSecret = (dlg) => dlg.querySelector("[data-uncopied]");
+/** True when the dialog may close: no secret left uncopied, or the person closes anyway. */
+const secretKept = async (dlg) => !uncopiedSecret(dlg) || (await confirmAction(tx("Close without copying? It is not shown again."), tx("Close anyway"), { danger: false }));
 
 /** Fields a person can type in or change, as opposed to buttons and read-only text. */
 const EDITABLE = "input:not([type=hidden],[type=button],[type=submit],[type=reset],[type=image],[readonly],:disabled), textarea:not([readonly],:disabled), select:not(:disabled)";

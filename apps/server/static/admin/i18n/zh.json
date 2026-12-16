@@ -2888,5 +2888,7 @@
 "Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name.": "若组织未设置自己的名称或标志，控制台菜单和浏览器标签页会显示此标志和名称。",
 "After this time without activity, the chat opens with a new conversation.": "超过这段时间没有活动，聊天会以新对话打开。",
 "Enter at least one group name.": "请至少输入一个群组名称。",
-"\"{0}\" is not a group name: choose one of the options above.": "“{0}”不是群组名称：请选择上面的选项。"
+"\"{0}\" is not a group name: choose one of the options above.": "“{0}”不是群组名称：请选择上面的选项。",
+"Close without copying? It is not shown again.": "不复制就关闭吗？关闭后将无法再次查看。",
+"Close anyway": "仍然关闭"
 }

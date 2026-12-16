@@ -348,7 +348,11 @@ function pauseBox(w, changed, addTexts = null) {
  * other secrets (API keys, webhook signing secrets) pass their own title and text.
  */
 export function secretBox(secret, { title = tx("Identity secret (shown once)"), text = tx("Store it in your backend only. It signs the user tokens that tell the assistant who is signed in. Never put it in browser code.") } = {}) {
-  return h("div", { class: "secret" }, h("strong", { text: title }), h("p", { class: "small muted", text }), h("pre", { text: secret }), copyButton(secret));
+  // Until it is copied, its dialog asks before closing (lib/ui.js modal).
+  const copy = copyButton(secret);
+  const box = h("div", { class: "secret", "data-uncopied": true }, h("strong", { text: title }), h("p", { class: "small muted", text }), h("pre", { text: secret }), copy);
+  copy.addEventListener("click", () => box.removeAttribute("data-uncopied"));
+  return box;
 }
 
 /** The widget's code and readiness, once read; not when `signal` (see opener) was aborted meanwhile. */
