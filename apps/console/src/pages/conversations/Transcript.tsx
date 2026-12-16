@@ -3,7 +3,8 @@
  * rating and state, the visitor's attachments, the sources of an answer and the details of how it was made
  * (AnswerDetails). The look is the designer's conversation (her "Richieste" screen): the visitor on the left on the
  * card surface, the assistant on the left on its tinted well with its label and Details above the text, a person of
- * the team on the right on the buttons' colour, each with its time under the text.
+ * the team on the right on the buttons' colour, each with its time under the text. An assistant's reply that can be
+ * corrected has "Correct this answer" beside Details (correction), which opens the verified-answer dialog over it.
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -14,14 +15,16 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
+import { Check } from "lucide-react";
 import { api } from "../../session/api";
-import { useQueryKey } from "../../session/session";
+import { useQueryKey, useSession } from "../../session/session";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { fromText, type Sources } from "../../sites";
-import { dateTime, maskedText } from "../../words";
+import { actionName, dateTime, maskedText } from "../../words";
+import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
 import { AnswerDetails } from "./AnswerDetails";
 import { Attachments } from "./Attachments";
-import { SUBJECT_KINDS, answerState, handedOver, offeredPerson, waitState } from "./conversationText";
+import { SUBJECT_KINDS, answerState, correction, handedOver, offeredPerson, waitState } from "./conversationText";
 
 /**
  * Traces of a conversation's answers, by answer message id; also each run that ended without an answer (stopped, by
@@ -47,6 +50,11 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
   });
   const traces = React.useMemo(() => tracesByMessage(runs.data?.items ?? []), [runs.data]);
   const [details, setDetails] = React.useState<RunTrace | null>(null);
+  const { can } = useSession();
+  const corrects = can("knowledge:write");
+  /** The reply being corrected, and those whose answer was saved in this visit (each says so on its button). */
+  const [correcting, setCorrecting] = React.useState<{ id: string; question: string; answer: string } | null>(null);
+  const [saved, setSaved] = React.useState<ReadonlySet<string>>(new Set());
   const wait = waitState({ t, lang }, c);
   const visitor = `${SUBJECT_KINDS[c.subjectKind] ? t(SUBJECT_KINDS[c.subjectKind]!) : c.subjectKind} · ${c.subjectId}`;
 
@@ -72,12 +80,32 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
           <p className="text-muted-foreground">{t("This conversation has no messages.")}</p>
         ) : (
           <ol className="flex min-w-0 flex-col gap-4" aria-label={t("Messages")}>
-            {messages.data.items.map((m) => (
-              <MessageItem key={m.id} message={m} trace={traces.get(m.id)} conversationId={c.id} onDetails={setDetails} />
-            ))}
+            {messages.data.items.map((m, i) => {
+              const fix = corrects ? correction(t, messages.data.items, i, traces.get(m.id)) : null;
+              return (
+                <MessageItem
+                  key={m.id}
+                  message={m}
+                  trace={traces.get(m.id)}
+                  conversationId={c.id}
+                  onDetails={setDetails}
+                  correct={fix && { question: fix.question, saved: saved.has(m.id), open: () => setCorrecting({ id: m.id, ...fix }) }}
+                />
+              );
+            })}
           </ol>
         )}
         {details ? <AnswerDetails trace={details} onClose={() => setDetails(null)} /> : null}
+        {correcting ? (
+          <VerifyAnswerDialog
+            question={correcting.question}
+            answer={correcting.answer}
+            assistantId={c.assistantId}
+            fromVisitor
+            onSaved={() => setSaved((was) => new Set(was).add(correcting.id))}
+            onClose={() => setCorrecting(null)}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
@@ -88,7 +116,26 @@ function Who({ children, className }: { children: React.ReactNode; className?: s
   return <p className={cn("text-2xs font-semibold tracking-label uppercase", className)}>{children}</p>;
 }
 
-function MessageItem({ message: m, trace, conversationId, onDetails }: { message: Message; trace: RunTrace | undefined; conversationId: string; onDetails: (tr: RunTrace) => void }) {
+/** "Correct this answer" on a reply: the question it starts from (for the button's name), and whether it was saved. */
+interface Correct {
+  question: string;
+  saved: boolean;
+  open: () => void;
+}
+
+function MessageItem({
+  message: m,
+  trace,
+  conversationId,
+  onDetails,
+  correct,
+}: {
+  message: Message;
+  trace: RunTrace | undefined;
+  conversationId: string;
+  onDetails: (tr: RunTrace) => void;
+  correct: Correct | null;
+}) {
   const { t, lang } = useI18n();
   const team = m.role !== "user" && Boolean(m.author);
   const assistant = m.role !== "user" && !m.author;
@@ -103,6 +150,19 @@ function MessageItem({ message: m, trace, conversationId, onDetails }: { message
         <Button type="button" variant="outline" size="xs" onClick={() => onDetails(trace)}>
           {t("Details")}
         </Button>
+      ) : null}
+      {/* Once saved, the same button says so and does nothing more: the focus stays on it. */}
+      {correct ? (
+        correct.saved ? (
+          <Button type="button" variant="ghost" size="xs" aria-disabled="true" aria-label={actionName(t("Saved as a verified answer"), correct.question)}>
+            <Check aria-hidden="true" />
+            {t("Saved as a verified answer")}
+          </Button>
+        ) : (
+          <Button type="button" variant="outline" size="xs" aria-label={actionName(t("Correct this answer"), correct.question)} onClick={correct.open}>
+            {t("Correct this answer")}
+          </Button>
+        )
       ) : null}
     </>
   );

@@ -40,11 +40,13 @@ export interface VerifyAnswerProps {
   assistantId?: string | null;
   /** The question is a visitor's words: masked by the server, and marked until its first line is rewritten. */
   fromVisitor?: boolean;
+  /** The answer is saved (then the dialog closes): the page that opened it says so where it was opened. */
+  onSaved?: (saved: VerifiedAnswer) => void;
   onClose: () => void;
   onCloseAutoFocus?: (e: Event) => void;
 }
 
-export function VerifyAnswerDialog({ question: asked, answer: suggested = "", assistantId = null, fromVisitor = false, onClose, onCloseAutoFocus }: VerifyAnswerProps) {
+export function VerifyAnswerDialog({ question: asked, answer: suggested = "", assistantId = null, fromVisitor = false, onSaved, onClose, onCloseAutoFocus }: VerifyAnswerProps) {
   const { t, lang } = useI18n();
   const key = useQueryKey();
   const queryClient = useQueryClient();
@@ -160,6 +162,7 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
       }
       await Promise.all([queryClient.invalidateQueries({ queryKey: key("sources") }), queryClient.invalidateQueries({ queryKey: key("assistants") })]);
       setSaving(false);
+      onSaved?.(saved);
       onClose();
     } catch (err) {
       setOvertaken(changedMeanwhile(err) ? writing : null);
