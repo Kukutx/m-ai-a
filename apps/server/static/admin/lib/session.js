@@ -36,6 +36,14 @@ export const identitySignal = () => identity.signal;
 export function changeIdentity() {
   identity.abort();
   identity = new AbortController();
+  forgetKept();
+}
+
+/**
+ * Every module forgets what it kept, and the requests on their way go on: for the same person whose role or sites
+ * changed, what was kept may be outside them now, while their own save on its way still answers.
+ */
+export function forgetKept() {
   for (const forget of forgetters) forget();
 }
 
