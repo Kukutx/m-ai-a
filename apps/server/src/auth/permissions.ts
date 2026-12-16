@@ -59,9 +59,13 @@ export function routePermission(method: string, path: string): Permission | null
     if (segs[1] === "export") return "conversations:export";
     if (read) return "conversations:read";
     if (segs[2] === "reply" || segs[2] === "draft" || segs[2] === "assign" || segs[2] === "release" || segs[2] === "resolve") return "conversations:reply";
+    // Withdrawing a reply kept for a person on a channel (1.0.52) is part of replying.
+    if (segs[2] === "channel") return "conversations:reply";
     return "conversations:delete";
   }
   if (first === "subjects") return read ? "conversations:read" : "conversations:delete";
+  // Finding a person by their address on a channel shows addresses: for those who may reply to visitors.
+  if (first === "channels" && segs[1] === "threads") return "conversations:reply";
   // Quick replies (1.0.51): read by those who read conversations, written by those who answer (the team's also need
   // config:write, checked by the route).
   if (first === "saved-replies") return read ? "conversations:read" : "conversations:reply";

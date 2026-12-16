@@ -1,12 +1,13 @@
 /**
  * Conversations in words, as the classic console says them (views/conversations.js, views/answers.js): how a request
  * for a person ended and how long the visitor waited, an answer's state, whether an answer only handed over or offered
- * a person, and a visitor's file name as it is shown and saved.
+ * a person, what "Correct this answer" starts from, and a visitor's file name as it is shown and saved.
  */
 import type { AdminConversation, Attachment, Message, RunTrace } from "@m-ai-a/protocol";
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
 import type { Formats } from "../../format";
-import { elapsed, isOne } from "../../words";
+import { withoutCitations } from "../../knowledge/answers";
+import { elapsed, isOne, maskedText } from "../../words";
 
 type Words = Pick<I18n, "t" | "lang">;
 
@@ -59,6 +60,21 @@ export const handedOver = (m: Message, trace: RunTrace | undefined): boolean =>
 
 /** The assistant offered the visitor a person (the card with Yes and No, 1.0.47): not an answer. */
 export const offeredPerson = (m: Message): boolean => m.role === "assistant" && !m.author && Boolean(m.handoffProposed);
+
+/**
+ * What "Correct this answer" starts from on the message at `i`, as the classic console's correctButton
+ * (views/answers.js), for Conversations and the Inbox; null where a message has no such button. Only an assistant's own
+ * reply (not a person's of the team) that completed, neither a handoff alone nor an offer of a person. The question is
+ * the visitor's message nearest before it, in readable words ("" when there is none: the button still shows); the
+ * reply is a starting point only when it cites the knowledge, without its citation marks. The caller checks
+ * knowledge:write, and saves the question as a visitor's words (fromVisitor), which the server masks.
+ */
+export function correction(t: I18n["t"], messages: readonly Message[], i: number, trace: RunTrace | undefined): { question: string; answer: string } | null {
+  const m = messages[i];
+  if (!m || m.role !== "assistant" || m.author || m.status !== "complete" || handedOver(m, trace) || offeredPerson(m)) return null;
+  const asked = messages.slice(0, i).findLast((x) => x.role === "user")?.content ?? "";
+  return { question: maskedText(t, asked), answer: m.citations.length ? withoutCitations(m.content) : "" };
+}
 
 /** The extensions each stored type may keep (attachments/names.ts); the first is the one a name gets otherwise. */
 const FILE_EXTENSIONS: Record<string, string[]> = {

@@ -30,6 +30,8 @@
   "Show fewer": "Mostra meno",
   "Questions without an answer: nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these docs improves answers the most.": "Domande senza risposta: non è stato trovato nulla di pertinente, oppure l'assistente ha cercato di nuovo senza poter citare nulla. Scrivere o correggere questi documenti è il modo più efficace per migliorare le risposte.",
   "No gaps in this period.": "Nessuna lacuna in questo periodo.",
+  "Write the answer": "Scrivi la risposta",
+  "Saved as a verified answer": "Salvata come risposta verificata",
   "Add to a test set": "Aggiungi a una serie di test",
   "Added to a test set": "Aggiunta a una serie di test",
   "Answers rated not helpful": "Risposte valutate non utili",

@@ -9,6 +9,9 @@
 import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, seed, test, title, withTestDatabase } from "./helpers.js";
 import { preview } from "./preview.js";
 
+/** What the dialog that asks to confirm says, for every action that uses it. */
+const CONFIRM_TEXT = "This action gives access to the console or to restricted content: confirm it is you to go on.";
+
 const PW = "a quiet bookshelf in the corner";
 const KEY = "m-ai-a-admin-key";
 const key = () => seed(preview.state).adminKey;
@@ -131,10 +134,13 @@ test("an admin key moves into the cookie; the classic console runs on it, and a 
   });
   const dialog = page.locator("dialog.confirm-again");
   await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(CONFIRM_TEXT);
   await expect(dialog.locator('input[name="adminKey"]')).toBeFocused();
   await dialog.locator('input[name="adminKey"]').fill("ga_admin_wrong");
   await dialog.getByRole("button", { name: "Confirm" }).click();
   await expect(dialog.locator('input[aria-invalid="true"]')).toBeVisible();
+  // The refusal names what was asked: the key.
+  await expect(dialog.locator(".notice.error")).toHaveText("The admin key is wrong.");
   await dialog.locator('input[name="adminKey"]').fill(key());
   await dialog.getByRole("button", { name: "Confirm" }).click();
   await expect(dialog).toBeHidden();
@@ -167,6 +173,26 @@ test("a password sign-in moves into the cookie; a copy of its tab goes on there;
   await expect(stale.locator(".login")).toHaveCount(0);
   expect((await stale.request.get("/v1/admin/me", { headers: { authorization: `Bearer ${token}` } })).status()).toBe(401);
   await stale.close();
+
+  // On this person's session the dialog asks for the password, and a wrong one is named as such. The request is answered
+  // here as a marked one (an editor makes no marked call); the proof goes to the server as it is.
+  await page.goto("/admin/#/overview");
+  await expect(title(page)).toBeVisible();
+  allowConsoleError(page, /status of 403 .*\/v1\/admin\/(assistants|session\/confirm)/);
+  const marked = { error: { code: "forbidden", message: "confirm it is you", details: { reason: "confirm_required", action: "users.invite", methods: ["password"] } } };
+  await page.route(/\/v1\/admin\/assistants$/, (route) => (route.request().method() === "POST" ? route.fulfill({ status: 403, json: marked }) : route.continue()));
+  await page.evaluate(() => {
+    window.__marked = import("/admin/lib/ui.js").then((ui) => ui.api("POST", "/assistants", { name: "Not made" })).then(() => "made", () => "refused");
+  });
+  const dialog = page.locator("dialog.confirm-again");
+  await expect(dialog).toContainText(CONFIRM_TEXT);
+  await dialog.locator('input[name="current"]').fill("not the password");
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await expect(dialog.locator(".notice.error")).toHaveText("The current password is wrong.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => window.__marked)).toBe("refused");
+  await page.unroute(/\/v1\/admin\/assistants$/);
 
   // Signed out, then in again with the password: the browser chose the new console, so the sign-in goes there.
   await page.goto("/admin/");

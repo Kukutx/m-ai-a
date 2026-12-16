@@ -1,0 +1,146 @@
+import { expect, expectAccessible, openPage, seed, signIn, test, withTestDatabase } from "./helpers.js";
+
+// Channels (1.0.52) in the console, with the simulator: no outside account and no model (extractive answers).
+// A channel starts off, is switched on from its form, answers what is written in Try it with its sources, and a
+// request for a person reaches the Inbox marked with the channel.
+
+const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
+const unique = (name) => `${name} ${Date.now().toString(36)}`;
+
+test("a simulator channel starts off, is switched on, answers in Try it and passes a request for a person to the Inbox", async ({ page, request }) => {
+  // The whole path of a channel, with the waits of its worker (2 s of quiet before a question).
+  test.setTimeout(120_000);
+  const name = unique("Simulator e2e");
+  await signIn(page);
+  await openPage(page, "channels");
+  await expect(page.locator("section.page:not(.pending)")).toContainText("Every channel is off until you switch it on.");
+
+  await page.getByRole("button", { name: "New channel" }).click();
+  const create = page.locator("dialog[open]");
+  await create.locator('input[name="name"]').fill(name);
+  await create.locator('select[name="provider"]').selectOption("simulator");
+  await create.getByRole("button", { name: "Create" }).click();
+
+  // The connection form opens on the new channel, off.
+  const form = page.locator("dialog[open]");
+  await expect(form.locator(".top h2")).toHaveText(`Edit ${name}`);
+  await expect(form.locator(".badge", { hasText: /^Off$/ })).toBeVisible();
+  await expect(form).toContainText("Waiting for the first message (after switching on).");
+  await form.locator('input[name="privacyUrl"]').fill("https://www.example.com/privacy");
+  await form.getByRole("button", { name: "Switch on" }).click();
+  await expect(page.locator("dialog[open] .badge", { hasText: /^On$/ })).toBeVisible();
+  await expect(page.locator("dialog[open]")).toContainText("Waiting for the first message: write to the channel from a phone.");
+  await expectAccessible(page, { include: "dialog[open]" });
+  await page.locator("dialog[open]").getByRole("button", { name: "Close" }).first().click();
+
+  // The list shows it on, with Try it.
+  const row = page.locator("tr", { hasText: name });
+  await expect(row.locator(".badge", { hasText: /^On$/ })).toBeVisible();
+  await row.getByRole("button", { name: "Try it" }).click();
+  const tryIt = page.locator("dialog[open]");
+  await tryIt.locator('input[name="from"]').fill("+390000000777");
+  await tryIt.locator('input[name="text"]').fill("How do I embed the assistant on a website?");
+  await tryIt.getByRole("button", { name: "Send", exact: true }).click();
+  // The first answer of a conversation opens with the AI notice and the privacy notice, and lists its sources.
+  const answer = tryIt.locator(".sim-out").first();
+  await expect(answer).toContainText("Privacy notice: https://www.example.com/privacy", { timeout: 20_000 });
+  await expect(answer).toContainText("Sources");
+  await expect(answer).toContainText(/1\. Embedding the assistant on a website/);
+  // The next message can be written while the answers are read.
+  await expect(tryIt.locator('input[name="text"]')).toBeEnabled();
+
+  // Only asking for a person: the card at once, with its options as buttons; Yes sends the request.
+  await tryIt.locator('input[name="text"]').fill("I want to talk to a person");
+  await tryIt.getByRole("button", { name: "Send", exact: true }).click();
+  const yes = tryIt.locator(".sim-choices button", { hasText: "Yes, talk to a person" });
+  await expect(yes).toBeVisible({ timeout: 20_000 });
+  await yes.click();
+  await expect(tryIt.locator(".sim-choices button", { hasText: "Cancel the request" })).toBeVisible({ timeout: 20_000 });
+  await tryIt.getByRole("button", { name: "Close" }).first().click();
+
+  // In the Inbox, for those who may reply, the person's number (spaced for reading) is the row's name, with the
+  // channel's mark before what they asked; the header names the channel once, here in the channel's own name.
+  await openPage(page, "inbox");
+  const item = page.locator(".ib-item", { hasText: "I want to talk to a person" }).filter({ has: page.locator(".ib-chan", { hasText: "Simulator" }) });
+  await expect(item.first()).toBeVisible();
+  await expect(item.first().locator(".ib-title")).toHaveText("+39 000 000 0777");
+  await item.first().locator(".ib-open").click();
+  await expect(page.locator(".ib-head-person")).toHaveText("+39 000 000 0777");
+  await expect(page.locator(".ib-head")).toContainText(name);
+
+  // Off again: the list says so and the readiness check names it.
+  await openPage(page, "channels");
+  await page.locator("tr", { hasText: name }).getByRole("button", { name: "Switch off" }).click();
+  await page.locator("dialog[open]").getByRole("button", { name: "Switch off" }).click();
+  await expect(page.locator("tr", { hasText: name }).locator(".badge", { hasText: /^Off$/ })).toBeVisible();
+  const list = await (await request.get("/v1/admin/channels", { headers: headers() })).json();
+  const id = list.items.find((x) => x.widget.name === name).widget.id;
+  const readiness = await (await request.get(`/v1/admin/widgets/${id}/readiness`, { headers: headers() })).json();
+  expect(readiness.items.find((i) => i.id === "channel")).toMatchObject({ state: "todo", reason: "off", fix: { page: "channels", id } });
+  await request.delete(`/v1/admin/widgets/${id}`, { headers: headers() });
+});
+
+test("a refused switch-on shows in the list once the form closes, and leaves nothing unsaved", async ({ page, request }) => {
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: headers() })).json();
+  const name = unique("Telegram refused");
+  const created = await request.post("/v1/admin/widgets", { headers: headers(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "en" } });
+  expect(created.status()).toBe(201);
+  const id = (await created.json()).widget.id;
+  try {
+    expect((await request.put(`/v1/admin/widgets/${id}/channel`, { headers: headers(), data: { provider: "telegram", settings: {} } })).status()).toBe(200);
+    await signIn(page);
+    await openPage(page, "channels");
+    const row = page.locator("tr", { hasText: name });
+    await expect(row).toContainText("Off: fields to fill in");
+    await row.getByRole("button", { name: "Set up" }).click();
+    const form = page.locator("dialog[open]");
+    await form.locator('input[name="secrets.botToken"]').fill("000000:e2e-not-a-token");
+    // This server's address is http://: Telegram's register refuses it before calling anything.
+    const registered = page.waitForResponse((r) => r.url().includes(`/widgets/${id}/channel/register`));
+    await form.getByRole("button", { name: "Switch on" }).click();
+    expect((await (await registered).json()).code).toBe("not_https");
+    await form.locator(".top button", { hasText: "Close" }).click();
+    // The switch-on saved the form: closing asks nothing, and the list shows what was saved and the refusal.
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await expect(row).not.toContainText("fields to fill in");
+    await expect(row).toContainText("Last error");
+    await expect(row).toContainText("did not take this server's address");
+  } finally {
+    // In the database: deleting it through the API would ask Telegram about the bot's address.
+    await withTestDatabase((sql) => sql`DELETE FROM widgets WHERE id = ${id}`);
+  }
+});
+
+test("a test message's recipient is no unsaved change: closing asks nothing, while a setting typed still asks", async ({ page, request }) => {
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: headers() })).json();
+  const name = unique("Simulator unsaved");
+  const created = await request.post("/v1/admin/widgets", { headers: headers(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "en" } });
+  expect(created.status()).toBe(201);
+  const id = (await created.json()).widget.id;
+  try {
+    expect((await request.put(`/v1/admin/widgets/${id}/channel`, { headers: headers(), data: { provider: "simulator", settings: {} } })).status()).toBe(200);
+    await signIn(page);
+    await openPage(page, "channels");
+    const row = page.locator("tr", { hasText: name });
+    const form = page.locator("dialog[open]");
+    const close = () => form.first().locator(".top button", { hasText: "Close" }).click();
+    // Only the recipient typed (nothing sent): Close closes the form at once.
+    await row.getByRole("button", { name: "Set up" }).click();
+    await form.getByText("Send a test message").click();
+    await form.locator('input[name="testTo"]').fill("+390000000002");
+    await close();
+    await expect(form).toHaveCount(0);
+    // A setting typed too: Close asks first.
+    await row.getByRole("button", { name: "Set up" }).click();
+    await form.getByText("Send a test message").click();
+    await form.locator('input[name="testTo"]').fill("+390000000002");
+    await form.locator('input[name="privacyUrl"]').fill("https://www.example.com/privacy");
+    await close();
+    const ask = form.last();
+    await expect(ask).toContainText("You have changes that are not saved. Leave without saving them?");
+    await ask.getByRole("button", { name: "Leave without saving" }).click();
+    await expect(form).toHaveCount(0);
+  } finally {
+    await withTestDatabase((sql) => sql`DELETE FROM widgets WHERE id = ${id}`);
+  }
+});

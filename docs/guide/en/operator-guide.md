@@ -49,13 +49,13 @@ In **Waiting**, open the first one: it has waited longest. **Read the whole conv
 
 ### 3. Take over
 
-Press **Take over**. You can also simply send a reply: replying takes the conversation over automatically. From that moment the assistant stops answering this visitor (an answer it was still writing is stopped), and the conversation moves to **Active** and **Mine**. Unless your administrator turned it off, **Take over** also sends the visitor a greeting under your name, in their language, such as "Hi, I'm Marco from Registry office. How can I help you?" (not when you take over by replying, and not again if it was already yours).
+Press **Take over**. You can also simply send a reply: replying takes the conversation over automatically. From that moment the assistant stops answering this visitor (an answer it was still writing is stopped), and the conversation moves to **Active** and **Mine**. Unless your administrator turned it off, **Take over** also sends the visitor a greeting under your name, in their language, such as "Hi, I'm Marco from Registry office. How can I help you?" (not when you take over by replying, and not again if it was already yours). A person on Telegram or WhatsApp gets no greeting: their app shows "[name] joined the conversation" before your first reply.
 
 If the green badge already shows a colleague's name, leave it to them. If a colleague took it over a moment before you, the console tells you who when you press **Take over** or send a reply, and asks whether to take it over anyway: choose **Cancel** unless you agreed with them (your reply stays in the box). **Take over anyway** takes the conversation and sends your reply.
 
 ### 4. Reply
 
-Write in the box, pick one of the [quick replies](#quick-replies), or press **Draft with AI** (see [below](#the-ai-draft)). Send with **Send** or **Ctrl+Enter**. The visitor sees your reply at once (for a request that ended without a person, only if they still have the chat open: the box says so). Their answers appear in the conversation within a few seconds. If you open another request while the box still holds text (typed or drafted), the console asks before dropping it.
+Write in the box, pick one of the [quick replies](#quick-replies), or press **Draft with AI** (see [below](#the-ai-draft)). Send with **Send** or **Ctrl+Enter**. The visitor sees your reply at once (for a request that ended without a person, only if they still have the chat open: the box says so). Their answers appear in the conversation within a few seconds. A person writing from Telegram or WhatsApp gets your reply in their app; on WhatsApp only within 24 hours of their last message: above the box the conversation says until when, or that a reply now is not delivered and waits until they write again (**Withdraw reply** cancels it). If you open another request while the box still holds text (typed or drafted), the console asks before dropping it.
 
 ### 5. Finish
 
