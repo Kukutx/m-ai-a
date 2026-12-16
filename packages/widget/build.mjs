@@ -338,7 +338,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // line fading out before the next fades in, its width easing between them, closed under the pointer and kept closed
 // there until the pointer leaves, a question asked only once read and aimed at, the × kept on touch screens with a
 // finger-sized target. Only the widgets with the 1.0.47 button settings fetch it; the loader is unchanged.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 225.5 * 1024, look: 27.5 * 1024 };
+// App 225.75 KB (2026-12-16, 1.0.53; measured 231,022 / 70,145 B gzip, rounded up to the next 256 B): the line under a
+// message on hover right under the words, its height taken out of the spacing already there (589 B).
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 225.75 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

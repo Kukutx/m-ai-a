@@ -195,11 +195,19 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-meta{display:flex;align-items:baseline;gap:6px;margin-top:4px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted);white-space:nowrap}
 .ga-meta b{font-weight:400}
 /* messageMetaShow "hover" (1.0.50, the default): the line shows when the pointer, the keyboard focus or a tap reaches the
-   message, in the place it has with "always" (right under the words, before the sources, the buttons and the quick
-   replies), its space kept there, so nothing moves when it comes; still read by screen readers. A reply by a person on the
-   team and a question not sent keep theirs in view. The pointer only where it can hover: on a touch screen the hover a
-   tap leaves behind would keep the line once a second tap hid it, so the tap alone shows and hides it there. */
-:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){opacity:0;pointer-events:none;transition:opacity .15s ease}
+   message, right under the words (before the sources, the buttons and the quick replies, as with "always"), so nothing
+   moves when it comes; still read by screen readers. A reply by a person on the team and a question not sent keep theirs
+   in view. Its height comes out of the space already there, so the conversation at rest is spaced as without it: the
+   space kept under every message, the space before the sources, and the one before the buttons (4px more there, so
+   the line clears them). Before a note, an error or a handoff, too close to share, it keeps its own height.
+   The pointer only where it can hover: on a touch screen the hover a tap leaves behind would keep the line once a second
+   tap hid it, so the tap alone shows and hides it there. */
+:host([data-ga-meta-show=hover]) .ga-msg{margin-bottom:calc(var(--ga-fs-xs) * 1.3 + 8px)}
+:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){margin-top:0;opacity:0;pointer-events:none;transition:opacity .15s ease}
+:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep):last-child{margin-bottom:calc(var(--ga-fs-xs) * -1.3)}
+:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep):has(+.ga-msg-icon:last-child){margin-bottom:calc(var(--ga-fs-xs) * -1.3)}
+:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep)+.ga-sources{margin-top:calc(12px - var(--ga-fs-xs) * 1.3)}
+:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep)+.ga-actions{margin-top:calc(10px - var(--ga-fs-xs) * 1.3)}
 :host([data-ga-meta-show=hover]) :is(.ga-msg:focus-within,.ga-msg.ga-meta-on) .ga-meta{opacity:1;pointer-events:auto}
 @media (hover:hover){:host([data-ga-meta-show=hover]) .ga-msg:hover .ga-meta{opacity:1;pointer-events:auto}}
 /* The same for the copy and rating buttons of earlier answers (as in ChatGPT and Claude): in place, so nothing moves;
