@@ -29,9 +29,11 @@ test.beforeAll(async ({ request }) => {
     return res.json();
   };
   made.assistant = await admin("POST", "/assistants", { name: `Sportello ${Date.now()}`, mainLanguage: "it" });
-  // Eleven channels besides those the server has: «Zz … 01» to «Zz … 11», so the last ones sort after every other.
+  // Eleven channels besides those the server has: «Zz … 01» to «Zz … 11», so the last ones sort after every other; the
+  // last with a long name, as real offices give them.
   for (let i = 1; i <= 11; i++) {
-    const { widget } = await admin("POST", "/widgets", { name: `Zz canale e2e ${String(i).padStart(2, "0")}`, assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "it" });
+    const name = `Zz canale e2e ${String(i).padStart(2, "0")}${i === 11 ? " – Servizi demografici: Anagrafe, Stato civile ed Elettorale del Comune" : ""}`;
+    const { widget } = await admin("POST", "/widgets", { name, assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "it" });
     made.widgets.push(widget);
   }
   await withTestDatabase(async (sql) => {
@@ -166,6 +168,9 @@ test("a reason that only repeats the title gives way to who asked; the channel i
   const dot = await from.locator(".ib-dot").boundingBox();
   const name = await from.locator(".ib-from-site").boundingBox();
   expect(Math.abs(dot.y + dot.height / 2 - (name.y + name.height / 2))).toBeLessThan(6);
+  // The line is the channel's, even when its name is short: nothing else beside it.
+  const line = await row.locator(".ib-line3").boundingBox();
+  expect((await from.boundingBox()).width).toBeGreaterThanOrEqual(line.width - 1);
   // How it ended and the wait go below the channel's line; nothing is cut and nothing runs past the column (1.0.51
   // scrolled sideways here).
   const badge = await row.locator(".ib-line3 .badge").first().boundingBox();
@@ -295,10 +300,23 @@ test("on a narrower screen the channel chosen is named above the list, and remov
   await expect(chip).toContainText(`Channel: ${last.name}`);
   await chip.getByRole("button", { name: "Remove the channel filter" }).click();
   await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
+  // A channel the bar above shows, marked there: no chip.
+  const inBar = await inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[9].id}`);
+  await expect(inBar.locator(".ib-sites .ib-site.current")).toBeVisible();
+  await expect(inBar.locator(".ib-chip")).toBeHidden();
   // On a phone too.
   await page.setViewportSize({ width: 390, height: 844 });
   const phone = await inboxAt(page, `#/inbox?tab=resolved&site=${last.id}`);
   await expect(phone.locator(".ib-chip")).toBeVisible();
+  // A long name is shortened inside the chip: the chip, its ×, and the search box stay within the column.
+  const within = await phone.locator(".ib-listhead").evaluate((head) => {
+    const box = head.getBoundingClientRect();
+    return [...head.querySelectorAll(".ib-chip, .ib-chip-x, .ib-search")].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.left < box.left - 1 || r.right > box.right + 1;
+    }).map((el) => el.className);
+  });
+  expect(within).toEqual([]);
   // Wide, the column of views marks it: no chip.
   await page.setViewportSize({ width: 1920, height: 1080 });
   const wide = await inboxAt(page, `#/inbox?tab=waiting&site=${last.id}`);
@@ -313,7 +331,12 @@ test("the conversation's header: who asks whole, the wait first, the reason in t
   const head = shown.locator(".ib-head");
   const person = head.locator(".ib-head-person");
   await expect(person).toHaveText("Persona anonima");
-  expect(await person.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // Text that wraps, never cut: the line holds all of it.
+  expect(await head.locator(".ib-head-meta").evaluate((el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).textOverflow !== "ellipsis")).toBe(true);
+  // The channel's mark goes with its name, as in the rows; the «·» between them ends the person's part.
+  await expect(head.locator(".ib-head-from")).toHaveText(new RegExp(`^${made.widgets[0].name} · `));
+  await expect(head.locator(".ib-head-from .ib-dot")).toHaveCount(1);
+  expect(await person.evaluate((el) => getComputedStyle(el, "::after").content)).toBe('"\u00a0·"');
   const why = head.locator(".ib-head-why");
   await expect(why).toHaveText(/^in attesa da /);
   const lines = () => why.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));

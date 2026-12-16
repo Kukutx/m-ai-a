@@ -44,7 +44,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
 
 /* ------------------------------------------------------------ list */
 .ib-listpane{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--border)}
-.ib-listhead{display:grid;gap:10px;padding:14px 14px 12px;border-bottom:1px solid var(--border)}
+.ib-listhead{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px 14px 12px;border-bottom:1px solid var(--border)}
 .ib-listtitle{display:flex;align-items:center;gap:8px;min-width:0}
 .ib-listtitle h2{margin:0;font-size:.96875rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ib-listtitle>.btn{margin-left:auto;padding:4px 10px}
@@ -127,18 +127,18 @@ main:has(>.page.ib-page){padding-bottom:16px}
 /* The buttons go under the title when both do not fit (a long title, a large zoom), never over it. */
 .ib-head-top{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 12px;min-width:0;margin-bottom:2px}
 .ib-head-top h2{flex:1 0 12em;min-width:0;margin:4px 0 0;font-size:1rem;overflow-wrap:anywhere}
-/* Who asks (whole, with the channel's mark) and where from, then the wait and the reason: lines that wrap (1.0.52); the
-   reason at most three lines, the rest behind «Show all». */
-.ib-head-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;font-size:.78125rem;color:var(--muted);min-width:0}
-.ib-head-meta>span{min-width:0;overflow-wrap:anywhere}
-.ib-head-meta>.ib-head-person{display:inline-flex;align-items:baseline;gap:6px;color:var(--fg)}
-.ib-head-person>.ib-dot{align-self:center}
-.ib-head-meta>.ib-head-from{margin-left:-2px}
+/* Who asks (whole), then where from (the channel's mark with its name), then the wait and the reason: lines that wrap
+   (1.0.52); the reason at most three lines, the rest behind «Show all». The «·» ends the person's part, so a line that
+   wraps starts with the channel, never with it. */
+.ib-head-meta{font-size:.78125rem;color:var(--muted);min-width:0;overflow-wrap:anywhere}
+.ib-head-meta>.ib-head-person{color:var(--fg)}
+.ib-head-person:not(:last-child)::after{content:"\00a0\00b7";color:var(--muted)}
+.ib-head-from .ib-dot{display:inline-block;margin-inline-end:6px;vertical-align:.05em}
 .ib-head-why{font-size:.78125rem;line-height:1.45;color:var(--muted);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
 .ib-head-why.open{display:block}
 .ib-head-all{justify-self:start;font-size:.78125rem}
 .ib-contact{font-size:.78125rem;margin-top:4px;padding:5px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn) 9%,var(--panel));overflow-wrap:anywhere}
-.ib-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;flex:0 0 auto;max-width:100%;min-width:0}
+.ib-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;flex:0 1 auto;min-width:0}
 .ib-actions .btn{max-width:100%;white-space:normal}
 /* Under the buttons, on the header's whole width: the name the person will see, with where to change it. */
 .ib-as{justify-self:end;text-align:end;font-size:.78125rem;color:var(--muted)}
@@ -243,7 +243,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-rail-group .ib-more{display:none}
   .ib-rail-foot{display:flex;flex-wrap:wrap;margin:0 0 0 auto;padding:0 0 0 6px;border:0;border-left:1px solid var(--border)}
   .ib-foot-link{white-space:nowrap}
-  .ib-chips{display:flex}
+  .ib-chips.off-rail{display:flex}
 }
 @media (max-width:900px){
   .ib{display:block;height:auto;min-height:0;border:0;background:none;box-shadow:none;overflow:visible}
@@ -253,6 +253,7 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-rail .ib-view{border:1px solid var(--border);background:var(--panel)}
   .ib-rail .ib-view.current{border-color:transparent;background:var(--fill-active)}
   .ib-rail .ib-sites{display:none}
+  .ib-chips{display:flex}
   .ib-rail-group{padding-left:0;border-left:0}
   .ib-rail-foot{flex-basis:100%;margin:0;padding:0;border-left:0}
   .ib-foot-link{padding:5px 8px}

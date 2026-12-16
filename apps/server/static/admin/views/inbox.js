@@ -619,11 +619,12 @@ export async function inbox(main) {
       : null;
   const n = countOf(view);
   const listCount = h("span", { class: "muted", hidden: n === null || n === undefined, text: n === null || n === undefined ? "" : fmtNumber(n) });
-  // The channel chosen, named and removable here too: on a narrow screen the column of views cannot show it.
+  // The channel chosen, named and removable here too, where the column of views cannot show it: on a phone, and on a
+  // narrower screen when the channel is not among those in sight there (inbox.css: off-rail).
   const chip = site
     ? h(
         "div",
-        { class: "ib-chips" },
+        { class: `ib-chips${chans.shown.some((w) => w.id === site) ? "" : " off-rail"}` },
         h(
           "span",
           { class: "ib-chip" },
@@ -1149,8 +1150,11 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     h(
       "div",
       { class: "ib-head-meta", dir: "auto", title: [asker, provider ? (asker.includes(personAddress(state.channel)) ? null : personAddress(state.channel)) : state?.subjectId, from].filter(Boolean).join(" · ") },
-      h("span", { class: "ib-head-person" }, siteDot(state.widgetId), asker),
-      from ? h("span", { class: "ib-head-from", text: `· ${from}` }) : null,
+      // Text that wraps word by word: the «·» between them ends the person's part (inbox.css), so a line never starts
+      // with it; the channel's mark goes with its name, as in the rows, held to its first word.
+      h("span", { class: "ib-head-person", text: asker }),
+      from ? " " : null,
+      from ? h("span", { class: "ib-head-from" }, h("span", { class: "ib-nowrap" }, siteDot(state.widgetId), from.split(" ")[0]), from.includes(" ") ? from.slice(from.indexOf(" ")) : null) : null,
     ),
     whyLine,
     whyAll,
