@@ -14,7 +14,7 @@ export const COMMON_WORDS = [
   msg("Edit"), msg("Delete"), msg("Save"), msg("Saved."), msg("Documents"), msg("Upload"), msg("Search"), msg("Filter"),
   msg("Question"), msg("Answer"), msg("Title"), msg("Content"), msg("Files"), msg("Result"), msg("Results"), msg("Used"),
   msg("Rank"), msg("Manual"), msg("Frequency"), msg("Summary"), msg("Import CSV"), msg("Export CSV"), msg("Show more"),
-  msg("optional"), msg("No"), msg("Loading…"),
+  msg("optional"), msg("No"), msg("Loading…"), msg("More actions for {0}"),
 ] as const;
 
 /** The server's markers for masked personal data, in words. */

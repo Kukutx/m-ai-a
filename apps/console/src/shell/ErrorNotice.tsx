@@ -34,7 +34,10 @@ export function ErrorNotice({ error, title, retry, labels }: { error: unknown; t
       <AlertCircle />
       {title ? <AlertTitle>{title}</AlertTitle> : null}
       <AlertDescription>
-        <p>{w.text}</p>
+        {/* One sentence a line: each refused field has its own. */}
+        {w.text.split("\n").map((line, i) => (
+          <p key={i}>{line}</p>
+        ))}
         <TechnicalDetails text={w.technical} />
         {retry ? (
           <Button variant="outline" size="sm" className="mt-2" onClick={retry}>

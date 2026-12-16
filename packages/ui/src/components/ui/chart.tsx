@@ -148,15 +148,20 @@ export interface TrendSeries {
 }
 
 /**
- * The days that get a label under a trend `plotW` wide: as many as fit one each `slot`, always the first and the last.
- * The first starts at its day and the last ends at its day, the others are centred, so one between is kept only a
- * whole slot away from both.
+ * The days that get a label under a trend `plotW` wide, a label taking at most a `slot`: as many as fit, always the
+ * last. The first label starts at its day and the last ends at its day, the others are centred on theirs: one between
+ * is kept only 1.25 slots from both ends, and the first only when the two ends are 1.75 slots apart, else they would
+ * touch.
  */
 function dayLabels(n: number, plotW: number, slot: number): number[] {
+  if (n < 2) return n === 1 ? [0] : []
   const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(plotW / slot))))
-  const gap = n > 1 ? plotW / (n - 1) : 0
+  const gap = plotW / (n - 1)
+  const first = plotW >= 1.75 * slot
   return Array.from({ length: n }, (_, i) => i).filter(
-    (i) => i === 0 || i === n - 1 || (i % every === 0 && i * gap >= slot && (n - 1 - i) * gap >= slot),
+    (i) =>
+      i === n - 1 ||
+      (i === 0 ? first : i % every === 0 && i * gap >= 1.25 * slot && (n - 1 - i) * gap >= 1.25 * slot),
   )
 }
 
@@ -166,9 +171,36 @@ function boxStart(at: number, boxW: number, W: number): number {
 }
 
 /**
+ * Where the box of a marked day goes (its top left corner), so it covers none of the day's points (at `at`, heights
+ * `ys`, each `r` round, with air around): beside the day's line, right of it, else left of it, clear of the count
+ * axis (the plot starts at `left`); else centred on the line, in the first band between the chart's top, the points
+ * and the plot's floor (`floor`) tall enough; else left of the line over the axis; else at the top, as a last resort.
+ */
+function boxPlace(
+  at: number,
+  ys: readonly number[],
+  { boxW, boxH, W, left, floor, r }: { boxW: number; boxH: number; W: number; left: number; floor: number; r: number },
+): { x: number; y: number } {
+  const air = 6
+  const reach = r + air
+  if (at + reach + boxW <= W) return { x: at + reach, y: 0 }
+  if (at - reach - boxW >= left) return { x: at - reach - boxW, y: 0 }
+  const x = Math.max(Math.min(left, Math.max(0, W - boxW)), Math.min(at - boxW / 2, W - boxW))
+  let from = 0
+  for (const y of [...ys].sort((a, b) => a - b)) {
+    if (y - reach - from >= boxH) return { x, y: from }
+    from = Math.max(from, y + reach)
+  }
+  if (floor - from >= boxH) return { x, y: from }
+  if (at - reach - boxW >= 0) return { x: at - reach - boxW, y: 0 }
+  return { x: boxStart(at, boxW, W), y: 0 }
+}
+
+/**
  * The trend of a period (her "Andamento"): the main series as a smooth area, a second one as a line, a dashed grid
  * on round values, the first and last day and a few between under it. The day under the pointer, a tap, or the
- * arrow keys (Home, End) is marked, with its values in a box above it and read out (`describe`).
+ * arrow keys (Home, End) is marked, with its values in a box beside it (`boxPlace`) and read out (`describe`). A
+ * period of one day is a dot.
  */
 function TrendChart({
   series,
@@ -195,7 +227,7 @@ function TrendChart({
   const wrap = React.useRef<HTMLDivElement>(null)
   const boxRef = React.useRef<HTMLDivElement>(null)
   const [width, setWidth] = React.useState(0)
-  const [boxW, setBoxW] = React.useState(0)
+  const [boxSize, setBoxSize] = React.useState({ w: 0, h: 0 })
   const [active, setActive] = React.useState<number | null>(null)
   const id = React.useId()
   React.useLayoutEffect(() => {
@@ -240,9 +272,20 @@ function TrendChart({
     setActive(Math.min(n - 1, Math.max(0, to)))
   }
   const box = active !== null ? tip(active) : null
-  // The box's own width (its words, at the person's text size) keeps it inside the chart.
-  React.useLayoutEffect(() => setBoxW(boxRef.current?.offsetWidth ?? 0), [active, W, zoom])
-  const boxLeft = active !== null ? boxStart(x(active), boxW, W) : 0
+  // The box's own size (its words, at the person's text size) keeps it inside the chart and off the day's points.
+  React.useLayoutEffect(() => {
+    const w = boxRef.current?.offsetWidth ?? 0
+    const h = boxRef.current?.offsetHeight ?? 0
+    setBoxSize((s) => (s.w === w && s.h === h ? s : { w, h }))
+  }, [active, W, zoom])
+  const place =
+    active !== null
+      ? boxPlace(
+          x(active),
+          series.map((s) => y(values(s.values)[active] ?? 0)),
+          { boxW: boxSize.w, boxH: boxSize.h, W, left, floor: y(0), r: 8 },
+        )
+      : null
 
   return (
     <div data-slot="trend-chart" className={cn("relative w-full", className)}>
@@ -272,7 +315,7 @@ function TrendChart({
             </g>
           ))}
           {shown.map((i) => (
-            <text key={i} x={x(i)} y={H - 4} textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"} className={cn("fill-muted-foreground text-2xs", active === i && "fill-heading font-semibold")}>
+            <text key={i} x={x(i)} y={H - 4} textAnchor={n === 1 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle"} className={cn("fill-muted-foreground text-2xs", active === i && "fill-heading font-semibold")}>
               {days[i]}
             </text>
           ))}
@@ -280,6 +323,9 @@ function TrendChart({
             const pts = values(s.values).map((v, i) => ({ x: x(i), y: y(v) }))
             const line = monotonePath(pts)
             if (!pts.length) return null
+            // One day has no line to draw: its value is a dot.
+            if (pts.length === 1)
+              return <circle key={s.label} cx={pts[0]!.x} cy={pts[0]!.y} r={4} className={s.tone === "main" ? "fill-chart-1" : "fill-chart-2"} />
             return s.tone === "main" ? (
               <g key={s.label}>
                 <path d={`${line}L${pts[pts.length - 1]!.x},${y(0)}L${pts[0]!.x},${y(0)}Z`} fill={`url(#${CSS.escape(`${id}-area`)})`} />
@@ -309,8 +355,8 @@ function TrendChart({
           <div
             ref={boxRef}
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 left-(--at) z-10 w-max max-w-full rounded-xl bg-heading px-3 py-2 text-xs text-card shadow-md"
-            style={{ "--at": `${boxLeft}px` } as React.CSSProperties}
+            className="pointer-events-none absolute top-(--top) left-(--at) z-10 w-max max-w-full rounded-xl bg-heading px-3 py-2 text-xs text-card shadow-md"
+            style={{ "--at": `${place?.x ?? 0}px`, "--top": `${place?.y ?? 0}px` } as React.CSSProperties}
           >
             <div className="font-semibold">{box.title}</div>
             {box.lines.map((l, i) => (
@@ -343,4 +389,4 @@ function TrendLegend({ series, className }: { series: readonly Pick<TrendSeries,
   )
 }
 
-export { Sparkline, ProgressRing, TrendChart, TrendLegend, dayLabels, boxStart }
+export { Sparkline, ProgressRing, TrendChart, TrendLegend, dayLabels, boxStart, boxPlace }

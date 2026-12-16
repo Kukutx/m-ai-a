@@ -12,6 +12,7 @@ import { CodeField } from "../src/signin/CodeField";
 import { RecoveryCodesView } from "../src/signin/RecoveryCodes";
 import { OtherWays, passwordChecks } from "../src/signin/parts";
 import { SetPasswordStep, SignInStep } from "../src/signin/screens";
+import { inertOthers } from "../src/signin/SignInAgain";
 import { localPath } from "../src/gallery/SignInGallery";
 import type { AuthMethods } from "@m-ai-a/protocol";
 import { supportHref } from "../src/shell/SupportLine";
@@ -28,6 +29,23 @@ const wrap = (ui: React.ReactNode) =>
 afterEach(() => {
   vi.restoreAllMocks();
   bridgeSignOut();
+});
+
+describe("signing in again", () => {
+  it("takes the rest of the document out of reach, live regions included, and gives back only what it took", () => {
+    document.body.innerHTML = `<span data-radix-focus-guard tabindex="0"></span>
+      <div id="root"><main><div id="under" role="dialog"><p aria-live="polite">Saved</p></div>
+        <section id="layer"><div id="content"></div></section></main><nav id="menu"></nav></div>
+      <div id="toasts" inert></div><div id="overlay"></div>`;
+    const $ = (id: string) => document.getElementById(id)!;
+    const inert = () => Array.from(document.querySelectorAll("[inert]"), (el) => el.id || el.tagName).sort();
+    const giveBack = inertOthers($("content"));
+    expect(inert()).toEqual(["menu", "overlay", "toasts", "under"]);
+    expect($("content").closest("[inert]")).toBeNull();
+    giveBack?.();
+    expect(inert()).toEqual(["toasts"]);
+    document.body.innerHTML = "";
+  });
 });
 
 describe("code field", () => {

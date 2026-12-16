@@ -212,7 +212,8 @@ function Errors() {
 function Languages() {
   const installation = useInstallation().data;
   const { tab, onTab } = useLanguageTabs();
-  const [codes, setCodes] = React.useState<string[]>(["en"]);
+  // Enough languages that the tabs wrap on a phone (rows of tabs, close together).
+  const [codes, setCodes] = React.useState<string[]>(["en", "de", "fr", "es"]);
   const field = (code: string) => (
     <Field>
       <FieldLabel htmlFor={`gallery-greeting-${code}`}>Greeting</FieldLabel>

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Leaving a form through a menu entry: the console's router holds the move while something is not saved, and lets
 // it go only when the person agrees. A save that moves on, a Cancel that moves to a list, and a move that stays on
-// the page do not ask.
+// the page do not ask; two forms holding typed text ask once.
 import * as React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Link, Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter, useNavigate } from "@tanstack/react-router";
@@ -10,7 +10,7 @@ import { useUnsavedGuard } from "../src/shell/unsaved";
 
 afterEach(cleanup);
 
-function EditPage() {
+function EditPage({ label = "Name" }: { label?: string }) {
   const [text, setText] = React.useState("");
   const [saved, setSaved] = React.useState("");
   const guard = useUnsavedGuard(text !== saved);
@@ -19,7 +19,7 @@ function EditPage() {
   return (
     <form onSubmit={(e) => e.preventDefault()}>
       <label>
-        Name
+        {label}
         <input value={text} onChange={(e) => setText(e.target.value)} />
       </label>
       <button
@@ -44,7 +44,7 @@ function EditPage() {
   );
 }
 
-function app() {
+function app(Page: () => React.ReactNode = () => <EditPage />) {
   const root = createRootRoute({
     component: () => (
       <>
@@ -57,7 +57,7 @@ function app() {
       </>
     ),
   });
-  const edit = createRoute({ getParentRoute: () => root, path: "/", component: EditPage });
+  const edit = createRoute({ getParentRoute: () => root, path: "/", component: Page });
   // As the console's menu: an entry is a link to another page id.
   const usage = createRoute({ getParentRoute: () => root, path: "$pageId", component: () => <h1>Usage page</h1> });
   const router = createRouter({ routeTree: root.addChildren([edit, usage]), history: createMemoryHistory({ initialEntries: ["/"] }) });
@@ -132,5 +132,24 @@ describe("leaving a form through a menu entry", () => {
     fireEvent.click(screen.getByRole("link", { name: "Usage" }));
     await settle();
     expect(prompt()).not.toBeNull();
+  });
+
+  it("asks once when two forms hold typed text, and both let the move go", async () => {
+    const router = app(() => (
+      <>
+        <EditPage />
+        <EditPage label="Note" />
+      </>
+    ));
+    render(<RouterProvider router={router} />);
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Front desk" } });
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Opens at nine" } });
+    fireEvent.click(screen.getByRole("link", { name: "Usage" }));
+    await settle();
+    expect(screen.getAllByText("You have changes that are not saved. Leave without saving them?")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Leave without saving" }));
+    await screen.findByText("Usage page");
+    expect(prompt()).toBeNull();
+    expect(router.state.location.pathname).toBe("/usage");
   });
 });
