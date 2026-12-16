@@ -4,9 +4,9 @@
  * side effects. Actions, MCP tools and page tools never run here; a handoff is
  * only recorded. Used by evaluations and the MCP `ask` tool.
  */
-import type { Citation, GuardrailKind } from "@m-ai-a/protocol";
+import { baseLanguage, type Citation, type GuardrailKind } from "@m-ai-a/protocol";
 import type { Logger } from "pino";
-import { guardrailsOf, officialSourcesOf, styleOf, type AssistantRow } from "../db/store.js";
+import { guardrailsOf, mainLanguageOf, officialSourcesOf, styleOf, type AssistantRow } from "../db/store.js";
 import type { Sql } from "../db/pool.js";
 import { coversPassage, eventsInRange, keptApart, parallelSections, retrieve, type PeriodEvents, type SearchModels } from "../knowledge/retrieve.js";
 import { searchPeriod } from "../knowledge/eventDates.js";
@@ -194,6 +194,21 @@ export function knowledgeSearch(
   };
 }
 
+/**
+ * The locale of a preview or an evaluation, as a widget's answer has its widget's: the language its texts take when
+ * the question does not show one. The assistant's main language, else that of its first widget that has one; else
+ * none, as a widget without a language (the installation's default then applies to the texts only).
+ */
+export async function testLocale(sql: Sql, tenantId: string, a: Pick<AssistantRow, "id" | "main_language">): Promise<string | null> {
+  const main = mainLanguageOf(a);
+  if (main) return main;
+  const [w] = await sql<{ default_locale: string }[]>`
+    SELECT default_locale FROM widgets
+    WHERE tenant_id = ${tenantId} AND assistant_id = ${a.id} AND default_locale IS NOT NULL
+    ORDER BY created_at, id LIMIT 1`;
+  return baseLanguage(w?.default_locale) ?? null;
+}
+
 export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<AnswerResult> {
   // The tenant's console-connected models first, then the server's.
   const deps = { ...base, models: base.models.forTenant(p.tenantId) };
@@ -320,7 +335,8 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       maxOutputTokens: p.maxOutputTokens ?? 2048,
       signal,
       language,
-      ...(tools.length && !lastStep ? { tools } : {}),
+      // The last step keeps the tools defined (the transcript holds tool calls) but lets none be called: the model answers.
+      ...(tools.length ? { tools, ...(lastStep ? { toolChoice: "none" as const } : {}) } : {}),
     })) {
       deploymentId = dep;
       model = by;
@@ -338,7 +354,9 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       else if (chunk.type === "raw") raw = { provider: chunk.provider, content: chunk.content };
       else if (chunk.type === "sources") cited = chunk.sources;
     }
-    if (!calls.length || refused || answerTerm) break;
+    // A provider that calls a tool all the same on the last step: no tool runs, the answer is what it wrote.
+    if (lastStep && calls.length) deps.log.warn({ deployment: deploymentId, tools: calls.map((c) => c.name) }, "tool calls on the last step not run");
+    if (!calls.length || refused || answerTerm || lastStep) break;
     transcript.push({ role: "assistant", content: stepText, toolCalls: calls, ...(raw ? { raw } : {}) });
     const results: ToolResult[] = [];
     for (const call of calls) {

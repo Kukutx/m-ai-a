@@ -156,7 +156,10 @@ export class AnthropicChat implements ChatModel {
           system: [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }],
           messages: withCacheMarkers(toAnthropicMessages(req.messages)),
           ...(req.tools?.length
-            ? { tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters as never })) }
+            ? {
+                tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters as never })),
+                ...(req.toolChoice === "none" ? { tool_choice: { type: "none" as const } } : {}),
+              }
             : {}),
           output_config: { effort: this.o.effort ?? "low" },
           ...(useFallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),

@@ -2,6 +2,13 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.53 (Unreleased)
+
+### Fixes
+
+- **A question that took every search step gets the model's answer, not quotes.** When the model searched in every step it has (three in a preview or an evaluation, five in the widget), for instance the site and then the official websites for a lost identity card, the last step went without the tools while it still carried those searches, and Anthropic's API refuses such a request (`400 Requests which include tool_use or tool_result blocks must define tools`): the answer went to the next model of the alias, on a server with one language model to quotes («Ecco cosa ho trovato nelle fonti disponibili:» or «Non ho trovato nulla su questo argomento…»), after the searches had been paid for. That step now keeps the tools with `tool_choice: none`, so the model answers from what it found; a tool a provider calls there all the same is not run. OpenAI-compatible and Gemini models get that step without tools, as before.
+- **Previews and evaluations write the server's own texts in the assistant's language.** For a question that shows no language of its own («quanto costa a rifare carta identita?»), texts such as «Questa informazione non è presente nel sito: l'ho presa dal sito …» came in the installation's default language (English unless set). They now take the assistant's main language, else that of its first widget that has one, as a widget's answer takes the widget's.
+
 ## 1.0.52 (Unreleased)
 
 ### Before you upgrade
