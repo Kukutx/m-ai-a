@@ -1,7 +1,9 @@
 /** Insights' words and figures that need no page: the query, the bars, a topic's name and problems, the report's line. */
-import type { QuestionTopic, TopicReport } from "@m-ai-a/protocol";
-import { msg, type I18n } from "@m-ai-a/ui/i18n";
+import type { Insights, QuestionTopic, TopicReport } from "@m-ai-a/protocol";
+import { msg, type I18n, type Lang } from "@m-ai-a/ui/i18n";
 import type { Formats } from "../../format";
+import { isOne } from "../../words";
+import { withAnswerText } from "../overview/figures";
 
 /** The report's address: the period, and one site or assistant when chosen. */
 export function insightsQuery(days: number, f: { site: string; assistant: string }): string {
@@ -20,29 +22,40 @@ export const problemTone = (rate: number): "attention" | "warning" | "success" =
 /** A topic's name; a group without one (its name would quote a visitor, for roles that cannot read conversations) by its place. */
 export const topicName = (t: I18n["t"], topic: Pick<QuestionTopic, "name">, i: number): string => topic.name || t("Group {0}", i + 1);
 
-/** What went wrong in a topic's questions, each kind with its count. */
-export function topicProblems(t: I18n["t"], topic: Pick<QuestionTopic, "unanswered" | "downvoted" | "handoffs">): string {
+/** What went wrong in a topic's questions, each kind with its count, in the language's singular or plural. */
+export function topicProblems(t: I18n["t"], lang: Lang, f: Formats, topic: Pick<QuestionTopic, "unanswered" | "downvoted" | "handoffs">): string {
   return [
-    topic.unanswered && t("{0} without an answer", topic.unanswered),
-    topic.downvoted && t("{0} rated down", topic.downvoted),
-    topic.handoffs && t("{0} to a person", topic.handoffs),
+    topic.unanswered && t("{0} without an answer", f.num(topic.unanswered)),
+    topic.downvoted && (isOne(lang, topic.downvoted) ? t("1 rated down") : t("{0} rated down", f.num(topic.downvoted))),
+    topic.handoffs && (isOne(lang, topic.handoffs) ? t("1 to a person") : t("{0} to a person", f.num(topic.handoffs))),
   ]
     .filter(Boolean)
     .join(", ");
 }
 
+/**
+ * How the conversations with an answer ended, in one sentence of counted parts: each language orders the parts its
+ * own way and says each count in its number.
+ */
+export function resolutionText(t: I18n["t"], lang: Lang, f: Formats, r: NonNullable<Insights["resolution"]>): string {
+  return t(
+    "Resolved: {0}. Not resolved: {1}, {2}, {3} (a conversation can count in several).",
+    withAnswerText({ t, lang }, f, r.resolved, r.engaged),
+    isOne(lang, r.handedOff) ? t("1 handed to a person") : t("{0} handed to a person", f.num(r.handedOff)),
+    t("{0} with an answer rated not helpful", f.num(r.downvoted)),
+    t("{0} whose last question went without an answer", f.num(r.noKnowledge)),
+  );
+}
+
 const METHODS = { model: msg("by the AI model"), keywords: msg("by shared words") } as const;
 
 /** The analysis in one line: its period, how many distinct questions, how they were grouped, and when it was the weekly one. */
-export function reportLine(t: I18n["t"], f: Formats, day: (iso: string) => string, r: Pick<TopicReport, "from" | "to" | "questionCount" | "method" | "trigger">): string {
-  return t(
-    "{0} – {1} · {2} distinct questions · grouped {3}{4}",
-    day(r.from),
-    day(r.to),
-    f.num(r.questionCount),
-    t(r.method === "model" ? METHODS.model : METHODS.keywords),
-    r.trigger === "schedule" ? t(" · weekly digest") : "",
-  );
+export function reportLine(t: I18n["t"], lang: Lang, f: Formats, day: (iso: string) => string, r: Pick<TopicReport, "from" | "to" | "questionCount" | "method" | "trigger">): string {
+  const how = t(r.method === "model" ? METHODS.model : METHODS.keywords);
+  const weekly = r.trigger === "schedule" ? t(" · weekly digest") : "";
+  return isOne(lang, r.questionCount)
+    ? t("{0} – {1} · 1 distinct question · grouped {2}{3}", day(r.from), day(r.to), how, weekly)
+    : t("{0} – {1} · {2} distinct questions · grouped {3}{4}", day(r.from), day(r.to), f.num(r.questionCount), how, weekly);
 }
 
 /** A suggested question as the server takes it: from a visitor while the text is the visitor's, in the main list unless a version is chosen. */

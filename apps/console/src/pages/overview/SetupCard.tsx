@@ -1,6 +1,7 @@
 /**
  * Getting started: what is still missing before visitors get good answers, hidden once everything is done (the
- * classic console's setupCard). Quick setup itself is still the classic console's (wave 4): its entry opens it there.
+ * classic console's setupCard). Quick setup itself is still the classic console's (wave 4): its entry opens it
+ * there at once (#/overview?open=quick-setup).
  */
 import { useQueries } from "@tanstack/react-query";
 import type { Assistant, KnowledgeSource, ModelAliasInfo, UsageSummary, Widget } from "@m-ai-a/protocol";
@@ -86,7 +87,7 @@ export function SetupCard() {
           {quick && can("config:write") ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Button asChild>
-                <PageLink pageId="overview" classic>
+                <PageLink pageId="overview" open="quick-setup">
                   {t("Quick setup")}
                 </PageLink>
               </Button>

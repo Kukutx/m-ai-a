@@ -6,7 +6,7 @@ import { format, makeT } from "@m-ai-a/ui/i18n";
 import { formats } from "../src/format";
 import { CATALOGS } from "../src/i18n";
 import { alertText } from "../src/pages/overview/alertText";
-import { attentionLines, delta, helpful, rate } from "../src/pages/overview/figures";
+import { attentionLines, delta, helpful, rate, unansweredText, withAnswerText } from "../src/pages/overview/figures";
 import { setupSteps, type SetupFacts } from "../src/pages/overview/SetupCard";
 
 const en = (text: string, ...args: unknown[]) => format(text, args);
@@ -35,6 +35,19 @@ describe("the change against the previous period", () => {
     expect(rate(1, 4)).toBe(0.25);
     expect(helpful({ feedbackUp: 0, feedbackDown: 0 } as Overview["current"])).toBeNull();
     expect(helpful({ feedbackUp: 3, feedbackDown: 1 } as Overview["current"])).toBe(0.75);
+  });
+
+  it("says a part of a whole in the number the whole takes, with the language's way of writing numbers", () => {
+    const italian = { t: makeT("it", CATALOGS), lang: "it" as const };
+    const fi = formats("it");
+    expect(withAnswerText(w, f, 0, 1)).toBe("0 of 1 conversation with an answer");
+    expect(withAnswerText(w, f, 1234, 12345)).toBe("1,234 of 12,345 conversations with an answer");
+    expect(withAnswerText(italian, fi, 1, 1)).toBe("1 su 1 conversazione con una risposta");
+    expect(withAnswerText(italian, fi, 1, 12345)).toBe("1 su 12.345 conversazioni con una risposta");
+    expect(unansweredText(w, f, 1, 1)).toBe("1 of 1 question without an answer");
+    expect(unansweredText(w, f, 1, 4)).toBe("1 of 4 questions without an answer");
+    expect(unansweredText(italian, fi, 0, 1)).toBe("0 su 1 domanda senza risposta");
+    expect(unansweredText(italian, fi, 12345, 23456)).toBe("12.345 su 23.456 domande senza risposta");
   });
 });
 

@@ -53,6 +53,20 @@ export function AddToTestSetDialog({ question, onClose }: { question: string; on
   const queryClient = useQueryClient();
   const id = React.useId();
   const suites = useQuery({ queryKey: key("evals"), queryFn: ({ signal }) => api<{ items: EvalSuite[] }>("/v1/admin/evals", { signal }) });
+  // A test set made meanwhile in another tab or window (the link of "no test set yet") is here on the way back. The
+  // console reads nothing again on focus; this list does, while the dialog is open.
+  const { refetch } = suites;
+  React.useEffect(() => {
+    const back = () => {
+      if (document.visibilityState === "visible") void refetch({ cancelRefetch: false });
+    };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [refetch]);
   const list = suites.data?.items ?? [];
   const [suite, setSuite] = React.useState("");
   const chosen = suite || list[0]?.id || "";

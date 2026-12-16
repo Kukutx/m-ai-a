@@ -28,7 +28,8 @@ import { SourceFilters, useSources } from "../../sites";
 import { dateTime, isOne, maskedText } from "../../words";
 import { GUARDRAIL_LABELS } from "../conversations/conversationText";
 import { AddSuggestionDialog, AddToTestSetDialog } from "./dialogs";
-import { barShare, insightsQuery } from "./insightsText";
+import { withAnswerText } from "../overview/figures";
+import { barShare, insightsQuery, resolutionText } from "./insightsText";
 import { Topics } from "./Topics";
 
 export function InsightsPage() {
@@ -139,7 +140,7 @@ function Figure({ title, value, ring, detail }: { title: string; value: string; 
 }
 
 function Figures({ ins, f }: { ins: Insights; f: Formats }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const pct = (r: number | null | undefined) => (r === null || r === undefined ? "—" : f.share(r, 1));
   const answered = ins.questions ? (ins.questions - ins.unanswered) / ins.questions : null;
   const r = ins.resolution;
@@ -147,20 +148,14 @@ function Figures({ ins, f }: { ins: Insights; f: Formats }) {
     <div className="flex flex-col gap-3">
       <section aria-label={t("The period's figures")} className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
         <Figure title={t("Conversations")} value={f.num(ins.conversations)} />
-        {r ? <Figure title={t("Resolved by the assistant")} value={pct(r.rate)} ring={r.rate} detail={t("{0} of {1} conversations with an answer", f.num(r.resolved), f.num(r.engaged))} /> : null}
+        {r ? <Figure title={t("Resolved by the assistant")} value={pct(r.rate)} ring={r.rate} detail={withAnswerText({ t, lang }, f, r.resolved, r.engaged)} /> : null}
         <Figure title={t("Questions")} value={f.num(ins.questions)} />
         <Figure title={t("Answered from knowledge")} value={pct(answered)} ring={answered} />
         <Figure title={t("Handoffs to people")} value={f.num(ins.handoffs)} detail={t("{0} of conversations", f.share(ins.handoffs, ins.conversations))} />
         <Figure title={t("Satisfaction")} value={pct(ins.satisfaction)} ring={ins.satisfaction} detail={t("Helpful: {0} · not helpful: {1}", f.num(ins.feedbackUp), f.num(ins.feedbackDown))} />
       </section>
       {r?.engaged ? (
-        // One sentence, so each language can order the counts its own way.
-        <p className="max-w-prose text-sm text-muted-foreground">
-          {t(
-            "Resolved: {0} of {1} conversations with an answer. Not resolved: {2} handed to a person, {3} with an answer rated not helpful, {4} whose last question went without an answer (a conversation can count in several).",
-            ...[r.resolved, r.engaged, r.handedOff, r.downvoted, r.noKnowledge].map(f.num),
-          )}
-        </p>
+        <p className="max-w-prose text-sm text-muted-foreground">{resolutionText(t, lang, f, r)}</p>
       ) : null}
     </div>
   );

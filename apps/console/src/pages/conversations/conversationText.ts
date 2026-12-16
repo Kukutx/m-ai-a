@@ -5,7 +5,8 @@
  */
 import type { AdminConversation, Attachment, Message, RunTrace } from "@m-ai-a/protocol";
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
-import { elapsed } from "../../words";
+import type { Formats } from "../../format";
+import { elapsed, isOne } from "../../words";
 
 type Words = Pick<I18n, "t" | "lang">;
 
@@ -116,3 +117,6 @@ export const GUARDRAIL_LABELS: Record<string, string> = {
   answer_term: msg("Answer contained a blocked term (replaced)"),
 };
 
+/** How many of the conversations loaded the activity filter shows: the noun in the number the total takes. */
+export const loadedText = ({ t, lang }: Words, f: Formats, shown: number, loaded: number): string =>
+  isOne(lang, loaded) ? t("{0} of 1 loaded conversation.", f.num(shown)) : t("{0} of {1} loaded conversations.", f.num(shown), f.num(loaded));

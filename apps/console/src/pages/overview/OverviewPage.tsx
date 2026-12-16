@@ -33,7 +33,7 @@ import { calendarDay, isOne, pauseText, sentences } from "../../words";
 import { withZone } from "../../zone";
 import { ExportDialog } from "../UsagePage";
 import { alertText } from "./alertText";
-import { attentionLines, delta, helpful, rate, type AttentionLine, type Delta } from "./figures";
+import { attentionLines, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
 import { SetupCard } from "./SetupCard";
 
 /** The classic Overview opens on a week. */
@@ -310,7 +310,7 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
       <Figure
         title={t("Resolved by the assistant")}
         value={pct(resolved)}
-        detail={t("{0} of {1} conversations with an answer", f.num(cur.resolved), f.num(cur.engaged))}
+        detail={withAnswerText({ t, lang }, f, cur.resolved, cur.engaged)}
         change={delta(w, resolved, rate(prev.resolved, prev.engaged), days, { points: true, better: 1 })}
         link={insights}
         visual={<ProgressRing value={resolved} />}
@@ -326,7 +326,7 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
       <Figure
         title={t("Questions without an answer")}
         value={pct(unanswered)}
-        detail={t("{0} of {1} questions without an answer", f.num(cur.unanswered), f.num(cur.questions))}
+        detail={unansweredText({ t, lang }, f, cur.unanswered, cur.questions)}
         change={delta(w, unanswered, rate(prev.unanswered, prev.questions), days, { points: true, better: -1 })}
         link={insights}
         visual={<ProgressRing value={unanswered} />}

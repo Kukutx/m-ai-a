@@ -6,7 +6,7 @@
 // every control in order, each with a visible focus ring.
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
-import { consolePages, expect, seed, test } from "./helpers.js";
+import { adminKeyForm, allowConsoleError, consolePages, expect, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const key = () => seed(preview.state).adminKey;
@@ -257,6 +257,35 @@ test.describe("the Overview in the new console", () => {
     await expect(heading("Overview")).toBeVisible();
     await expect(page).toHaveURL(/\/console\/overview(\?|$)/);
   });
+
+  test("Getting started's Quick setup lands in the classic console's Quick setup at once", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // No website allowed yet: Getting started offers Quick setup, which is still the classic console's.
+    await page.route("**/v1/admin/widgets", (route) => (route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.fallback()));
+    await signIn(page);
+    const quick = page.getByRole("main").getByRole("link", { name: /^Quick setup/ });
+    await expect(quick).toHaveAttribute("href", "/admin/#/overview?open=quick-setup");
+    await expect(quick).toHaveAttribute("target", "_blank");
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), quick.click()]);
+
+    // The classic console asks for its own sign-in, then opens Quick setup itself, once: the address forgets it.
+    const dialog = tab.getByRole("dialog", { name: "Quick setup" });
+    const login = tab.locator(".login");
+    await expect(login.or(dialog)).toBeVisible();
+    if (await login.isVisible()) {
+      const form = await adminKeyForm(tab);
+      await form.locator("input").fill(key());
+      await form.locator('button[type="submit"]').click();
+    }
+    await expect(dialog).toBeVisible();
+    await expect(tab).toHaveURL(/\/admin\/#\/overview$/);
+    await tab.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(tab.locator("section.page:not(.pending) #page-title")).toHaveText("Overview");
+    await expect(tab.getByRole("dialog")).toHaveCount(0);
+    await tab.close();
+  });
 });
 
 /** A visitor of the demo widget, by their own id, asks a question and waits for the answer; their conversation and token. */
@@ -273,6 +302,30 @@ async function chat(request, baseURL, anonymousId, question) {
     .poll(async () => (await (await request.get(`/v1/runs/${run.id}`, { headers: { origin: baseURL, authorization: `Bearer ${token}` } })).json()).status, { timeout: 20_000 })
     .not.toMatch(/^(queued|running)$/);
   return { id: conversation.id, token, post };
+}
+
+/** `n` conversations of one visitor without a message, oldest first; their ids. */
+async function conversations(request, baseURL, visitorId, n) {
+  const headers = { origin: baseURL };
+  const started = await request.post("/v1/sessions", { headers, data: { widgetId: seed(preview.state).widgetId, anonymousId: visitorId } });
+  expect(started.ok(), await started.text()).toBe(true);
+  const { token } = await started.json();
+  const ids = [];
+  for (let i = 0; i < n; i++) {
+    const res = await request.post("/v1/conversations", { headers: { ...headers, authorization: `Bearer ${token}` }, data: {} });
+    expect(res.ok(), await res.text()).toBe(true);
+    ids.push((await res.json()).id);
+  }
+  return ids;
+}
+
+/** Deletes a row's conversation through its ⋯ menu; the confirmation, closed once the delete is done. */
+async function deleteRow(page, row) {
+  await row.getByRole("button", { name: /^More actions for / }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "Delete" }).click();
+  const asked = page.getByRole("dialog", { name: "Delete this conversation permanently?" });
+  await asked.getByRole("button", { name: "Delete" }).click();
+  return asked;
 }
 
 test.describe("Conversations in the new console", () => {
@@ -446,6 +499,80 @@ test.describe("Conversations in the new console", () => {
     } finally {
       await request.patch(widgetPath, { headers: admin(), data: { features } });
     }
+  });
+
+  test("a delete: Load more still reaches every older conversation", async ({ page, request, baseURL }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const visitorId = `e2e-conv-paging-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    await conversations(request, baseURL, visitorId, 52);
+    await signIn(page, `/console/conversations?q=${visitorId}`);
+    const table = page.getByRole("table", { name: "Conversations" });
+    // 50 to a page: the last row loaded is the one the next page starts after.
+    await expect(table.getByRole("row")).toHaveCount(51);
+    await expect(await deleteRow(page, table.getByRole("row").nth(50))).toBeHidden();
+    await expect(table.getByRole("row")).toHaveCount(50);
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect(table.getByRole("row")).toHaveCount(52);
+    await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+  });
+
+  test("a delete: the lists of other filters read before do not show it again", async ({ page, request, baseURL }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const visitorId = `e2e-conv-lists-${stamp}`;
+    // Another visitor's conversation stays in the list without the search.
+    await conversations(request, baseURL, `e2e-conv-kept-${stamp}`, 1);
+    await conversations(request, baseURL, visitorId, 1);
+    await signIn(page, "/console/conversations");
+    const table = page.getByRole("table", { name: "Conversations" });
+    const mine = table.getByRole("row").filter({ hasText: visitorId });
+    const kept = table.getByRole("row").filter({ hasText: `e2e-conv-kept-${stamp}` });
+    await expect(mine).toHaveCount(1);
+    await expect(kept).toHaveCount(1);
+    const search = page.getByRole("searchbox", { name: "Search titles and visitors" });
+    await search.fill(visitorId);
+    await search.press("Enter");
+    await expect(table.getByRole("row")).toHaveCount(2);
+    await expect(await deleteRow(page, table.getByRole("row").nth(1))).toBeHidden();
+
+    // The list without the search is read again on the way back; held here, what shows meanwhile is the one kept.
+    let release;
+    const held = new Promise((r) => (release = r));
+    await page.route("**/v1/admin/conversations?*", async (route) => {
+      await held;
+      return route.fallback();
+    });
+    try {
+      await page.getByRole("button", { name: "Clear filters" }).click();
+      await expect(search).toHaveValue("");
+      await expect(kept).toHaveCount(1);
+      await expect(mine).toHaveCount(0);
+    } finally {
+      release();
+      await page.unroute("**/v1/admin/conversations?*");
+    }
+  });
+
+  test("a conversation deleted elsewhere meanwhile: the delete closes and its row leaves", async ({ page, request, baseURL }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const visitorId = `e2e-conv-gone-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const ids = await conversations(request, baseURL, visitorId, 2);
+    await signIn(page, `/console/conversations?q=${visitorId}`);
+    const table = page.getByRole("table", { name: "Conversations" });
+    await expect(table.getByRole("row")).toHaveCount(3);
+    await table.getByRole("row").nth(1).getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menu").getByRole("menuitem", { name: "Delete" }).click();
+    const asked = page.getByRole("dialog", { name: "Delete this conversation permanently?" });
+    await expect(asked).toBeVisible();
+    // Someone else deletes both while the question is open; the server answers this delete with a 404.
+    allowConsoleError(page, /status of 404 .*\/v1\/admin\/conversations\/conv_/);
+    for (const id of ids) expect((await request.delete(`/v1/admin/conversations/${id}`, { headers: admin() })).ok()).toBe(true);
+    await asked.getByRole("button", { name: "Delete" }).click();
+    await expect(asked).toBeHidden();
+    await expect(table.getByRole("row")).toHaveCount(2);
   });
 
   test("a phone in Italian with larger text, dark: the list and a conversation fit and read", async ({ page, request, baseURL }) => {

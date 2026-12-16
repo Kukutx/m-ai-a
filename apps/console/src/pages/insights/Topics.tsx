@@ -102,7 +102,7 @@ function Report({ report: r }: { report: TopicReport }) {
   const left = r.summary?.leftOutQuestions ?? 0;
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">{reportLine(t, f, day, r)}</p>
+      <p className="text-sm text-muted-foreground">{reportLine(t, lang, f, day, r)}</p>
       {left ? (
         <Alert role="status">
           <Info />
@@ -149,7 +149,7 @@ function Report({ report: r }: { report: TopicReport }) {
               cell: ({ topic }) => (
                 <div className="flex flex-col items-start gap-1">
                   <Badge variant={problemTone(topic.problemRate)}>{pct(topic.problemRate)}</Badge>
-                  {topicProblems(t, topic) ? <p className="text-sm text-muted-foreground">{topicProblems(t, topic)}</p> : null}
+                  {topicProblems(t, lang, f, topic) ? <p className="text-sm text-muted-foreground">{topicProblems(t, lang, f, topic)}</p> : null}
                 </div>
               ),
             },

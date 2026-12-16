@@ -6,7 +6,7 @@
  * it moves, its button is not here (design §9.2).
  */
 import * as React from "react";
-import { keepPreviousData, useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { AdminConversation } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
@@ -33,12 +33,39 @@ import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
 import { SourceFilters, fromText, useSources } from "../../sites";
 import { dateTime, maskedText, sentences } from "../../words";
-import { ACTIVITY_PERIODS, SUBJECT_KINDS, activitySince, endedText } from "./conversationText";
+import { ACTIVITY_PERIODS, SUBJECT_KINDS, activitySince, endedText, loadedText } from "./conversationText";
 import { Transcript } from "./Transcript";
 
-interface ConversationPage {
+export interface ConversationPage {
   items: AdminConversation[];
   nextCursor: string | null;
+}
+
+type Loaded = InfiniteData<ConversationPage, string | null>;
+
+/**
+ * A list without a deleted conversation. The server reads the next page on from its cursor, the last conversation of
+ * the page before, which must still exist: a page that ended on the deleted one goes on from the last conversation
+ * still above it. With none left above it, the cursor stays, and the list is read again (forgetConversation).
+ */
+export function withoutConversation(data: Loaded, id: string): Loaded {
+  let above: string | null = null;
+  const pages = data.pages.map((p) => {
+    const items = p.items.filter((c) => c.id !== id);
+    above = items.at(-1)?.id ?? above;
+    return p.nextCursor === id && above !== null ? { ...p, items, nextCursor: above } : { ...p, items };
+  });
+  const pageParams = data.pageParams.map((at, i) => (i > 0 && at === id ? pages[i - 1]!.nextCursor : at));
+  return { pages, pageParams };
+}
+
+/**
+ * A deleted conversation leaves every list kept (each filter's) at once, without reading every page again; a list
+ * that could only go on from it is read again.
+ */
+export function forgetConversation(client: QueryClient, key: (...parts: readonly unknown[]) => readonly unknown[], id: string): void {
+  client.setQueriesData<Loaded>({ queryKey: key("conversations") }, (data) => (data?.pages ? withoutConversation(data, id) : data));
+  void client.invalidateQueries({ queryKey: key("conversations"), predicate: (q) => Boolean((q.state.data as Loaded | undefined)?.pages?.some((p) => p.nextCursor === id)) });
 }
 
 /** The filters the server applies, by the API's names for them. */
@@ -82,11 +109,7 @@ export function ConversationsPage() {
   const shown = since ? loaded.filter((c) => Date.parse(c.updatedAt) >= since) : loaded;
   const filtered = Boolean(filters.site || filters.assistant || filters.q);
 
-  /** A deleted conversation leaves the list at once, without reading every page again. */
-  const forget = (id: string) =>
-    queryClient.setQueryData<InfiniteData<ConversationPage, string | null>>(key("conversations", filters), (data) =>
-      data ? { ...data, pages: data.pages.map((p) => ({ ...p, items: p.items.filter((c) => c.id !== id) })) } : data,
-    );
+  const forget = (id: string) => forgetConversation(queryClient, key, id);
 
   const columns: Column<AdminConversation>[] = [
     {
@@ -176,7 +199,7 @@ export function ConversationsPage() {
                 {t("Loading…")}
               </>
             ) : days && list.data ? (
-              sentences(lang, t("{0} of {1} loaded conversations.", f.num(shown.length), f.num(loaded.length)), list.hasNextPage && t("Use Load more to search older ones."))
+sentences(lang, loadedText({ t, lang }, f, shown.length, loaded.length), list.hasNextPage && t("Use Load more to search older ones."))
             ) : null}
           </p>
         </div>

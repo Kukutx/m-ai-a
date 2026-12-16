@@ -45,6 +45,35 @@ describe("conversations CSV", () => {
     expect(conversationCsvRows(conversation({ messages: [] }), "comma")).toEqual([]);
   });
 
+  it("keeps a formula from running in every column the data writes", () => {
+    // Each text a column takes from the data starts like a formula, a different one per column.
+    const starts = ["=", "+", "-", "@"];
+    const formula = (column: string) => `${starts[CONVERSATIONS_CSV_HEAD.indexOf(column as (typeof CONVERSATIONS_CSV_HEAD)[number]) % starts.length]}${column}()`;
+    const c = conversation({
+      id: formula("conversation_id"),
+      title: formula("conversation_title"),
+      createdAt: formula("conversation_started_at"),
+      widgetId: formula("widget_id"),
+      assistantId: formula("assistant_id"),
+      subjectId: formula("visitor"),
+      subjectKind: formula("visitor_kind"),
+    });
+    const message = {
+      ...c.messages[0]!,
+      id: formula("message_id"),
+      createdAt: formula("message_at"),
+      role: "assistant",
+      author: { type: "human", name: formula("team_member") },
+      content: formula("message"),
+      status: formula("status"),
+      feedback: formula("rating"),
+      feedbackComment: formula("rating_comment"),
+    };
+    const [row] = conversationCsvRows({ ...c, messages: [message] }, "comma");
+    // In the header's order, each cell quoted with the apostrophe that makes it text; the export's own two as they are.
+    expect(row!.split(",")).toEqual(CONVERSATIONS_CSV_HEAD.map((column) => (column === "written_by" ? '"team"' : column === "offered_person" ? "false" : `"'${formula(column)}"`)));
+  });
+
   it("keeps every text that starts like a formula from running", () => {
     for (const start of ["=", "+", "-", "@", "\t", "\r"]) expect(csvText(`${start}SUM(A1)`)).toBe(`"'${start}SUM(A1)"`);
     expect(csvText("a = b")).toBe('"a = b"');
