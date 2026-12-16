@@ -51,6 +51,8 @@ export const ChannelField = z.object({
    * and the address must be https:// on port 443, or on a port listed there as `host:port`.
    */
   hosts: z.array(z.string()).optional(),
+  /** Used only while the `choice` field `field` holds `value` (1.0.52): a console shows it only then. */
+  onlyWith: z.object({ field: z.string(), value: z.string() }).optional(),
 });
 export type ChannelField = z.infer<typeof ChannelField>;
 

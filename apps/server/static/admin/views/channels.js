@@ -5,7 +5,7 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, opener, ownerNote, readOnly, safely, showError, technicalDetails } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, opener, ownerNote, readOnly, safely, showError, technicalDetails } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
@@ -31,6 +31,136 @@ export function addressText(provider, address) {
     rest = rest.slice(3);
   }
   return `+${cc} ${[...groups, rest].join(" ")}`;
+}
+
+// ------------------------------------------------------------------ a person on a channel, in the Inbox and Conversations
+
+/** Where a person is reached, inside a sentence: «on WhatsApp», «in the simulator». */
+export const onChannel = (provider) => (provider === "simulator" ? tx("in the simulator") : tx("on {0}", channelName(provider)));
+
+/**
+ * Who writes, from a conversation's channel mark or a channel thread: their name, then their number. The name and the
+ * number reach only those who may reply. A Telegram chat id says nothing to people: shown only without a name.
+ */
+function contactOf(p) {
+  const name = p?.name ?? p?.displayName ?? null;
+  const address = p?.address && !(p.provider === "telegram" && name) ? addressText(p.provider, p.address) : null;
+  return [name, address].filter(Boolean);
+}
+/** «Name · number · WhatsApp», or «Person on WhatsApp» for those who do not see who it is. */
+export const personText = (p) => {
+  const who = contactOf(p);
+  return who.length ? [...who, channelName(p.provider)].join(" · ") : tx("Person {0}", onChannel(p.provider));
+};
+/** The person's label on their messages: their name, else their number, else «Person on WhatsApp». */
+export const personLabel = (p) => contactOf(p)[0] ?? tx("Person {0}", onChannel(p.provider));
+
+/** Whether a reply sent now reaches the person: their last message is less than the provider's window ago. */
+export const windowOpen = (w) => !!w.closesAt && Date.parse(w.closesAt) > Date.now();
+
+/** Why a text to a person on a channel was not delivered, in plain words (the provider's own go under technical details). */
+const failedText = (o) =>
+  o.error === "expired"
+    ? tx("Not delivered: the person did not write again in time, so it was never sent.")
+    : o.error === "opted_out"
+      ? tx("Not delivered: the person wrote STOP. Nothing is sent until they write again.")
+      : tx("Not delivered: the channel did not accept it.");
+
+/** Whether sending a failed text again can help: not after it expired, nor after the person wrote STOP. */
+export const mayRetry = (o) => o.state === "failed" && o.error !== "expired" && o.error !== "opted_out";
+
+/**
+ * What became of one reply (the texts that carry it: a long one goes in several) or of one line the channel sent by
+ * itself; null once all are sent. `withdraw(o)` and `retry(o)` draw the buttons, for those who may reply.
+ */
+export function deliveryLine(items, { withdraw = null, retry = null } = {}) {
+  const of = (st) => items.filter((o) => o.state === st);
+  const failed = of("failed")[0];
+  if (failed) {
+    return h(
+      "div",
+      { class: "delivery bad", role: "status" },
+      h("span", { text: failedText(failed) }),
+      retry && mayRetry(failed) ? retry(failed) : null,
+      mayRetry(failed) ? technicalDetails(failed.error) : null,
+    );
+  }
+  const kept = of("kept");
+  if (kept.length) {
+    const until = kept.map((o) => o.expiresAt).filter(Boolean).sort()[0];
+    return h(
+      "div",
+      { class: "delivery warn", role: "status" },
+      h("span", { text: until ? tx("Waiting: sent when the person writes, until {0}.", fmtDate(until)) : tx("Waiting: sent when the person writes again.") }),
+      withdraw ? withdraw(kept[0]) : null,
+    );
+  }
+  if (of("waiting").length) return h("div", { class: "delivery muted", text: tx("Sending…") });
+  if (of("cancelled").length === items.length) return h("div", { class: "delivery muted", text: tx("Withdrawn: not sent.") });
+  return null;
+}
+
+/** Whether a reply or line is not delivered, or waits for the person: what the counts above the thread count. */
+export const deliveryState = (items) => (items.some((o) => o.state === "failed") ? "failed" : items.some((o) => o.state === "kept") ? "kept" : null);
+
+/**
+ * A conversation's texts on its channel, oldest first, as the timeline needs them: by the message each carries, and the
+ * lines the channel sent by itself (who joined, handed back, closed…). Null when they cannot be read now.
+ */
+export async function channelTexts(conversationId) {
+  try {
+    let page = await api("GET", `/conversations/${conversationId}/channel?limit=200`);
+    const items = [...page.items];
+    // Oldest first: a long conversation's newest texts are on the later pages.
+    for (let i = 0; page.nextCursor && i < 9; i++) {
+      page = await api("GET", `/conversations/${conversationId}/channel?limit=200&cursor=${page.nextCursor}`);
+      items.push(...page.items);
+    }
+    const byMessage = new Map();
+    const lines = [];
+    for (const o of items) {
+      if (o.messageId) byMessage.set(o.messageId, [...(byMessage.get(o.messageId) ?? []), o]);
+      else lines.push([o]);
+    }
+    return { ...page, items, byMessage, lines };
+  } catch {
+    return null;
+  }
+}
+
+/** A line the channel sent by itself, small and centred in the timeline, with what became of it. */
+export const eventLine = (items, cls, opts) =>
+  h(
+    "div",
+    { class: `chan-event ${cls}`, "data-at": items[0].createdAt },
+    h("span", { class: "chan-event-text", dir: "auto", title: fmtDate(items[0].createdAt), text: items.map((o) => o.text).join("") }),
+    deliveryLine(items, opts),
+  );
+
+/**
+ * The reply window and what waits or was not delivered, in one short line; the whole sentence under «Details».
+ * `counts`: the replies and lines the thread shows as waiting (`kept`) and not delivered (`failed`).
+ */
+export function windowBar(provider, w, counts) {
+  const parts = [];
+  let full = null;
+  let closed = false;
+  if (w && windowOpen(w)) {
+    parts.push(tx("Window open: {0} left", fmtElapsed(Date.parse(w.closesAt) - Date.now())));
+    full = tx("Replies reach the person {0} until {1}, {2} hours after their last message.", onChannel(provider), fmtDate(w.closesAt), fmtNumber(w.hours));
+  } else if (w) {
+    closed = true;
+    parts.push(tx("Window closed · a reply waits for the person"));
+    full = w.closesAt
+      ? tx("Not delivered if you reply now: {0} takes replies only within {1} hours of the person's last message ({2}). Your reply is kept and sent if they write again.", channelName(provider), fmtNumber(w.hours), fmtDate(Date.parse(w.closesAt) - w.hours * 3_600_000))
+      : tx("Not delivered if you reply now: {0} takes replies only within {1} hours of the person's last message. Your reply is kept and sent if they write.", channelName(provider), fmtNumber(w.hours));
+  }
+  if (counts.kept) parts.push(tx("Waiting: {0}", fmtNumber(counts.kept)));
+  if (counts.failed) parts.push(tx("Not delivered: {0}", fmtNumber(counts.failed)));
+  if (!parts.length) return null;
+  const cls = `chan-bar${closed ? " warn" : ""}${counts.failed ? " has-failed" : ""}`;
+  if (!full) return h("div", { class: cls, role: "status", text: parts.join(" · ") });
+  return h("details", { class: cls }, h("summary", {}, h("span", { text: parts.join(" · ") }), h("span", { class: "chan-bar-more", text: tx("Details") })), h("p", { text: full }));
 }
 
 /** The adapter's title (its channel and format), translated for the known ones. */
@@ -89,7 +219,14 @@ export function settingField(label, input, hint, required) {
 
 /** A value to read or copy (an address, a token to paste at the provider): not a form field, so not a label. */
 const readout = (label, value, help, copy = true) =>
-  h("div", { class: "row", style: "align-items:end" }, field(label, h("code", { class: "mono", style: "overflow-wrap:anywhere", text: value }), help), copy && value ? copyButton(value) : null);
+  h(
+    "fieldset",
+    { class: "field" },
+    h("legend", { text: label }),
+    // Copy beside the value it copies (a label around a button would press it on a click on the label).
+    h("div", { class: "row", style: "align-items:center;flex-wrap:nowrap;gap:8px" }, h("code", { class: "mono", style: "overflow-wrap:anywhere;min-width:0", text: value }), copy && value ? copyButton(value) : null),
+    help ? h("span", { class: "hint" }, help) : null,
+  );
 
 /** The state of an outgoing text, in words. */
 export const OUT_STATES = () => ({ waiting: tx("sending…"), sent: tx("sent"), failed: tx("not delivered"), kept: tx("waiting for the person to write again"), cancelled: tx("withdrawn") });
@@ -160,7 +297,7 @@ export async function channels(main) {
                     "tr",
                     { "data-widget": w.id },
                     h("td", { "data-label": tx("Name") }, h("strong", { dir: "auto", text: w.name }), h("div", { class: "small muted", dir: "auto", text: assistants.find((a) => a.id === w.assistantId)?.name ?? "" })),
-                    h("td", { "data-label": tx("Channel") }, h("div", { text: c ? channelName(c.provider) : "—" }), stateBadge(c)),
+                    h("td", { "data-label": tx("Channel") }, h("div", { text: c ? channelName(c.provider) : "—" }), c?.settings?.botUsername ? h("div", { class: "small muted", dir: "ltr", text: `@${c.settings.botUsername}` }) : null, stateBadge(c)),
                     h(
                       "td",
                       { class: "small", "data-label": tx("Activity") },
@@ -297,10 +434,13 @@ export function settingRows(adapter, c, write) {
     const hint = f.helpUrl ? [help, " ", h("a", { href: f.helpUrl, target: "_blank", rel: "noopener", text: tx("Where to find it") })] : help;
     const value = c?.settings?.[f.name] ?? f.default;
     let input;
+    let secretHint = null;
     if (f.kind === "secret") {
       // Write-only: the saved value is never shown, only that there is one (to those who only read, in words).
       if (!write) return field(label, h("span", { style: "font-weight:normal", text: c?.secrets?.[f.name] ? tx("saved") : tx("Not set") }));
-      input = h("input", { name: `secrets.${f.name}`, type: "password", autocomplete: "off", placeholder: c?.secrets?.[f.name] ? tx("Saved: leave empty to keep it") : "" });
+      // Saved: dots in the box (a sentence there is cut on a phone), and what to do under it.
+      input = h("input", { name: `secrets.${f.name}`, type: "password", autocomplete: "off", placeholder: c?.secrets?.[f.name] ? "••••••••" : "" });
+      if (c?.secrets?.[f.name]) secretHint = tx("Saved: leave empty to keep it");
     } else if (f.kind === "generated") {
       // Shown only to those who may change the channel (the server sends it to them alone).
       if (!f.shown || !write) return null;
@@ -330,12 +470,25 @@ export function settingRows(adapter, c, write) {
       });
     }
     // Required by the adapter, or by these settings (the server lists what is missing).
-    return [settingField(label, input, hint, f.required || c?.missing?.includes(f.name)), moved];
+    const shown = settingField(label, input, secretHint ? [secretHint, ". ", hint] : hint, f.required || c?.missing?.includes(f.name));
+    if (f.onlyWith) only.push([shown, f.onlyWith]);
+    return [shown, moved];
+  };
+  // A field used only with one choice of another (a header for one way of checking calls) shows only with it.
+  const only = [];
+  const showOnly = () => {
+    for (const [el, w] of only) {
+      const choice = [...inputs].find(([x]) => x.name === w.field)?.[1];
+      if (choice) el.hidden = choice.value !== w.value;
+    }
   };
   // Settings rarely changed (a gateway's address, an API version) are folded away.
   const advanced = adapter.fields.filter((f) => f.advanced).flatMap(row).filter(Boolean);
   const folded = h("details", { class: "fold" }, h("summary", { text: tx("Advanced settings") }), h("div", { style: "display:grid;gap:10px" }, advanced));
-  return { rows: [...adapter.fields.filter((f) => !f.advanced).flatMap(row), advanced.length ? folded : null], inputs };
+  const rows = [...adapter.fields.filter((f) => !f.advanced).flatMap(row), advanced.length ? folded : null];
+  showOnly();
+  for (const w of new Set(only.map(([, x]) => x.field))) [...inputs].find(([x]) => x.name === w)?.[1].addEventListener("change", showOnly);
+  return { rows, inputs };
 }
 
 /** The connection: fields from the adapter, the address to paste at the provider, how answers read, and the state. */
@@ -447,7 +600,7 @@ function connectionForm(w, c, assistants, adapters) {
               "div",
               { class: "row" },
               action(tx("Test connection"), "check", tx("Reachable")),
-              h("details", { class: "fold" }, h("summary", { text: tx("Send a test message") }), h("div", { class: "row", style: "align-items:end" }, field(tx("To"), testTo, tx("A phone number in international format (WhatsApp), or a chat id (Telegram). WhatsApp delivers it only if the person wrote in the last 24 hours.")), action(tx("Send"), "test", tx("Sent"), () => ({ to: testTo.value.trim() || "-" })))),
+              h("details", { class: "fold" }, h("summary", { text: tx("Send a test message") }), h("div", { class: "row", style: "align-items:end" }, field(tx("Recipient"), testTo, tx("A phone number in international format (WhatsApp), or a chat id (Telegram). WhatsApp delivers it only if the person wrote in the last 24 hours.")), action(tx("Send"), "test", tx("Sent"), () => ({ to: testTo.value.trim() || "-" })))),
             )
           : null,
         out,

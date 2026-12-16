@@ -236,6 +236,7 @@ describe.skipIf(!DB)("channels for a person limited to some sites (postgres, sim
     const conversationRoutes: [string, string, unknown][] = [
       ["GET", "/channel", undefined],
       ["POST", `/channel/outgoing/${B.kept}/cancel`, undefined],
+      ["POST", `/channel/outgoing/${B.kept}/retry`, undefined],
       ["POST", "/reply", { content: "Sent from another site" }],
       ["POST", "/assign", { force: true }],
       ["POST", "/release", { resolve: false }],

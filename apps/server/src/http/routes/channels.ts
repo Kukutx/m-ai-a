@@ -414,6 +414,35 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
+      method: "post", path: "/v1/admin/conversations/{id}/channel/outgoing/{outId}/retry", tag: A, summary: "Send a text that was not delivered again",
+      description:
+        "A text the provider did not take (`failed`) is sent again (`waiting`), with the rest of the same reply when it went in several texts, " +
+        "first among those waiting; where the reply window has closed meanwhile, it is kept for the person's next message. Needs " +
+        "`conversations:reply`. 409 `not_retryable` for a text that is not `failed`, or that failed because it expired unsent or the " +
+        "person wrote STOP: those go again only when the person writes.",
+      auth: "admin", response: { status: 200, schema: z.object({ state: z.literal("waiting") }) },
+    },
+    async (c) => {
+      const t = await channelThreadOf(c);
+      const [row] = await sql<{ id: string }[]>`
+        WITH again AS (
+          UPDATE channel_outbound o SET state = 'waiting', attempts = 0, error = NULL, next_attempt_at = now() FROM channel_outbound w
+          WHERE w.tenant_id = ${tid(c)} AND w.conversation_id = ${param(c, "id")} AND w.thread_id = ${t.id} AND w.id = ${param(c, "outId")}
+            AND w.state = 'failed' AND coalesce(w.error, '') NOT IN ('expired', 'opted_out')
+            AND o.thread_id = w.thread_id AND o.state = 'failed' AND coalesce(o.error, '') NOT IN ('expired', 'opted_out')
+            AND (o.id = w.id OR (w.source LIKE 'msg:%' AND split_part(o.source, '#', 1) = split_part(w.source, '#', 1)))
+          RETURNING o.id)
+        SELECT id FROM again WHERE id = ${param(c, "outId")}`;
+      if (!row) {
+        const [exists] = await sql`SELECT 1 FROM channel_outbound WHERE tenant_id = ${tid(c)} AND conversation_id = ${param(c, "id")} AND id = ${param(c, "outId")}`;
+        if (!exists) throw notFound("outgoing text");
+        throw conflictBecause("only a text the provider did not take can be sent again; one that expired or met a STOP goes when the person writes", "not_retryable");
+      }
+      channelsOf(s).wake(t.id);
+      return c.json({ state: "waiting" as const });
+    });
+
+  route(app, {
       method: "get", path: "/v1/admin/channels", tag: A, summary: "Channel widgets and their connections",
       description:
         "Every channel widget of the organisation with its connection (null: not connected yet), in one answer: what a Channels page lists. " +

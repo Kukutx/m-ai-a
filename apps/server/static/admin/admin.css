@@ -158,6 +158,8 @@ label.check.parts > code{overflow-wrap:anywhere}
 .notice.warn{color:var(--warn);background:var(--warn-soft)}
 .secret{border:1px dashed var(--warn);border-radius:var(--radius-control);padding:12px;margin:12px 0}
 .msg{padding:10px 0;border-bottom:1px solid var(--border)}
+/* A transcript's line the channel sent by itself (1.0.52): small, centred, between the messages. */
+.msg-event{padding:8px 0;border-bottom:1px solid var(--border)}
 .msg .who{font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
 .msg .body{white-space:pre-wrap;overflow-wrap:anywhere}
 dialog{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--fg);width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 48px);padding:20px 22px;box-shadow:var(--shadow-lg)}

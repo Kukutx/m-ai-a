@@ -655,8 +655,40 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     const state = (id: string) => after.items.find((i: { messageId: string | null }) => i.messageId === id);
     expect(state(withdrawn.id)).toMatchObject({ state: "cancelled" });
     expect(state(late.id)).toMatchObject({ state: "failed", error: "expired", expiresAt: null });
-    // Withdrawn is not "not delivered"; expired is.
+    // Withdrawn is not "not delivered"; expired is. Neither is sent again on request: an expired text needs the person.
     expect(after.failed).toBe(1);
+    expect((await admin("POST", `/conversations/${conv}/channel/outgoing/${state(late.id).id}/retry`, undefined, 409)).error.details.reason).toBe("not_retryable");
+    expect((await admin("POST", `/conversations/${conv}/channel/outgoing/${state(withdrawn.id).id}/retry`, undefined, 409)).error.details.reason).toBe("not_retryable");
+  });
+
+  it("sends a text the provider did not take again when the team asks, and not one already sent", async () => {
+    // The answer is refused for good (not a pause of the provider: no retry of its own).
+    simulatorLog.failNext(widgetId, { ok: false, retry: false, error: "HTTP 400: chat not found" });
+    await play([msg("+390077", "Is anyone reading?")]);
+    const t = await waitFor(async () => {
+      const x = await threadOf("+390077");
+      return x?.conversation_id && x;
+    });
+    const conv = t.conversation_id!;
+    const failed = await waitFor(async () => {
+      const c = await admin("GET", `/conversations/${conv}/channel`, undefined, 200);
+      return c.items.find((i: { state: string; messageId: string | null }) => i.state === "failed" && i.messageId);
+    }, 10_000, "the refused answer");
+    expect(failed).toMatchObject({ error: "HTTP 400: chat not found", attempts: 1 });
+    expect(sentTo("+390077")).toEqual([]);
+    expect((await admin("POST", `/conversations/${conv}/channel/outgoing/${failed.id}/retry`, undefined, 200)).state).toBe("waiting");
+    await waitFor(() => sentTo("+390077").length === 1, 10_000, "the answer sent again");
+    expect(sentTo("+390077")[0]).toContain("Answer to: Is anyone reading?");
+    const after = await waitFor(async () => {
+      const c = await admin("GET", `/conversations/${conv}/channel`, undefined, 200);
+      return c.items.find((i: { id: string; state: string }) => i.id === failed.id && i.state === "sent") && c;
+    });
+    expect(after.failed).toBe(0);
+    expect(after.items.find((i: { id: string }) => i.id === failed.id)).toMatchObject({ state: "sent", error: null });
+    // Sent: nothing to send again; another conversation's text is not found.
+    expect((await admin("POST", `/conversations/${conv}/channel/outgoing/${failed.id}/retry`, undefined, 409)).error.details.reason).toBe("not_retryable");
+    const other = (await threadOf("+390001"))!.conversation_id!;
+    expect((await admin("POST", `/conversations/${other}/channel/outgoing/${failed.id}/retry`, undefined, 404)).error).toBeTruthy();
   });
 
   it("sends «X is answering you» kept for the person's next message only with a reply of X's, or while X still holds the chat", async () => {
