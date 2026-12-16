@@ -740,7 +740,7 @@ test.describe("Insights in the new console", () => {
     }
   });
 
-  test("a long list shows its first five rows, the rest one click away", async ({ page }) => {
+  test("a long list shows its first five rows, the rest one click away: the lists and the topics", async ({ page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1366, height: 768 });
     // Seven knowledge gaps, whatever the database holds.
@@ -749,6 +749,14 @@ test.describe("Insights in the new console", () => {
       const body = await res.json();
       const gaps = Array.from({ length: 7 }, (_, i) => ({ question: `Gap question ${i + 1}`, count: 7 - i, lastAskedAt: new Date().toISOString() }));
       await route.fulfill({ response: res, json: { ...body, quotesWithheld: false, knowledgeGaps: gaps } });
+    });
+    // And a finished analysis of seven topics.
+    await page.route("**/v1/admin/insights/topics", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const now = new Date().toISOString();
+      const topic = (i) => ({ name: `Topic ${i + 1}`, questions: 7 - i, conversations: 7 - i, unanswered: 1, downvoted: 0, handoffs: 0, problemRate: 0.2, examples: [], relatedDocuments: [], suggestion: null });
+      const report = { id: "rep_e2e_seven", assistantId: null, days: 7, from: now, to: now, status: "completed", trigger: "manual", method: "keywords", questionCount: 28, topics: Array.from({ length: 7 }, (_, i) => topic(i)), summary: null, error: null, createdAt: now, completedAt: now };
+      await route.fulfill({ json: { items: [report] } });
     });
     await signIn(page, "/console/insights?days=7");
     const gaps = card(page, "Knowledge gaps");
@@ -762,6 +770,24 @@ test.describe("Insights in the new console", () => {
     await expect(fewer).toHaveAttribute("aria-expanded", "true");
     await fewer.click();
     await expect(gaps.getByRole("listitem")).toHaveCount(5);
+
+    // The topics the same way: the five that go worst in sight, the rest one click away.
+    const topics = card(page, "Topics");
+    const topicRows = topics.getByRole("table", { name: "Topics" }).locator("tbody").getByRole("row");
+    await expect(topicRows).toHaveCount(5);
+    await expect(topicRows.first()).toContainText("Topic 1");
+    const allTopics = topics.getByRole("button", { name: "Show all topics (7)" });
+    await expect(allTopics).toHaveAttribute("aria-expanded", "false");
+    await expect(allTopics).toHaveAttribute("aria-controls", /.+/);
+    await allTopics.click();
+    await expect(topicRows).toHaveCount(7);
+    await expect(topicRows.last()).toContainText("Topic 7");
+    const fewerTopics = topics.getByRole("button", { name: "Show fewer" });
+    await expect(fewerTopics).toBeFocused();
+    await expect(fewerTopics).toHaveAttribute("aria-expanded", "true");
+    await fewerTopics.click();
+    await expect(topicRows).toHaveCount(5);
+    await expect(topics.getByRole("button", { name: "Show all topics (7)" })).toBeFocused();
     // The topics come right under the figures, before the lists.
     const order = await page.locator("#main").evaluate((main) => {
       const at = (name) => [...main.querySelectorAll("[role=heading], h2")].findIndex((h) => h.textContent?.trim() === name);

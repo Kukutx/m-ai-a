@@ -31,6 +31,7 @@ import { SourceFilters, useSources } from "../../sites";
 import { dateTime, isOne, maskedText } from "../../words";
 import { GUARDRAIL_LABELS } from "../conversations/conversationText";
 import { AddSuggestionDialog, AddToTestSetDialog } from "./dialogs";
+import { ShowAll, useFirstRows } from "./firstRows";
 import { withAnswerText } from "../overview/figures";
 import { barShare, insightsQuery, resolutionText } from "./insightsText";
 import { Topics } from "./Topics";
@@ -164,18 +165,13 @@ function Figures({ ins, f }: { ins: Insights; f: Formats }) {
   );
 }
 
-/** How many rows a list shows before "Show all". */
-const FIRST_ROWS = 5;
-
 /**
  * A card of rows: its title, a line about it, the rows or a sentence when there are none. A long list shows its first
  * rows and offers the rest ("Show all (21)"); the lists of visitors' questions name feminine things in Italian.
  */
 function ListCard({ title, hint, empty, children }: { title: string; hint?: string; empty: string; children: React.ReactNode[] }) {
   const { t, lang } = useI18n();
-  const id = React.useId();
-  const [all, setAll] = React.useState(false);
-  const more = children.length > FIRST_ROWS;
+  const list = useFirstRows(children);
   return (
     <Card className="h-full">
       <CardHeader>
@@ -187,17 +183,13 @@ function ListCard({ title, hint, empty, children }: { title: string; hint?: stri
       <CardContent>
         <div className="flex flex-col items-start gap-4">
           {children.length ? (
-            <ul id={id} className="flex w-full flex-col divide-y">
-              {all ? children : children.slice(0, FIRST_ROWS)}
+            <ul id={list.id} className="flex w-full flex-col divide-y">
+              {list.rows}
             </ul>
           ) : (
             <p className="text-muted-foreground">{empty}</p>
           )}
-          {more ? (
-            <Button type="button" variant="link" size="inline" aria-expanded={all} aria-controls={id} onClick={() => setAll(!all)}>
-              {all ? t("Show fewer") : t("Show all ({0})", formats(lang).num(children.length))}
-            </Button>
-          ) : null}
+          <ShowAll list={list} label={t("Show all ({0})", formats(lang).num(children.length))} />
         </div>
       </CardContent>
     </Card>

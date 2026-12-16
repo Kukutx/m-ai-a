@@ -20,6 +20,7 @@ import { useQueryKey, useSession } from "../../session/session";
 import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
 import { isOne } from "../../words";
+import { ShowAll, useFirstRows } from "./firstRows";
 import { problemTone, reportLine, topicName, topicProblems } from "./insightsText";
 
 const running = (r: TopicReport | undefined) => r?.status === "queued" || r?.status === "running";
@@ -100,8 +101,10 @@ function Report({ report: r }: { report: TopicReport }) {
   const day = (iso: string) => new Date(iso).toLocaleDateString(lang);
   const pct = (x: number) => f.share(x, 1);
   const left = r.summary?.leftOutQuestions ?? 0;
+  // The first topics, the worst ones, in sight; the rest one click away, as the lists below.
+  const list = useFirstRows(r.topics.map((topic, i) => ({ topic, i })));
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col items-start gap-3">
       <p className="text-sm text-muted-foreground">{reportLine(t, lang, f, day, r)}</p>
       {left ? (
         <Alert role="status">
@@ -117,66 +120,69 @@ function Report({ report: r }: { report: TopicReport }) {
         <p className="text-sm text-muted-foreground">{t("Names that may quote a visitor's question are not shown, nor the articles suggested from them.")}</p>
       ) : null}
       {r.topics.length ? (
-        <DataTable
-          label={t("Topics")}
-          rows={r.topics.map((topic, i) => ({ topic, i }))}
-          rowKey={({ i }) => String(i)}
-          columns={[
-            {
-              head: t("Topic"),
-              cell: ({ topic, i }) => (
-                <div className="flex min-w-0 flex-col gap-1">
-                  {/* No name for roles that cannot read conversations when the name is a visitor's question. */}
-                  <strong dir="auto" className={topic.name ? "font-semibold" : "font-semibold text-muted-foreground"}>
-                    {topicName(t, topic, i)}
-                  </strong>
-                  {topic.examples.length ? (
-                    <p dir="auto" className="text-sm text-muted-foreground">
-                      {topic.examples
-                        .slice(0, 3)
-                        .map((e) => `“${e}”`)
-                        .join(" · ")}
-                    </p>
-                  ) : null}
-                  {topic.relatedDocuments.length ? <p className="text-sm">{t("Closest docs: {0}", topic.relatedDocuments.map((d) => d.title).join(", "))}</p> : null}
-                </div>
-              ),
-            },
-            { head: t("Questions"), numeric: true, cell: ({ topic }) => f.num(topic.questions) },
-            {
-              head: t("Problems"),
-              stack: true,
-              cell: ({ topic }) => (
-                <div className="flex flex-col items-start gap-1">
-                  <Badge variant={problemTone(topic.problemRate)}>{pct(topic.problemRate)}</Badge>
-                  {topicProblems(t, lang, f, topic) ? <p className="text-sm text-muted-foreground">{topicProblems(t, lang, f, topic)}</p> : null}
-                </div>
-              ),
-            },
-            {
-              head: t("Suggested article"),
-              stack: true,
-              cell: ({ topic }) =>
-                topic.suggestion ? (
-                  <div dir="auto" className="flex flex-col gap-1">
-                    <strong className="font-semibold">{`${topic.suggestion.action === "update" ? t("Update") : t("Write")}: ${topic.suggestion.title}`}</strong>
-                    {topic.suggestion.outline.length ? (
-                      <ul className="list-disc ps-5 text-sm">
-                        {topic.suggestion.outline.map((o, j) => (
-                          <li key={j}>{o}</li>
-                        ))}
-                      </ul>
+        <div id={list.id} className="w-full">
+          <DataTable
+            label={t("Topics")}
+            rows={list.rows}
+            rowKey={({ i }) => String(i)}
+            columns={[
+              {
+                head: t("Topic"),
+                cell: ({ topic, i }) => (
+                  <div className="flex min-w-0 flex-col gap-1">
+                    {/* No name for roles that cannot read conversations when the name is a visitor's question. */}
+                    <strong dir="auto" className={topic.name ? "font-semibold" : "font-semibold text-muted-foreground"}>
+                      {topicName(t, topic, i)}
+                    </strong>
+                    {topic.examples.length ? (
+                      <p dir="auto" className="text-sm text-muted-foreground">
+                        {topic.examples
+                          .slice(0, 3)
+                          .map((e) => `“${e}”`)
+                          .join(" · ")}
+                      </p>
                     ) : null}
+                    {topic.relatedDocuments.length ? <p className="text-sm">{t("Closest docs: {0}", topic.relatedDocuments.map((d) => d.title).join(", "))}</p> : null}
                   </div>
-                ) : (
-                  <span className="text-sm text-muted-foreground">—</span>
                 ),
-            },
-          ]}
-        />
+              },
+              { head: t("Questions"), numeric: true, cell: ({ topic }) => f.num(topic.questions) },
+              {
+                head: t("Problems"),
+                stack: true,
+                cell: ({ topic }) => (
+                  <div className="flex flex-col items-start gap-1">
+                    <Badge variant={problemTone(topic.problemRate)}>{pct(topic.problemRate)}</Badge>
+                    {topicProblems(t, lang, f, topic) ? <p className="text-sm text-muted-foreground">{topicProblems(t, lang, f, topic)}</p> : null}
+                  </div>
+                ),
+              },
+              {
+                head: t("Suggested article"),
+                stack: true,
+                cell: ({ topic }) =>
+                  topic.suggestion ? (
+                    <div dir="auto" className="flex flex-col gap-1">
+                      <strong className="font-semibold">{`${topic.suggestion.action === "update" ? t("Update") : t("Write")}: ${topic.suggestion.title}`}</strong>
+                      {topic.suggestion.outline.length ? (
+                        <ul className="list-disc ps-5 text-sm">
+                          {topic.suggestion.outline.map((o, j) => (
+                            <li key={j}>{o}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <span className="text-sm text-muted-foreground">—</span>
+                  ),
+              },
+            ]}
+          />
+        </div>
       ) : (
         <p className="text-muted-foreground">{t("No questions in this period.")}</p>
       )}
+      <ShowAll list={list} label={t("Show all topics ({0})", f.num(r.topics.length))} />
     </div>
   );
 }
