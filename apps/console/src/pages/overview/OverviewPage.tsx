@@ -563,9 +563,9 @@ function Health({ alerts, days, f }: { alerts: CapacityAlert[]; days: Period; f:
 }
 
 const ALIASES: Record<string, string> = {
-  standard: msg("the usual model for answers; new assistants use it"),
-  fast: msg("a quick, cheaper model for short helper tasks"),
-  private: msg("a model that keeps the data in-house, for example on your own hardware"),
+  standard: msg("For answers"),
+  fast: msg("For small tasks: summaries, suggestions"),
+  private: msg("Only models on your network or approved for confidential data"),
 };
 
 /** Which models answer each alias, in the order they take over (folded, as in the classic console). */
@@ -577,16 +577,16 @@ function ModelAliases() {
   const name = (d: ModelAliasInfo["deployments"][number]) => (d.model === "extractive" ? t("Quotes only") : d.connected || d.id === d.model ? d.model : `${d.id} · ${d.model}`);
   return (
     <details className="group flex flex-col gap-3">
-      <summary className="cursor-pointer font-heading text-lg font-semibold text-heading">{t("Model aliases")}</summary>
+      <summary className="cursor-pointer font-heading text-lg font-semibold text-heading">{t("Model types")}</summary>
       <div className="mt-3 flex flex-col gap-3">
-        <p className="max-w-prose text-sm text-muted-foreground">{t("Assistants pick an alias. Its models are tried in order; unavailable ones (no credentials) are skipped.")}</p>
+        <p className="max-w-prose text-sm text-muted-foreground">{t("Each assistant uses a model type. Its models are tried in order; those without credentials are skipped.")}</p>
         <DataTable
-          label={t("Model aliases")}
+          label={t("Model types")}
           rows={models.data}
           rowKey={(m) => m.alias}
           columns={[
             {
-              head: t("Alias"),
+              head: t("Type"),
               cell: (m) => (
                 <span>
                   <code className="font-mono text-sm">{m.alias}</code>

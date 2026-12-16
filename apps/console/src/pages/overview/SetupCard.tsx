@@ -41,7 +41,7 @@ export function setupSteps({ models, sources, assistants, widgets, usage30 }: Se
     {
       done: realModel,
       title: msg("Connect an AI model"),
-      hint: msg("Add a cloud API key (Claude, OpenAI…) or your own model server (Ollama, vLLM…). Until then answers are quotes from your knowledge, not written answers."),
+      hint: msg("Without a model the assistant answers only with quotes from your knowledge."),
       pageId: "models",
     },
     { done: docs > 0, title: msg("Add your knowledge"), hint: msg("A website (start page), a sitemap, files or documents pushed through the API."), pageId: "knowledge" },
@@ -49,7 +49,7 @@ export function setupSteps({ models, sources, assistants, widgets, usage30 }: Se
     {
       done: liveWidget,
       title: msg("Allow your website"),
-      hint: msg("Add your site's address (for example https://www.example.com) to a widget's allowed websites, then paste its embed code."),
+      hint: msg("Add your site to a widget and paste the code into its pages."),
       pageId: "widgets",
     },
     { done: usage30.runs > 0, title: msg("Get the first questions"), hint: msg("Open your site and ask something, or use Try on the widget."), pageId: "widgets" },
