@@ -58,13 +58,15 @@ test("a simulator channel starts off, is switched on, answers in Try it and pass
   await expect(tryIt.locator(".sim-choices button", { hasText: "Cancel the request" })).toBeVisible({ timeout: 20_000 });
   await tryIt.getByRole("button", { name: "Close" }).first().click();
 
-  // In the Inbox, marked with the channel; the pane names the person's number for those who may reply, spaced for reading.
+  // In the Inbox, for those who may reply, the person's number (spaced for reading) is the row's name, with the
+  // channel's mark before what they asked; the header names the channel once, here in the channel's own name.
   await openPage(page, "inbox");
-  const item = page.locator(".ib-item", { hasText: "I want to talk to a person" }).filter({ has: page.locator(".badge", { hasText: "Simulator" }) });
+  const item = page.locator(".ib-item", { hasText: "I want to talk to a person" }).filter({ has: page.locator(".ib-chan", { hasText: "Simulator" }) });
   await expect(item.first()).toBeVisible();
+  await expect(item.first().locator(".ib-title")).toHaveText("+39 000 000 0777");
   await item.first().locator(".ib-open").click();
-  await expect(page.locator(".ib-head")).toContainText("Person on Simulator");
-  await expect(page.locator(".ib-head")).toContainText("+39 000 000 0777");
+  await expect(page.locator(".ib-head-person")).toHaveText("+39 000 000 0777");
+  await expect(page.locator(".ib-head")).toContainText(name);
 
   // Off again: the list says so and the readiness check names it.
   await openPage(page, "channels");
