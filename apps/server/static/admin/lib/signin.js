@@ -1,7 +1,7 @@
 // Signing in with the console's own accounts: e-mail and password, forgot password, set-password links.
 // Single sign-on and admin keys stay in auth.js; every way ends in the same session token in tab storage.
 import { signInBrand, signedIn } from "./auth.js";
-import { brandName, currentBrand } from "./brand.js";
+import { brandName, currentBrand, signInTexts } from "./brand.js";
 import { tx } from "./i18n.js";
 import { render } from "./nav.js";
 import { ApiError, KEY, announce, brand, busy, busySubmit, copyButton, errorNotice, field, fmtDate, h, icon, langSelect, modal, notice, supportLine } from "./ui.js";
@@ -168,23 +168,28 @@ function pageImage(src, props, onMissing) {
 }
 
 /**
- * The texts beside the form (the installation's sign-in page, else the product's own), with the mark above them and
- * the line about whose service it is below. The organization's own name and logo come first when it has them.
+ * The texts beside the form (the installation's sign-in page in the person's language, else the product's own in it),
+ * with the mark above them and the line about whose service it is below. The installation's mark stays when the
+ * organization has its own name or logo: those show on the card (signInOrganization), as a tenant's brand on a
+ * product's sign-in page; without the installation's mark the organization's (or the product's) heads the texts.
  */
 export function signInIntro(b = currentBrand()) {
   const page = b.page ?? {};
-  const own = b.logo || b.name;
+  const texts = signInTexts(b);
   // The installation's mark with its name beside it as text (the image is then decorative), or the image alone.
-  const mark = !own && page.logo
+  const mark = page.logo
     ? h(
         "div",
         { class: "brand login-logo" },
-        pageImage(page.logo, { alt: page.logoName ? "" : brandName() }, () => mark.replaceWith(brand(tx("Admin console")))),
+        pageImage(page.logo, { alt: page.logoName ? "" : brandName({ page }) }, () => {
+          mark.replaceWith(brand(tx("Admin console")));
+          document.querySelector(".login-org")?.remove();
+        }),
         page.logoName ? h("span", { class: "login-logo-name", text: page.logoName }) : null,
       )
     : brand(tx("Admin console"));
-  const service = page.serviceText || page.serviceLogo
-    ? h("p", { class: "login-service" }, page.serviceLogo ? pageImage(page.serviceLogo, { alt: "" }) : null, page.serviceText ? h("span", { text: page.serviceText }) : null)
+  const service = texts.serviceText || page.serviceLogo
+    ? h("p", { class: "login-service" }, page.serviceLogo ? pageImage(page.serviceLogo, { alt: "" }) : null, texts.serviceText ? h("span", { text: texts.serviceText }) : null)
     : null;
   return h(
     "header",
@@ -194,11 +199,23 @@ export function signInIntro(b = currentBrand()) {
       "div",
       { class: "login-text" },
       h("p", { class: "login-eyebrow", text: b.subtitle || tx("Admin console") }),
-      h("p", { class: "login-title", text: page.title || tx("Manage your digital assistant") }),
-      h("p", { class: "login-lead", text: page.text || tx("Sign in to set up the assistant and follow its work.") }),
+      h("p", { class: "login-title", text: texts.title || tx("Manage your digital assistant") }),
+      h("p", { class: "login-lead", text: texts.text || tx("Sign in to set up the assistant and follow its work.") }),
     ),
     service,
   );
+}
+
+/**
+ * The organization's own name and logo at the top of the card, when it has them and the installation's mark heads the
+ * page (else that place shows them already); null otherwise.
+ */
+function signInOrganization(b = currentBrand()) {
+  if (!b.page?.logo || !(b.logo || b.name)) return null;
+  const row = h("div", { class: "login-org" }, b.name ? h("span", { text: b.name }) : null);
+  // With no name beside it, the logo is what names the organization.
+  if (b.logo) row.prepend(pageImage(b.logo, { alt: b.name ? "" : tx("Organization logo") }, () => (b.name ? row.firstChild?.remove() : row.remove())));
+  return row;
 }
 
 /**
@@ -272,6 +289,7 @@ export function signInCard(head, ...content) {
       h(
         "div",
         { class: "login-card" },
+        signInOrganization(),
         back,
         pic ? h("div", { class: `login-state${tone ? ` ${tone}` : ""}`, "aria-hidden": "true" }, icon(pic)) : null,
         heading,
@@ -301,6 +319,11 @@ function redrawSignIn() {
   if (!main) return;
   main.querySelector(".login-intro")?.replaceWith(signInIntro());
   main.querySelector(".login-powered")?.replaceWith(poweredBy());
+  const org = signInOrganization();
+  const was = main.querySelector(".login-org");
+  if (was && org) was.replaceWith(org);
+  else if (was) was.remove();
+  else if (org) main.querySelector(".login-card")?.prepend(org);
   const mascot = signInMascot(undefined, main.dataset.bubble);
   const old = main.querySelector(".login-mascot");
   if (old && mascot) old.replaceWith(mascot);
