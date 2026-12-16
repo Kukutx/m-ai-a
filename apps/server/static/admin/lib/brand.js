@@ -1,16 +1,18 @@
 // Console brand: the organization's name, subtitle, logo, accent colour and support contact, set
 // under Settings. Applies the accent colours, the tab icon and the tab title; ui.js draws the rest.
-// The last brand is cached so theme.js can apply it before the page paints (no flash of the default).
-import { tx } from "./i18n.js";
+// Where the organization set no name or logo, the installation's mark (its sign-in page's logo and name) stands in,
+// else the product's own. The last brand is cached so theme.js can apply it before the page paints (no flash of the default).
+import { LANG, tx } from "./i18n.js";
 import { accentVars } from "./themeVars.js";
 import { ACCENT_COLORS, contrast, mix, THEME_ATTRIBUTE, themeColors, themeOf } from "./tokens.js";
 
-export const PRODUCT_NAME = "m-ai-a";
+/** The product's own name, as the product writes it (never the package's lowercase name). */
+export const PRODUCT_NAME = "M-AI-A";
 export const LOGO_MAX_BYTES = 200 * 1024;
 export const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const CACHE_KEY = "m-ai-a-admin-brand";
 const DEFAULT_ICON = "./icon.svg";
-const EMPTY = { name: null, subtitle: null, logo: null, accentColor: null, supportContact: null, page: null };
+const EMPTY = { name: null, subtitle: null, logo: null, accentColor: null, supportContact: null, page: null, language: null };
 const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 /** A logo address on this server, such as the sign-in page's `logoUrl`. */
 const LOGO_PATH = /^\/(?!\/)[\w\-./?=&%~]*$/;
@@ -19,13 +21,29 @@ const HEX = /^#[0-9a-f]{6}$/;
 const PAGE_IMAGE = /^\/(?![/\\])[\w\-./%~@+]*(?:\?[\w\-./%~@+=&]*)?$/;
 const PAGE_TEXTS = { title: 80, text: 200, logoName: 60, serviceText: 120, poweredByName: 60 };
 const PAGE_IMAGES = ["logo", "mascot", "background", "serviceLogo", "poweredByLogo"];
+/** The sign-in page's texts that are written per language; the names (logoName, poweredByName) are not. */
+const PAGE_LANGUAGE_TEXTS = ["title", "text", "serviceText"];
+const LANGUAGE = /^[a-z]{2,3}$/;
+
+/** The page's texts of `keys` that are of the right shape. */
+const pageTexts = (p, keys) => {
+  const out = {};
+  for (const k of keys) if (typeof p?.[k] === "string" && p[k].trim() && p[k].length <= PAGE_TEXTS[k]) out[k] = p[k].trim();
+  return out;
+};
 
 /** The installation's sign-in page (GET /auth/brand `page`): only known fields of the right shape; null when nothing is set. */
 function cleanPage(p) {
   if (!p || typeof p !== "object") return null;
-  const out = {};
-  for (const [k, max] of Object.entries(PAGE_TEXTS)) if (typeof p[k] === "string" && p[k].trim() && p[k].length <= max) out[k] = p[k].trim();
+  const out = pageTexts(p, Object.keys(PAGE_TEXTS));
   for (const k of PAGE_IMAGES) if (typeof p[k] === "string" && PAGE_IMAGE.test(p[k]) && !/(^|\/)\.\.(\/|$|\?)/.test(p[k]) && !/%(?:2e|2f|5c)/i.test(p[k])) out[k] = p[k];
+  if (typeof p.language === "string" && LANGUAGE.test(p.language)) out.language = p.language;
+  const versions = {};
+  for (const [code, v] of Object.entries(p.texts && typeof p.texts === "object" ? p.texts : {})) {
+    const texts = LANGUAGE.test(code) ? pageTexts(v, PAGE_LANGUAGE_TEXTS) : {};
+    if (Object.keys(texts).length) versions[code] = texts;
+  }
+  if (Object.keys(versions).length) out.texts = versions;
   return Object.keys(out).length ? out : null;
 }
 
@@ -41,7 +59,27 @@ export function cleanBrand(b) {
     accentColor: HEX.test(color) ? color : null,
     supportContact: text(b?.supportContact, 120),
     page: cleanPage(b?.page),
+    // The installation's language (GET /auth/brand): the sign-in page's texts are in it when the page names none.
+    language: typeof b?.language === "string" && LANGUAGE.test(b.language) ? b.language : null,
   };
+}
+
+/** The name the console shows: the organization's, else the installation's mark's (its sign-in page's logoName), else the product's. */
+export const brandName = (b = current) => b.name || b.page?.logoName || PRODUCT_NAME;
+/** The pictures the console tries for itself, in order: the organization's logo, then the installation's mark (its sign-in page's logo); none left: the built-in icon. */
+export const brandLogos = (b = current) => [b.logo, b.page?.logo].filter((s) => typeof s === "string" && s !== "");
+
+/**
+ * The sign-in page's title, sentence and service line for a person whose console is in `lang`: those written in that
+ * language (the main texts when they are in it, else their version in it), each one missing null (the page then shows
+ * the product's own text in `lang`, or nothing). Never a text in another language. The main texts are in the page's
+ * `language`, else the installation's (texts saved before 1.0.52 name none).
+ */
+export function signInTexts(b = current, lang = LANG) {
+  const page = b.page ?? {};
+  const main = page.language ?? b.language ?? null;
+  const own = main === lang ? page : (page.texts?.[lang] ?? {});
+  return { title: own.title ?? null, text: own.text ?? null, serviceText: own.serviceText ?? null };
 }
 
 function readCache() {
@@ -57,14 +95,13 @@ let current = { ...EMPTY };
 let page = null;
 
 export const currentBrand = () => current;
-export const brandName = () => current.name || PRODUCT_NAME;
 /** The brand name as a short identifier (lower case, dashes), e.g. for keys in example configurations. */
 export const brandSlug = () =>
   brandName().normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "assistant";
 
 let count = "";
 
-/** Sets the browser tab title: "page · brand name", after the count of waiting visitors if any ("(2) …"). */
+/** Sets the browser tab title: "page · name" (brandName), after the count of waiting visitors if any ("(2) …"). */
 export function pageTitle(title) {
   page = title;
   document.title = `${count}${tx("{0} · {1}", title, brandName())}`;
@@ -90,15 +127,33 @@ export function useBrand(b, slot) {
     document.head.append(style);
   }
   style.textContent = css;
+  tabIcon(brandLogos(current));
+  if (page) pageTitle(page);
+}
+
+let icons = 0;
+/**
+ * The tab icon: the first of `sources` (the organization's logo, the installation's mark) that loads, else the built-in
+ * icon. Each is tried as an image first, so a picture that does not load never leaves the tab without an icon.
+ */
+export function tabIcon(sources, done = () => {}) {
   const link = document.querySelector("link[rel=icon]");
-  if (link) {
-    link.href = current.logo ?? DEFAULT_ICON;
+  if (!link) return;
+  const turn = ++icons;
+  const set = (href) => {
+    link.href = href;
     // An address has no type in it: the browser reads it from the image.
-    const type = !current.logo ? "image/svg+xml" : current.logo.startsWith("data:") ? current.logo.slice(5, current.logo.indexOf(";")) : null;
+    const type = href === DEFAULT_ICON ? "image/svg+xml" : href.startsWith("data:") ? href.slice(5, href.indexOf(";")) : null;
     if (type) link.type = type;
     else link.removeAttribute("type");
-  }
-  if (page) pageTitle(page);
+    done(href);
+  };
+  const [first, ...rest] = sources.filter(Boolean);
+  if (!first) return set(DEFAULT_ICON);
+  const img = new Image();
+  img.onload = () => turn === icons && set(first);
+  img.onerror = () => turn === icons && tabIcon(rest, done);
+  img.src = first;
 }
 
 /** Keeps a brand for the next visit without using it now; returns its CSS. */
