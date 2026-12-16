@@ -856,8 +856,9 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       if (!c.get("widget").features.feedback) throw badRequest("feedback is disabled for this widget");
       const sess = c.get("session");
       const msg = await getMessage(sql, sess.tenantId, param(c, "id"));
-      if (!msg || msg.role !== "assistant") throw notFound("message");
-      await ownedConversationOr404(c, msg.conversation_id);
+      // One answer for a message that is not there, is not an answer, or is in a conversation of someone else.
+      const mine = msg?.role === "assistant" && (await getOwnedConversation(sql, owner(c), msg.conversation_id));
+      if (!msg || !mine) throw notFound("message");
       const assistant = await getAssistant(sql, sess.tenantId, c.get("widget").assistant_id);
       const comment = body.comment ? (assistant?.redact_pii ? redactPii(body.comment) : body.comment) : null;
       await setFeedback(sql, sess.tenantId, msg.id, body.rating, comment);
