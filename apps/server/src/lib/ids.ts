@@ -42,8 +42,8 @@ function encode(time: number, digits: number[]): string {
  * keeps the last time and adds one to the last random part instead of drawing new bits. So ids made one after another
  * in one process always sort in the order they were made, and `ORDER BY id` lists rows written in the same
  * millisecond in insertion order. Across processes or servers the order still comes only from the clock: two servers
- * writing in the same millisecond can sort either way. Ids are not secrets (every read checks the owner); anything
- * that must be unguessable uses `randomToken`.
+ * writing in the same millisecond can sort either way. An id gives no access by itself (every read checks the owner);
+ * tokens use `randomToken`.
  *
  * An explicit `now` (a backfill, a historical timestamp, a test) keeps its time: it joins the sequence only when it is
  * not older than the last id and not ahead of the clock, and otherwise gets fresh random bits and leaves the sequence
