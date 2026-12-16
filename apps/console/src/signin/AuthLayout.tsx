@@ -193,9 +193,10 @@ export function AuthLayout({ title, description, back, icon, tone = "brand", bub
           <p className="mt-2.5 font-heading text-xl font-bold text-heading max-md:leading-tight md:mt-4.5 md:text-4xl">{texts.title ?? t("Manage your digital assistant")}</p>
           <p className="mt-3 hidden text-lg text-foreground md:block">{texts.text ?? t("Sign in to set up the assistant and follow its work.")}</p>
         </div>
+        {/* The service's logo is decorative, as in the classic console: the mark's name (logoName) is not its name. */}
         {texts.serviceText || page.serviceLogo ? (
           <p className="hidden items-center gap-3.5 text-sm text-muted-foreground md:flex">
-            {page.serviceLogo ? <PageImage src={page.serviceLogo} alt={texts.serviceText ? "" : (page.logoName ?? "")} className={cn("h-6.5 w-auto max-w-40", INVERT_IN_DARK)} /> : null}
+            {page.serviceLogo ? <PageImage src={page.serviceLogo} alt="" className={cn("h-6.5 w-auto max-w-40", INVERT_IN_DARK)} /> : null}
             {texts.serviceText ? <span>{texts.serviceText}</span> : null}
           </p>
         ) : null}

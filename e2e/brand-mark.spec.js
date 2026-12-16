@@ -134,8 +134,12 @@ test("the sign-in page shows one language: the installation's texts in theirs, t
     await form.getByRole("button", { name: "English", exact: true }).click();
     await form.locator('input[name="texts.en.title"]').fill("Welcome to the console");
     await form.locator('input[name="texts.en.serviceText"]').fill("M-AI-A is a service of Example");
+    // The tab's count follows what is typed in the version too, and stays after saving: one main text is not in English yet.
+    const english = form.getByRole("tab", { name: /^English\b/ });
+    await expect(english).toHaveAccessibleName(/^English\W+1 main text not yet in this language$/);
     await form.getByRole("button", { name: "Save" }).click();
     await expect(form.getByText("Saved.")).toBeVisible();
+    await expect(english).toHaveAccessibleName(/^English\W+1 main text not yet in this language$/);
     await expect.poll(async () => (await (await admin(request, "GET", "/settings/sign-in-page")).json()).page.texts).toEqual({ en: { title: "Welcome to the console", serviceText: "M-AI-A is a service of Example" } });
     // English has its own texts now: it is not offered for the main texts, whose version it would hide.
     await form.getByRole("tab", { name: "Italiano" }).click();

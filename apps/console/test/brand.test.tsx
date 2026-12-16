@@ -110,6 +110,16 @@ describe("the sign-in screens", () => {
     expect(screen.getByText("Sign in to set up the assistant and follow its work.")).toBeTruthy();
   });
 
+  it("show the service's logo as decoration, also in a language without the service line (as the classic console)", () => {
+    const serviceLogo = "/immagini/servizio.png";
+    show("it", look({ page: { ...page, serviceLogo } }));
+    expect(document.querySelector(`img[src="${serviceLogo}"]`)?.getAttribute("alt")).toBe("");
+    cleanup();
+    show("en", look({ page: { ...page, serviceLogo } }));
+    expect(screen.queryByText("Un servizio di Esempio")).toBeNull();
+    expect(document.querySelector(`img[src="${serviceLogo}"]`)?.getAttribute("alt")).toBe("");
+  });
+
   it("keep the installation's mark and put the organisation's own name on the card; the tab names it", () => {
     show("en", look({ name: "Comune di Esempio" }));
     expect(document.querySelector(`img[src="${MARK}"]`)).toBeTruthy();

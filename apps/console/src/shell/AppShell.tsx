@@ -100,10 +100,11 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const subtitle = me.brand.subtitle ?? t("Admin console");
   const line = compact ? "truncate" : "wrap-anywhere";
   return (
-    <div className="flex min-w-0 items-center gap-2">
+    // A name that wraps keeps the mark beside its first line; one line stays centred on it (the mark is 2.125rem).
+    <div className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start"}`}>
       <BrandMark sources={brandLogos(me.brand)} className="size-8.5" />
       <div className="grid min-w-0 leading-tight">
-        <span className={`${line} font-heading text-lg font-bold text-heading`} title={compact ? name : undefined}>
+        <span className={`${line} font-heading text-lg font-bold text-heading ${compact ? "" : "pt-[max(0px,calc((2.125rem_-_1lh)/2))]"}`} title={compact ? name : undefined}>
           {name}
         </span>
         <span className={`${line} text-xs text-muted-foreground`} title={compact ? subtitle : undefined}>

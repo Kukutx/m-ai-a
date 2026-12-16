@@ -118,25 +118,23 @@ function signInPageForm(view) {
   const bar = languageBar({
     legend: tx("Texts beside the form"),
     main: [
-      field(tx("Language of these texts"), language, tx("The language you write them in. A person whose console is in another language reads the texts of that language below, else the console's own.")),
+      field(tx("Language of these texts"), language, tx("The language you write the texts below in.")),
       h("div", { class: "two" }, field(tx("Title"), f.title), field(tx("Sentence under the title"), f.text)),
-      field(tx("Service line"), f.serviceText, tx("Under the texts, e.g. whose service this is.")),
+      h("div", { class: "two" }, field(tx("Service line"), f.serviceText, tx("Under the texts, e.g. whose service this is.")), field(tx("Logo of the service line"), f.serviceLogo, IMAGE_HINT())),
     ],
     codes: Object.keys(p.texts ?? {}),
     mainLanguage: () => language.value,
     version: (code) => pageVersion(code, p.texts?.[code] ?? {}, f, ro),
     languages: () => Object.entries(LANGS),
-    note: tx("People whose console is in a language with texts here read them; the others, and each text left empty, read the console's own texts in their language."),
+    note: tx("People who open the page in a language with texts here read those; everyone else reads the product's own texts."),
     allAdded: tx("Every language of the console already has texts here."),
   });
-  language.addEventListener("change", () => bar.refresh());
   // A language with its own texts below is not offered for the main texts (its version would never be read).
   const offerLanguages = () => {
     const versions = bar.versions();
     for (const o of language.options) o.disabled = o.value !== language.value && versions.has(o.value);
   };
   for (const type of ["focus", "pointerdown"]) language.addEventListener(type, offerLanguages);
-  for (const key of Object.keys(PAGE_TEXTS())) f[key].addEventListener("input", () => bar.refresh());
   const saved = savedLine();
   saved.show(view);
   const msg = h("div");
@@ -167,12 +165,14 @@ function signInPageForm(view) {
     bar.el,
     h("div", { class: "two" }, field(tx("Logo above the texts"), f.logo, IMAGE_HINT()), field(tx("Name beside the logo"), f.logoName, tx("Also read out in place of the logo. Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name."))),
     h("div", { class: "two" }, field(tx("Picture beside the form"), f.mascot, tx("Shown on computers and tablets, small on phones, with a greeting.")), field(tx("Page background"), f.background, tx("Light pages only; the dark theme leaves it out."))),
-    h("div", { class: "two" }, field(tx("Logo of the service line"), f.serviceLogo, IMAGE_HINT()), h("div")),
     h("div", { class: "two" }, field(tx("\"Powered by\" name"), f.poweredByName), field(tx("\"Powered by\" logo"), f.poweredByLogo, IMAGE_HINT())),
     saved.p,
     msg,
     ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  // Tab names and counts follow the form: the main texts, their language and each version's fields.
+  form.addEventListener("input", () => bar.refresh());
+  form.addEventListener("change", () => bar.refresh());
   const done = guardUnsaved(form);
   return form;
 }
