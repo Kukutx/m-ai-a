@@ -1101,7 +1101,7 @@ export async function listOwnedConversations(
     SELECT *, ${waitExpiry(sql)} FROM conversations
     WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
       AND subject_id = ${owner.subjectId} AND deleted_at IS NULL
-      ${before ? sql`AND (updated_at, id) < (SELECT updated_at, id FROM conversations WHERE tenant_id = ${owner.tenantId} AND id = ${before})` : sql``}
+      ${before ? sql`AND (updated_at, id) < (SELECT updated_at, id FROM conversations WHERE id = ${before} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId})` : sql``}
     ORDER BY updated_at DESC, id DESC
     LIMIT ${limit}`;
 }
@@ -1123,11 +1123,11 @@ export async function listMessages(
   limit: number,
   before: string | null,
 ): Promise<MessageRow[]> {
-  // newest first for paging, returned oldest-first to the caller
+  // newest first for paging, returned oldest-first to the caller; the cursor is a message of this conversation
   const rows = await sql<MessageRow[]>`
     SELECT *, ${proposalMark(sql)} FROM messages
     WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId}
-      ${before ? sql`AND (created_at, id) < (SELECT created_at, id FROM messages WHERE id = ${before})` : sql``}
+      ${before ? sql`AND (created_at, id) < (SELECT created_at, id FROM messages WHERE id = ${before} AND tenant_id = ${tenantId} AND conversation_id = ${conversationId})` : sql``}
     ORDER BY created_at DESC, id DESC
     LIMIT ${limit}`;
   return rows.reverse();
@@ -1280,11 +1280,15 @@ const contains = (q: string) => `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 /** Since when a request waits for the queue: the last hand-back after it, else the request (see waitingSince). */
 const QUEUED_SINCE = "GREATEST(c.handoff_at, c.handoff_released_at)";
 
+/** The caller's sites (`c.widget_id`); null or absent: every site. */
+const siteScope = (sql: Tx, scope: string[] | null | undefined) =>
+  scope ? sql`AND c.widget_id IN ${scope.length ? sql(scope) : sql`(NULL)`}` : sql``;
+
 /** The filters other than the inbox state, shared by the list and the counts. Every column is of `c`. */
 export function conversationWhere(sql: Tx, f: Omit<ConversationFilter, "handoff" | "sort" | "assigneeId" | "stale">) {
   const q = f.q?.trim();
   return sql`
-    ${f.scope ? sql`AND c.widget_id IN ${f.scope.length ? sql(f.scope) : sql`(NULL)`}` : sql``}
+    ${siteScope(sql, f.scope)}
     ${f.widgetId ? sql`AND c.widget_id = ${f.widgetId}` : sql``}
     ${f.assistantId ? sql`AND c.assistant_id = ${f.assistantId}` : sql``}
     ${q ? sql`AND (c.title ILIKE ${contains(q)} OR c.handoff_reason ILIKE ${contains(q)} OR c.subject_id ILIKE ${contains(q)} OR c.id = ${q})` : sql``}`;
@@ -1300,11 +1304,11 @@ export async function adminListConversations(
   const h = filter.handoff;
   // Longest waiting first: from the last hand-back after the request, else the request (see waitingSince).
   const waitingOldest = filter.sort === "waiting_oldest";
-  const page = !before
-    ? sql``
-    : waitingOldest
-      ? sql`AND (GREATEST(c.handoff_at, c.handoff_released_at), c.id) > (SELECT GREATEST(handoff_at, handoff_released_at), id FROM conversations WHERE tenant_id = ${tenantId} AND id = ${before})`
-      : sql`AND (c.updated_at, c.id) < (SELECT updated_at, id FROM conversations WHERE tenant_id = ${tenantId} AND id = ${before})`;
+  // The cursor is a conversation of the same organization and of the caller's sites, as the rows of the list.
+  const key = () => sql.unsafe(waitingOldest ? `${QUEUED_SINCE}, c.id` : "c.updated_at, c.id");
+  const page = before
+    ? sql`AND (${key()}) ${sql.unsafe(waitingOldest ? ">" : "<")} (SELECT ${key()} FROM conversations c WHERE c.tenant_id = ${tenantId} AND c.id = ${before} ${siteScope(sql, filter.scope)})`
+    : sql``;
   const hours = filter.staleHours ?? DEFAULT_STALE_HOURS;
   const stale =
     h !== "waiting" || !filter.stale
