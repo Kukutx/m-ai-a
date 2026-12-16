@@ -67,7 +67,7 @@ export async function assistants(main) {
         ? h(
             "table",
             { class: "stacked" },
-            headRow([tx("Name"), tx("Model"), tx("Knowledge sources"), tx("Mode"), tx("Updated"), ""]),
+            headRow([tx("Name"), tx("Model type"), tx("Knowledge sources"), tx("Mode"), tx("Updated"), ""]),
             h(
               "tbody",
               {},

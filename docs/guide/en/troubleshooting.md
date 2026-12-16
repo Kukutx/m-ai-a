@@ -19,7 +19,7 @@ What visitors see: an answer such as "I couldn't find anything about that in the
 | --- | --- |
 | The information is not in your knowledge | **Knowledge → Test search** with the same question. If nothing relevant comes up, add the page or a verified answer (**Insights → Knowledge gaps → Write the answer**) |
 | The source exists but is not ticked in the assistant | **Assistants → Edit → Knowledge sources** |
-| The source is reserved (access tags other than `public`) and the visitor is not signed in | Check the source's **Access** column; public information must be tagged `public` |
+| The source is reserved (not readable by **Everyone**) and the visitor is not signed in | Check the source's **Access** column; public information must be readable by **Everyone** |
 | The page was not read (behind a login, built only by JavaScript, outside the start folder, over **Max pages**) | Open **Documents** of the source and look for it; see [A source is not updating](#a-source-is-not-updating-or-misses-pages) |
 | Visitors use other words than your pages | Add those wordings as extra question lines in a verified answer |
 
@@ -49,7 +49,7 @@ What visitors see: "Here is what I found in the documentation:" followed by pass
 | Likely cause | What to do |
 | --- | --- |
 | No language model is connected | **AI models → Connect a model** |
-| The widget's daily token budget is used up (alert "… used up today's token budget") | It returns to normal at midnight UTC. If it happens often, raise **Daily token budget** in **Widgets → Edit** (or the default in **Settings**) |
+| The widget's daily token budget is used up (alert "… used up today's token budget") | It returns to normal when the count starts again (00:00 UTC; the hour on your clock is under the field's «?»). If it happens often, raise **Daily token budget** in **Widgets → Edit** (or the default in **Settings**) |
 | Every model failed (key refused, no credit, provider down) | **AI models → Test** each model; see below |
 
 ### "The assistant is unavailable right now" or "The AI service is temporarily unavailable"
@@ -68,13 +68,13 @@ Other messages visitors may see: "The answer took too long. Please try again." (
 
 ### Backups: answers from another model
 
-The Overview alert reads "…% of answers needed a backup". When the first model of an alias fails before writing, the next one answers automatically, down to quotes only. Visitors see no error, but answers may get worse or turn into quotes. The alert names the model and the cause:
+The Overview alert reads "…% of answers needed a backup". When the first model of a model type fails before writing, the next one answers automatically, down to quotes only. Visitors see no error, but answers may get worse or turn into quotes. The alert names the model and the cause:
 
 | Cause shown | What it means | What to do |
 | --- | --- | --- |
 | "its API key was refused" | The key is wrong, revoked or expired | Create a new key with the provider; **AI models → Edit → API key**, **Test the connection**, **Save** |
 | "the account has no credit left" | Prepaid credit or spending limit reached | Top up or raise the limit in the provider's account; then **Test** |
-| "too many requests, or the quota is used up" | The provider's rate limit or quota | Raise it with the provider, or add a second model for the same alias |
+| "too many requests, or the quota is used up" | The provider's rate limit or quota | Raise it with the provider, or add a second model for the same model type |
 | "the model was not found on the server" | Wrong model name, or a model retired by the provider, or not loaded on a local server | **Load the server's models** and pick a valid one |
 | "it did not answer in time" / "the provider's server returned errors" | Slow or failing provider | Usually temporary; if it lasts, add or switch to another model |
 | "it could not be reached" | Wrong address, network, or a local server that is off | Check the address; for local servers, call technical support |

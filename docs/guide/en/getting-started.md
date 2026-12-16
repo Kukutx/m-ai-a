@@ -83,12 +83,12 @@ Work through these in order. The **Getting started** card on the **Overview** pa
 
 | Word | Meaning |
 | --- | --- |
-| **Alias** | A name such as `standard` or `fast` that an assistant uses to ask for a model. Each alias has a list of models tried in order. |
+| **Model type** | **Standard**, **Fast** or **Private** (`standard`, `fast`, `private` in the API): what an assistant uses to ask for a model. Each type has a list of models tried in order. |
 | **Token** | The unit AI model providers use to measure and bill text: a short piece of a word, so a word is often one or two tokens. |
 | **Quotes only** | The mode without a language model: the assistant replies with passages quoted from your sources. Used when no model is connected, when every model failed, or when a widget's daily token budget is used up. |
-| **Daily token budget** | The most tokens a widget may use per day, counted for each widget separately. Past it, answers are quotes only until midnight UTC. |
+| **Daily token budget** | The most tokens a widget may use per day, counted for each widget separately. Past it, answers are quotes only until the count starts again (00:00 UTC; the console says the hour on your clock). |
 | **Verified answer** | A question with the answer your team wrote and checked. It takes precedence over other sources and is marked "Verified by the team" in the chat. |
-| **Access tags** | Labels on a knowledge source that decide who may get answers from it: `public` for everyone, `users` for signed-in users, other tags for groups your site assigns. |
+| **Who can read it** | Who may get answers from a knowledge source: **Everyone**, **Anyone signed in**, or **Only these groups** your site assigns (`public`, `users` and the groups' names in the API). |
 | **Handoff** | A visitor asking to talk to a person. Requests wait in the **Inbox**. |
 | **Allowed websites** | The site addresses where a widget may appear. Anywhere else the chat does not load. |
 | **Retention** | How many days conversations are kept before they are deleted for good. |

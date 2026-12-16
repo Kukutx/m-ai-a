@@ -7,7 +7,7 @@ Contents: [Before you start](#before-you-start) · [Overview](#overview) · [Ass
 ## Before you start
 
 - **Saving publishes.** There is no draft or separate "publish" step: when you press **Save**, visitors get the change within a minute, on the pages they open next. Try changes first (the **Try it** panel of an assistant, the **Try** button of a widget).
-- **Destructive actions ask first.** A **Please confirm** window shows what will happen. Read it before you press the red button. In this guide, actions that cannot be undone are marked **Cannot be undone**.
+- **Destructive actions ask first.** A window asks the question (for example "Delete widget …?") and says what will happen. Read it before you press the red button. In this guide, actions that cannot be undone are marked **Cannot be undone**.
 - **Your role decides what works.** Most pages hide the buttons your role may not use, and show **View** instead of **Edit** when you may only read. Where such a button still shows, pressing it only shows an error. See [roles](getting-started.md#roles).
 - **Every change is recorded** in the **Audit log**, with who made it and when.
 
@@ -27,7 +27,7 @@ What is on the page, from top to bottom:
 3. **Conversations per day**: point at a bar to see resolved and handed-off conversations of that day.
 4. **Needs attention**: visitors waiting for a person, questions without an answer, answers rated not helpful, failed answers, knowledge sources that could not be updated, unreachable MCP servers, AI models near or past their end date, paused widgets, and widgets with readiness items to complete. Each line links to the page where you fix it.
 5. **Health and forecast**: see below.
-6. **Usage and performance** (folded): tokens, response times and the list of model aliases. Mostly for technical support.
+6. **Usage and performance** (folded): tokens, response times and the list of model types. Mostly for technical support.
 
 **Export** (next to the period buttons) downloads the period's figures as a spreadsheet (CSV), one row per day: conversations, handed to a person, resolved by the assistant, questions and failed ones (a question stopped by a paused widget is not a failure), tokens in and out, and the estimated cost when your models have prices. For other rows, open **Usage and performance**, choose **One row per hour**, **day** or **month** and **For the whole organization**, **Per assistant**, **Per widget** or **Per AI model**, then **Export**. Tokens include the model calls outside visitors' questions (topic analyses, reply drafts, quality tests, previews), which belong to no assistant or widget: split that way, they are in a row without a name. Hours cover at most 31 days: for 90 days choose one row per day or per month. Days follow your computer's time zone, so a day when the clocks change has 23 or 25 hours. A row at the start or end of the period covers only the part inside it: with one row per month, usually part of a month. Calls outside visitors' questions are stored per hour in UTC, so in a time zone offset by a half or quarter hour (India, Nepal) up to that much of them can land in the row before. With the console in Italian the file uses semicolons and decimal commas, as Excel in Italian expects.
 
@@ -69,13 +69,13 @@ Then **figures** for the period:
 
 **By model and by widget** (folded) gives the same figures per model and per widget.
 
-**What you should see.** "all good" with *Models, budgets and storage are within their limits*. Under **Who answered**, almost all answers from a cloud or local model and few or no quotes only. First words within a few seconds.
+**What you should see.** "all good". Under **Who answered**, almost all answers from a cloud or local model and few or no quotes only. First words within a few seconds.
 
 **Common mistakes.**
 
 - Reading a trend into a handful of conversations. Alerts on backups, failures and speed wait for at least 10 answers in the period.
 - Taking **Estimated cost** for a bill. It multiplies tokens by the prices you typed in; short helper tasks are not counted. The real bill is the provider's.
-- Forgetting that budgets reset at **midnight UTC**, which is 1:00 or 2:00 in Central Europe.
+- Forgetting that budgets start again every day at 00:00 UTC, which is 1:00 or 2:00 in Central Europe: the console says the hour on your clock.
 
 **What not to do.** Nothing on this page changes or deletes anything.
 
@@ -83,7 +83,7 @@ Then **figures** for the period:
 
 **What it is for.** An assistant is the set of instructions behind a chat: what it knows, how it speaks, what it refuses and when it offers a person. One assistant can serve several widgets (several sites).
 
-The list shows **Name** (with the version number), **Model** (the alias), **Knowledge sources**, **Mode** (**Sources only** or **Sources + general**) and **Updated**, with the buttons **Edit**, **History** and **Delete** (**Delete** for an **Owner** only; an **Admin** reads why under the list). Above it: **New assistant** and **Quick setup**.
+The list shows **Name** (with the version number), **Model type**, **Knowledge sources**, **Mode** (**Sources only** or **Sources + general**) and **Updated**, with the buttons **Edit**, **History** and **Delete** (**Delete** for an **Owner** only; an **Admin** reads why under the list). Above it: **New assistant** and **Quick setup**.
 
 ### Create an assistant
 
@@ -91,7 +91,7 @@ The list shows **Name** (with the version number), **Model** (the alias), **Know
 2. **Start from**: pick the template closest to your use (customer support, online store, developer docs, IT helpdesk, HR and policies, public services, education) or **Blank assistant**. A template fills in instructions, greeting, suggested questions, disclaimer, handoff, tone and blocked topics, with the texts in the language of the main texts (English when the template has none in it); you can change everything.
 3. **Name**: visitors see it as the title of the chat and next to the answers. Choose something clear, for example "Virtual assistant – Customer care".
 4. **Instructions**: in plain words, who the assistant is for, what it covers, how to behave when unsure. Safety and citation rules always apply, so you do not need to write them. Links are written with text that says where they lead ("Book an appointment"), and the link of an answer's main action shows as a button in the site's link colour (a link alone on its line, or the only link after a colon at the end of a paragraph; links inside a sentence or a list stay plain); to choose that text, say so here, for example "Write booking links as: Book online".
-5. **Model alias**: leave `standard` unless technical support tells you otherwise.
+5. **Model type**: leave **Standard** unless technical support tells you otherwise.
 6. **Texts for visitors**: **Language of the main texts** (a new assistant starts with the installation's language, set by whoever runs the server; **Not set** means each widget's own language), **Greeting**, **Suggested questions** (one per line, up to 6) and **Input placeholder** (the grey text in the empty box). The tabs above them hold the same texts in other languages: see [Texts in other languages](#texts-in-other-languages).
 7. **Disclaimer**: the line at the bottom of the chat. Use it to say that answers are generated by AI and can be wrong. A blank assistant starts with a short one in the installation's language ("You are talking to an AI assistant. It can make mistakes: check important information."); adapt it if needed (see the [privacy guide](privacy-and-data.md#ai-transparency)).
 8. **Knowledge sources**: tick the sources it may use. Keep **Answer only from knowledge sources (recommended for support)** ticked. In the **Playbooks** box below the sources, tick the playbooks the assistant may follow (you write them on the **Playbooks** page). **Answers without an AI model** decides what the assistant quotes when no model answers (quotes only): keep **Server setting** (normally **Lenient**); choose **Strict** if it still quotes pages unrelated to the question, **Lenient** if it too often says it found nothing.
@@ -180,7 +180,7 @@ Choose the second option for assistants that deal with personal data or reserved
   - **Ask visitors to confirm they have read the privacy notice** (off by default; needs the address above): before their first question or file (or before asking for or writing to a person), visitors see a short text with the link and an **I have read** button. It is asked once per visitor and widget, and again when the address or the text that visitor reads changes (a text in one language asks again only the visitors who read it, 1.0.50), or after the days set in **Ask again after (days)**. It is an acknowledgement, not a consent. Without your own text, visitors read "I have read the privacy notice" in their language. With **Add a language** you write the text for a language, by its code alone (`it`, `en`, `pt`…: visitors on `pt-BR` and `pt-PT` read `pt`): words in [square brackets] become the link to the notice, [words](https://…) link another page such as the terms of use. To add a line, for example for minors, paste the whole text your data protection officer approved. **Also ask before** adds **A new conversation** and **A search** (the search of the Help tab and searches from your site): both off by default, a decision for your data protection officer. The AI notice stays visible under the input box.
 - **Links on the start screen**: up to 6 (help pages, contact form, online services), each with an icon.
 - **Texts in other languages**: as for assistants (see [Texts in other languages](#texts-in-other-languages)), **+ Add a language** adds a tab with the same texts in one more language: the button text and hint message, the start screen texts and links, and the message for visitors who are not signed in. An address left empty (notice link, privacy notice, sign-in page) uses the main one, and no links of its own shows the main links. With texts in other languages, choose a **Default UI language** instead of **auto**: the main texts need a language.
-- **Daily token budget**: the most tokens this widget may use per day, counted for this widget only. Empty uses the budget in **Settings**. When it runs out, the widget answers only with quotes and links from your knowledge until midnight UTC. Answers in conversations deleted afterwards still count.
+- **Daily token budget**: the most tokens this widget may use per day, counted for this widget only. Empty uses the budget in **Settings**. When it runs out, the widget answers only with quotes and links from your knowledge until the count starts again (every day at 00:00 UTC; «?» under the field says the hour on your clock). Answers in conversations deleted afterwards still count.
 
 ### Features
 
@@ -315,14 +315,14 @@ Requests from a channel show the channel (for example **Telegram**) and, to thos
 | **Manual / API push** | Files you upload (PDF, Word `.docx`, Markdown, HTML, text, CSV or JSON; up to 20 MB each, an HTML page or a Word file up to 8,388,608 characters of HTML (scripts, styles, comments and noscript aside), 100,000 elements or 200,000 texts between tags) and documents your systems send | When you upload |
 | **Verified answers** | Questions with the answer your team wrote | When you save |
 
-The list shows **Source**, **Access** (its access tags), **Status** (**ready**, **queued**, **updating**, **up to date**, **updated in part** or **list to accept** in amber when the last sync kept what it could not read or a much shorter list waits for you (the line below says why, see [Sitemaps, llms.txt and large sites](#sitemaps-llmstxt-and-large-sites)), **update failed** with the last error), **Documents** and **Last update**, with **Documents** (or **Answers**), **Upload files**, **Edit**, **Sync** and **Delete**. At the bottom, **Test search**.
+The list shows **Source**, **Access** (who can read it), **Status** (**ready**, **queued**, **updating**, **up to date**, **updated in part** or **list to accept** in amber when the last sync kept what it could not read or a much shorter list waits for you (the line below says why, see [Sitemaps, llms.txt and large sites](#sitemaps-llmstxt-and-large-sites)), **update failed** with the last error), **Documents** and **Last update**, with **Documents** (or **Answers**), **Upload files**, **Edit**, **Sync** and **Delete**. At the bottom, **Test search**.
 
 ### Add a website
 
 1. **Add knowledge**.
 2. **Name** (for example "Help pages") and **Type**: **Website (follow links)**.
 3. **URL**: the start page of the section to cover, for example `https://www.example.com/help/`. Only pages under that folder are read. Never put a key or token in it: the addresses of its pages are shown to visitors as sources.
-4. **Access tags**: leave `public` for content anyone may read.
+4. **Who can read it**: leave **Everyone** for content anyone may read.
 5. **Max pages** (200 by default) and **Keep in sync**: **Only when I click Sync**, **Every 6 hours**, **Daily** or **Weekly**. **Daily**, selected already, suits most sites.
 6. **Add**. Reading runs in the background; the page refreshes by itself until the status is **up to date**.
 7. Tick the new source in each assistant that should use it (**Assistants → Edit → Knowledge sources**). Only an **Owner** or **Admin** can do this: an **Editor** asks one of them.
@@ -338,9 +338,9 @@ The list shows **Source**, **Access** (its access tags), **Status** (**ready**, 
 - **Documents** lists the documents of a source, with their link and date. For a manual source you can also paste a document under **Add or replace a document**.
 - **Test search** (bottom of the page): pick an assistant, type a question as a visitor would, optionally add access groups, and press **Search**. You see the passages the assistant would read. If the right page is not among them, the assistant cannot answer well: fix the source first.
 
-### Access tags
+### Who can read it
 
-`public` = everyone; `users` = any visitor your site has signed in; any other tag = signed-in visitors whose site account belongs to that group (your web team decides the groups). Changing the tags of a source applies at once to all its documents.
+**Everyone**; **Anyone signed in**: any visitor your site has signed in; **Only these groups**: signed-in visitors whose site account belongs to one of the groups you name (your web team decides the groups). The API and exports keep them as access tags: `public`, `users` and the groups' names. A change applies at once to all the source's documents.
 
 ### Descriptions
 
@@ -386,7 +386,7 @@ A list your systems publish of what visitors look for, such as the most searched
 3. Press **Test**: you see how many items were read and the first ten by rank, each marked **Used** or **Skipped** with the reason (no text, shorter than 3 or longer than 120 characters, looks like personal data, listed already). Of a list with many pages, a test reads only the first ones and shows their items.
 4. **Add**, then choose the feed in each assistant that should show it (**Assistants → Edit → Suggested questions: also show**).
 
-At most 100 items are read. An item shows only while the assistant's sources answer it, and only while the feed's **Access tags** include `public`: suggested questions show to everyone who opens the widget. A feed that fails or returns an empty list keeps its last items for 7 days; its **Status** says why it failed. For the same reason **Keep in sync** offers no **Weekly** for a feed.
+At most 100 items are read. An item shows only while the assistant's sources answer it, and a feed is always readable by everyone: suggested questions show to everyone who opens the widget. A feed that fails or returns an empty list keeps its last items for 7 days; its **Status** says why it failed. For the same reason **Keep in sync** offers no **Weekly** for a feed.
 
 ### Verified answers
 
@@ -419,12 +419,12 @@ You can also **Filter**, **Edit** and **Delete** answers, and **Import CSV** / *
 
 **What it is for.** The language model that writes the answers. You can connect a cloud model with an API key from your AI model provider (for example Anthropic, OpenAI, or another service compatible with the OpenAI interface), or a model server on your own hardware (for example Ollama or vLLM: a *local model*, so text never leaves your infrastructure). Without any model, answers are **Quotes only**. Only **Owner** and **Admin** can connect and change models.
 
-**How aliases work.** Assistants do not name a model: they ask for an **alias**. `standard` is what new assistants use; `fast` serves short helper tasks (rewriting follow-up questions, suggestions, summaries) when a model is assigned to it; `private` is often given to a local model for sensitive uses; you can create others. For each alias the models are tried **in order**: if one does not answer, the next takes over. Until you change the order, those connected in the console come first, then those of the server's configuration (for `private`, models on your network first), and usually **Quotes only** last.
+**How model types work.** Assistants do not name a model: they use a **model type**. **Standard** is what new assistants use; **Fast** serves small tasks (rewriting follow-up questions, suggestions, summaries) when a model is assigned to it; **Private** uses only models on your network or approved for confidential data; you can create others (the API calls them aliases: `standard`, `fast`, `private`). For each type the models are tried **in order**: if one does not answer, the next takes over. Until you change the order, those connected in the console come first, then those of the server's configuration (for **Private**, models on your network first), and usually **Quotes only** last.
 
 The page has two tables:
 
-- **Connected here**: **Name**, **Model**, **Used for** (aliases), **Status** (**On** or **Off**, "sees images", the last characters of the API key, the prices), with **Test**, **Edit** and **Disconnect**.
-- **Which model answers**: for each **Alias**, the models **In order**, marked "connected here", "server configuration", "not configured" or "cannot be called" (this server refuses its address: the Overview says what helps). The **↑** and **↓** arrows change the order; unticking **Use for this alias** leaves a model of the server's configuration out of that alias (for one connected here, change its **Used for**); **Back to the usual order** drops the saved order. Each change is saved at once.
+- **Connected here**: **Name**, **Model**, **Used for** (model types), **Status** (**On** or **Off**, "sees images", the last characters of the API key, the prices), with **Test**, **Edit** and **Disconnect**.
+- **Model order**: for each **Type**, the models in **Order**, marked "connected here", "server configuration", "not configured" or "cannot be called" (this server refuses its address: the Overview says what helps). The **↑** and **↓** arrows change the order; unticking **Use for this type** leaves a model of the server's configuration out of that type (for one connected here, change its **Used for**); **Back to the usual order** drops the saved order. Each change is saved at once.
 
 ### Connect a model with an API key
 
@@ -435,14 +435,14 @@ The page has two tables:
 5. **API key**: paste it. It is stored encrypted and never shown again; later you see only its last characters.
 6. **Load the server's models** and pick one in **Model**, or type the model name your provider gives.
 7. **Test the connection**: the model is asked for a one-word reply. You should read **Works** and "Replied in …" (milliseconds or seconds) with the reply. Otherwise "It did not work:" with the reason.
-8. **Answers for these aliases**: `standard` is ticked. If this is your only model, that is enough.
+8. **Answers for these types**: **Standard** is ticked. If this is your only model, that is enough.
 9. Optional **Price per million input tokens** and **output tokens**, from the provider's price list, in any currency. They are used only for **Estimated cost** on the Overview.
 10. Tick **The model can see images** if it can (needed when visitors attach screenshots). For a small local model, fill in **Context window (tokens)**; otherwise leave it empty.
 11. Leave **Use this model (when off, the next model in the list answers)** ticked and press **Connect**.
 
 For a **local model**, the address must be reachable from the assistant server, not from your computer: `localhost` means the assistant server itself. Servers on your internal network must also be allowed in the server's configuration: ask technical support. Until then the model is marked "cannot be called".
 
-**The `private` alias** keeps the data in-house: only models marked **on your network** answer it. An outside service (for example a provider your DPO approved under contract) can answer it only if you tick **Trusted with private data**; until then `private` cannot be ticked for it. If no model can answer `private`, its assistants answer with **Quotes only** and the Overview says so. The models on your network answer first, a trusted outside service only when they cannot (the Overview warns while that happens). If you move a trusted service first in its order, the Overview warns about that too. Only `private` makes this promise: another alias, even one served by a local model, may still use outside services for helper tasks and search.
+**Private** uses only models marked **on your network** and outside services approved for confidential data. An outside service (for example a provider your DPO approved under contract) can answer for it only if you tick **Approved for confidential data**; until then **Private** cannot be ticked for it. If no model can answer for **Private**, its assistants answer with **Quotes only** and the Overview says so. The models on your network answer first, a trusted outside service only when they cannot (the Overview warns while that happens). If you move a trusted service first in its order, the Overview warns about that too. Only **Private** makes this promise: another type, even one served by a local model, may still use outside services for helper tasks and search.
 
 The assistant server judges a model by its address alone. A gateway, proxy or relay on your network that passes the questions on to an outside service counts as **on your network**: do not give it `private` unless your DPO approved the service behind it. Claude always counts as outside, even through such a relay.
 
@@ -456,7 +456,7 @@ When sources are synced, your knowledge (pages, documents) goes to the search mo
 - **Available until** (optional): the last day the model or its key can be used, when the provider has announced the model's retirement or the key has an expiry date. From 60 days before, the list shows **ending soon** and the Overview and the readiness check warn you. The model keeps answering: connect the next one in time.
 - **Where it processes the data**: **Automatic** reads it from the address: **In the EU** for AWS or Google regions in the EU, **Outside the EU** for Claude, OpenAI's standard address and regions outside the EU (London and Zurich included), **Not known** for other providers and for OpenAI's European address, whose region is Europe with Switzerland, not only the EU. A model on your network counts where your server runs (**Settings → Vendor details → Hosting country**). A relay on your network that passes the questions to another provider (LiteLLM, for example) counts there too, though it may send them elsewhere: set its region by hand. When the provider's contract says otherwise, choose **In the EU**, **Outside the EU** or **Not known**. An Azure "EU Data Zone" follows the EU Data Boundary, which may include Norway and Switzerland: check before choosing **In the EU**. Your choice holds for that address and model: when you change either, it goes back to **Automatic**, and the list says so after saving. The list shows it next to each model (**EU**, **outside the EU**, **region not known**).
 - **How answers are marked as AI-generated**: as the provider or whoever runs your model server states it: **By the model's provider (upstream)**, **vLLM watermark (vllm-gumbel)** or **Not marked (none)**. With **Not stated**, or a model that does not mark them, the readiness check gives advice. It is your statement: the console does not check it. For the models of the server's configuration, whoever runs the server states it there.
-- **After a change of model** (a new model; another address or model; a model turned on again or given other aliases), and after you change an assistant's **Model alias**, the console offers to run again the quality tests of the assistants concerned: press **Run** or **Run all** (each run uses model tokens, so nothing starts on its own), then compare with the last results.
+- **After a change of model** (a new model; another address or model; a model turned on again or given other types), and after you change an assistant's **Model type**, the console offers to run again the quality tests of the assistants concerned: press **Run** or **Run all** (each run uses model tokens, so nothing starts on its own), then compare with the last results.
 
 ### Automatic fallback
 
@@ -464,7 +464,7 @@ While no model answers (none connected, all of them failing, or the widget's tok
 
 If the first model of an alias fails before it starts writing (key refused, no credit, too many requests, model not found, no answer in time, provider errors), the next one in the list answers, down to **Quotes only**. Visitors see no error, but the answer may come from another model, or be only quotes. A model that fails several times in a row is skipped for a short pause, then tried again. On the Overview, **Answered by a backup** and the alert "…% of answers needed a backup" tell you it is happening and why.
 
-**What you should see.** **Test** says **Works**; under **Which model answers** your model is first for `standard` and available.
+**What you should see.** **Test** says **Works**; under **Model order** your model is first for **Standard** and available.
 
 **Common mistakes.**
 
@@ -585,7 +585,7 @@ People sign in in one of two ways: with **single sign-on** through your organiza
 
 ### Invite someone
 
-1. Under **Invite**: **E-mail**, **Name**, **Role** → **Invite**.
+1. **Invite** (in **People**): **E-mail**, **Name**, **Role** → **Invite**.
 2. Where passwords are allowed, the console then sends the person a set-password link by e-mail. If the server cannot send e-mail, a window shows the link once: **Copy** it and give it to the person yourself, privately. An invitation link lasts 72 hours and works once.
 3. The person opens the link and chooses a password (15 to 128 characters: a sentence they remember works well). An **Owner** or **Admin** then sets up two-step verification straight away (**Set up two-step verification**: **Authenticator app** or **Passkey**) and saves the ten **Recovery codes** shown once (copy, download or print).
 4. With single sign-on, the person chooses **Sign in with single sign-on** with the same e-mail.
@@ -615,7 +615,7 @@ An **Owner** does this (also changing the provider or removing it).
 1. Your IT creates a web application in the identity provider with the redirect address shown on this page (**Copy**). Ask them to require multi-factor authentication for it: the console does not ask for two-step verification after single sign-on.
 2. Fill in **Issuer URL**, **Client id** and **Client secret** given by IT.
 3. **Allowed e-mail domains**: your organization's domains.
-4. **Create accounts on first sign-in**: **Off: invited people only** is the safest choice.
+4. **Create accounts on first sign-in**: **Off: invited people only (recommended)** is the safest choice.
 5. Keep **Single sign-on enabled** ticked, press **Save**. Then try **Sign in with single sign-on** in a private browser window before you sign out; your admin key keeps working.
 6. When an Owner first signs in with single sign-on, passwords are turned off for your organization: from then on everyone signs in with single sign-on, and the Owners get an e-mail about it.
 
@@ -682,7 +682,7 @@ Who supplies and runs this installation, for the documents a data-protection off
 
 ### API keys
 
-Keys for technical integrations. Under **Scope** choose **Knowledge for AI tools (MCP)**, offered first (lets other AI tools read your knowledge; **Knowledge the key may read** limits what they read), or **Full admin access** (the whole admin interface). **Create key** shows the key only once. **Rename** changes only the name (shown at the bottom of the menu while someone is signed in with that key); the key keeps working. **Revoke** stops it at once; the key you are signed in with cannot be revoked (sign in another way first). Only an **Owner** can create, rename or revoke a key with **Full admin access**; an **Admin** reads "Only an Owner can change this key." next to it. Create keys only when technical support asks, and revoke the ones nobody uses (see **Last used**).
+Keys for technical integrations. **New key** opens its form. Under **Scope** choose **Knowledge for AI tools (MCP)**, offered first (lets other AI tools read your knowledge; **Knowledge the key may read** limits what they read), or **Full admin access** (the whole admin interface). **Create key** shows the key only once, in the same dialog, until you close it. **Rename** changes only the name (shown at the bottom of the menu while someone is signed in with that key); the key keeps working. **Revoke** stops it at once; the key you are signed in with cannot be revoked (sign in another way first). Only an **Owner** can create, rename or revoke a key with **Full admin access**; an **Admin** reads "Only an Owner can change this key." next to it. Create keys only when technical support asks, and revoke the ones nobody uses (see **Last used**).
 
 Keys made before version 1.0.45 start with `ea_admin_` or `ea_mcp_` instead of `ga_admin_` or `ga_mcp_`: they still work, but may stop from version 1.0.48. Create a new key, switch the integration to it, then **Revoke** the old one.
 

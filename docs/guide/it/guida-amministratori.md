@@ -7,7 +7,7 @@ Indice: [Prima di cominciare](#prima-di-cominciare) · [Panoramica](#panoramica)
 ## Prima di cominciare
 
 - **Salvare significa pubblicare.** Non esistono bozze né un passaggio di pubblicazione separato: quando premi **Salva**, i visitatori ricevono la modifica entro un minuto, nelle pagine che aprono da quel momento. Prova prima le modifiche (con il riquadro **Prova** dell'assistente o con il pulsante **Prova** del widget).
-- **Le operazioni distruttive chiedono conferma.** La finestra **Conferma l'operazione** spiega che cosa succederà: leggila prima di premere il pulsante rosso. In questa guida le operazioni che non si possono annullare sono indicate con **Non si può annullare**.
+- **Le operazioni distruttive chiedono conferma.** Una finestra pone la domanda (ad esempio «Eliminare il widget …?») e spiega che cosa succederà: leggila prima di premere il pulsante rosso. In questa guida le operazioni che non si possono annullare sono indicate con **Non si può annullare**.
 - **Il ruolo decide che cosa funziona.** La maggior parte delle pagine nasconde i pulsanti che il tuo ruolo non può usare e, dove puoi solo consultare, mostra **Visualizza** al posto di **Modifica**. Se un pulsante del genere compare comunque, premendolo ottieni solo un messaggio di errore. Vedi i [ruoli](per-iniziare.md#ruoli).
 - **Ogni modifica viene registrata** nel **Registro delle attività**, con chi l'ha fatta e quando.
 
@@ -27,7 +27,7 @@ Dall'alto verso il basso trovi:
 3. **Conversazioni al giorno**: passando sopra una barra vedi le conversazioni risolte e quelle passate a un operatore in quel giorno.
 4. **Da controllare**: visitatori in attesa di un operatore, domande senza risposta, risposte valutate non utili, risposte non riuscite, fonti non aggiornate, server MCP non raggiungibili, modelli di IA vicini o oltre la data di fine, widget sospesi e widget con punti da completare prima della pubblicazione. Ogni riga porta alla pagina in cui intervenire.
 5. **Stato e previsioni**: vedi sotto.
-6. **Consumi e prestazioni** (chiuso per impostazione predefinita): token, tempi di risposta ed elenco degli alias dei modelli. Interessa soprattutto l'assistenza tecnica.
+6. **Consumi e prestazioni** (chiuso per impostazione predefinita): token, tempi di risposta ed elenco dei tipi di modello. Interessa soprattutto l'assistenza tecnica.
 
 **Esporta** (accanto ai pulsanti del periodo) scarica i dati del periodo come foglio di calcolo (CSV), una riga per giorno: conversazioni, passate a un operatore, risolte dall'assistente, domande e quelle non riuscite (una domanda interrotta perché il widget è in pausa non conta come errore), token in entrata e in uscita e il costo stimato, se i tuoi modelli hanno un prezzo. Per righe diverse apri **Consumi e prestazioni**, scegli **Una riga per ora**, **giorno** o **mese** e **Per tutta l'organizzazione**, **Per assistente**, **Per widget** o **Per modello di IA**, poi premi **Esporta**. I token comprendono anche le chiamate ai modelli fuori dalle domande dei visitatori (analisi degli argomenti, bozze di risposta, test di qualità, anteprime), che non appartengono a nessun assistente o widget: con quelle suddivisioni stanno in una riga senza nome. Le ore coprono al massimo 31 giorni: per 90 giorni scegli una riga per giorno o per mese. I giorni seguono il fuso orario del tuo computer, quindi il giorno del cambio dell'ora dura 23 o 25 ore. La prima e l'ultima riga contano solo la parte che rientra nel periodo: con una riga per mese, di solito solo una parte del mese. Le chiamate fuori dalle domande dei visitatori sono registrate per ora UTC, quindi nei fusi orari sfasati di mezz'ora o di un quarto d'ora (India, Nepal) una parte di esse, fino a quello sfasamento, può finire nella riga precedente. Con la console in italiano il file usa il punto e virgola e la virgola decimale, come si aspetta Excel in italiano.
 
@@ -69,13 +69,13 @@ Seguono i **valori** del periodo:
 
 **Per modello e per widget** (chiuso per impostazione predefinita) riporta gli stessi valori suddivisi per modello e per widget.
 
-**Che cosa dovresti vedere.** «tutto a posto» con *Modelli, limiti di token e spazio di archiviazione sono nella norma.* In **Chi ha risposto**, quasi tutte le risposte date da un modello cloud o locale e poche o nessuna con sole citazioni. Le prime parole entro pochi secondi.
+**Che cosa dovresti vedere.** «tutto a posto». In **Chi ha risposto**, quasi tutte le risposte date da un modello cloud o locale e poche o nessuna con sole citazioni. Le prime parole entro pochi secondi.
 
 **Errori frequenti.**
 
 - Trarre conclusioni da poche conversazioni. Gli avvisi su risposte di riserva, errori e lentezza compaiono solo dopo almeno 10 risposte nel periodo.
 - Scambiare il **Costo stimato** per una fattura. È il prodotto dei token per i prezzi che hai inserito e non conta i piccoli compiti di supporto. Il costo reale è quello fatturato dal fornitore.
-- Dimenticare che i limiti di token si azzerano alla **mezzanotte UTC**, cioè all'1 o alle 2 di notte ora italiana.
+- Dimenticare che i limiti di token ripartono ogni giorno alle 00:00 UTC, cioè all'1 o alle 2 di notte ora italiana: la console indica l'ora sul tuo orologio.
 
 **Che cosa non fare.** In questa pagina nulla modifica o elimina dati.
 
@@ -83,7 +83,7 @@ Seguono i **valori** del periodo:
 
 **A che cosa serve.** Un assistente è l'insieme di istruzioni che sta dietro una chat: che cosa sa, come si esprime, che cosa rifiuta, quando propone un operatore. Lo stesso assistente può servire più widget, cioè più siti.
 
-L'elenco mostra **Nome** (con il numero di versione), **Modello** (l'alias), **Fonti**, **Modalità** (**Solo fonti** oppure **Fonti e conoscenze generali**) e **Aggiornato**, con i pulsanti **Modifica**, **Cronologia** ed **Elimina** (**Elimina** solo per il **Proprietario**; l'**Amministratore** legge il motivo sotto l'elenco). In alto: **Nuovo assistente** e **Configurazione rapida**.
+L'elenco mostra **Nome** (con il numero di versione), **Tipo di modello**, **Fonti**, **Modalità** (**Solo fonti** oppure **Fonti e conoscenze generali**) e **Aggiornato**, con i pulsanti **Modifica**, **Cronologia** ed **Elimina** (**Elimina** solo per il **Proprietario**; l'**Amministratore** legge il motivo sotto l'elenco). In alto: **Nuovo assistente** e **Configurazione rapida**.
 
 ### Creare un assistente
 
@@ -91,7 +91,7 @@ L'elenco mostra **Nome** (con il numero di versione), **Modello** (l'alias), **F
 2. **Modello di partenza**: scegli quello più vicino al tuo caso (assistenza clienti, negozio online, documentazione per sviluppatori, helpdesk IT, risorse umane, servizi al cittadino, istruzione) oppure **Assistente da zero**. Il modello compila istruzioni, messaggio di benvenuto, domande suggerite, avvertenza, inoltro a un operatore, tono e argomenti bloccati, con i testi nella lingua dei testi principali (in inglese se il modello non li ha in quella lingua); puoi cambiare tutto.
 3. **Nome**: i visitatori lo vedono come titolo della chat e accanto alle risposte. Scegline uno chiaro, ad esempio «Assistente virtuale – Servizio clienti».
 4. **Istruzioni**: in parole semplici, a chi si rivolge l'assistente, di che cosa si occupa, come comportarsi in caso di dubbio. Le regole di sicurezza e di citazione delle fonti valgono sempre: non serve scriverle. I link sono scritti con un testo che dice dove portano («Prenota l'appuntamento») e quello dell'azione principale di una risposta appare come un pulsante nel colore dei link del sito (un link da solo sulla sua riga, oppure l'unico link dopo i due punti a fine paragrafo; i link dentro una frase o un elenco restano normali); per scegliere quel testo scrivilo qui, per esempio «Scrivi i link di prenotazione come: Prenota online».
-5. **Alias del modello**: lascia `standard`, salvo diversa indicazione dell'assistenza tecnica.
+5. **Tipo di modello**: lascia **Standard**, salvo diversa indicazione dell'assistenza tecnica.
 6. **Testi per i visitatori**: **Lingua dei testi principali** (un nuovo assistente parte con la lingua dell'installazione, impostata da chi gestisce il server; **Non impostata** vuol dire la lingua di ogni widget), **Messaggio di benvenuto**, **Domande suggerite** (una per riga, al massimo 6) e **Testo segnaposto del campo di domanda** (il testo grigio nel campo vuoto). Le schede sopra contengono gli stessi testi in altre lingue: vedi [Testi in altre lingue](#testi-in-altre-lingue).
 7. **Avvertenza**: la riga in fondo alla chat. Usala per dire che le risposte sono generate dall'intelligenza artificiale e possono contenere errori. L'assistente da zero ne ha già una breve nella lingua dell'installazione («Stai parlando con un assistente basato sull'intelligenza artificiale, che può commettere errori: verifica le informazioni importanti.»), che puoi adattare (vedi la [guida su privacy e dati](privacy-e-dati.md#trasparenza-sulluso-dellia)).
 8. **Fonti**: seleziona le fonti che l'assistente può usare. Lascia selezionata l'opzione **Rispondi solo in base alle fonti (consigliato)**. Nel riquadro **Procedure** sotto le fonti seleziona le procedure che l'assistente può seguire (si scrivono nella pagina **Procedure**). **Risposte senza modello di IA** decide che cosa cita l'assistente quando nessun modello risponde (solo citazioni): lascia **Impostazione del server** (di norma **Permissivo**); scegli **Rigoroso** se cita ancora pagine che non c'entrano con la domanda, **Permissivo** se risponde troppo spesso di non aver trovato nulla.
@@ -180,7 +180,7 @@ Scegli la seconda opzione per gli assistenti che trattano dati personali o servi
   - **Chiedi ai visitatori di confermare di aver letto l'informativa privacy** (spenta di default; richiede l'indirizzo qui sopra): prima della prima domanda o del primo file (o prima di chiedere un operatore o di scrivergli) il visitatore vede un breve testo con il link e il pulsante **Ho letto**. Viene chiesto una volta per visitatore e widget, e di nuovo quando cambiano l'indirizzo o il testo che quel visitatore legge (un testo in una lingua viene chiesto di nuovo solo a chi lo legge, 1.0.50), oppure dopo i giorni indicati in **Chiedi di nuovo dopo (giorni)**. È una presa visione, non un consenso. Senza un testo vostro, il visitatore legge «Ho letto l'informativa privacy» nella sua lingua. Con **Aggiungi una lingua** scrivi il testo per una lingua, con il solo codice della lingua (`it`, `en`, `pt`…: chi usa `pt-BR` o `pt-PT` legge `pt`): le parole tra [parentesi quadre] diventano il link all'informativa, [parole](https://…) rimandano a un'altra pagina, come le condizioni d'uso. Per aggiungere una frase, ad esempio per i minori, incolla il testo completo approvato dal responsabile della protezione dei dati. **Chiedila anche prima di** aggiunge **Una nuova conversazione** e **Una ricerca** (la ricerca della scheda Aiuto e le ricerche dal vostro sito): entrambe spente di default, una decisione del responsabile della protezione dei dati. L'avviso sull'intelligenza artificiale resta visibile sotto la casella di testo.
 - **Link nella schermata iniziale**: al massimo 6 (pagine di aiuto, modulo di contatto, servizi online), ognuno con un'icona.
 - **Testi in altre lingue**: come per gli assistenti (vedi [Testi in altre lingue](#testi-in-altre-lingue)), **+ Aggiungi una lingua** aggiunge una scheda con gli stessi testi in un'altra lingua: testo del pulsante e messaggio di invito, testi e link della schermata iniziale, messaggio per chi non ha effettuato l'accesso. Un indirizzo lasciato vuoto (link dell'avviso, informativa privacy, pagina di accesso) usa quello principale, e senza link propri compaiono i link principali. Con testi in altre lingue scegli una **Lingua predefinita dell'interfaccia** invece di **Automatica**: i testi principali hanno bisogno di una lingua.
-- **Limite giornaliero di token**: il massimo di token che il widget può usare in un giorno, contati solo per questo widget. Se vuoto, vale il limite indicato in **Impostazioni**. Una volta esaurito, fino alla mezzanotte UTC il widget risponde solo con citazioni e link dalle tue fonti. Contano anche le risposte di conversazioni eliminate in seguito.
+- **Limite giornaliero di token**: il massimo di token che il widget può usare in un giorno, contati solo per questo widget. Se vuoto, vale il limite indicato in **Impostazioni**. Una volta esaurito, il widget risponde solo con citazioni e link dalle tue fonti finché il conteggio non riparte (ogni giorno alle 00:00 UTC; il «?» sotto il campo indica l'ora sul tuo orologio). Contano anche le risposte di conversazioni eliminate in seguito.
 
 ### Funzioni
 
@@ -315,14 +315,14 @@ Le richieste da un canale mostrano il canale (per esempio **Telegram**) e, per c
 | **Caricamento manuale o tramite API** | I file che carichi (PDF, Word `.docx`, Markdown, HTML, testo, CSV o JSON; fino a 20 MB ciascuno, una pagina HTML o un file Word fino a 8.388.608 caratteri di HTML (script, stili, commenti e noscript esclusi), 100.000 elementi o 200.000 testi tra i tag) e i documenti inviati dai vostri sistemi | Quando carichi |
 | **Risposte verificate** | Domande con la risposta scritta dalla redazione | Quando salvi |
 
-L'elenco mostra **Fonte**, **Accesso** (i tag di accesso), **Stato** (**pronta**, **in coda**, **aggiornamento in corso**, **aggiornata**, **aggiornata in parte** o **elenco da accettare** in arancione quando l'ultimo aggiornamento ha tenuto ciò che non ha potuto leggere o un elenco molto più corto attende te (la riga sotto dice perché, vedi [Sitemap, llms.txt e siti grandi](#sitemap-llmstxt-e-siti-grandi)), **aggiornamento non riuscito** con l'ultimo errore), **Documenti** e **Ultimo aggiornamento**, con i pulsanti **Documenti** (o **Risposte**), **Carica file**, **Modifica**, **Aggiorna ora** ed **Elimina**. In fondo alla pagina c'è **Prova la ricerca**.
+L'elenco mostra **Fonte**, **Accesso** (chi può leggerla), **Stato** (**pronta**, **in coda**, **aggiornamento in corso**, **aggiornata**, **aggiornata in parte** o **elenco da accettare** in arancione quando l'ultimo aggiornamento ha tenuto ciò che non ha potuto leggere o un elenco molto più corto attende te (la riga sotto dice perché, vedi [Sitemap, llms.txt e siti grandi](#sitemap-llmstxt-e-siti-grandi)), **aggiornamento non riuscito** con l'ultimo errore), **Documenti** e **Ultimo aggiornamento**, con i pulsanti **Documenti** (o **Risposte**), **Carica file**, **Modifica**, **Aggiorna ora** ed **Elimina**. In fondo alla pagina c'è **Prova la ricerca**.
 
 ### Aggiungere un sito web
 
 1. Premi **Aggiungi una fonte**.
 2. **Nome** (ad esempio «Pagine dei servizi») e **Tipo**: **Sito web (segue i link)**.
 3. **URL**: la pagina di partenza della sezione da coprire, ad esempio `https://www.example.com/servizi/`. Vengono lette solo le pagine contenute in quella cartella. Non inserire mai una chiave o un token: gli indirizzi delle sue pagine vengono mostrati ai visitatori come fonti.
-4. **Tag di accesso**: lascia `public` per i contenuti che chiunque può leggere.
+4. **Chi può leggerla**: lascia **Tutti** per i contenuti che chiunque può leggere.
 5. **Numero massimo di pagine** (200 per impostazione predefinita) e **Aggiornamento automatico**: **Solo manualmente**, **Ogni 6 ore**, **Ogni giorno** oppure **Ogni settimana**. **Ogni giorno**, già selezionato, va bene per la maggior parte dei siti.
 6. Premi **Aggiungi**. La lettura avviene in background; la pagina si aggiorna da sola finché lo stato non diventa **aggiornata**.
 7. Seleziona la nuova fonte in ogni assistente che deve usarla (**Assistenti → Modifica → Fonti**). Possono farlo solo il **Proprietario** e l'**Amministratore**: il **Redattore** lo chiede a uno di loro.
@@ -338,9 +338,9 @@ L'elenco mostra **Fonte**, **Accesso** (i tag di accesso), **Stato** (**pronta**
 - **Documenti** elenca i documenti della fonte, con collegamento e data. Per una fonte manuale puoi anche incollare un testo in **Aggiungi o sostituisci un documento**.
 - **Prova la ricerca** (in fondo alla pagina): scegli un assistente, scrivi una domanda come la scriverebbe un visitatore, aggiungi se serve dei gruppi di accesso e premi **Cerca**. Vedi gli estratti che l'assistente leggerebbe. Se tra questi non c'è la pagina giusta, l'assistente non potrà rispondere bene: correggi prima la fonte.
 
-### Tag di accesso
+### Chi può leggerla
 
-`public` = tutti; `users` = qualsiasi visitatore autenticato dal tuo sito; ogni altro tag = i visitatori autenticati il cui account appartiene a quel gruppo (i gruppi li stabilisce il gruppo web). La modifica dei tag di una fonte si applica subito a tutti i suoi documenti.
+**Tutti**; **Chi ha effettuato l'accesso**: qualsiasi visitatore autenticato dal tuo sito; **Solo questi gruppi**: i visitatori autenticati il cui account appartiene a uno dei gruppi che indichi (i gruppi li stabilisce il gruppo web). L'API e le esportazioni li conservano come tag di accesso: `public`, `users` e i nomi dei gruppi. La modifica si applica subito a tutti i documenti della fonte.
 
 ### Descrizioni
 
@@ -386,7 +386,7 @@ Un elenco pubblicato dai vostri sistemi con ciò che cercano i visitatori, come 
 3. Premi **Prova**: vedi quanti elementi sono stati letti e i primi dieci per posizione, ciascuno indicato come **Usato** o **Scartato** con il motivo (nessun testo, meno di 3 o più di 120 caratteri, sembra un dato personale, già presente). Di un elenco con molte pagine, una prova legge solo le prime e ne mostra gli elementi.
 4. Premi **Aggiungi**, poi scegli il feed in ogni assistente che deve mostrarlo (**Assistenti → Modifica → Domande suggerite: mostra anche**).
 
-Si leggono al massimo 100 elementi. Un elemento si vede solo finché le fonti dell'assistente vi rispondono, e solo finché i **Tag di accesso** del feed comprendono `public`: le domande suggerite si vedono da chiunque apra il widget. Un feed che non risponde o restituisce un elenco vuoto conserva i suoi ultimi elementi per 7 giorni; il suo **Stato** dice perché la lettura non è riuscita. Per lo stesso motivo, per un feed **Aggiornamento automatico** non offre **Ogni settimana**.
+Si leggono al massimo 100 elementi. Un elemento si vede solo finché le fonti dell'assistente vi rispondono, e un feed è sempre leggibile da tutti: le domande suggerite si vedono da chiunque apra il widget. Un feed che non risponde o restituisce un elenco vuoto conserva i suoi ultimi elementi per 7 giorni; il suo **Stato** dice perché la lettura non è riuscita. Per lo stesso motivo, per un feed **Aggiornamento automatico** non offre **Ogni settimana**.
 
 ### Risposte verificate
 
@@ -419,12 +419,12 @@ Puoi anche cercare, modificare ed eliminare le risposte (**Filtra**, **Modifica*
 
 **A che cosa serve.** Qui colleghi il modello linguistico che scrive le risposte: un modello cloud, con la chiave API del fornitore che hai scelto (ad esempio Anthropic, OpenAI o un altro servizio compatibile con l'interfaccia di OpenAI), oppure un server di modelli su infrastruttura vostra (ad esempio Ollama o vLLM: un *modello locale*, con cui i testi non escono dai vostri sistemi). Senza modelli, le risposte sono **Solo citazioni**. Solo **Proprietario** e **Amministratore** possono collegare e modificare i modelli.
 
-**Come funzionano gli alias.** Gli assistenti non indicano un modello preciso, ma un **alias**. `standard` è quello usato dai nuovi assistenti; `fast` serve ai piccoli compiti di supporto (riformulare le domande successive, suggerimenti, riassunti) quando gli è assegnato un modello; `private` si assegna spesso a un modello locale per gli usi più delicati; puoi crearne altri. Per ogni alias i modelli vengono provati **in ordine**: se il modello di turno non risponde, subentra il successivo. Finché non cambi l'ordine, vengono prima quelli collegati dalla console, poi quelli della configurazione del server (per `private`, prima i modelli della tua rete) e, di solito, per ultima la modalità **Solo citazioni**.
+**Come funzionano i tipi di modello.** Gli assistenti non indicano un modello preciso, ma un **tipo di modello**. **Standard** è quello usato dai nuovi assistenti; **Veloce** serve ai piccoli compiti (riformulare le domande successive, suggerimenti, riassunti) quando gli è assegnato un modello; **Privato** usa solo modelli nella tua rete o autorizzati ai dati riservati; puoi crearne altri (l'API li chiama alias: `standard`, `fast`, `private`). Per ogni tipo i modelli vengono provati **in ordine**: se il modello di turno non risponde, subentra il successivo. Finché non cambi l'ordine, vengono prima quelli collegati dalla console, poi quelli della configurazione del server (per **Privato**, prima i modelli della tua rete) e, di solito, per ultima la modalità **Solo citazioni**.
 
 La pagina ha due tabelle:
 
-- **Collegati qui**: **Nome**, **Modello**, **Usato per** (gli alias), **Stato** (**Attivo** o **Disattivato**, «supporta le immagini», le ultime cifre della chiave API, i prezzi), con **Prova**, **Modifica** e **Scollega**.
-- **Quale modello risponde**: per ogni **Alias**, i modelli **In ordine**, contrassegnati come «collegato qui», «configurazione del server», «non configurato» o «non chiamabile» (questo server rifiuta il suo indirizzo: la Panoramica dice cosa fare). Con le frecce **↑** e **↓** cambi l'ordine; togliendo la spunta a **Usa per questo alias** escludi da quell'alias un modello della configurazione del server (per uno collegato qui, cambia il suo **Usato per**); **Torna all'ordine predefinito** annulla l'ordine salvato. Ogni modifica viene salvata subito.
+- **Collegati qui**: **Nome**, **Modello**, **Usato per** (i tipi di modello), **Stato** (**Attivo** o **Disattivato**, «supporta le immagini», le ultime cifre della chiave API, i prezzi), con **Prova**, **Modifica** e **Scollega**.
+- **Ordine dei modelli**: per ogni **Tipo**, i modelli in **Ordine**, contrassegnati come «collegato qui», «configurazione del server», «non configurato» o «non chiamabile» (questo server rifiuta il suo indirizzo: la Panoramica dice cosa fare). Con le frecce **↑** e **↓** cambi l'ordine; togliendo la spunta a **Usa per questo tipo** escludi da quel tipo un modello della configurazione del server (per uno collegato qui, cambia il suo **Usato per**); **Torna all'ordine predefinito** annulla l'ordine salvato. Ogni modifica viene salvata subito.
 
 ### Collegare un modello con una chiave API
 
@@ -435,14 +435,14 @@ La pagina ha due tabelle:
 5. **Chiave API**: incollala. Viene salvata cifrata e non verrà più mostrata; in seguito vedrai solo le ultime cifre.
 6. **Carica i modelli del server** e scegline uno nel campo **Modello**, oppure scrivi il nome del modello indicato dal fornitore.
 7. **Prova la connessione**: al modello viene chiesta una risposta di una parola. Dovresti leggere **Funziona** e «Ha risposto in …» (millisecondi o secondi) con la risposta; altrimenti «Non ha funzionato:» seguito dal motivo.
-8. **Risponde per questi alias**: `standard` è già selezionato. Se è il tuo unico modello, basta così.
+8. **Risponde per questi tipi**: **Standard** è già selezionato. Se è il tuo unico modello, basta così.
 9. Facoltativi: **Prezzo per milione di token in entrata** e **in uscita**, presi dal listino del fornitore, in qualsiasi valuta. Servono solo per il **Costo stimato** della Panoramica.
 10. Seleziona **Il modello supporta le immagini** se è così (serve quando i visitatori allegano screenshot). Per un modello locale piccolo compila **Finestra di contesto (token)**; altrimenti lasciala vuota.
 11. Lascia selezionato **Usa questo modello (se disattivato, risponde il modello successivo nell'elenco)** e premi **Collega**.
 
 Per un **modello locale**, l'indirizzo deve essere raggiungibile dal server dell'assistente, non dal tuo computer: `localhost` indica il server dell'assistente stesso. I server della rete interna vanno inoltre autorizzati nella configurazione del server: rivolgiti all'assistenza tecnica. Fino ad allora il modello è indicato come «non chiamabile».
 
-**L'alias `private`** tiene i dati nella tua rete: rispondono solo i modelli indicati come **nella tua rete**. Un servizio esterno (ad esempio un fornitore approvato per contratto dal responsabile della protezione dei dati) può rispondere solo se spunti **Autorizzato ai dati riservati**; finché non lo fai, `private` non si può spuntare. Se nessun modello può rispondere per `private`, i suoi assistenti rispondono con **Solo citazioni** e la Panoramica lo segnala. Rispondono per primi i modelli della tua rete, un servizio esterno autorizzato solo quando loro non possono (intanto la Panoramica lo segnala). Se nel suo ordine metti per primo un servizio autorizzato, la Panoramica segnala anche questo. Solo `private` dà questa garanzia: un altro alias, anche se servito da un modello locale, può comunque usare servizi esterni per i compiti di supporto e per la ricerca.
+**Privato** usa solo i modelli indicati come **nella tua rete** e i servizi esterni autorizzati ai dati riservati. Un servizio esterno (ad esempio un fornitore approvato per contratto dal responsabile della protezione dei dati) può rispondere solo se spunti **Autorizzato ai dati riservati**; finché non lo fai, **Privato** non si può spuntare. Se nessun modello può rispondere per **Privato**, i suoi assistenti rispondono con **Solo citazioni** e la Panoramica lo segnala. Rispondono per primi i modelli della tua rete, un servizio esterno autorizzato solo quando loro non possono (intanto la Panoramica lo segnala). Se nel suo ordine metti per primo un servizio autorizzato, la Panoramica segnala anche questo. Solo **Privato** dà questa garanzia: un altro tipo, anche se servito da un modello locale, può comunque usare servizi esterni per i compiti di supporto e per la ricerca.
 
 Il server dell'assistente giudica un modello solo dal suo indirizzo. Un gateway, proxy o relay nella tua rete che inoltra le domande a un servizio esterno conta come **nella tua rete**: non assegnargli `private` se il responsabile della protezione dei dati non ha approvato il servizio a cui inoltra. Claude conta sempre come esterno, anche attraverso un relay di questo tipo.
 
@@ -456,7 +456,7 @@ A ogni aggiornamento delle fonti, i tuoi contenuti (pagine, documenti) vanno al 
 - **Utilizzabile fino al** (facoltativo): l'ultimo giorno in cui si possono usare il modello o la sua chiave, quando il fornitore ha annunciato il ritiro del modello o la chiave ha una scadenza. Da 60 giorni prima l'elenco mostra **in scadenza**, e la Panoramica e la verifica prima della pubblicazione lo segnalano. Il modello continua a rispondere: collega per tempo quello successivo.
 - **Dove tratta i dati**: **Automatica** la ricava dall'indirizzo: **Nell'UE** per le regioni AWS o Google nell'UE, **Fuori dall'UE** per Claude, per l'indirizzo standard di OpenAI e per le regioni fuori dall'UE (comprese Londra e Zurigo), **Non nota** per gli altri fornitori e per l'indirizzo europeo di OpenAI, la cui area è l'Europa compresa la Svizzera, non solo l'UE. Un modello nella tua rete conta dove gira il tuo server (**Impostazioni → Dati del fornitore → Paese dell'hosting**). Conta lì anche un intermediario nella tua rete che inoltra le domande a un altro fornitore (ad esempio LiteLLM), anche se può mandarle altrove: imposta la sua area a mano. Se il contratto del fornitore dice altro, scegli **Nell'UE**, **Fuori dall'UE** o **Non nota**. Una «EU Data Zone» di Azure segue l'EU Data Boundary, che può comprendere Norvegia e Svizzera: verifica prima di scegliere **Nell'UE**. La scelta vale per quell'indirizzo e quel modello: se cambi l'uno o l'altro torna su **Automatica**, e dopo il salvataggio l'elenco lo segnala. L'elenco la mostra accanto a ogni modello (**UE**, **fuori dall'UE**, **area non nota**).
 - **Come le risposte sono contrassegnate come generate dall'IA**: secondo quanto dichiarano il fornitore o chi gestisce il tuo server del modello: **Dal fornitore del modello (upstream)**, **Filigrana di vLLM (vllm-gumbel)** oppure **Nessun contrassegno (none)**. Con **Non indicato**, o con un modello che non le contrassegna, la verifica prima della pubblicazione dà un consiglio. È una tua dichiarazione: la console non la controlla. Per i modelli della configurazione del server lo indica chi gestisce il server.
-- **Dopo un cambio di modello** (un modello nuovo; un altro indirizzo o modello; un modello riattivato o con altri alias), e dopo che hai cambiato l'**Alias del modello** di un assistente, la console propone di eseguire di nuovo i test di qualità degli assistenti interessati: premi **Esegui** o **Esegui tutti** (ogni esecuzione consuma token del modello, quindi non parte nulla da sola), poi confronta con gli ultimi risultati.
+- **Dopo un cambio di modello** (un modello nuovo; un altro indirizzo o modello; un modello riattivato o con altri tipi), e dopo che hai cambiato il **Tipo di modello** di un assistente, la console propone di eseguire di nuovo i test di qualità degli assistenti interessati: premi **Esegui** o **Esegui tutti** (ogni esecuzione consuma token del modello, quindi non parte nulla da sola), poi confronta con gli ultimi risultati.
 
 ### Il subentro automatico
 
@@ -464,7 +464,7 @@ Finché nessun modello risponde (nessuno collegato, tutti in errore, oppure il l
 
 Se il primo modello di un alias va in errore prima di iniziare a scrivere (chiave rifiutata, credito esaurito, troppe richieste, modello non trovato, nessuna risposta in tempo, errori del fornitore), risponde automaticamente il successivo, fino alla modalità **Solo citazioni**. Il visitatore non vede errori, ma la risposta può arrivare da un altro modello o essere fatta di sole citazioni. Un modello che sbaglia più volte di seguito viene saltato per una breve pausa e poi riprovato. Nella Panoramica, **Risposte di riserva** e l'avviso «Il …% delle risposte è stato dato da un sistema di riserva» segnalano che sta succedendo e perché.
 
-**Che cosa dovresti vedere.** **Prova** risponde **Funziona**; in **Quale modello risponde** il tuo modello è il primo per `standard` ed è disponibile.
+**Che cosa dovresti vedere.** **Prova** risponde **Funziona**; in **Ordine dei modelli** il tuo modello è il primo per **Standard** ed è disponibile.
 
 **Errori frequenti.**
 
@@ -585,7 +585,7 @@ Si accede in due modi: con il **single sign-on**, tramite il sistema di autentic
 
 ### Invitare una persona
 
-1. In **Invita**: **E-mail**, **Nome**, **Ruolo** → **Invita**.
+1. **Invita** (in **Utenti**): **E-mail**, **Nome**, **Ruolo** → **Invita**.
 2. Se le password sono consentite, la console invia alla persona un link per impostare la password via e-mail. Se il server non può inviare e-mail, una finestra mostra il link una sola volta: **Copia** e consegnalo tu alla persona, in privato. Il link di invito vale 72 ore e si usa una sola volta.
 3. La persona apre il link e sceglie una password (da 15 a 128 caratteri: va bene una frase che ricorda). Un **Proprietario** o un **Amministratore** attiva subito la verifica in due passaggi (**Attiva la verifica in due passaggi**: **App di autenticazione** o **Passkey**) e conserva i dieci **Codici di recupero** mostrati una sola volta (copia, scarica o stampa).
 4. Con il single sign-on, la persona sceglie **Accedi con single sign-on** con la stessa e-mail.
@@ -615,7 +615,7 @@ Se ne occupa il **Proprietario** (anche per cambiare il provider o rimuoverlo).
 1. Il servizio informatico crea un'applicazione web nel sistema di autenticazione, con l'indirizzo di reindirizzamento indicato in questa pagina (**Copia**). Chiedi di richiedere l'autenticazione a più fattori per questa applicazione: dopo il single sign-on la console non chiede la verifica in due passaggi.
 2. Compila **URL dell'emittente**, **ID client** e **Segreto client** forniti dal servizio informatico.
 3. **Domini e-mail consentiti**: i domini della tua organizzazione.
-4. **Crea gli account al primo accesso**: **Disattivata: solo persone invitate** è la scelta più sicura.
+4. **Crea gli account al primo accesso**: **Disattivata: solo persone invitate (consigliato)** è la scelta più sicura.
 5. Lascia selezionato **Single sign-on attivo** e premi **Salva**. Poi prova **Accedi con single sign-on** in una finestra privata del browser prima di uscire; la chiave di amministrazione continua a funzionare.
 6. Quando un Proprietario accede per la prima volta con il single sign-on, le password della tua organizzazione vengono disattivate: da quel momento tutti accedono con il single sign-on, e i Proprietari ricevono un'e-mail.
 
@@ -682,7 +682,7 @@ Chi fornisce e gestisce questa installazione, per i documenti che chiedono il DP
 
 ### Chiavi API
 
-Chiavi per le integrazioni tecniche. In **Ambito** scegli **Contenuti per strumenti di IA (MCP)**, proposto per primo (permette ad altri strumenti di IA di leggere i tuoi contenuti; **Contenuti che la chiave può leggere** limita che cosa possono leggere), oppure **Accesso completo di amministrazione** (tutta l'interfaccia di amministrazione). **Crea la chiave** la mostra una sola volta. **Rinomina** cambia solo il nome (che compare in fondo al menu quando qualcuno accede con quella chiave); la chiave continua a funzionare. **Revoca** la disattiva subito; la chiave con cui hai effettuato l'accesso non si può revocare (accedi prima in un altro modo). Solo un **Proprietario** può creare, rinominare o revocare una chiave con **Accesso completo di amministrazione**; un **Amministratore** vede accanto la scritta «Solo un Proprietario può modificare questa chiave.». Crea chiavi solo su richiesta dell'assistenza tecnica e revoca quelle inutilizzate (controlla **Ultimo utilizzo**).
+Chiavi per le integrazioni tecniche. **Nuova chiave** apre il modulo. In **Ambito** scegli **Contenuti per strumenti di IA (MCP)**, proposto per primo (permette ad altri strumenti di IA di leggere i tuoi contenuti; **Contenuti che la chiave può leggere** limita che cosa possono leggere), oppure **Accesso completo di amministrazione** (tutta l'interfaccia di amministrazione). **Crea la chiave** la mostra una sola volta, nella stessa finestra, finché non la chiudi. **Rinomina** cambia solo il nome (che compare in fondo al menu quando qualcuno accede con quella chiave); la chiave continua a funzionare. **Revoca** la disattiva subito; la chiave con cui hai effettuato l'accesso non si può revocare (accedi prima in un altro modo). Solo un **Proprietario** può creare, rinominare o revocare una chiave con **Accesso completo di amministrazione**; un **Amministratore** vede accanto la scritta «Solo un Proprietario può modificare questa chiave.». Crea chiavi solo su richiesta dell'assistenza tecnica e revoca quelle inutilizzate (controlla **Ultimo utilizzo**).
 
 Le chiavi create prima della versione 1.0.45 iniziano con `ea_admin_` o `ea_mcp_` invece che con `ga_admin_` o `ga_mcp_`: funzionano ancora, ma dalla versione 1.0.48 possono smettere di funzionare. Crea una chiave nuova, passala all'integrazione, poi **Revoca** quella vecchia.
 
