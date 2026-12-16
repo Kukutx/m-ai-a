@@ -97,16 +97,18 @@ describe("the hint's sequence (no DOM)", () => {
     expect(at([4799, 4800])).toEqual(["Ciao", null]);
   });
 
-  it("a round that starts while the hint shows on hover takes it over: it goes on after the pointer left", () => {
-    const { seq, at, c } = setup();
+  it("the delay ending while the hint shows on hover: it counts as shown, no round starts; left, its line finishes and it goes", () => {
+    const { seq, at, c, log, marks } = setup();
     seq.start();
     c.to(1000);
     seq.point(true, false);
-    expect(at([1000, 5000])).toEqual(["Ciao", "Orari"]);
+    expect(at([1000, 2000, 5000])).toEqual(["Ciao", "Ciao", "Orari"]);
+    expect(marks.started).toBe(1);
     seq.point(false, false);
-    // The round counts the line on screen at its start (Ciao, from 2 s): Orari, Tari, then the pause.
-    expect(at([8999, 9000, 13_000])).toEqual(["Orari", "Tari", null]);
-    expect(at([21_000])).toEqual(["Ciao"]);
+    // The line on screen gets the rest of its time, then the hint goes; no new line, no round later.
+    expect(at([8999, 9000, 60_000])).toEqual(["Orari", null, null]);
+    expect(log).toEqual(["Ciao", "Orari", "-"]);
+    expect(c.count).toBe(0);
   });
 
   it("the close button: gone, no round any more; a hover with the pointer still there waits until it has left", () => {
@@ -238,21 +240,64 @@ describe("the hint's sequence: limits and what is really on screen (review of 1.
     expect(c.count).toBe(0);
   });
 
-  it("hover on: a round under a resting pointer changes once through, then holds its last line; the rounds still end", () => {
-    const { seq, c, log, shown } = setup();
+  it("hover on: the pointer arriving in a round ends the rounds; once through under it, then its last line holds; left, it goes", () => {
+    const { seq, c, log, shown, at } = setup();
     seq.start();
     c.to(3000);
     seq.point(true, false);
-    c.to(3_600_000);
-    // The line it found, then the two others, then nothing more.
-    expect(log).toEqual(["Ciao*", "Orari*", "Tari*"]);
-    expect(shown()).toBe("Tari");
+    // The line it found, then the two others; after the pass nothing changes, no timer runs.
+    expect(at([6000, 10_000])).toEqual(["Orari", "Tari"]);
+    expect(c.count).toBe(0);
+    expect(at([12_000, 20_000, 30_000, 40_000])).toEqual(["Tari", "Tari", "Tari", "Tari"]);
+    seq.point(false, false);
+    // Left: the line on screen gets its second, the hint goes, and no new line or round starts.
+    expect(at([40_999, 41_000, 3_600_000])).toEqual(["Tari", null, null]);
+    expect(log).toEqual(["Ciao*", "Orari", "Tari", "-"]);
+    expect(shown()).toBeNull();
+    expect(c.count).toBe(0);
+  });
+
+  it("left in the middle of its pass: the line on screen finishes and the hint goes, no new line starts", () => {
+    const { seq, at, log, c } = setup();
+    seq.start();
+    c.to(3000);
+    seq.point(true, false);
+    c.to(7000);
+    seq.point(false, false);
+    // Orari came at 6 s and keeps the rest of its time (to 10 s); then the hint goes.
+    expect(at([9999, 10_000, 600_000])).toEqual(["Orari", null, null]);
+    expect(log).toEqual(["Ciao*", "Orari", "-"]);
+  });
+
+  it("hover off: the pointer on the button in a round holds the line and ends the rounds; left, it goes a second later", () => {
+    const { seq, at, log, c } = setup({ hover: false });
+    seq.start();
+    c.to(3000);
+    seq.point(true, false);
+    expect(at([6000, 30_000, 33_000])).toEqual(["Ciao", "Ciao", "Ciao"]);
     expect(c.count).toBe(0);
     seq.point(false, false);
-    c.to(7_200_000);
-    expect(shown()).toBeNull();
-    expect(changes(log)).toBeLessThanOrEqual(9 + 2);
-    expect(c.count).toBe(0);
+    expect(at([33_999, 34_000, 600_000])).toEqual(["Ciao", null, null]);
+    expect(log).toEqual(["Ciao*", "-"]);
+  });
+
+  it("motion reduced meanwhile: the round's line on screen finishes and goes, nothing more by itself; a start to come shows one line", () => {
+    const one = setup();
+    one.seq.start();
+    one.c.to(3000);
+    one.seq.calm();
+    expect(one.at([5999, 6000, 600_000])).toEqual(["Ciao", null, null]);
+    expect(one.log).toEqual(["Ciao*", "-"]);
+    // Calmed before its delay: one line for its time, then gone; a hover then brings the next line without changing it.
+    const two = setup({ stays: false });
+    two.seq.start();
+    two.seq.calm();
+    expect(two.at([2000, 5999, 6000, 600_000])).toEqual(["Ciao", "Ciao", null, null]);
+    two.seq.point(true, false);
+    expect(two.at([600_000, 660_000])).toEqual(["Orari", "Orari"]);
+    two.seq.point(false, false);
+    expect(two.at([661_000])).toEqual([null]);
+    expect(two.log).toEqual(["Ciao*", "-", "Orari", "-"]);
   });
 
   it("nothing drawn (the chat open): not counted as shown, no timer runs, nothing comes once the chat closed under the pointer", () => {
@@ -273,14 +318,16 @@ describe("the hint's sequence: limits and what is really on screen (review of 1.
     expect(shown()).toBe("Ciao");
   });
 
-  it("a round that cannot be drawn counts as a round: the rounds stay a limit", () => {
+  it("a round that cannot be drawn counts as a round: the next one comes, and the rounds stay a limit", () => {
     let can = false;
     const { seq, c, log } = setup({}, () => can);
     seq.start();
-    c.to(100_000);
+    // The first round falls while nothing can be drawn; the second comes after its pause.
+    c.to(5000);
     can = true;
     c.to(1_000_000);
-    expect(log).toEqual([]);
+    expect(log.slice(0, 3)).toEqual(["Ciao*", "Orari*", "Tari*"]);
+    expect(log.filter((l) => l != "-")).toHaveLength(6);
     expect(c.count).toBe(0);
   });
 
@@ -305,17 +352,6 @@ describe("the hint's sequence: limits and what is really on screen (review of 1.
       other.seq.point(true, false);
       expect(other.shown(), String(last)).toBe("Ciao");
     }
-  });
-
-  it("motion reduced meanwhile: the line on screen stays, no round comes back", () => {
-    const { seq, c, at, log } = setup();
-    seq.start();
-    c.to(7000);
-    expect(at([7000])).toEqual(["Orari"]);
-    seq.calm();
-    expect(at([60_000, 600_000])).toEqual(["Orari", "Orari"]);
-    expect(log).toEqual(["Ciao*", "Orari*"]);
-    expect(c.count).toBe(0);
   });
 
   it("the single line: brought by a hover when its delay ends, it counts as shown by itself", () => {

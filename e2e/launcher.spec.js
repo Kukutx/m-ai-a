@@ -388,7 +388,7 @@ for (const [name, theme] of [
   });
 }
 
-test("a line stays while the pointer is on the hint, then gets its full time", async ({ page, request }) => {
+test("a line stays while the pointer is on the hint; left, it goes a second later and no line or round comes after it", async ({ page, request }) => {
   const w = await town.widget(request, { teaserMode: "rotate", teaser: "Questions?", teaserDelay: 0 });
   await openPaused(page, w.id);
   await page.clock.runFor(4100);
@@ -397,10 +397,12 @@ test("a line stays while the pointer is on the hint, then gets its full time", a
   await page.clock.runFor(20_000);
   await expect(hintText(page)).toHaveText(Q1);
   await page.mouse.move(5, 5);
-  await page.clock.runFor(3900);
+  await page.clock.runFor(900);
   await expect(hintText(page)).toHaveText(Q1);
-  await page.clock.runFor(200);
-  await expect(hintText(page)).toHaveText(Q2);
+  await page.clock.runFor(300);
+  await expect(hint(page)).toHaveCount(0);
+  await page.clock.runFor(60_000);
+  await expect(hint(page)).toHaveCount(0);
 });
 
 test("the moving image plays at most 5 s on the tab's first page, not on hover, and stops once the chat was opened", async ({ page, request }) => {
@@ -471,16 +473,26 @@ test("the white circle and the ring follow the picture on the button, still or m
     }
 });
 
-test("under reduced motion: the greeting only, still, as today's hint, and no moving image", async ({ page, request }) => {
+test("under reduced motion: one line for its time, then the button's text back; nothing cycles; each hover the next line; no moving image", async ({ page, request }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const pictures = await buttonPictures(page);
   const w = await town.widget(request, { launcherStyle: "avatar-capsule", launcherLabel: "Ask the town", iconUrl: pictures.still, iconUrlAnimated: pictures.moving, teaserMode: "rotate", teaser: "Questions?", teaserDelay: 1 });
   await openPaused(page, w.id);
   await page.clock.runFor(1000);
   await expect(hintText(page)).toHaveText("Questions?");
-  await expect(hint(page)).toHaveAttribute("role", "status");
-  await page.clock.runFor(12_000);
+  await page.clock.runFor(3900);
   await expect(hintText(page)).toHaveText("Questions?");
+  // Its time over: gone at once (no exit), the button's text back, and nothing more by itself.
+  await page.clock.runFor(200);
+  await expect(page.locator(".ga-teaser")).toHaveCount(0);
+  await expect(launcher(page).locator(".ga-launcher-label")).toBeVisible();
+  await page.clock.runFor(60_000);
+  await expect(page.locator(".ga-teaser")).toHaveCount(0);
+  // A hover brings the next line, which stays under the pointer.
+  await launcher(page).hover();
+  await expect(hintText(page)).toHaveText(Q1);
+  await page.clock.runFor(30_000);
+  await expect(hintText(page)).toHaveText(Q1);
   await expect(launcher(page).locator("img")).toHaveAttribute("src", pictures.still);
   expect(pictures.requested.filter((u) => u.endsWith("/moving.svg"))).toEqual([]);
 });
@@ -1004,7 +1016,7 @@ test("the console: the help under the button text and the hint message follow th
   await form.getByLabel("How the hint shows").selectOption("rotate");
   await expect(hintHelp).toContainText("The first line of the rotating hint, before the suggested questions");
   await form.getByLabel("Show the hint message on hover").check();
-  await expect(hintHelp).toContainText("and the message shown while the pointer is on the button");
+  await expect(hintHelp).toContainText("the pointer or the keyboard focus on the button shows them in turn on every page");
   await form.getByLabel("How the hint shows").selectOption("");
   await expect(hintHelp).toContainText("and while the pointer is on the button");
   // The preview of the picture with text: its text on the page's side of the picture, in either corner.

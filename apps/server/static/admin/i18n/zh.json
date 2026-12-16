@@ -2432,7 +2432,7 @@
 "A button with text always shows the hint in the text's place.": "带文字的按钮总是在文字的位置显示提示。",
 "On a button with text it shows in the text's place; the text comes back when it ends.": "在带文字的按钮上，提示显示在文字的位置，提示结束后文字恢复。",
 "Show close button on hint": "显示提示语关闭按钮",
-"With focus on the widget, Esc dismisses the hint. Turned off, neither the hint nor the text beside a picture shows one; on touch screens a hint whose lines change keeps it, as nothing else stops them there.": "焦点在聊天组件内时，按 Esc 可关闭提示。关闭此项后，提示和图片旁的文字都不显示关闭按钮；在触摸屏上，轮播提示仍保留关闭按钮，因为在那里没有别的方式让它停下。",
+"With focus on the widget, Esc dismisses the hint. Turned off, neither the hint nor the text beside a picture shows one; on touch screens the hint keeps it, as a finger can neither hover over it nor press Esc.": "焦点在聊天组件内时，按 Esc 可关闭提示。关闭此项后，提示和图片旁的文字都不显示关闭按钮；在触摸屏上，提示仍保留关闭按钮，因为手指既不能悬停在上面，也不能按 Esc。",
 "Operator hours": "人工服务时间",
 "{0}: write a time such as 09:00 (24-hour clock).": "{0}：请填写 09:00 这样的时间（24 小时制）。",
 "{0}: the end must come after the start, on the same day. To stay open past midnight, end the day at 00:00 and start the next day at 00:00.": "{0}：结束时间必须晚于开始时间，且在同一天内。如需跨过午夜，请将当天的结束时间设为 00:00，并让次日从 00:00 开始。",

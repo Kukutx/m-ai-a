@@ -1109,7 +1109,7 @@ const ThemeExtras = {
   /**
    * The hint next to the button (1.0.48). `once` (absent): `teaser`, once per browser tab. `rotate`: `teaser`, then the
    * suggested questions in the visitor's language, 4 seconds each, then 8 seconds without, at most 3 rounds a page,
-   * until the visitor closes it or opens the chat; a click on a question asks it.
+   * until the visitor closes it, opens the chat or comes onto the button or the hint; a click on a question asks it.
    */
   teaserMode: z.enum(["once", "rotate"]).optional(),
   /**

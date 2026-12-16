@@ -1517,7 +1517,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
               field(tx("Hint position"), f.teaserPlacement, placementHelp),
             ),
             checkWithHint(f.teaserOnHover, tx("Show the hint message on hover"), tx("When the pointer is on the button, and when it has the keyboard focus: the same lines as the hint, in turn. When the pointer leaves it finishes its line and goes; Esc hides it at once. On for a picture button unless you turn it off: a picture alone does not say what it is.")),
-            checkWithHint(f.teaserClosable, tx("Show close button on hint"), tx("With focus on the widget, Esc dismisses the hint. Turned off, neither the hint nor the text beside a picture shows one; on touch screens a hint whose lines change keeps it, as nothing else stops them there.")),
+            checkWithHint(f.teaserClosable, tx("Show close button on hint"), tx("With focus on the widget, Esc dismisses the hint. Turned off, neither the hint nor the text beside a picture shows one; on touch screens the hint keeps it, as a finger can neither hover over it nor press Esc.")),
           ),
           group(
             tx("Position on the page"),

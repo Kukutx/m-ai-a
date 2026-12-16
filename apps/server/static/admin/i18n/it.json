@@ -2432,7 +2432,7 @@
 "A button with text always shows the hint in the text's place.": "Un pulsante con testo mostra sempre l'invito al posto del testo.",
 "On a button with text it shows in the text's place; the text comes back when it ends.": "Su un pulsante con testo compare al posto del testo, che torna quando l'invito finisce.",
 "Show close button on hint": "Mostra il pulsante di chiusura sull'invito",
-"With focus on the widget, Esc dismisses the hint. Turned off, neither the hint nor the text beside a picture shows one; on touch screens a hint whose lines change keeps it, as nothing else stops them there.": "Con il focus sul widget, Esc chiude l’invito. Se lo disattivi, né l’invito né il testo accanto all’immagine mostrano il pulsante di chiusura; sugli schermi touch l’invito a rotazione lo mantiene, perché lì nient’altro lo ferma.",
+"With focus on the widget, Esc dismisses the hint. Turned off, neither the hint nor the text beside a picture shows one; on touch screens the hint keeps it, as a finger can neither hover over it nor press Esc.": "Con il focus sul widget, Esc chiude l’invito. Se lo disattivi, né l’invito né il testo accanto all’immagine mostrano il pulsante di chiusura; sugli schermi touch l’invito lo mantiene, perché con un dito non si può passarci sopra né premere Esc.",
 "Operator hours": "Orari degli operatori",
 "{0}: write a time such as 09:00 (24-hour clock).": "{0}: scrivi un orario come 09:00 (formato 24 ore).",
 "{0}: the end must come after the start, on the same day. To stay open past midnight, end the day at 00:00 and start the next day at 00:00.": "{0}: la fine deve venire dopo l'inizio, nello stesso giorno. Per restare aperti oltre la mezzanotte, chiudi il giorno alle 00:00 e riapri il giorno dopo alle 00:00.",

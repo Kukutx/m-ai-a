@@ -145,6 +145,10 @@ border-radius:calc(${PILL_H}/2);${LINE};box-shadow:${PILL_SHADOW};align-items:ce
 transform-origin:${side} center;animation:ga-side-in .24s ${EASE};--ga-line-max:calc(${SIDE_MAX} - ${SIZE}/2 - 30px)}
 .ga-teaser-side.ga-x{--ga-line-max:calc(${SIDE_MAX} - ${SIZE}/2 - 60px)}
 .ga-teaser:not(.ga-teaser-side){--ga-line-max:calc(min(300px,100vw - 40px) - 23px)}
+@media (any-pointer:coarse){.ga-teaser .ga-teaser-close{position:relative;margin-inline-start:4px}
+.ga-teaser .ga-teaser-close::before{content:"";position:absolute;inset:-10px}}
+@supports selector(:has(a)){.ga-teaser-side:has(.ga-teaser-text:focus-visible){outline:2px solid var(--ga-focus,var(--ga-accent));outline-offset:3px}
+.ga-teaser-side .ga-teaser-text:focus-visible{outline:none}}
 .ga-teaser.ga-x:not(.ga-teaser-side){--ga-line-max:calc(min(300px,100vw - 40px) - 51px)}
 :host([data-ga-scheme=dark]) .ga-teaser.ga-teaser-side{${LINE};background-color:var(--ga-surface,#25272c)}
 .ga-teaser.ga-out{pointer-events:none;animation:ga-up-out .18s ease-in forwards}
@@ -288,9 +292,10 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   const lines = [greeting, ...questions].filter(Boolean);
   // The hint's lines: with the suggested questions (rotate), the greeting and those questions; else the greeting alone.
   const hintLines = t.teaserMode == "rotate" ? lines : lines.slice(0, greeting ? 1 : 0);
-  // Lines change by themselves only when there are two or more, and never under reduced motion (then one line shows
-  // until it goes, and each hover brings the next one).
-  const rotate = t.teaserMode == "rotate" && !reduce && hintLines.length > 1;
+  // Lines change by themselves only when there are two or more, and never under reduced motion: then one line shows for
+  // its time and goes (the button's text comes back), and each hover brings the next one, at once.
+  const rotate = t.teaserMode == "rotate" && hintLines.length > 1;
+  const moves = rotate && !reduce;
   // On hover (and keyboard focus), as the console says (teaserOnHover); absent, on a picture button only (a picture says
   // nothing by itself, also once its text's × has closed the text). The same lines as the rotation, going on from the
   // last one shown, also after the tab's own rotation has ended or was closed.
@@ -349,7 +354,7 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
    */
   function paint() {
     if (!moving) return;
-    const on = !still && canShow() && Date.now() < until;
+    const on = !still && !motion?.matches && canShow() && Date.now() < until;
     if (on && !moving.isConnected) {
       rest = launcher.querySelector(".ga-look-img");
       if (rest) {
@@ -400,10 +405,10 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
    */
   const texted = capsule || style == "pill";
   const beside = t.teaserPlacement == "beside" || texted;
-  // A close button unless the console turns it off. Lines that change by themselves on a screen that can be touched keep
-  // it (also a laptop with a touch screen, and one that becomes one): a finger cannot hover to pause them, so it is the
-  // way to stop them (WCAG 2.2.2), as Intercom keeps its × always visible on touch screens.
-  const closable = () => t.teaserClosable !== false || (rotate && !!touch?.matches);
+  // A close button unless the console turns it off. A screen that can be touched keeps it (also a laptop with a touch
+  // screen, and one that becomes one): a finger cannot hover to pause the lines, nor send Esc, so it is the way to stop
+  // them or a hint that stays (WCAG 2.2.2), as Intercom keeps its × always visible on touch screens.
+  const closable = () => t.teaserClosable !== false || !!touch?.matches;
   const own = hintLines.length > 0 && (t.teaserMode == "rotate" || hover || beside || t.teaserClosable === false);
   let hint: HTMLDivElement | null = null;
   let box: HTMLSpanElement | null = null;
@@ -428,7 +433,7 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   let veto = false;
   const asks = (i: number) => i > 0 || !greeting;
   const seq = hintSequence(
-    { lines: hintLines.length, auto: still || !own ? "none" : rotate ? "rotate" : "once", hover, moves: rotate, delay, line: LINE_MS, pause: PAUSE_MS, rounds: ROUNDS, leave: LEAVE_MS, last },
+    { lines: hintLines.length, auto: still || !own ? "none" : moves ? "rotate" : "once", hover, moves, delay, line: LINE_MS, pause: PAUSE_MS, rounds: ROUNDS, leave: LEAVE_MS, last, stays: !rotate },
     { show, hide, started: remember },
     { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id as number), now },
   );
@@ -470,7 +475,7 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     const h = (hint = document.createElement("div"));
     h.className = `ga-teaser${beside ? " ga-teaser-side" : ""}`;
     // A single line started by itself is a status message; lines that change are never read out one by one.
-    if (auto && !rotate) h.setAttribute("role", "status");
+    if (auto && !moves) h.setAttribute("role", "status");
     const body = document.createElement("button");
     body.type = "button";
     body.className = "ga-teaser-text";
@@ -708,8 +713,9 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   const onVisible = () => seq.freeze(document.visibilityState == "hidden");
   document.addEventListener("visibilitychange", onVisible);
   onVisible();
-  // Motion reduced meanwhile: nothing changes by itself any more. A screen that becomes touchable: the × comes.
-  const onMotion = () => motion?.matches && seq.calm();
+  // Motion reduced meanwhile: the moving image stops, and no line changes by itself any more. A screen that becomes
+  // touchable: the ×.
+  const onMotion = () => (paint(), motion?.matches && seq.calm());
   const onTouch = () => hint && closer(hint);
   motion?.addEventListener?.("change", onMotion);
   touch?.addEventListener?.("change", onTouch);
