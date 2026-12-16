@@ -921,8 +921,9 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       method: "post", path: "/v1/admin/sources/{id}/answers/import-file", tag: A, summary: "Import verified answers from a CSV file",
       description:
         `multipart/form-data with one \`file\` field: a CSV or TSV file of two columns, question and answer (up to ${ANSWERS_FILE_MAX_BYTES / 1024 / 1024} MB), ` +
-        "as spreadsheet apps save it: UTF-8 (a stray byte after its byte order mark read as Windows-1252), UTF-16 with its byte order mark, or " +
-        "Windows-1252; the separator (comma, semicolon, tab or `|`) is the one that gives two cells on most of the first rows; quoted cells may " +
+        "as spreadsheet apps save it: UTF-8 (a byte that is not UTF-8 after its byte order mark read as U+FFFD), UTF-16 with its byte order mark, or " +
+        "Windows-1252; the separator (comma, semicolon, tab or `|`) is the one that gives two cells on most of the first rows (on a tie, the one " +
+        "whose first cells end with a question mark, then the one whose first cells are shorter); quoted cells may " +
         "hold separators, quotes and line breaks (a question's other wordings). A first row naming the columns (Question/Answer, " +
         "Domanda/Risposta, Q/A, or id;domanda;risposta…) is skipped and says which columns are read, and a row with a cell past them is left " +
         "out; without one the first two are, and a row with more cells is left out. The apostrophe an export put before a formula-like cell is removed. The valid rows, up to " +

@@ -22,9 +22,9 @@ export class AnswersFileError extends Error {
 const notText = () => new AnswersFileError("file_binary", "the file is not text: save it as CSV and import it again");
 
 /**
- * The text of a file. UTF-16 by its byte order mark; UTF-8 by its byte order mark, a stray byte read as Windows-1252
- * (an apostrophe pasted from an older program); else UTF-8, else Windows-1252. A spreadsheet (.xlsx and .ods are ZIP
- * archives, old .xls files OLE documents) and a file mostly made of control characters are refused.
+ * The text of a file, decoded once: UTF-16 by its byte order mark; UTF-8 by its byte order mark (a byte that is not
+ * UTF-8 becomes U+FFFD); else UTF-8, else Windows-1252. A spreadsheet (.xlsx and .ods are ZIP archives, old .xls files
+ * OLE documents) and a file mostly made of control characters or bytes that are not text are refused.
  */
 export function answersFileText(bytes: Uint8Array): string {
   if (!bytes.length) throw new AnswersFileError("file_empty", "the file is empty");
@@ -35,12 +35,13 @@ export function answersFileText(bytes: Uint8Array): string {
   let text: string;
   if (starts(0xff, 0xfe)) text = new TextDecoder("utf-16le").decode(bytes);
   else if (starts(0xfe, 0xff)) text = new TextDecoder("utf-16be").decode(bytes);
+  else if (bytes.includes(0)) throw notText();
+  else if (starts(0xef, 0xbb, 0xbf)) text = new TextDecoder("utf-8").decode(bytes);
   else {
-    if (bytes.includes(0)) throw notText();
     try {
       text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch {
-      text = starts(0xef, 0xbb, 0xbf) ? utf8WithStrayBytes(bytes) : new TextDecoder("windows-1252").decode(bytes);
+      text = new TextDecoder("windows-1252").decode(bytes);
     }
   }
   // Text has few control characters; a file that is mostly made of them is something else.
@@ -52,31 +53,6 @@ export function answersFileText(bytes: Uint8Array): string {
   }
   if (odd > sample.length * 0.02) throw notText();
   return text.replace(/^\uFEFF/, "");
-}
-
-/** UTF-8 whose bytes that do not form a UTF-8 character are each read as Windows-1252. */
-function utf8WithStrayBytes(bytes: Uint8Array): string {
-  const utf8 = new TextDecoder("utf-8");
-  const cp1252 = new TextDecoder("windows-1252");
-  const out: string[] = [];
-  let from = 0;
-  for (let i = 0; i < bytes.length; ) {
-    const b = bytes[i]!;
-    const size = b < 0x80 ? 1 : b >= 0xc2 && b <= 0xdf ? 2 : b >= 0xe0 && b <= 0xef ? 3 : b >= 0xf0 && b <= 0xf4 ? 4 : 0;
-    let ok = size > 0 && i + size <= bytes.length;
-    for (let k = 1; ok && k < size; k++) ok = (bytes[i + k]! & 0xc0) === 0x80;
-    // Overlong forms and surrogates are not UTF-8 either.
-    const next = bytes[i + 1]!;
-    if (ok && ((b === 0xe0 && next < 0xa0) || (b === 0xed && next >= 0xa0) || (b === 0xf0 && next < 0x90) || (b === 0xf4 && next >= 0x90))) ok = false;
-    if (ok) {
-      i += size;
-      continue;
-    }
-    out.push(utf8.decode(bytes.subarray(from, i)), cp1252.decode(bytes.subarray(i, i + 1)));
-    from = ++i;
-  }
-  out.push(utf8.decode(bytes.subarray(from)));
-  return out.join("");
 }
 
 /** A record of the file: its cells, `row` as a spreadsheet numbers it (the first is 1) and `line`, the file line it starts on. */
@@ -101,20 +77,28 @@ const filled = (cells: string[]) => {
 
 /**
  * The separator of a CSV or TSV text: the one that gives two cells, a question and an answer, on most of the first
- * records (an Italian Excel file separates with ";" and leaves a question's commas unquoted). When none does, or two do
- * alike, the one found most in the first record, outside quoted cells.
+ * records (an Italian Excel file separates with ";" and leaves a question's commas unquoted). Of two that do alike,
+ * the one whose first cells end with a question mark on more records ("Q?,A; B" and "Q, and where?;A"), then the one
+ * whose first cells are shorter, then the one found most in the first record outside quoted cells. When none gives two
+ * cells, the one found most in the first record.
  */
 export function guessSeparator(text: string): string {
   const sample = text.slice(0, 64 * 1024);
-  const pairs = new Map<string, number>();
+  const score = new Map<string, { two: number; asks: number; length: number }>();
   for (const sep of SEPARATORS) {
-    let n = 0;
+    let read = 0;
     let two = 0;
+    let asks = 0;
+    let length = 0;
     for (const r of records(sample, sep)) {
-      if (n++ === GUESS_RECORDS) break;
+      if (read === GUESS_RECORDS) break;
+      read++;
       if (filled(r.cells) === 2) two++;
+      const first = r.cells[0]!.trim();
+      if (/[?\uFF1F]$/.test(first)) asks++;
+      length += first.length;
     }
-    pairs.set(sep, two);
+    score.set(sep, { two, asks, length: read ? length / read : 0 });
   }
   const counts: Record<string, number> = { "\t": 0, ";": 0, ",": 0, "|": 0 };
   for (let i = 0, quoted = false; i < sample.length; i++) {
@@ -123,11 +107,13 @@ export function guessSeparator(text: string): string {
     else if (!quoted && (ch === "\n" || ch === "\r")) break;
     else if (!quoted && ch in counts) counts[ch]!++;
   }
-  const best = Math.max(...pairs.values());
-  const [sep, most] = SEPARATORS.filter((s) => !best || pairs.get(s) === best)
-    .map((s) => [s, counts[s]!] as const)
-    .sort((a, b) => b[1] - a[1])[0]!;
-  return most || best ? sep : ",";
+  const of = (sep: string) => score.get(sep)!;
+  const best = Math.max(...SEPARATORS.map((sep) => of(sep).two));
+  if (!best) {
+    const [sep, most] = SEPARATORS.map((s) => [s, counts[s]!] as const).sort((a, b) => b[1] - a[1])[0]!;
+    return most ? sep : ",";
+  }
+  return SEPARATORS.filter((sep) => of(sep).two === best).sort((a, b) => of(b).asks - of(a).asks || of(a).length - of(b).length || counts[b]! - counts[a]!)[0]!;
 }
 
 /** Records of a CSV or TSV text; quoted cells may hold separators, quotes and line breaks. The separator is guessed. */

@@ -63,10 +63,43 @@ describe("a file of verified answers", () => {
     expect(answersFileText(utf16be("Città?\tSì\n"))).toBe("Città?\tSì\n");
     // "Città?;Sì €" as an older Excel saves it (Windows-1252), not valid UTF-8.
     expect(answersFileText(new Uint8Array([0x43, 0x69, 0x74, 0x74, 0xe0, 0x3f, 0x3b, 0x53, 0xec, 0x20, 0x80]))).toBe("Città?;Sì €");
-    // UTF-8 by its byte order mark with one stray Windows-1252 apostrophe pasted in: the rest stays UTF-8, the header too.
-    const stray = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8("question;answer\nDov"), 0x92, ...utf8("è?;Qui\n")]);
-    expect(answersFileText(stray)).toBe("question;answer\nDov’è?;Qui\n");
-    expect(readAnswersFile(stray).ok.map((r) => r.question)).toEqual(["Dov’è?"]);
+    // UTF-8 by its byte order mark, decoded once: a stray byte (a Windows-1252 apostrophe pasted in) becomes U+FFFD, the
+    // rest stays UTF-8.
+    const answer = "All'anagrafe, dal lunedì al venerdì, dalle 9 alle 12, il giovedì anche dalle 15 alle 17.";
+    const stray = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8("question;answer\nDov"), 0x92, ...utf8(`è l'ufficio?;${answer}\n`)]);
+    expect(answersFileText(stray)).toBe(`question;answer\nDov\uFFFDè l'ufficio?;${answer}\n`);
+    expect(readAnswersFile(stray).ok.map((r) => r.question)).toEqual(["Dov\uFFFDè l'ufficio?"]);
+  });
+
+  it("reads the worst 5 MB files in well under a second", () => {
+    const MB5 = 5 * 1024 * 1024;
+    const time = (bytes: Uint8Array) => {
+      const t = performance.now();
+      try {
+        readAnswersFile(bytes);
+      } catch (err) {
+        if (!(err instanceof AnswersFileError)) throw err;
+      }
+      return performance.now() - t;
+    };
+    const fill = (head: number[], unit: number[]) => {
+      const b = new Uint8Array(MB5);
+      b.set(head);
+      for (let i = head.length; i < MB5; i++) b[i] = unit[(i - head.length) % unit.length]!;
+      return b;
+    };
+    const times = {
+      // A byte order mark, then bytes that are not UTF-8 everywhere (a’a’… read as Windows-1252 before 1.0.52).
+      bomStray: time(fill([0xef, 0xbb, 0xbf], [0x61, 0x92, 0x61, 0x92, 0x61, 0x92, 0x0a])),
+      // No byte order mark and not UTF-8: Windows-1252, a short row per line.
+      cp1252Rows: time(fill([], [0x51, 0x92, 0x3b, 0x41, 0x0a])),
+      // Rows of one cell, all left out.
+      oneCellRows: time(fill([], [0x78, 0x0a])),
+      // A quotation mark never closed, then line ends.
+      unclosed: time(fill([0x22], [0x0d, 0x0a])),
+    };
+    // Measured about 0.1-0.4 s each on a laptop; the bound leaves room for a busy test machine.
+    for (const [file, ms] of Object.entries(times)) expect(ms, file).toBeLessThan(2000);
   });
 
   it("refuses an empty file, a spreadsheet and what is not text", () => {
@@ -86,6 +119,12 @@ describe("a file of verified answers", () => {
     expect(sep("q|a\n")).toEqual(["q", "a"]);
     expect(sep('"a; b; c",d\n')).toEqual(["a; b; c", "d"]);
     expect(sep("one cell\n")).toEqual(["one cell"]);
+    // Comma and semicolon both give two cells: the one whose first cell is a question, else the shorter first cell.
+    expect(sep("Orari?,Lun-Ven 9-12; Sab 9-11\n")).toEqual(["Orari?", "Lun-Ven 9-12; Sab 9-11"]);
+    expect(sep("Q?,A; B\n")).toEqual(["Q?", "A; B"]);
+    expect(sep("Quali documenti servono, e dove?;All'anagrafe\n")).toEqual(["Quali documenti servono, e dove?", "All'anagrafe"]);
+    expect(sep("Quali documenti servono, e dove？;All'anagrafe\n")).toEqual(["Quali documenti servono, e dove？", "All'anagrafe"]);
+    expect(sep("Orari,Lun-Ven 9-12; Sab 9-11\n")).toEqual(["Orari", "Lun-Ven 9-12; Sab 9-11"]);
     // As Italian Excel saves it: ";" separates, and a first question with commas is not quoted.
     const { ok } = readAnswersFile(utf8("Quali documenti servono, e dove si portano, per la carta?;All'anagrafe, con foto\nOrari?;Dalle 9 alle 12\n"));
     expect(ok.map((r) => [r.question, r.answer])).toEqual([
