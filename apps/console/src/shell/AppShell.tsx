@@ -88,16 +88,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** The organisation's mark and name, else the installation's, else the product's name (brandName, brandLogos); with no logo, the name alone. */
-function Brand({ me }: { me: Me }) {
+/**
+ * The organisation's mark and name, else the installation's, else the product's name (brandName, brandLogos); with no
+ * logo, the name alone. In the menu the name and the subtitle wrap, so they show whole at any length and text size (each
+ * has at most 60 characters). In the phone bar (`compact`) each keeps one line, the whole text as its tooltip; the menu,
+ * one tap away, shows them whole.
+ */
+function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const { t } = useI18n();
   const name = brandName(me.brand);
+  const subtitle = me.brand.subtitle ?? t("Admin console");
+  const line = compact ? "truncate" : "wrap-anywhere";
   return (
     <div className="flex min-w-0 items-center gap-2">
       <BrandMark sources={brandLogos(me.brand)} className="size-8.5" />
       <div className="grid min-w-0 leading-tight">
-        <span className="truncate font-heading text-lg font-bold text-heading">{name}</span>
-        <span className="truncate text-xs text-muted-foreground">{me.brand.subtitle ?? t("Admin console")}</span>
+        <span className={`${line} font-heading text-lg font-bold text-heading`} title={compact ? name : undefined}>
+          {name}
+        </span>
+        <span className={`${line} text-xs text-muted-foreground`} title={compact ? subtitle : undefined}>
+          {subtitle}
+        </span>
       </div>
     </div>
   );
@@ -111,7 +122,7 @@ function PhoneBar({ me }: { me: Me }) {
     <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 sm:px-6 md:hidden">
       <SidebarTrigger className="-ml-1" aria-label={t("Open the menu")} />
       <Separator orientation="vertical" className="data-[orientation=vertical]:h-5" />
-      <Brand me={me} />
+      <Brand me={me} compact />
     </header>
   );
 }

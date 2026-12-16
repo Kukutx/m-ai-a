@@ -1,0 +1,68 @@
+// The new console's name in the menu and the phone bar at any length (1.0.52): an organization's name of 60 characters
+// (the longest it can be) shows whole in the menu at 1366 × 768 with text at 125 %, and on a 390 px phone the bar keeps
+// it on one line with the whole name as its tooltip while the menu shows it whole.
+import { clearSignInLimits, expect, seed, test } from "./helpers.js";
+import { preview } from "./preview.js";
+
+const NAME = "Comune di San Valentino in Abruzzo Citeriore e Valle Peligna";
+const admin = (request, method, path, data) => request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed(preview.state).adminKey}` }, data });
+
+test.beforeEach(() => clearSignInLimits(preview.database));
+
+/** Opens the console at 125 % text, signed in with the admin key. */
+async function open(page, context) {
+  await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+  await page.goto("/console/");
+  const field = page.locator("#signin-key");
+  const keyWay = page.getByRole("button", { name: "Sign in with the admin key" });
+  await expect(field.or(keyWay).first()).toBeVisible();
+  if (!(await field.isVisible())) await keyWay.click();
+  await field.fill(seed(preview.state).adminKey);
+  await field.press("Enter");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+}
+
+/** Whether all of an element's text is on screen: nothing cut at its edges, and inside the menu's width. */
+const whole = (locator) =>
+  locator.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const menu = el.closest("[data-sidebar=sidebar]")?.getBoundingClientRect();
+    return el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight && (!menu || box.right <= menu.right);
+  });
+
+test.describe("a 60-character name", () => {
+  test.beforeAll(async ({ request }) => {
+    expect(NAME).toHaveLength(60);
+    expect((await admin(request, "PATCH", "/settings", { brand: { name: NAME } })).status()).toBe(200);
+  });
+  test.afterAll(async ({ request }) => {
+    expect((await admin(request, "PATCH", "/settings", { brand: { name: null } })).status()).toBe(200);
+  });
+
+  test("shows whole in the menu on a laptop at 125 % text", async ({ page, context }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await open(page, context);
+    const brand = page.locator("[data-sidebar=header]");
+    const name = brand.getByText(NAME, { exact: true });
+    await expect(name).toBeVisible();
+    expect(await whole(name)).toBe(true);
+    expect(await whole(brand.getByText("Admin console", { exact: true }))).toBe(true);
+  });
+
+  test.describe("on a phone", () => {
+    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+
+    test("keeps one line in the bar with the whole name as its tooltip, and shows it whole in the menu", async ({ page, context }) => {
+      await open(page, context);
+      const bar = page.locator("header", { has: page.getByRole("button", { name: "Open the menu" }) });
+      const name = bar.getByText(NAME, { exact: true });
+      await expect(name).toHaveAttribute("title", NAME);
+      // One line, so the bar keeps its height.
+      expect(await name.evaluate((el) => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) * 1.2)).toBe(true);
+      await bar.getByRole("button", { name: "Open the menu" }).click();
+      const inMenu = page.locator("[data-sidebar=header]").getByText(NAME, { exact: true });
+      await expect(inMenu).toBeVisible();
+      expect(await whole(inMenu)).toBe(true);
+    });
+  });
+});
