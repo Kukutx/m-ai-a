@@ -1,4 +1,5 @@
 import { addOverlays, bilingualWidget, expect, expectAccessible, seed, test, widgetOnTop } from "./helpers.js";
+import { answerWithReplies, expectInOrder, partsOf } from "./answer-parts.js";
 
 // The widget as a visitor meets it on a website: the demo page embeds the seeded widget with the
 // real loader. The server has no model provider, so answers quote the seeded knowledge.
@@ -29,6 +30,29 @@ for (const colorScheme of ["light", "dark"]) {
     await expect(page.locator(".ga-msg-assistant").last()).toContainText(/script/i);
   });
 }
+
+test("the line under an answer shows right under its words, its place kept; the quick replies end at the visitor's edge", async ({ page }) => {
+  const answer = await answerWithReplies(page);
+  const meta = answer.locator(".ga-meta");
+  // messageMetaShow "hover", the default: away from the answer the line is not seen, and its place is kept.
+  await page.mouse.move(0, 0);
+  await expect(meta).toHaveCSS("opacity", "0");
+  const away = await partsOf(answer);
+  expectInOrder(away);
+  // The pointer on the words shows it where it was: nothing moves, and it is not under the quick replies.
+  await answer.locator(".ga-content p").first().hover({ position: { x: 4, y: 4 } });
+  await expect(meta).toHaveCSS("opacity", "1");
+  expect(await partsOf(answer)).toEqual(away);
+  // The same for the keyboard: the focus in the answer shows it.
+  await page.mouse.move(0, 0);
+  await expect(meta).toHaveCSS("opacity", "0");
+  await answer.locator(".ga-actions button").first().focus();
+  await expect(meta).toHaveCSS("opacity", "1");
+  // Quick replies on the visitor's side: one right edge, none wider than the visitor's own message may be (85 %).
+  const { replies, width } = away;
+  expect(new Set(replies.map((r) => r.right)).size).toBe(1);
+  for (const r of replies) expect(r.right - r.left).toBeLessThanOrEqual(Math.ceil(width * 0.85));
+});
 
 test("shows a person taking over while the chat is open, with no request and no reload", async ({ page, request }) => {
   const { widgetId, adminKey } = seed();

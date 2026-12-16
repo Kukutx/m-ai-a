@@ -195,13 +195,11 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-meta{display:flex;align-items:baseline;gap:6px;margin-top:4px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted);white-space:nowrap}
 .ga-meta b{font-weight:400}
 /* messageMetaShow "hover" (1.0.50, the default): the line shows when the pointer, the keyboard focus or a tap reaches the
-   message, laid over the space under the whole message (the space is its height), so nothing moves when it comes; still
-   read by screen readers. A reply by a person on the team and a question not sent keep theirs in view. */
-:host([data-ga-meta-show=hover]) .ga-msg{position:relative;margin-bottom:calc(var(--ga-fs-xs) * 1.3 + 8px)}
-:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){position:absolute;top:100%;inset-inline:0;margin-top:2px;opacity:0;pointer-events:none;transition:opacity .15s ease}
-:host([data-ga-meta-show=hover]) .ga-msg-user .ga-meta:not(.ga-meta-keep){justify-content:flex-end}
-:host([data-ga-meta-show=hover]) .ga-with-icon .ga-meta:not(.ga-meta-keep){inset-inline-start:38px}
-:host([data-ga-meta-show=hover]) :is(.ga-msg:hover,.ga-msg:focus-within,.ga-msg.ga-meta-on) .ga-meta{opacity:1}
+   message, in the place it has with "always" (right under the words, before the sources, the buttons and the quick
+   replies), its space kept there, so nothing moves when it comes; still read by screen readers. A reply by a person on the
+   team and a question not sent keep theirs in view. */
+:host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){opacity:0;pointer-events:none;transition:opacity .15s ease}
+:host([data-ga-meta-show=hover]) :is(.ga-msg:hover,.ga-msg:focus-within,.ga-msg.ga-meta-on) .ga-meta{opacity:1;pointer-events:auto}
 /* The same for the copy and rating buttons of earlier answers (as in ChatGPT and Claude): in place, so nothing moves;
    the latest answer keeps them in view. A button reached with the keyboard shows them. */
 :host([data-ga-meta-show=hover]) .ga-msg:not(:last-child)>.ga-actions{opacity:0;pointer-events:none;transition:opacity .15s ease}
@@ -451,10 +449,11 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-resume .ga-btn{min-height:36px}
 .ga-busy .ga-links{align-self:stretch;margin-top:2px}
 .ga-author-dot{flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--ga-accent-ui,var(--ga-accent))}
-/* Related questions as quick replies (1.0.50): small chips that wrap, at most 3, in every preset. */
+/* Related questions as quick replies (1.0.50): small chips that wrap, at most 3, in every preset; on the visitor's side and
+   at most as wide as the visitor's own message (the bubble's 85%), so a long one wraps there and every one ends at one edge. */
 .ga-followups{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:12px}
 .ga-followups-label{font-size:var(--ga-label-size);font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
-.ga-followup{max-width:100%;text-align:start;font:inherit;font-size:var(--ga-fs-sm);line-height:1.35;color:var(--ga-accent-link);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-bubble);padding:8px 14px;cursor:pointer}
+.ga-followup{max-width:85%;text-align:start;font:inherit;font-size:var(--ga-fs-sm);line-height:1.35;color:var(--ga-accent-link);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-bubble);padding:8px 14px;cursor:pointer}
 .ga-followup:hover{background:var(--ga-surface-2);border-color:var(--ga-accent-ui,var(--ga-accent))}
 /* help center tabs (Home, Messages, Help) */
 .ga-tabs{display:flex;flex:none;border-top:1px solid var(--ga-border);padding:4px 8px calc(4px + env(safe-area-inset-bottom,0px));background:var(--ga-bg)}
@@ -543,7 +542,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-start .ga-greet h2{margin:0;font:inherit;letter-spacing:normal;color:inherit;text-wrap:pretty}
 .ga-start .ga-intro{margin:0;color:inherit}
 :host .ga-start .ga-suggestions{flex-direction:row;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:0}
-:host .ga-start .ga-suggestion{display:block;max-width:100%;font-size:var(--ga-fs-sm);line-height:1.35;color:var(--ga-accent-link);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-bubble);padding:8px 14px;text-decoration:none}
+:host .ga-start .ga-suggestion{display:block;max-width:85%;font-size:var(--ga-fs-sm);line-height:1.35;color:var(--ga-accent-link);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-bubble);padding:8px 14px;text-decoration:none}
 @media (hover:hover){:host .ga-start .ga-suggestion:hover{background:var(--ga-surface-2);border-color:var(--ga-accent-ui,var(--ga-accent));text-decoration:none}}
 /* A soft box, no coloured rule (1.0.50: the rule made every answer loud). */
 :host([data-ga-messages=boxed]) :is(.ga-msg-assistant,.ga-greet) .ga-content{background:var(--ga-surface);padding:10px 14px;border-radius:var(--ga-radius-md)}

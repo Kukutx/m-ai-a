@@ -3557,7 +3557,12 @@ describe("a calm panel (1.0.50)", () => {
     expect(w.host.getAttribute("data-ga-meta-show")).toBe("hover");
     // Still there for screen readers, out of the way for the eye (styles.ts).
     expect(w.$$(".ga-meta").map((e) => e.className)).toEqual(["ga-meta", "ga-meta"]);
-    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){position:absolute");
+    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){opacity:0;");
+    // In the place it has with "always": right under the words, before the sources, the buttons and the quick replies,
+    // not laid under the whole message (e2e/widget.spec.js measures it in a browser).
+    const parts = [...w.$(".ga-msg-assistant")!.children].map((e) => e.className.split(" ")[0]).filter((c) => c != "ga-sr");
+    expect(parts.slice(parts.indexOf("ga-content"))).toEqual(["ga-content", "ga-meta", "ga-sources", "ga-actions", "ga-followups"]);
+    expect(STYLES).not.toMatch(/ga-meta[^{}]*\{[^}]*position:absolute/);
     w.handle.destroy();
     const v = mount("institutional", { messageMetaShow: "always" }, answered());
     await asked(v);

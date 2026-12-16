@@ -1,4 +1,5 @@
 import { addOverlays, bilingualWidget, expect, expectAccessible, openPage, seed, signIn, test, title, widgetOnTop } from "./helpers.js";
+import { answerWithReplies, expectInOrder, partsOf } from "./answer-parts.js";
 
 test("uses the menu drawer on a phone", async ({ page }) => {
   await signIn(page);
@@ -65,4 +66,25 @@ test("the language menu on a phone: inside the screen, and the choice applies at
   } finally {
     await remove();
   }
+});
+
+test("a tap on an answer shows its line right under the words, not under its quick replies; a tap on another message moves it", async ({ page }) => {
+  const answer = await answerWithReplies(page);
+  const meta = answer.locator(".ga-meta");
+  await expect(meta).toHaveCSS("opacity", "0");
+  const before = await partsOf(answer);
+  await answer.locator(".ga-content p").first().tap({ position: { x: 4, y: 4 } });
+  await expect(meta).toHaveCSS("opacity", "1");
+  const shown = await partsOf(answer);
+  expect(shown).toEqual(before);
+  expectInOrder(shown);
+  // The visitor's question shows its own line, under its bubble; the answer's goes.
+  const question = page.locator(".ga-msg-user").last();
+  await question.locator(".ga-bubble").tap();
+  await expect(meta).toHaveCSS("opacity", "0");
+  await expect(question.locator(".ga-meta")).toHaveCSS("opacity", "1");
+  const [bubble, line] = await Promise.all([question.locator(".ga-bubble").boundingBox(), question.locator(".ga-meta").boundingBox()]);
+  expect(line.y).toBeGreaterThanOrEqual(bubble.y + bubble.height);
+  expect(line.y - (bubble.y + bubble.height)).toBeLessThan(12);
+  expect(Math.round(line.x + line.width)).toBe(Math.round(bubble.x + bubble.width));
 });
