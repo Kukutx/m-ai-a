@@ -54,6 +54,10 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/assistants/{id}/suggestions",
   "GET /v1/admin/assistants/{id}/versions/{version}",
   "GET /v1/admin/capacity",
+  // Channels (1.0.52): the adapters' manifests, and each connection's settings, which secrets are set and its figures; no
+  // visitor text and no person's address. Generated values (a verify token, a signing secret) only with config:write.
+  "GET /v1/admin/channels",
+  "GET /v1/admin/channels/adapters",
   // No visitor text: the installation language, interface languages and a new assistant's built-in texts.
   "GET /v1/admin/defaults",
   "GET /v1/admin/eval-runs/{id}",
@@ -107,6 +111,7 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/webhooks/{id}/deliveries",
   "GET /v1/admin/widgets",
   "GET /v1/admin/widgets/{id}",
+  "GET /v1/admin/widgets/{id}/channel",
   "GET /v1/admin/widgets/{id}/readiness",
   "GET /v1/admin/widgets/{id}/snippet",
   "POST /v1/admin/logout",
@@ -193,6 +198,7 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
     const kind = { assistants: "assistant", widgets: "widget", sources: "source", actions: "action", playbooks: "playbook", "mcp-servers": "mcp", webhooks: "webhook", evals: "eval", "eval-runs": "evalRun", insights: "topic" }[first] ?? first;
     let out = rel.replace("{id}", id(kind)).replace("{version}", "1");
     if (rel.startsWith("/sources/{id}/answers")) out = rel.replace("{id}", id("answersSource"));
+    if (rel === "/widgets/{id}/channel") out = `/widgets/${id("channel")}/channel`;
     const query: Record<string, string> = {
       "/assistants/{id}/search": "?q=carta",
       "/model-connections/location": "?provider=openai-compatible&baseUrl=https%3A%2F%2Fapi.example.com%2Fv1",
@@ -227,6 +233,8 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
     ids.assistant = assistant.id;
     const w = await admin("POST", "/widgets", { assistantId: assistant.id, name: "Sito", allowedOrigins: [ORIGIN] }, 201);
     ids.widget = w.widget.id;
+    ids.channel = (await admin("POST", "/widgets", { kind: "channel", assistantId: assistant.id, name: "Bot" }, 201)).widget.id;
+    await admin("PUT", `/widgets/${ids.channel}/channel`, { provider: "simulator" }, 200);
     ids.action = (await admin("POST", "/actions", { name: "order_status", title: "Order", description: "Look up an order", url: "https://shop.example/o" }, 201)).id;
     ids.playbook = (await admin("POST", "/playbooks", { name: "refund_request", title: "Refunds", description: "When a customer asks for money back.", instructions: "1. Ask for the order number." }, 201)).id;
     ids.mcp = (await admin("POST", "/mcp-servers", { name: "docs", title: "Docs", url: "http://127.0.0.1:9/mcp" }, 201)).id;
@@ -364,6 +372,17 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
         if (res.status !== 200) failed.push(`${r.path} → ${res.status} ${JSON.stringify(res.body)}`);
       }
       expect(failed).toEqual([]);
+    });
+
+    it("reads a channel's connection without its generated values, which only those who may change it get, on asking", async () => {
+      const seen = await viewer("GET", `/widgets/${ids.channel}/channel`);
+      expect(seen.body).toMatchObject({ provider: "simulator" });
+      expect(seen.body).not.toHaveProperty("generated");
+      expect((await viewer("GET", "/channels")).body.items.find((x: { widget: { id: string } }) => x.widget.id === ids.channel).connection).not.toHaveProperty("generated");
+      expect((await viewer("POST", `/widgets/${ids.channel}/channel/reveal`)).status).toBe(403);
+      const admin = as("admin");
+      expect((await admin("GET", `/widgets/${ids.channel}/channel`)).body).not.toHaveProperty("generated");
+      expect((await admin("POST", `/widgets/${ids.channel}/channel/reveal`)).body.generated.secret).toMatch(/\S{16,}/);
     });
 
     it("refuses every other admin route with 403, before reading the request", async () => {

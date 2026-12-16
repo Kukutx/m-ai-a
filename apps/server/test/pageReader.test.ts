@@ -14,6 +14,17 @@ import { toSearchText } from "../src/knowledge/tokenize.js";
 const site = "https://comune.example.it";
 
 /**
+ * Milliseconds of CPU time this thread spends in `read`, for the bounds on reading time. Not the clock's time: on a busy
+ * machine that also counts the time other processes held the CPU (a 2-second bound once measured 2.1 s that way),
+ * which says nothing of the code.
+ */
+const cpu = (since?: NodeJS.CpuUsage) => process.threadCpuUsage(since);
+const cpuMs = (since: NodeJS.CpuUsage) => {
+  const used = cpu(since);
+  return (used.user + used.system) / 1000;
+};
+
+/**
  * An office page as some municipal templates build it: one `<div>` inside the details is never closed, the
  * share and actions buttons open menus without an ARIA role, the booking link sits in a sidebar, one heading is empty.
  */
@@ -631,13 +642,13 @@ describe("stray end tags", () => {
 /**
  * Reading runs on the server's event loop, so a page or sitemap that takes long holds every chat on the instance.
  * Each bound is about four times the test's own time on an idle machine or more, so that a busy one passes, and below
- * the time of the code it guards.
+ * the time of the code it guards; the time is the CPU time spent reading (`cpuMs`).
  */
 describe("reading time", () => {
   const ms = (read: () => void) => {
-    const t = performance.now();
+    const t = cpu();
     read();
-    return performance.now() - t;
+    return cpuMs(t);
   };
   const page = (body: string) => `<!doctype html><html><head><title>t</title></head><body><main>${body}</main></body></html>`;
   const repeat = (n: number, item: (i: number) => string) => Array.from({ length: n }, (_, i) => item(i)).join("");
@@ -896,25 +907,25 @@ describe("very large pages", () => {
     expect(doc).toMatchObject({ canonical: `${site}/prezzi`, noindex: true, published: "2026-03-01" });
     expect(doc.text).toContain("Ultima riga");
     // Comments never closed are text, measured in time.
-    const t = performance.now();
+    const t = cpu();
     expect(cutHtml(`<p>x${"<!--x".repeat(400_000)}`).cut).toBe(false);
-    expect(performance.now() - t).toBeLessThan(500);
+    expect(cpuMs(t)).toBeLessThan(500);
   });
 
   it("reads in time end tags that close no open element, and comments or CDATA sections never closed", async () => {
     const read = (body: string) => extractDocument(Buffer.from(`<html><body><main><p>Inizio della pagina.</p>${body}</main></body></html>`), { contentType: "text/html", name: "p.html" });
     for (const body of [`${"<b>".repeat(50_000)}${"</x>".repeat(10_000)}`, `${"<b>".repeat(50_000)}${"</body>".repeat(20_000)}`, `<p>x${"<!--x".repeat(100_000)}`, `<p>x${"<![CDATA[x".repeat(100_000)}`]) {
-      const t = performance.now();
+      const t = cpu();
       const doc = await read(body);
-      expect(performance.now() - t).toBeLessThan(2000);
+      expect(cpuMs(t)).toBeLessThan(2000);
       expect(doc.text.startsWith("Inizio della pagina.")).toBe(true);
     }
   });
 
   it("reads a page of very many elements in time", async () => {
-    const t = performance.now();
+    const t = cpu();
     const doc = await extractDocument(Buffer.from(`<html><body><main><p>Inizio della pagina.</p>${"<br>".repeat(1_000_000)}</main></body></html>`), { contentType: "text/html", name: "p.html" });
-    expect(performance.now() - t).toBeLessThan(2000);
+    expect(cpuMs(t)).toBeLessThan(2000);
     expect(doc.text).toBe("Inizio della pagina.");
   });
 });

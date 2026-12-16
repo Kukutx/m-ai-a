@@ -170,6 +170,8 @@ describe.skipIf(!DB)("platform API and secret rotation (postgres)", () => {
     const report = await rotateSecrets(sql, during.s.secretsKey);
     expect(report.map((r) => [r.table, r.rotated > 0, r.unreadable])).toEqual([
       ["widgets", true, 0], ["actions", true, 0], ["webhooks", true, 0], ["mcp_servers", false, 0], ["sso_configs", false, 0], ["model_connections", true, 0], ["knowledge_sources", true, 0],
+      // Channel connections' tokens and secrets (none in this test; channels.test.ts rotates one).
+      ["channel_connections", false, 0],
       // Authenticator secrets of console users (none in this test).
       ["console_users", false, 0],
     ]);

@@ -23,8 +23,11 @@ import { createServices, type Services } from "../src/services.js";
 type Spec = RouteSpec<z.ZodType | undefined, z.ZodType | undefined>;
 const name = (r: { method: string; path: string }) => `${r.method.toUpperCase()} ${r.path}`;
 
-/** Fields that hand out a way in, when they hold text. */
-const CREDENTIALS = new Set(["key", "adminKey", "apiKey", "token", "secret", "identitySecret", "clientSecret", "password", "recoveryCodes", "codes", "uri", "qrSvg"]);
+/**
+ * Fields that hand out a way in, when they hold text. `generated`: a channel's values made by the server, by field name
+ * (a verify token that alone can let a gateway's calls in, a signing secret that plays incoming messages).
+ */
+const CREDENTIALS = new Set(["key", "adminKey", "apiKey", "token", "secret", "identitySecret", "clientSecret", "password", "recoveryCodes", "codes", "uri", "qrSvg", "generated"]);
 
 /** Where a call changes who can sign in, or how (the admin API and the platform API, not reading). */
 const ACCESS = /^\/v1\/(?:admin\/(?:keys|users|sso|me\/(?:password|totp|passkeys|recovery-codes|sessions)|settings$|session\/|logout$)|platform\/)/;
@@ -109,13 +112,15 @@ function filesUnder(dir: string): string[] {
   }
 }
 
-/** The text fields of a JSON schema, by name, at any depth. */
+/** The text fields of a JSON schema, by name, at any depth: a text, a list of texts, or texts by name (a record). */
 function textFields(schema: unknown, out = new Set<string>(), seen = new Set<unknown>()): Set<string> {
   if (!schema || typeof schema !== "object" || seen.has(schema)) return out;
   seen.add(schema);
-  const o = schema as { properties?: Record<string, { type?: unknown; items?: { type?: unknown } }> };
+  type Node = { type?: unknown; items?: { type?: unknown }; additionalProperties?: { type?: unknown } | boolean };
+  const o = schema as { properties?: Record<string, Node> };
   for (const [k, v] of Object.entries(o.properties ?? {})) {
-    if (v.type === "string" || (v.type === "array" && v.items?.type === "string")) out.add(k);
+    const record = typeof v.additionalProperties === "object" ? v.additionalProperties : null;
+    if (v.type === "string" || (v.type === "array" && v.items?.type === "string") || (v.type === "object" && record?.type === "string")) out.add(k);
   }
   for (const v of Object.values(schema as object)) textFields(v, out, seen);
   return out;
@@ -173,6 +178,7 @@ describe("every route, as a console session in the cookie", () => {
       "POST /v1/admin/keys": expect.arrayContaining(["key"]),
       "POST /v1/admin/widgets": ["identitySecret"],
       "POST /v1/admin/widgets/{id}/rotate-secret": ["identitySecret"],
+      "POST /v1/admin/widgets/{id}/channel/reveal": ["generated"],
       "POST /v1/admin/users/{id}/password-link": ["url"],
       "POST /v1/admin/me/totp": expect.arrayContaining(["secret", "uri", "qrSvg"]),
       "POST /v1/admin/me/recovery-codes": ["codes"],

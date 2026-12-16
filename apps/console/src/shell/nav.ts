@@ -19,6 +19,7 @@ import {
   ScrollText,
   Server,
   Settings,
+  Smartphone,
   SquareMousePointer,
   Users,
   Webhook,
@@ -69,6 +70,7 @@ export const GROUPS: readonly Group[] = [
     label: msg("Deploy"),
     pages: [
       { id: "widgets", title: msg("Widgets"), icon: SquareMousePointer, perm: "config:read", built: true },
+      { id: "channels", title: msg("Channels"), icon: Smartphone, perm: "config:read", built: false },
       { id: "webhooks", title: msg("Webhooks"), icon: Webhook, perm: "config:read", built: false },
     ],
   },

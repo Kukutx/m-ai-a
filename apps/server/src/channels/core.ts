@@ -1,0 +1,1427 @@
+/**
+ * The channel core: knows no provider. It stores what arrives before answering the provider, turns incoming messages
+ * into questions (or into messages to the person handling the chat), turns what the conversation stores into outgoing
+ * texts, and sends them in order with retries. The rules are in docs/channels.md; every answer follows what the widget
+ * does (pause, privacy acknowledgement, the offer of a person and its wait, operator hours, the office's contacts, the
+ * sources), written as text.
+ *
+ * Never lose, rarely repeat: every incoming message and every outgoing text is a row before anything is done with it.
+ * One worker per process takes one thread at a time under a lease (so several processes share the work), woken by a
+ * signal (a webhook call, a finished answer, a conversation event) and by a sweep every minute for what a signal
+ * missed. A crash between sending and writing "sent" can send one text twice; nothing is lost.
+ */
+import { randomBytes, randomUUID } from "node:crypto";
+import type { Logger } from "pino";
+import { ErrorCode, isTerminalEvent, type Citation, type HandoffResult } from "@m-ai-a/protocol";
+import {
+  channelSubject,
+  createConversation,
+  getAssistant,
+  handoffEnded,
+  handoffEndedAt,
+  handoffOf,
+  insertMessage,
+  operatorOnline,
+  tenantOperatorHours,
+  toConversation,
+  toMessage,
+  touchConversation,
+  VISITOR_WAITING,
+  waitExpiry,
+  type AssistantRow,
+  type ConversationRow,
+  type WidgetRow,
+} from "../db/store.js";
+import type { Services } from "../http/env.js";
+import { LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
+import { LANGUAGE_FILES } from "../i18n/languages/index.js";
+import { publicTextsOf } from "../i18n/versions.js";
+import { recordAudit } from "../lib/audit.js";
+import { ApiError } from "../lib/errors.js";
+import { newId } from "../lib/ids.js";
+import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type PrivacyAck } from "../lib/privacyAck.js";
+import { emitWebhook } from "../webhooks/webhooks.js";
+import { postVisitorMessage, recordAck, startAnswer, titleFrom } from "../runs/ask.js";
+import { requestHandoff } from "../runs/handoff.js";
+import { cancelRequest, endWait } from "../runs/handoffWaits.js";
+import { availabilityText, hoursStatus, withPresence } from "../runs/hours.js";
+import type { ChannelAdapter, Choice, Connection, InboundMessage, InboundRequest, SendResult, UnreadKind } from "./adapter.js";
+import { adapterOf } from "./adapters/index.js";
+import { connectionDeps, connectionForCall, noReplyAfterJoined, noteConnection, resolveConnection, type ConnectionRow } from "./store.js";
+import { composeForChannel, plainForMarkup, sourceLines, toChannelText, type Markup, type Part } from "./text.js";
+import { DEFAULT_TIMING, retryDelayMs, type ChannelTiming } from "./timing.js";
+
+export { channelSubject as subjectOf, threadOfSubject } from "../db/store.js";
+
+export interface ThreadRow {
+  id: string;
+  tenant_id: string;
+  widget_id: string;
+  address: string;
+  display_name: string | null;
+  locale: string | null;
+  conversation_id: string | null;
+  last_in_at: Date | null;
+  noticed_conversation_id: string | null;
+  told_kinds: string[];
+  handoff_open: boolean;
+  out_cursor_at: Date | null;
+  out_cursor_id: string | null;
+  ask_refused_since: Date | null;
+  opted_out_at: Date | null;
+  ack_version: string | null;
+  ack_at: Date | null;
+  lease_token: string | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
+interface InboundRow {
+  id: string;
+  kind: string;
+  text: string | null;
+  sent_at: Date;
+  state: string;
+  created_at: Date;
+}
+
+/**
+ * What picking an option does (design rule 16: options are opaque ids, never the person's words): ask its label (a
+ * suggested question), accept the offer of a person (`proposalId`: the answer that made it) or decline it, acknowledge
+ * the privacy notice (`version`), cancel the request for a person, or leave the request to the team (the
+ * leave-a-contact form of the widget: the chat is the way back).
+ */
+export type ChoiceAction =
+  | { type: "ask" }
+  | { type: "handoff"; proposalId: string | null }
+  | { type: "no" }
+  | { type: "ack"; version: string }
+  | { type: "cancel" }
+  | { type: "leave" };
+
+export interface StoredChoice extends Choice {
+  action: ChoiceAction;
+}
+
+export interface OutboundRow {
+  id: string;
+  seq: string;
+  thread_id: string;
+  conversation_id: string | null;
+  source: string;
+  kind: string;
+  text: string;
+  choices: StoredChoice[] | null;
+  state: "waiting" | "sent" | "failed" | "kept";
+  attempts: number;
+  next_attempt_at: Date;
+  provider_message_id: string | null;
+  error: string | null;
+  created_at: Date;
+  sent_at: Date | null;
+}
+
+/** Which line tells the person that a kind of message is not read (one per conversation for each). */
+const UNREAD_GROUP: Record<UnreadKind, "audio" | "image" | "file" | "other"> = {
+  audio: "audio",
+  image: "image",
+  video: "image",
+  sticker: "image",
+  file: "file",
+  location: "other",
+  contact: "other",
+  other: "other",
+};
+
+const STOP_WORDS = new Set(LANGUAGES.flatMap((l) => LANGUAGE_FILES[l].messages.channel.stopWords.map((w: string) => w.toLowerCase())));
+/** A whole message that asks to receive nothing more ("STOP", "Stop."). */
+export const isStopWord = (text: string | null) => !!text && STOP_WORDS.has(text.trim().toLowerCase().replace(/[\s.!?。！？]+$/u, "").trim());
+
+/** Letters and digits only, lower case: a typed option compares equal with other spacing, case or punctuation. */
+const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** Incoming messages a person may send in a minute; more are not stored (the provider still gets its 200). */
+const INBOUND_PER_MINUTE = 30;
+/** A refused call (a wrong signature or token) is logged once a minute per channel: a misconfigured provider retries all day. */
+const REFUSED_LOG_MS = 60_000;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const choiceId = () => `c_${randomBytes(9).toString("base64url")}`;
+
+/**
+ * The language whose notice a held acknowledgement is of (1.0.50: one version per language, the main one for null);
+ * undefined when the widget shows that notice in no language any more. A person on a channel acknowledges the notice in
+ * the language their messages read as, which can change from message to message: an acknowledgement of a notice still
+ * shown stands, so a reply in another language does not ask again.
+ */
+function ackLanguage(ack: PrivacyAck, version: string | null | undefined): string | null | undefined {
+  return [null, ...Object.keys(ack.versions), ...(ack.earlier?.languages ?? [])].find((l) => ackAccepts(ack, l, version));
+}
+/** The held acknowledgement is of a notice still shown, and recent enough when the widget asks again after some days. */
+function ackHeld(held: Pick<ConversationRow, "privacy_ack_at" | "privacy_ack_version">, ack: PrivacyAck): boolean {
+  const l = ackLanguage(ack, held.privacy_ack_version);
+  return l !== undefined && ackGiven(held, ack, l);
+}
+
+/** What one pass over a thread works with. */
+interface Ctx {
+  t: ThreadRow;
+  widget: WidgetRow;
+  assistant: AssistantRow;
+  adapter: ChannelAdapter;
+  conn: Connection;
+  markup: Markup;
+  maxText: number;
+  buttons: number;
+  windowMs: number | null;
+  perSecond: number;
+  perChatPerSecond: number | null;
+  /** Whether the person is shown that an answer is being written. */
+  typing: boolean;
+  conv: ConversationRow | null;
+  /** The widget's privacy acknowledgement, null when it asks for none. */
+  ack: PrivacyAck | null;
+  /** The language of the server's own lines, read once per pass. */
+  lang?: Language;
+}
+
+export class ChannelService {
+  timing: ChannelTiming = DEFAULT_TIMING;
+  private started = false;
+  private sweepTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  /** One timer per thread: the earliest time it must be looked at again. */
+  private readonly scheduled = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>();
+  /** Threads being worked on in this process, and those woken meanwhile (worked on again after). */
+  private readonly busy = new Set<string>();
+  private readonly dirty = new Set<string>();
+  private readonly running = new Set<Promise<void>>();
+  private readonly watched = new Map<string, () => void>();
+  /** "typing…" repeated while each run this process started is written, by run. */
+  private readonly typingTimers = new Map<string, ReturnType<typeof setInterval>>();
+  private unsubscribe: (() => void) | null = null;
+  /** When each connection and each chat may send next (provider limits; per process). */
+  private readonly nextSend = new Map<string, number>();
+  /** When a refused call was last logged, per channel widget (per process). */
+  private readonly refusedLogged = new Map<string, number>();
+  private abort = new AbortController();
+
+  constructor(private readonly s: Services) {}
+
+  private get log(): Logger {
+    return this.s.log;
+  }
+
+  /** Start working: a sweep now and every `sweepMs`, and wake-ups from webhooks, answers and conversation events. */
+  start(opts: { timing?: Partial<ChannelTiming> } = {}): void {
+    if (this.started) return;
+    this.timing = { ...DEFAULT_TIMING, ...opts.timing };
+    this.started = true;
+    this.abort = new AbortController();
+    const offConversations = this.s.bus.onAnyConversation((conversationId) => void this.wakeConversation(conversationId).catch(() => {}));
+    // Answers written, or runs ended, by another instance (or its reaper) wake the thread here too.
+    const offRuns = this.s.bus.onAnswerDone((runId) => void this.wakeRun(runId).catch(() => {}));
+    this.unsubscribe = () => {
+      offConversations();
+      offRuns();
+    };
+    this.sweepTimer = setInterval(() => void this.sweep().catch((err: unknown) => this.log.warn({ err }, "channel sweep failed")), this.timing.sweepMs);
+    void this.sweep().catch((err: unknown) => this.log.warn({ err }, "channel sweep failed"));
+  }
+
+  /** Stop taking work; what is in progress finishes (a send in flight is aborted and tried again later). */
+  async stop(graceMs = 5000): Promise<void> {
+    if (!this.started) return;
+    this.started = false;
+    // This run's sends: a start() made meanwhile has its own.
+    const abort = this.abort;
+    const running = [...this.running];
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
+    for (const x of this.scheduled.values()) clearTimeout(x.timer);
+    this.scheduled.clear();
+    this.unsubscribe?.();
+    for (const u of this.watched.values()) u();
+    this.watched.clear();
+    for (const t of this.typingTimers.values()) clearInterval(t);
+    this.typingTimers.clear();
+    const deadline = Date.now() + graceMs;
+    while (running.some((p) => this.running.has(p)) && Date.now() < deadline) await sleep(50);
+    abort.abort();
+    await Promise.allSettled(running);
+  }
+
+  get active(): boolean {
+    return this.started;
+  }
+
+  /** Work on a thread now (or again after the pass in progress), in this process. */
+  wake(threadId: string, afterMs = 0): void {
+    if (!this.started) return;
+    if (afterMs > 0) {
+      const at = Date.now() + afterMs;
+      const known = this.scheduled.get(threadId);
+      if (known && known.at <= at) return;
+      if (known) clearTimeout(known.timer);
+      const timer = setTimeout(() => {
+        this.scheduled.delete(threadId);
+        this.wake(threadId);
+      }, Math.min(afterMs, 2 ** 31 - 1));
+      this.scheduled.set(threadId, { at, timer });
+      return;
+    }
+    if (this.busy.has(threadId)) {
+      this.dirty.add(threadId);
+      return;
+    }
+    const p = this.work(threadId).finally(() => this.running.delete(p));
+    this.running.add(p);
+  }
+
+  private async wakeRun(runId: string): Promise<void> {
+    if (!this.started || this.watched.has(runId)) return;
+    const rows = await this.s.sql<{ id: string }[]>`
+      SELECT t.id FROM runs r JOIN channel_threads t ON t.conversation_id = r.conversation_id WHERE r.id = ${runId}`;
+    for (const r of rows) this.wake(r.id);
+  }
+
+  private async wakeConversation(conversationId: string): Promise<void> {
+    if (!this.started) return;
+    const rows = await this.s.sql<{ id: string }[]>`SELECT id FROM channel_threads WHERE conversation_id = ${conversationId}`;
+    for (const r of rows) this.wake(r.id);
+  }
+
+  /**
+   * Every thread with something to do: messages waiting either way, a conversation with messages not yet turned into
+   * texts (an answer still being written, say), or a request for a person or a person's conversation (its end is told).
+   */
+  async sweep(): Promise<void> {
+    await this.expireKept();
+    const rows = await this.s.sql<{ id: string }[]>`
+      SELECT t.id FROM channel_threads t JOIN widgets w ON w.id = t.widget_id AND w.kind = 'channel'
+      WHERE t.handoff_open
+        OR EXISTS (SELECT 1 FROM channel_inbound i WHERE i.thread_id = t.id AND i.state = 'waiting')
+        OR EXISTS (SELECT 1 FROM channel_outbound o WHERE o.thread_id = t.id AND o.state = 'waiting')
+        OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = t.conversation_id
+                     AND (t.out_cursor_at IS NULL OR m.created_at > t.out_cursor_at))
+        OR EXISTS (SELECT 1 FROM conversations c WHERE c.id = t.conversation_id AND (c.mode = 'human' OR (c.handoff_at IS NOT NULL AND c.handoff_resolved_at IS NULL)))`;
+    for (const r of rows) this.wake(r.id);
+  }
+
+  /**
+   * Texts kept for the person's next message longer than CHANNEL_KEPT_DAYS are not sent any more: an answer or a reply
+   * days late would be out of date. They count as not delivered, with the error `expired`.
+   */
+  async expireKept(threadId?: string): Promise<void> {
+    const days = this.s.cfg.CHANNEL_KEPT_DAYS;
+    if (!days) return;
+    await this.s.sql`
+      UPDATE channel_outbound SET state = 'failed', error = 'expired'
+      WHERE state = 'kept' AND created_at < now() - make_interval(days => ${days}) ${threadId ? this.s.sql`AND thread_id = ${threadId}` : this.s.sql``}`;
+  }
+
+  /** Wait until no pass is running in this process (tests). */
+  async idle(timeoutMs = 10_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while ((this.running.size || this.dirty.size) && Date.now() < deadline) await sleep(20);
+  }
+
+  private async work(threadId: string): Promise<void> {
+    this.busy.add(threadId);
+    try {
+      for (let round = 0; round < 20; round++) {
+        this.dirty.delete(threadId);
+        const held = await this.pass(threadId);
+        // Another process holds the thread: look again shortly (it may finish before seeing what woke us).
+        if (!held) {
+          this.wake(threadId, 1000);
+          break;
+        }
+        if (!this.dirty.has(threadId)) break;
+      }
+    } catch (err) {
+      this.log.warn({ err, threadId }, "channel thread pass failed");
+      this.wake(threadId, 5000);
+    } finally {
+      this.busy.delete(threadId);
+      if (this.dirty.delete(threadId)) this.wake(threadId);
+    }
+  }
+
+  // ------------------------------------------------------------------ incoming calls
+
+  /**
+   * A call from the provider to `/v1/channels/{widgetId}/webhook`: verified, then every message stored (a repeated one
+   * is dropped by its id), and only then answered; the work happens afterwards. Also while the channel is off (paused):
+   * the provider's first handshake works, and messages are stored so the person hears that it is off (pause_mode
+   * `notice`), never answered later. 404 for an unknown widget or one not connected, 503 when its secrets cannot be read.
+   */
+  async receive(widgetId: string, req: InboundRequest): Promise<{ status: number; body: string; contentType: string }> {
+    const text = (status: number, body: string) => ({ status, body, contentType: "text/plain; charset=utf-8" });
+    const found = await connectionForCall(this.s.sql, widgetId);
+    const adapter = found ? adapterOf(found.conn.provider) : null;
+    if (!found || !adapter) return text(404, "not found");
+    const conn = resolveConnection(adapter, found.conn, connectionDeps(this.s));
+    // Secrets saved under another SECRET_KEY: nothing can be checked. The provider tries again later.
+    if (!conn) return text(503, "unavailable");
+    if (req.method === "GET") {
+      const h = adapter.handshake?.(req, conn);
+      return h ? text(h.status, h.body) : text(404, "not found");
+    }
+    if (!adapter.verify(req, conn)) {
+      const now = Date.now();
+      if (now - (this.refusedLogged.get(widgetId) ?? 0) >= REFUSED_LOG_MS) {
+        if (this.refusedLogged.size >= 10_000) for (const [k, at] of this.refusedLogged) if (now - at >= REFUSED_LOG_MS) this.refusedLogged.delete(k);
+        this.refusedLogged.set(widgetId, now);
+        this.log.warn({ widgetId, provider: adapter.id }, "channel call refused: its signature or token does not match (logged once a minute per channel)");
+      }
+      return text(401, "unauthorized");
+    }
+    const parsed = adapter.parse(req, conn);
+    const threads = await this.storeIncoming(found.widget, parsed.messages);
+    if (parsed.messages.length) await noteConnection(this.s.sql, widgetId, { in: true });
+    for (const id of threads) this.wake(id);
+    const r = parsed.response;
+    return r ? { status: r.status ?? 200, body: r.body, contentType: r.contentType } : text(200, "ok");
+  }
+
+  /** Store incoming messages, each with its thread; returns the threads that got a new message. */
+  async storeIncoming(widget: Pick<WidgetRow, "id" | "tenant_id">, msgs: InboundMessage[]): Promise<string[]> {
+    const touched = new Set<string>();
+    for (const m of msgs) {
+      // A provider's repeated call is dropped before the limit is counted: its retries are not the person's messages.
+      const [known] = await this.s.sql`SELECT 1 FROM channel_inbound WHERE widget_id = ${widget.id} AND provider_message_id = ${m.id.slice(0, 300)}`;
+      if (known) continue;
+      // A person who floods the channel: what is over the limit is not stored (nor answered).
+      const limited = await this.s.limiter
+        .hit(`channel:in:${widget.id}:${m.address}`, INBOUND_PER_MINUTE, 60)
+        .then(() => false)
+        .catch((err: unknown) => {
+          if (err instanceof ApiError && err.code === ErrorCode.RateLimited) return true;
+          throw err;
+        });
+      if (limited) continue;
+      const stored = await this.s.sql.begin(async (tx) => {
+        const [t] = await tx<{ id: string }[]>`
+          INSERT INTO channel_threads (id, tenant_id, widget_id, address, display_name, locale)
+          VALUES (${newId("thr")}, ${widget.tenant_id}, ${widget.id}, ${m.address.slice(0, 200)}, ${m.name?.slice(0, 200) ?? null}, ${m.locale?.slice(0, 35) ?? null})
+          ON CONFLICT (widget_id, address) DO UPDATE SET display_name = COALESCE(EXCLUDED.display_name, channel_threads.display_name),
+            locale = COALESCE(EXCLUDED.locale, channel_threads.locale)
+          RETURNING id`;
+        const [row] = await tx<{ id: string }[]>`
+          INSERT INTO channel_inbound (id, tenant_id, widget_id, thread_id, provider_message_id, kind, text, sent_at)
+          VALUES (${newId("cin")}, ${widget.tenant_id}, ${widget.id}, ${t!.id}, ${m.id.slice(0, 300)}, ${m.kind}, ${m.text?.slice(0, 8000) ?? null}, ${m.sentAt})
+          ON CONFLICT (widget_id, provider_message_id) DO NOTHING RETURNING id`;
+        if (!row) return null;
+        await tx`UPDATE channel_threads SET last_in_at = GREATEST(last_in_at, ${m.sentAt}::timestamptz), updated_at = now() WHERE id = ${t!.id}`;
+        return t!.id;
+      });
+      if (stored) touched.add(stored);
+    }
+    return [...touched];
+  }
+
+  // ------------------------------------------------------------------ one pass over a thread
+
+  /** One pass: ask what waits, follow the conversation, send what waits. False when another process holds the thread. */
+  private async pass(threadId: string): Promise<boolean> {
+    const { sql } = this.s;
+    const token = randomUUID();
+    const [t] = await sql<ThreadRow[]>`
+      UPDATE channel_threads SET lease_until = now() + make_interval(secs => ${this.timing.leaseMs / 1000}), lease_token = ${token}
+      WHERE id = ${threadId} AND (lease_until IS NULL OR lease_until < now()) RETURNING *`;
+    if (!t) {
+      const [exists] = await sql`SELECT 1 FROM channel_threads WHERE id = ${threadId}`;
+      return !exists;
+    }
+    try {
+      const ctx = await this.context(t);
+      if (!ctx) return true;
+      await this.ask(ctx);
+      await this.autoRelease(ctx);
+      await this.collect(ctx);
+      await this.send(ctx);
+    } finally {
+      await sql`UPDATE channel_threads SET lease_until = NULL, lease_token = NULL WHERE id = ${threadId} AND lease_token = ${token}`;
+    }
+    return true;
+  }
+
+  private async context(t: ThreadRow): Promise<Ctx | null> {
+    const { sql } = this.s;
+    const [w] = await sql<(WidgetRow & { c: ConnectionRow })[]>`
+      SELECT w.*, row_to_json(cc.*) AS c FROM widgets w JOIN channel_connections cc ON cc.widget_id = w.id
+      WHERE w.id = ${t.widget_id} AND w.tenant_id = ${t.tenant_id} AND w.kind = 'channel'`;
+    if (!w) return null;
+    const { c, ...widget } = w;
+    const adapter = adapterOf(c.provider);
+    if (!adapter) return null;
+    const conn = resolveConnection(adapter, { ...c, settings: c.settings ?? {} } as ConnectionRow, connectionDeps(this.s));
+    if (!conn) return null;
+    const assistant = await getAssistant(sql, t.tenant_id, widget.assistant_id);
+    if (!assistant) return null;
+    const caps = adapter.capabilities(conn);
+    const conv = t.conversation_id ? await this.conversation(t.tenant_id, t.conversation_id) : null;
+    return {
+      t,
+      widget: widget as WidgetRow,
+      assistant,
+      adapter,
+      conn,
+      markup: caps.markup,
+      maxText: caps.maxText,
+      buttons: caps.buttons,
+      windowMs: caps.replyWindowHours === null ? null : caps.replyWindowHours * 3600_000,
+      perSecond: caps.perSecond,
+      perChatPerSecond: caps.perChatPerSecond,
+      typing: caps.typing && !!adapter.typing,
+      conv,
+      ack: privacyAckOf(widget as WidgetRow),
+    };
+  }
+
+  private async conversation(tenantId: string, id: string): Promise<ConversationRow | null> {
+    const [c] = await this.s.sql<ConversationRow[]>`
+      SELECT *, ${waitExpiry(this.s.sql)} FROM conversations WHERE tenant_id = ${tenantId} AND id = ${id} AND deleted_at IS NULL`;
+    return c ?? null;
+  }
+
+  private async saveThread(
+    ctx: Ctx,
+    fields: Partial<Pick<ThreadRow, "conversation_id" | "noticed_conversation_id" | "told_kinds" | "handoff_open" | "out_cursor_at" | "out_cursor_id" | "ask_refused_since" | "opted_out_at" | "ack_version" | "ack_at">>,
+  ): Promise<void> {
+    Object.assign(ctx.t, fields);
+    const t = ctx.t;
+    await this.s.sql`
+      UPDATE channel_threads SET conversation_id = ${t.conversation_id}, noticed_conversation_id = ${t.noticed_conversation_id},
+        told_kinds = ${t.told_kinds}, handoff_open = ${t.handoff_open}, out_cursor_at = ${t.out_cursor_at}, out_cursor_id = ${t.out_cursor_id},
+        ask_refused_since = ${t.ask_refused_since}, opted_out_at = ${t.opted_out_at}, ack_version = ${t.ack_version}, ack_at = ${t.ack_at}
+      WHERE id = ${t.id}`;
+  }
+
+  /** The language of the server's own lines: the person's latest messages, else their app's language, else the widget's. */
+  private async language(ctx: Ctx): Promise<Language> {
+    if (ctx.lang) return ctx.lang;
+    const rows = ctx.conv
+      ? await this.s.sql<{ content: string }[]>`
+          SELECT content FROM messages WHERE tenant_id = ${ctx.t.tenant_id} AND conversation_id = ${ctx.conv.id} AND role = 'user'
+          ORDER BY created_at DESC, id DESC LIMIT 3`
+      : [];
+    ctx.lang = visitorLanguage(
+      rows.map((r) => r.content),
+      ctx.t.locale,
+      ctx.widget.default_locale,
+    ).language;
+    return ctx.lang;
+  }
+
+  private async texts(ctx: Ctx) {
+    return messages(await this.language(ctx));
+  }
+
+  private plain(ctx: Ctx): (x: string) => string {
+    return (x) => plainForMarkup(x, ctx.markup);
+  }
+
+  // ------------------------------------------------------------------ asking
+
+  /**
+   * The conversation for new messages: the current one, or a new one after a day of silence (unless a person handles it
+   * or a request waits). A new one starts with the person's acknowledgement of the privacy notice when they gave it for
+   * the current version (and the widget does not ask again yet), as a browser that keeps it sends it.
+   */
+  private async currentConversation(ctx: Ctx): Promise<ConversationRow> {
+    const { sql } = this.s;
+    const conv = ctx.conv;
+    if (conv) {
+      if (conv.mode === "human" || conv.handoff_expires_at || (await this.waiting(conv))) return conv;
+      const [last] = await sql<{ at: Date | null }[]>`SELECT max(created_at) AS at FROM messages WHERE conversation_id = ${conv.id}`;
+      const lastAt = last?.at ?? conv.created_at;
+      if (Date.now() - lastAt.getTime() < this.timing.conversationIdleMs) return conv;
+    }
+    const keptAck =
+      ctx.ack && ctx.t.ack_version && ctx.t.ack_at && ackHeld({ privacy_ack_version: ctx.t.ack_version, privacy_ack_at: ctx.t.ack_at }, ctx.ack) ? ctx.t.ack_version : null;
+    const created = await createConversation(
+      sql,
+      { tenantId: ctx.t.tenant_id, widgetId: ctx.widget.id, subjectId: channelSubject(ctx.t.id), assistantId: ctx.widget.assistant_id, subjectKind: "anonymous" },
+      null,
+      keptAck,
+    );
+    void emitWebhook(sql, created.tenant_id, "conversation.created", {
+      conversation: { id: created.id, widgetId: created.widget_id, assistantId: created.assistant_id, createdAt: created.created_at.toISOString() },
+      subject: { id: channelSubject(ctx.t.id), kind: "anonymous", name: null },
+    }).catch((err: unknown) => this.log.warn({ err }, "webhook enqueue failed"));
+    await this.saveThread(ctx, { conversation_id: created.id, noticed_conversation_id: null, told_kinds: [], handoff_open: false, out_cursor_at: null, out_cursor_id: null });
+    ctx.conv = created;
+    return created;
+  }
+
+  /** Whether the person waits for someone from the team (a request open, nobody joined). */
+  private async waiting(conv: ConversationRow): Promise<boolean> {
+    const [r] = await this.s.sql`SELECT 1 FROM conversations WHERE id = ${conv.id} AND ${this.s.sql.unsafe(VISITOR_WAITING)}`;
+    return Boolean(r);
+  }
+
+  private async mark(ids: string[], state: string, extra: { run_id?: string; message_id?: string } = {}): Promise<void> {
+    if (!ids.length) return;
+    // Once in the conversation (or set aside), the text lives in the conversation only.
+    await this.s.sql`UPDATE channel_inbound SET state = ${state}, text = NULL, run_id = ${extra.run_id ?? null}, message_id = ${extra.message_id ?? null}
+      WHERE id = ANY(${ids}) AND state IN ('waiting', 'held')`;
+  }
+
+  /**
+   * The option a person picked: by its id (a button), or, while the last text sent carried options, by its number or
+   * by its words (someone typing «Sì» answers the card instead of asking the assistant).
+   */
+  private async pick(ctx: Ctx, kind: string, text: string | null): Promise<StoredChoice | null> {
+    if (!text) return null;
+    const { sql } = this.s;
+    if (kind === "choice") {
+      const [row] = await sql<{ choices: StoredChoice[] }[]>`
+        SELECT choices FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND choices @> ${sql.json([{ id: text }] as never)} ORDER BY seq DESC LIMIT 1`;
+      return row?.choices.find((c) => c.id === text) ?? null;
+    }
+    const [last] = await sql<{ choices: StoredChoice[] | null }[]>`
+      SELECT choices FROM channel_outbound WHERE thread_id = ${ctx.t.id} ORDER BY seq DESC LIMIT 1`;
+    const options = last?.choices;
+    if (!options?.length) return null;
+    const number = /^\s*(\d{1,2})\s*[.)]?\s*$/.exec(text);
+    if (number) return ctx.buttons === 0 ? (options[Number(number[1]) - 1] ?? null) : null;
+    const words = bare(text);
+    return (words && options.find((c) => bare(c.label) === words)) || null;
+  }
+
+  /** Incoming messages that wait: asked as one question, passed to the person handling the chat, or answered with a line. */
+  private async ask(ctx: Ctx): Promise<void> {
+    const { sql } = this.s;
+    const rows = await sql<InboundRow[]>`
+      SELECT id, kind, text, sent_at, state, created_at FROM channel_inbound WHERE thread_id = ${ctx.t.id} AND state = 'waiting'
+      ORDER BY sent_at, created_at, id`;
+    if (!rows.length) return;
+    const now = Date.now();
+    const late = (r: InboundRow) => ctx.windowMs !== null && now - r.sent_at.getTime() > ctx.windowMs;
+    // The person wrote: replies kept since the window closed go out now, before anything else (those kept too long not).
+    if (rows.some((r) => !late(r))) {
+      await this.expireKept(ctx.t.id);
+      await this.dropLoneJoined(ctx);
+      await sql`UPDATE channel_outbound SET state = 'waiting', next_attempt_at = now() WHERE thread_id = ${ctx.t.id} AND state = 'kept'`;
+    }
+    const conv = await this.currentConversation(ctx);
+    const needsAck = () => !!ctx.ack && !ackHeld(ctx.conv!, ctx.ack);
+    const texts: { row: InboundRow; text: string }[] = [];
+    for (const r of rows) {
+      if (late(r)) {
+        // Arrived after its window (the provider repeated it for days): stored and shown, not answered.
+        if (r.text && r.kind === "text") {
+          const m = await sql.begin(async (tx) => {
+            const msg = await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "user", content: r.text!, status: "complete" });
+            await touchConversation(tx, conv.tenant_id, conv.id, titleFrom(msg.content));
+            return msg;
+          });
+          await this.s.bus.appendConversation(conv.id, "message.created", { message: toMessage(m) });
+          await this.mark([r.id], "late", { message_id: m.id });
+        } else await this.mark([r.id], "late");
+        continue;
+      }
+      if (r.kind === "text" && isStopWord(r.text)) {
+        // Nothing waiting is asked, and nothing more is sent until the person writes again.
+        await this.mark(texts.map((x) => x.row.id), "dropped");
+        texts.length = 0;
+        await this.queue(ctx, { source: `in:${r.id}`, kind: "stopped", parts: [{ text: (await this.texts(ctx)).channel.stopped, convert: this.plain(ctx) }] });
+        await this.saveThread(ctx, { opted_out_at: new Date() });
+        await this.mark([r.id], "told");
+        continue;
+      }
+      if (ctx.t.opted_out_at) await this.saveThread(ctx, { opted_out_at: null });
+      if (r.kind === "start") {
+        if (ctx.widget.paused_at && conv.mode !== "human") await this.pausedLine(ctx);
+        else await this.greet(ctx, r.id);
+        await this.mark([r.id], "told");
+        continue;
+      }
+      if (r.kind === "text" || r.kind === "choice") {
+        const picked = await this.pick(ctx, r.kind, r.text);
+        if (r.kind === "choice" && !picked) {
+          await this.mark([r.id], "dropped");
+          continue;
+        }
+        if (picked && picked.action.type !== "ask") {
+          // A request for a person waits for the acknowledgement, as a question does.
+          if ((picked.action.type === "handoff" || picked.action.type === "leave") && needsAck()) {
+            await this.hold(ctx, [r.id]);
+            continue;
+          }
+          await this.act(ctx, r, picked);
+          continue;
+        }
+        const words = (picked?.label ?? r.text ?? "").trim();
+        if (!words) {
+          await this.mark([r.id], "dropped");
+          continue;
+        }
+        texts.push({ row: r, text: words });
+        continue;
+      }
+      // A kind the first version does not read: one polite line per conversation for each.
+      const group = UNREAD_GROUP[r.kind as UnreadKind] ?? "other";
+      if (!ctx.t.told_kinds.includes(group)) {
+        await this.queue(ctx, { source: `in:${r.id}`, kind: "unread", parts: [{ text: (await this.texts(ctx)).channel.unread[group], convert: this.plain(ctx) }] });
+        await this.saveThread(ctx, { told_kinds: [...ctx.t.told_kinds, group] });
+      }
+      await this.mark([r.id], "told");
+    }
+    if (!texts.length) return;
+    const ids = texts.map((x) => x.row.id);
+
+    // In either mode, as the widget: the privacy acknowledgement first. The messages wait for it.
+    if (needsAck()) {
+      await this.hold(ctx, ids);
+      return;
+    }
+    if (conv.mode === "human") {
+      // A person handles the conversation: each message goes to them, as the widget's would (also while paused).
+      for (const x of texts) await this.postToPerson(ctx, conv, x.row.id, x.text);
+      return;
+    }
+    if (ctx.widget.paused_at) {
+      await this.paused(ctx, ids);
+      return;
+    }
+    // People write in pieces: ask after a moment of quiet, or once the first piece has waited long enough.
+    const newest = Math.max(...texts.map((x) => x.row.created_at.getTime()));
+    const oldest = Math.min(...texts.map((x) => x.row.created_at.getTime()));
+    const quietLeft = this.timing.quietMs - (now - newest);
+    const maxLeft = this.timing.batchMaxMs - (now - oldest);
+    if (quietLeft > 0 && maxLeft > 0) {
+      this.wake(ctx.t.id, Math.min(quietLeft, maxLeft) + 20);
+      return;
+    }
+    // While an answer is being written, what arrives waits and is asked as one question afterwards.
+    const [writing] = await sql`
+      SELECT 1 FROM runs r WHERE r.conversation_id = ${conv.id} AND r.status IN ('queued', 'running')
+        AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = r.assistant_message_id AND m.status = 'complete') LIMIT 1`;
+    if (writing) return;
+    const subject = channelSubject(ctx.t.id);
+    try {
+      const result = await startAnswer(this.s, {
+        widget: ctx.widget,
+        conv,
+        content: texts.map((x) => x.text).join("\n"),
+        idempotencyKey: `channel:${ids[0]}`,
+        subject: { id: subject, kind: "anonymous", name: null, email: null },
+        access: ["public"],
+        // The person's app language where the provider says it (as a browser's), else the widget's.
+        locale: ctx.t.locale ?? ctx.widget.default_locale,
+        // Each person is a key of the limits a browser's network has (questions per hour, answers at once).
+        limits: { subject: `${ctx.widget.id}:${subject}`, address: subject },
+        textOnly: true,
+        inTx: async (tx, stored) => {
+          await tx`UPDATE channel_inbound SET state = 'asked', text = NULL, run_id = ${stored.run.id}, message_id = ${stored.userMessage.id}
+            WHERE id = ANY(${ids}) AND state = 'waiting'`;
+        },
+      });
+      const runId = "replay" in result ? result.replay.id : result.run.id;
+      if ("replay" in result) await this.mark(ids, "asked", { run_id: runId });
+      if (ctx.t.ask_refused_since) await this.saveThread(ctx, { ask_refused_since: null });
+      this.watchRun(runId, ctx.t.id);
+      if (!("replay" in result)) this.startTyping(ctx, runId);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === ErrorCode.WidgetPaused) await this.paused(ctx, ids);
+      else await this.refused(ctx, err, ids);
+    }
+  }
+
+  /** The channel is off (paused): nothing is asked, now or later; with `notice` the person hears it once per pause. */
+  private async paused(ctx: Ctx, ids: string[]): Promise<void> {
+    await this.mark(ids, "paused");
+    await this.pausedLine(ctx);
+  }
+
+  private async pausedLine(ctx: Ctx): Promise<void> {
+    const since = ctx.widget.paused_at;
+    if (!since || !ctx.conv || ctx.widget.pause_mode === "hide") return;
+    await this.queue(ctx, { source: `paused:${ctx.conv.id}:${since.getTime()}`, kind: "paused", parts: [{ text: (await this.texts(ctx)).paused, convert: this.plain(ctx) }] });
+  }
+
+  /**
+   * Messages that wait for the privacy acknowledgement: kept (held) and asked once it is given. The notice to
+   * acknowledge goes once per conversation and version: the AI notice when the conversation has not had it, the
+   * request to confirm, the notice's links as lines, and the option that acknowledges it.
+   */
+  private async hold(ctx: Ctx, ids: string[]): Promise<void> {
+    await this.s.sql`UPDATE channel_inbound SET state = 'held' WHERE id = ANY(${ids}) AND state = 'waiting'`;
+    await this.ackPrompt(ctx, `ack:${ctx.conv!.id}`);
+  }
+
+  /** The request to acknowledge the notice in the person's language; `source` names the conversation, the notice's version is added. */
+  private async ackPrompt(ctx: Ctx, source: string, before: Part[] = []): Promise<void> {
+    const ack = ctx.ack!;
+    const lang = await this.language(ctx);
+    const version = ackVersion(ack, lang);
+    const t = messages(lang).channel;
+    const notice = ackNotice(ack, lang, ctx.widget.default_locale);
+    const links = notice.links.map((l) => `${l.label.charAt(0).toLocaleUpperCase(lang)}${l.label.slice(1)}: ${l.url}`);
+    // The option says what the widget's line says ("I have read the privacy notice"), when it is short enough for a button.
+    const label = notice.text.trim().length <= 60 ? notice.text.trim() : t.ackButton;
+    await this.queue(ctx, {
+      source: `${source}:${version}`,
+      kind: "ack",
+      parts: [...before, ...(await this.noticeParts(ctx, false)), { text: [t.ackRequired, ...links].join("\n"), convert: this.plain(ctx) }],
+      choices: [{ id: choiceId(), label, action: { type: "ack", version } }],
+      noticed: true,
+    });
+  }
+
+  /** An option the person picked that is not a question. */
+  private async act(ctx: Ctx, r: InboundRow, picked: StoredChoice): Promise<void> {
+    const { sql } = this.s;
+    const conv = ctx.conv!;
+    const t = (await this.texts(ctx)).channel;
+    const a = picked.action;
+    if (a.type === "ask") return;
+    if (a.type === "ack") {
+      if (!ctx.ack) {
+        await this.mark([r.id], "dropped");
+        return;
+      }
+      const l = ackLanguage(ctx.ack, a.version);
+      if (l === undefined) {
+        // The notice changed since: the new one is shown.
+        await this.ackPrompt(ctx, `ack:${conv.id}`);
+        await this.mark([r.id], "told");
+        return;
+      }
+      const at = await recordAck(sql, conv, ctx.ack, l);
+      const [held] = await sql<{ privacy_ack_version: string }[]>`SELECT privacy_ack_version FROM conversations WHERE id = ${conv.id}`;
+      const version = held?.privacy_ack_version ?? ackVersion(ctx.ack, l);
+      ctx.conv = { ...conv, privacy_ack_at: at, privacy_ack_version: version };
+      await this.saveThread(ctx, { ack_version: version, ack_at: at });
+      await this.mark([r.id], "told");
+      const released = await sql`UPDATE channel_inbound SET state = 'waiting' WHERE thread_id = ${ctx.t.id} AND state = 'held' RETURNING id`;
+      if (released.length) this.wake(ctx.t.id);
+      // Nothing waited: the greeting with its suggested questions, as the widget's start screen once it is acknowledged.
+      else await this.greet(ctx, r.id, true);
+      return;
+    }
+    if (a.type === "no") {
+      await this.queue(ctx, { source: `in:${r.id}`, kind: "note", parts: [{ text: t.offerNo, convert: this.plain(ctx) }] });
+      await this.mark([r.id], "told");
+      return;
+    }
+    if (a.type === "cancel") {
+      // Ends an open request; the end is told by collect (as for the widget, from the conversation's state).
+      await cancelRequest({ sql, bus: this.s.bus, log: this.log }, conv);
+      await this.mark([r.id], "told");
+      return;
+    }
+    if (!ctx.assistant.handoff.enabled) {
+      await this.mark([r.id], "dropped");
+      return;
+    }
+    const subject = { id: channelSubject(ctx.t.id), kind: "anonymous" as const, name: null, email: null };
+    try {
+      // The limits of the widget's requests for a person: per person, and for a contact per conversation too.
+      await this.s.limiter.hit(`handoff:sub:${ctx.widget.id}:${subject.id}`, 10, 3600);
+      if (a.type === "leave") await this.s.limiter.hit(`contact:conv:${conv.id}`, 3, 3600);
+    } catch (err) {
+      if (!(err instanceof ApiError && err.code === ErrorCode.RateLimited)) throw err;
+      await this.queue(ctx, { source: `in:${r.id}`, kind: "busy", parts: [{ text: t.busy, convert: this.plain(ctx) }] });
+      await this.mark([r.id], "told");
+      return;
+    }
+    const deps = { sql, models: this.s.models, log: this.log, bus: this.s.bus };
+    const locales = [ctx.t.locale, ctx.widget.default_locale];
+    if (a.type === "leave") {
+      if (conv.mode === "human") {
+        // A person already joined: they read the chat.
+        await this.mark([r.id], "told");
+        return;
+      }
+      // The chat is the way back: no e-mail or phone is asked; the team replies here.
+      await requestHandoff(deps, {
+        tenantId: conv.tenant_id,
+        conversationId: conv.id,
+        assistant: ctx.assistant,
+        reason: null,
+        trigger: "visitor",
+        subject,
+        locales,
+        contact: { email: null, phone: null, message: null, at: new Date().toISOString() },
+      }).catch((err: unknown) => {
+        if (!(err instanceof ApiError && err.code === ErrorCode.Conflict)) throw err;
+      });
+      await this.queue(ctx, { source: `in:${r.id}`, kind: "handoff", parts: [{ text: t.leaveRequestSent, convert: this.plain(ctx) }] });
+      if (!ctx.t.handoff_open) await this.saveThread(ctx, { handoff_open: true });
+      await this.mark([r.id], "told");
+      return;
+    }
+    // Yes on the card: asked as the widget asks, with the reason of the answer that offered a person.
+    let reason: string | null = null;
+    if (a.proposalId) {
+      const [p] = await sql<{ reason: string | null }[]>`
+        SELECT reason FROM handoff_proposals WHERE tenant_id = ${conv.tenant_id} AND conversation_id = ${conv.id} AND message_id = ${a.proposalId}`;
+      reason = p?.reason ?? null;
+    }
+    const result = await requestHandoff(deps, {
+      tenantId: conv.tenant_id,
+      conversationId: conv.id,
+      assistant: ctx.assistant,
+      reason,
+      trigger: a.proposalId ? "assistant" : "visitor",
+      subject,
+      locales,
+    });
+    ctx.conv = (await this.conversation(conv.tenant_id, conv.id)) ?? conv;
+    await this.handoffText(ctx, `in:${r.id}`, result);
+    await this.mark([r.id], "told");
+  }
+
+  /**
+   * What a request for a person says, as the widget's box: the line before a text in another language, the message,
+   * the contact page; when it was not passed on (outside operator hours), the office's contacts and, with the
+   * leave-a-contact form on, the option to leave the request to the team; while the person waits, the option to cancel.
+   */
+  private async handoffText(ctx: Ctx, source: string, r: Pick<HandoffResult, "message" | "url" | "lead" | "recorded">, before: Part[] = [], kind = "handoff"): Promise<void> {
+    const t = (await this.texts(ctx)).channel;
+    const parts: Part[] = [...before];
+    if (r.lead?.text) parts.push({ text: r.lead.text, convert: this.plain(ctx) });
+    parts.push({ text: r.message, convert: (x) => toChannelText(x, ctx.markup) });
+    let choices: StoredChoice[] | null = null;
+    if (r.recorded === false) {
+      const contacts = this.contactLines(ctx, t);
+      if (contacts.length) parts.push({ text: contacts.join("\n"), convert: this.plain(ctx) });
+      if (ctx.widget.features.contactForm === true) choices = [{ id: choiceId(), label: t.leaveRequest, action: { type: "leave" } }];
+    } else {
+      if (r.url) parts.push({ text: `${t.contactPage}: ${r.url}`, convert: this.plain(ctx) });
+      const conv = ctx.conv;
+      if (conv && conv.mode !== "human" && (await this.waiting(conv))) {
+        choices = [{ id: choiceId(), label: messages(await this.language(ctx)).handoffCard.cancel, action: { type: "cancel" } }];
+      }
+      if (!ctx.t.handoff_open) await this.saveThread(ctx, { handoff_open: true });
+    }
+    await this.queue(ctx, { source, kind, parts, choices });
+  }
+
+  /** The office's contacts as lines (the page, the phone, the e-mail of the handoff settings), as the widget's cards. */
+  private contactLines(ctx: Ctx, t: ReturnType<typeof messages>["channel"]): string[] {
+    const h = handoffOf(ctx.assistant.handoff);
+    return [h.url ? `${t.contactPage}: ${h.url}` : null, h.phone ? `${t.phone}: ${h.phone}` : null, h.email ? `${t.email}: ${h.email}` : null].filter((x): x is string => !!x);
+  }
+
+  /** A question the server did not take: it waits and is asked again; after a minute one line asks to try later. */
+  private async refused(ctx: Ctx, err: unknown, ids: string[]): Promise<void> {
+    if (err instanceof ApiError && err.code === ErrorCode.Conflict) {
+      // Taken over by a person meanwhile, or an answer started: the next pass sees which.
+      this.wake(ctx.t.id, 500);
+      return;
+    }
+    const busy = err instanceof ApiError && (err.code === ErrorCode.Busy || err.code === ErrorCode.ModelUnavailable || err.code === ErrorCode.RateLimited);
+    if (!busy) this.log.warn({ err, threadId: ctx.t.id }, "a channel question could not be asked");
+    const since = ctx.t.ask_refused_since ?? new Date();
+    if (!ctx.t.ask_refused_since) await this.saveThread(ctx, { ask_refused_since: since });
+    if (busy && Date.now() - since.getTime() < this.timing.refusedForMs) {
+      this.wake(ctx.t.id, Math.min(5000, Math.max(200, this.timing.refusedForMs / 6)));
+      return;
+    }
+    const t = (await this.texts(ctx)).channel;
+    await this.queue(ctx, { source: `busy:${ids[0]}`, kind: "busy", parts: [{ text: busy ? t.busy : t.failed, convert: this.plain(ctx) }] });
+    await this.mark(ids, "dropped");
+    await this.saveThread(ctx, { ask_refused_since: null });
+  }
+
+  private async postToPerson(ctx: Ctx, conv: ConversationRow, inboundId: string, text: string): Promise<void> {
+    const subject = channelSubject(ctx.t.id);
+    // The widget's limit of messages to a person.
+    const limited = await this.s.limiter
+      .hit(`msg:sub:${ctx.widget.id}:${subject}`, 30, 60)
+      .then(() => false)
+      .catch((err: unknown) => {
+        if (err instanceof ApiError && err.code === ErrorCode.RateLimited) return true;
+        throw err;
+      });
+    if (limited) {
+      await this.mark([inboundId], "dropped");
+      return;
+    }
+    await postVisitorMessage(this.s, {
+      conv,
+      content: text,
+      subject: { id: subject, kind: "anonymous", name: null },
+      inTx: async (tx, m) => {
+        await tx`UPDATE channel_inbound SET state = 'posted', text = NULL, message_id = ${m.id} WHERE id = ${inboundId} AND state = 'waiting'`;
+      },
+    });
+    if (!ctx.t.handoff_open) await this.saveThread(ctx, { handoff_open: true });
+  }
+
+  /**
+   * Show "typing…" while the answer is written, where the channel has it: now, and again every few seconds (Telegram
+   * shows it for 5 seconds or until a message arrives), until the answer is complete or the run ends; two minutes at most.
+   */
+  private startTyping(ctx: Ctx, runId: string): void {
+    if (!ctx.typing || ctx.t.opted_out_at || this.typingTimers.has(runId)) return;
+    const { adapter, conn } = ctx;
+    const address = ctx.t.address;
+    const until = Date.now() + 120_000;
+    const tick = () => {
+      if (Date.now() > until) return this.stopTyping(runId);
+      void adapter.typing!(conn, address, AbortSignal.any([this.abort.signal, AbortSignal.timeout(10_000)])).catch(() => {});
+    };
+    tick();
+    this.typingTimers.set(runId, setInterval(tick, 4500));
+  }
+
+  private stopTyping(runId: string): void {
+    const t = this.typingTimers.get(runId);
+    if (t) clearInterval(t);
+    this.typingTimers.delete(runId);
+  }
+
+  /** Follow a run this process started: its end wakes the thread at once. */
+  private watchRun(runId: string, threadId: string): void {
+    if (this.watched.has(runId)) return;
+    const off = this.s.bus.subscribe(runId, (a) => {
+      const type = a.event?.type;
+      if (type === "message.completed" || (type && isTerminalEvent(type)) || !a.event) this.wake(threadId);
+      if (type === "message.completed" || (type && isTerminalEvent(type))) this.stopTyping(runId);
+      if (type && isTerminalEvent(type)) {
+        this.watched.get(runId)?.();
+        this.watched.delete(runId);
+      }
+    });
+    this.watched.set(runId, off);
+    // Never follow forever: a lost run is ended by the reaper, and the sweep looks again.
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      this.watched.get(runId)?.();
+      this.watched.delete(runId);
+      this.stopTyping(runId);
+    }, 10 * 60_000);
+    this.timers.add(timer);
+  }
+
+  /** The assistant's visitor texts in the person's language (its version there, else the main ones). */
+  private async assistantTexts(ctx: Ctx) {
+    const pub = publicTextsOf(ctx.assistant, ctx.widget);
+    const lang = await this.language(ctx);
+    const own = Object.entries(pub.texts).find(([l]) => l.split("-")[0] === lang && l.split("-")[0] !== pub.mainLocale.split("-")[0])?.[1];
+    return { ...pub.assistant, ...Object.fromEntries(Object.entries(own ?? {}).filter(([, v]) => v !== undefined && v !== null)) } as typeof pub.assistant;
+  }
+
+  /**
+   * The greeting, for a person who opened the chat without a question (and after the acknowledgement): the AI notice,
+   * the greeting and the suggested questions as options. Where the acknowledgement is asked for and not given, the
+   * request to confirm takes the suggestions' place (they follow once it is given).
+   */
+  private async greet(ctx: Ctx, inboundId: string, afterAck = false): Promise<void> {
+    const texts = await this.assistantTexts(ctx);
+    const greeting: Part = { text: texts.greeting || "", convert: (x) => toChannelText(x, ctx.markup) };
+    if (!afterAck && ctx.ack && ctx.conv && !ackHeld(ctx.conv, ctx.ack)) {
+      await this.ackPrompt(ctx, `ack:${ctx.conv.id}`);
+      return;
+    }
+    const suggestions = (texts.suggestions ?? []).filter((x) => x.trim()).slice(0, 6);
+    const choices: StoredChoice[] = suggestions.map((label) => ({ id: choiceId(), label, action: { type: "ask" } }));
+    await this.queue(ctx, { source: `in:${inboundId}:greet`, kind: "greeting", parts: [...(await this.noticeParts(ctx)), greeting], choices: choices.length ? choices : null, noticed: true });
+  }
+
+  /** The AI notice and (`privacy`) the privacy notice's address, when this conversation has not had them yet. */
+  private async noticeParts(ctx: Ctx, privacy = true): Promise<Part[]> {
+    if (!ctx.conv || ctx.t.noticed_conversation_id === ctx.conv.id) return [];
+    const lang = await this.language(ctx);
+    const notice = (await this.assistantTexts(ctx)).disclaimer?.trim() || LANGUAGE_FILES[lang].newAssistant.disclaimer;
+    const url = privacy && !ctx.ack ? ctx.widget.theme.privacyUrl : null;
+    const line = url ? messages(lang).channel.privacy.replace("{url}", url) : null;
+    return [{ text: line ? `${notice}\n${line}` : notice, convert: this.plain(ctx) }];
+  }
+
+  /** The card offering a person (1.0.47), as text with its two options; outside operator hours, when the team is back. */
+  private async card(ctx: Ctx, data: { question: string; line: string; yes: string; no: string } | null, proposalId: string): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
+    const lang = await this.language(ctx);
+    const c = data ?? messages(lang).handoffCard;
+    const hours = await tenantOperatorHours(this.s.sql, ctx.t.tenant_id);
+    const now = new Date();
+    const scheduled = hours ? hoursStatus(hours, now) : null;
+    const status = scheduled?.open ? withPresence(scheduled, await operatorOnline(this.s.sql, ctx.t.tenant_id)) : scheduled;
+    const back = status && !status.open ? availabilityText(status, hours!.timeZone, lang, now) : null;
+    return {
+      parts: [{ text: [c.question, c.line, back].filter(Boolean).join("\n"), convert: this.plain(ctx) }],
+      choices: [
+        { id: choiceId(), label: c.yes, action: { type: "handoff", proposalId } },
+        { id: choiceId(), label: c.no, action: { type: "no" } },
+      ],
+    };
+  }
+
+  // ------------------------------------------------------------------ following the conversation
+
+  /**
+   * Turn what the conversation stored into outgoing texts, in order: answers (with the notice, the offer of a person or
+   * the request for one, a declined action and the sources), a person's replies, one line for a failed answer, and how
+   * a request for a person went (a person joined, closed, handed back, at its limit, cancelled).
+   */
+  private async collect(ctx: Ctx): Promise<void> {
+    const { sql } = this.s;
+    const read = ctx.conv;
+    if (!read) return;
+    const t = ctx.t;
+    // Messages stored a moment before the last one turned into texts are looked at again (a slow transaction
+    // commits a message with an earlier time); each text is queued once by its source.
+    const since = t.out_cursor_at ? new Date(t.out_cursor_at.getTime() - 60_000) : null;
+    const rows = await sql<
+      {
+        id: string;
+        role: "user" | "assistant";
+        content: string;
+        status: string;
+        citations: Citation[];
+        author_name: string | null;
+        run_id: string | null;
+        tool_calls: { name: string; declined?: boolean }[] | null;
+        proposed: boolean;
+        created_at: Date;
+        question_run: { id: string; status: string; assistant_message_id: string | null } | null;
+      }[]
+    >`
+      SELECT m.id, m.role, m.content, m.status, m.citations, m.author_name, m.run_id, m.tool_calls, m.created_at,
+        EXISTS (SELECT 1 FROM handoff_proposals p WHERE p.message_id = m.id) AS proposed,
+        (SELECT json_build_object('id', r.id, 'status', r.status, 'assistant_message_id', r.assistant_message_id)
+         FROM runs r WHERE r.user_message_id = m.id LIMIT 1) AS question_run
+      FROM messages m
+      WHERE m.tenant_id = ${read.tenant_id} AND m.conversation_id = ${read.id} ${since ? sql`AND m.created_at > ${since}` : sql``}
+      ORDER BY m.created_at, m.id LIMIT 200`;
+    // The conversation as it is now, read after its messages: a person who joined and wrote since the pass began is
+    // seen as joined (their name goes before their first reply), since taking it over commits before the reply does.
+    const conv = (await this.conversation(read.tenant_id, read.id)) ?? read;
+    ctx.conv = conv;
+    let cursor: { at: Date; id: string } | null = null;
+    const seen = rows.length
+      ? new Set(
+          (
+            await sql<{ source: string }[]>`SELECT source FROM channel_outbound WHERE thread_id = ${t.id} AND source = ANY(${rows.flatMap((r) => [`msg:${r.id}`, `run:${r.question_run?.id ?? ""}`])})`
+          ).map((r) => r.source),
+        )
+      : new Set<string>();
+    const plain = this.plain(ctx);
+    // Someone from the team joined: said before what they write.
+    await this.joinedLine(ctx);
+    for (const m of rows) {
+      if (m.role === "user") {
+        const run = m.question_run;
+        if (run && !run.assistant_message_id) {
+          if (run.status === "queued" || run.status === "running") break;
+          // Ended before its answer was written: one line (the run's own, as the widget shows it: a pause, a restart),
+          // unless a person took the conversation over.
+          if (!(run.status === "cancelled" && conv.mode === "human") && !seen.has(`run:${run.id}`)) {
+            const text = (await this.endText(ctx, run.id)) ?? (await this.texts(ctx)).channel.failed;
+            if (text) await this.queue(ctx, { source: `run:${run.id}`, kind: "failed", parts: [{ text, convert: plain }] });
+          }
+        }
+        cursor = { at: m.created_at, id: m.id };
+        continue;
+      }
+      if (seen.has(`msg:${m.id}`)) {
+        cursor = { at: m.created_at, id: m.id };
+        continue;
+      }
+      if (m.author_name) {
+        // A person's reply starts with their name: the person must know who answers.
+        await this.queue(ctx, { source: `msg:${m.id}`, kind: "reply", prefix: `${plain(m.author_name)}: `, parts: [{ text: m.content, convert: (x) => toChannelText(x, ctx.markup) }] });
+        if (!t.handoff_open) await this.saveThread(ctx, { handoff_open: true });
+        cursor = { at: m.created_at, id: m.id };
+        continue;
+      }
+      if (m.status === "streaming") break;
+      if (m.status !== "complete") {
+        if (!(m.status === "cancelled" && conv.mode === "human")) {
+          const text = (m.run_id ? await this.endText(ctx, m.run_id) : null) ?? (await this.texts(ctx)).channel.failed;
+          if (text) await this.queue(ctx, { source: `msg:${m.id}`, kind: "failed", parts: [{ text, convert: plain }] });
+        }
+        cursor = { at: m.created_at, id: m.id };
+        continue;
+      }
+      await this.answer(ctx, m);
+      cursor = { at: m.created_at, id: m.id };
+    }
+    if (cursor) await this.saveThread(ctx, { out_cursor_at: cursor.at, out_cursor_id: cursor.id });
+    // Every reply stored is queued now: a kept «X is answering you» left without one (handed back, closed) is withdrawn.
+    if (rows.length < 200 && (!rows.length || cursor?.id === rows.at(-1)!.id)) await this.dropLoneJoined(ctx);
+    await this.handoffState(ctx);
+  }
+
+  /**
+   * The text of a run's end when the server gave one (run.failed, run.cancelled by a pause): what the widget shows;
+   * "" for an answer cut off by a pause that shows nothing (pause_mode `hide`); null when the server gave none.
+   */
+  private async endText(ctx: Ctx, runId: string): Promise<string | null> {
+    const [e] = await this.s.sql<{ type: string; data: { message?: string; reason?: string } }[]>`
+      SELECT type, data FROM run_events WHERE run_id = ${runId} AND type IN ('run.failed', 'run.cancelled') ORDER BY seq DESC LIMIT 1`;
+    if (e?.type === "run.cancelled" && e.data.reason === "widget_paused" && ctx.widget.pause_mode === "hide") return "";
+    return e?.data.message?.trim() || null;
+  }
+
+  /** A complete answer: the whole of it, in one message whenever it fits. */
+  private async answer(
+    ctx: Ctx,
+    m: { id: string; content: string; citations: Citation[]; run_id: string | null; tool_calls: { name: string; declined?: boolean }[] | null; proposed: boolean },
+  ): Promise<void> {
+    const { sql } = this.s;
+    const t = (await this.texts(ctx)).channel;
+    const plain = this.plain(ctx);
+    const events = m.run_id
+      ? await sql<{ type: string; data: Record<string, unknown> }[]>`
+          SELECT type, data FROM run_events WHERE run_id = ${m.run_id} AND type IN ('handoff.requested', 'handoff.proposed') ORDER BY seq`
+      : [];
+    const requested = events.find((e) => e.type === "handoff.requested")?.data as (HandoffResult & { message?: string }) | undefined;
+    const proposed = events.find((e) => e.type === "handoff.proposed")?.data as { question: string; line: string; yes: string; no: string } | undefined;
+    const declined = (m.tool_calls ?? []).some((c) => c.declined);
+    const parts: Part[] = [...(await this.noticeParts(ctx))];
+    if (m.content.trim()) parts.push({ text: m.content, convert: (x) => toChannelText(x, ctx.markup) });
+    if (declined) parts.push({ text: t.declined, convert: plain });
+    if (m.content.trim() && ctx.widget.features.sources !== false && m.citations?.length) {
+      const lines = sourceLines(m.citations, ctx.markup);
+      if (lines.length) parts.push({ text: [plain(t.sources), ...lines].join("\n"), convert: (x) => x });
+    }
+    const handoffMessage = requested?.message?.trim();
+    if (handoffMessage) {
+      // The request the answer made (the assistant passed the person on): its box, after the answer.
+      await this.handoffText(ctx, `msg:${m.id}`, { ...requested!, message: m.content.includes(handoffMessage) ? "" : handoffMessage }, parts);
+      return;
+    }
+    let choices: StoredChoice[] | null = null;
+    if (m.proposed && ctx.conv && ctx.conv.mode !== "human") {
+      // The assistant offers a person (asking first, 1.0.47): the card under the answer.
+      const card = await this.card(ctx, proposed ?? null, m.id);
+      parts.push(...card.parts);
+      choices = card.choices;
+    }
+    if (!parts.length || (!m.content.trim() && !choices)) {
+      await this.queue(ctx, { source: `msg:${m.id}`, kind: "failed", parts: [{ text: t.failed, convert: plain }] });
+      return;
+    }
+    await this.queue(ctx, { source: `msg:${m.id}`, kind: choices ? "offer" : "answer", parts, choices, noticed: true });
+  }
+
+  /** A person from the team took the conversation: told once each time, with their name (the team's when none). */
+  private async joinedLine(ctx: Ctx): Promise<void> {
+    const conv = ctx.conv;
+    if (!conv || conv.mode !== "human" || !conv.assigned_at) return;
+    const lang = await this.language(ctx);
+    const name = conv.assignee_name?.trim() || messages(lang).teamName;
+    await this.queue(ctx, { source: `joined:${conv.id}:${conv.assigned_at.getTime()}`, kind: "note", parts: [{ text: messages(lang).channel.joined.replace("{name}", name), convert: this.plain(ctx) }] });
+  }
+
+  /**
+   * A «X is answering you» line kept for the person's next message goes out only with a reply of X's after it: one left
+   * without (the reply withdrawn or expired, the conversation handed back or closed before X wrote) is withdrawn. The
+   * line of whoever holds the conversation now stays: they may still write.
+   */
+  private async dropLoneJoined(ctx: Ctx): Promise<void> {
+    const conv = ctx.conv;
+    const current = conv?.mode === "human" && conv.assigned_at ? `joined:${conv.id}:${conv.assigned_at.getTime()}` : "";
+    const { sql } = this.s;
+    await sql`
+      UPDATE channel_outbound j SET state = 'cancelled'
+      WHERE j.thread_id = ${ctx.t.id} AND j.state = 'kept' AND j.source LIKE 'joined:%' AND j.source <> ${current} AND ${noReplyAfterJoined(sql)}`;
+  }
+
+  /** How a request for a person went, told once each: closed, handed back, cancelled or at its limit. */
+  private async handoffState(ctx: Ctx): Promise<void> {
+    const conv = ctx.conv;
+    if (!conv) return;
+    const t = (await this.texts(ctx)).channel;
+    const plain = this.plain(ctx);
+    if (conv.mode === "human") {
+      if (!ctx.t.handoff_open) await this.saveThread(ctx, { handoff_open: true });
+      return;
+    }
+    const ended = handoffEnded(conv);
+    if (!ctx.t.handoff_open || !ended) return;
+    const at = handoffEndedAt(conv) ?? conv.updated_at;
+    const source = `end:${conv.id}:${ended}:${at.getTime()}`;
+    if (ended === "expired") {
+      // Nobody joined within the limit: the busy line and the office's contacts, as the widget (and the option to leave
+      // the request to the team, with the leave-a-contact form on).
+      const busy = messages(await this.language(ctx)).handoffCard.busy;
+      await this.handoffText(ctx, source, { message: busy, url: null, recorded: false }, [], "ended");
+    } else {
+      const text = ended === "resolved" ? t.closed : ended === "released" ? t.released : t.cancelled;
+      await this.queue(ctx, { source, kind: "ended", parts: [{ text, convert: plain }] });
+    }
+    // Handed back, the request stays in the queue: its later end is told too.
+    if (ended !== "released") await this.saveThread(ctx, { handoff_open: false });
+  }
+
+  /** Queue one outgoing text (split between paragraphs when longer than the channel takes), once per source. */
+  private async queue(
+    ctx: Ctx,
+    o: { source: string; kind: string; parts: Part[]; choices?: StoredChoice[] | null; noticed?: boolean; prefix?: string },
+  ): Promise<void> {
+    const parts = [...o.parts];
+    // A channel without buttons lists the options, numbered, with how to answer.
+    if (o.choices?.length && ctx.buttons === 0) {
+      parts.push({ text: o.choices.map((c, i) => `${i + 1}. ${c.label}`).join("\n"), convert: this.plain(ctx) });
+      parts.push({ text: (await this.texts(ctx)).channel.chooseNumber, convert: this.plain(ctx) });
+    }
+    // A prefix ("Name: ") starts the first message: room is kept for it.
+    const prefix = o.prefix ?? "";
+    const pieces = composeForChannel(parts, ctx.maxText - prefix.length);
+    if (!pieces.length) return;
+    pieces[0] = prefix + pieces[0];
+    const inserted = await this.s.sql.begin(async (tx) => {
+      let first = true;
+      for (const [i, text] of pieces.entries()) {
+        const source = i === 0 ? o.source : `${o.source}#${i + 1}`;
+        const [row] = await tx<{ id: string }[]>`
+          INSERT INTO channel_outbound (id, tenant_id, widget_id, thread_id, conversation_id, source, kind, text, choices)
+          VALUES (${newId("cout")}, ${ctx.t.tenant_id}, ${ctx.t.widget_id}, ${ctx.t.id}, ${ctx.conv?.id ?? null}, ${source}, ${o.kind}, ${text},
+                  ${i === pieces.length - 1 && o.choices?.length ? tx.json(o.choices as never) : null})
+          ON CONFLICT (thread_id, source) DO NOTHING RETURNING id`;
+        if (first && !row) return false;
+        first = false;
+      }
+      return true;
+    });
+    if (inserted && o.noticed && ctx.conv && ctx.t.noticed_conversation_id !== ctx.conv.id) await this.saveThread(ctx, { noticed_conversation_id: ctx.conv.id });
+  }
+
+  /**
+   * A conversation a person took over and where nobody wrote for 72 hours (a person gone, a chat app not opened again)
+   * returns to the assistant by itself, closed as the Inbox closes it, in the audit log. A request still waiting has the
+   * wait limit of its handoff settings instead (1.0.47).
+   */
+  private async autoRelease(ctx: Ctx): Promise<void> {
+    const conv = ctx.conv;
+    if (!conv || conv.mode !== "human") return;
+    const { sql } = this.s;
+    const [last] = await sql<{ at: Date | null }[]>`SELECT max(created_at) AS at FROM messages WHERE conversation_id = ${conv.id}`;
+    const lastAt = new Date(Math.max(last?.at?.getTime() ?? 0, conv.handoff_at?.getTime() ?? 0, conv.assigned_at?.getTime() ?? 0));
+    if (Date.now() - lastAt.getTime() < this.timing.handoffIdleMs) {
+      this.wake(ctx.t.id, Math.min(this.timing.handoffIdleMs - (Date.now() - lastAt.getTime()) + 50, 2 ** 31 - 1));
+      return;
+    }
+    const row = await sql.begin(async (tx) => {
+      const [r] = await tx<ConversationRow[]>`
+        UPDATE conversations SET mode = 'assistant', assignee_id = NULL, assignee_key_id = NULL, assignee_key_at = NULL, assignee_name = NULL, assigned_at = NULL,
+          handoff_resolved_at = now(), handoff_released_at = NULL,
+          handoff_wait_ended_at = CASE WHEN ${tx.unsafe(VISITOR_WAITING)} THEN now() ELSE handoff_wait_ended_at END
+        WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} AND mode = 'human'
+        RETURNING *`;
+      if (r) await endWait(tx, conv.id);
+      return r;
+    });
+    if (!row) return;
+    await recordAudit(sql, {
+      tenant_id: conv.tenant_id,
+      actor_type: "system",
+      actor_id: null,
+      actor_name: "channels",
+      action: "conversations.release",
+      method: "POST",
+      route: "/v1/admin/conversations/:id/release",
+      target_type: "conversations",
+      target_id: conv.id,
+      status: 200,
+      ip: null,
+      user_agent: null,
+      request_id: null,
+      trace_id: null,
+      changes: { resolve: true, reason: "no message from either side for 72 hours" },
+    });
+    await this.s.bus.appendConversation(conv.id, "conversation.updated", { conversation: toConversation(row) });
+    ctx.conv = row;
+  }
+
+  // ------------------------------------------------------------------ sending
+
+  private async renew(ctx: Ctx): Promise<boolean> {
+    const [r] = await this.s.sql`
+      UPDATE channel_threads SET lease_until = now() + make_interval(secs => ${this.timing.leaseMs / 1000})
+      WHERE id = ${ctx.t.id} AND lease_token = ${ctx.t.lease_token} RETURNING id`;
+    return Boolean(r);
+  }
+
+  /** Space sends as the provider asks: per connection, and per chat. */
+  private async pace(ctx: Ctx): Promise<void> {
+    const now = Date.now();
+    const keys: [string, number][] = [[`c:${ctx.widget.id}`, 1000 / Math.max(1, ctx.perSecond)]];
+    if (ctx.perChatPerSecond) keys.push([`t:${ctx.t.id}`, 1000 / ctx.perChatPerSecond]);
+    const at = Math.max(now, ...keys.map(([k]) => this.nextSend.get(k) ?? 0));
+    for (const [k, gap] of keys) this.nextSend.set(k, at + gap);
+    if (this.nextSend.size > 20_000) for (const [k, v] of this.nextSend) if (v < now) this.nextSend.delete(k);
+    if (at > now) await sleep(at - now);
+  }
+
+  /** Send what waits, oldest first; a text that fails for now holds back the ones after it (order). */
+  private async send(ctx: Ctx): Promise<void> {
+    const { sql } = this.s;
+    const rows = await sql<OutboundRow[]>`
+      SELECT * FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND state IN ('waiting', 'kept') ORDER BY seq`;
+    for (const row of rows) {
+      if (this.abort.signal.aborted) return;
+      // A text kept for the person's next message holds back the ones after it: they go together, in order.
+      if (row.state === "kept") {
+        await sql`UPDATE channel_outbound SET state = 'kept' WHERE thread_id = ${ctx.t.id} AND state = 'waiting' AND seq > ${row.seq}`;
+        return;
+      }
+      if (ctx.t.opted_out_at && row.kind !== "stopped") {
+        await sql`UPDATE channel_outbound SET state = 'failed', error = 'opted_out' WHERE id = ${row.id} AND state = 'waiting'`;
+        continue;
+      }
+      const due = row.next_attempt_at.getTime() - Date.now();
+      if (due > 0) {
+        this.wake(ctx.t.id, due + 20);
+        return;
+      }
+      // The reply window closed: kept for the person's next message (the inbox says so).
+      if (ctx.windowMs !== null && (!ctx.t.last_in_at || Date.now() - ctx.t.last_in_at.getTime() > ctx.windowMs)) {
+        await sql`UPDATE channel_outbound SET state = 'kept' WHERE thread_id = ${ctx.t.id} AND state = 'waiting'`;
+        return;
+      }
+      if (!(await this.renew(ctx))) return;
+      await this.pace(ctx);
+      const choices = row.choices && ctx.buttons > 0 ? row.choices.slice(0, ctx.buttons).map((c) => ({ id: c.id, label: c.label })) : undefined;
+      const result: SendResult = await ctx.adapter
+        .send(ctx.conn, { address: ctx.t.address, text: row.text, choices }, AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)]))
+        .catch((): SendResult => ({ ok: false, retry: true, error: "the send failed unexpectedly" }));
+      if (this.abort.signal.aborted && !result.ok) return;
+      if (result.ok) {
+        await sql`UPDATE channel_outbound SET state = 'sent', sent_at = now(), provider_message_id = ${result.id}, attempts = attempts + 1, error = NULL WHERE id = ${row.id}`;
+        await sql`UPDATE channel_threads SET updated_at = now() WHERE id = ${ctx.t.id}`;
+        await noteConnection(sql, ctx.widget.id, { out: true });
+        continue;
+      }
+      await noteConnection(sql, ctx.widget.id, { error: result.error });
+      if (result.windowClosed) {
+        await sql`UPDATE channel_outbound SET state = 'kept', error = ${result.error} WHERE thread_id = ${ctx.t.id} AND state = 'waiting'`;
+        return;
+      }
+      if (result.optedOut) {
+        await this.saveThread(ctx, { opted_out_at: new Date() });
+        await sql`UPDATE channel_outbound SET state = 'failed', error = ${result.error}, attempts = attempts + 1 WHERE id = ${row.id}`;
+        continue;
+      }
+      const attempts = row.attempts + 1;
+      if (result.retry && attempts < this.timing.maxAttempts) {
+        // The provider's own wait (Telegram's retry_after, a Retry-After header) when it is longer than the backoff.
+        const wait = Math.max(retryDelayMs(this.timing, attempts), result.retryAfterMs ?? 0);
+        await sql`UPDATE channel_outbound SET attempts = ${attempts}, error = ${result.error}, next_attempt_at = now() + make_interval(secs => ${wait / 1000}) WHERE id = ${row.id}`;
+        this.wake(ctx.t.id, wait + 20);
+        return;
+      }
+      await sql`UPDATE channel_outbound SET state = 'failed', attempts = ${attempts}, error = ${result.error} WHERE id = ${row.id}`;
+      this.log.warn({ widgetId: ctx.widget.id, threadId: ctx.t.id, kind: row.kind }, "a channel text could not be sent");
+    }
+  }
+
+  // ------------------------------------------------------------------ for the admin API
+
+  /** Send one text now, outside any conversation ("Send a test message"). */
+  /** One text sent now, outside any conversation; `note`: kept with the connection (not for values not saved). */
+  async test(widget: Pick<WidgetRow, "id" | "tenant_id">, adapter: ChannelAdapter, conn: Connection, to: string, text: string, note = true) {
+    const r = await adapter.send(conn, { address: to, text: plainForMarkup(text, adapter.capabilities(conn).markup) }, AbortSignal.timeout(30_000));
+    if (note) await noteConnection(this.s.sql, widget.id, r.ok ? { out: true, error: null } : { error: r.error });
+    return r;
+  }
+}

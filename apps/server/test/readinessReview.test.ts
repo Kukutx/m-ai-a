@@ -211,10 +211,23 @@ describe("confirmations hold for what they covered", () => {
       attachments: [withWidget({ features: { ...w.features, attachments: true } })],
       voice: [withWidget({ features: { ...w.features, voice: true } })],
       access: [withWidget({ access: "signed-in" })],
+      // A messaging provider receives every message (1.0.52): connecting one, or changing it, opens the review again.
+      channel: [
+        withWidget({ kind: "channel", channel: { provider: "telegram", enabled: true, missing: [], unreadable: false, publicHttps: true } }),
+        withWidget({ kind: "channel", channel: { provider: "whatsapp", enabled: false, missing: [], unreadable: false, publicHttps: true } }),
+      ],
     };
 
     it("covers exactly the fields tested here", () => {
       expect(Object.keys(PRIVACY_REVIEW_COVERS).sort()).toEqual(Object.keys(changes).sort());
+    });
+
+    it("a channel: its provider address moved to another gateway opens it again; switching it on or off does not", () => {
+      const meta = { provider: "whatsapp", origins: ["https://graph.facebook.com"], enabled: true, missing: [], unreadable: false, publicHttps: true };
+      const onMeta = confirmedOn(withWidget({ kind: "channel", channel: meta }), "privacy_review");
+      expect(itemIn(withWidget({ kind: "channel", channel: { ...meta, enabled: false } }), "privacy_review", onMeta).state).toBe("confirmed");
+      // Another sub-processor receives every message: a partner gateway instead of Meta.
+      expect(itemIn(withWidget({ kind: "channel", channel: { ...meta, origins: ["https://waba.gateway.example"] } }), "privacy_review", onMeta)).toMatchObject({ state: "todo", confirmation: { outdated: true } });
     });
 
     it.each(Object.entries(changes))("opens again when %s changes", (_field, changed) => {

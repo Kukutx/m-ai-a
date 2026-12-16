@@ -13,7 +13,7 @@ export const SECRET_UNREADABLE = "secret_unreadable";
 export const SECRET_ORIGIN_CHANGED = "secret_origin_changed";
 
 /** scheme://host:port of an address, or null when it is not one. */
-const originOf = (url: string | null): string | null => {
+export const originOf = (url: string | null | undefined): string | null => {
   if (!url) return null;
   try {
     const o = new URL(url).origin;

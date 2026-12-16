@@ -146,7 +146,7 @@ export interface AlertInput {
 }
 
 /** Secrets whose loss affects visitors now (answers, signed-in users, tools); the others: sync, webhooks, console sign-in. */
-const VISITOR_SECRETS = new Set<SecretKind>(["model_connection", "widget", "action", "mcp_server"]);
+const VISITOR_SECRETS = new Set<SecretKind>(["model_connection", "widget", "action", "mcp_server", "channel_connection"]);
 
 const percent = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
 const CODE_ORDER: CapacityAlert["code"][] = [

@@ -31,6 +31,7 @@ export const CHECK_TITLES: Record<string, string> = {
   suggestions_quotes: msg("Suggested questions while answers are only quotes"),
   privacy_review: msg("Review by the data protection officer"),
   minors_safeguards: msg("Visitors who may be minors"),
+  channel: msg("Channel connected and on"),
 };
 
 export const checkTitle = (t: I18n["t"], id: string): string => (CHECK_TITLES[id] ? t(CHECK_TITLES[id]) : id);
@@ -44,6 +45,16 @@ export const FIX_PAGES: Record<string, string> = {
   settings: msg("Settings"),
   evals: msg("Quality tests"),
   team: msg("Team and sign-in"),
+  channels: msg("Channels"),
+};
+
+/** A channel's provider, and the fields a person enters, by name (the check lists missing fields by name). */
+const PROVIDERS: Record<string, string> = { whatsapp: "WhatsApp", telegram: "Telegram", simulator: msg("Simulator") };
+const CHANNEL_FIELDS: Record<string, string> = {
+  phoneNumberId: msg("Phone number ID"),
+  accessToken: msg("Access token"),
+  appSecret: msg("App secret"),
+  botToken: msg("Bot token"),
 };
 
 const SAFEGUARDS: Record<string, string> = {
@@ -108,6 +119,7 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
   const language = (code: unknown) => languageName(str(code), d);
   const languages = (codes: unknown) => listOf(lang, strs(codes).map(language));
   const notices = (versions: unknown) => (Array.isArray(versions) ? (versions as P[]) : []).map((v) => t("In {0} the chat shows: \"{1}\"", language(v.language), str(v.text)));
+  const provider = (id: unknown) => (PROVIDERS[str(id)] ? t(PROVIDERS[str(id)]!) : str(id));
   const modelName = (name: unknown) => (name === null || name === undefined ? t("Quotes only") : str(name));
   const done = (main: unknown, others: unknown) =>
     strs(others).length ? t("The main texts are in {0}; texts in other languages: {1}.", language(main), languages(others)) : t("The main texts are in {0}.", language(main));
@@ -128,6 +140,10 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
       return t("The chat links no privacy notice. Enter its address in the widget, under Start screen and header.");
     case "privacy_notice:ok":
       return t("Linked at the bottom of the chat: {0}", str(p.url));
+    case "privacy_notice:channel_missing":
+      return t("The channel links no privacy notice. Enter its address in the channel's settings, under Answers.");
+    case "privacy_notice:channel":
+      return t("Linked in the notice that opens each conversation: {0}", str(p.url));
     case "ai_disclosure:builtin":
       return t("The chat shows the built-in notice, in each visitor's language.");
     case "ai_disclosure:says_ai":
@@ -262,6 +278,23 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
       );
     case "suggestions_quotes:ok":
       return t("While answers are only quotes, each language keeps suggested questions the sources answer.");
+    case "channel:not_connected":
+      return t("The channel is not connected to a messaging service yet. Open Channels and set it up.");
+    case "channel:secrets_unreadable":
+      return t("The channel's secrets cannot be read on this server (saved under another server key): enter them again under Channels.");
+    case "channel:missing_fields":
+      return t("Fields of the channel still to fill in: {0}.", strs(p.fields).map((f) => (CHANNEL_FIELDS[f] ? t(CHANNEL_FIELDS[f]) : f)).join(", "));
+    case "channel:not_https":
+      return t("The provider can call only a public https:// address: set the server's public address (PUBLIC_BASE_URL) to its https address.");
+    case "channel:off":
+      return t("The channel is off: people who write are told it is paused. Switch it on under Channels when it is ready.");
+    case "channel:not_registered":
+      return t(
+        "{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.",
+        provider(p.provider),
+      );
+    case "channel:ok":
+      return t("Connected to {0} and on.", provider(p.provider));
     case "privacy_review:":
       return t("A person confirms that the data protection officer has reviewed the privacy notice and how this chat processes visitors' data.");
     case "minors_safeguards:":

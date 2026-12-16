@@ -32,14 +32,12 @@ import {
   getAssistant,
   getMessage,
   getOwnedConversation,
-  insertMessage,
   listMessages,
   listOwnedConversations,
   setFeedback,
   deleteOwnedConversation,
   toConversation,
   toMessage,
-  touchConversation,
   widgetPausedNow,
   type ConversationRow,
   type MessageRow,
@@ -47,17 +45,15 @@ import {
   type RunRow,
 } from "../../db/store.js";
 import { ApiError, badRequest, conflictBecause, forbidden, notFound, widgetPaused } from "../../lib/errors.js";
-import { newId } from "../../lib/ids.js";
 import { metrics } from "../../lib/metrics.js";
 import { pageUrlOnly, redactPii } from "../../lib/pii.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, privacyAckRequired, requireAckBefore } from "../../lib/privacyAck.js";
-import { budgetUsedUp as usedUp } from "../../lib/rateLimit.js";
-import { lostRunMessage, pausedRunMessage, type RefusedRun } from "../../runs/executor.js";
+import { lostRunMessage, pausedRunMessage } from "../../runs/executor.js";
+import { postVisitorMessage, recordAck, startAnswer } from "../../runs/ask.js";
 import { RunEventInbox } from "../../runs/events.js";
 import { handoffTaken, requestHandoff } from "../../runs/handoff.js";
 import { cancelRequest } from "../../runs/handoffWaits.js";
 import {
-  claimAttachments,
   cleanName,
   storedName,
   readFileText,
@@ -69,7 +65,6 @@ import {
   sniffImage,
 } from "../../attachments/attachments.js";
 import { ImageRefused, MAX_IMAGE_PIXELS, withoutMetadata } from "../../attachments/metadata.js";
-import { messages } from "../../i18n/messages.js";
 import { emitWebhook } from "../../webhooks/webhooks.js";
 import { iso } from "../../lib/time.js";
 import { param, route } from "../define.js";
@@ -108,17 +103,6 @@ export function cleanContext(ctx: PageContext | undefined): PageContext | undefi
   const { url, ...rest } = ctx;
   const clean = pageUrlOnly(url);
   return clean ? { ...rest, url: clean } : rest;
-}
-
-/**
- * Why a new run was refused: 503 while the server restarts, else 429 `busy` (the server is at
- * capacity, not the visitor's fault: they may have sent a single message).
- */
-function refusedRun(reason: RefusedRun): ApiError {
-  metrics.rejected.inc({ reason: `run_${reason}` });
-  if (reason === "draining") return new ApiError(ErrorCode.ModelUnavailable, "the server is restarting; try again in a moment", undefined, 2);
-  if (reason === "ip") return new ApiError(ErrorCode.Busy, "too many answers in progress from this network; try again shortly", undefined, 10);
-  return new ApiError(ErrorCode.Busy, "the assistant is busy; try again shortly", undefined, 10);
 }
 
 const toRun = (r: Pick<RunRow, "id" | "conversation_id" | "status" | "created_at">): Run => ({
@@ -518,103 +502,21 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       if (conv.mode === "human") {
         throw conflictBecause("a person is handling this conversation; send messages with POST /v1/conversations/{id}/messages", "human_mode", { mode: "human" });
       }
-      if (!s.executor.accepting) throw refusedRun("draining");
-
-      await s.limiter.hit(`run:sub:${sess.widgetId}:${sess.subjectId}`, s.cfg.RATE_LIMIT_RUNS_PER_MINUTE, 60);
-      // Past the daily token budget, answers come from the extractive mode, which uses no tokens.
-      const extractiveOnly = await budgetUsedUp(widget.tenant_id, widget.id, widget.daily_token_budget);
-
-      const assistant = await getAssistant(sql, widget.tenant_id, widget.assistant_id);
-      if (!assistant) throw notFound("assistant");
-      if (body.attachmentIds?.length && widget.features.attachments !== true) {
-        throw new ApiError(ErrorCode.FilesUnavailable, "attachments are not enabled for this assistant");
-      }
-      const context = cleanContext(body.context);
-
-      const ticket = s.executor.reserve(c.get("clientIp"));
-      if (typeof ticket === "string") throw refusedRun(ticket);
-      const created = await sql
-        .begin(async (tx) => {
-          // Serialise run creation per conversation (one active run at a time).
-          await tx`SELECT pg_advisory_xact_lock(hashtextextended(${conv.id}, 0))`;
-          if (body.idempotencyKey) {
-            const again = await tx<RunRow[]>`SELECT * FROM runs WHERE conversation_id = ${conv.id} AND idempotency_key = ${body.idempotencyKey}`;
-            if (again[0]) return { replay: again[0] };
-          }
-          const [mode] = await tx<{ mode: string }[]>`SELECT mode FROM conversations WHERE id = ${conv.id}`;
-          if (mode?.mode === "human") throw conflictBecause("a person is handling this conversation", "human_mode", { mode: "human" });
-          // Paused now, whatever the cached widget says. FOR SHARE: a pause (an UPDATE) waits for this question, or
-          // this waits for the pause and reads it, so no question is taken once the pause has returned.
-          const [now] = await tx<{ paused_at: Date | null }[]>`
-            SELECT paused_at FROM widgets WHERE tenant_id = ${conv.tenant_id} AND id = ${widget.id} FOR SHARE`;
-          if (!now) throw notFound("widget");
-          if (now.paused_at) throw widgetPaused();
-          // A run whose answer is complete only adds suggestions now: it does not hold the conversation.
-          const active = await tx`
-            SELECT 1 FROM runs r WHERE r.conversation_id = ${conv.id} AND r.status IN ('queued', 'running')
-              AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = r.assistant_message_id AND m.status = 'complete') LIMIT 1`;
-          if (active.length) {
-            throw conflictBecause("an answer is already being generated in this conversation", "run_active");
-          }
-          const userMessage = await insertMessage(tx, {
-            tenantId: conv.tenant_id,
-            conversationId: conv.id,
-            role: "user",
-            content: assistant.redact_pii ? redactPii(body.content) : body.content,
-            status: "complete",
-          });
-          if (body.attachmentIds?.length) {
-            userMessage.attachments = await claimAttachments(tx, { tenantId: conv.tenant_id, conversationId: conv.id, messageId: userMessage.id, ids: body.attachmentIds });
-            // The model may have changed since the upload: never send images it cannot see.
-            if (userMessage.attachments.some((a) => a.mediaType.startsWith("image/")) && !imagesOn(widget, assistant.model_alias)) {
-              throw new ApiError(ErrorCode.FilesUnavailable, "this assistant cannot read images");
-            }
-          }
-          const runRows = await tx<RunRow[]>`
-            INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, model_alias,
-                              assistant_version, idempotency_key, context)
-            VALUES (${newId("run")}, ${conv.tenant_id}, ${conv.id}, ${widget.id}, ${userMessage.id}, 'queued',
-                    ${assistant.model_alias}, ${assistant.version}, ${body.idempotencyKey ?? null},
-                    ${context ? tx.json(context as never) : null})
-            RETURNING *`;
-          await touchConversation(tx, conv.tenant_id, conv.id, titleFrom(userMessage.content || filesTitle(userMessage.attachments)));
-          // Last, in this transaction: only a question that gets its answer started counts towards the network's
-          // hourly allowance (offices and mobile carriers share an IP), not one refused as busy or for another reason.
-          await s.limiter.hit(`run:ip:${c.get("clientIp")}`, s.cfg.RATE_LIMIT_RUNS_PER_HOUR_IP, 3600, tx);
-          return { run: runRows[0]!, userMessage };
-        })
-        .catch((err: unknown) => {
-          ticket.release();
-          throw err;
-        });
-
-      if ("replay" in created) {
-        ticket.release();
-        const replay = await runResponse(created.replay!);
-        return c.json(replay, 202);
-      }
-
-      s.executor.start(
-        {
-          runId: created.run.id,
-          tenantId: conv.tenant_id,
-          widgetId: widget.id,
-          conversationId: conv.id,
-          // Files sent without words: the message stays empty (the visitor wrote nothing), the model is asked about them.
-          userMessage: created.userMessage.content
-            ? created.userMessage
-            : { ...created.userMessage, content: messages(sess.locale ?? widget.default_locale).filesOnly },
-          assistant,
-          access: sess.access,
-          subject: { id: sess.subjectId, kind: sess.subjectKind, name: sess.subjectName, email: sess.subjectEmail ?? null },
-          context,
-          clientTools: body.clientTools,
-          locale: sess.locale ?? widget.default_locale,
-          extractiveOnly,
-          requestId: c.get("requestId"),
-        },
-        ticket,
-      );
+      const created = await startAnswer(s, {
+        widget,
+        conv,
+        content: body.content,
+        attachmentIds: body.attachmentIds,
+        idempotencyKey: body.idempotencyKey,
+        context: cleanContext(body.context),
+        clientTools: body.clientTools,
+        subject: { id: sess.subjectId, kind: sess.subjectKind, name: sess.subjectName, email: sess.subjectEmail ?? null },
+        access: sess.access,
+        locale: sess.locale ?? widget.default_locale,
+        limits: { subject: `${sess.widgetId}:${sess.subjectId}`, address: c.get("clientIp") },
+        requestId: c.get("requestId"),
+      });
+      if ("replay" in created) return c.json(await runResponse(created.replay), 202);
       const res: CreateRunResponse = { run: toRun(created.run), userMessage: toMessage(created.userMessage) };
       return c.json(res, 202);
     },
@@ -650,16 +552,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       let at = conv.privacy_ack_at ?? null;
       if (!ackGiven(conv, ack, sess.locale)) {
         // One at a time per conversation: two tabs acknowledging at once keep the first time.
-        at = await sql.begin(async (tx) => {
-          const [row] = await tx<Pick<ConversationRow, "privacy_ack_at" | "privacy_ack_version">[]>`
-            SELECT privacy_ack_at, privacy_ack_version FROM conversations WHERE id = ${conv.id} AND tenant_id = ${conv.tenant_id} FOR UPDATE`;
-          if (!row) throw notFound("conversation");
-          if (ackGiven(row, ack, sess.locale)) return row.privacy_ack_at!;
-          const [set] = await tx<{ privacy_ack_at: Date }[]>`
-            UPDATE conversations SET privacy_ack_at = now(), privacy_ack_version = ${version}
-            WHERE id = ${conv.id} AND tenant_id = ${conv.tenant_id} RETURNING privacy_ack_at`;
-          return set!.privacy_ack_at;
-        });
+        at = await recordAck(sql, conv, ack, sess.locale);
       }
       return c.json({ required: true, version, acknowledgedAt: iso(at!) } satisfies PrivacyAckResult);
     },
@@ -673,24 +566,6 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
   async function runResponse(run: RunRow): Promise<CreateRunResponse> {
     const msg = (await getMessage(sql, run.tenant_id, run.user_message_id)) as MessageRow;
     return { run: toRun(run), userMessage: toMessage(msg) };
-  }
-
-  /** Widgets already reported today as answering in the extractive mode (UTC day), so the warning is logged once a day. */
-  const budgetWarned = new Map<string, string>();
-
-  /** Whether the widget used up its daily token budget (then the run answers in extractive mode). */
-  async function budgetUsedUp(tenantId: string, widgetId: string, widgetBudget: number | null): Promise<boolean> {
-    const over = await usedUp(sql, s.cfg.DEFAULT_DAILY_TOKEN_BUDGET, { tenantId, widgetId, budget: widgetBudget });
-    if (!over) return false;
-    const { used, budget } = over;
-    metrics.budgetFallbacks.inc();
-    const day = new Date().toISOString().slice(0, 10);
-    if (budgetWarned.get(widgetId) !== day) {
-      for (const [w, d] of budgetWarned) if (d !== day) budgetWarned.delete(w);
-      budgetWarned.set(widgetId, day);
-      s.log.warn({ tenantId, widgetId, used, budget }, "daily token budget used up; answering in extractive mode until the next UTC day");
-    }
-    return true;
   }
 
   route(
@@ -856,8 +731,9 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       if (!c.get("widget").features.feedback) throw badRequest("feedback is disabled for this widget");
       const sess = c.get("session");
       const msg = await getMessage(sql, sess.tenantId, param(c, "id"));
-      if (!msg || msg.role !== "assistant") throw notFound("message");
-      await ownedConversationOr404(c, msg.conversation_id);
+      // One answer for a message that is not there, is not an answer, or is in a conversation of someone else.
+      const mine = msg?.role === "assistant" && (await getOwnedConversation(sql, owner(c), msg.conversation_id));
+      if (!msg || !mine) throw notFound("message");
       const assistant = await getAssistant(sql, sess.tenantId, c.get("widget").assistant_id);
       const comment = body.comment ? (assistant?.redact_pii ? redactPii(body.comment) : body.comment) : null;
       await setFeedback(sql, sess.tenantId, msg.id, body.rating, comment);
@@ -1056,29 +932,13 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         throw new ApiError(ErrorCode.FilesUnavailable, "files to a person are not enabled for this widget");
       }
       await s.limiter.hit(`msg:sub:${sess.widgetId}:${sess.subjectId}`, 30, 60);
-      const assistant = await getAssistant(sql, conv.tenant_id, conv.assistant_id);
-      const msg = await sql.begin(async (tx) => {
-        const m = await insertMessage(tx, {
-          tenantId: conv.tenant_id,
-          conversationId: conv.id,
-          role: "user",
-          content: assistant?.redact_pii ? redactPii(body.content) : body.content,
-          status: "complete",
-        });
-        // Files for the person (1.0.50): uploads of this conversation not sent yet, as with a question.
-        if (body.attachmentIds?.length) m.attachments = await claimAttachments(tx, { tenantId: conv.tenant_id, conversationId: conv.id, messageId: m.id, ids: body.attachmentIds });
-        await touchConversation(tx, conv.tenant_id, conv.id, titleFrom(m.content || filesTitle(m.attachments)));
-        return m;
-      });
-      const message = toMessage(msg);
-      await s.bus.appendConversation(conv.id, "message.created", { message });
-      void emitWebhook(sql, conv.tenant_id, "message.received", {
-        conversationId: conv.id,
-        message,
-        assignee: conv.assignee_name ? { id: conv.assignee_id, name: conv.assignee_name } : null,
+      const msg = await postVisitorMessage(s, {
+        conv,
+        content: body.content,
+        attachmentIds: body.attachmentIds,
         subject: { id: sess.subjectId, kind: sess.subjectKind, name: sess.subjectName },
-      }).catch((err) => s.log.warn({ err }, "webhook enqueue failed"));
-      return c.json(message, 201);
+      });
+      return c.json(toMessage(msg), 201);
     },
   );
 
@@ -1155,12 +1015,3 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
   );
 }
 
-/** A conversation's title from files sent without words: their names. */
-function filesTitle(atts: { name: string | null }[] | null | undefined): string {
-  return (atts ?? []).map((a) => a.name ?? "file").join(", ");
-}
-
-function titleFrom(content: string): string {
-  const oneLine = content.replace(/\s+/g, " ").trim();
-  return oneLine.length > 80 ? `${oneLine.slice(0, 79)}…` : oneLine;
-}
