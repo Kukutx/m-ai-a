@@ -52,6 +52,7 @@ import {
   VerifiedAnswerInput,
   Widget,
   WidgetInput,
+  WidgetListQuery,
   WidgetPatch,
   WidgetSecret,
 } from "@m-ai-a/protocol";
@@ -106,7 +107,7 @@ import {
   originOf,
   queueSourceSync,
 } from "../../db/store.js";
-import { seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
+import { can, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { isListSource, refusedState, shorterListId } from "../../knowledge/apiSyncState.js";
 import { embedSourceDescriptions, organizationTimeZone, upsertDocument, type ShorterListAcceptance } from "../../knowledge/ingest.js";
 import { answerKey, checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
@@ -132,6 +133,7 @@ import type { AppEnv, Services } from "../env.js";
 import type { WidgetCache } from "../middleware.js";
 import { publicSuffixWildcard } from "../../auth/origin.js";
 import { secretOriginChanged } from "../../lib/storedSecrets.js";
+import { assertChannelReady, connectionDeps, connectionsToUnregister, registerIfStale, unregisterAll } from "../../channels/store.js";
 import { hostingCountry } from "../../lib/vendor.js";
 
 /** Rows left out of an imported file listed at most (all are counted). */
@@ -447,29 +449,43 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
 
   route(app, { method: "delete", path: "/v1/admin/assistants/{id}", tag: A, summary: "Delete an assistant (and its widgets and evaluation suites)", auth: "admin", owner: "assistants.delete", response: { status: 204 } },
     async (c) => {
+      // Its channel widgets go too: their addresses come off the providers afterwards (Telegram's webhook).
+      const registered = await connectionsToUnregister(sql, tid(c), { assistantId: param(c, "id") }, connectionDeps(s));
       if (!(await deleteAssistant(sql, tid(c), param(c, "id")))) throw notFound("assistant");
+      void unregisterAll(registered, s.log);
       return c.body(null, 204);
     });
 
   // ------------------------------------------------------------------- widgets
-  route(app, { method: "get", path: "/v1/admin/widgets", tag: A, summary: "List widgets", auth: "admin", response: { status: 200, schema: z.array(Widget) } },
-    async (c) => {
+  /** Nobody signs in to the site on a messaging service: a channel widget is for everyone (its people are anonymous). */
+  const channelAccess = () =>
+    badRequest("invalid body", [{ path: "access", message: "a channel widget is used by everyone: nobody signs in on a messaging service", code: "custom", reason: "channel_access" }]);
+  route(app, {
+      method: "get", path: "/v1/admin/widgets", tag: A, summary: "List widgets",
+      description: "`?kind=website` or `?kind=channel` lists one kind (1.0.52); without it, every widget.",
+      auth: "admin", query: WidgetListQuery, response: { status: 200, schema: z.array(Widget) },
+    },
+    async (c, { query }) => {
       // People limited to some sites (1.0.51) see only those.
       const scope = c.get("actor").widgetScope;
-      return c.json((await listWidgets(sql, tid(c))).filter((w) => !scope || scope.includes(w.id)).map((w) => toWidget(w, s.secretsKey)));
+      return c.json((await listWidgets(sql, tid(c), query.kind)).filter((w) => !scope || scope.includes(w.id)).map((w) => toWidget(w, s.secretsKey)));
     });
 
   route(app, {
       method: "post", path: "/v1/admin/widgets", confirm: { action: "widgets.create", when: "always" }, tag: A, summary: "Create a widget",
-      description: "Returns the identity secret ONCE. Keep it on your backend; it signs user tokens.",
+      description:
+        "Returns the identity secret ONCE. Keep it on your backend; it signs user tokens. " +
+        "`kind: \"channel\"` (1.0.52) makes a widget for a messaging service, connected with PUT /v1/admin/widgets/{id}/channel: it starts " +
+        "paused (the channel is off until POST …/resume), is used by everyone (`access: \"signed-in\"` is refused) and runs on no site.",
       auth: "admin", body: WidgetInput, response: { status: 201, schema: CreatedWidget },
     },
     async (c, { body }) => {
       await assertWidgetAssistant(sql, tid(c), body.assistantId);
       refusePublicSuffix(body.allowedOrigins);
       refuseAnswerLanguages(body);
+      if (body.kind === "channel" && body.access === "signed-in") throw channelAccess();
       const secret = newSecret();
-      const w = await createWidget(sql, tid(c), body, encrypt(s.secretsKey, secret));
+      const w = await createWidget(sql, tid(c), body.kind === "channel" ? { ...body, allowedOrigins: [] } : body, encrypt(s.secretsKey, secret), actorName(c));
       return c.json({ widget: toWidget(w, s.secretsKey), identitySecret: secret, embedSnippet: snippet(w.id) }, 201);
     });
 
@@ -495,6 +511,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c, { body }) => {
       if (body.assistantId) await assertWidgetAssistant(sql, tid(c), body.assistantId);
       refusePublicSuffix(body.allowedOrigins);
+      if (body.access === "signed-in" && (await getWidget(sql, tid(c), param(c, "id")))?.kind === "channel") throw channelAccess();
       // Checked on the saved row merged with the patch, only when the patch changes the languages or the widget's language.
       const languages = body.answerLanguages !== undefined || body.defaultLocale !== undefined;
       const w = await updateWidget(sql, tid(c), param(c, "id"), stripUndefined(body), languages
@@ -545,10 +562,22 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       description:
         "Questions, new conversations, searches and help-center reads are taken again at once on every server instance (a pause an instance still " +
         "holds in its copy of the widget is confirmed on the database first); pages loaded from now on show the chat as before (within a minute). " +
-        "Nothing to do when it runs. Recorded in the audit log (`widgets.resume`).",
+        "Nothing to do when it runs. Recorded in the audit log (`widgets.resume`). " +
+        "A channel widget (1.0.52) that is off is switched on: it needs its connection with every required field (409 `not_connected`, " +
+        "`missing_fields` with `fields`, or `secret_unreadable`), and where the server sets its own address at the provider (Telegram) and the " +
+        "provider does not hold the saved connection's, it is set first; when the provider refuses, the channel stays off (409 `not_registered`). " +
+        "A channel that is already on is left as it is, as any widget that runs (POST …/channel/register sets the address again).",
       auth: "admin", response: { status: 200, schema: Widget },
     },
     async (c) => {
+      const saved = await getWidget(sql, tid(c), param(c, "id"));
+      // Only a channel that is off is switched on here; one already on is left as it is.
+      if (saved?.kind === "channel" && saved.paused_at) {
+        await assertChannelReady(sql, s.secretsKey, saved);
+        // On through the API as through the console: the provider gets this server's address first when it lacks it.
+        const r = await registerIfStale(sql, connectionDeps(s), saved, c.req.raw.signal);
+        if (r && !r.ok) throw conflictBecause(`the provider did not take this server's address: ${r.detail ?? r.code ?? "refused"}`, "not_registered");
+      }
       const w = await resumeWidget(sql, tid(c), param(c, "id"));
       if (!w) throw notFound("widget");
       widgets.invalidate(w.id);
@@ -557,8 +586,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
 
   route(app, { method: "delete", path: "/v1/admin/widgets/{id}", tag: A, summary: "Delete a widget (and its conversations)", auth: "admin", owner: "widgets.delete", response: { status: 204 } },
     async (c) => {
+      // A channel widget's address comes off its provider afterwards (Telegram's webhook), best effort.
+      const registered = await connectionsToUnregister(sql, tid(c), { widgetId: param(c, "id") }, connectionDeps(s));
       if (!(await deleteWidget(sql, tid(c), param(c, "id")))) throw notFound("widget");
       widgets.invalidate(param(c, "id"));
+      void unregisterAll(registered, s.log);
       return c.body(null, 204);
     });
 
@@ -1053,6 +1085,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const rows = await adminListConversations(sql, tid(c), query.limit + 1, query.cursor ?? null, {
         handoff: query.handoff, assigneeId, sort: query.sort, stale: query.stale, staleHours: hours,
         widgetId: query.widgetId, assistantId: query.assistantId, q: query.q, scope: actor.widgetScope ?? null,
+        contact: can(actor.role, "conversations:reply"),
       });
       const items = rows.slice(0, query.limit);
       return c.json({ items, nextCursor: rows.length > query.limit ? (items.at(-1)?.id ?? null) : null });
