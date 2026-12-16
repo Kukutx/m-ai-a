@@ -92,7 +92,8 @@ export class OpenAICompatibleChat implements ChatModel {
           stream_options: { include_usage: true },
           max_tokens: req.maxOutputTokens,
           messages: [{ role: "system", content: req.system }, ...toOpenAIMessages(req.messages)],
-          ...(req.tools?.length
+          // A step that may call no tool goes without them, as before 1.0.52: servers that ignore tool_choice would call one.
+          ...(req.tools?.length && req.toolChoice !== "none"
             ? { tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) }
             : {}),
         }),

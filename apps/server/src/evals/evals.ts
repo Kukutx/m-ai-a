@@ -21,7 +21,7 @@ import { iso, isoOrNull } from "../lib/time.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { getVersion, rowAtVersion } from "../assistants/versions.js";
 import { auxAlias, helperModels } from "../runs/assist.js";
-import { answerOnce, type AnswerInput, type AnswerResult } from "../runs/answer.js";
+import { answerOnce, testLocale, type AnswerInput, type AnswerResult } from "../runs/answer.js";
 import { forModel } from "../runs/visitorText.js";
 import { citedAnswer } from "../runs/prompt.js";
 import { evalLimits } from "../config.js";
@@ -537,6 +537,8 @@ export async function runEvalJob(deps: EvalDeps, job: JobRow): Promise<void> {
     const concurrency = deps.limits?.concurrency ?? env.EVAL_CONCURRENCY;
     const caseTimeoutMs = deps.limits?.caseTimeoutMs ?? env.EVAL_CASE_TIMEOUT_MS;
     const judge = judgeAlias(models, assistant.model_alias);
+    // As a widget's answer has its own: the language of texts the question does not show one for.
+    const locale = await testLocale(sql, run.tenant_id, assistant);
     const judgeModels = helperModels(models, assistant.model_alias, judge);
     let next = 0;
     let stopped = false;
@@ -573,6 +575,7 @@ export async function runEvalJob(deps: EvalDeps, job: JobRow): Promise<void> {
           signal,
           onText: (piece) => (partial += piece),
           testRun: true,
+          locale,
         };
         try {
           r = await answerOnce(deps, input);
