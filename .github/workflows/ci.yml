@@ -57,7 +57,8 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Setup (about 2 minutes) + the browser install's limit (6) + the tests' limit (13), with a minute to spare.
+    timeout-minutes: 22
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16-bookworm
@@ -88,8 +89,31 @@ jobs:
             printf 'Types: deb\nURIs: http://archive.ubuntu.com/ubuntu/\nSuites: %s %s-updates\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: http://security.ubuntu.com/ubuntu/\nSuites: %s-security\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
               "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/ubuntu-archive.sources >/dev/null
           fi
-      - run: pnpm exec playwright install --with-deps chromium
+      # The browser and the .deb files of its system packages are cached by Playwright version and Ubuntu release: once
+      # the Ubuntu mirror served those packages at 58 kB/s and the install took 10 of the job's 15 minutes. apt still
+      # checks every cached file and downloads only what is missing or newer.
+      - name: Playwright version and Ubuntu release
+        id: playwright
+        run: |
+          . /etc/os-release
+          echo "key=playwright-$(pnpm exec playwright --version | awk '{print $2}')-$ID-$VERSION_ID-$(uname -m)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/playwright-debs
+          key: ${{ steps.playwright.outputs.key }}
+      # Setup and tests each have their own time limit, so a slow install fails here instead of eating the tests' time.
+      - name: Browser and its system packages
+        timeout-minutes: 6
+        run: |
+          debs=~/.cache/playwright-debs
+          mkdir -p "$debs"
+          if compgen -G "$debs/*.deb" >/dev/null; then sudo cp "$debs"/*.deb /var/cache/apt/archives/; fi
+          pnpm exec playwright install --with-deps chromium
+          if compgen -G "/var/cache/apt/archives/*.deb" >/dev/null; then cp /var/cache/apt/archives/*.deb "$debs"/; fi
       - run: pnpm e2e
+        timeout-minutes: 13
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
