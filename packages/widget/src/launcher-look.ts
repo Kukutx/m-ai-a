@@ -10,8 +10,10 @@
  * a press on it or opening the chat ended it, later pages of the tab show the still button. Under reduced motion nothing
  * moves. What shows on hover also shows on keyboard focus (not when the chat gives the focus back), stays while the
  * pointer or the focus is on the button or on it, with no timer of its own, and goes with Esc (WCAG 1.4.13); a rotation
- * waits for it to go. No hint while paused, when the page opens the chat at load, or when the page's own hint is empty
- * (`data-teaser=""`); one for signed-in people only shows the greeting alone.
+ * waits for it to go. A picture button (`avatar`, `avatar-capsule`) shows the greeting on hover unless the console turns
+ * it off (teaserOnHover false, 1.0.52): a picture alone, or after its text's ×, says nothing by itself. No hint while
+ * paused, when the page opens the chat at load, or when the page's own hint is empty (`data-teaser=""`); one for
+ * signed-in people only shows the greeting alone.
  */
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
 import type { Locale } from "./i18n/index.js";
@@ -237,9 +239,10 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   const rotate = t.teaserMode == "rotate" && !reduce && lines.length > 1;
   /** The one line of a hint that does not rotate: the greeting, or in `rotate` a question alone (no greeting set). */
   const single = rotate ? "" : t.teaserMode == "rotate" && !reduce ? (lines[0] ?? "") : greeting;
-  // On hover (and keyboard focus) the greeting, only where the console asks for it (teaserOnHover): steady under the
-  // pointer, also after the tab's own hint has ended. Never a question: the hover would change what a press there does.
-  const hover = t.teaserOnHover === true && !!greeting;
+  // On hover (and keyboard focus) the greeting, as the console says (teaserOnHover); absent, on a picture button only
+  // (1.0.52: a picture says nothing by itself, also once its text's × has closed the text): steady under the pointer,
+  // also after the tab's own hint has ended. Never a question: the hover would change what a press there does.
+  const hover = (t.teaserOnHover ?? (style == "avatar" || capsule)) && !!greeting;
   const delay = Math.max(0, Math.min(120, options.teaserDelay ?? t.teaserDelay ?? 8)) * 1000;
 
   // ------------------------------------------------------------ pictures
