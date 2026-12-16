@@ -22,13 +22,6 @@ export async function mcpServers(main) {
   const write = allowed("config:write");
   const endpoint = `${location.origin}/mcp`;
   main.append(
-    h(
-      "div",
-      { class: "card" },
-      h("h2", { text: tx("Use this knowledge from other AI tools") }),
-      helpLine(tx("Create a key for AI tools in Settings, then add this to your tool:"), tx("Streamable HTTP, protocol versions 2025-03-26 to 2026-07-28. Tools: search_knowledge, ask, get_document, list_sources. The key reads only the knowledge of its access groups."), "muted"),
-      h("pre", { text: JSON.stringify({ mcpServers: { [brandSlug()]: { type: "http", url: endpoint, headers: { Authorization: "Bearer ga_mcp_…" } } } }, null, 2) }),
-    ),
     h("h2", { text: tx("Connected MCP servers") }),
     h("p", { class: "muted", text: tx("External tools your assistants can use: tickets, CRM, bookings.") }),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => mcpForm(null), text: tx("Connect MCP server") })) : "",
@@ -120,6 +113,14 @@ export async function mcpServers(main) {
           )
         : h("p", { class: "muted", text: tx("No MCP servers connected.") }),
     ),
+    // The other way round, rarely needed: this server's knowledge in other AI tools. Below, folded.
+    h(
+      "details",
+      { class: "fold box" },
+      h("summary", {}, h("h2", { text: tx("Use this knowledge from other AI tools") })),
+      helpLine(tx("Create a key for AI tools in Settings, then add this to your tool:"), tx("Streamable HTTP, protocol versions 2025-03-26 to 2026-07-28. Tools: search_knowledge, ask, get_document, list_sources. The key reads only the knowledge of its access groups."), "muted"),
+      h("pre", { text: JSON.stringify({ mcpServers: { [brandSlug()]: { type: "http", url: endpoint, headers: { Authorization: "Bearer ga_mcp_…" } } } }, null, 2) }),
+    ),
   );
   // A link from the overview opens a server's tools (?tools=<id>), once.
   const open = list.find((x) => x.id === hashParam("tools"));
@@ -181,7 +182,7 @@ function mcpForm(x) {
           }
         }),
     },
-    h("div", { class: "two" }, field(tx("Name"), f.name, tx("Prefix of its tools, for example helpdesk.", nameRule)), field(tx("Label"), f.title)),
+    h("div", { class: "two" }, field(tx("Name"), f.name, tx("Prefix of its tools, for example helpdesk.")), field(tx("Label"), f.title)),
     field(tx("URL (Streamable HTTP endpoint)"), f.url),
     field(
       tx("Headers (JSON, stored encrypted)"),
