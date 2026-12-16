@@ -9,3 +9,4 @@
 | [0005](0005-provider-neutral-tools.md) | Provider-neutral tool calling; integrations through HTTP, page tools and Standard Webhooks |
 | [0006](0006-mcp-dual-era.md) | MCP in both directions, stateless first, compatible with older revisions |
 | [0007](0007-console-accounts.md) | Console accounts: bearer session tokens, not cookies; argon2id without a native module |
+| [0008](0008-console-session-cookie.md) | The new console's session in an HttpOnly cookie on the console's own address, with checks on every request and confirmation before a new way in |

@@ -91,6 +91,12 @@ const BODY_NOT_RECORDED = new Set([
 /** Sensitive reads that are audited like changes. */
 const AUDITED_READS = new Set(["GET /conversations/export"]);
 
+/**
+ * Requests not recorded here: the keep-alive of the browser's console session (every few minutes, changes nothing),
+ * and confirming again, which records its own `auth.step-up` without the proof it carries.
+ */
+const NOT_AUDITED = new Set(["POST /session/keep-alive", "POST /session/confirm"]);
+
 export interface AuditAction {
   action: string;
   targetType: string;
@@ -109,6 +115,7 @@ export function auditAction(method: string, routePath: string): AuditAction | nu
   const rel = routePath.slice("/v1/admin".length);
   const key = `${method} ${rel}`;
   if (method === "GET" && !AUDITED_READS.has(key)) return null;
+  if (NOT_AUDITED.has(key)) return null;
   const segs = rel.split("/").filter(Boolean);
   const params = segs.filter((x) => x.startsWith(":"));
   const lastParam = params.length ? params[params.length - 1]!.slice(1) : null;

@@ -2812,5 +2812,10 @@
 "{0}: write the address without a user name or password. Tokens and keys go in their own fields.": "{0}: scrivi l'indirizzo senza nome utente né password. Token e chiavi vanno nei rispettivi campi.",
 "{0}: this server calls only the provider's own https:// address. Another address or port must first be allowed by whoever runs the server.": "{0}: questo server chiama solo l'indirizzo https:// del fornitore. Un altro indirizzo o un'altra porta va prima autorizzato da chi gestisce il server.",
 "You have access to the console. Choose the password for your first sign-in.": "Hai accesso alla console. Scegli la password per il primo accesso.",
-"For the account {0}.": "Per l'account {0}."
+"For the account {0}.": "Per l'account {0}.",
+"Try the new console": "Prova la nuova console",
+"This sign-in cannot confirm this change yet. Sign in to the classic console with your password or the admin key to make it.": "Con questo accesso non puoi ancora confermare questa modifica. Per farla, accedi alla console classica con la password o con la chiave di amministrazione.",
+"This change gives a way in to the console or to restricted content. Confirm it is you to go on.": "Questa modifica apre un accesso alla console o a contenuti riservati. Conferma che sei tu per continuare.",
+"Confirm it is you": "Conferma che sei tu",
+"Code from your authenticator app": "Codice dell'app di autenticazione"
 }

@@ -45,7 +45,7 @@ export function accountRoutes(app: Hono<AppEnv>, s: Services): void {
   const accounts = signIns(s);
 
   route(app, {
-      method: "post", path: "/v1/admin/users/{id}/password-link", tag: A, summary: "A link for a person to set their password",
+      method: "post", path: "/v1/admin/users/{id}/password-link", confirm: { action: "users.password-link", when: "always" }, tag: A, summary: "A link for a person to set their password",
       description:
         "`invite` (72 hours) for someone without a password, `reset` (30 minutes) for someone who has one (`409 no_password` or `has_password` otherwise). " +
         "The link works once and ends the person's older links. It is e-mailed when the server can send e-mail (`send`, default true); " +

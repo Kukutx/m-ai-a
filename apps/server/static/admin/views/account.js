@@ -4,8 +4,12 @@ import { me } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { browserName, loadWebAuthn, passkeyCancelText, passkeyNameForm, passkeysAvailable, recoveryCodesPanel, signInErrorText, totpSetupPanel } from "../lib/signin.js";
+import { cookieSession } from "../lib/session.js";
 import { ApiError, announce, api, busySubmit, errorNotice, field, fmtDate, h, headRow, modal, notice, safely } from "../lib/ui.js";
 import { adoptBrowserName } from "./inbox.js";
+
+/** On the browser's console session, a person with an authenticator app confirms with a code: the password alone is not enough. */
+const codeOnly = (sec) => !!sec.totp && !!cookieSession();
 
 /** An error in words: the sign-in reasons first, then the console's usual texts. */
 const errorBox = (err, form) => {
@@ -23,7 +27,7 @@ export async function account(main) {
   const [sec] = await Promise.all([api("GET", "/me/security"), adoptBrowserName()]);
   main.append(visitorNameCard());
   if (sec.password && sec.localPasswords) {
-    main.append(passwordCard(), factorCard(sec));
+    main.append(passwordCard(sec), factorCard(sec));
   } else {
     main.append(h("div", { class: "card" }, h("h2", { text: tx("Password and two-step verification") }), h("p", { text: tx("Your organization's sign-in service handles your password and two-step verification.") })));
   }
@@ -35,6 +39,7 @@ export async function account(main) {
  * factor; then runs `action` with it. The dialog shows what the server answers.
  */
 function withStepUp(sec, title, action) {
+  const strict = codeOnly(sec);
   const current = passwordInput("current-password", "current");
   const code = h("input", { name: "code", autocomplete: "one-time-code", inputmode: "numeric", maxlength: 7, spellcheck: "false" });
   const msg = h("div");
@@ -45,8 +50,9 @@ function withStepUp(sec, title, action) {
         busySubmit(e, async () => {
           msg.replaceChildren();
           // Nothing to check: say so here, without spending one of the person's tries.
+          if (strict && !code.value.trim()) return msg.replaceChildren(notice(tx("The code must have 6 digits."), true));
           if (!current.value && !code.value.trim()) return msg.replaceChildren(notice(tx("Enter your current password, or a code from your authenticator app."), true));
-          const proof = current.value ? { current: current.value } : { code: code.value.trim() };
+          const proof = current.value && !strict ? { current: current.value } : { code: code.value.trim() };
           try {
             await action(proof, dlg);
           } catch (err) {
@@ -54,15 +60,15 @@ function withStepUp(sec, title, action) {
           }
         }),
     },
-    field(tx("Current password"), current),
-    sec.totp ? field(tx("Or a code from your authenticator app"), code) : null,
+    strict ? null : field(tx("Current password"), current),
+    sec.totp ? field(strict ? tx("Code from your authenticator app") : tx("Or a code from your authenticator app"), code) : null,
     msg,
     h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: tx("Continue") })),
   );
   current.required = !sec.totp;
   const dlg = modal(title, form);
   dlg.classList.add("narrow");
-  current.focus();
+  (strict ? code : current).focus();
   return dlg;
 }
 
@@ -101,8 +107,10 @@ function visitorNameCard() {
   return h("div", { class: "card" }, h("h2", { text: tx("Answering visitors") }), form, out);
 }
 
-function passwordCard() {
+function passwordCard(sec) {
+  const strict = codeOnly(sec);
   const current = passwordInput("current-password", "current");
+  const code = h("input", { name: "code", autocomplete: "one-time-code", inputmode: "numeric", maxlength: 7, spellcheck: "false", required: true });
   const next = passwordInput("new-password", "password");
   const again = passwordInput("new-password", "again");
   const msg = h("div");
@@ -115,7 +123,7 @@ function passwordCard() {
           msg.replaceChildren();
           if (next.value !== again.value) return msg.replaceChildren(notice(tx("The two passwords are not the same."), true));
           try {
-            await api("PUT", "/me/password", { current: current.value, password: next.value });
+            await api("PUT", "/me/password", { current: current.value, password: next.value, ...(strict ? { code: code.value.trim() } : {}) });
             form.reset();
             msg.replaceChildren(notice(tx("Password changed. Your other sessions were signed out.")));
             announce(tx("Password changed."));
@@ -125,6 +133,7 @@ function passwordCard() {
         }),
     },
     field(tx("Current password"), current),
+    strict ? field(tx("Code from your authenticator app"), code) : null,
     h("div", { class: "two" }, field(tx("New password"), next, tx("15 to 128 characters. A sentence you remember works well.")), field(tx("Repeat the password"), again)),
     h("label", { class: "check" }, box, tx("Show password")),
     msg,

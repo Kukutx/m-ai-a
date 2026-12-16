@@ -2,11 +2,16 @@
 // forms put above their visitor texts. The languages come from the server (GET /defaults, its language files),
 // so a new language is added there only.
 import { plural, tx } from "./i18n.js";
+import { onIdentityChange } from "./session.js";
 import { api, confirmAction, field, fmtNumber, h, srOnly } from "./ui.js";
 import { translatesItself } from "./versionRules.js";
 
 let known = null;
 let loading = null;
+// The same for everyone on this installation, once read; a reading cancelled with the one before is asked again.
+onIdentityChange(() => {
+  if (!known) loading = null;
+});
 /**
  * What new widgets and assistants start with on this installation (GET /defaults): its language, the languages
  * the widget has an interface for (each by its own name) and a new assistant's texts. Read once; null when it

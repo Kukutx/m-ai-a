@@ -463,7 +463,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     });
 
   route(app, {
-      method: "post", path: "/v1/admin/widgets", tag: A, summary: "Create a widget",
+      method: "post", path: "/v1/admin/widgets", confirm: { action: "widgets.create", when: "always" }, tag: A, summary: "Create a widget",
       description:
         "Returns the identity secret ONCE. Keep it on your backend; it signs user tokens. " +
         "`kind: \"channel\"` (1.0.52) makes a widget for a messaging service, connected with PUT /v1/admin/widgets/{id}/channel: it starts " +
@@ -513,7 +513,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       return c.json(toWidget(w, s.secretsKey));
     });
 
-  route(app, { method: "post", path: "/v1/admin/widgets/{id}/rotate-secret", tag: A, summary: "Rotate the identity secret", description: "Existing user tokens stop working immediately.", auth: "admin", response: { status: 200, schema: WidgetSecret } },
+  route(app, { method: "post", path: "/v1/admin/widgets/{id}/rotate-secret", confirm: { action: "widgets.identity-secret", when: "always" }, tag: A, summary: "Rotate the identity secret", description: "Existing user tokens stop working immediately.", auth: "admin", response: { status: 200, schema: WidgetSecret } },
     async (c) => {
       const secret = newSecret();
       if (!(await setWidgetSecret(sql, tid(c), param(c, "id"), encrypt(s.secretsKey, secret)))) throw notFound("widget");

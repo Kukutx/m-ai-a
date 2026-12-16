@@ -121,7 +121,7 @@ const timers = [
   maintenance("audit-purge", 6 * 3600_000, () => purgeAudit(sql, cfg.AUDIT_RETENTION_DAYS)),
   // Weekly insights digests (tenants with weeklyDigest); it takes its own lock.
   setInterval(() => void scheduleDigests(sql).catch((err) => log.warn({ err }, "digest scheduler failed")), 15 * 60_000),
-  maintenance("session-purge", 3600_000, () => purgeSessions(sql)),
+  maintenance("session-purge", 3600_000, () => purgeSessions(sql, cfg.CONSOLE_IDLE_MINUTES)),
   maintenance("suggestion-checks", 3600_000, () => scheduleSuggestionChecks(sql)),
   // Stored secrets of servers before 1.0.45 move to the new salt once none of those can be running.
   maintenance("secret-salt", SALT_MOVE_AFTER_MS, secretSaltMover(sql, s.secretsKey, log)),

@@ -4,6 +4,7 @@
 import { allowed } from "./auth.js";
 import { LANG, plural, tx } from "./i18n.js";
 import { languageName } from "./languages.js";
+import { onIdentityChange } from "./session.js";
 import { api, busySubmit, currentPage, errorNotice, field, fmtDate, fmtNumber, h, modal, notice, safely, viewerZone } from "./ui.js";
 import { channelName, fieldLabel } from "../views/channels.js";
 
@@ -195,6 +196,11 @@ const keepShown = (shown) => {
     sessionStorage.setItem(SHOWN_KEY, JSON.stringify(shown));
   } catch {}
 };
+onIdentityChange(() => {
+  try {
+    sessionStorage.removeItem(SHOWN_KEY);
+  } catch {}
+});
 /** Widgets seen ready, wherever (after a save, on Embed, after a confirmation): what was shown for them is forgotten. */
 function seenReady(list) {
   const shown = shownAfterSave();

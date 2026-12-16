@@ -14,7 +14,7 @@
  * - A new authenticator is kept apart (`totp_pending_enc`) until one code confirms it, so an abandoned setup
  *   leaves the one that works. Secrets are encrypted with SECRET_KEY like other stored secrets.
  */
-import { ErrorCode, type Role, type SignInStep } from "@m-ai-a/protocol";
+import { ErrorCode, type ConfirmProof, type Role, type SignInStep } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import type { Services } from "../http/env.js";
 import { inBackground } from "../lib/background.js";
@@ -64,7 +64,11 @@ const codeUsed = (left: number) => new ApiError(ErrorCode.Unauthorized, "this co
 /** The 5th wrong check ends the sign-in. */
 const tooManyCodes = () => new ApiError(ErrorCode.NotFound, "too many wrong codes: for your safety, sign in again from the start", { reason: "too_many_codes" }, undefined, 410);
 const held = (seconds: number) => new ApiError(ErrorCode.RateLimited, "too many wrong codes; wait and try again", { reason: "held" }, Math.max(1, seconds));
-const stepUpRefused = () => forbidden("confirm with your current password or a code from your authenticator app", { reason: "step_up" });
+const stepUpRefused = (methods?: readonly ConfirmProof[]) =>
+  forbidden("confirm with your current password or a code from your authenticator app", { reason: "step_up", ...(methods ? { methods } : {}) });
+/** A session in the browser's cookie that has no proof it can give in this version (a passkey as the only factor). */
+export const confirmUnavailable = () =>
+  conflictBecause("this can be confirmed only in the classic console for now: a passkey as the only second factor is not accepted here yet", "confirm_unavailable");
 
 /** Thrown inside a transaction to undo it when a code is wrong. */
 class WrongCode extends Error {
@@ -78,6 +82,12 @@ class WrongCode extends Error {
 export interface StepUp {
   current?: string | undefined;
   code?: string | undefined;
+  /**
+   * Set on a session in the browser's cookie (ADR 0008): the proofs it may give. A person with an authenticator app
+   * confirms with a code (a script that saw the password typed cannot repeat one), a person without a second factor
+   * with the password; none (a passkey as the only factor): refused in this version.
+   */
+  proofs?: readonly ConfirmProof[] | undefined;
 }
 
 export class SecondFactors {
@@ -383,13 +393,16 @@ export class SecondFactors {
    * person's code checks.
    */
   async stepUp(account: AccountRow, input: StepUp, action: string, meta: RequestMeta): Promise<void> {
+    if (input.proofs && !input.proofs.length) throw confirmUnavailable();
     await this.accountCodeLimit(account.id);
     let ok = false;
     let check: "password" | "code" | "none" = "none";
-    if (input.current && account.password_hash) {
+    const passwordAllowed = !input.proofs || input.proofs.includes("password");
+    const codeAllowed = !input.proofs || input.proofs.includes("totp");
+    if (input.current && account.password_hash && passwordAllowed) {
       check = "password";
       ok = await this.s.passwords.verify(account.password_hash, input.current);
-    } else if (input.code && account.totp_secret_enc) {
+    } else if (input.code && account.totp_secret_enc && codeAllowed) {
       check = "code";
       const secret = this.totpSecret(account, account.totp_secret_enc);
       const step = secret ? totpStep(secret, input.code) : null;
@@ -397,7 +410,7 @@ export class SecondFactors {
     }
     if (ok) return;
     await this.signIns.audit(this.s.sql, account, "auth.step-up-denied", { check, action }, meta).catch((err) => this.signIns.logAuditError(err));
-    throw stepUpRefused();
+    throw stepUpRefused(input.proofs);
   }
 
   /** Ends the person's other sessions (the current one stays). */
@@ -407,8 +420,18 @@ export class SecondFactors {
   }
 
   /** PUT /v1/admin/me/password. */
-  async changePassword(account: AccountRow, current: string, password: string, currentToken: string | undefined, meta: RequestMeta, rule: (p: string) => string | null): Promise<void> {
-    await this.stepUp(account, { current }, "password", meta);
+  async changePassword(
+    account: AccountRow,
+    current: string,
+    password: string,
+    currentToken: string | undefined,
+    meta: RequestMeta,
+    rule: (p: string) => string | null,
+    extra: { code?: string | undefined; proofs?: readonly ConfirmProof[] | undefined } = {},
+  ): Promise<void> {
+    // On a session in the browser's cookie with an authenticator app: a code as well as the current password.
+    if (extra.proofs?.includes("totp")) await this.stepUp(account, { code: extra.code, proofs: extra.proofs }, "password", meta);
+    await this.stepUp(account, { current, ...(extra.proofs && !extra.proofs.includes("totp") ? { proofs: extra.proofs } : {}) }, "password", meta);
     const broken = rule(password);
     if (broken) throw new ApiError(ErrorCode.BadRequest, `the password does not meet the rules (${broken})`, { reason: "password_rule", rule: broken });
     const phc = await this.s.passwords.hash(password);

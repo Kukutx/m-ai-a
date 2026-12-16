@@ -228,6 +228,12 @@ const EnvSchema = z.object({
   /** A console sign-in (single sign-on or password) lasts this many hours. */
   CONSOLE_SESSION_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(12),
   /**
+   * A console session in the browser's cookie (CONSOLE_PREVIEW) ends after this many minutes without a request from a
+   * console page (the pages send one every few minutes while open): when the last console tab was closed, or the computer
+   * slept. 0 turns it off; CONSOLE_SESSION_HOURS still applies. Not for sessions in Authorization.
+   */
+  CONSOLE_IDLE_MINUTES: z.coerce.number().int().min(0).max(24 * 60).default(60),
+  /**
    * Mail server for console e-mails (set-password links, notices), e.g. smtps://user:password@mail.example.com:465.
    * A secret: keep it with SECRET_KEY. Set together with MAIL_FROM; unset, admins hand links over themselves.
    */
@@ -374,6 +380,12 @@ const MODEL_ENV_VARS = [
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0", "[::]"]);
 
+/** Whether an address is this machine's own (localhost, a loopback or unspecified address, a `.localhost` name). */
+export const isLocalAddress = (address: string): boolean => {
+  const host = new URL(address).hostname;
+  return LOCAL_HOSTS.has(host) || host.endsWith(".localhost");
+};
+
 /**
  * Startup check of settings that parse but cannot work as meant. Errors: the server would run
  * without something the operator asked for. Warnings: likely mistakes (some only in production).
@@ -419,11 +431,11 @@ export function checkConfig(cfg: Config, env: NodeJS.ProcessEnv = process.env): 
   if (set.TRUST_PROXY_HOPS && !cfg.TRUST_PROXY) warnings.push("TRUST_PROXY_HOPS is set but TRUST_PROXY is off, so X-Forwarded-For is not read");
 
   if (production) {
-    const url = new URL(cfg.PUBLIC_BASE_URL);
-    if (LOCAL_HOSTS.has(url.hostname) || url.hostname.endsWith(".localhost")) {
+    if (isLocalAddress(cfg.PUBLIC_BASE_URL)) {
       warnings.push(`PUBLIC_BASE_URL is ${cfg.PUBLIC_BASE_URL} in production: embed snippets, links and the OpenAPI document will point at this machine; set it to the address visitors use`);
-    } else if (url.protocol === "http:") {
+    } else if (new URL(cfg.PUBLIC_BASE_URL).protocol === "http:") {
       warnings.push(`PUBLIC_BASE_URL uses http in production (${cfg.PUBLIC_BASE_URL}): use the https address visitors reach`);
+      if (cfg.CONSOLE_PREVIEW) warnings.push("CONSOLE_PREVIEW is on with an http PUBLIC_BASE_URL in production: the new console's sign-in is refused (403 https_required) until the address is https");
     }
   }
   return { errors, warnings };
