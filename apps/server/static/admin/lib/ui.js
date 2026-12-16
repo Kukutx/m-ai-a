@@ -3,7 +3,7 @@
 import { LANG, LANGS, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
-import { accessChoice, accessTags, groupsProblem, keyAccessChoice, keyAccessTags, splitQuestion } from "./words.js";
+import { accessChoice, accessTags, askParts, groupsProblem, keyAccessChoice, keyAccessTags, splitQuestion } from "./words.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -836,7 +836,7 @@ let dialogMessages = 0;
  * Asks before an action that cannot be undone, in the console's own dialog (the browser's confirm()
  * blocks the page and cannot be styled or translated). Resolves true only when the action button
  * is pressed; Cancel, Escape, Close and leaving the page resolve false. Cancel has the focus, so Enter does not act.
- * `details` (elements) go under the message.
+ * `details` (elements) go under the message. `message`: a text, or ask(template, …values) when values fill it.
  */
 export function confirmAction(message, actionLabel, { danger = true, details = null } = {}) {
   return new Promise((resolve) => {
@@ -844,8 +844,9 @@ export function confirmAction(message, actionLabel, { danger = true, details = n
     const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => dlg.close() });
     const act = h("button", { class: `btn ${danger ? "danger-solid" : "primary"}`, type: "button", text: actionLabel, onclick: () => { ok = true; dlg.close(); } });
     const id = `dlg-msg-${++dialogMessages}`;
-    // The question is the title, what follows from it the line under it (docs/console-texts.md, rule 9).
-    const { title, rest } = splitQuestion(message);
+    // The question is the title, what follows from it the line under it (docs/console-texts.md, rule 9). A message
+    // with values comes from ask(), split before they were filled in.
+    const { title, rest } = typeof message === "string" ? splitQuestion(message) : message;
     const dlg = modal(title ?? tx("Please confirm"), h("div", { class: "confirm" }, rest ? h("p", { id, text: rest }) : null, details, h("div", { class: "row end" }, cancel, act)));
     // Screen readers read the message (and its details) with the dialog's name when focus lands on Cancel.
     if (details) details.id ||= `${id}-details`;
@@ -857,6 +858,13 @@ export function confirmAction(message, actionLabel, { danger = true, details = n
     cancel.focus();
   });
 }
+
+/**
+ * A confirmation's message from its translated template (tx without values) and the values that fill it: the
+ * question is found in the template, so a value's own «?» or «. » (a page title, a name such as «Uff. Tributi»)
+ * stays inside the title.
+ */
+export const ask = (template, ...values) => askParts(template, values);
 
 /**
  * Before a form saves over an item someone else may have saved since the form opened: reads it again (`path`) and,

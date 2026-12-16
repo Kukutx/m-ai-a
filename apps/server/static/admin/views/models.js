@@ -2,7 +2,7 @@
 // Models this tenant connects itself (a cloud API key or its own model server), and which model
 // serves each alias. Models from the server's configuration are listed but changed there.
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { address, api, busy, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDuration, guardUnsaved, h, headRow, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, viewerZone, helpLine, typeName, formActions } from "../lib/ui.js";
+import { address, api, busy, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDuration, guardUnsaved, h, headRow, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, viewerZone, helpLine, typeName, formActions, ask } from "../lib/ui.js";
 import { allowed } from "../lib/auth.js";
 import { route } from "../lib/nav.js";
 import { fmtDay } from "../lib/readiness.js";
@@ -104,7 +104,7 @@ export async function models(main) {
                           type: "button",
                           text: tx("Disconnect"),
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Disconnect \"{0}\"? Assistants that use it switch to the next model in the list.", x.name), tx("Disconnect")))) return;
+                            if (!(await confirmAction(ask(tx("Disconnect \"{0}\"? Assistants that use it switch to the next model in the list."), x.name), tx("Disconnect")))) return;
                             await api("DELETE", `/model-connections/${x.id}`);
                             route();
                             offerRunsAfter(first).catch(showError);

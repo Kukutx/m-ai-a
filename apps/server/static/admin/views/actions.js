@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ actions
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, parseJson, readOnly, safely, helpLine, formActions } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, parseJson, readOnly, safely, helpLine, formActions, ask } from "../lib/ui.js";
 import { msToSeconds, secondsToMs } from "../lib/words.js";
 import { route } from "../lib/nav.js";
 import { actionTest } from "./playbooks.js";
@@ -49,7 +49,7 @@ export async function actions(main) {
                           type: "button",
                           text: tx("Delete"),
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Delete action \"{0}\"?", x.title), tx("Delete")))) return;
+                            if (!(await confirmAction(ask(tx("Delete action \"{0}\"?"), x.title), tx("Delete")))) return;
                             await api("DELETE", `/actions/${x.id}`);
                             route();
                           }),

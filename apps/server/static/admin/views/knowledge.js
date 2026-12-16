@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessChooser, accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, parseJson, present, safely, showHint, technicalDetails, helpLine, formActions } from "../lib/ui.js";
+import { accessChooser, accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, parseJson, present, safely, showHint, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { answersDialog } from "./answers.js";
@@ -79,7 +79,7 @@ export async function knowledge(main) {
                           type: "button",
                           text: tx("Delete"),
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Delete \"{0}\" and all its documents?", s.name), tx("Delete")))) return;
+                            if (!(await confirmAction(ask(tx("Delete \"{0}\" and all its documents?"), s.name), tx("Delete")))) return;
                             await api("DELETE", `/sources/${s.id}`);
                             route();
                           }),
@@ -1167,9 +1167,12 @@ async function documentsDialog(s) {
               text: tx("Delete"),
               onclick: safely(async () => {
                 // An uploaded file is gone for good; a crawled page comes back at the next sync.
-                const question = s.type === "manual"
-                  ? tx("Delete \"{0}\"? The uploaded file cannot be recovered: to have it again, upload it again.", d.title)
-                  : tx("Delete \"{0}\"? Answers stop using it. If it is still at its source, it may come back at a later sync.", d.title);
+                const question = ask(
+                  s.type === "manual"
+                    ? tx("Delete \"{0}\"? The uploaded file cannot be recovered: to have it again, upload it again.")
+                    : tx("Delete \"{0}\"? Answers stop using it. If it is still at its source, it may come back at a later sync."),
+                  d.title,
+                );
                 if (!(await confirmAction(question, tx("Delete")))) return;
                 await api("DELETE", `/sources/${s.id}/documents/${d.id}`);
                 await load(true);

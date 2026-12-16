@@ -2,7 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { brandSlug } from "../lib/brand.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readOnly, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readOnly, safely, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { outboundProblem } from "./webhooks.js";
 
@@ -100,7 +100,7 @@ export async function mcpServers(main) {
                           type: "button",
                           text: tx("Remove"),
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Remove MCP server \"{0}\"?", x.title), tx("Remove")))) return;
+                            if (!(await confirmAction(ask(tx("Remove MCP server \"{0}\"?"), x.title), tx("Remove")))) return;
                             await api("DELETE", `/mcp-servers/${x.id}`);
                             route();
                           }),
@@ -344,20 +344,20 @@ async function mcpTools(x) {
     const shownDef = t.current ?? t.approved;
     const hints = shownDef?.annotations ?? {};
     // A changed tool starts ticked: what ran without asking may now do more.
-    const ask = h("input", { type: "checkbox", checked: t.state === "changed" || (t.approved?.confirm ?? true) });
+    const askFirst = h("input", { type: "checkbox", checked: t.state === "changed" || (t.approved?.confirm ?? true) });
     const a = t.approved;
     const actions =
       can && t.current
         ? h(
             "div",
             { class: "row" },
-            h("label", { class: "check" }, ask, tx("Ask the visitor before each call")),
+            h("label", { class: "check" }, askFirst, tx("Ask the visitor before each call")),
             h("button", {
               class: t.state === "approved" ? "btn" : "btn primary",
               type: "button",
               text: t.state === "approved" ? tx("Save") : tx("Approve"),
               "aria-label": t.state === "approved" ? tx("Save {0}", t.name) : tx("Approve {0}", t.name),
-              onclick: safely(() => approve([{ name: t.name, digest: t.current.digest, confirm: ask.checked }], t.state === "approved" ? tx("Saved.") : tx("Approved: {0}.", visitorTitle(t, t.current)), t.name)),
+              onclick: safely(() => approve([{ name: t.name, digest: t.current.digest, confirm: askFirst.checked }], t.state === "approved" ? tx("Saved.") : tx("Approved: {0}.", visitorTitle(t, t.current)), t.name)),
             }),
           )
         : null;

@@ -5,7 +5,7 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readOnly, safely, secretInput, showError, technicalDetails, helpLine, formActions } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readOnly, safely, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
@@ -397,7 +397,7 @@ export async function channels(main) {
                             type: "button",
                             text: tx("Delete"),
                             onclick: safely(async () => {
-                              if (!(await confirmAction(tx("Delete channel \"{0}\"? Its conversations are deleted too.", w.name), tx("Delete")))) return;
+                              if (!(await confirmAction(ask(tx("Delete channel \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
                               await api("DELETE", `/widgets/${w.id}`);
                               route();
                             }),
@@ -435,8 +435,8 @@ function switchButton(w, c, adapter, { done, beforeOn = async () => true, report
       "data-focus-key": "switch",
       text: tx("Switch off"),
       onclick: safely(async () => {
-        const ask = tx("Switch off \"{0}\"? People who write are told that the assistant is paused; what they send meanwhile is not answered later. Conversations with a person go on.", w.name);
-        if (!(await confirmAction(ask, tx("Switch off")))) return;
+        const question = ask(tx("Switch off \"{0}\"? People who write are told that the assistant is paused; what they send meanwhile is not answered later. Conversations with a person go on."), w.name);
+        if (!(await confirmAction(question, tx("Switch off")))) return;
         await api("POST", `/widgets/${w.id}/pause`, { mode: "notice" });
         await done();
       }),

@@ -1,5 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { accessChoice, accessTags, groupsProblem, keyAccessChoice, keyAccessTags, msToSeconds, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
+import { accessChoice, accessTags, askParts, groupsProblem, keyAccessChoice, keyAccessTags, msToSeconds, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
+
+/** A template as the console shows it in each language (the English text is the key). */
+const catalogs: Record<string, Record<string, string>> = Object.fromEntries(
+  ["it", "zh"].map((lang) => [lang, JSON.parse(readFileSync(new URL(`../static/admin/i18n/${lang}.json`, import.meta.url), "utf8"))]),
+);
+const inEach = (en: string) => ({ en, it: catalogs.it![en]!, zh: catalogs.zh![en]! });
 
 // Words the console builds from values (static/admin/lib/words.js): plain functions, no page needed.
 describe("console words", () => {
@@ -78,5 +85,49 @@ describe("console words", () => {
     // A mix read back as stored saves unchanged.
     expect(groupsProblem(["public", "staff"], ["public", "staff"])).toBeNull();
     expect(groupsProblem(["public", "users"], ["public"])).toEqual({ reason: "reserved", name: "users" });
+  });
+
+  it("finds a confirmation's question in its template, so a value's own «?» or «. » stays in the title", () => {
+    const cases = [
+      // A page title with a question in it.
+      {
+        template: inEach("Delete \"{0}\"? Answers stop using it. If it is still at its source, it may come back at a later sync."),
+        values: ["How do I renew my ID card? | City of Example"],
+      },
+      // Questions listed in a message whose question comes last.
+      {
+        template: inEach("{0} questions are already in this test set or listed twice: {1}. Import the others only?"),
+        values: [2, "“When do you open?”, “Where are you? Near the station.”"],
+      },
+      // A name with a full stop in it.
+      {
+        template: inEach("Delete assistant \"{0}\"? Its widgets (the chat disappears from every site that uses them), all their conversations, its quality tests and its version history are deleted too. This cannot be undone."),
+        values: ["Uff. Tributi"],
+      },
+    ];
+    for (const { template, values } of cases) {
+      for (const [lang, text] of Object.entries(template)) {
+        expect(text, `${lang}: ${template.en}`).toBeTruthy();
+        const fill = (t: string) => t.replace(/\{(\d+)\}/g, (_, i) => String(values[Number(i)]));
+        const { title, rest } = askParts(text, values);
+        const parts = splitQuestion(text);
+        expect({ lang, title, rest }).toEqual({ lang, title: fill(parts.title!), rest: fill(parts.rest) });
+        // The title is a whole question with every value that is in it.
+        expect(title, lang).toMatch(/[?？]$/u);
+        for (const v of values) if (parts.title!.includes(`{${values.indexOf(v)}}`)) expect(title, lang).toContain(String(v));
+      }
+    }
+    // In English, as read.
+    expect(askParts(cases[0]!.template.en, cases[0]!.values)).toEqual({
+      title: 'Delete "How do I renew my ID card? | City of Example"?',
+      rest: "Answers stop using it. If it is still at its source, it may come back at a later sync.",
+    });
+    expect(askParts(cases[1]!.template.en, cases[1]!.values)).toEqual({
+      title: "Import the others only?",
+      rest: "2 questions are already in this test set or listed twice: “When do you open?”, “Where are you? Near the station.”.",
+    });
+    expect(askParts(cases[2]!.template.en, cases[2]!.values).title).toBe('Delete assistant "Uff. Tributi"?');
+    // Without a question: the generic title, the whole message under it.
+    expect(askParts("{0} is gone.", ["Help desk"])).toEqual({ title: null, rest: "Help desk is gone." });
   });
 });

@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ playbooks
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDuration, fmtNumber, guardUnsaved, h, headRow, modal, notCalledText, parseJson, showError, helpLine, formActions } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDuration, fmtNumber, guardUnsaved, h, headRow, modal, notCalledText, parseJson, showError, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 
 /** How many non-empty lines the steps have, in words. */
@@ -44,7 +44,7 @@ export async function playbooks(main) {
                           text: tx("Delete"),
                           onclick: (e) =>
                             busy(e.currentTarget, async () => {
-                              if (!(await confirmAction(tx("Delete playbook \"{0}\"? It is removed from every assistant.", x.title), tx("Delete")))) return;
+                              if (!(await confirmAction(ask(tx("Delete playbook \"{0}\"? It is removed from every assistant."), x.title), tx("Delete")))) return;
                               try {
                                 await api("DELETE", `/playbooks/${x.id}`);
                                 route();

@@ -91,3 +91,13 @@ export function groupsProblem(groups, kept = []) {
   const reserved = list.find((t) => (t === EVERYONE || t === SIGNED_IN) && !kept.includes(t));
   return reserved ? { reason: "reserved", name: reserved } : null;
 }
+
+/**
+ * A confirmation's question and the rest, from its translated template and the values that fill it: split as written,
+ * then filled, so a value's own «?», «. » or «! » (a page title, a list of questions, «Uff. Tributi») never cuts it.
+ */
+export function askParts(template, args = []) {
+  const { title, rest } = splitQuestion(template);
+  const fill = (text) => text.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)] ?? ""));
+  return { title: title === null ? null : fill(title), rest: fill(rest) };
+}

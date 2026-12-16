@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, copyButton, csv, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, copyButton, csv, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { onIdentityChange } from "../lib/session.js";
 
@@ -145,7 +145,7 @@ export async function team(main) {
     role.disabled = locked;
     role.onchange = async () => {
       // Signs the person out of the console too: ask first, and put the menu back if not.
-      if (!(await confirmAction(tx("Change the role of {0} to {1}? They will have to sign in again.", who, roleName(role.value)), tx("Change role"), { danger: false }))) {
+      if (!(await confirmAction(ask(tx("Change the role of {0} to {1}? They will have to sign in again."), who, roleName(role.value)), tx("Change role"), { danger: false }))) {
         role.value = u.role;
         return;
       }
@@ -207,7 +207,7 @@ export async function team(main) {
                       type: "button",
                       text: tx("Reset verification"),
                       onclick: safely(async () => {
-                        const text = tx("Reset the two-step verification of {0}? Their authenticator app, passkeys and recovery codes are removed and they are signed out. They set it up again at their next sign-in.", who);
+                        const text = ask(tx("Reset the two-step verification of {0}? Their authenticator app, passkeys and recovery codes are removed and they are signed out. They set it up again at their next sign-in."), who);
                         if (!(await confirmAction(text, tx("Reset two-step verification")))) return;
                         await api("DELETE", `/users/${u.id}/second-factors`);
                         announce(tx("Two-step verification of {0} reset.", who));
@@ -234,8 +234,8 @@ export async function team(main) {
                   text: u.disabled ? tx("Enable") : tx("Disable"),
                   onclick: safely(async () => {
                     // Nothing tells the person (no e-mail): the one who disables them does.
-                    const ask = tx("Disable {0}? They are signed out and cannot sign in until someone enables them again. They get no notice: tell them yourself.", who);
-                    if (!u.disabled && !(await confirmAction(ask, tx("Disable")))) return;
+                    const question = ask(tx("Disable {0}? They are signed out and cannot sign in until someone enables them again. They get no notice: tell them yourself."), who);
+                    if (!u.disabled && !(await confirmAction(question, tx("Disable")))) return;
                     await api("PATCH", `/users/${u.id}`, { disabled: !u.disabled });
                     await backToRow(u.id);
                   }),
@@ -245,7 +245,7 @@ export async function team(main) {
                   type: "button",
                   text: tx("Remove"),
                   onclick: safely(async () => {
-                    if (!(await confirmAction(tx("Remove {0}?", u.email), tx("Remove")))) return;
+                    if (!(await confirmAction(ask(tx("Remove {0}?"), u.email), tx("Remove")))) return;
                     await api("DELETE", `/users/${u.id}`);
                     route();
                   }),

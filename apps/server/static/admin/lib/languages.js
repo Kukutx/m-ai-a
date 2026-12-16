@@ -3,7 +3,7 @@
 // so a new language is added there only.
 import { plural, tx } from "./i18n.js";
 import { onIdentityChange } from "./session.js";
-import { api, confirmAction, field, fmtNumber, h, srOnly } from "./ui.js";
+import { api, ask, confirmAction, field, fmtNumber, h, srOnly } from "./ui.js";
 import { translatesItself } from "./versionRules.js";
 
 let known = null;
@@ -163,7 +163,7 @@ export function languageBar({ legend, main, codes, mainLanguage, version, before
     const remove = readOnly ? null : h("button", { type: "button", class: "btn danger", text: tx("Remove this language") });
     const page = addPage(code, [...[v.el].flat(), remove ? h("div", { class: "row" }, remove) : null]);
     remove?.addEventListener("click", async () => {
-      if (!(await confirmAction(tx("Remove the texts in {0}? They are deleted when you save.", languageName(code)), tx("Remove")))) return;
+      if (!(await confirmAction(ask(tx("Remove the texts in {0}? They are deleted when you save."), languageName(code)), tx("Remove")))) return;
       page.tab.remove();
       page.panel.remove();
       pages.splice(pages.indexOf(page), 1);

@@ -3,7 +3,7 @@ import { currentBrand, shadeForWhite } from "../lib/brand.js";
 import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { address, api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readOnly, safely, savedMeanwhile, showError, THEMES, helpLine, helpToggle } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readOnly, safely, savedMeanwhile, showError, THEMES, helpLine, helpToggle, ask } from "../lib/ui.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
@@ -89,7 +89,7 @@ export async function widgets(main) {
                           type: "button",
                           text: tx("Delete"),
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Delete widget \"{0}\"? Its conversations are deleted too.", w.name), tx("Delete")))) return;
+                            if (!(await confirmAction(ask(tx("Delete widget \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
                             await api("DELETE", `/widgets/${w.id}`);
                             route();
                           }),
@@ -140,9 +140,9 @@ function pauseButton(w, done, addTexts = null, inForm = false) {
       "data-focus-key": "pause",
       text: tx("Resume"),
       onclick: safely(async () => {
-        const ask = tx("Resume \"{0}\"? Visitors can ask the assistant again at once; pages show the chat again within a minute.", w.name);
+        const question = ask(tx("Resume \"{0}\"? Visitors can ask the assistant again at once; pages show the chat again within a minute."), w.name);
         // A notice stays once resumed (see noticeAfterResume): shown under the question, so a "closed" notice is not forgotten.
-        if (!(await confirmAction(ask, tx("Resume"), { danger: false, details: noticeAfterResume(w, inForm) }))) return;
+        if (!(await confirmAction(question, tx("Resume"), { danger: false, details: noticeAfterResume(w, inForm) }))) return;
         done(await api("POST", `/widgets/${w.id}/resume`));
       }),
     });

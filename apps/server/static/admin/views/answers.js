@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, showError, formActions } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, showError, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { saveFile } from "./evals.js";
 
@@ -91,7 +91,7 @@ export async function answersDialog(s) {
               text: tx("Delete"),
               onclick: (e) =>
                 busy(e.currentTarget, async () => {
-                  if (!(await confirmAction(tx("Delete the answer to \"{0}\"?", main), tx("Delete")))) return;
+                  if (!(await confirmAction(ask(tx("Delete the answer to \"{0}\"?"), main), tx("Delete")))) return;
                   try {
                     await api("DELETE", `/sources/${s.id}/answers/${a.id}`);
                     if (editing?.id === a.id) edit(null);

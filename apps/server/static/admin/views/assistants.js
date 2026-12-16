@@ -1,6 +1,6 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, currentPage, errorNotice, errorText, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, safely, savedMeanwhile, showError, helpLine, typeName } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, currentPage, errorNotice, errorText, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, safely, savedMeanwhile, showError, helpLine, typeName, ask } from "../lib/ui.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -92,7 +92,7 @@ export async function assistants(main) {
                           text: tx("Delete"),
                           onclick: (e) =>
                             busy(e.currentTarget, async () => {
-                              const question = tx("Delete assistant \"{0}\"? Its widgets (the chat disappears from every site that uses them), all their conversations, its quality tests and its version history are deleted too. This cannot be undone.", a.name);
+                              const question = ask(tx("Delete assistant \"{0}\"? Its widgets (the chat disappears from every site that uses them), all their conversations, its quality tests and its version history are deleted too. This cannot be undone."), a.name);
                               if (!(await confirmAction(question, tx("Delete")))) return;
                               try {
                                 await api("DELETE", `/assistants/${a.id}`);
@@ -791,7 +791,7 @@ function previewPane(config) {
   let generation = 0;
   const log = h("div", { class: "pv-log", "aria-live": "polite" }, h("p", { class: "muted small", text: tx("Uses the settings in the form, also unsaved ones.") }));
   const input = h("textarea", { rows: 2, maxlength: 4000, placeholder: tx("Ask a question…"), "aria-label": tx("Question") });
-  const ask = h("button", { class: "btn primary", type: "submit", text: tx("Ask") });
+  const askButton = h("button", { class: "btn primary", type: "submit", text: tx("Ask") });
   const reset = h("button", { class: "btn", type: "button", text: tx("Start over") });
   const turn = (who, cls, ...content) => {
     const el = h("div", { class: `bubble ${cls}` }, h("div", { class: "who", text: who }), ...content);
@@ -807,10 +807,10 @@ function previewPane(config) {
   };
   const submit = async () => {
     const question = input.value.trim();
-    if (!question || ask.disabled) return;
+    if (!question || askButton.disabled) return;
     if (log.firstChild?.tagName === "P") log.replaceChildren();
     input.value = "";
-    ask.disabled = true;
+    askButton.disabled = true;
     const started = generation;
     turn(tx("You"), "visitor", h("div", { class: "body", text: question }));
     const pending = turn(tx("Assistant"), "ai", h("div", { class: "body muted", text: tx("Thinking…") }));
@@ -840,7 +840,7 @@ function previewPane(config) {
       if (started !== generation) return;
       pending.replaceChildren(h("div", { class: "who", text: tx("Assistant") }), notice(errorText(err), true));
     } finally {
-      ask.disabled = false;
+      askButton.disabled = false;
       input.focus();
     }
   };
@@ -851,8 +851,8 @@ function previewPane(config) {
     }
   });
   // Not a <form>: it sits next to the assistant form, and a nested form would submit that one.
-  ask.type = "button";
-  ask.onclick = submit;
+  askButton.type = "button";
+  askButton.onclick = submit;
   return h(
     "aside",
     { class: "pv", "aria-label": tx("Try it") },
@@ -860,7 +860,7 @@ function previewPane(config) {
     h("p", { class: "hint", text: tx("A test: nothing is saved and no action runs.") }),
     log,
     input,
-    h("div", { class: "row" }, ask, reset),
+    h("div", { class: "row" }, askButton, reset),
   );
 }
 
@@ -1050,7 +1050,7 @@ async function versionHistory(a, refs) {
                     text: tx("Restore"),
                     onclick: (e) =>
                       busy(e.currentTarget, async () => {
-                        if (!(await confirmAction(tx("Restore v{0} of \"{1}\"? It is saved as a new version and goes live immediately.", v.version, a.name), tx("Restore"), { danger: false }))) return;
+                        if (!(await confirmAction(ask(tx("Restore v{0} of \"{1}\"? It is saved as a new version and goes live immediately."), v.version, a.name), tx("Restore"), { danger: false }))) return;
                         try {
                           await api("POST", `/assistants/${a.id}/versions/${v.version}/restore`, {});
                           dlg.close();

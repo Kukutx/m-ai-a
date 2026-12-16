@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ settings
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, notice, safely, helpLine, formActions } from "../lib/ui.js";
+import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, notice, safely, helpLine, formActions, ask } from "../lib/ui.js";
 import { render } from "../lib/nav.js";
 import { isOwner, me } from "../lib/auth.js";
 import { secretBox } from "./widgets.js";
@@ -146,7 +146,7 @@ function keysCard(keys) {
                   type: "button",
                   text: tx("Revoke"),
                   onclick: safely(async () => {
-                    if (!(await confirmAction(tx("Revoke \"{0}\"?", k.name), tx("Revoke")))) return;
+                    if (!(await confirmAction(ask(tx("Revoke \"{0}\"?"), k.name), tx("Revoke")))) return;
                     await api("DELETE", `/keys/${k.id}`);
                     await reload();
                     announce(tx("Key revoked."));
@@ -229,7 +229,7 @@ function eraseCard() {
         busySubmit(e, async () => {
           // Erase exactly the visitor named in the question, even if the field changes meanwhile.
           const who = subject.value.trim();
-          if (!who || !(await confirmAction(tx("Erase every conversation of {0}?", who), tx("Erase")))) return;
+          if (!who || !(await confirmAction(ask(tx("Erase every conversation of {0}?"), who), tx("Erase")))) return;
           out.replaceChildren();
           try {
             const r = await api("DELETE", `/subjects/${encodeURIComponent(who)}`);

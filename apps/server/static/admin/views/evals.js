@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ evaluations
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 
@@ -239,7 +239,7 @@ function importCases(suiteId, done, existing = []) {
             });
             if (repeated.length) {
               const list = repeated.slice(0, 5).map((c) => `“${c.question.slice(0, 80)}”`).join(", ") + (repeated.length > 5 ? " …" : "");
-              const message = plural(repeated.length, tx("{0} question is already in this test set or listed twice: {1}. Import the others only?", repeated.length, list), tx("{0} questions are already in this test set or listed twice: {1}. Import the others only?", repeated.length, list));
+              const message = ask(plural(repeated.length, tx("{0} question is already in this test set or listed twice: {1}. Import the others only?"), tx("{0} questions are already in this test set or listed twice: {1}. Import the others only?")), repeated.length, list);
               if (!(await confirmAction(message, tx("Import the others"), { danger: false }))) return;
               cases = cases.filter((c) => !repeated.includes(c));
               if (!cases.length) throw new Error(tx("Nothing to import."));
@@ -430,7 +430,7 @@ async function evalSuite(main, id) {
                 type: "button",
                 text: tx("Delete test set"),
                 onclick: safely(async () => {
-                  if (!(await confirmAction(tx("Delete \"{0}\" with its questions and runs?", suite.name), tx("Delete")))) return;
+                  if (!(await confirmAction(ask(tx("Delete \"{0}\" with its questions and runs?"), suite.name), tx("Delete")))) return;
                   await api("DELETE", `/evals/${id}`);
                   location.hash = "#/evals";
                 }),
@@ -461,7 +461,7 @@ async function evalSuite(main, id) {
                           text: tx("Delete"),
                           onclick: safely(async () => {
                             const question = c.question.length > 80 ? `${c.question.slice(0, 80)}…` : c.question;
-                            if (!(await confirmAction(tx("Delete the question \"{0}\" from this test set?", question), tx("Delete")))) return;
+                            if (!(await confirmAction(ask(tx("Delete the question \"{0}\" from this test set?"), question), tx("Delete")))) return;
                             await api("DELETE", `/evals/${id}/cases/${c.id}`);
                             reload();
                           }),
