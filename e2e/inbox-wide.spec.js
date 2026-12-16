@@ -135,6 +135,9 @@ test("a reason that only repeats the title gives way to who asked; a long wait l
   await expect(row.locator(".ib-line2")).toHaveText("Anonymous person");
   await expect(row.locator(".ib-line3")).toContainText("Nobody joined in time");
   await expect(row.locator(".ib-waited")).toHaveText("waited 5 min");
+  // Channel, assistant, outcome and wait do not fit one line of the laptop's list: the line wraps, nothing is cut.
+  const cut = await row.locator(".ib-line3 > :not(.ib-dot)").evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+  expect(cut).toEqual([]);
 });
 
 test("channels with requests waiting come first; «More channels» counts and lists only the others", async ({ page, request }) => {
@@ -159,7 +162,7 @@ test("channels with requests waiting come first; «More channels» counts and li
   expect(new Set(names).size).toBe(all.length);
 });
 
-test("choosing a channel behind «More channels» keeps it open and marks the channel", async ({ page }) => {
+test("choosing a channel behind «More channels» keeps it open, marks the channel and scrolls it into sight", async ({ page }) => {
   await page.setViewportSize({ width: 2560, height: 1440 });
   await signIn(page);
   // «Zz … 11» sorts last and has nothing waiting: behind the expander.
@@ -176,6 +179,20 @@ test("choosing a channel behind «More channels» keeps it open and marks the ch
   // Straight from an address too.
   await page.goto(`/admin/#/inbox?tab=resolved&site=${last.id}`);
   await expect(page.locator("section.page:not(.pending) .ib-sites details.ib-more")).toHaveAttribute("open", "");
+  // On a short screen the column scrolls to the channel chosen, which would otherwise sit below its fold.
+  await page.setViewportSize({ width: 1366, height: 600 });
+  await page.goto(`/admin/#/inbox?site=${last.id}`);
+  const rail = page.locator("section.page:not(.pending) .ib-rail");
+  await expect(rail.locator(".ib-site.current")).toHaveText(last.name);
+  await expect
+    .poll(() =>
+      rail.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const a = el.querySelector(".ib-site.current").getBoundingClientRect();
+        return { scrolls: el.scrollHeight > el.clientHeight, inSight: a.top >= r.top && a.bottom <= r.bottom };
+      }),
+    )
+    .toEqual({ scrolls: true, inSight: true });
   // A channel in sight leaves it closed.
   await page.goto(`/admin/#/inbox?site=${made.widgets[9].id}`);
   await expect(page.locator("section.page:not(.pending) .ib-sites details.ib-more")).not.toHaveAttribute("open", /.*/);

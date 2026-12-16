@@ -574,6 +574,13 @@ export async function inbox(main) {
   const pane = h("section", { class: "ib-pane", "aria-label": tx("Conversation") });
   main.closest(".page")?.classList.add("ib-page");
   main.append(h("div", { class: `ib${openId ? " has-open" : ""}` }, rail, listPane, pane));
+  // The column is drawn anew with the page: a channel chosen behind «More channels» is scrolled into its sight.
+  if (chans.open)
+    requestAnimationFrame(() => {
+      const chosen = rail.querySelector(".ib-site.current");
+      const below = chosen ? chosen.getBoundingClientRect().bottom - rail.getBoundingClientRect().bottom : 0;
+      if (below > 0) rail.scrollTop += below + 12;
+    });
 
   let conv = null;
   if (!openId) {
