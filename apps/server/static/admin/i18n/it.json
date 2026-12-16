@@ -754,7 +754,7 @@
 "Server default: {0}": "Predefinito del server: {0}",
 "Set up an assistant": "Configura un assistente",
 "Settings": "Impostazioni",
-"For each widget without its own budget; every widget counts separately. A widget that uses up its budget answers only with quotes and links from your knowledge until midnight UTC.": "Vale per ogni widget che non ha un limite proprio; ogni widget conta separatamente. Un widget che esaurisce il limite risponde solo con citazioni e link dalle tue fonti fino alla mezzanotte UTC.",
+"For each widget without its own limit.": "Vale per ogni widget senza un limite proprio.",
 "Short": "Breve",
 "Show sources": "Mostra le fonti",
 "As shown in Conversations.": "Come compare in Conversazioni.",
@@ -1749,7 +1749,7 @@
 "By model and by widget": "Per modello e per widget",
 "By model": "Per modello",
 "Daily token budget by widget": "Limite giornaliero di token per widget",
-"Budgets count tokens per day from midnight UTC; next reset: {0}.": "I limiti contano i token per giornata a partire dalla mezzanotte UTC; prossimo ripristino: {0}.",
+"The count starts again every day at {0}.": "Il conteggio riparte ogni giorno alle {0}.",
 "Anonymous visitor ({0})": "Visitatore anonimo ({0})",
 "Team name shown to visitors": "Nome del team mostrato ai visitatori",
 "Support team": "Operatore",
@@ -2875,5 +2875,7 @@
 "Meanwhile anyone using the same browser can open it. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way.": "Nel frattempo chiunque usi lo stesso browser può aprirla. Non è offerto a chi ha effettuato l'accesso. Il server conserva comunque le conversazioni per il periodo indicato in Impostazioni.",
 "Whoever opens the chat next does not see the previous conversation until they choose to continue it. If the chat stays open while changing page, the conversation continues.": "Chi apre la chat dopo non vede la conversazione precedente finché non sceglie di continuarla. Se la chat resta aperta cambiando pagina, la conversazione continua.",
 "The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.": "Le domande della settimana per argomento, con gli articoli suggeriti, come in Analisi. In un webhook scegli l'evento «{0}».",
-"The assistant sees each playbook's name and description, reads the steps when a request matches and follows them. Attach playbooks to assistants in their settings.": "L'assistente vede nome e descrizione di ogni procedura, legge i passaggi quando una richiesta corrisponde e li segue. Collega le procedure agli assistenti nelle loro impostazioni."
+"The assistant sees each playbook's name and description, reads the steps when a request matches and follows them. Attach playbooks to assistants in their settings.": "L'assistente vede nome e descrizione di ogni procedura, legge i passaggi quando una richiesta corrisponde e li segue. Collega le procedure agli assistenti nelle loro impostazioni.",
+"Each widget counts on its own. Once it reaches the limit, it answers only with quotes from your knowledge. The count starts again every day at {0}.": "Ogni widget conta per sé. Raggiunto il limite, risponde solo con citazioni dalle fonti. Il conteggio riparte ogni giorno alle {0}.",
+"Once it reaches the limit, the widget answers only with quotes from your knowledge. The count starts again every day at {0}.": "Raggiunto il limite, il widget risponde solo con citazioni dalle fonti. Il conteggio riparte ogni giorno alle {0}."
 }

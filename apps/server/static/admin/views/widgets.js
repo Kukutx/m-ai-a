@@ -2,6 +2,7 @@ import { allowed, isOwner } from "../lib/auth.js";
 import { currentBrand, shadeForWhite } from "../lib/brand.js";
 import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
+import { utcMidnightClock } from "../lib/words.js";
 import { address, api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readOnly, safely, savedMeanwhile, showError, THEMES, helpLine, helpToggle } from "../lib/ui.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
@@ -1453,6 +1454,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
                 tx("Daily token budget"),
                 f.budget,
                 tx("Per day, for this widget only. Empty: the limit in Settings."),
+                tx("Once it reaches the limit, the widget answers only with quotes from your knowledge. The count starts again every day at {0}.", utcMidnightClock(LANG)),
               ),
             ),
           ),

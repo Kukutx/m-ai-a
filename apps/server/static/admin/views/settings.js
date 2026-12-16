@@ -1,5 +1,6 @@
 // ------------------------------------------------------------------ settings
-import { plural, tx } from "../lib/i18n.js";
+import { LANG, plural, tx } from "../lib/i18n.js";
+import { utcMidnightClock } from "../lib/words.js";
 import { accessLabel, announce, api, busySubmit, confirmAction, csv, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, notice, safely, helpLine, formActions } from "../lib/ui.js";
 import { render } from "../lib/nav.js";
 import { isOwner, me } from "../lib/auth.js";
@@ -92,7 +93,9 @@ export async function settings(main) {
       field(
         tx("Daily token budget per widget"),
         budget,
-        tx("For each widget without its own budget; every widget counts separately. A widget that uses up its budget answers only with quotes and links from your knowledge until midnight UTC."),
+        tx("For each widget without its own limit."),
+        // The count starts again at 00:00 UTC: said on the reader's clock, which depends on the day (summer time).
+        tx("Each widget counts on its own. Once it reaches the limit, it answers only with quotes from your knowledge. The count starts again every day at {0}.", utcMidnightClock(LANG)),
       ),
     ),
     retentionWarning,

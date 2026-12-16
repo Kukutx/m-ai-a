@@ -5,6 +5,7 @@
  * browser's DOM, in English.
  */
 import { beforeAll, describe, expect, it } from "vitest";
+import { utcMidnightClock } from "../static/admin/lib/words.js";
 
 /** Just enough of a DOM element for the console's h() helper and the settings page. */
 class El {
@@ -222,6 +223,19 @@ describe("console: keys with full admin access", () => {
     expect(ui.errorText(err)).toBe("Only an Owner can manage keys with full admin access.");
     // Other refusals still name the role.
     expect(ui.errorText(new ui.ApiError(403, { error: { code: "forbidden", message: "no", details: { role: "agent" } } }))).toBe("Your role (Agent) does not allow this. Ask an administrator.");
+  });
+});
+
+describe("console: the daily token limit", () => {
+  it("says when the count starts again on the reader's clock, not in UTC", async () => {
+    role = "owner";
+    signedInWith = { type: "user", id: "usr_1" };
+    await ui.signedIn();
+    const main = new El("main");
+    await ui.settings(main);
+    const label = main.all("label").find((l) => l.all("input").some((i) => i.attrs.name === "dailyTokenBudget"))!;
+    expect(label.textContent).toContain(`The count starts again every day at ${utcMidnightClock("en")}.`);
+    expect(label.textContent).not.toContain("UTC");
   });
 });
 

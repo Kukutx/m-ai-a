@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitQuestion } from "../static/admin/lib/words.js";
+import { splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
 
 // Words the console builds from values (static/admin/lib/words.js): plain functions, no page needed.
 describe("console words", () => {
@@ -17,5 +17,19 @@ describe("console words", () => {
     expect(splitQuestion("删除聊天组件“帮助”？对话会一并删除。")).toEqual({ title: "删除聊天组件“帮助”？", rest: "对话会一并删除。" });
     // No question: no title, the whole message under the generic one.
     expect(splitQuestion("This cannot be undone.")).toEqual({ title: null, rest: "This cannot be undone." });
+  });
+
+  it("says when a daily count starts again (00:00 UTC) on the reader's clock, by the day's offset", () => {
+    // Rome: 01:00 in winter, 02:00 in summer; the reset that comes next after `now`.
+    expect(utcMidnightClock("it", new Date("2026-12-16T21:00:00Z"), "Europe/Rome")).toBe("01:00");
+    expect(utcMidnightClock("it", new Date("2026-07-16T21:00:00Z"), "Europe/Rome")).toBe("02:00");
+    // Past 22:00 UTC in Rome's summer the next reset is still tonight's 00:00 UTC.
+    expect(utcMidnightClock("it", new Date("2026-07-16T23:30:00Z"), "Europe/Rome")).toBe("02:00");
+    // The day the clocks change: the next reset is already on the new offset.
+    expect(utcMidnightClock("it", new Date("2026-03-29T12:00:00Z"), "Europe/Rome")).toBe("02:00");
+    expect(utcMidnightClock("it", new Date("2026-10-25T12:00:00Z"), "Europe/Rome")).toBe("01:00");
+    expect(utcMidnightClock("zh", new Date("2026-12-16T03:00:00Z"), "Asia/Shanghai")).toBe("08:00");
+    // The reader's format: a 12-hour clock where the language uses one.
+    expect(utcMidnightClock("en-US", new Date("2026-12-16T15:00:00Z"), "America/New_York")).toMatch(/^07:00\sPM$/);
   });
 });

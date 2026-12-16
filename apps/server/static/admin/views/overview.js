@@ -663,7 +663,7 @@ function healthDetails(cap) {
     models ? h("h3", { text: tx("By model") }) : null,
     models,
     budgets ? h("h3", { text: tx("Daily token budget by widget") }) : null,
-    budgets ? h("p", { class: "muted small", text: tx("Budgets count tokens per day from midnight UTC; next reset: {0}.", when(limited[0].resetsAt)) }) : null,
+    budgets ? h("p", { class: "muted small", text: tx("The count starts again every day at {0}.", clock(limited[0].resetsAt)) }) : null,
     budgets,
   );
 }

@@ -19,3 +19,13 @@ export function splitQuestion(message) {
   const rest = `${text.slice(0, start)} ${text.slice(end)}`.replace(/\s+/g, " ").trim();
   return { title: text.slice(start, end).trim(), rest };
 }
+
+/**
+ * The clock time, on the reader's own clock, when a count that starts again at 00:00 UTC starts again next: the
+ * hour depends on the day (01:00 in Rome in winter, 02:00 in summer), so it is worked out for the next reset after
+ * `now`. `timeZone` is for tests; the console leaves it to the browser.
+ */
+export function utcMidnightClock(lang, now = new Date(), timeZone = undefined) {
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  return next.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", ...(timeZone ? { timeZone } : {}) });
+}

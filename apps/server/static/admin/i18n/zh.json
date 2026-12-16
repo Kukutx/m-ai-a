@@ -754,7 +754,7 @@
 "Server default: {0}": "服务器默认：{0}",
 "Set up an assistant": "设置助手",
 "Settings": "设置",
-"For each widget without its own budget; every widget counts separately. A widget that uses up its budget answers only with quotes and links from your knowledge until midnight UTC.": "适用于每个没有单独上限的聊天组件；每个组件单独计算。组件用完上限后，在 UTC 午夜之前只用知识库中的引文和链接回答。",
+"For each widget without its own limit.": "适用于每个没有单独上限的聊天组件。",
 "Short": "简短",
 "Show sources": "显示来源",
 "As shown in Conversations.": "与“对话”中显示的一致。",
@@ -1749,7 +1749,7 @@
 "By model and by widget": "按模型和聊天组件",
 "By model": "按模型",
 "Daily token budget by widget": "各聊天组件的每日 token 上限",
-"Budgets count tokens per day from midnight UTC; next reset: {0}.": "额度按 UTC 零点起算的自然日统计；下次恢复时间：{0}。",
+"The count starts again every day at {0}.": "每天 {0} 重新计数。",
 "Anonymous visitor ({0})": "匿名访客（{0}）",
 "Team name shown to visitors": "对访客显示的团队名称",
 "Support team": "人工客服",
@@ -2875,5 +2875,7 @@
 "Meanwhile anyone using the same browser can open it. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way.": "在此期间，使用同一浏览器的任何人都可以打开它。已登录的访客不提供此功能。无论如何，服务器都会按“设置”中的保留期保存对话。",
 "Whoever opens the chat next does not see the previous conversation until they choose to continue it. If the chat stays open while changing page, the conversation continues.": "下一位打开聊天的人在选择继续之前看不到之前的对话。如果切换页面时聊天保持打开，对话会继续。",
 "The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.": "按主题整理的本周问题及建议文章，与“洞察”相同。在 Webhook 中选择“{0}”事件。",
-"The assistant sees each playbook's name and description, reads the steps when a request matches and follows them. Attach playbooks to assistants in their settings.": "助手能看到每个流程的名称和描述，请求匹配时读取并按步骤执行。在助手设置中关联流程。"
+"The assistant sees each playbook's name and description, reads the steps when a request matches and follows them. Attach playbooks to assistants in their settings.": "助手能看到每个流程的名称和描述，请求匹配时读取并按步骤执行。在助手设置中关联流程。",
+"Each widget counts on its own. Once it reaches the limit, it answers only with quotes from your knowledge. The count starts again every day at {0}.": "每个聊天组件单独计算。达到上限后，它只用知识库中的引文回答。每天 {0} 重新计数。",
+"Once it reaches the limit, the widget answers only with quotes from your knowledge. The count starts again every day at {0}.": "达到上限后，该组件只用知识库中的引文回答。每天 {0} 重新计数。"
 }
