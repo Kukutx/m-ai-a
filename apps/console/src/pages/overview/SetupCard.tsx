@@ -3,6 +3,7 @@
  * classic console's setupCard). Quick setup itself is still the classic console's (wave 4): its entry opens it
  * there at once (#/overview?open=quick-setup).
  */
+import type { ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { Assistant, KnowledgeSource, ModelAliasInfo, UsageSummary, Widget } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
@@ -56,6 +57,19 @@ export function setupSteps({ models, sources, assistants, widgets, usage30 }: Se
   return { steps, quick: !(assistants.length > 0 && liveWidget) };
 }
 
+/** A text with its web addresses kept whole: a line breaks before or after an address, never inside it. */
+export function whole(text: string): ReactNode[] {
+  return text.split(/(https?:\/\/[^\s)]+)/).map((part, i) =>
+    i % 2 ? (
+      <span key={i} dir="ltr" className="whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
 export function SetupCard() {
   const { t } = useI18n();
   const key = useQueryKey();
@@ -94,10 +108,11 @@ export function SetupCard() {
               <p className="text-sm text-muted-foreground">{t("Website, assistant and embed code in one step.")}</p>
             </div>
           ) : null}
-          {/* The state in one column, the steps in the next, in line whatever the length of the words. */}
-          <ol className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-3">
+          {/* The state in one column, the steps in the next, in line whatever the length of the words; on a narrow
+              screen the state above its step, so the words get the whole width. */}
+          <ol className="grid gap-y-4 sm:grid-cols-[auto_1fr] sm:gap-x-3 sm:gap-y-3">
             {steps.map((s) => (
-              <li key={s.title} className="col-span-2 grid grid-cols-subgrid items-start">
+              <li key={s.title} className="flex flex-col items-start gap-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid">
                 <Badge variant={s.done ? "success" : "warning"} className="mt-0.5 justify-self-start">
                   {s.done ? t("done") : t("to do")}
                 </Badge>
@@ -109,7 +124,7 @@ export function SetupCard() {
                       {t(s.title)}
                     </PageLink>
                   )}
-                  {s.done ? null : <p className="text-sm break-words text-muted-foreground">{t(s.hint)}</p>}
+                  {s.done ? null : <p className="text-sm break-words text-muted-foreground">{whole(t(s.hint))}</p>}
                 </div>
               </li>
             ))}

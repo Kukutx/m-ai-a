@@ -52,7 +52,7 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent size="reader" className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle dir="auto">{c.title ? maskedText(t, c.title) : t("Conversation")}</DialogTitle>
           <DialogDescription>

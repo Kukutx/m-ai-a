@@ -3,8 +3,9 @@
  * period's figures, what visitors asked that the knowledge could not answer, the answers rated not helpful, the most
  * asked questions (to add to an assistant's suggested questions), searches without results, the topics of the
  * questions (topicsCard), the tools called and what the guardrails blocked. From GET /insights and /insights/topics.
- * The verified-answers dialog ("Write the answer", "Correct this answer") is still the classic console's: until it
- * moves, its buttons are not here (design §9.2).
+ * The topics come right under the figures, as on the classic page; each list shows its first five rows, the rest one
+ * click away. The verified-answers dialog ("Write the answer", "Correct this answer") is still the classic console's:
+ * until it moves, a rated answer links to it there (#/insights?open=<message>, design §9.2).
  */
 import * as React from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -18,7 +19,9 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { useI18n } from "@m-ai-a/ui/i18n";
+import { Check } from "lucide-react";
 import { formats, type Formats } from "../../format";
+import { PageLink } from "../../links";
 import { DEFAULT_PERIOD, PERIODS, cleanSearch, type PageSearch, type Period } from "../../period";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
@@ -92,8 +95,8 @@ export function InsightsPage() {
         ) : (
           <>
             <Figures ins={insights.data} f={f} />
-            {insights.data.quotesWithheld ? <Withheld ins={insights.data} f={f} /> : <Quotes ins={insights.data} f={f} />}
             {someSites ? <p className="text-muted-foreground">{t("The topics of the questions cover every site: people with access to every site see them.")}</p> : <Topics days={days} />}
+            {insights.data.quotesWithheld ? <Withheld ins={insights.data} f={f} /> : <Quotes ins={insights.data} f={f} at={{ days, ...filters }} />}
             <div className="grid gap-6 lg:grid-cols-2">
               <Tools ins={insights.data} f={f} />
               <Guardrails ins={insights.data} f={f} />
@@ -161,8 +164,18 @@ function Figures({ ins, f }: { ins: Insights; f: Formats }) {
   );
 }
 
-/** A card of rows: its title, a line about it, the rows or a sentence when there are none. */
+/** How many rows a list shows before "Show all". */
+const FIRST_ROWS = 5;
+
+/**
+ * A card of rows: its title, a line about it, the rows or a sentence when there are none. A long list shows its first
+ * rows and offers the rest ("Show all (21)"); the lists of visitors' questions name feminine things in Italian.
+ */
 function ListCard({ title, hint, empty, children }: { title: string; hint?: string; empty: string; children: React.ReactNode[] }) {
+  const { t, lang } = useI18n();
+  const id = React.useId();
+  const [all, setAll] = React.useState(false);
+  const more = children.length > FIRST_ROWS;
   return (
     <Card className="h-full">
       <CardHeader>
@@ -171,10 +184,28 @@ function ListCard({ title, hint, empty, children }: { title: string; hint?: stri
         </CardTitle>
         {hint ? <CardDescription>{hint}</CardDescription> : null}
       </CardHeader>
-      <CardContent>{children.length ? <ul className="flex flex-col divide-y">{children}</ul> : <p className="text-muted-foreground">{empty}</p>}</CardContent>
+      <CardContent>
+        <div className="flex flex-col items-start gap-4">
+          {children.length ? (
+            <ul id={id} className="flex w-full flex-col divide-y">
+              {all ? children : children.slice(0, FIRST_ROWS)}
+            </ul>
+          ) : (
+            <p className="text-muted-foreground">{empty}</p>
+          )}
+          {more ? (
+            <Button type="button" variant="link" size="inline" aria-expanded={all} aria-controls={id} onClick={() => setAll(!all)}>
+              {all ? t("Show fewer") : t("Show all ({0})", formats(lang).num(children.length))}
+            </Button>
+          ) : null}
+        </div>
+      </CardContent>
     </Card>
   );
 }
+
+/** A visitor's question in a control's name, so each of a list's buttons says which question it acts on. */
+const about = (text: string): string => (text.length > 80 ? `${text.slice(0, 79).trimEnd()}…` : text);
 
 /** How many times a question came: "3×" in sight, the words for screen readers. */
 function Times({ count, f }: { count: number; f: Formats }) {
@@ -202,17 +233,42 @@ function Asked({ text, at }: { text: string; at?: string }) {
 
 type Open = { kind: "suite"; question: string } | { kind: "suggestion"; question: string } | null;
 
+/**
+ * A row's action on a visitor's question: the button, named with its question; once the question is added, the same
+ * button (so the focus stays on it) says so and does nothing more.
+ */
+function AddButton({ label, done, question, onClick }: { label: string; done: string | null; question: string; onClick: () => void }) {
+  return done ? (
+    <Button type="button" variant="ghost" size="sm" aria-disabled="true" aria-label={`${done}: ${about(question)}`}>
+      <Check aria-hidden="true" />
+      {done}
+    </Button>
+  ) : (
+    <Button type="button" variant="outline" size="sm" aria-label={`${label}: ${about(question)}`} onClick={onClick}>
+      {label}
+    </Button>
+  );
+}
+
 /** The lists that quote what visitors wrote, with what can be done with each question here. */
-function Quotes({ ins, f }: { ins: Insights; f: Formats }) {
+function Quotes({ ins, f, at }: { ins: Insights; f: Formats; at: { days: Period; site: string; assistant: string } }) {
   const { t, lang } = useI18n();
   const { can } = useSession();
   const [open, setOpen] = React.useState<Open>(null);
+  // The questions added in this visit, by list: each row says so, so nobody adds one twice.
+  const [added, setAdded] = React.useState<ReadonlySet<string>>(new Set());
   const config = can("config:write");
+  const corrects = can("knowledge:write");
   const most = Math.max(0, ...ins.topQuestions.map((q) => q.count));
   const row = "flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0";
+  const adding = (kind: "suite" | "suggestion", question: string) =>
+    added.has(`${kind}:${question}`) ? (kind === "suite" ? t("Added to a test set") : t("Added to suggested questions")) : null;
+  const markAdded = (kind: "suite" | "suggestion", question: string) => setAdded((was) => new Set(was).add(`${kind}:${question}`));
+  // The classic page the correction opens on: the same period and filters, so the answer is in its list.
+  const classicQuery = { days: at.days, ...(at.site ? { site: at.site } : {}), ...(at.assistant ? { assistant: at.assistant } : {}) };
   return (
     <>
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <ListCard
           title={t("Knowledge gaps")}
           hint={t("Questions without an answer: nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these docs improves answers the most.")}
@@ -225,32 +281,39 @@ function Quotes({ ins, f }: { ins: Insights; f: Formats }) {
               <li key={i} className={row}>
                 <Asked text={text} at={q.lastAskedAt} />
                 <Times count={q.count} f={f} />
-                {config ? (
-                  <Button type="button" variant="outline" size="sm" onClick={() => setOpen({ kind: "suite", question: text })}>
-                    {t("Add to a test set")}
-                  </Button>
-                ) : null}
+                {config ? <AddButton label={t("Add to a test set")} done={adding("suite", text)} question={text} onClick={() => setOpen({ kind: "suite", question: text })} /> : null}
               </li>
             );
           })}
         </ListCard>
         <ListCard title={t("Answers rated not helpful")} empty={t("No negative ratings in this period.")}>
-          {ins.downvoted.map((d) => (
-            <li key={d.messageId} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
-              <p dir="auto" className="line-clamp-2 font-medium break-words" title={d.question ? maskedText(t, d.question).slice(0, 1000) : undefined}>
-                {d.question ? maskedText(t, d.question) : t("(question not found)")}
-              </p>
-              <p dir="auto" className="line-clamp-2 text-sm break-words text-muted-foreground">
-                {maskedText(t, d.answer)}
-              </p>
-              {d.comment ? (
-                <p dir="auto" className="line-clamp-2 text-sm break-words" title={d.comment.slice(0, 1000)}>
-                  “{d.comment}”
+          {ins.downvoted.map((d) => {
+            const asked = d.question ? maskedText(t, d.question) : null;
+            return (
+              <li key={d.messageId} className="flex flex-col items-start gap-1 py-3 first:pt-0 last:pb-0">
+                <p dir="auto" className="line-clamp-2 font-medium break-words" title={asked?.slice(0, 1000)}>
+                  {asked ?? t("(question not found)")}
                 </p>
-              ) : null}
-              <p className="text-sm text-muted-foreground">{dateTime(lang, d.createdAt)}</p>
-            </li>
-          ))}
+                <p dir="auto" className="line-clamp-2 text-sm break-words text-muted-foreground">
+                  {maskedText(t, d.answer)}
+                </p>
+                {d.comment ? (
+                  <p dir="auto" className="line-clamp-2 text-sm break-words" title={d.comment.slice(0, 1000)}>
+                    “{d.comment}”
+                  </p>
+                ) : null}
+                <p className="text-sm text-muted-foreground">{dateTime(lang, d.createdAt)}</p>
+                {/* Correcting an answer is still the classic console's: it opens there on this answer. */}
+                {asked && corrects ? (
+                  <Button asChild variant="outline" size="sm" className="mt-1">
+                    <PageLink pageId="insights" open={d.messageId} query={classicQuery} aria-label={`${t("Correct this answer")}: ${about(asked)} ${t("(classic console, new tab)")}`}>
+                      {t("Correct this answer")}
+                    </PageLink>
+                  </Button>
+                ) : null}
+              </li>
+            );
+          })}
         </ListCard>
       </div>
       <ListCard title={t("Top questions")} empty={t("No questions yet.")}>
@@ -266,9 +329,7 @@ function Quotes({ ins, f }: { ins: Insights; f: Formats }) {
               <Times count={q.count} f={f} />
               {/* Shown to visitors only once a person adds it, masked, and rewrites it if needed. */}
               {config ? (
-                <Button type="button" variant="outline" size="sm" onClick={() => setOpen({ kind: "suggestion", question: text })}>
-                  {t("Add to suggested questions")}
-                </Button>
+                <AddButton label={t("Add to suggested questions")} done={adding("suggestion", text)} question={text} onClick={() => setOpen({ kind: "suggestion", question: text })} />
               ) : null}
             </li>
           );
@@ -288,8 +349,8 @@ function Quotes({ ins, f }: { ins: Insights; f: Formats }) {
           ))}
         </ListCard>
       ) : null}
-      {open?.kind === "suite" ? <AddToTestSetDialog question={open.question} onClose={() => setOpen(null)} /> : null}
-      {open?.kind === "suggestion" ? <AddSuggestionDialog question={open.question} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "suite" ? <AddToTestSetDialog question={open.question} onAdded={() => markAdded("suite", open.question)} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "suggestion" ? <AddSuggestionDialog question={open.question} onAdded={() => markAdded("suggestion", open.question)} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }

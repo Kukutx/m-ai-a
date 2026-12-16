@@ -7,6 +7,7 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Assistant, Widget } from "@m-ai-a/protocol";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
+import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { api } from "./session/api";
 import { useQueryKey, useSession } from "./session/session";
@@ -16,6 +17,8 @@ export interface Sources {
   assistants: readonly { id: string; name: string }[];
   siteName: ReadonlyMap<string, string>;
   assistantName: ReadonlyMap<string, string>;
+  /** Still being read: the filters keep their place meanwhile. */
+  loading: boolean;
 }
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
@@ -30,21 +33,33 @@ export function useSources(): Sources {
   return React.useMemo(() => {
     const w = [...(widgets.data ?? [])].map(({ id, name }) => ({ id, name })).sort(byName);
     const a = [...(assistants.data ?? [])].map(({ id, name }) => ({ id, name })).sort(byName);
-    return { widgets: w, assistants: a, siteName: new Map(w.map((x) => [x.id, x.name])), assistantName: new Map(a.map((x) => [x.id, x.name])) };
-  }, [widgets.data, assistants.data]);
+    const loading = readable && (widgets.isPending || assistants.isPending);
+    return { widgets: w, assistants: a, siteName: new Map(w.map((x) => [x.id, x.name])), assistantName: new Map(a.map((x) => [x.id, x.name])), loading };
+  }, [widgets.data, assistants.data, readable, widgets.isPending, assistants.isPending]);
 }
 
 /** "Site · Assistant" of a conversation, from the names known; empty when none is. */
 export const fromText = (src: Sources, c: { widgetId: string; assistantId: string }): string =>
   [src.siteName.get(c.widgetId), src.assistantName.get(c.assistantId)].filter(Boolean).join(" · ");
 
-/** The site and assistant filters, each only when there is more than one to choose from. */
+/**
+ * The site and assistant filters, each only when there is more than one to choose from; a place kept for them while
+ * they load, so the row does not jump. A long name is cut in the field, as wide as the classic one, and whole in the
+ * list and in the field's tooltip.
+ */
 export function SourceFilters({ sources, site, assistant, onChange }: { sources: Sources; site: string; assistant: string; onChange: (change: { site?: string; assistant?: string }) => void }) {
   const { t } = useI18n();
+  if (sources.loading) return <Skeleton aria-hidden="true" className="h-9 w-full sm:w-56" />;
   return (
     <>
       {sources.widgets.length > 1 ? (
-        <NativeSelect aria-label={t("Site")} value={site} onChange={(e) => onChange({ site: e.target.value })} className="max-w-full">
+        <NativeSelect
+          aria-label={t("Site")}
+          title={sources.siteName.get(site) ?? t("All sites")}
+          value={site}
+          onChange={(e) => onChange({ site: e.target.value })}
+          className="w-full sm:w-auto sm:max-w-56"
+        >
           <NativeSelectOption value="">{t("All sites")}</NativeSelectOption>
           {sources.widgets.map((w) => (
             <NativeSelectOption key={w.id} value={w.id}>
@@ -54,7 +69,13 @@ export function SourceFilters({ sources, site, assistant, onChange }: { sources:
         </NativeSelect>
       ) : null}
       {sources.assistants.length > 1 ? (
-        <NativeSelect aria-label={t("Assistant")} value={assistant} onChange={(e) => onChange({ assistant: e.target.value })} className="max-w-full">
+        <NativeSelect
+          aria-label={t("Assistant")}
+          title={sources.assistantName.get(assistant) ?? t("All assistants")}
+          value={assistant}
+          onChange={(e) => onChange({ assistant: e.target.value })}
+          className="w-full sm:w-auto sm:max-w-56"
+        >
           <NativeSelectOption value="">{t("All assistants")}</NativeSelectOption>
           {sources.assistants.map((a) => (
             <NativeSelectOption key={a.id} value={a.id}>

@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Assistant, EvalSuite } from "@m-ai-a/protocol";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
-import { Field, FieldDescription, FieldLabel } from "@m-ai-a/ui/components/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@m-ai-a/ui/components/field";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
@@ -23,6 +23,26 @@ import { useQueryKey } from "../../session/session";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { phrases, suggestionBody } from "./insightsText";
+
+/**
+ * A text field that must not be empty, said under the field as the console's other forms do (not the browser's own
+ * bubble): `check` before saving marks it and moves the focus there.
+ */
+function useRequired() {
+  const ref = React.useRef<HTMLTextAreaElement>(null);
+  const [missing, setMissing] = React.useState(false);
+  return {
+    ref,
+    missing,
+    clear: () => setMissing(false),
+    check: (text: string) => {
+      const ok = text.trim() !== "";
+      setMissing(!ok);
+      if (!ok) ref.current?.focus();
+      return ok;
+    },
+  };
+}
 
 /** Saving, the refusal, and closing: the dialog stays while a save is on its way, and asks before typed text goes. */
 function useSave(dirty: boolean, onClose: () => void) {
@@ -46,8 +66,8 @@ function useSave(dirty: boolean, onClose: () => void) {
   return { busy, failed, guard, close, save };
 }
 
-/** A question as a case of a test set, with the phrases its answer must hold. */
-export function AddToTestSetDialog({ question, onClose }: { question: string; onClose: () => void }) {
+/** A question as a case of a test set, with the phrases its answer must hold; `onAdded` once it is saved. */
+export function AddToTestSetDialog({ question, onAdded, onClose }: { question: string; onAdded?: () => void; onClose: () => void }) {
   const { t } = useI18n();
   const key = useQueryKey();
   const queryClient = useQueryClient();
@@ -73,10 +93,13 @@ export function AddToTestSetDialog({ question, onClose }: { question: string; on
   const [text, setText] = React.useState(question);
   const [must, setMust] = React.useState("");
   const { busy, failed, guard, close, save } = useSave(Boolean(suite) || text !== question || must !== "", onClose);
+  const asked = useRequired();
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!asked.check(text)) return;
     void save(async () => {
       await api(`/v1/admin/evals/${encodeURIComponent(chosen)}/cases`, { method: "POST", body: { cases: [{ question: text.trim(), mustInclude: phrases(must), fromVisitor: true }] } });
+      onAdded?.();
       await queryClient.invalidateQueries({ queryKey: key("evals") });
     });
   };
@@ -99,10 +122,10 @@ export function AddToTestSetDialog({ question, onClose }: { question: string; on
             </PageLink>
           </p>
         ) : (
-          <form id={`${id}-form`} onSubmit={submit} className="flex flex-col gap-4">
+          <form id={`${id}-form`} onSubmit={submit} noValidate className="flex flex-col gap-4">
             <Field>
               <FieldLabel htmlFor={`${id}-suite`}>{t("Test set")}</FieldLabel>
-              <NativeSelect id={`${id}-suite`} value={chosen} onChange={(e) => setSuite(e.target.value)}>
+              <NativeSelect id={`${id}-suite`} value={chosen} onChange={(e) => setSuite(e.target.value)} className="w-full">
                 {list.map((s) => (
                   <NativeSelectOption key={s.id} value={s.id}>
                     {s.name}
@@ -110,9 +133,24 @@ export function AddToTestSetDialog({ question, onClose }: { question: string; on
                 ))}
               </NativeSelect>
             </Field>
-            <Field>
+            <Field data-invalid={asked.missing || undefined}>
               <FieldLabel htmlFor={`${id}-question`}>{t("Question")}</FieldLabel>
-              <Textarea id={`${id}-question`} rows={2} maxLength={4000} dir="auto" required value={text} onChange={(e) => setText(e.target.value)} />
+              <Textarea
+                ref={asked.ref}
+                id={`${id}-question`}
+                rows={2}
+                maxLength={4000}
+                dir="auto"
+                required
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  asked.clear();
+                }}
+                aria-invalid={asked.missing || undefined}
+                aria-describedby={asked.missing ? `${id}-question-error` : undefined}
+              />
+              {asked.missing ? <FieldError id={`${id}-question-error`}>{t("Write the question.")}</FieldError> : null}
             </Field>
             <Field>
               <FieldLabel htmlFor={`${id}-must`}>{t("Must include")}</FieldLabel>
@@ -146,7 +184,7 @@ export function AddToTestSetDialog({ question, onClose }: { question: string; on
  * A visitor's question as a suggested question of an assistant, in the list of one of its languages. The server masks
  * personal data; while the text stays as the visitor wrote it, the console marks where it came from.
  */
-export function AddSuggestionDialog({ question, onClose }: { question: string; onClose: () => void }) {
+export function AddSuggestionDialog({ question, onAdded, onClose }: { question: string; onAdded?: () => void; onClose: () => void }) {
   const { t } = useI18n();
   const key = useQueryKey();
   const queryClient = useQueryClient();
@@ -164,11 +202,13 @@ export function AddSuggestionDialog({ question, onClose }: { question: string; o
   const lang = versions.includes(language) ? language : "";
   const current = a ? ((lang ? a.texts?.[lang]?.suggestions : a.suggestions) ?? []) : [];
   const visitors = text.trim() === asked;
+  const written = useRequired();
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!a) return;
+    if (!a || !written.check(text)) return;
     void save(async () => {
       await api(`/v1/admin/assistants/${encodeURIComponent(a.id)}/suggestions`, { method: "POST", body: suggestionBody(text, asked, lang) });
+      onAdded?.();
       await queryClient.invalidateQueries({ queryKey: key("assistants") });
     });
   };
@@ -191,11 +231,12 @@ export function AddSuggestionDialog({ question, onClose }: { question: string; o
             </PageLink>
           </p>
         ) : (
-          <form id={`${id}-form`} onSubmit={submit} className="flex flex-col gap-4">
+          <form id={`${id}-form`} onSubmit={submit} noValidate className="flex flex-col gap-4">
             <Field>
               <FieldLabel htmlFor={`${id}-assistant`}>{t("Assistant")}</FieldLabel>
               <NativeSelect
                 id={`${id}-assistant`}
+                className="w-full"
                 value={a.id}
                 onChange={(e) => {
                   setPicked(e.target.value);
@@ -212,7 +253,7 @@ export function AddSuggestionDialog({ question, onClose }: { question: string; o
             {versions.length ? (
               <Field>
                 <FieldLabel htmlFor={`${id}-language`}>{t("Language")}</FieldLabel>
-                <NativeSelect id={`${id}-language`} value={lang} onChange={(e) => setLanguage(e.target.value)}>
+                <NativeSelect id={`${id}-language`} value={lang} onChange={(e) => setLanguage(e.target.value)} className="w-full">
                   <NativeSelectOption value="">{a.mainLanguage ? languageName(a.mainLanguage, installation) : t("Main texts")}</NativeSelectOption>
                   {versions.map((code) => (
                     <NativeSelectOption key={code} value={code}>
@@ -222,9 +263,24 @@ export function AddSuggestionDialog({ question, onClose }: { question: string; o
                 </NativeSelect>
               </Field>
             ) : null}
-            <Field>
+            <Field data-invalid={written.missing || undefined}>
               <FieldLabel htmlFor={`${id}-text`}>{t("Suggested question")}</FieldLabel>
-              <Textarea id={`${id}-text`} rows={2} maxLength={120} dir="auto" required value={text} onChange={(e) => setText(e.target.value)} aria-describedby={`${id}-mark ${id}-current`} />
+              <Textarea
+                ref={written.ref}
+                id={`${id}-text`}
+                rows={2}
+                maxLength={120}
+                dir="auto"
+                required
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  written.clear();
+                }}
+                aria-invalid={written.missing || undefined}
+                aria-describedby={`${written.missing ? `${id}-text-error ` : ""}${id}-mark ${id}-current`}
+              />
+              {written.missing ? <FieldError id={`${id}-text-error`}>{t("Write the question.")}</FieldError> : null}
               <FieldDescription id={`${id}-mark`} role="status">
                 {visitors ? t("A visitor's words: rewrite them as the team would ask.") : null}
               </FieldDescription>

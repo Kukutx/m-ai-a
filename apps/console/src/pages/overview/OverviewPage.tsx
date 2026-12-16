@@ -216,23 +216,17 @@ function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: 
       : t("Nothing needs a person right now.");
   return (
     <Card>
-      <div className="flex items-center justify-between gap-6 pe-6">
-        <div className="flex min-w-0 flex-1 flex-col gap-6">
-          <CardHeader>
-            <h2 className="font-heading text-2xl font-bold text-heading">{greeting}</h2>
-            <p className="max-w-prose text-foreground">{sentences(lang, period, share, now)}</p>
-          </CardHeader>
-          {waiting ? (
-            <CardFooter>
-              <Button asChild>
-                <PageLink pageId="inbox">{t("Go to the requests")}</PageLink>
-              </Button>
-            </CardFooter>
-          ) : null}
-        </div>
-        {/* Decoration only, beside the text on wider screens (the designer's welcome picture is not in this repository). */}
-        <div aria-hidden="true" className="hidden size-24 shrink-0 rounded-full bg-(image:--decor-fill) opacity-90 sm:block lg:size-28" />
-      </div>
+      <CardHeader>
+        <h2 className="font-heading text-2xl font-bold text-heading">{greeting}</h2>
+        <p className="max-w-prose text-foreground">{sentences(lang, period, share, now)}</p>
+      </CardHeader>
+      {waiting ? (
+        <CardFooter>
+          <Button asChild>
+            <PageLink pageId="inbox">{t("Go to the requests")}</PageLink>
+          </Button>
+        </CardFooter>
+      ) : null}
     </Card>
   );
 }
@@ -329,7 +323,7 @@ function Figures({ overview: ov, days, f }: { overview: Overview; days: Period; 
         detail={unansweredText({ t, lang }, f, cur.unanswered, cur.questions)}
         change={delta(w, unanswered, rate(prev.unanswered, prev.questions), days, { points: true, better: -1 })}
         link={insights}
-        visual={<ProgressRing value={unanswered} />}
+        visual={<ProgressRing value={unanswered} tone="attention" />}
       />
       <Figure
         title={t("Helpful ratings")}

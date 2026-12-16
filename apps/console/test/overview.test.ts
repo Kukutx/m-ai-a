@@ -1,5 +1,6 @@
 // The Overview's figures and words: the change against the previous period, what needs a person (one line per kind of
 // problem, C18), the health report's alerts, and the getting-started steps.
+import { isValidElement, type ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { CapacityAlertCode, type CapacityAlert, type McpServer, type ModelAliasInfo, type Overview, type WidgetReadiness } from "@m-ai-a/protocol";
 import { format, makeT } from "@m-ai-a/ui/i18n";
@@ -7,7 +8,7 @@ import { formats } from "../src/format";
 import { CATALOGS } from "../src/i18n";
 import { alertText } from "../src/pages/overview/alertText";
 import { attentionLines, delta, helpful, rate, unansweredText, withAnswerText } from "../src/pages/overview/figures";
-import { setupSteps, type SetupFacts } from "../src/pages/overview/SetupCard";
+import { setupSteps, whole, type SetupFacts } from "../src/pages/overview/SetupCard";
 
 const en = (text: string, ...args: unknown[]) => format(text, args);
 const w = { t: en, lang: "en" as const };
@@ -226,5 +227,14 @@ describe("getting started", () => {
       expect(r.quick, origin).toBe(true);
     }
     expect(setupSteps(facts()).quick).toBe(false);
+  });
+
+  it("keeps a web address in a hint whole, so a narrow screen breaks the line around it", () => {
+    const parts = whole("Add your site (for example https://www.example.com/a/b) to a widget, or http://x.test");
+    const kept = parts.filter(isValidElement) as ReactElement<{ className: string; dir: string; children: string }>[];
+    expect(kept.map((k) => k.props.children)).toEqual(["https://www.example.com/a/b", "http://x.test"]);
+    for (const k of kept) expect([k.props.className, k.props.dir]).toEqual(["whitespace-nowrap", "ltr"]);
+    expect(parts.filter((x) => typeof x === "string").join("|")).toBe("Add your site (for example |) to a widget, or |");
+    expect(whole("No address here.")).toEqual(["No address here."]);
   });
 });

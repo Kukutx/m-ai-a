@@ -488,6 +488,8 @@ test.describe("Conversations in the new console", () => {
       await asked.getByRole("button", { name: "Delete" }).click();
       await expect(asked).toBeHidden();
       await expect(page.locator("#main")).toContainText("No conversation matches.");
+      // The delete is said where the list's status is read, in sight as well.
+      await expect(page.locator("#main").getByRole("status").filter({ hasText: "Conversation deleted." })).toBeVisible();
       await signIn(page, `/console/conversations?q=${visitorId}-gone`);
       await expect(page.locator("#main")).toContainText("No conversation matches.");
 
@@ -643,7 +645,8 @@ test.describe("Insights in the new console", () => {
       // A knowledge gap becomes a case of a test set; Escape asks before the typed phrases go.
       const gap = card(page, "Knowledge gaps").getByRole("listitem").filter({ hasText: question });
       await expect(gap).toContainText("3×");
-      const toSuite = gap.getByRole("button", { name: "Add to a test set" });
+      // Each row's button says which question it adds.
+      const toSuite = gap.getByRole("button", { name: `Add to a test set: ${question}`, exact: true });
       await toSuite.click();
       const suiteDialog = page.getByRole("dialog", { name: "Add to a test set" });
       await suiteDialog.getByRole("combobox", { name: "Test set" }).selectOption({ label: suiteName });
@@ -656,17 +659,41 @@ test.describe("Insights in the new console", () => {
       await expectScreenOk(page);
       await suiteDialog.getByRole("button", { name: "Add" }).click();
       await expect(suiteDialog).toBeHidden();
-      await expect(toSuite).toBeFocused();
+      // The row says it is added, on the same button, which keeps the focus and adds nothing more.
+      const addedToSuite = gap.getByRole("button", { name: `Added to a test set: ${question}`, exact: true });
+      await expect(addedToSuite).toBeFocused();
+      await expect(addedToSuite).toHaveAttribute("aria-disabled", "true");
+      // Playwright waits for an aria-disabled button to be enabled: the click is forced to show it does nothing.
+      await addedToSuite.click({ force: true });
+      await expect(suiteDialog).toHaveCount(0);
       const { items: cases } = await (await request.get(`/v1/admin/evals/${suite.id}/cases`, { headers: admin() })).json();
       expect(cases.map((x) => ({ question: x.question, mustInclude: x.mustInclude }))).toEqual([{ question, mustInclude: ["Sunday", "opening hours"] }]);
 
-      // The answer rated not helpful, under the question it answered.
-      await expect(card(page, "Answers rated not helpful").getByRole("listitem").filter({ hasText: `Not what I asked, ${tag}` })).toContainText(question);
+      // The answer rated not helpful, under the question it answered, and its correction on the classic page, which opens
+      // it at once.
+      const ratedRow = card(page, "Answers rated not helpful").getByRole("listitem").filter({ hasText: `Not what I asked, ${tag}` });
+      await expect(ratedRow).toContainText(question);
+      const correct = ratedRow.getByRole("link", { name: `Correct this answer: ${question} (classic console, new tab)`, exact: true });
+      await expect(correct).toHaveAttribute("href", `/admin/#/insights?open=${answer.id}&days=7`);
+      await expect(correct).toHaveAttribute("target", "_blank");
+      const [classic] = await Promise.all([page.context().waitForEvent("page"), correct.click()]);
+      const fixing = classic.getByRole("dialog", { name: "Save as verified answer" });
+      const login = classic.locator(".login");
+      await expect(login.or(fixing)).toBeVisible();
+      if (await login.isVisible()) {
+        const form = await adminKeyForm(classic);
+        await form.locator("input").fill(key());
+        await form.locator('button[type="submit"]').click();
+      }
+      await expect(fixing).toBeVisible();
+      await expect(fixing.getByRole("textbox").first()).toHaveValue(question);
+      await expect(classic).toHaveURL(/\/admin\/#\/insights\?days=7$/);
+      await classic.close();
 
       // A top question becomes a suggested question: marked as a visitor's words until it is rewritten.
       const top = card(page, "Top questions").getByRole("listitem").filter({ hasText: question });
       await expect(top).toContainText("3×");
-      const toSuggested = top.getByRole("button", { name: "Add to suggested questions" });
+      const toSuggested = top.getByRole("button", { name: `Add to suggested questions: ${question}`, exact: true });
       await toSuggested.click();
       const suggest = page.getByRole("dialog", { name: "Add to suggested questions" });
       await suggest.getByRole("combobox", { name: "Assistant" }).selectOption(assistantId);
@@ -677,9 +704,17 @@ test.describe("Insights in the new console", () => {
       await text.fill(rewritten);
       await expect(suggest.getByRole("status")).toHaveText("");
       await expectScreenOk(page);
+      // Emptied, the question is asked for under its field, not by the browser's bubble.
+      await text.fill("");
+      await suggest.getByRole("button", { name: "Add" }).click();
+      await expect(suggest.getByRole("alert")).toHaveText("Write the question.");
+      await expect(text).toBeFocused();
+      await expect(text).toHaveAttribute("aria-invalid", "true");
+      await text.fill(rewritten);
+      await expect(suggest.getByRole("alert")).toHaveCount(0);
       await suggest.getByRole("button", { name: "Add" }).click();
       await expect(suggest).toBeHidden();
-      await expect(toSuggested).toBeFocused();
+      await expect(top.getByRole("button", { name: `Added to suggested questions: ${question}`, exact: true })).toBeFocused();
       expect((await (await request.get(assistantPath, { headers: admin() })).json()).suggestions).toEqual([...before.slice(0, 2), rewritten]);
 
       // The topics: the button is off while the analysis runs, the focus on the card's title; then the groups.
@@ -688,7 +723,7 @@ test.describe("Insights in the new console", () => {
       await expect(topics.getByRole("heading", { name: "Topics" })).toBeFocused();
       await expect(topics.getByRole("table", { name: "Topics" })).toBeVisible({ timeout: 60_000 });
       await expect(topics.getByRole("button", { name: "Analyze the last 7 days" })).toBeEnabled();
-      await expect(topics).toContainText(/distinct questions · grouped by/);
+      await expect(topics).toContainText(/ distinct questions? · grouped by /);
       await expectScreenOk(page);
 
       // Another period goes into the address, and the analysis follows it.
@@ -698,11 +733,42 @@ test.describe("Insights in the new console", () => {
 
       const stops = await keyboardWalk(page);
       // The period is one stop, the chosen one.
-      for (const name of ["30 days", "Add to a test set", "Add to suggested questions", "Analyze the last 30 days"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
+      for (const name of ["30 days", "Added to a test set: ", "Correct this answer: ", "Added to suggested questions: ", "Analyze the last 30 days"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
     } finally {
       await request.patch(assistantPath, { headers: admin(), data: { suggestions: before } });
       await request.delete(`/v1/admin/evals/${suite.id}`, { headers: admin() });
     }
+  });
+
+  test("a long list shows its first five rows, the rest one click away", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    // Seven knowledge gaps, whatever the database holds.
+    await page.route("**/v1/admin/insights?*", async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      const gaps = Array.from({ length: 7 }, (_, i) => ({ question: `Gap question ${i + 1}`, count: 7 - i, lastAskedAt: new Date().toISOString() }));
+      await route.fulfill({ response: res, json: { ...body, quotesWithheld: false, knowledgeGaps: gaps } });
+    });
+    await signIn(page, "/console/insights?days=7");
+    const gaps = card(page, "Knowledge gaps");
+    await expect(gaps.getByRole("listitem")).toHaveText([/Gap question 1/, /Gap question 2/, /Gap question 3/, /Gap question 4/, /Gap question 5/]);
+    const all = gaps.getByRole("button", { name: "Show all (7)" });
+    await expect(all).toHaveAttribute("aria-expanded", "false");
+    await all.click();
+    await expect(gaps.getByRole("listitem")).toHaveCount(7);
+    const fewer = gaps.getByRole("button", { name: "Show fewer" });
+    await expect(fewer).toBeFocused();
+    await expect(fewer).toHaveAttribute("aria-expanded", "true");
+    await fewer.click();
+    await expect(gaps.getByRole("listitem")).toHaveCount(5);
+    // The topics come right under the figures, before the lists.
+    const order = await page.locator("#main").evaluate((main) => {
+      const at = (name) => [...main.querySelectorAll("[role=heading], h2")].findIndex((h) => h.textContent?.trim() === name);
+      return { figures: [...main.querySelectorAll("section")].findIndex((x) => x.getAttribute("aria-label") === "The period's figures"), topics: at("Topics"), gaps: at("Knowledge gaps") };
+    });
+    expect(order.topics, JSON.stringify(order)).toBeLessThan(order.gaps);
+    await expectScreenOk(page);
   });
 
   test("a phone in Italian with larger text, dark: the figures, the lists and a dialog fit and read", async ({ page }) => {

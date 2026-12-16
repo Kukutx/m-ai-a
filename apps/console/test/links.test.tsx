@@ -66,6 +66,15 @@ describe("page links", () => {
     expect(classic.textContent).toBe("Classic (console classica, nuova scheda)");
     expect(classic.getAttribute("data-testid")).toBe("classic");
     expect(classic.className).toBe("underline");
-    expect(screen.getByRole("link", { name: /^Front desk/ }).getAttribute("href")).toBe(classicHref({ pageId: moved.id, open: "w1" }));
+    const desk = screen.getByRole("link", { name: /^Front desk/ });
+    expect(desk.getAttribute("href")).toBe(classicHref({ pageId: moved.id, open: "w1" }));
+    // The new-tab icon stays with the last word, and the words are one item, so a button's gap stays out of them.
+    const label = desk.firstElementChild!;
+    expect(label.tagName).toBe("SPAN");
+    expect(label.textContent).toBe("Front desk");
+    const last = label.querySelector(".whitespace-nowrap")!;
+    expect(last.textContent).toBe("desk");
+    expect(last.querySelector("svg[aria-hidden=true]")).not.toBeNull();
+    expect(desk.querySelectorAll(":scope > svg")).toHaveLength(0);
   });
 });

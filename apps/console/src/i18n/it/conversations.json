@@ -1,11 +1,13 @@
 {
   "Search titles and visitors": "Cerca per titolo o visitatore",
+  "Title or visitor": "Titolo o visitatore",
   "Last activity": "Ultima attività",
   "Any time": "Qualsiasi data",
   "Today": "Oggi",
   "Last 7 days": "Ultimi 7 giorni",
   "Last 30 days": "Ultimi 30 giorni",
   "Clear filters": "Azzera filtri",
+  "Conversation deleted.": "Conversazione eliminata.",
   "{0} of {1} loaded conversations.": "{0} delle {1} conversazioni caricate.",
   "{0} of 1 loaded conversation.": "{0} di 1 conversazione caricata.",
   "Use Load more to search older ones.": "Usa «Carica altri» per cercare anche tra quelle meno recenti.",

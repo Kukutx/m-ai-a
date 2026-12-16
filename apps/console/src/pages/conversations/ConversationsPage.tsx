@@ -91,6 +91,9 @@ export function ConversationsPage() {
   const [days, setDays] = React.useState(0);
   const [reading, setReading] = React.useState<AdminConversation | null>(null);
   const [deleting, setDeleting] = React.useState<AdminConversation | null>(null);
+  // What the last delete did, said beside the filters (and to screen readers) until the list is filtered again.
+  const [deleted, setDeleted] = React.useState(false);
+  React.useEffect(() => setDeleted(false), [filters.site, filters.assistant, filters.q, days]);
 
   // Other filters keep the list shown until their own arrive, so the page does not jump while the person types.
   const list = useInfiniteQuery({
@@ -198,9 +201,14 @@ export function ConversationsPage() {
                 <Spinner aria-hidden="true" />
                 {t("Loading…")}
               </>
-            ) : days && list.data ? (
-sentences(lang, loadedText({ t, lang }, f, shown.length, loaded.length), list.hasNextPage && t("Use Load more to search older ones."))
-            ) : null}
+            ) : (
+              sentences(
+                lang,
+                deleted && t("Conversation deleted."),
+                Boolean(days && list.data) && loadedText({ t, lang }, f, shown.length, loaded.length),
+                Boolean(days && list.data) && list.hasNextPage && t("Use Load more to search older ones."),
+              ) || null
+            )}
           </p>
         </div>
 
@@ -246,6 +254,7 @@ sentences(lang, loadedText({ t, lang }, f, shown.length, loaded.length), list.ha
           onDeleted={() => {
             forget(deleting.id);
             setDeleting(null);
+            setDeleted(true);
           }}
         />
       ) : null}
@@ -275,7 +284,7 @@ function SearchField({ value, onSearch }: { value: string; onSearch: (q: string)
         type="search"
         value={text}
         aria-label={t("Search titles and visitors")}
-        placeholder={t("Search titles and visitors")}
+        placeholder={t("Title or visitor")}
         maxLength={200}
         onChange={(e) => {
           const q = e.target.value;
