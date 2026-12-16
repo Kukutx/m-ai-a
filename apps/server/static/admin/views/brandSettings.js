@@ -127,6 +127,11 @@ export function brandCard(saved) {
     );
   }
   for (const input of [name, subtitle, contact]) input.addEventListener("input", update);
+  // A new mark saved elsewhere (the sign-in page's form on this page) shows here at once, not at the next keystroke.
+  document.addEventListener("m-ai-a-brand", function redraw() {
+    if (!name.isConnected) return document.removeEventListener("m-ai-a-brand", redraw);
+    update();
+  });
   update();
 
   async function save(body, done) {

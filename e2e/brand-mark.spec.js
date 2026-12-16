@@ -20,6 +20,15 @@ const BUILT_IN = { title: "Manage your digital assistant", text: "Sign in to set
 const admin = (request, method, path, data) => request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed().adminKey}` }, data });
 const serveMark = (page) => page.route(`**${MARK}`, (route) => route.fulfill({ contentType: "image/png", body: PNG }));
 /** The tab icon's address as the console set it. */
+/** How far the menu's mark is from the middle of the name's first line and the subtitle, in px (0: centred on them). */
+const markOffset = (brand) =>
+  brand.evaluate((el) => {
+    const text = el.querySelector(".brand-text");
+    const line = parseFloat(getComputedStyle(text).lineHeight);
+    const top = text.getBoundingClientRect().top + parseFloat(getComputedStyle(text).paddingTop);
+    const m = el.querySelector(".mark").getBoundingClientRect();
+    return Math.abs((m.top + m.bottom) / 2 - (top + (line + text.querySelector("small").getBoundingClientRect().height) / 2));
+  });
 const tabIcon = (page) => page.locator("link[rel=icon]").getAttribute("href");
 
 /** Answers /auth/brand (before signing in) or /v1/admin/me (after) with `brand` over what the server says. */
@@ -68,6 +77,8 @@ test.describe("the console's name and icon where the organization set none", () 
     await expect(side.locator(".mark svg")).toBeVisible();
     await expect(side.locator("img")).toHaveCount(0);
     await expect(side.locator(".brand-text")).toContainText("M-AI-A");
+    // The everyday header, "M-AI-A" over "Admin console": the mark centred on both lines.
+    expect(await markOffset(side)).toBeLessThan(1);
     await expect(page).toHaveTitle(/ · M-AI-A$/);
     await expect.poll(() => tabIcon(page)).toBe("./icon.svg");
     await expect(page.locator("link[rel=icon]")).toHaveAttribute("type", "image/svg+xml");
@@ -188,14 +199,18 @@ test("Settings: the Console look's defaults follow the installation's mark, also
     // Nothing of the organization's, no mark: the product's name and the built-in icon.
     await expect(look.locator('input[name="brand.name"]')).toHaveAttribute("placeholder", "M-AI-A");
     await expect(look.locator(".logo-box")).toHaveText("Built-in icon");
-    // A mark saved in the sign-in page's form on the same page: the look's defaults follow it once it is drawn again.
+    await expect(look.getByText("Empty: M-AI-A.", { exact: false })).toBeVisible();
+    // A mark saved in the sign-in page's form on the same page: the look's defaults and preview follow it at once.
     await signInForm.locator("input[name=logo]").fill(MARK);
     await signInForm.locator("input[name=logoName]").fill("Marchio E2E");
     await signInForm.getByRole("button", { name: "Save" }).click();
     await expect(signInForm.getByText("Saved.")).toBeVisible();
-    await look.locator('input[name="brand.subtitle"]').fill("Servizi digitali E2E");
     await expect(look.locator('input[name="brand.name"]')).toHaveAttribute("placeholder", "Marchio E2E");
+    await expect(look.getByText("Empty: Marchio E2E.", { exact: false })).toBeVisible();
     await expect(look.locator(".logo-box img")).toHaveAttribute("src", MARK);
+    await expect(look.locator(".brand-preview .brand img")).toHaveAttribute("src", MARK);
+    await expect(look.locator(".brand-preview .brand .brand-text")).toContainText("Marchio E2E");
+    await look.locator('input[name="brand.subtitle"]').fill("Servizi digitali E2E");
     // Saving the look keeps the new mark in the menu (it put back the one the card was drawn with).
     await look.getByRole("button", { name: "Save" }).click();
     await expect(look.getByText("Saved.")).toBeVisible();

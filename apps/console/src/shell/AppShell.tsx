@@ -100,11 +100,15 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const subtitle = me.brand.subtitle ?? t("Admin console");
   const line = compact ? "truncate" : "wrap-anywhere";
   return (
-    // A name that wraps keeps the mark beside its first line; one line stays centred on it (the mark is size-8.5).
-    <div className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start"}`}>
-      <BrandMark sources={brandLogos(me.brand)} className="size-8.5" />
+    // In the menu the mark (size-8.5) is centred on the name's first line and the subtitle's (--lines, their text-lg and
+    // text-xs lines): a one-line name sits centred on it, and a name that wraps goes on below it. The phone bar keeps one
+    // line each, centred.
+    <div
+      className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start [--lines:calc(var(--text-lg)*var(--text-lg--line-height)_+_var(--text-xs)*var(--text-xs--line-height))]"}`}
+    >
+      <BrandMark sources={brandLogos(me.brand)} className={`size-8.5 ${compact ? "" : "mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(8.5))/2))]"}`} />
       <div className="grid min-w-0 leading-tight">
-        <span className={`${line} font-heading text-lg font-bold text-heading ${compact ? "" : "pt-[max(--spacing(0),calc((--spacing(8.5)_-_1lh)/2))]"}`} title={compact ? name : undefined}>
+        <span className={`${line} font-heading text-lg font-bold text-heading ${compact ? "" : "pt-[max(--spacing(0),calc((--spacing(8.5)_-_var(--lines))/2))]"}`} title={compact ? name : undefined}>
           {name}
         </span>
         <span className={`${line} text-xs text-muted-foreground`} title={compact ? subtitle : undefined}>

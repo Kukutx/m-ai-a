@@ -4,7 +4,8 @@
 import { clearSignInLimits, expect, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
-const NAME = "Comune di San Valentino in Abruzzo Citeriore e Valle Peligna";
+const NAME = "Comune di Esempio della Val Lunga e delle Colline di Levante";
+const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const admin = (request, method, path, data) => request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed(preview.state).adminKey}` }, data });
 
 test.beforeEach(() => clearSignInLimits(preview.database));
@@ -22,6 +23,17 @@ async function open(page, context) {
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
+/** How far the menu's mark is from the middle of the name's first line and the subtitle, in px (0: centred on them). */
+const markOffset = (header) =>
+  header.evaluate((el) => {
+    const mark = el.querySelector("img");
+    const [name, sub] = mark.nextElementSibling.children;
+    const line = parseFloat(getComputedStyle(name).lineHeight);
+    const top = name.getBoundingClientRect().top + parseFloat(getComputedStyle(name).paddingTop);
+    const m = mark.getBoundingClientRect();
+    return Math.abs((m.top + m.bottom) / 2 - (top + (line + sub.getBoundingClientRect().height) / 2));
+  });
+
 /** Whether all of an element's text is on screen: nothing cut at its edges, and inside the menu's width. */
 const whole = (locator) =>
   locator.evaluate((el) => {
@@ -33,10 +45,10 @@ const whole = (locator) =>
 test.describe("a 60-character name", () => {
   test.beforeAll(async ({ request }) => {
     expect(NAME).toHaveLength(60);
-    expect((await admin(request, "PATCH", "/settings", { brand: { name: NAME } })).status()).toBe(200);
+    expect((await admin(request, "PATCH", "/settings", { brand: { name: NAME, logo: LOGO } })).status()).toBe(200);
   });
   test.afterAll(async ({ request }) => {
-    expect((await admin(request, "PATCH", "/settings", { brand: { name: null } })).status()).toBe(200);
+    expect((await admin(request, "PATCH", "/settings", { brand: { name: null, logo: null } })).status()).toBe(200);
   });
 
   test("shows whole in the menu on a laptop at 125 % text", async ({ page, context }) => {
@@ -47,6 +59,8 @@ test.describe("a 60-character name", () => {
     await expect(name).toBeVisible();
     expect(await whole(name)).toBe(true);
     expect(await whole(brand.getByText("Admin console", { exact: true }))).toBe(true);
+    // The mark stays beside the name's first line, centred on it and the subtitle, as a one-line name is.
+    expect(await markOffset(brand)).toBeLessThan(1);
   });
 
   test.describe("on a phone", () => {

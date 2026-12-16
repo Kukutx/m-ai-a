@@ -7,7 +7,7 @@
  */
 import { SignInPagePatch, type SignInPage, type SignInPageView } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
-import { readInstanceSetting, visibleSaver, writeInstanceSetting, type StoredSetting } from "./instanceSettings.js";
+import { readInstanceSetting, savedByOperator, visibleSaver, writeInstanceSetting, type StoredSetting } from "./instanceSettings.js";
 import { iso } from "./time.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -68,12 +68,13 @@ export async function writeSignInPage(sql: Tx, patch: SignInPagePatch, by: { nam
 
 /**
  * The page as a signed-in console reads it (GET /v1/admin/me), where its logo and name stand in for an organization that
- * set none: only when they are this organization's or the installation's own (saved by the platform operator, by this
- * organization, or on an installation with one organization). Another organization's mark, saved while it was the only
- * one, never names this console: then the product's name and icon do.
+ * set none: only when they are this organization's or the installation's own (never saved, saved by the platform operator,
+ * by this organization, or on an installation with one organization). Another organization's mark, saved while it was the
+ * only one (also one since deleted, whose save keeps no author), never names this console: then the product's name and
+ * icon do.
  */
 export async function signInPageFor(sql: Tx, s: StoredSignInPage, tenantId: string): Promise<SignInPage> {
-  if (s.updatedByTenant === null || s.updatedByTenant === tenantId) return s.page;
+  if (!s.updatedAt || savedByOperator(s) || s.updatedByTenant === tenantId) return s.page;
   const [r] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM (SELECT 1 FROM tenants LIMIT 2) t`;
   return r!.n <= 1 ? s.page : { ...s.page, logo: null, logoName: null };
 }

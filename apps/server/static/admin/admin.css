@@ -25,15 +25,17 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 /* ---------------------------------------------------------------- shell */
 .layout{display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);min-height:100vh}
 .side{position:sticky;top:0;height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--border);z-index:20}
-/* A name that wraps keeps the mark beside its first line; one line stays centred on it (--mark: the mark's size). */
-.brand{--mark:30px;display:flex;align-items:flex-start;gap:10px;padding:16px 18px 12px;font-weight:650;font-size:.9375rem;color:var(--fg);text-decoration:none}
-.brand .mark{width:var(--mark);height:var(--mark);border-radius:var(--radius-control);background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;flex:none}
+/* The mark is centred on the name's first line and the subtitle's (--mark: the mark's size; --sub: the subtitle's line, none
+   without one): a one-line name sits centred on it as before, and a name that wraps goes on below it. */
+.brand{--mark:30px;--sub:.9rem;display:flex;align-items:flex-start;gap:10px;padding:16px 18px 12px;font-weight:650;font-size:.9375rem;color:var(--fg);text-decoration:none}
+.brand:not(:has(small)){--sub:0px}
+.brand .mark{width:var(--mark);height:var(--mark);margin-top:max(0px,calc((1lh + var(--sub) - var(--mark)) / 2));border-radius:var(--radius-control);background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;flex:none}
 .brand .mark svg{width:18px;height:18px;stroke-width:2}
-.brand small{display:block;font-size:.75rem;font-weight:450;color:var(--muted);line-height:1.2}
+.brand small{display:block;font-size:.75rem;font-weight:450;color:var(--muted);line-height:var(--sub)}
 /* An organization's logo: any shape fits, on a neutral tile. */
 .brand .mark.logo{background:#fff;border:1px solid var(--border);padding:2px;overflow:hidden}
 .brand .mark.logo img{width:100%;height:100%;object-fit:contain;display:block}
-.brand-text{min-width:0;overflow-wrap:anywhere;padding-top:max(0px,calc((var(--mark) - 1lh) / 2))}
+.brand-text{min-width:0;overflow-wrap:anywhere;padding-top:max(0px,calc((var(--mark) - 1lh - var(--sub)) / 2))}
 .support{margin:0;overflow-wrap:anywhere}
 .nav{flex:1;overflow-y:auto;padding:4px 10px 12px;overscroll-behavior:contain}
 .nav-group{display:grid;gap:1px;margin-top:12px}
@@ -614,11 +616,11 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
   .nav-open .side{transform:none;visibility:visible;transition:transform .2s ease}
   .nav-open .backdrop{display:block;position:fixed;inset:0;background:var(--overlay);z-index:15}
   .mobilebar{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--border);padding:8px 12px}
-  .mobilebar .brand{padding:0;font-size:.875rem;min-width:0}
+  .mobilebar .brand{--mark:26px;padding:0;font-size:.875rem;min-width:0}
   .mobilebar .brand-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .brand-preview{grid-template-columns:1fr}
   .brand-preview-side{border-right:0;border-bottom:1px solid var(--border)}
-  .mobilebar .brand .mark{width:26px;height:26px;border-radius:var(--radius-control)}
+  .mobilebar .brand .mark{border-radius:var(--radius-control)}
   .mobilebar .btn{padding:6px}
   .inbox{grid-template-columns:1fr}
 }
