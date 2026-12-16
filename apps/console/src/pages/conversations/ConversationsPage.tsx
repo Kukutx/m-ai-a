@@ -12,6 +12,7 @@ import type { AdminConversation } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@m-ai-a/ui/components/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@m-ai-a/ui/components/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@m-ai-a/ui/components/empty";
 import { FieldDescription, FieldGroup, FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
@@ -22,7 +23,7 @@ import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { Download, MessagesSquare, Search, Trash2 } from "lucide-react";
+import { Download, Ellipsis, MessagesSquare, Search, Trash2 } from "lucide-react";
 import { csvSemicolon, formats } from "../../format";
 import type { PageSearch } from "../../period";
 import { ApiError, api, download } from "../../session/api";
@@ -114,15 +115,28 @@ export function ConversationsPage() {
     { head: t("Site"), stack: true, cell: (c) => <span dir="auto">{fromText(sources, c) || "—"}</span> },
     { head: t("Messages"), numeric: true, cell: (c) => f.num(c.messageCount) },
     { head: t("Last activity"), cell: (c) => <span className="whitespace-nowrap">{dateTime(lang, c.updatedAt)}</span> },
+    // One action in sight, the title, which opens the conversation; the rest in a menu, Delete last and apart, so a
+    // conversation is not deleted by a click meant for it (as the Knowledge page's sources).
     ...(can("conversations:delete")
       ? [
           {
             head: t("Actions"),
+            corner: true,
             cell: (c: AdminConversation) => (
-              <Button type="button" variant="outline" size="sm" onClick={() => setDeleting(c)} aria-label={sentences(lang, t("Delete"), c.title ? `«${maskedText(t, c.title)}»` : "")}>
-                <Trash2 aria-hidden="true" />
-                {t("Delete")}
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label={t("More actions for {0}", c.title ? maskedText(t, c.title) : t("(untitled)"))}>
+                    <Ellipsis aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setReading(c)}>{t("Open")}</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(c)}>
+                    {t("Delete")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             ),
           },
         ]

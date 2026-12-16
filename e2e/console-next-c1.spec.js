@@ -39,10 +39,12 @@ async function signIn(page, path = "/console/overview") {
   await field.press("Enter");
 }
 
-async function expectScreenOk(page) {
+async function expectScreenOk(page, only) {
   // Read once settled: a dialog fading in is part transparent, and its colours would be measured half-way.
   await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => {}))));
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  const axe = new AxeBuilder({ page });
+  if (only) axe.include(only);
+  const { violations } = await axe.withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   const serious = violations
     .filter((v) => v.impact === "serious" || v.impact === "critical")
     .map((v) => `${v.id}: ${v.help} — ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(", ")}`);
@@ -402,8 +404,22 @@ test.describe("Conversations in the new console", () => {
       await page.getByRole("searchbox", { name: "Search titles and visitors" }).fill(`${visitorId}-gone`);
       await page.getByRole("searchbox", { name: "Search titles and visitors" }).press("Enter");
       await expect(table.getByRole("row")).toHaveCount(2);
-      const remove = table.getByRole("button", { name: /^Delete/ });
-      await remove.click();
+      // One action in sight per row, the title; the others in its menu, Open first and Delete last.
+      const more = table.getByRole("button", { name: /^More actions for / });
+      await more.click();
+      const menu = page.getByRole("menu");
+      await expect(menu.getByRole("menuitem")).toHaveText(["Open", "Delete"]);
+      // The open menu hides the page under it (aria-hidden) and keeps the focus, as a dialog does; axe excuses that only
+      // for a dialog, so the menu is read on its own.
+      await expectScreenOk(page, '[role="menu"]');
+      await menu.getByRole("menuitem", { name: "Open" }).click();
+      await expect(transcript).toBeVisible();
+      await expect(transcript).toContainText(`anonymous · anon:${visitorId}-gone`);
+      await page.keyboard.press("Escape");
+      await expect(transcript).toBeHidden();
+      await expect(more).toBeFocused();
+      await page.keyboard.press("Enter");
+      await menu.getByRole("menuitem", { name: "Delete" }).click();
       const asked = page.getByRole("dialog", { name: "Delete this conversation permanently?" });
       await expectScreenOk(page);
       await asked.getByRole("button", { name: "Delete" }).click();
@@ -416,7 +432,7 @@ test.describe("Conversations in the new console", () => {
       await page.getByRole("searchbox", { name: "Search titles and visitors" }).fill(visitorId);
       await expect(table.getByRole("row")).toHaveCount(2);
       const stops = await keyboardWalk(page);
-      for (const name of ["Export", "Search titles and visitors", "Last activity", "Clear filters", "Delete"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
+      for (const name of ["Export", "Search titles and visitors", "Last activity", "Clear filters", "More actions for"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
     } finally {
       await request.patch(widgetPath, { headers: admin(), data: { features } });
     }
