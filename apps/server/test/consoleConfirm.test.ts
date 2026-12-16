@@ -91,6 +91,38 @@ describe.skipIf(!DB)("confirming again on a console session in the browser (post
         await t.sql`UPDATE tenants SET local_passwords = true WHERE id = ${t.tenantId}`;
       }
     });
+
+    it("ask when a person gets more sites (every site, or a site not had), as for a raised role; fewer sites go through", async () => {
+      const tab = await k.keyTab();
+      const assistantId = (await t.admin("POST", "/assistants", { name: "Sites" })).body.id;
+      const [w1, w2, w3] = await Promise.all(["S1", "S2", "S3"].map(async (name) => (await t.admin("POST", "/widgets", { assistantId, name })).body.widget.id as string));
+      const u = await t.user("agent");
+      const sites = async () => (await t.sql<{ widget_scope: string[] | null }[]>`SELECT widget_scope FROM console_users WHERE id = ${u.id}`)[0]!.widget_scope;
+
+      // Fewer sites: from every site to some, and from some to fewer.
+      expect((await k.admin(tab, "PATCH", `/users/${u.id}`, { widgetScope: [w1, w2] })).status).toBe(200);
+      expect((await k.admin(tab, "PATCH", `/users/${u.id}`, { widgetScope: [w1] })).status).toBe(200);
+      expect((await k.admin(tab, "PATCH", `/users/${u.id}`, { widgetScope: [w1], name: "Same sites" })).status).toBe(200);
+      expect(await sites()).toEqual([w1]);
+
+      // More sites: one added, one swapped for another, every site.
+      refusedFor(await k.admin(tab, "PATCH", `/users/${u.id}`, { widgetScope: [w1, w2] }), "users.grant");
+      refusedFor(await k.admin(tab, "PATCH", `/users/${u.id}`, { widgetScope: [w3] }), "users.grant");
+      refusedFor(await k.admin(tab, "PATCH", `/users/${u.id}`, { widgetScope: null }), "users.grant");
+      expect(await sites()).toEqual([w1]);
+      // In Authorization nothing is asked; confirmed on the cookie, it goes through.
+      expect((await t.admin("PATCH", `/users/${u.id}`, { widgetScope: [w1, w2] })).status).toBe(200);
+      const all = { method: "PATCH", path: `/v1/admin/users/${u.id}`, body: { widgetScope: null } };
+      expect((await k.confirm(tab, { ...all, key: t.adminKey })).status).toBe(204);
+      expect((await k.admin(tab, "PATCH", `/users/${u.id}`, all.body)).status).toBe(200);
+      expect(await sites()).toBeNull();
+
+      // A role that reaches every site keeps the stored sites unused; back to a limited role, they apply again: fewer.
+      expect((await t.admin("PATCH", `/users/${u.id}`, { widgetScope: [w1] })).status).toBe(200);
+      expect((await t.admin("PATCH", `/users/${u.id}`, { role: "admin" })).status).toBe(200);
+      expect((await k.admin(tab, "PATCH", `/users/${u.id}`, { role: "agent" })).status).toBe(200);
+      expect(await sites()).toEqual([w1]);
+    });
   });
 
   describe("a proof", () => {

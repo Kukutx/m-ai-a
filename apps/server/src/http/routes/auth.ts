@@ -44,7 +44,7 @@ import {
   wouldLeaveNoSsoOwner,
 } from "../../auth/localPasswords.js";
 import { authorizationUrl, completeLogin, discover, newAuthRequest, OidcError, type AuthRequest } from "../../auth/oidc.js";
-import { canManageRole, permissionsOf, requireOwner, scopable } from "../../auth/permissions.js";
+import { canManageRole, permissionsOf, requireOwner, scopable, sitesOf, widensSites } from "../../auth/permissions.js";
 import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
 import { readSignInPage } from "../../lib/signInPage.js";
@@ -354,7 +354,8 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "patch", path: "/v1/admin/users/{id}", confirm: { action: "users.grant", when: "on-change" }, tag: A, summary: "Change a user's name, role or status",
       description:
         "Changing the role or disabling ends the user's sessions. A change that would leave the organization without an enabled owner is refused (409, `reason: last_owner`). " +
-        "A role that can do more, or enabling a person, is confirmed again on a session in the browser's cookie.",
+        "A role that can do more, more sites for a person (every site after some, or a site not had), or enabling a person, is confirmed again " +
+        "on a session in the browser's cookie.",
       auth: "admin", body: ConsoleUserPatch, response: { status: 200, schema: ConsoleUser },
     },
     async (c, { body }) => {
@@ -375,9 +376,12 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         if (body.widgetScope && !scopable(next.role)) throw scopeRefused(next.role);
         if (await wouldRemoveLastOwner(tx, now, next)) throw conflictBecause(LAST_OWNER, "last_owner");
         if (await wouldLeaveNoSsoOwner(tx, tenantId, now.id, next)) throw lastSsoOwnerRefusal();
-        // A role that can do more, or a person enabled again: confirmed again on a session in the browser's cookie.
+        // A role that can do more, a person enabled again, or more sites (they see more conversations): confirmed again
+        // on a session in the browser's cookie.
         const had = permissionsOf(now.role);
-        if ((now.disabled && !next.disabled) || permissionsOf(next.role).some((p) => !had.includes(p))) await c.get("confirm")?.("users.grant", tx);
+        const sites = sitesOf(next.role, widgetScope !== undefined ? widgetScope : now.widget_scope);
+        const grants = (now.disabled && !next.disabled) || permissionsOf(next.role).some((p) => !had.includes(p)) || widensSites(sitesOf(now.role, now.widget_scope), sites);
+        if (grants) await c.get("confirm")?.("users.grant", tx);
         return updateUser(tx, tenantId, u.id, { ...body, ...(body.role === now.role ? { role: undefined } : {}), widgetScope });
       });
       return c.json(toConsoleUser(updated!));

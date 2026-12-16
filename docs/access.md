@@ -172,7 +172,7 @@ Answers carry `Cache-Control: no-store`. Two cookies of the name are refused (`4
 **Confirming again.** A script in a page can use the cookie while the page is open, so it must not be able to leave with a way in that outlasts the page. On a session in the cookie (never in `Authorization`), these calls ask the person again:
 
 - creating an API key; setting or removing single sign-on; turning passwords on or off;
-- inviting a person, raising a role or enabling a person again, a set-password link, resetting a person's second factor;
+- inviting a person, raising a role, giving a person more sites (every site after some, or a site they did not have) or enabling a person again, a set-password link, resetting a person's second factor;
 - creating a widget and rotating its identity secret (it signs visitors' identities, with the access tags that open restricted knowledge);
 - under `/v1/platform`, a key for an organization (inert until the platform API reads the cookie).
 

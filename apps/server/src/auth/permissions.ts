@@ -27,6 +27,13 @@ export interface Actor {
  */
 export const scopable = (role: Role): boolean => !can(role, "config:write") && !can(role, "security:manage");
 
+/** The sites a person with this role and stored limit works on; null: every site. */
+export const sitesOf = (role: Role, stored: string[] | null | undefined): string[] | null => (scopable(role) ? (stored ?? null) : null);
+
+/** More sites than before: every site after some, or a site not had. */
+export const widensSites = (before: string[] | null, after: string[] | null): boolean =>
+  before !== null && (after === null || after.some((id) => !before.includes(id)));
+
 /** Whether `actor` may see the conversations of `widgetId` (1.0.51: a person limited to some sites sees only theirs). */
 export const seesSite = (actor: Pick<Actor, "widgetScope">, widgetId: string): boolean => !actor.widgetScope || actor.widgetScope.includes(widgetId);
 
