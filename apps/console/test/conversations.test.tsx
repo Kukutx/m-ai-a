@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // Conversations: which attachments are drawn as pictures and when they are read and let go, how a wait for a person,
 // an answer's state and a visitor's file name are said, which run's details belong to which message, and how a deleted
-// conversation leaves every list while Load more still reaches the older ones.
+// conversation leaves every list while Load more still reaches the older ones; which replies "Correct this answer" is
+// on, with which question and answer.
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +14,8 @@ import { Attachments } from "../src/pages/conversations/Attachments";
 import { tracesByMessage } from "../src/pages/conversations/Transcript";
 import { forgetConversation, withoutConversation, type ConversationPage } from "../src/pages/conversations/ConversationsPage";
 import { formats } from "../src/format";
-import { activitySince, answerState, attachmentName, handedOver, loadedText, offeredPerson, waitState } from "../src/pages/conversations/conversationText";
+import { activitySince, answerState, attachmentName, correction, handedOver, loadedText, offeredPerson, waitState } from "../src/pages/conversations/conversationText";
+import { actionName } from "../src/words";
 
 const t = (k: string, ...a: unknown[]) => k.replace(/\{(\d)\}/g, (_, i: string) => String(a[Number(i)]));
 
@@ -166,6 +168,74 @@ describe("conversations in words", () => {
     expect(handedOver(m({ content: "Here is the answer" }), { handoff: true } as RunTrace)).toBe(false);
     expect(handedOver(m({ author: { type: "human", name: "Maria" } }), { handoff: true } as RunTrace)).toBe(false);
     expect(offeredPerson(m({ handoffProposed: true }))).toBe(true);
+  });
+});
+
+describe("Correct this answer on a reply (views/answers.js correctButton)", () => {
+  let n = 0;
+  const m = (role: Message["role"], content: string, over: Partial<Message> = {}) =>
+    ({ id: `m${++n}`, role, content, status: "complete", author: null, citations: [], feedback: null, ...over }) as Message;
+  const cited = [{ index: 1, title: "Opening hours" }] as Message["citations"];
+  const at = (messages: Message[], target: Message, trace?: RunTrace) => correction(t, messages, messages.indexOf(target), trace);
+
+  it("is on an assistant's own reply that completed, and on nothing else", () => {
+    const asked = m("user", "When is the office open?");
+    const reply = m("assistant", "From 9 to 12.");
+    const team = m("assistant", "I checked: from 9.", { author: { type: "human", name: "Maria" } });
+    const streaming = m("assistant", "From 9", { status: "streaming" });
+    const failed = m("assistant", "", { status: "failed" });
+    const stopped = m("assistant", "From", { status: "cancelled" });
+    const all = [asked, reply, team, streaming, failed, stopped];
+    expect(at(all, reply)).toEqual({ question: "When is the office open?", answer: "" });
+    for (const x of [asked, team, streaming, failed, stopped]) expect(at(all, x), x.content).toBeNull();
+    expect(correction(t, all, 99, undefined)).toBeNull();
+  });
+
+  it("is not on a reply that only handed over to a person, nor on an offer of a person", () => {
+    const asked = m("user", "Can I talk to someone?");
+    const handoff = m("assistant", "");
+    const offer = m("assistant", "Would you like to talk to a person?", { handoffProposed: true });
+    const all = [asked, handoff, offer];
+    expect(at(all, handoff, { handoff: true } as RunTrace)).toBeNull();
+    expect(at(all, offer)).toBeNull();
+    // An empty reply whose run did not hand over is still a reply to correct.
+    expect(at(all, handoff, { handoff: false } as RunTrace)).toEqual({ question: "Can I talk to someone?", answer: "" });
+  });
+
+  it("starts from the visitor's message nearest before the reply, past a person's of the team; none: an empty question", () => {
+    const first = m("user", "Where is the library?");
+    const a1 = m("assistant", "In Via Roma.");
+    const second = m("user", "And when does it open?");
+    const team = m("assistant", "Let me check.", { author: { type: "human", name: "Maria" } });
+    const a2 = m("assistant", "At 9.");
+    const all = [first, a1, second, team, a2];
+    expect(at(all, a1)?.question).toBe("Where is the library?");
+    expect(at(all, a2)?.question).toBe("And when does it open?");
+    // A reply with no visitor's message before it (a greeting) keeps the button, with no question.
+    const greeting = m("assistant", "Hello, how can I help?");
+    expect(at([greeting, first], greeting)).toEqual({ question: "", answer: "" });
+  });
+
+  it("offers the reply as the answer only when it cites the knowledge, without its citation marks", () => {
+    const asked = m("user", "When is the office open?");
+    const sourced = m("assistant", "From 9 to 12 [1], Monday to Friday [2].", { citations: cited });
+    const found = m("assistant", "I found nothing about this in my sources.");
+    expect(at([asked, sourced], sourced)?.answer).toBe("From 9 to 12, Monday to Friday.");
+    expect(at([asked, found], found)?.answer).toBe("");
+  });
+
+  it("puts the visitor's masked data in words, and leaves the rest of the question as written (the server masks it)", () => {
+    const asked = m("user", "Write to [email] or call [phone], or mario@example.com");
+    const reply = m("assistant", "Done.");
+    const it_ = makeT("it", CATALOGS);
+    expect(correction(it_, [asked, reply], 1, undefined)?.question).toBe("Write to [e-mail oscurata] or call [numero di telefono oscurato], or mario@example.com");
+  });
+
+  it("names each reply's button with its question, cut to 80 characters", () => {
+    expect(actionName("Correct this answer", "When is the office open?")).toBe("Correct this answer: When is the office open?");
+    expect(actionName("Correct this answer", "")).toBe("Correct this answer");
+    const long = actionName("Correct this answer", "x".repeat(120));
+    expect(long).toBe(`Correct this answer: ${"x".repeat(79)}…`);
   });
 });
 

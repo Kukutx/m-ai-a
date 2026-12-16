@@ -246,7 +246,7 @@ export async function tryNewConsole() {
 onConfirmRequired(({ method, path, body, methods }) => {
   const how = methods[0];
   if (!how) {
-    showError(tx("This sign-in cannot confirm this change yet. Sign in to the classic console with your password or the admin key to make it."));
+    showError(tx("This sign-in cannot confirm this action yet. Sign in to the classic console with your password or the admin key to do it."));
     return Promise.resolve(false);
   }
   return new Promise((resolve) => {
@@ -256,6 +256,8 @@ onConfirmRequired(({ method, path, body, methods }) => {
         ? h("input", { name: "code", autocomplete: "one-time-code", inputmode: "numeric", maxlength: 7, spellcheck: "false", required: true })
         : h("input", { type: "password", name: how === "key" ? "adminKey" : "current", autocomplete: how === "key" ? "off" : "current-password", required: true });
     const label = { totp: tx("Code from your authenticator app"), password: tx("Current password"), key: tx("Admin key") }[how];
+    // A refused proof names what was asked.
+    const wrong = { totp: tx("The code is wrong. Check that your phone's time is correct."), password: tx("The current password is wrong."), key: tx("The admin key is wrong.") }[how];
     const msg = h("div");
     const form = h(
       "form",
@@ -279,10 +281,10 @@ onConfirmRequired(({ method, path, body, methods }) => {
             const data = await res?.json().catch(() => null);
             input.setAttribute("aria-invalid", "true");
             input.select();
-            msg.replaceChildren(res?.status === 403 && data?.error?.details?.reason === "step_up" ? notice(tx("The current password or code is wrong."), true) : errorNotice(new ApiError(res?.status ?? 0, data)));
+            msg.replaceChildren(res?.status === 403 && data?.error?.details?.reason === "step_up" ? notice(wrong, true) : errorNotice(new ApiError(res?.status ?? 0, data)));
           }),
       },
-      notice(tx("This change gives a way in to the console or to restricted content. Confirm it is you to go on.")),
+      notice(tx("This action gives access to the console or to restricted content: confirm it is you to go on.")),
       field(label, input),
       msg,
       h("div", { class: "row end" }, h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => dlg.close() }), h("button", { class: "btn primary", type: "submit", text: tx("Confirm") })),

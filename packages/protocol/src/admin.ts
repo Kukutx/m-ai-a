@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { ToolName, ToolParameters } from "./tools.js";
 import { because, isStorableText, OneLine, STORABLE_TEXT_HINT, VisibleLine } from "./text.js";
+import { ChannelConnection, ChannelMark, WidgetKind } from "./channels.js";
 
 const Id = z.string().min(1).max(64);
 const Timestamp = z.string();
@@ -1221,6 +1222,11 @@ export const Widget = z.object({
   id: Id,
   assistantId: Id,
   name: z.string(),
+  /**
+   * `website` (the chat on a site) or `channel` (a messaging service, connected in `/widgets/{id}/channel`; 1.0.52).
+   * Absent before 1.0.52 (= website).
+   */
+  kind: WidgetKind.default("website"),
   allowedOrigins: z.array(z.string()),
   theme: z.object(WidgetThemeFields),
   defaultLocale: z.string().nullable(),
@@ -1284,7 +1290,12 @@ export const Widget = z.object({
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
+/** GET /v1/admin/widgets: `kind` lists one kind only (absent: every widget). */
+export const WidgetListQuery = z.object({ kind: WidgetKind.optional() });
 export type Widget = z.infer<typeof Widget>;
+/** GET /v1/admin/channels: every channel widget with its connection (null: not connected yet). */
+export const ChannelList = z.object({ items: z.array(z.object({ widget: Widget, connection: ChannelConnection.nullable() })) });
+export type ChannelList = z.infer<typeof ChannelList>;
 
 /** POST /v1/admin/widgets/{id}/pause: what visitors see while it is paused (the console proposes `hide`). */
 export const PauseWidgetInput = z.object({
@@ -1387,6 +1398,11 @@ const WidgetFields = {
 };
 
 export const WidgetInput = z.object({
+  /**
+   * Set once, at creation (1.0.52): a channel widget answers on a messaging service and has no page of its own (no
+   * public config or sessions); it starts paused (off) and is switched on with POST /v1/admin/widgets/{id}/resume.
+   */
+  kind: WidgetKind.default("website"),
   assistantId: WidgetFields.assistantId,
   name: WidgetFields.name,
   allowedOrigins: WidgetFields.allowedOrigins.default([]),
@@ -2434,6 +2450,8 @@ export const AdminConversation = z.object({
   assignee: z.object({ id: Id.nullable(), name: z.string() }).nullable().optional(),
   /** When the visitor acknowledged the widget's privacy notice here (1.0.43); null = not asked or not given. */
   privacyAcknowledgedAt: Timestamp.nullable().optional(),
+  /** The channel the conversation came from (1.0.52); null for a website widget. Its details: GET /v1/admin/conversations/{id}/channel. */
+  channel: ChannelMark.nullable().optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -4072,6 +4090,7 @@ export const ConfirmAction = z.enum([
   "users.second-factor-reset",
   "widgets.create",
   "widgets.identity-secret",
+  "channels.reveal",
   "me.password",
   "me.totp",
   "me.passkeys",

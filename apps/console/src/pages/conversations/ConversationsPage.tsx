@@ -2,8 +2,8 @@
  * Conversations, as the classic console's (views/conversations.js): the list with its filters (words, site and
  * assistant in the address, so a filtered list can be shared and reloaded; the last activity among what is loaded),
  * each conversation's messages with the details of every answer (Transcript), the export of the last 30 days, and
- * deleting a conversation. The verified-answers dialog ("Correct this answer") is still the classic console's: until
- * it moves, its button is not here (design §9.2).
+ * deleting a conversation. An assistant's reply in the transcript has "Correct this answer", which saves the right
+ * answer as a verified answer (VerifyAnswerDialog, design §9.2), with exactly the classic console's rules (correction).
  */
 import * as React from "react";
 import { keepPreviousData, useInfiniteQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";

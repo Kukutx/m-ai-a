@@ -158,6 +158,8 @@ label.check.parts > code{overflow-wrap:anywhere}
 .notice.warn{color:var(--warn);background:var(--warn-soft)}
 .secret{border:1px dashed var(--warn);border-radius:var(--radius-control);padding:12px;margin:12px 0}
 .msg{padding:10px 0;border-bottom:1px solid var(--border)}
+/* A transcript's line the channel sent by itself (1.0.52): small, centred, between the messages. */
+.msg-event{padding:8px 0;border-bottom:1px solid var(--border)}
 .msg .who{font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
 .msg .body{white-space:pre-wrap;overflow-wrap:anywhere}
 dialog{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--fg);width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 48px);padding:20px 22px;box-shadow:var(--shadow-lg)}
@@ -726,6 +728,23 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .hours-date{display:grid;gap:6px;align-content:start}
 .hours-date input[type=date]{width:auto;max-width:100%}
 @container (max-width:520px){.hours-day{grid-template-columns:1fr;gap:6px}}
+/* Channels (1.0.52): the simulator's conversation, as the person reads it. */
+.sim-log{display:flex;flex-direction:column;gap:8px;max-height:46vh;min-height:120px;overflow:auto;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg)}
+.sim-msg{max-width:min(85%,560px);padding:8px 12px;border-radius:12px;overflow-wrap:anywhere}
+.sim-in{align-self:flex-end;background:color-mix(in srgb,var(--accent) 12%,var(--panel))}
+.sim-out{align-self:flex-start;background:var(--panel);border:1px solid var(--border)}
+.sim-choices{margin-top:8px;flex-wrap:wrap}
+/* An option longer than the bubble wraps inside it, as a messaging app's buttons do. */
+.sim-choices .btn{white-space:normal;text-align:start;max-width:100%}
+/* A value to copy (an address, a token): «Copy» beside it, or under it where the value would be a narrow column. */
+.readout-value{flex-wrap:nowrap}
+.readout-value code{overflow-wrap:anywhere;min-width:0}
+@media (max-width:600px){.readout-value{flex-wrap:wrap}.readout-value code{flex:1 1 100%}}
+/* A channel conversation in the Inbox (1.0.52): under each reply sent to the person, whether it was delivered. */
+.delivery{margin-top:6px;font-size:.78125rem;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.warn{color:var(--warn)}
+.delivery.bad{color:var(--danger)}
+.msg.withdrawn>.body{opacity:.6}
 
 /* ---------------------------------------------------------------- settings in categories (lib/sections.js) */
 /* Nearly the whole window: the categories on the left, one category in the middle, the preview on the right, Save at the bottom. */

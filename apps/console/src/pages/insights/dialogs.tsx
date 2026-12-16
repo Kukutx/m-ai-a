@@ -7,7 +7,7 @@
  */
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Assistant, EvalSuite } from "@m-ai-a/protocol";
+import type { Assistant } from "@m-ai-a/protocol";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@m-ai-a/ui/components/field";
@@ -22,6 +22,7 @@ import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../shell/unsaved";
+import { useTestSets } from "../../testSets";
 import { phrases, suggestionBody } from "./insightsText";
 
 /**
@@ -72,7 +73,7 @@ export function AddToTestSetDialog({ question, onAdded, onClose }: { question: s
   const key = useQueryKey();
   const queryClient = useQueryClient();
   const id = React.useId();
-  const suites = useQuery({ queryKey: key("evals"), queryFn: ({ signal }) => api<{ items: EvalSuite[] }>("/v1/admin/evals", { signal }) });
+  const suites = useTestSets();
   // A test set made meanwhile in another tab or window (the link of "no test set yet") is here on the way back. The
   // console reads nothing again on focus; this list does, while the dialog is open.
   const { refetch } = suites;
@@ -87,7 +88,7 @@ export function AddToTestSetDialog({ question, onAdded, onClose }: { question: s
       document.removeEventListener("visibilitychange", back);
     };
   }, [refetch]);
-  const list = suites.data?.items ?? [];
+  const list = suites.data ?? [];
   const [suite, setSuite] = React.useState("");
   const chosen = suite || list[0]?.id || "";
   const [text, setText] = React.useState(question);
