@@ -352,12 +352,21 @@ const sameSites = (a, b) => (!a || !b ? !a && !b : a.length === b.length && a.ev
  */
 const sameIdentity = (a, b) =>
   a.tenantId === b.tenantId && a.type === b.type && (a.id === b.id || a.type === "api_key") && a.role === b.role && sameSites(a.widgetScope, b.widgetScope);
+const samePerson = (a, b) => a.tenantId === b.tenantId && a.type === b.type && a.id === b.id;
 
 /** Signed in again (in the dialog, or found on the browser's console session): the page goes on where it was. */
 async function resumed(before, dlg, quiet = false) {
   const next = await api("GET", "/me");
-  // Someone else, or another organization: what is on screen is not theirs, so start afresh (signedIn forgets it first).
   if (!sameIdentity(before, next)) {
+    // The same person whose role or sites changed, with something typed: the page reloads for them, as for a changed
+    // role found by a request, so the browser asks first and Stay keeps what was typed.
+    if (samePerson(before, next) && hasUnsaved()) {
+      dlg?.close();
+      changeIdentity();
+      location.reload();
+      return;
+    }
+    // Someone else, another organization, or nothing typed: start afresh (signedIn forgets what was on screen first).
     for (const d of document.querySelectorAll("dialog[open]")) d.close();
     // Not drawn for them after all: the sign-in page, not the page of the one before.
     return signedIn().catch((err) => toSignInPage(errorText(err)));
