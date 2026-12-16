@@ -4,7 +4,7 @@ import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
 import { RETURNING_KEY, WAY_KEY, passwordForm, signInCard, stepHead } from "./signin.js";
-import { changeIdentity, cookieSession, handOver, onSessionGone, preferNew, prefersNew, previewOn, probe, sessionHeaders, signInMethods, useSession } from "./session.js";
+import { changeIdentity, cookieSession, handOver, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, probe, sessionHeaders, signInMethods, useSession } from "./session.js";
 import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, setBrand, showError, signedInHere } from "./ui.js";
 
 export let me = null;
@@ -299,6 +299,8 @@ onConfirmRequired(({ method, path, body, methods }) => {
 // When the server refuses the key of a signed-in session (it expired or was revoked), the page and
 // any open form stay as they are and a dialog asks to sign in again (the password, or a key): after that, Save works.
 let asking = false;
+// How the browser's console session that ended was signed in: a tab that found it never signed in itself.
+let endedWay = null;
 function ended(key, sentOn = cookieSession()?.id ?? null) {
   // Not signed in yet: this is the sign-in itself, which shows its own message.
   if (!me) return false;
@@ -308,12 +310,16 @@ function ended(key, sentOn = cookieSession()?.id ?? null) {
     // The same for one sent on another console session, or on none before this tab found the browser's.
     if (sentOn !== (cookieSession()?.id ?? null)) return true;
     // The browser's console session ended (signed out in another tab, expired, unused too long): the tab leaves it.
-    if (cookieSession()) useSession(null);
+    if (cookieSession()) {
+      endedWay = cookieSession().method;
+      useSession(null);
+    }
     // With neither a key nor that session (after "Sign in again" was closed, say), a refused request asks again; while
     // the dialog is open, a late answer changes nothing.
     if (!asking) signInAgain();
     return true;
   }
+  endedWay = null;
   sessionStorage.removeItem(KEY);
   if (asking) return true;
   // The sign-in of this tab may have moved into the browser's cookie (another tab of it opened the new console):
@@ -331,12 +337,24 @@ function ended(key, sentOn = cookieSession()?.id ?? null) {
 onSessionEnd(ended);
 // The keep-alive found the browser's console session ended: as a refused request.
 onSessionGone(() => ended(null));
+// The same person goes on with another session of theirs (signed in again in another tab): who are they now?
+onSessionSwitch(() => me && resumed(me, null, true).catch(() => {}));
 
-/** The same person; for admin keys, a key of the same organization and role (a new one after a revoked one, say). */
-const sameIdentity = (a, b) => a.tenantId === b.tenantId && a.type === b.type && (a.id === b.id || (a.type === "api_key" && a.role === b.role));
+/** Signed out of this tab under the page ("Sign in again" closed): the next step asks again. */
+export function askToSignInAgain() {
+  if (me && !asking) signInAgain();
+}
+
+const sameSites = (a, b) => (!a || !b ? !a && !b : a.length === b.length && a.every((id) => b.includes(id)));
+/**
+ * The same person in the same role and sites; for admin keys, a key of the same organization and role (a new one after
+ * a revoked one, say). A role or sites changed meanwhile count as someone else: the page drawn for them is not theirs.
+ */
+const sameIdentity = (a, b) =>
+  a.tenantId === b.tenantId && a.type === b.type && (a.id === b.id || a.type === "api_key") && a.role === b.role && sameSites(a.widgetScope, b.widgetScope);
 
 /** Signed in again (in the dialog, or found on the browser's console session): the page goes on where it was. */
-async function resumed(before, dlg) {
+async function resumed(before, dlg, quiet = false) {
   const next = await api("GET", "/me");
   // Someone else, or another organization: what is on screen is not theirs, so start afresh (signedIn forgets it first).
   if (!sameIdentity(before, next)) {
@@ -356,14 +374,14 @@ async function resumed(before, dlg) {
   const open = document.querySelector("dialog[open]");
   // Nothing typed is waiting: show the page again with fresh data.
   if (!open && !hasUnsaved()) route();
-  announce(open || hasUnsaved() ? tx("Signed in again. You can save now.") : tx("Signed in again."));
+  if (!quiet) announce(open || hasUnsaved() ? tx("Signed in again. You can save now.") : tx("Signed in again."));
 }
 
 function signInAgain() {
   asking = true;
   const before = me;
   // Signed in with a password: the same person signs in again here, with the second factor if they have one.
-  const withPassword = before.type === "user" && !!before.email && sessionStorage.getItem(WAY_KEY) === "password";
+  const withPassword = before.type === "user" && !!before.email && (endedWay ?? sessionStorage.getItem(WAY_KEY)) === "password";
   const done = () => resumed(before, dlg);
   const body = h("div");
   // The steps after the password (a second factor, its setup) show in this dialog, not on the page.

@@ -1,6 +1,6 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules, no build step; talks only to /v1/admin/*. Pages live in views/, shared code in lib/.
-import { allowed, finishSso, loginView, me, newConsoleOffered, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
+import { allowed, askToSignInAgain, finishSso, loginView, me, newConsoleOffered, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
 import { probe, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
@@ -322,7 +322,13 @@ window.addEventListener("hashchange", async (e) => {
     else history.pushState(null, "", e.oldURL);
     return;
   }
-  if (!signedInHere() || !me) return;
+  if (!me) return;
+  // The console still shows, but its sign-in ended ("Sign in again" closed): the page stays and the dialog comes back.
+  if (!signedInHere()) {
+    history.pushState(null, "", e.oldURL);
+    askToSignInAgain();
+    return;
+  }
   // Another change (Back, Forward) while the question is open: that answer decides.
   if (leaving) return;
   leaving = mayLeave();

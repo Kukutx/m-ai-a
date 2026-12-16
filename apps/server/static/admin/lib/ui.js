@@ -215,14 +215,18 @@ export async function api(method, path, body, again = false) {
 }
 
 /**
- * A file of the admin API (an export, an attachment) for whoever is signed in: { res, data }, data read with `read` when
- * the answer is ok and the error's JSON when not. On the browser's console session a 409 session_changed is met as api()
- * meets it: the same person goes on with the new session, anyone else gets the page afresh (and this never answers).
+ * A file of the admin API (an export, an attachment) for whoever is signed in: { res, data, sentOn }, data read with
+ * `read` when the answer is ok and the error's JSON when not, sentOn as api() passes it on. On the browser's console
+ * session a 409 session_changed is met as api() meets it: the same person goes on with the new session, anyone else
+ * gets the page afresh (and this never answers).
  */
 export async function requestFile(path, read) {
   const key = getKey();
   const onCookie = !key && !!cookieSession();
-  const once = () => requestAs(`/v1/admin${path}`, { headers: authHeaders(key) }, (r) => (r.ok ? read(r) : r.json()));
+  const once = () => {
+    const sentOn = key ? null : (cookieSession()?.id ?? null);
+    return requestAs(`/v1/admin${path}`, { headers: authHeaders(key) }, (r) => (r.ok ? read(r) : r.json())).then((r) => ({ ...r, sentOn }));
+  };
   const first = await once();
   const details = first.data?.error?.details;
   if (!onCookie || first.res?.status !== 409 || details?.reason !== "session_changed") return first;
@@ -235,10 +239,10 @@ export async function requestFile(path, read) {
 /** Downloads a file the API makes (an export) under the server's file name; errors are thrown as by api(). */
 export async function downloadFile(path, fallbackName) {
   const key = getKey();
-  const { res, data } = await requestFile(path, (r) => r.blob());
+  const { res, data, sentOn } = await requestFile(path, (r) => r.blob());
   if (!res) throw unreachable();
   if (!res.ok) {
-    if (res.status === 401 && sessionEnded(key)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
+    if (res.status === 401 && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
     throw new ApiError(res.status, data);
   }
   // The answer broke off while it was read.

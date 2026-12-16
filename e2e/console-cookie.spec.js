@@ -195,10 +195,46 @@ test("a tab on the cookie checks when looked at again: someone else's session re
   await lookAgain(page);
   await expect(named(page)).toHaveText(email);
 
-  // Their session ends (expired, say): looked at again, the tab asks to sign in again.
+  // Their session ends (expired, say): looked at again, the tab asks to sign in again, with their password (they signed
+  // in with it, though this tab itself signed in with a key).
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE carrier = 'cookie' AND user_id = (SELECT id FROM console_users WHERE email = ${email})`, preview.database);
   await lookAgain(page);
-  await expect(page.getByRole("dialog", { name: "Sign in again" })).toBeVisible();
+  const again = page.getByRole("dialog", { name: "Sign in again" });
+  await expect(again).toBeVisible();
+  await expect(again.locator('input[autocomplete="current-password"]')).toBeVisible();
+});
+
+test("the same person signed in again after their role or sites were lowered: an open tab is drawn afresh for them", async ({ page, context, request, baseURL }) => {
+  allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
+  await english(page);
+  const email = await editorWithPassword(request, baseURL);
+  const id = (await (await admin(request, "GET", "/users")).json()).find((u) => u.email === email).id;
+  const assistantId = (await (await admin(request, "POST", "/assistants", { name: "Lowered sites" })).json()).id;
+  const site = (await (await admin(request, "POST", "/widgets", { assistantId, name: "One site" })).json()).widget.id;
+  const menu = (view) => page.locator(`.nav [data-view="${view}"]`);
+  const seen = () => page.evaluate(() => import("/admin/lib/auth.js").then(({ me }) => ({ role: me?.role, widgetScope: me?.widgetScope ?? null })));
+  await cookieOf(context, baseURL, email);
+  await page.goto("/admin/#/overview");
+  await expect(title(page)).toHaveText(/Overview/);
+  await expect(named(page)).toHaveText(email);
+
+  // Elsewhere an editor is made an agent (their sessions end) and signs in again in this browser: the tab looked at
+  // again shows what an agent may open, not the editor's pages.
+  expect((await admin(request, "PATCH", `/users/${id}`, { role: "agent" })).status()).toBe(200);
+  await cookieOf(context, baseURL, email);
+  await lookAgain(page);
+  await expect(menu("inbox")).toHaveCount(1);
+  await expect(menu("overview")).toHaveCount(0);
+  await expect.poll(seen).toEqual({ role: "agent", widgetScope: null });
+
+  // Their sites are narrowed and they sign in again: the same role, yet the page is drawn afresh for one site.
+  await page.evaluate(() => document.querySelector(".nav").setAttribute("data-drawn-before", ""));
+  expect((await admin(request, "PATCH", `/users/${id}`, { widgetScope: [site] })).status()).toBe(200);
+  await cookieOf(context, baseURL, email);
+  await lookAgain(page);
+  await expect(page.locator(".nav[data-drawn-before]")).toHaveCount(0);
+  await expect(menu("inbox")).toHaveCount(1);
+  await expect.poll(seen).toEqual({ role: "agent", widgetScope: [site] });
 });
 
 test("a tab whose key ended and that finds someone else of the organization in the cookie starts afresh for them", async ({ page, context, request, baseURL }) => {

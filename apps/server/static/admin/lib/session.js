@@ -139,14 +139,23 @@ export function probe() {
 /** The headers of a request on the cookie: from the console's page, naming its session. */
 export const sessionHeaders = () => ({ [CONSOLE_HEADER]: "1", [SESSION_HEADER]: current?.id ?? "" });
 
+let switched = null;
+/** What happens when this tab goes on with another session of the same person; auth.js sets it (it asks who they are now). */
+export const onSessionSwitch = (handler) => (switched = handler);
+
 /**
- * Another session is in the cookie now (signed in again in another tab). The same person of the same organization
- * goes on with it (true); anyone else is not this page's (false).
+ * Another session is in the cookie now (signed in again in another tab). The same person of the same organization, in
+ * the same role, goes on with it (true), and the page then asks who they are now (their sites may have changed); anyone
+ * else, or the same person in another role, is not this page's (false).
  */
 export function sameOwner(next) {
-  const same = !!next && !!current && next.tenantId === current.tenantId && next.actor.type === current.actor.type && next.actor.id === current.actor.id;
-  if (same) useSession(next);
-  return same;
+  const same =
+    !!next && !!current && next.tenantId === current.tenantId && next.actor.type === current.actor.type && next.actor.id === current.actor.id && next.actor.role === current.actor.role;
+  if (!same) return false;
+  const moved = next.id !== current.id;
+  useSession(next);
+  if (moved) switched?.();
+  return true;
 }
 
 /** Moves this tab's sign-in into the cookie: the credential stops working at once. Resolves to { ok, status, data }. */

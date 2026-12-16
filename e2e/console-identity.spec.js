@@ -217,3 +217,35 @@ test("Sign in again closed with Esc comes back at the next Create, and what was 
   // The specs after this one expect the seeded assistant only.
   expect((await request.delete(`/v1/admin/assistants/${saved.id}`, { headers: seedKey })).ok()).toBe(true);
 });
+
+test("after Sign in again was closed, a page of the menu asks again instead of doing nothing", async ({ page, request }) => {
+  allowConsoleError(page, /status of 401/);
+  const seedKey = { authorization: `Bearer ${seed().adminKey}` };
+  const res = await request.post("/v1/admin/keys", { headers: seedKey, data: { name: "Revoked before a menu click" } });
+  expect(res.status(), await res.text()).toBe(201);
+  const a = await res.json();
+  await page.goto("/admin/");
+  await keySignIn(page, a.key);
+  await page.evaluate(() => (location.hash = "#/assistants"));
+  await expect(title(page)).toHaveText(/Assistants/);
+
+  // The key is revoked: the next page asks to sign in again, and Esc closes the dialog.
+  expect((await request.delete(`/v1/admin/keys/${a.apiKey.id}`, { headers: seedKey })).status()).toBe(204);
+  const again = page.getByRole("dialog", { name: "Sign in again" });
+  await page.locator('.nav [data-view="widgets"]').click();
+  await expect(again).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(again).toHaveCount(0);
+
+  // Another page of the menu: the dialog comes back, and the address stays that of the page on screen.
+  await page.locator('.nav [data-view="knowledge"]').click();
+  await expect(again).toBeVisible();
+  await expect(page).toHaveURL(/#\/widgets$/);
+
+  // Signed in again, the menu opens pages as before.
+  await again.locator('input[name="adminKey"]').fill(seed().adminKey);
+  await again.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(again).toHaveCount(0);
+  await page.locator('.nav [data-view="knowledge"]').click();
+  await expect(title(page)).toHaveText(/Knowledge/);
+});

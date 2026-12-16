@@ -27,7 +27,8 @@ All notable changes are documented here. The project follows [Semantic Versionin
 
 ### Fixes
 
-- **Nothing of the one signed out shows for the next one.** In the classic console, an answer asked for before Sign out (the count of visitors waiting, say) could arrive after someone else signed in and show on their Inbox and tab title until the next check. Signing out or in now first cancels what the page still waits for; *Sign in again* as someone else of the same organization starts the console afresh, as another organization already did, instead of keeping the page of the one before (an admin key replacing a revoked one keeps it, as before).
+- **Nothing of the one signed out shows for the next one.** In the classic console, an answer asked for before Sign out (the count of visitors waiting, say) could arrive after someone else signed in and show on their Inbox and tab title until the next check. Signing out or in now first cancels what the page still waits for; *Sign in again* as someone else of the same organization starts the console afresh, as another organization already did, instead of keeping the page of the one before (an admin key replacing a revoked one keeps it, as before). So does the same person whose role or sites changed meanwhile, also when they signed in again in another tab.
+- ***Sign in again* comes back from the menu.** In the classic console, after *Sign in again* was closed, a page of the menu did nothing; it now asks to sign in again, and the page on screen stays.
 
 ## 1.0.51
 

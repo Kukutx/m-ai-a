@@ -33,7 +33,8 @@ const ACCESS = /^\/v1\/(?:admin\/(?:keys|users|sso|me\/(?:password|totp|passkeys
 const EXEMPT: Record<string, string> = {
   "PATCH /v1/admin/keys/{id}": "renames a key: its scopes and its secret stay as they are",
   "DELETE /v1/admin/keys/{id}": "revokes a key: takes a way in away",
-  "DELETE /v1/admin/users/{id}": "removes a person: takes a way in away",
+  "DELETE /v1/admin/users/{id}":
+    "removes a person: takes a way in away (with single sign-on that makes accounts, their next sign-in there makes them again in that role, every site: docs/access.md)",
   "POST /v1/admin/users/{id}/unlock": "restores a person's sign-in attempts and grants nothing",
   "POST /v1/admin/me/totp/confirm": "finishes POST /me/totp, which asks again: it needs a code from the secret only that call gave out",
   "POST /v1/admin/me/passkeys": "finishes POST /me/passkeys/options, which asks again: it needs the challenge that call kept on this session",

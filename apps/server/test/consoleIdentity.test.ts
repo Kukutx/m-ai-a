@@ -69,6 +69,7 @@ beforeEach(() => {
   reloads = 0;
   session.useSession(null);
   session.onSessionGone(() => {});
+  session.onSessionSwitch(null);
   ui.onConfirmRequired(null);
 });
 
@@ -146,6 +147,29 @@ describe("api() on the browser's console session", () => {
     last().answer({ status: 200, body: [] });
     expect(await outcome(call)).toEqual({ value: [] });
     expect(reloads).toBe(0);
+  });
+
+  it("the same person on a new session: the page is told once, to ask who they are now (their sites may have changed)", async () => {
+    let told = 0;
+    session.onSessionSwitch(() => told++);
+    session.useSession(A);
+    const calls = [ui.api("GET", "/assistants"), ui.api("GET", "/widgets")];
+    for (const s of sent.slice()) s.answer(changed({ ...A, id: "ses_a2" }));
+    await tick();
+    expect(told).toBe(1);
+    expect(session.cookieSession().id).toBe("ses_a2");
+    for (const s of sent.slice(2)) s.answer({ status: 200, body: [] });
+    expect(await Promise.all(calls)).toEqual([[], []]);
+  });
+
+  it("the same person in another role (lowered meanwhile): the page forgets, then loads afresh, and the call never answers", async () => {
+    let forgot = 0;
+    session.onIdentityChange(() => forgot++);
+    session.useSession({ ...A, actor: { ...A.actor, role: "admin" } });
+    const call = ui.api("GET", "/assistants");
+    last().answer(changed({ ...A, id: "ses_a2", actor: { ...A.actor, role: "agent" } }));
+    expect(await outcome(call)).toBe(PENDING);
+    expect([forgot, reloads]).toEqual([1, 1]);
   });
 });
 
