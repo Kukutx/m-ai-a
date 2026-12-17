@@ -221,7 +221,7 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     for (const name of ["Sito", "Sportello"]) {
       const w = await t.admin("POST", "/widgets", { assistantId: a.body.id, name, allowedOrigins: ["https://www.example.org"] });
       expect([w.status, w.body?.error ?? null]).toEqual([201, null]);
-      sites.push(w.body.id);
+      sites.push(w.body.widget.id);
     }
     const op = await operator();
     const asked = await ask(op, { scope: "conversations", sites: [sites[0]] });
