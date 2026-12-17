@@ -2,7 +2,7 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, present, showError, technicalDetails, viewerZone } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
-import { fmtDay, pauseText, sentences } from "../lib/readiness.js";
+import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
 import { listWords, partialRead } from "./knowledge.js";
@@ -221,9 +221,18 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
         tx("Connect the next model before that date, then run the quality tests."),
       ),
     ),
-    // Paused widgets answer nobody until someone resumes them.
-    ...(a.pausedWidgets ?? []).map((x) => item("!", tx("Widget paused: {0}", x.name), `#/widgets?open=${encodeURIComponent(x.id)}`, pauseText({ at: x.pausedAt, by: x.pausedBy, mode: x.mode }))),
-    ...notReady.map((w) => item(w.open.blocking, tx("readiness items to complete for the widget {0}", w.widgetName), `#/widgets?readiness=${encodeURIComponent(w.widgetId)}`)),
+    // Paused widgets answer nobody until someone resumes them. A channel (paused while it is off) is on its own page,
+    // where its readiness check is in its form; older servers send no kind (a website widget).
+    ...(a.pausedWidgets ?? []).map((x) =>
+      x.kind === "channel"
+        ? item("!", tx("Channel off: {0}", x.name), `#/channels?open=${encodeURIComponent(x.id)}`, channelOffText({ at: x.pausedAt, by: x.pausedBy, mode: x.mode }))
+        : item("!", tx("Widget paused: {0}", x.name), `#/widgets?open=${encodeURIComponent(x.id)}`, pauseText({ at: x.pausedAt, by: x.pausedBy, mode: x.mode })),
+    ),
+    ...notReady.map((w) =>
+      w.widgetKind === "channel"
+        ? item(w.open.blocking, tx("readiness items to complete for the channel {0}", w.widgetName), `#/channels?readiness=${encodeURIComponent(w.widgetId)}`)
+        : item(w.open.blocking, tx("readiness items to complete for the widget {0}", w.widgetName), `#/widgets?readiness=${encodeURIComponent(w.widgetId)}`),
+    ),
   ].filter(Boolean);
   return h(
     "div",
