@@ -23,11 +23,16 @@ type Tx = Sql | import("postgres").TransactionSql<{}>;
 /** The platform roles that hold support access (`platform:support`): an operator moved to another role has none. */
 const SUPPORT_ROLES = PlatformRole.options.filter((r) => PLATFORM_ROLE_PERMISSIONS[r].includes("platform:support"));
 
-/** What each scope holds, for the console's menu and `GET /v1/admin/me`. The allow-list (scopes.ts) is the gate. */
+/**
+ * What each scope holds, for the route layer and `GET /v1/admin/me`. The allow-list (scopes.ts) is the gate:
+ * `security:manage` opens only the two reads every scope lists (the people, with addresses masked, and the audit log),
+ * as in the platform organization's own console; test/supportScopes.test.ts holds that no other route needing it is listed.
+ * A grant limited to some sites goes without it, as people limited to some sites do: both reads cover every site.
+ */
 export const SCOPE_PERMISSIONS: Record<SupportScope, readonly Permission[]> = {
-  configuration: ["config:read", "analytics:read"],
-  conversations: ["config:read", "analytics:read", "conversations:read"],
-  write: ["config:read", "analytics:read", "knowledge:write", "config:write"],
+  configuration: ["config:read", "analytics:read", "security:manage"],
+  conversations: ["config:read", "analytics:read", "security:manage", "conversations:read"],
+  write: ["config:read", "analytics:read", "security:manage", "knowledge:write", "config:write"],
 };
 
 export interface SessionRow {
@@ -53,7 +58,7 @@ export function supportActor(r: SessionRow): Actor {
     role: "viewer",
     tenantId: r.tenant_id,
     widgetScope: scope === "write" ? null : r.sites,
-    permissions: new Set(SCOPE_PERMISSIONS[scope]),
+    permissions: new Set(SCOPE_PERMISSIONS[scope].filter((p) => p !== "security:manage" || !r.sites)),
     owner: false,
     grantId: r.grant_id,
     supportScope: scope,

@@ -214,6 +214,22 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     expect([left!.n, leftCopy!.n]).toEqual([1, 1]);
   });
 
+  it("a grant limited to some sites sees those sites only, and neither the people nor the audit log", async () => {
+    const a = await t.admin("POST", "/assistants", { name: "Assistente del Comune" });
+    const sites = await Promise.all(["Sito", "Sportello"].map(async (name) => (await t.admin("POST", "/widgets", { assistantId: a.body.id, name, allowedOrigins: ["https://www.example.org"] })).body.id as string));
+    const op = await operator();
+    const asked = await ask(op, { scope: "conversations", sites: [sites[0]] });
+    expect(asked.body.sites).toEqual([sites[0]]);
+    expect(reasonOf(await t.call(owner.token, "POST", `/support/${asked.body.id}/approve`, { scope: "conversations", sites }))).toBe("sites_wider");
+    expect((await t.call(owner.token, "POST", `/support/${asked.body.id}/approve`, { scope: "conversations" })).status).toBe(200);
+    const sp = (await enter(op, asked.body.id)).body.token as string;
+    expect((await t.call(sp, "GET", `/widgets/${sites[0]}`)).status).toBe(200);
+    expect((await t.call(sp, "GET", `/widgets/${sites[1]}`)).status).toBe(404);
+    expect((await t.call(sp, "GET", "/users")).status).toBe(403);
+    expect((await t.call(sp, "GET", "/audit-log")).status).toBe(403);
+    expect((await t.call(sp, "GET", "/me")).body.widgetScope).toEqual([sites[0]]);
+  });
+
   it("revoking ends an open session at its next request (admins may revoke)", async () => {
     const op = await operator();
     const { grantId, token } = await session(op);
