@@ -994,13 +994,26 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       if (!forwarded.has(target)) forwarded.set(target, hops);
       return target;
     };
+    /**
+     * website: whether the crawl reads an address, as it decides for a link (see `reads` below). Every request for a
+     * linked page, redirects included, must be for an address the crawl reads: one a redirect takes elsewhere is
+     * skipped before it is sent. The start page follows its own redirects, as the address typed in. Set once
+     * robots.txt is read.
+     */
+    let readsAddress: ((href: string) => boolean) | null = null;
     /** Fetch, extract and store one page; returns its links (for website crawls). */
     const visit = async (url: string): Promise<string[]> => {
       lease.check(); // outside the per-page catch: a lost lease ends the run, it is not a page failure
       attempted++;
       try {
         const known = await knownPage(deps.sql, sourceId, url);
-        const fetchPage = (headers: Record<string, string>) => safeFetch(url, { ...fetchOpts, maxBytes: 20 * 1024 * 1024, accept: CRAWL_ACCEPT, headers });
+        const reads = url === startUrl ? null : readsAddress;
+        const onRequest = reads
+          ? (u: URL) => {
+              if (!reads(u.href)) throw new LeftCrawl(u.href);
+            }
+          : undefined;
+        const fetchPage = (headers: Record<string, string>) => safeFetch(url, { ...fetchOpts, maxBytes: 20 * 1024 * 1024, accept: CRAWL_ACCEPT, headers, ...(onRequest ? { onRequest } : {}) });
         let res = await fetchPage(conditionalHeaders(known));
         if (res.status === 304) {
           // Validators only vouch for the page they came from: a 304 after a redirect elsewhere, or
@@ -1062,6 +1075,14 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         return links;
       } catch (err) {
         if (err instanceof SyncLeaseLost) throw err;
+        if (err instanceof LeftCrawl) {
+          // A linked page that now leads where the crawl reads no link (another site, outside the folder, a path
+          // robots.txt disallows) is skipped, as one that is gone: its old document goes.
+          skipped++;
+          gone.add(url);
+          deps.log.info({ url, to: err.to }, "ingest: linked page skipped (it redirects outside the crawl)");
+          return [];
+        }
         failures++;
         if (isPrivateRefusal(err)) privateRefused = true;
         const kind = pageErrorOf(err, url, err instanceof PageFailure ? (err.status ?? null) : null);
@@ -1161,6 +1182,12 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         throw err;
       });
       const allowed = (u: string) => inScope(u, scope) && robotsAllows(robots, new URL(u).pathname + new URL(u).search);
+      /** The addresses (normalized) the crawl reads: the start page, and those in its folder that robots.txt allows. */
+      const reads = (u: string) => u === startUrl || allowed(u);
+      readsAddress = (href) => {
+        const n = normalizeUrl(href);
+        return !!n && reads(n);
+      };
       /** Pages a sitemap lists that this crawl may read (in the start page's folder, allowed by robots.txt). */
       const inCrawl = (u: string) => {
         const n = normalizeUrl(u);
@@ -1189,7 +1216,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       if (filesLeft) readPart(`the sitemap files after the first ${MAX_SITEMAP_FILES} (a sitemap index the site lists has more than a sync reads)`, { code: "sitemap_files", params: { limit: MAX_SITEMAP_FILES } });
       // A site with more pages than the limit is read in part: the pages not read this time may still be there.
       // The same pages are read each time (crawl's order), and none is removed until the limit covers the site.
-      const { more } = await crawl([source.url!, ...fromSitemaps], { maxPages: source.max_pages, accept: (u) => u === normalizeUrl(source.url!) || allowed(u) }, visit);
+      const { more } = await crawl([source.url!, ...fromSitemaps], { maxPages: source.max_pages, accept: reads }, visit);
       if (more || overLimit) {
         readPart(`the pages after the first ${source.max_pages} (the site has more than the page limit: raise "Max pages" or narrow the start address)`, { code: "page_limit", params: { limit: source.max_pages } });
       }
@@ -1624,6 +1651,13 @@ interface KnownPage {
 }
 
 /** A page fetch that failed; `gone` (404, 410, or now behind a sign-in: 401, 403) means its old copy must go. */
+/** A linked page's redirect leads to an address the crawl reads no link to: the request is not sent. */
+class LeftCrawl extends Error {
+  constructor(readonly to: string) {
+    super("redirects outside the crawl");
+  }
+}
+
 class PageFailure extends Error {
   constructor(
     message: string,

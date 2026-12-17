@@ -153,6 +153,10 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
   let movedFail = false;
   /** The requests to /fwd/, as host and path. */
   const forwardRequests: string[] = [];
+  /** The requests to /hop/ and /elsewhere/, as host and path. */
+  const hopRequests: string[] = [];
+  /** 1: /hop/later redirects to another host and /hop/flaky fails (500); 2: /hop/later and the plain pages redirect there. */
+  let hopPhase = 0;
   /** Runs before /help/faq answers (to act while a sync is under way). */
   let beforeFaq: (() => Promise<unknown>) | null = null;
   const admin = async (method: string, path: string, body?: unknown, status?: number) => {
@@ -183,7 +187,7 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
       }
       const page = (title: string, body: string, head = "") =>
         send("text/html", `<!doctype html><html><head><title>${title} | Example Help</title>${head}</head><body><nav><a href="/help/">Help</a> <a href="/blog/">Blog</a></nav><main><h1>${title}</h1>${body}</main></body></html>`);
-      if (rq.url === "/robots.txt") return send("text/plain", "User-agent: *\nDisallow: /help/private\nDisallow: /fwd/private\n");
+      if (rq.url === "/robots.txt") return send("text/plain", "User-agent: *\nDisallow: /help/private\nDisallow: /fwd/private\nDisallow: /hop/private\nDisallow: /hop/*utm_source=\n");
       if (rq.url?.startsWith("/fwd/")) {
         forwardRequests.push(`${rq.headers.host}${rq.url}`);
         const refresh = (to: string, delay = 0) => `<meta http-equiv="refresh" content="${delay}; url=${to}">`;
@@ -201,6 +205,33 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
         if (path === "slow") return forward("/fwd/slow-target", 30);
         if (path === "texted") return page("Page with its own text", "<p>It forwards too, but its own text is what is read.</p>", refresh("/fwd/texted-target"));
         return page("Should not be read", "<p>A forward led here that the crawl should not follow.</p>");
+      }
+      if (rq.url?.startsWith("/hop/") || rq.url?.startsWith("/elsewhere/")) {
+        hopRequests.push(`${rq.headers.host}${rq.url}`);
+        const port = (site.address() as AddressInfo).port;
+        const moved = (to: string) => void rs.writeHead(301, { location: to }).end();
+        // Where each redirect leads; the start page links to each of these addresses directly too.
+        const away: Record<string, string> = {
+          "/hop/other-host": `http://localhost:${port}/hop/page`,
+          "/hop/https": `https://127.0.0.1:${port}/hop/page`,
+          "/hop/document": `http://localhost:${port}/hop/guide.pdf`,
+          "/hop/out-of-folder": "/elsewhere/page",
+          "/hop/disallowed": "/hop/private/page",
+          "/hop/asset": "/hop/logo.png",
+        };
+        const plain = Array.from({ length: 8 }, (_, i) => `/hop/p${i}`);
+        if (rq.url === "/hop/") return page("Hop start", `<p>Links whose redirects lead in and out of the crawl.</p>${[...Object.keys(away), ...Object.values(away), "/hop/in", "/hop/later", "/hop/flaky", ...plain].map((h) => `<a href="${h}">${h}</a>`).join(" ")}`);
+        if (away[rq.url]) return moved(away[rq.url]!);
+        if (rq.url === "/hop/in") return moved("/hop/inside?utm_source=nav");
+        if (rq.url.split("?")[0] === "/hop/inside") return page("Inside", "<p>Reached through a redirect within the folder.</p>");
+        if ((rq.url === "/hop/later" && hopPhase) || (plain.includes(rq.url) && hopPhase === 2)) return moved(`http://localhost:${port}${rq.url}`);
+        if (rq.url === "/hop/later") return page("Later page", "<p>A page that later moves to another site.</p>");
+        if (rq.url === "/hop/flaky" && hopPhase === 1) return void rs.writeHead(500).end("down");
+        if (rq.url === "/hop/flaky") return page("Flaky page", "<p>A page that fails at the second read.</p>");
+        if (plain.includes(rq.url)) return page(`Plain ${rq.url.slice(-1)}`, "<p>One of several plain pages of the folder.</p>");
+        if (rq.url === "/hop/moved-start") return moved("/elsewhere/home");
+        if (rq.url === "/elsewhere/home") return page("Elsewhere home", `<p>Where a start address outside the folder leads.</p><a href="/hop/p0">p0</a> <a href="/elsewhere/page">page</a>`);
+        return page("Should not be read", "<p>A redirect led here that the crawl should not follow.</p>");
       }
       if (rq.url === "/help/") return page("Help center", `<p>Start here for questions about orders.</p><a href="faq?utm_source=nav">FAQ</a> <a href="/help/hidden">Hidden</a> <a href="/help/private">Private</a> <a href="/help/nofollow-target" rel="nofollow">x</a> <a href="/help/logo.png">logo</a>`);
       if (rq.url === "/help/faq") {
@@ -795,6 +826,42 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
       ["", "home", "loop-a", "loop-b", "chain/0", "chain/1", "chain/2", "chain/3", "chain/4", "chain/5", "other-host", "metadata", "robots-hop", "slow", "texted"].map((p) => `${host}/fwd/${p}`).sort(),
     );
     await admin("DELETE", `/sources/${src.id}`, undefined, 204);
+  });
+
+  it("follows a linked page's redirects only to addresses the crawl reads as links; the start page's own, wherever they lead", async () => {
+    const src = await admin("POST", "/sources", { name: "Redirecting site", type: "website", url: `${base}/hop/` }, 201);
+    const titles = async (id: string) => (await admin("GET", `/sources/${id}/documents`)).map((d: { title: string }) => d.title).sort();
+    const plain = Array.from({ length: 8 }, (_, i) => `Plain ${i}`);
+    hopRequests.length = 0;
+    await ingestSource(s.ingest, tenantId, src.id);
+    // Skipped, not failed, and never asked for: the redirects to another host, from http to https, to a document on
+    // another host, out of the folder, to a path robots.txt disallows, to an image; and the same addresses linked.
+    // A redirect within the folder is followed, judged as a link is (robots.txt disallows the address only with its
+    // tracking parameter, which a link drops).
+    expect(await admin("GET", `/sources/${src.id}`)).toMatchObject({ status: "succeeded", lastError: null });
+    expect(await titles(src.id)).toEqual(["Flaky page", "Hop start", "Inside", "Later page", ...plain].sort());
+    const host = new URL(base).host;
+    const asked = ["/hop/", "/hop/other-host", "/hop/https", "/hop/document", "/hop/out-of-folder", "/hop/disallowed", "/hop/asset", "/hop/in", "/hop/inside?utm_source=nav", "/hop/later", "/hop/flaky", ...Array.from({ length: 8 }, (_, i) => `/hop/p${i}`)];
+    expect(hopRequests.sort()).toEqual(asked.map((p) => `${host}${p}`).sort());
+
+    // A page that now redirects to another site loses its document, also in a read in part (another page fails).
+    hopPhase = 1;
+    await ingestSource(s.ingest, tenantId, src.id);
+    expect(await admin("GET", `/sources/${src.id}`)).toMatchObject({ status: "succeeded", lastError: "1 page(s) failed; removed the 1 document(s) of pages found gone; could not read the pages linked only from the 1 page(s) that could not be read, so nothing else was removed" });
+    const kept = ["Flaky page", "Hop start", "Inside", ...plain].sort();
+    expect(await titles(src.id)).toEqual(kept);
+    // Most of the pages at once, as many sign-in walls at once: more like a site that moved, and nothing is removed.
+    hopPhase = 2;
+    await ingestSource(s.ingest, tenantId, src.id);
+    expect(await titles(src.id)).toEqual(kept);
+    hopPhase = 0;
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
+
+    // The start address is read wherever its redirects lead, as typed in; its links stay in its own folder.
+    const moved = await admin("POST", "/sources", { name: "Moved start", type: "website", url: `${base}/hop/moved-start` }, 201);
+    await ingestSource(s.ingest, tenantId, moved.id);
+    expect(await titles(moved.id)).toEqual(["Elsewhere home", "Plain 0"]);
+    await admin("DELETE", `/sources/${moved.id}`, undefined, 204);
   });
 
   it("embeds unchanged documents again when an embedding model is added or changed", async () => {
