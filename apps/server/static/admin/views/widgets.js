@@ -1008,6 +1008,9 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
   return { bar, notes };
 }
 
+/** The button styles that are a picture: absent, they show the hint message on hover (1.0.52). */
+const PICTURES = ["avatar", "avatar-capsule"];
+
 function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const canWrite = allowed("config:write");
   const t = w?.theme ?? {};
@@ -1085,7 +1088,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     teaser: h("input", { value: t.teaser ?? "", maxlength: 140, placeholder: tx("none") }),
     teaserDelay: h("input", { type: "number", min: 0, max: 120, value: String(t.teaserDelay ?? 8) }),
     teaserMode: choice([["", tx("Once per visit")], ["rotate", tx("With the suggested questions, in turn")]], t.teaserMode === "rotate" ? "rotate" : ""),
-    teaserOnHover: h("input", { type: "checkbox", checked: t.teaserOnHover === true }),
+    // Absent: on for a picture button (1.0.52), off for the others.
+    teaserOnHover: h("input", { type: "checkbox", checked: t.teaserOnHover ?? PICTURES.includes(t.launcherStyle) }),
     teaserPlacement: choice([["", tx("Above the button")], ["beside", tx("Beside the button")]], t.teaserPlacement === "beside" ? "beside" : ""),
     teaserClosable: h("input", { type: "checkbox", checked: t.teaserClosable !== false }),
     zIndex: h("input", { type: "number", min: 0, max: 2147483647, value: t.zIndex ?? "", placeholder: tx("As in the style") }),
@@ -1134,7 +1138,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     const hover = f.teaserOnHover.checked;
     teaserHelp.textContent = rotate
       ? hover
-        ? tx("The first line of the rotating hint (on the first page of the visit only), and the message shown while the pointer is on the button or it has the keyboard focus, e.g. \"Questions about your bill? Ask me.\"")
+        ? tx("The first line of the hint, before the suggested questions, e.g. \"Questions about your bill? Ask me.\" They rotate by themselves on the first page of the visit; the pointer or the keyboard focus on the button shows them in turn on every page.")
         : tx("The first line of the rotating hint, before the suggested questions, e.g. \"Questions about your bill? Ask me.\" It rotates on the first page of the visit only; closing it or opening the chat stops it.")
       : hover
         ? tx("Appears next to the button once per visit, and while the pointer is on the button or it has the keyboard focus, e.g. \"Questions about your bill? Ask me.\" Closing it or opening the chat hides it.")
@@ -1151,6 +1155,12 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     f.teaserPlacement.disabled = text;
     placementHelp.textContent = text ? tx("A button with text always shows the hint in the text's place.") : tx("Beside the button: shows in the side bubble in place of the button text, so two boxes never stack.");
   };
+  // Not set and not touched, the hint on hover follows the style: on for a picture, off for the others.
+  let hoverTouched = false;
+  f.teaserOnHover.addEventListener("change", () => (hoverTouched = true));
+  f.launcherStyle.addEventListener("change", () => {
+    if (!hoverTouched && t.teaserOnHover === undefined) f.teaserOnHover.checked = PICTURES.includes(f.launcherStyle.value);
+  });
   f.teaserMode.addEventListener("change", helpHint);
   f.teaserOnHover.addEventListener("change", helpHint);
   f.launcherStyle.addEventListener("change", helpHint);
@@ -1302,7 +1312,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             teaser: textOrNull(f.teaser),
             teaserDelay: Number(f.teaserDelay.value) || 0,
             teaserMode: f.teaserMode.value || undefined,
-            teaserOnHover: f.teaserOnHover.checked || undefined,
+            // Left out where it says what absent says (on for a picture, off for the others); a saved "on" stays.
+            teaserOnHover: f.teaserOnHover.checked === PICTURES.includes(f.launcherStyle.value) ? (f.teaserOnHover.checked && t.teaserOnHover === true) || undefined : f.teaserOnHover.checked,
             teaserPlacement: f.teaserPlacement.value || undefined,
             teaserClosable: f.teaserClosable.checked ? undefined : false,
             zIndex: numberOrNull(f.zIndex),
@@ -1505,8 +1516,8 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
               ),
               field(tx("Hint position"), f.teaserPlacement, placementHelp),
             ),
-            checkWithHint(f.teaserOnHover, tx("Show the hint message on hover"), tx("When the pointer is on the button, and when it has the keyboard focus. It goes a second after the pointer leaves, or with Esc.")),
-            checkWithHint(f.teaserClosable, tx("Show close button on hint"), tx("Rotating hints always have a close button. With focus on the widget, Esc dismisses the hint.")),
+            checkWithHint(f.teaserOnHover, tx("Show the hint message on hover"), tx("When the pointer is on the button, and when it has the keyboard focus: the same lines as the hint, in turn. When the pointer leaves it finishes its line and goes; Esc hides it at once. On for a picture button unless you turn it off: a picture alone does not say what it is.")),
+            checkWithHint(f.teaserClosable, tx("Show close button on hint"), tx("With focus on the widget, Esc dismisses the hint. Turned off, neither the hint nor the text beside a picture shows one; on touch screens the hint keeps it, as a finger can neither hover over it nor press Esc.")),
           ),
           group(
             tx("Position on the page"),

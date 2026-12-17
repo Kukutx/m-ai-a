@@ -188,7 +188,8 @@ export class GeminiChat implements ChatModel {
       // Google's limit covers thinking and the answer together: room for the thinking keeps short answers from coming back empty.
       generationConfig: { maxOutputTokens: req.maxOutputTokens + thinkingRoom(this.o.thinkingBudget), ...thinking },
       // JSON Schema as the tools write it (parametersJsonSchema), not the OpenAPI subset of `parameters`.
-      ...(req.tools?.length
+      // A step that may call no tool goes without them, as before 1.0.52.
+      ...(req.tools?.length && req.toolChoice !== "none"
         ? { tools: [{ functionDeclarations: req.tools.map((t) => ({ name: t.name, description: t.description, parametersJsonSchema: t.parameters })) }] }
         : {}),
     };

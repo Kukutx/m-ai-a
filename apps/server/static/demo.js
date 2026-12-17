@@ -41,7 +41,7 @@ function render(site, others, current) {
   // Before the widget loads: a widget without a language of its own takes the page's, so page and chat match.
   document.documentElement.lang = lang;
   document.querySelector("#tabs strong").textContent = t.bar;
-  document.title = `${site.brand} · m-ai-a demo`;
+  document.title = `${site.brand} · M-AI-A demo`;
   document.documentElement.style.setProperty("--accent", site.accent);
   const nav = document.getElementById("nav");
   const logo = el("div", { className: "logo" });

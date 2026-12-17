@@ -101,7 +101,7 @@ export function SignInGallery() {
 }
 
 function Preview({ brand }: { brand: ConsoleBrand | null }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   // The installation's theme, given back when the gallery closes (the steps set the one tried).
   const [served] = React.useState(currentThemeName);
   React.useEffect(() => () => setThemeName(served), [served]);
@@ -124,6 +124,8 @@ function Preview({ brand }: { brand: ConsoleBrand | null }) {
     supportContact: brand?.supportContact ?? null,
     // The installation's theme unless another is tried.
     theme: q.get("theme") ?? served,
+    // The texts tried are in the language the gallery is shown in.
+    language: lang,
     page,
   };
   const organisation = q.get("org") ?? t("Example organization");

@@ -417,6 +417,9 @@ test.describe("Conversations in the new console", () => {
       await thumb.click();
       const picture = page.getByRole("dialog", { name: "meter.png" });
       await expect(picture.getByRole("img", { name: "meter.png" })).toBeVisible();
+      // Escape only once the picture has the focus: the browser handles a key before React's effects that make the
+      // picture the top layer, so a key pressed as soon as the picture is drawn could close the transcript under it.
+      await expect.poll(() => picture.evaluate((d) => d.contains(document.activeElement))).toBe(true);
       await page.keyboard.press("Escape");
       await expect(picture).toBeHidden();
       await expect(thumb).toBeFocused();

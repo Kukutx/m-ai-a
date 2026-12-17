@@ -4,20 +4,28 @@
  * the default button weighs what it weighed before. It restyles the button the loader and the chat UI draw (classes and
  * rules only), and shows the hint itself, except a hint shown once without hover: the loader's, as before.
  *
- * What starts by itself happens once in a browser tab (WCAG 2.2.2): the moving image plays on the tab's first page, for
- * 5 seconds at most after the button shows (a hint or the pointer does not bring it back); the hint rotates 3 rounds
- * at most, and its line stays while the pointer is on it or the focus in it. Once a hint has shown, or its close button,
- * a press on it or opening the chat ended it, later pages of the tab show the still button. Under reduced motion nothing
- * moves. What shows on hover also shows on keyboard focus (not when the chat gives the focus back), stays while the
- * pointer or the focus is on the button or on it, with no timer of its own, and goes with Esc (WCAG 1.4.13); a rotation
- * waits for it to go. No hint while paused, when the page opens the chat at load, or when the page's own hint is empty
- * (`data-teaser=""`); one for signed-in people only shows the greeting alone.
+ * The hint is one sequence of lines (hint-sequence.ts): the rounds that start by themselves, once in a browser tab, and
+ * the pointer or the keyboard focus on the button (not when the chat gives the focus back) show the same lines, each
+ * time going on from the last one shown. A question in the hint is a button that asks it; the round button opens the
+ * chat. The hint comes and goes with a short motion of its own, one line fades out before the next fades in (two texts
+ * never overlap) and its width eases between them; none of it under reduced motion. WCAG 2.2.2 (Pause, Stop, Hide):
+ * the lines pause while the pointer is on the hint or the focus in it, Esc hides them (also without a close button,
+ * which the console may turn off; a screen that can be touched keeps it), they stop by themselves after their rounds,
+ * and a pointer or focus resting on the button sees them once through; under reduced motion they never change by
+ * themselves. WCAG 1.4.13: what shows on hover stays while the pointer is on the button or on it, and goes with Esc.
+ *
+ * The moving image plays on the tab's first page, for 5 seconds at most after the button shows (a hint or the pointer
+ * does not bring it back). A picture button (`avatar`, `avatar-capsule`) shows the hint on hover unless the console
+ * turns it off (teaserOnHover false): a picture alone, or after its text's ×, says nothing by itself. No hint while
+ * paused, when the page opens the chat at load, or when the page's own hint is empty (`data-teaser=""`); one for
+ * signed-in people only shows the greeting alone.
  */
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
 import type { Locale } from "./i18n/index.js";
 import { LAUNCHER_TEXTS, ships } from "./i18n/launcher.js";
 import { ASK_TEXTS } from "./i18n/look.js";
 import { localized } from "./i18n/versions.js";
+import { hintSequence } from "./hint-sequence.js";
 import { SYSTEM_FONT } from "./presets.js";
 import { safeImageUrl, type LauncherLook } from "./shared.js";
 import { setStyle } from "./theme-base.js";
@@ -28,9 +36,23 @@ export const PAUSE_MS = 8000;
 export const ROUNDS = 3;
 export const MOTION_MS = 5000;
 export const LEAVE_MS = 1000;
+/** The hint's way out (ms). */
+export const OUT_MS = 180;
+/**
+ * A press with the pointer asks the line's question once the line has been legible this long, after its fade in (the
+ * hint's entry or a line's change), whether the pointer moved or rested on it meanwhile (a pointer resting on a legible
+ * line is reading it); a press before that was meant for what was there before (the button's text, the line before),
+ * and the chat opens (ms).
+ */
+export const READ_MS = 500;
+/** The fade that makes a line legible: the hint's entry; a line's change (the line before goes, then it comes) (ms). */
+export const IN_MS = 240;
+export const CHANGE_MS = 320;
 
 const FONT = `var(--ga-font,${SYSTEM_FONT})`;
 const SHADOW = "var(--ga-launcher-shadow,0 6px 24px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.12))";
+/** The hint's easing: an ease-out, quick to start and soft to land, as the button's own hover (.15s ease). */
+const EASE = "cubic-bezier(.2,.8,.2,1)";
 /** The pill of the button text and of a hint beside the button: one shape, tucked under the picture. */
 const PILL_SHADOW = "0 4px 18px rgba(16,24,40,.12),0 1px 3px rgba(16,24,40,.08)";
 const PILL_BORDER = "1px solid color-mix(in srgb,var(--ga-accent) 16%,transparent)";
@@ -57,6 +79,9 @@ function lookCss(side: string, rtl: boolean, size: string): string {
   const dir = (side == "left") != rtl ? "row" : "row-reverse";
   const far = side == "left" ? "right" : "left";
   const TS = "var(--ga-text-scale,1)";
+  // The hint comes from under the picture and goes back there; the widest it gets beside the button.
+  const dx = side == "right" ? 12 : -12;
+  const SIDE_MAX = `min(380px,100vw - var(--ga-offset-x,20px) - ${SIZE}/2 - 16px)`;
   // The pill's height: three quarters of the picture, more when the visitor's text is larger (a line of the hint with
   // its paddings).
   const PILL_H = `max(calc(${SIZE}*.72),calc(23.2px*${TS} + 14px))`;
@@ -115,18 +140,36 @@ background:transparent;color:var(--ga-muted,#5b6270);font:400 20px/1 ${FONT};cur
 :host .ga-l-capsule .ga-launcher-label,:host .ga-l-capsule:not(.ga-pill)::after,.ga-l-label-close{display:none}}
 :host .ga-l-pill:is(.ga-l-side-hint,.ga-l-hover-label:not(:hover):not(:focus-visible)):not([aria-expanded=true]){width:${SIZE};height:${SIZE};border-radius:var(--ga-launcher-radius,50%);padding:0;justify-content:center}
 .ga-teaser.ga-teaser-side{bottom:calc(var(--ga-offset-y,20px) + ${SIZE}/2);translate:0 min(50%,calc(var(--ga-offset-y,20px) + ${SIZE}/2 - 8px));${side}:calc(var(--ga-offset-x,20px) + ${SIZE}/2);
-z-index:calc(var(--ga-z-index,2147483000) - 1);max-width:min(380px,calc(100vw - var(--ga-offset-x,20px) - ${SIZE}/2 - 16px));min-height:${PILL_H};
+z-index:calc(var(--ga-z-index,2147483000) - 1);max-width:${SIDE_MAX};min-height:${PILL_H};
 box-sizing:border-box;gap:6px;padding-block:8px calc(6px + 5px*${TS});padding-${far}:20px;padding-${side}:calc(${SIZE}/2 + 8px);border:${PILL_BORDER};
 border-radius:calc(${PILL_H}/2);${LINE};box-shadow:${PILL_SHADOW};align-items:center;font-weight:600;line-height:1.3;
-animation:ga-pill-in .25s ease-out}
+transform-origin:${side} center;animation:ga-side-in .24s ${EASE};--ga-line-max:calc(${SIDE_MAX} - ${SIZE}/2 - 30px)}
+.ga-teaser-side.ga-x{--ga-line-max:calc(${SIDE_MAX} - ${SIZE}/2 - 60px)}
+.ga-teaser:not(.ga-teaser-side){--ga-line-max:calc(min(300px,100vw - 40px) - 23px)}
+@media (any-pointer:coarse){.ga-teaser .ga-teaser-close{position:relative;margin-inline-start:4px}
+.ga-teaser .ga-teaser-close::before{content:"";position:absolute;inset:-10px}}
+@supports selector(:has(a)){.ga-teaser-side:has(.ga-teaser-text:focus-visible){outline:2px solid var(--ga-focus,var(--ga-accent));outline-offset:3px}
+.ga-teaser-side .ga-teaser-text:focus-visible{outline:none}}
+.ga-teaser.ga-x:not(.ga-teaser-side){--ga-line-max:calc(min(300px,100vw - 40px) - 51px)}
 :host([data-ga-scheme=dark]) .ga-teaser.ga-teaser-side{${LINE};background-color:var(--ga-surface,#25272c)}
-@keyframes ga-pill-in{from{opacity:0}to{opacity:1}}
+.ga-teaser.ga-out{pointer-events:none;animation:ga-up-out .18s ease-in forwards}
+.ga-teaser.ga-teaser-side.ga-out{animation:ga-side-out .18s ease-in forwards}
+.ga-teaser.ga-teaser-side.ga-swap{animation:none}
+.ga-swap .ga-lines{animation:ga-fade .24s ease-out}
+.ga-swap.ga-out .ga-lines{animation:ga-fade-out .18s ease-in forwards}
+@keyframes ga-side-in{from{opacity:0;transform:translateX(${dx}px) scale(.96)}}
+@keyframes ga-side-out{to{opacity:0;transform:translateX(${dx / 2}px) scale(.98)}}
+@keyframes ga-up-out{to{opacity:0;transform:translateY(4px)}}
+@keyframes ga-fade{from{opacity:0}}
+@keyframes ga-fade-out{to{opacity:0}}
+:host .ga-l-back .ga-launcher-label,:host .ga-l-capsule.ga-l-back:not(.ga-pill)::after{animation:ga-text-in .22s ease-out}
+@keyframes ga-text-in{from{color:transparent}}
 :host .ga-launcher-label,:host .ga-l-pill::after,:host .ga-l-capsule::after,.ga-teaser-text,.ga-line{unicode-bidi:plaintext;text-align:start}
-.ga-lines{display:grid;align-items:center}
-.ga-line{grid-area:1/1;visibility:hidden}
-.ga-line.ga-now{visibility:visible;animation:ga-line-in .25s ease-out}
-@keyframes ga-line-in{from{opacity:0}to{opacity:1}}
-@media (prefers-reduced-motion:reduce){.ga-line.ga-now,.ga-teaser.ga-teaser-side{animation:none}:host .ga-l-avatar.ga-launcher:hover,:host .ga-l-capsule:hover>:is(.ga-look-img,.ga-look-icon){transform:none!important}}
+.ga-lines{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);align-items:center;justify-items:start;overflow:hidden;transition:width .28s ${EASE},height .28s ${EASE}}
+.ga-line{grid-area:1/1;width:max-content;max-width:var(--ga-line-max,none);opacity:0;visibility:hidden;transition:opacity .12s ease-in,visibility 0s .12s}
+.ga-line.ga-now{opacity:1;visibility:visible;transition:opacity .2s ease-out .12s}
+@media (prefers-reduced-motion:reduce){.ga-teaser,.ga-teaser *,:host .ga-l-back .ga-launcher-label,:host .ga-l-back::after{animation:none!important;transition:none!important}
+:host .ga-l-avatar.ga-launcher:hover,:host .ga-l-capsule:hover>:is(.ga-look-img,.ga-look-icon){transform:none!important}}
 @media (forced-colors:active){:host .ga-l-capsule .ga-launcher-label,:host .ga-l-capsule::after,:host .ga-l-capsule::before,.ga-teaser-side{border:1px solid CanvasText}
 .ga-l-label-close{color:ButtonText}}`;
 }
@@ -156,9 +199,21 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   const known = (ships(lang) ? lang : "en") as Locale;
   labelClose();
 
-  const reduce = !!matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const query = (q: string) => (typeof matchMedia == "function" ? matchMedia(q) : null);
+  const motion = query("(prefers-reduced-motion: reduce)");
+  const reduce = !!motion?.matches;
+  // A screen that can be touched (also a laptop with a touch screen): the hint keeps a way to stop its lines (below).
+  const touch = query("(any-pointer: coarse)");
   // The hint's mark for this tab, the loader's: "1" once a hint has shown, was closed, or the chat was opened.
   const key = `m-ai-a:teaser:${options.widgetId}`;
+  // The last line the hint showed in this tab (its number only): a later page goes on from the next one.
+  const lastKey = `m-ai-a:hint-line:${options.widgetId}`;
+  let last = -1;
+  try {
+    last = Number(sessionStorage.getItem(lastKey) ?? -1);
+  } catch {
+    /* storage blocked */
+  }
   const done = () => {
     try {
       return sessionStorage.getItem(key) == "1";
@@ -184,7 +239,8 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
    * focus goes to the button.
    */
   function labelClose() {
-    if (!capsule || !label || t.launcherLabelMode == "hover") return;
+    // None where the console turns the close buttons off (teaserClosable false): the text stays, as part of the button.
+    if (!capsule || !label || t.launcherLabelMode == "hover" || t.teaserClosable === false) return;
     const labelKey = `m-ai-a:label:${options.widgetId}`;
     let off = false;
     try {
@@ -211,7 +267,9 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
         /* storage blocked: for this page only */
       }
       x.remove();
-      end();
+      remember();
+      seq.dismiss();
+      // The loader's hint, shown or still to come.
       root.querySelector<HTMLButtonElement>(".ga-teaser-close")?.click();
       if (!e.detail) launcher.focus();
     });
@@ -233,13 +291,16 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     .filter(Boolean)
     .slice(0, 6);
   const lines = [greeting, ...questions].filter(Boolean);
-  // Lines change only when there are two or more, and never under reduced motion (the greeting only, still).
-  const rotate = t.teaserMode == "rotate" && !reduce && lines.length > 1;
-  /** The one line of a hint that does not rotate: the greeting, or in `rotate` a question alone (no greeting set). */
-  const single = rotate ? "" : t.teaserMode == "rotate" && !reduce ? (lines[0] ?? "") : greeting;
-  // On hover (and keyboard focus) the greeting, only where the console asks for it (teaserOnHover): steady under the
-  // pointer, also after the tab's own hint has ended. Never a question: the hover would change what a press there does.
-  const hover = t.teaserOnHover === true && !!greeting;
+  // The hint's lines: with the suggested questions (rotate), the greeting and those questions; else the greeting alone.
+  const hintLines = t.teaserMode == "rotate" ? lines : lines.slice(0, greeting ? 1 : 0);
+  // Lines change by themselves only when there are two or more, and never under reduced motion: then one line shows for
+  // its time and goes (the button's text comes back), and each hover brings the next one, at once.
+  const rotate = t.teaserMode == "rotate" && hintLines.length > 1;
+  const moves = rotate && !reduce;
+  // On hover (and keyboard focus), as the console says (teaserOnHover); absent, on a picture button only (a picture says
+  // nothing by itself, also once its text's × has closed the text). The same lines as the rotation, going on from the
+  // last one shown, also after the tab's own rotation has ended or was closed.
+  const hover = (t.teaserOnHover ?? (style == "avatar" || capsule)) && hintLines.length > 0;
   const delay = Math.max(0, Math.min(120, options.teaserDelay ?? t.teaserDelay ?? 8)) * 1000;
 
   // ------------------------------------------------------------ pictures
@@ -283,11 +344,6 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   /** The image at rest the moving one stands in for (the chat UI may draw the button again meanwhile). */
   let rest: Element | null = null;
   const until = Date.now() + MOTION_MS;
-  /** The pointer on the button; the focus on it. */
-  let hovered = false;
-  let focused = false;
-  /** The hint on screen: "auto" (by itself, with its close button) or "hover" (pointer or focus); null without one. */
-  let shown: "auto" | "hover" | null = null;
   // Open: the chat UI marks the button so (the loader's own state is not shared).
   const canShow = () => launcher.isConnected && !launcher.hidden && launcher.getAttribute("aria-expanded") != "true";
 
@@ -299,7 +355,7 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
    */
   function paint() {
     if (!moving) return;
-    const on = !still && canShow() && Date.now() < until;
+    const on = !still && !motion?.matches && canShow() && Date.now() < until;
     if (on && !moving.isConnected) {
       rest = launcher.querySelector(".ga-look-img");
       if (rest) {
@@ -344,183 +400,236 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     }).observe(launcher, { childList: true });
 
   // ------------------------------------------------------------ the hint
-  /** Its own hint: rotating, with hover, a question alone, beside the button, or without ×; else the loader's. */
-  // Beside the button whenever the button shows text: one prompt at a time, the hint in the text's own place.
+  /**
+   * Its own hint: with the suggested questions, on hover, beside the button, or without a close button; else the
+   * loader's. Beside the button whenever the button shows text: one prompt at a time, the hint in the text's own place.
+   */
   const texted = capsule || style == "pill";
   const beside = t.teaserPlacement == "beside" || texted;
-  const closable = rotate || t.teaserClosable !== false;
-  const own = rotate || hover || single != greeting || beside || !closable;
+  // A close button unless the console turns it off. A screen that can be touched keeps it (also a laptop with a touch
+  // screen, and one that becomes one): a finger cannot hover to pause the lines, nor send Esc, so it is the way to stop
+  // them or a hint that stays (WCAG 2.2.2), as Intercom keeps its × always visible on touch screens.
+  const closable = () => t.teaserClosable !== false || !!touch?.matches;
+  const own = hintLines.length > 0 && (t.teaserMode == "rotate" || hover || beside || t.teaserClosable === false);
   let hint: HTMLDivElement | null = null;
-  let body: HTMLButtonElement | null = null;
-  let line = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let leave: ReturnType<typeof setTimeout> | undefined;
-  /** Closed by the visitor with the pointer on it: the button that comes back under the pointer does not bring it back. */
-  let veto = false;
-  /** The pointer on the hint, the focus in it: its line stays (nobody presses a question they have not read). */
+  let box: HTMLSpanElement | null = null;
+  /** The hint on its way out: removed at the end of its exit. */
+  let out: ReturnType<typeof setTimeout> | undefined;
+  /** When the line on screen became legible (READ_MS). */
+  let legible = 0;
+  const now = () => performance.now();
+  /** Where the visitor is: the pointer on the button, the keyboard focus on it, the pointer on the hint, the focus in it. */
+  let onButton = false;
+  let focused = false;
   let onHint = false;
   let focusIn = false;
-  /** A change of line waits until the hint is let go, and a hover hint has gone. */
-  let due = false;
-  const held = () => onHint || focusIn || (shown == "hover" && (hovered || focused)) || under();
-  /** The pointer resting on the button's text: no hint comes in its place (a press there opens the chat, as before). */
-  const under = () => texted && hovered && !hint;
+  /** The pointer's last place on the button or the hint: a hint that comes under it holds its line. */
+  let px = 0;
+  let py = 0;
+  /** In the place of the button's text: the pill's width as that text, and what the hint adds around its lines. */
+  let from = 0;
+  let pad = 0;
+  /** Closed by the visitor with the pointer on it: the text's × that comes back under the pointer does nothing yet. */
+  let veto = false;
+  const asks = (i: number) => i > 0 || !greeting;
+  const seq = hintSequence(
+    { lines: hintLines.length, auto: still || !own ? "none" : moves ? "rotate" : "once", hover, moves, delay, line: LINE_MS, pause: PAUSE_MS, rounds: ROUNDS, leave: LEAVE_MS, last, stays: !rotate },
+    { show, hide, started: remember },
+    { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id as number), now },
+  );
+  // Closed under the pointer (veto): the pointer still counts as there until it moves off the button, so the hint the
+  // visitor just closed does not come back under it once the hint's own place is gone.
+  const sync = () => seq.point(onButton || focused || onHint || focusIn || veto, onHint || focusIn);
 
-  function hide() {
-    clearTimeout(leave);
-    hint?.remove();
-    hint = body = null;
-    shown = null;
-    onHint = focusIn = false;
-    launcher.classList.remove("ga-l-side-hint");
-    paint();
-    if (!still) resume();
-  }
-  /** Ends the hint for this tab: its close button, Esc in the widget, a press on it, or the chat opened. */
-  function end() {
-    clearTimeout(timer);
-    if (onHint || hovered) (veto = true), launcher.classList.add("ga-l-veto"), document.addEventListener("pointermove", unveto, { passive: true });
-    still = true;
-    remember();
-    hide();
-  }
-  /**
-   * Shows line `at` of `lines` in the hint, made when there is none (or one of the other kind is there). A rotating hint
-   * holds all its lines, one at a time, so its box is the longest line's from the first: only the text changes.
-   */
-  function show(at: number, kind: "auto" | "hover", status = false) {
-    if (!canShow()) return;
-    clearTimeout(leave);
-    if (hint && shown != kind) hint.remove(), (hint = null);
-    if (!hint) {
-      hint = document.createElement("div");
-      hint.className = "ga-teaser" + (beside ? " ga-teaser-side" : "");
-      if (beside) {
-        // At least as wide as the text it replaces: the pill never shrinks under a pointer resting on its far end.
-        const r = launcher.getBoundingClientRect();
-        const disc = launcher.querySelector(".ga-look-img,.ga-look-icon")?.getBoundingClientRect().width || r.height;
-        if (r.width > disc + 1) hint.style.minWidth = `${r.width - disc / 2}px`;
-        launcher.classList.add("ga-l-side-hint");
-      }
-      // Today's single hint is a status message; a rotating one is never read out line by line.
-      if (status) hint.setAttribute("role", "status");
-      body = document.createElement("button");
-      body.type = "button";
-      body.className = "ga-teaser-text";
-      const box = document.createElement("span");
-      box.className = "ga-lines";
-      for (const text of kind == "auto" && rotate ? lines : [lines[at]!]) {
-        const span = document.createElement("span");
-        span.className = "ga-line";
-        span.textContent = text;
-        box.append(span);
-      }
-      body.append(box);
-      // The greeting opens the chat; a question is asked, through the API a site's own button uses. The hint goes at
-      // once (the chat's code may still be on its way) and, followed, does not come back in this tab.
-      body.addEventListener("click", () => {
-        const question = line > 0 || !greeting ? lines[line]! : "";
-        end();
-        if (question) api.ask(question);
-        else api.open();
-      });
-      // What a press on a question does, read as its description (the greeting only opens the chat).
-      const ask = document.createElement("span");
-      ask.id = "ga-ask";
-      ask.hidden = true;
-      ask.textContent = ASK_TEXTS[known];
-      hint.append(body);
-      if (closable) {
-        const close = document.createElement("button");
-        close.type = "button";
-        close.className = "ga-teaser-close";
-        close.textContent = "×";
-        close.setAttribute("aria-label", LAUNCHER_TEXTS[known][1]);
-        close.addEventListener("click", end);
-        hint.append(close);
-      }
-      hint.append(ask);
-      hint.addEventListener("pointerenter", () => {
-        onHint = true;
-        clearTimeout(leave);
-      });
-      hint.addEventListener("pointerleave", () => {
-        onHint = false;
-        away();
-      });
-      hint.addEventListener("focusin", () => (focusIn = true));
-      hint.addEventListener("focusout", (e) => {
-        const to = e.relatedTarget as Node | null;
-        if (hint?.contains(to)) return;
-        focusIn = false;
-        if (to === launcher) resume();
-        else away();
-      });
-      launcher.after(hint);
+  /** Line `at` in the hint, made when there is none or brought back while it was going; false when it cannot show. */
+  function show(at: number, auto: boolean): boolean {
+    if (!canShow()) return false;
+    // It has shown by itself: later pages of the tab do not start it again.
+    if (auto) remember();
+    try {
+      sessionStorage.setItem(lastKey, String(at));
+    } catch {
+      /* storage blocked */
     }
-    line = at;
-    const spans = body!.querySelectorAll(".ga-line");
-    spans.forEach((s, i) => s.classList.toggle("ga-now", spans.length == 1 || i == at));
-    if (line > 0 || !greeting) body!.setAttribute("aria-describedby", "ga-ask");
-    else body!.removeAttribute("aria-describedby");
-    shown = kind;
+    clearTimeout(out);
+    const fresh = !hint || hint.classList.contains("ga-out");
+    if (!hint) make(auto);
+    hint!.classList.remove("ga-out");
+    hint!.inert = false;
+    const spans = box!.children;
+    for (let i = 0; i < spans.length; i++) spans[i]!.classList.toggle("ga-now", i == at);
+    // The pill eases to the new line's size (read, then write: one layout).
+    const s = spans[at] as HTMLElement;
+    const w = s.offsetWidth;
+    const h = s.offsetHeight;
+    box!.style.width = `${w}px`;
+    box!.style.height = `${h}px`;
+    const text = hint!.firstElementChild!;
+    if (asks(at)) text.setAttribute("aria-describedby", "ga-ask");
+    else text.removeAttribute("aria-describedby");
+    legible = now() + (motion?.matches ? 0 : fresh ? IN_MS : CHANGE_MS);
     paint();
+    return true;
   }
-  /** The veto ends once the pointer has left the button (or moves elsewhere): a new hover shows the hint again. */
+  function make(auto: boolean) {
+    const h = (hint = document.createElement("div"));
+    h.className = `ga-teaser${beside ? " ga-teaser-side" : ""}`;
+    // A single line started by itself is a status message; lines that change are never read out one by one.
+    if (auto && !(rotate && !motion?.matches)) h.setAttribute("role", "status");
+    const body = document.createElement("button");
+    body.type = "button";
+    body.className = "ga-teaser-text";
+    box = document.createElement("span");
+    box.className = "ga-lines";
+    for (const line of hintLines) {
+      const span = document.createElement("span");
+      span.className = "ga-line";
+      span.textContent = line;
+      box.append(span);
+    }
+    body.append(box);
+    // The greeting opens the chat; a question is asked, through the API a site's own button uses. The hint goes at once
+    // (the chat's code may still be on its way) and nothing starts by itself any more in this tab. A press with the
+    // pointer asks only a line legible long enough to be read (READ_MS); one from the keyboard was chosen there.
+    body.addEventListener("click", (e) => {
+      const at = seq.at;
+      const read = !e.detail || now() - legible >= READ_MS;
+      const question = asks(at) && read ? hintLines[at]! : "";
+      remember();
+      seq.end();
+      if (question) api.ask(question);
+      else api.open();
+    });
+    // What a press on a question does, read as its description (the greeting only opens the chat).
+    const ask = document.createElement("span");
+    ask.id = "ga-ask";
+    ask.hidden = true;
+    ask.textContent = ASK_TEXTS[known];
+    h.append(body, ask);
+    closer(h);
+    h.addEventListener("pointerenter", (e) => {
+      if (e.pointerType == "touch") return;
+      onHint = true;
+      px = e.clientX;
+      py = e.clientY;
+      sync();
+    });
+    h.addEventListener("pointermove", (e) => ((px = e.clientX), (py = e.clientY)), { passive: true });
+    h.addEventListener("pointerleave", (e) => {
+      if (e.pointerType == "touch") return;
+      onHint = false;
+      sync();
+    });
+    h.addEventListener("focusin", () => {
+      focusIn = true;
+      sync();
+    });
+    h.addEventListener("focusout", (e) => {
+      if (h.contains(e.relatedTarget as Node | null)) return;
+      focusIn = false;
+      sync();
+    });
+    from = 0;
+    if (beside) {
+      // In the place of the text it replaces: at least as wide (the pill never shrinks under a pointer resting on its far
+      // end), and growing from that width.
+      const r = launcher.getBoundingClientRect();
+      const disc = launcher.querySelector(".ga-look-img,.ga-look-icon")?.getBoundingClientRect().width || r.height;
+      if (r.width > disc + 1) from = r.width - disc / 2;
+      launcher.classList.remove("ga-l-back");
+      launcher.classList.add("ga-l-side-hint");
+    }
+    launcher.after(h);
+    if (from) {
+      h.classList.add("ga-swap");
+      box.style.width = "0px";
+      pad = h.offsetWidth;
+      h.style.minWidth = `${from}px`;
+      box.style.width = `${Math.max(0, from - pad)}px`;
+      // The start of the width's transition.
+      void box.offsetWidth;
+    }
+  }
+  /** The close button where the hint has one (closable), placed or taken away when the screen changes. */
+  function closer(h: HTMLDivElement) {
+    const x = h.querySelector(".ga-teaser-close");
+    h.classList.toggle("ga-x", closable());
+    if (!closable()) return void x?.remove();
+    if (x) return;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "ga-teaser-close";
+    close.textContent = "×";
+    close.setAttribute("aria-label", LAUNCHER_TEXTS[known][1]);
+    close.addEventListener("click", () => {
+      hush();
+      remember();
+      seq.dismiss();
+    });
+    h.querySelector(".ga-teaser-text")!.after(close);
+  }
+  /** The hint goes: it leaves the way it came (back into the button's text), then is removed. */
+  function hide() {
+    const h = hint;
+    if (!h) return;
+    h.classList.add("ga-out");
+    // The focus does not stay on a hint that is going (as when it was removed at once), and Tab does not reach it; the
+    // keyboard's way out gives the focus to the button.
+    if (h.contains(root.activeElement)) (root.activeElement as HTMLElement).blur();
+    h.inert = true;
+    if (from) box!.style.width = `${Math.max(0, from - pad)}px`;
+    clearTimeout(out);
+    if (motion?.matches) gone(h);
+    else out = setTimeout(() => gone(h), OUT_MS);
+  }
+  function gone(h: HTMLDivElement) {
+    h.remove();
+    if (hint != h) return;
+    hint = box = null;
+    if (launcher.classList.contains("ga-l-side-hint")) {
+      launcher.classList.remove("ga-l-side-hint");
+      // The button's text comes back softly where the hint's text went.
+      if (from) launcher.classList.add("ga-l-back");
+    }
+    paint();
+    // Closed with the pointer on the hint where it was not over the button (above it, past the text's end): the pointer
+    // is now on the page, and its next way onto the button is a new arrival.
+    let left = false;
+    if (veto && !onButton) {
+      const el = root.elementFromPoint?.(px, py);
+      if (el && !launcher.contains(el) && el.className != "ga-l-label-close") (left = true), lift();
+    }
+    if (onHint || focusIn || left) (onHint = focusIn = false), sync();
+  }
+  /** Closed with the pointer on the hint or the button: the veto, until the pointer leaves. */
+  function hush() {
+    if (!onHint && !onButton) return;
+    veto = true;
+    launcher.classList.add("ga-l-veto");
+    document.addEventListener("pointermove", unveto, { passive: true });
+  }
+  /** The veto ends once the pointer has left the button (or moves elsewhere): the text's × works again. */
   function lift() {
     veto = false;
     launcher.classList.remove("ga-l-veto");
     document.removeEventListener("pointermove", unveto);
   }
   function unveto(e: PointerEvent) {
-    if (!e.composedPath().some((n) => n == launcher || n == launcher.nextSibling)) lift();
+    if (!e.composedPath().some((n) => n == launcher || (n as Element).className == "ga-l-label-close")) lift(), sync();
   }
-  /** The pointer or the focus left the button or the hint: a hover hint goes a second after both have left. */
-  function away() {
-    paint();
-    if (shown == "hover" && !held()) clearTimeout(leave), (leave = setTimeout(hide, LEAVE_MS));
-    resume();
+  /** A hint that came under a resting pointer (in the place of the button's text) holds its line there. */
+  function under() {
+    if (!hint || onHint || !onButton) return;
+    const el = root.elementFromPoint?.(px, py);
+    if (el && hint.contains(el)) (onHint = true), sync();
   }
 
-  // Rotation: each line LINE_MS, then PAUSE_MS without, ROUNDS rounds at most; `once`: the greeting, as the loader's.
-  let rounds = 0;
-  let next = 0;
-  function step() {
-    if (still || !canShow()) return;
-    // Held: no new line, no end of the round, until the hint is let go and a hover hint has gone.
-    if (held()) return void (due = true);
-    if (next < lines.length) {
-      show(next, "auto");
-      // It has shown: later pages of the tab do not rotate again.
-      remember();
-      next++;
-      timer = setTimeout(step, LINE_MS);
-    } else {
-      next = 0;
-      hide();
-      if (++rounds < ROUNDS) timer = setTimeout(step, PAUSE_MS);
-    }
-  }
-  /** Let go: the line shown gets its full time again before the next one. */
-  function resume() {
-    if (!due || held()) return;
-    due = false;
-    timer = setTimeout(step, LINE_MS);
-  }
   if (!own) quiet || teaser();
-  else if (!still)
-    timer = setTimeout(function first() {
-      if (rotate) return step();
-      if (!single || done() || !canShow()) return;
-      if (under()) return void (timer = setTimeout(first, 500));
-      show(0, "auto", true);
-      // Shown once per tab, as the loader's.
-      remember();
-    }, delay);
+  else seq.start();
 
   // The focus given back to the button: by the chat closed from the keyboard (app.ts close(), right after its event),
   // and by a hint closed from the keyboard with the focus in it (its ×, Esc), which would drop it to the page. The
-  // visitor is leaving, not asking for the greeting.
+  // visitor is leaving, not asking for the hint.
   let back = false;
   const give = () => {
     back = true;
@@ -541,72 +650,87 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   );
   root.addEventListener("click", () => x && give());
 
-  // The pointer on the button: with hover it shows the greeting (so does keyboard focus); without, nothing changes and a
-  // hint waits until it has left. A touch is a tap, not a hover: it opens the chat. The moving image does not play on
-  // hover: the button only lifts its shadow (CSS).
+  // The pointer on the button brings the hint where the console asks for it (teaserOnHover), as the keyboard focus
+  // does. A touch is a tap, not a hover: it opens the chat. The moving image does not play on hover: the button only
+  // lifts its shadow (CSS).
   launcher.addEventListener("pointerenter", (e) => {
     if (e.pointerType == "touch") return;
-    hovered = true;
-    if (veto) return paint();
-    if (hover && !shown) show(0, "hover");
-    else clearTimeout(leave);
+    onButton = true;
+    px = e.clientX;
+    py = e.clientY;
+    sync();
+    under();
     paint();
   });
+  launcher.addEventListener("pointermove", (e) => ((px = e.clientX), (py = e.clientY)), { passive: true });
   launcher.addEventListener("pointerleave", (e) => {
     if (e.pointerType == "touch") return;
-    hovered = false;
+    onButton = false;
     lift();
-    away();
+    sync();
+    paint();
   });
-  if (hover) {
-    api.on("close", () => {
-      back = true;
-      queueMicrotask(() => (back = false));
-    });
-    launcher.addEventListener("focus", () => {
-      focused = true;
-      let keyboard = true;
-      try {
-        keyboard = launcher.matches(":focus-visible");
-      } catch {
-        /* a browser without :focus-visible */
-      }
-      if (keyboard && !back && !shown) show(0, "hover");
-      else clearTimeout(leave);
-    });
-    launcher.addEventListener("blur", (e) => {
-      focused = false;
-      if (!hint?.contains(e.relatedTarget as Node | null)) away();
-    });
-  }
-  // Esc: a hover hint goes wherever the focus is; in the widget, Esc closes whatever hint shows (as its ×), the loader's
-  // single hint too, and the focus in the hint goes to the button.
+  api.on("close", () => {
+    back = true;
+    queueMicrotask(() => (back = false));
+  });
+  launcher.addEventListener("focus", () => {
+    let keyboard = true;
+    try {
+      keyboard = launcher.matches(":focus-visible");
+    } catch {
+      /* a browser without :focus-visible */
+    }
+    focused = keyboard && !back;
+    sync();
+  });
+  launcher.addEventListener("blur", () => {
+    focused = false;
+    sync();
+  });
+  // Esc hides the hint: in the widget, for the rest of the tab, as its × (the focus in the hint goes to the button);
+  // elsewhere on the page, one the pointer brought (WCAG 1.4.13). The loader's single hint: as its × from the keyboard.
   const onKey = (e: KeyboardEvent) => {
     if (e.key != "Escape") return;
     const inside = e.composedPath().includes(root.host);
     if (!own) {
-      // The loader's hint: as its × pressed from the keyboard.
       if (inside) root.querySelector<HTMLElement>(".ga-teaser-close")?.click();
       return;
     }
-    if (!shown) return;
-    if (inside) {
-      const from = focusIn;
-      end();
-      if (from) give();
-    } else if (shown == "hover") hide();
+    if (!seq.visible || !(inside || onButton || onHint)) return;
+    const from = focusIn;
+    if (inside) remember();
+    hush();
+    seq.dismiss();
+    if (from) give();
   };
   document.addEventListener("keydown", onKey, true);
+  // No timer runs while the tab is hidden, also a page opened in a background tab: the hint goes on where it was when
+  // the visitor comes back.
+  const onVisible = () => seq.freeze(document.visibilityState == "hidden");
+  document.addEventListener("visibilitychange", onVisible);
+  onVisible();
+  // Motion reduced meanwhile: the moving image stops, and no line changes by itself any more. A screen that becomes
+  // touchable: the ×.
+  const onMotion = () => (paint(), motion?.matches && seq.calm());
+  const onTouch = () => hint && closer(hint);
+  motion?.addEventListener?.("change", onMotion);
+  touch?.addEventListener?.("change", onTouch);
   // Removed with the widget (the React package destroys it and starts it again on the same page).
   const destroy = api.destroy;
   api.destroy = () => {
     document.removeEventListener("keydown", onKey, true);
+    document.removeEventListener("visibilitychange", onVisible);
+    motion?.removeEventListener?.("change", onMotion);
+    touch?.removeEventListener?.("change", onTouch);
+    lift();
+    seq.end();
     destroy();
   };
   api.on("open", () => {
-    clearTimeout(timer);
     still = true;
-    hide();
+    seq.end();
+    paint();
   });
 };
 window.__mAiALook = look;

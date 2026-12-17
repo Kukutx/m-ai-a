@@ -449,7 +449,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "get", path: "/v1/admin/settings/sign-in-page", tag: A, summary: "The console's sign-in page",
       description:
         "The texts beside the sign-in form, its images (addresses on this server) and the lines about who provides the service, for the whole " +
-        "installation (1.0.51). null = not shown, or the product's own text. `editable` is false when the platform API is on or the installation " +
+        "installation (1.0.51). null = not shown, or the product's own text. The texts are in `language` (null: the installation's language) and " +
+        "in the languages of `texts` (1.0.52): a person whose console is in another language gets the product's own texts in theirs. `editable` is false when the platform API is on or the installation " +
         "has more than one tenant: then the operator sets it (PATCH /v1/platform/sign-in-page). `updatedBy` is null when a person of another tenant saved it.",
       auth: "admin", response: { status: 200, schema: SignInPageView },
     },
@@ -458,7 +459,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "patch", path: "/v1/admin/settings/sign-in-page", tag: A, summary: "Update the console's sign-in page",
       description:
-        "Fields left out stay as they are; `null` clears one. Images are addresses on this server that start with `/` (the console shows no " +
+        "Fields left out stay as they are; `null` clears one; `texts` replaces every version in other languages. Images are addresses on this server that start with `/` (the console shows no " +
         "image from another site). 403 with `reason: \"platform_operator\"` when the platform API is on, and with `reason: \"shared_installation\"` " +
         "when the installation has more than one tenant: its operator sets the page then.",
       auth: "admin", body: SignInPagePatch, response: { status: 200, schema: SignInPageView },
