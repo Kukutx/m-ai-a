@@ -188,8 +188,8 @@ describe.skipIf(!DB)("the calls' journal (postgres)", () => {
     sql<{ call_id: string; kind: string | null; tool_name: string; started: boolean; finished: boolean; outcome: string | null; open: boolean }[]>`
       SELECT call_id, kind, tool_name, started_at IS NOT NULL AS started, finished_at IS NOT NULL AS finished, outcome, (data IS NULL AND expires_at > now()) AS open
       FROM run_inputs WHERE run_id = ${runId} ORDER BY started_at NULLS LAST, call_id`;
-  /** The executor has no run in progress (one ended by the reaper goes on until its call returns). */
-  const idle = () => until(() => (s.executor as unknown as { active: Map<string, unknown> }).active.size === 0, 15_000);
+  /** The run's executor is done with it (a run ended by the reaper goes on until its call returns). */
+  const executorDone = (runId: string) => until(() => !(s.executor as unknown as { active: Map<string, unknown> }).active.has(runId), 15_000);
   const pageTool = { name: "read_form", description: "Reads a field of the form open in the page", parameters: { type: "object", properties: { field: { type: "string" } }, required: ["field"] } };
 
   beforeAll(async () => {
@@ -258,8 +258,16 @@ describe.skipIf(!DB)("the calls' journal (postgres)", () => {
   it("starts a call once, only while its run goes on, and keeps the outcome it ended with", async () => {
     const runId = await ask(await visitor(), "hello");
     await waitEvent(runId, "run.completed");
-    // The same run, going on again for these checks.
+    // The same run, going on again for these checks (ended again whatever they find).
     await sql`UPDATE runs SET status = 'running', finished_at = NULL WHERE id = ${runId}`;
+    try {
+      await journalChecks(runId);
+    } finally {
+      await sql`UPDATE runs SET status = 'completed', finished_at = now() WHERE id = ${runId}`;
+    }
+  });
+
+  const journalChecks = async (runId: string) => {
     const b = bindingOf("book", { orderId: "A-1" }, "v1");
     expect(await recordCall(sql, runId, "call_a", b, "action")).toBe(true);
     expect(await recordCall(sql, runId, "call_a", b, "action")).toBe(false);
@@ -290,8 +298,7 @@ describe.skipIf(!DB)("the calls' journal (postgres)", () => {
     expect(await startCall(sql, runId, "call_e")).toBe(false);
     await sql`UPDATE runs SET status = 'running' WHERE id = ${runId}`;
     expect(await startCall(sql, runId, "call_e")).toBe(true);
-    await sql`UPDATE runs SET status = 'completed', finished_at = now() WHERE id = ${runId}`;
-  });
+  };
 
   it("records an action's call before it leaves, sends it with its key, and closes it with its outcome", async () => {
     hits.length = 0;
@@ -372,18 +379,17 @@ describe.skipIf(!DB)("the calls' journal (postgres)", () => {
   });
 
   it("marks a call in flight unknown when the reaper ends its run, and never sends it again", async () => {
-    await idle();
     hits.length = 0;
     const runId = await ask(await visitor(), "hang");
-    await until(() => hits.length === 1);
-    // Its server is taken for lost while the call is out.
-    expect(await s.executor.reapStale(0)).toBe(1);
+    await until(() => hits.some((h) => h.url === "/hang/A-1"));
+    // Its server is taken for lost while the call is out (any other run still open is reaped too).
+    expect(await s.executor.reapStale(0)).toBeGreaterThanOrEqual(1);
     const [r] = await rows(runId);
     expect(r).toMatchObject({ kind: "action", tool_name: "hang", started: true, finished: true, outcome: "unknown" });
     expect((await sql<{ status: string }[]>`SELECT status FROM runs WHERE id = ${runId}`)[0]!.status).toBe("failed");
     // The executor goes on until the call returns (no answer in time): still unknown, and nothing is sent again.
-    await idle();
-    expect(hits.map((h) => h.url)).toEqual(["/hang/A-1"]);
+    await executorDone(runId);
+    expect(hits.filter((h) => h.url.startsWith("/hang")).map((h) => h.url)).toEqual(["/hang/A-1"]);
     expect((await rows(runId))[0]).toMatchObject({ started: true, finished: true, outcome: "unknown" });
   });
 });
