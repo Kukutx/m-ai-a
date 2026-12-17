@@ -48,6 +48,9 @@ export class McpRpcError extends Error {
 /** A tool call that may have reached the server, with no clear answer: it may have run (runs/outcome.ts). */
 export class McpOutcomeUnknown extends Error {}
 
+/** Failures from before a call was sent (renewing a legacy session): not done, whatever they are. */
+const beforeTheCall = new WeakSet<Error>();
+
 /** JSON-RPC errors a server gives before it runs anything: the call was refused, not done. */
 const REFUSED_BEFORE_RUN = new Set<number>([
   ERR.parse,
@@ -61,6 +64,7 @@ const REFUSED_BEFORE_RUN = new Set<number>([
 
 /** Whether a tools/call that failed with `err` may have run on the server: a refusal (4xx, or an error it gives before running) says no. */
 export function callMayHaveRun(err: unknown): boolean {
+  if (err instanceof Error && beforeTheCall.has(err)) return false;
   if (err instanceof McpRpcError) {
     if (err.httpStatus >= 400 && err.httpStatus < 500) return false;
     return err.httpStatus >= 500 || !REFUSED_BEFORE_RUN.has(err.code);
@@ -180,13 +184,19 @@ export class McpClient {
     return r as McpToolResult;
   }
 
-  /** Request with one transparent retry when a legacy session expired. */
+  /** Request with one transparent retry when a legacy session expired (the server answered 404: it ran nothing). */
   private async request(method: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
     try {
       return await this.send(method, params, { signal });
     } catch (err) {
       if (this.era === "legacy" && this.sessionId && err instanceof McpRpcError && err.httpStatus === 404) {
-        await this.initializeLegacy(signal);
+        try {
+          await this.initializeLegacy(signal);
+        } catch (again) {
+          // The request itself was not sent again.
+          if (again instanceof Error) beforeTheCall.add(again);
+          throw again;
+        }
         return this.send(method, params, { signal });
       }
       throw err;

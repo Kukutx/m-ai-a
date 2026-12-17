@@ -204,6 +204,8 @@ export type McpProblem = Omit<OutboundProblem, "code"> & { code: OutboundCode | 
  * answered stays out of it (it may echo credentials): callers log it.
  */
 export function mcpProblem(err: unknown, allowPrivate: boolean): McpProblem {
+  // An outcome a run reads as unknown: the problem is its cause (a server error, a time-out).
+  if (err instanceof McpOutcomeUnknown && err.cause) return mcpProblem(err.cause, allowPrivate);
   if (err instanceof UnreadableSecretError) return { code: SECRET_UNREADABLE, message: err.message };
   if (err instanceof McpRpcError) {
     if (err.httpStatus && (err.httpStatus < 200 || err.httpStatus >= 300)) return httpProblem(err.httpStatus);

@@ -209,15 +209,15 @@ export function buildActionRequest(method: string, template: string, args: Recor
   return { url, body: JSON.stringify(rest) };
 }
 
+/** An action that may change something on the site: any method but GET. */
+export const writes = (method: string): boolean => method.toUpperCase() !== "GET";
+
 /**
  * Call an action endpoint. Every request is signed so the receiver can verify it
  * came from this assistant: `GA-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<METHOD>.<url>.<GA-User-Id>.<body>")>`,
  * where the secret is the widget's identity secret (the host backend already has it). The user id
  * part is empty when no user is forwarded, so a captured request cannot be replayed as another user.
  */
-/** An action that may change something on the site: any method but GET. */
-export const writes = (method: string): boolean => method.toUpperCase() !== "GET";
-
 export async function callAction(
   a: ActionRow,
   args: Record<string, unknown>,
