@@ -333,9 +333,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // line fading out before the next fades in, its width easing between them, closed under the pointer and kept closed
 // there until the pointer leaves, a question asked only once read and aimed at, the × kept on touch screens with a
 // finger-sized target. Only the widgets with the 1.0.47 button settings fetch it; the loader is unchanged.
-// Loader 20.5 / 8.6 KB (2026-12-17, 1.0.54; measured 20,407 / 8,658 B with the hash): the names of before 1.0.45 removed
-// (the page API, its config and event under their old names, the host's old attributes, the move of what the browser
-// kept under the old name, and the old-name fallback of every token).
+// Loader 20.5 / 8.6 KB (2026-12-17, 1.0.54; measured 20,407 / 8,658 B with the hash, about 1 KB / 388 B less than before):
+// the names of before 1.0.45 removed (the page API, its config and event under their old names, the host's old
+// attributes, the move of what the browser kept under the old name, and the old-name fallback of every token).
 const BUDGET = { loader: 20.5 * 1024, loaderGzip: 8.6 * 1024, app: 225.5 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
