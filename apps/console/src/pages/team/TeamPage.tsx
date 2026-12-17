@@ -118,7 +118,7 @@ export function TeamPage() {
         {quick.isError ? <ErrorNotice error={quick.error} /> : null}
         <Section title={t("People")} description={t("Each person signs in with their own account. Changing a role or the sites signs the person out.")}>
           {data.users.isPending ? (
-            <div className="flex flex-col gap-3" role="status" aria-label={t("Loading")}>
+            <div className="flex flex-col gap-3" role="status" aria-label={t("Loading…")}>
               {[0, 1, 2].map((i) => (
                 <Skeleton key={i} className="h-16 w-full" />
               ))}
