@@ -74,7 +74,7 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
   return (
     <>
       <Dialog open onOpenChange={(o) => o || close()}>
-        <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-3xl">
+        <DialogContent opensOn="title" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle ref={title} tabIndex={-1}>
               {t("{0} · documents", s.name)}
