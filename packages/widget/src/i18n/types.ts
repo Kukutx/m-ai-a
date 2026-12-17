@@ -8,6 +8,10 @@ export interface Strings {
   /** Asked when the chat opens again with a previous conversation (1.0.50); its buttons: this, and newChat. */
   resumeQuestion: string;
   resumeContinue: string;
+  /** On the start screen after an open left a conversation for a new one (1.0.54): back to it. */
+  resumePrevious: string;
+  /** The round button to the newest content, while it is out of view (1.0.54). */
+  toLatest: string;
   /** A file pasted or dropped while the question whether to continue shows: choose first; {continue} and {new} are the buttons. */
   resumeFirst: string;
   /** The menu item that deletes the conversation from this device (1.0.50), and what is read out after. */
@@ -58,15 +62,16 @@ export interface Strings {
   backToAssistant: string;
   /** The team closed the request for a person (also when nobody had written yet). */
   handoffClosed: string;
+  /** The input's placeholder while a person answers (1.0.54: no name, which the header shows; no preposition before it). */
   messagePerson: string;
-  /** Placeholder when the name is too long to show (often a team or office). */
-  messageTeam: string;
   /** Tool chip when the assistant saves or deletes a memory. */
   memoryUpdated: string;
   /** Built-in steps shown while an answer is prepared. */
   stepSearch: string;
   stepHandoff: string;
   stepPlaybook: string;
+  /** While the assistant reads a whole page of the site (read_source_page). */
+  stepPage: string;
   memoryTitle: string;
   memoryHint: string;
   memoryEmpty: string;
