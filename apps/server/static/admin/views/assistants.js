@@ -73,7 +73,8 @@ export async function assistants(main) {
     narrow?.classList.add("row-narrow");
     return h(
       "td",
-      { class: "row" },
+      // One line of actions (admin.css td.row.keep-line), the other columns wrapping first.
+      { class: "row keep-line" },
       h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(a, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
       h("button", { class: "btn row-wide", type: "button", onclick: history, text: tx("History") }),
       canDelete ? h("button", { class: "btn danger row-wide", type: "button", text: tx("Delete"), onclick: (e) => busy(e.currentTarget, remove) }) : null,
