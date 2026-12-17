@@ -10,10 +10,10 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, Globe, Lock, SquareMousePointer, Users } from "lucide-react";
-import { api } from "../session/api";
-import { useQueryKey } from "../session/session";
-import { PageHeading } from "../shell/PageHeading";
-import { ClassicConsoleLink } from "./ClassicPage";
+import { api } from "../../session/api";
+import { useQueryKey } from "../../session/session";
+import { PageHeading } from "../../shell/PageHeading";
+import { ClassicConsoleLink } from "../ClassicPage";
 
 /** "https://www.example.com" → "www.example.com". */
 const host = (origin: string) => origin.replace(/^https?:\/\//, "").replace(/\/$/, "");
