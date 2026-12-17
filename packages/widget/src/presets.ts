@@ -51,7 +51,8 @@ export const PRESET_BASE: Record<PresetName, Pick<Preset, "accentFromHost" | "ac
   institutional: {
     accentFromHost: true,
     accessibleAccent: true,
-    // No accent of its own: on a page without a brand colour, the widget's default blue (as up to 1.0.53).
+    // Bootstrap Italia's primary blue on a page without a brand colour of its own (1.0.54; the generic blue before).
+    accent: "#0066cc",
     // Bootstrap Italia: above sticky (1020) and fixed (1030) bars, below offcanvas (1040), modals (1050) and cookie banners.
     zIndex: 1035,
     tokens: {

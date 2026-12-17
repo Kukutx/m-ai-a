@@ -225,10 +225,10 @@ describe("theme resolution", () => {
     expect(resolveTheme({ preset: "institutional" }, { accentColor: "#111111" }, false, "#2563eb").accent).toBe("#305631");
     expect(resolveTheme({}, { accentColor: "#111111" }, false, "#2563eb").accent).toBe("#111111");
     expect(resolveTheme({}, undefined, false, "#2563eb").accent).toBe("#2563eb");
-    // Without a host colour or a set one, the institutional preset takes the widget's default blue, as up to 1.0.53.
+    // Without a host colour or a set one, the institutional preset takes Bootstrap Italia's blue (1.0.54).
     document.documentElement.style.removeProperty("--bs-primary");
     const none = { preset: "institutional", accentProbe: "span.no-brand-here" } as const;
-    expect(resolveTheme(none, undefined, false, "#2563eb").accent).toBe("#2563eb");
+    expect(resolveTheme(none, undefined, false, "#2563eb").accent).toBe("#0066cc");
     expect(resolveTheme(none, { accentColor: "#111111" }, false, "#2563eb").accent).toBe("#111111");
     expect(resolveTheme({ accentProbe: "span.no-brand-here" }, undefined, false, "#2563eb").accent).toBe("#2563eb");
   });
