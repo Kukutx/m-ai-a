@@ -320,6 +320,10 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-rail-foot{display:flex;flex-wrap:wrap;margin:0 0 0 auto;padding:0 0 0 6px;border:0;border-left:1px solid var(--border)}
   .ib-foot-link{white-space:nowrap}
   .ib-chips.off-rail{display:flex}
+  /* The conversation's column is narrow here too: who asks and where from take its whole width, «Show all» beside
+     the wait (as on a phone, below). */
+  .ib-head-lines{display:contents}
+  .ib-head-info>.ib-head-lines>.ib-head-meta{grid-column:1/-1}
 }
 /* A short tablet screen (944 x 656 at larger text): the bar is one row that scrolls sideways, and with a request open
    the page's title steps aside as on a phone, so the reply box stays whole in sight. The «More channels» list is placed

@@ -321,6 +321,8 @@ test("on a short tablet screen at larger text the reply box stays whole in sight
     expect(await inSight(".ib-input"), "the reply box").toBe(true);
     expect(await inSight(".ib-tools button[type=submit]"), "«Invia»").toBe(true);
     expect(await shown.locator(".ib-thread").evaluate((e) => e.getBoundingClientRect().height), "room for the messages").toBeGreaterThan(120);
+    // Who asks and where from have the column's whole width, «Mostra tutto» beside the wait under them.
+    expect(await shown.locator(".ib-head-info").evaluate((i) => Math.abs(i.querySelector(".ib-head-meta").getBoundingClientRect().width - i.clientWidth + parseFloat(getComputedStyle(i).paddingLeft) + parseFloat(getComputedStyle(i).paddingRight)) <= 2), "the whole width").toBe(true);
     // The list of the other channels opens under its button, whole and on top.
     const more = shown.locator(".ib-more > summary");
     await more.scrollIntoViewIfNeeded();
