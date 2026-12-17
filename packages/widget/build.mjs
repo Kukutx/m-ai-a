@@ -349,6 +349,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // with under 1 KB over it): the redesign's visible changes after review, the AI notice in full on two lines, the name in the
 // header on two lines at most with room for one, the cancel button under the waiting text, notices
 // closer together and an answer's actions in view before one, Bootstrap Italia's blue for `institutional` without a site colour.
+// App 231 KB (2026-12-17, 1.0.54; measured 236,146 / 70,947 B gzip, 5,560 / 1,273 B more than 1.0.53's 230,586 / 69,674,
+// with under 1 KB over it): with the above, the offer of a person kept in view with its answers while it grows (a
+// ResizeObserver on the messages), the placeholder for a person without a name, :has() only under @supports.
 // App 231 KB (2026-12-17, 1.0.54; measured 236,411 B, rounded up to the next 256 B; 5,825 B more than 230,586, and
 // 1,852 B more gzip, 71,980 B against 70,128):
 // while nobody from the team can answer, the card with that line, the office's contacts, leaving it and a note on what
@@ -361,8 +364,6 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // throughout (the widget's texts in that language fetched for it: the answer chosen, the notice's contacts, the form,
 // the strip, the header), its direction in a panel of the other one, and the input's invitation to say what is needed
 // (right to left in such a language). The loader is unchanged.
-// App 237 KB (2026-12-17, 1.0.54, #212 with #223's 2a8bca5c): both measured growths over 1.0.53's 230,586 B (#212's
-// 5,825 B, #223's 4,806 B) and #223's offer kept in view as it grows, rounded up.
 const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 237 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
