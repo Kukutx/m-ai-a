@@ -11,6 +11,8 @@ import { preview } from "./preview.js";
 const OPENER = /^(Open the menu|Apri il menu)$/;
 const PAGES = /^(Pages|Pagine)$/;
 const QUESTION = "The form for the electronic identity card does not open: where do I find it?";
+/** A visitor's question as long as the one of the phone review (it grows the question's field to three lines there). */
+const PHONE_QUESTION = "Il modulo per la carta d'identità elettronica non si apre: dove lo trovo?";
 
 test.beforeEach(() => clearSignInLimits(preview.database));
 
@@ -36,11 +38,13 @@ function setUp(request, origin) {
     await post("/v1/admin/evals", { name: "Aa one-stop desk questions", assistantId: other.id }, admin);
     await post("/v1/admin/evals", { name: "Front desk questions", assistantId }, admin);
     const { token } = await post("/v1/sessions", { widgetId: seed(preview.state).widgetId, anonymousId: `console-forms-${Date.now()}-visitor` });
-    const conversation = await post("/v1/conversations", {}, { authorization: `Bearer ${token}` });
-    const { run } = await post(`/v1/conversations/${conversation.id}/runs`, { content: QUESTION }, { authorization: `Bearer ${token}` });
-    await expect
-      .poll(async () => (await (await request.get(`/v1/runs/${run.id}`, { headers: { origin, authorization: `Bearer ${token}` } })).json()).status, { timeout: 30_000 })
-      .not.toMatch(/^(queued|running)$/);
+    for (const content of [QUESTION, PHONE_QUESTION]) {
+      const conversation = await post("/v1/conversations", {}, { authorization: `Bearer ${token}` });
+      const { run } = await post(`/v1/conversations/${conversation.id}/runs`, { content }, { authorization: `Bearer ${token}` });
+      await expect
+        .poll(async () => (await (await request.get(`/v1/runs/${run.id}`, { headers: { origin, authorization: `Bearer ${token}` } })).json()).status, { timeout: 30_000 })
+        .not.toMatch(/^(queued|running)$/);
+    }
     return { assistantId, assistantName };
   })();
   return ready;
@@ -247,7 +251,7 @@ test.describe("on a phone, the text at 125 %", () => {
     await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
     await signIn(page, "it");
     await openFromMenu(page, "insights");
-    const open = page.getByRole("button", { name: /^Aggiungi a una serie di test/ }).first();
+    const open = page.getByRole("button", { name: `Aggiungi a una serie di test: ${PHONE_QUESTION}`, exact: true }).first();
     await open.scrollIntoViewIfNeeded();
     await open.click();
     const sets = page.getByRole("dialog", { name: "Aggiungi a una serie di test" });
