@@ -129,9 +129,10 @@ test("Team: the confirmation to disable someone says they get no notice, in Ital
     await signIn(page, { lang: "it" });
     await openPage(page, "team");
     await page.locator("tr", { hasText: u.email }).getByRole("button", { name: "Disattiva", exact: true }).click();
-    const dlg = page.getByRole("dialog", { name: "Conferma l'operazione" });
+    // The question is the title; what follows is the line under it.
+    const dlg = page.getByRole("dialog", { name: "Disattivare Sam Example?" });
     await expect(dlg.locator(".confirm p")).toHaveText(
-      "Disattivare Sam Example? La persona esce dalla console e non può accedere finché qualcuno non la riattiva. Non riceve alcun avviso: diglielo tu.",
+      "La persona esce dalla console e non può accedere finché qualcuno non la riattiva. Non riceve alcun avviso: diglielo tu.",
     );
     // Cancel leaves the person as they were.
     await dlg.getByRole("button", { name: "Annulla" }).click();
@@ -293,14 +294,20 @@ test("Team: the first person invited is an Owner when there is none, and an Admi
     const res = await route.fetch();
     route.fulfill({ response: res, json: (await res.json()).filter((u) => u.role !== "owner") });
   });
+  // Invite opens its form in a dialog.
+  const inviteDialog = async (p) => {
+    await p.locator("section.page:not(.pending)").getByRole("button", { name: "Invite", exact: true }).click();
+    return p.getByRole("dialog", { name: "Invite" });
+  };
   await openPage(page, "team");
-  const role = page.locator(".card", { has: page.getByRole("heading", { name: "Invite" }) }).locator('select[name="role"]');
-  await expect(role).toHaveValue("owner");
+  await expect((await inviteDialog(page)).locator('select[name="role"]')).toHaveValue("owner");
+  await page.keyboard.press("Escape");
   await page.unroute("**/v1/admin/users");
   await invite(request, "owner");
   await page.reload();
   await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
-  await expect(role).toHaveValue("editor");
+  await expect((await inviteDialog(page)).locator('select[name="role"]')).toHaveValue("editor");
+  await page.keyboard.press("Escape");
 
   // An Admin invites an Admin: the link comes from an Owner, and the page says so.
   const other = await page.context().newPage();
@@ -312,14 +319,14 @@ test("Team: the first person invited is an Owner when there is none, and an Admi
     route.fulfill({ response: res, json: (await res.json()).filter((u) => u.role !== "owner") });
   });
   await openPage(other, "team");
-  const card = other.locator(".card", { has: other.getByRole("heading", { name: "Invite" }) });
+  const card = await inviteDialog(other);
   await expect(card.locator('select[name="role"]')).toHaveValue("editor");
   await other.unroute("**/v1/admin/users");
   const email = unique("invited-admin");
   await card.locator('input[name="email"]').fill(email);
   await card.locator('select[name="role"]').selectOption("admin");
-  await card.getByRole("button", { name: "Invite" }).click();
-  await expect(other.locator("section.page:not(.pending) .card", { has: other.getByRole("heading", { name: "Invite" }) }).getByText(`The set-password link will be sent to ${email} by an Owner.`)).toBeVisible();
+  await card.getByRole("button", { name: "Invite", exact: true }).click();
+  await expect(other.locator("section.page:not(.pending) .card", { has: other.getByRole("heading", { name: "People" }) }).getByText(`The set-password link will be sent to ${email} by an Owner.`)).toBeVisible();
   await expect(other.locator("tr", { hasText: email }).getByText("An Owner sends the set-password link.")).toBeVisible();
   await other.close();
 });

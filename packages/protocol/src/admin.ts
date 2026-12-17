@@ -3408,8 +3408,11 @@ export const Overview = z.object({
      * soonest first. Absent before 1.0.43.
      */
     expiringModels: z.array(ExpiringModel).optional(),
-    /** Widgets paused now, longest paused first: since when, by whom, and what visitors see. Absent before 1.0.45. */
-    pausedWidgets: z.array(z.object({ id: Id, name: z.string(), pausedAt: Timestamp, pausedBy: z.string().nullable(), mode: PauseMode })).optional(),
+    /**
+     * Widgets paused now, longest paused first: since when, by whom, and what visitors see. Absent before 1.0.45.
+     * `kind`: a `channel` is paused while it is switched off (1.0.53; absent before: read it as `website`).
+     */
+    pausedWidgets: z.array(z.object({ id: Id, name: z.string(), kind: WidgetKind.optional(), pausedAt: Timestamp, pausedBy: z.string().nullable(), mode: PauseMode })).optional(),
   }),
 });
 export type Overview = z.infer<typeof Overview>;
@@ -4559,6 +4562,8 @@ export type ReadinessItem = z.infer<typeof ReadinessItem>;
 export const WidgetReadiness = z.object({
   widgetId: Id,
   widgetName: z.string(),
+  /** `website` or `channel`, which has a page of its own in the console (1.0.53; absent before: read it as `website`). */
+  widgetKind: WidgetKind.optional(),
   assistantId: Id,
   assistantName: z.string(),
   /** No blocking item is open. */

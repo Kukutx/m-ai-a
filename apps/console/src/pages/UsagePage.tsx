@@ -229,7 +229,7 @@ function Budgets({ budgets, f }: { budgets: CapacityBudget[]; f: Formats }) {
   return (
     <Section
       title={t("Daily token budget by widget")}
-      description={limited.length ? t("Budgets count tokens per day from midnight UTC; next reset: {0}.", f.when(limited[0]!.resetsAt)) : t("No daily limit.")}
+      description={limited.length ? t("The count starts again every day at {0}.", f.clock(limited[0]!.resetsAt)) : t("No daily limit.")}
     >
       {limited.length ? <DataTable label={t("Daily token budget by widget")} rows={limited} rowKey={(b) => b.widgetId} columns={columns} /> : null}
     </Section>

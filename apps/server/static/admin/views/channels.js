@@ -5,7 +5,7 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readOnly, safely, secretInput, showError, technicalDetails } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readOnly, safely, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
@@ -344,15 +344,15 @@ export async function channels(main) {
   const items = channelList.items;
   const adapterOf = (id) => adapters.items.find((a) => a.id === id);
   const forms = { opening: false };
-  const edit = (w) => opener(async (e, signal) => {
+  const edit = (w, at = null) => opener(async (e, signal) => {
     // As saved now: another administrator may have changed it since the page loaded.
     const [now, conn, assistantsNow] = await Promise.all([api("GET", `/widgets/${w.id}`), api("GET", `/widgets/${w.id}/channel`).catch(() => null), api("GET", "/assistants")]);
-    if (!signal.aborted) connectionForm(now, conn, assistantsNow, adapters.items);
+    if (!signal.aborted) connectionForm(now, conn, assistantsNow, adapters.items, at);
   }, forms);
   // main is a plain element: its append would print a missing part as "null".
   main.append(
     ...[
-      h("p", { class: "muted", text: tx("The assistant on a messaging service: people write to your bot or number, the assistant answers there, and requests for a person reach the Inbox. Every channel is off until you switch it on.") }),
+      helpLine(tx("The assistant on messaging services."), tx("People write to your bot or number and the assistant answers there; requests for a person reach the Inbox. A new channel is off until you switch it on."), "muted"),
       write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", disabled: !assistants.length, onclick: opener(() => newChannel(assistants, adapters.items), forms), text: tx("New channel") })) : null,
       h(
         "div",
@@ -397,7 +397,7 @@ export async function channels(main) {
                             type: "button",
                             text: tx("Delete"),
                             onclick: safely(async () => {
-                              if (!(await confirmAction(tx("Delete channel \"{0}\"? Its conversations are deleted too.", w.name), tx("Delete")))) return;
+                              if (!(await confirmAction(ask(tx("Delete channel \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
                               await api("DELETE", `/widgets/${w.id}`);
                               route();
                             }),
@@ -414,11 +414,13 @@ export async function channels(main) {
       allowed("conversations:reply") && items.length ? findPerson() : null,
     ].filter(Boolean),
   );
-  // A link from the readiness check: open the channel (?open=<id>), once.
+  // Links from the readiness check and the overview: open the channel (?open=<id>), or open it at its readiness check
+  // (?readiness=<id>), once.
   const open = items.find((x) => x.widget.id === hashParam("open"));
-  if (open) {
+  const check = items.find((x) => x.widget.id === hashParam("readiness"));
+  if (open || check) {
     history.replaceState(null, "", "#/channels");
-    edit(open.widget)();
+    edit((open ?? check).widget, open ? null : "readiness")();
   }
 }
 
@@ -435,8 +437,8 @@ function switchButton(w, c, adapter, { done, beforeOn = async () => true, report
       "data-focus-key": "switch",
       text: tx("Switch off"),
       onclick: safely(async () => {
-        const ask = tx("Switch off \"{0}\"? People who write are told that the assistant is paused; what they send meanwhile is not answered later. Conversations with a person go on.", w.name);
-        if (!(await confirmAction(ask, tx("Switch off")))) return;
+        const question = ask(tx("Switch off \"{0}\"? People who write are told that the assistant is paused; what they send meanwhile is not answered later. Conversations with a person go on."), w.name);
+        if (!(await confirmAction(question, tx("Switch off")))) return;
         await api("POST", `/widgets/${w.id}/pause`, { mode: "notice" });
         await done();
       }),
@@ -486,11 +488,11 @@ async function newChannel(assistants, adapters) {
     },
     field(tx("Name"), name),
     field(tx("Assistant"), assistant),
-    field(tx("Language"), language, tx("Of the lines the server writes itself when it cannot tell the person's language.")),
+    field(tx("Language"), language, tx("The language of automatic messages.")),
     field(tx("Channel"), provider),
     h("p", { class: "small muted", text: tx("The channel starts off: switch it on once it is set up.") }),
     msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Create") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create") })),
   );
   guardUnsaved(form);
   const dlg = modal(tx("New channel"), form);
@@ -583,8 +585,11 @@ export function settingRows(adapter, c, write) {
   return { rows, inputs, markSaved };
 }
 
-/** The connection: fields from the adapter, the address to paste at the provider, how answers read, and the state. */
-function connectionForm(w, c, assistants, adapters) {
+/**
+ * The connection: fields from the adapter, the address to paste at the provider, how answers read, and the state.
+ * `at`: "readiness" opens it at its readiness check (below the settings).
+ */
+function connectionForm(w, c, assistants, adapters, at = null) {
   const write = allowed("config:write");
   const adapter = adapters.find((a) => a.id === c?.provider) ?? adapters[0];
   const { rows, inputs, markSaved } = settingRows(adapter, c, write);
@@ -759,13 +764,30 @@ function connectionForm(w, c, assistants, adapters) {
       field(tx("Daily token budget"), budget, tx("Past it, answers are passages of the sources, as on the website.")),
     ),
     msg,
-    write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
+    write ? formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
     h("h3", { class: "rd-heading", text: tx("Readiness check") }),
     readinessBox(w.id),
   );
   if (write) clean = guardUnsaved(form);
   else readOnly(form);
   const dlg = modal(write ? tx("Edit {0}", w.name) : w.name, form, { wide: true });
+  if (at === "readiness") {
+    // At its start, the heading with the focus. Its items load after the form opens: until then the box keeps the
+    // dialog's height, so the heading reaches the top at once and stays there when they are listed. What loaded
+    // shorter (an error, a short list) keeps that height, as room below, rather than moving the heading down.
+    const heading = form.querySelector(".rd-heading");
+    const box = form.querySelector(".rd-box");
+    const reserved = dlg.querySelector(".dlg-body").clientHeight;
+    box.style.minHeight = `${reserved}px`;
+    box.loaded.then(() => {
+      const loaded = document.createRange();
+      loaded.selectNodeContents(box);
+      if (loaded.getBoundingClientRect().height >= reserved) box.style.removeProperty("min-height");
+    });
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "start" });
+  }
   dlg.addEventListener("close", () => changed && route());
 }
 

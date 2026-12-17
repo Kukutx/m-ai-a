@@ -111,10 +111,19 @@ test("a link opens the widget on a category; help under a field shows one line, 
   const dialog = page.getByRole("dialog");
   await expect(category(dialog, "Privacy and features")).toHaveAttribute("aria-selected", "true");
   await expect(page).toHaveURL(/#\/widgets$/);
-  // Privacy shows its help whole: the consequences are what to read before choosing.
-  await expect(dialog.getByRole("tabpanel").getByRole("button", { name: "Read more" })).toHaveCount(0);
-  await category(dialog, "General").click();
-  const more = dialog.getByRole("tabpanel").getByRole("button", { name: "Read more" }).first();
+  // Privacy shows its hints whole: the consequences are what to read before choosing (details stay behind their «?»).
+  await expect(dialog.getByRole("tabpanel").locator(".hint-line")).not.toHaveCount(0);
+  await expect(dialog.getByRole("tabpanel").locator(".one-line")).toHaveCount(0);
+  // A field's own details: «?» opens them under its hint, and the field keeps its label as its name.
+  const storage = dialog.getByRole("combobox", { name: "Where the conversation is kept", exact: true });
+  await expect(storage).toHaveAccessibleDescription("Only in the open tab: for shared computers.");
+  const details = dialog.getByText("The conversation is forgotten when the visitor closes the tab", { exact: false });
+  await expect(details).toBeHidden();
+  await storage.locator("xpath=following-sibling::*[1]").getByRole("button", { name: "Read more" }).click();
+  await expect(details).toBeVisible();
+  // Elsewhere a long hint shows one line, the rest with «?».
+  await category(dialog, "Button and hint").click();
+  const more = dialog.getByRole("tabpanel").locator(".hint-line:has(> .one-line) > .hint-more").first();
   await expect(more).toHaveAttribute("aria-expanded", "false");
   const line = more.locator("xpath=preceding-sibling::*[1]");
   const short = await line.evaluate((el) => el.getBoundingClientRect().height);

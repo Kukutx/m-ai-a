@@ -2,7 +2,7 @@
 // A thin page over GET and PUT /v1/admin/operator-hours: the server checks the schedule and computes whether it is open now.
 import { allowed } from "../lib/auth.js";
 import { LANG, tx } from "../lib/i18n.js";
-import { announce, api, busySubmit, errorNotice, field, guardUnsaved, h, markUnsaved, notice, present, readOnly, viewerZone } from "../lib/ui.js";
+import { announce, api, busySubmit, errorNotice, field, guardUnsaved, h, markUnsaved, notice, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
 
 /** As the server: at most this many ranges on a day, and this many special days. */
 const MAX_RANGES = 4;
@@ -31,7 +31,8 @@ export function whenText(iso, timeZone, now = new Date()) {
 
 /** The saved schedule's state now, as GET says it (null: no schedule, always open). */
 export function statusText(status, timeZone, now = new Date()) {
-  if (!status) return tx("No operator hours: requests for a person are accepted at any time.");
+  // No schedule: the choice «At any time» above says it already.
+  if (!status) return null;
   if (status.open) {
     if (!status.closesAt) return tx("Now: someone from the team is available.");
     const closes = new Date(status.closesAt);
@@ -330,8 +331,8 @@ function draw(main, view, savedNotice = false) {
       h(
         "div",
         { class: "choices" },
-        modeOption(true, tx("At any time"), tx("Without operator hours a request for a person is accepted at any time, as before.")),
-        modeOption(false, tx("On a weekly schedule"), tx("Outside these hours the visitor is told that nobody is available and when the team is back.")),
+        modeOption(true, tx("At any time"), tx("Requests come in at any hour.")),
+        modeOption(false, tx("On a weekly schedule"), tx("Outside these hours people are told that nobody is available and when you are back.")),
       ),
     ),
     schedule,
@@ -345,8 +346,8 @@ function draw(main, view, savedNotice = false) {
     h(
       "div",
       { class: "card" },
-      h("p", { class: "muted", style: "margin-top:0", text: tx("When people of the organization answer requests for a person, for every assistant with human handoff on. The widget shows visitors whether someone is available, and the Inbox says when it is outside hours.") }),
-      h("p", { class: `notice${view.status && !view.status.open ? " warn" : ""}`, role: "status", text: statusText(view.status, view.hours?.timeZone ?? "UTC") }),
+      helpLine(tx("When your team answers requests."), tx("For every assistant with handoff to a person on. The chat tells people whether someone is available, and the Inbox says when it is outside hours."), "muted"),
+      view.status ? h("p", { class: `notice${view.status.open ? "" : " warn"}`, role: "status", text: statusText(view.status, view.hours?.timeZone ?? "UTC") }) : null,
       write ? null : h("p", { class: "muted small", text: tx("Your role can see the operator hours but not change them.") }),
       form,
     ),
