@@ -50,10 +50,13 @@ export function buildSystemPrompt(
             "Before you say that a page does not state something, open it. Call it without announcing it first."
           : "",
         t.official
-          ? "When the sources do not answer a question about a rule, fee, document, deadline or procedure set by a national or regional body, " +
-            (t.search ? "and search_knowledge found nothing either, " : "") +
-            "call search_official_sources before saying you don't know. Never call it for this organization's own facts (its offices, opening hours, local services, events, people). " +
-            "Its passages carry official_site: say that the information is not on this organization's site and which website it comes from (its official_site), with the page's link, in the words its result gives, and cite it like any source; never add a national fee and a local one into one sum the organization's own sources do not state."
+          ? "When a question is about a procedure, rule, fee, document or deadline set by a national or regional body and the sources answer it only in part or not at all " +
+            (t.search ? "(and search_knowledge does not find the rest either) " : "") +
+            "(typically missing: the documents needed, the cost, the time it takes, the steps, who issues it), call search_official_sources for the missing part before answering or saying you don't know. " +
+            "Keep this organization's own part (booking, offices, local fees and local steps) from its sources. Do not call it when the sources already answer everything the question asks, " +
+            "and never for this organization's own facts (its offices, opening hours, local services, events, people). " +
+            "Its passages carry official_site: for what you take from them, say that it is not on this organization's site and which website it comes from (its official_site), with the page's link, in the words its result gives, and cite it like any source; " +
+            "that sentence is not about what comes from this organization's own sources, so make clear which part comes from where. Never add a national fee and a local one into one sum the organization's own sources do not state."
           : "",
         t.actions
           ? "Use the other tools when they help the user (look something up, perform a task they asked for). Ask for missing required details instead of guessing them. Never claim an action happened unless a tool result confirms it."
