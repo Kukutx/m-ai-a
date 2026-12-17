@@ -265,6 +265,8 @@ Since 1.0.52 the resources a form edits carry `revision`, an integer that goes u
 
 Every successful change made through the admin API (create, update, delete, rotate, sync, upload, test calls, key creation and revocation, settings, erasure) and every conversation export is written to an append-only audit log: when, which key, the action (`widgets.update`), the target id, IP, user agent, request id, trace id, and the request body with secret values (headers, tokens, passwords, keys) redacted and long text shortened. Addresses anywhere in it (an action's or a source's `url`, a model connection's `baseUrl`, a link in a text) keep their scheme, host, path and parameter names; the user-info part (`user:password@`) is left out and the value of every query parameter and the fragment read `[redacted]` (`https://api.example.com/items?key=[redacted]&page=[redacted]`), since keys travel under any parameter name. A field that holds only an address is read to its end, quotes and brackets in its query included; in a longer text an address ends at a space, a quote or an angle bracket. An address inside another (in its host part, its path or a parameter name) is redacted too, and a template's placeholders (`{{field}}`, `{name}`) stay as written. A secret in an address's path (some webhook URLs) is not recognised. Text Postgres cannot store (half of a character, a NUL character) is kept as U+FFFD; an entry whose body Postgres still refuses is written with `{"unrecordable": true}` in place of the body, so such a change is still recorded. Fields that count or limit tokens (`dailyTokenBudget`) stay readable. Reads and failed requests are not recorded. There is no API to change or delete entries; they expire after `AUDIT_RETENTION_DAYS`. Subscribe a webhook to `audit.recorded` to stream entries to a SIEM.
 
+An entry's `actor.type` is `user` (a person), `api_key`, `system` (the server itself, or the platform's shared token named `platform operator`) or, since 1.0.55, `operator` (the provider's operator or platform key, through the [platform API](#platform-api)) and `support` (support access, with `actor.grantId`). New types may appear: show an unknown one as it comes.
+
 ### Console look
 
 `brand` in `/v1/admin/settings` makes the console look like the organization's own tool: `name` and `subtitle` (one line, up to 60 characters), `logo` (a PNG, JPEG or WebP `data:` URL, up to 200 KB decoded; the server checks the bytes, SVG is refused), `accentColor` (`#rrggbb`) and `supportContact` (up to 120 characters; a link must be `https://` or an e-mail address). `null` means the product default. `PATCH /v1/admin/settings { "brand": { … } }` changes only the fields sent; it needs `security:manage` and is audited as `settings.update`. Every signed-in role reads it in `/v1/admin/me`.
@@ -357,7 +359,48 @@ Every error is `{ "error": { "code", "message", "requestId", "details?" } }`. `m
 
 ## Platform API
 
-For operators of a multi-tenant installation, enabled by `PLATFORM_ADMIN_TOKEN`: `/v1/platform/tenants` to create (with a first admin key), list with usage, rename, suspend, reactivate and delete tenants, and issue recovery keys, `/v1/platform/vendor` (`GET`, `PATCH`) for the [vendor settings](#vendor-settings) every tenant shows, and `/v1/platform/sign-in-page` and `/v1/platform/console-theme` (`GET`, `PATCH`, 1.0.51) for the [sign-in page and the console theme](#sign-in-page-and-console-theme). See [operations.md](operations.md#tenants).
+For the provider of a multi-tenant installation: `/v1/platform/tenants` to create (with a first admin key), list with usage, rename, suspend, reactivate and delete customer organizations, and issue recovery keys, `/v1/platform/vendor` (`GET`, `PATCH`) for the [vendor settings](#vendor-settings) every tenant shows, and `/v1/platform/sign-in-page` and `/v1/platform/console-theme` (`GET`, `PATCH`, 1.0.51) for the [sign-in page and the console theme](#sign-in-page-and-console-theme). See [operations.md](operations.md#tenants).
+
+`GET /v1/platform/tenants?health=true` adds `health` (TenantHealth) to each organisation of the page; `GET /v1/platform/tenants/{id}` always has it, with `siteList`. Figures only, computed for the page asked: [provider-console.md](provider-console.md#health).
+
+**Who calls it (1.0.55).** The API is on with `PLATFORM_API=on`, off with `off`; unset, it is on exactly when `PLATFORM_ADMIN_TOKEN` is set, as before. Off, every `/v1/platform` route answers `404`. A call carries one of:
+
+- **An operator's console session** (`ga_cs_…` in `Authorization`, or the browser's cookie with `CONSOLE_PREVIEW`). Operators are the people of the one *platform organization* (`kind: "platform"`; every other organization is a `customer`). They sign in to the console like anyone else and hold one platform role. They need a second factor (an authenticator app or a passkey): `403` with `reason: "second_factor_required"` until they set one up in My account. A customer's person gets `403` with `reason: "platform_operator"`: customers never reach `/v1/platform`.
+- **A named platform key** (`ga_platform_…`): one role (`operations`, `billing` or `viewer`), an expiry (default 90 days, at most 365), revocable. It opens `/v1/platform` only: a customer's `/v1/admin` and `/mcp` answer `401`.
+- **The shared `PLATFORM_ADMIN_TOKEN`**, kept for scripts. It holds what it held before, without support access, person search, exports and the managing of operators and keys. While the platform has no enabled `platform_owner`, it may invite the first one (`POST /v1/platform/operators`).
+
+Each route declares the platform permission it needs (OpenAPI `x-platform-permission`); a caller without it gets `403` with `details: { reason: "platform_permission", permission, role }`. The roles:
+
+| Role | Permissions (`platform:` …) |
+| --- | --- |
+| `platform_owner` | everything below, and `tenants.delete`, `tenants.export`, `people.search`, `billing.read`, `operators.manage`, `keys.manage`, `vendor.write` |
+| `operations` | `tenants.read`, `tenants.write`, `limits.write`, `recovery`, `support`, `log.read`, `operators.read`, `vendor.read` |
+| `support` | `tenants.read`, `support`, `people.search`, `operators.read`, `vendor.read` |
+| `billing` | `tenants.read`, `billing.read`, `operators.read`, `vendor.read` |
+| `viewer` | `tenants.read`, `operators.read`, `vendor.read` |
+
+A platform key holds its role's permissions without `support` and `people.search`. `platform:recovery-key` (`POST /v1/platform/tenants/{id}/keys`) is the shared token's only. `GET /v1/platform/me` says who is calling, their role and permissions, and the platform organization.
+
+**Operators** (`/v1/platform/operators`, needs `platform:operators.read`; changes `platform:operators.manage`):
+
+| Call | |
+| --- | --- |
+| `GET /v1/platform/operators` | Operators with role, `disabled`, `lastLoginAt`, `secondFactors`, `password`, `sso`. |
+| `POST /v1/platform/operators` `{ email, name?, role, send? }` | Invite: an account in the platform organization and an invitation link (72 hours), e-mailed when the server can (`url` in the answer when not sent). `409 email_taken` when an operator has the address, `409 address_in_customer` when a customer organization has it: an address is an operator's or a customer's person's, never both (a customer's `POST /v1/admin/users` with an operator's address is `409 address_is_operator`). |
+| `PATCH /v1/platform/operators/{id}` `{ name?, role?, disabled? }` | A new role or disabling ends the operator's sessions at once. |
+| `DELETE /v1/platform/operators/{id}` | Remove an operator; their sessions end. |
+
+Not oneself (`400 self`); the last enabled `platform_owner` keeps the role (`409 last_platform_owner`). An operator's role is read again when the change is made, so one demoted meanwhile is refused.
+
+**Platform keys** (`platform:keys.manage`): `GET /v1/platform/keys`, `POST /v1/platform/keys` `{ name, role, days? }` (the key is shown once), `DELETE /v1/platform/keys/{id}` (it stops working at once). Each key shows its `prefix`, `createdBy`, `expiresAt`, `lastUsedAt` and `revokedAt`.
+
+**Confirming again.** Inviting, a role that can do more, enabling an operator, creating a key, a recovery key and the other marked calls ask again: on the cookie as on `/v1/admin` (`403 confirm_required`, then `POST /v1/admin/session/confirm`); on an operator's session in `Authorization`, with a current code of their authenticator app in the header `x-m-ai-a-code` (`403 confirm_required` without it, `403 step_up` for a wrong or used code). Platform keys and the token are not asked.
+
+**The platform log** (`GET /v1/platform/log?tenantId=&actorId=&action=&from=&to=&limit=&cursor=`, `platform:log.read`): every action of operators, platform keys, the token and the platform's scheduled jobs, newest first, each entry an [audit entry](#audit-log) with `tenant` (`{ id, name }`, the customer it was about, or `null`). `action` is exact, or a prefix ending in `.` (`tenant.`). Actions: `tenant.create`, `tenant.update`, `tenant.suspend`, `tenant.reactivate`, `tenant.delete`, `keys.create` (a recovery key), `operators.invite`, `operators.update`, `operators.remove`, `platform-keys.create`, `platform-keys.revoke`, `vendor.update`, `sign-in-page.update`, `console-theme.update`. An action about a customer is also written to that customer's own audit log (a deletion is not), with actor type `operator` and the operator's address (a platform key's name for a key), or `system` named `platform operator` for the token; a change every customer sees (vendor, sign-in page, theme) is in each customer's log. The platform log is the platform organization's own audit log: its webhooks hear it as `audit.recorded`.
+
+**The platform organization's own console** answers only My account, its sessions, Team (read), Audit, Settings and single sign-on: any other `/v1/admin` route is `403` with `reason: "platform_route"`, so an operator never reaches a customer's data through `/v1/admin`. `GET /v1/admin/me` says `type: "operator"`. A `platform_owner` manages the organization's sign-in settings and single sign-on (which never creates accounts: operators are invited); people, roles and keys change only through `/v1/platform`, and the organization holds no admin keys. It is never listed, suspended or deleted (`404` as a tenant; the database refuses it).
+
+**Limits.** Each caller (operator, key, token) makes up to 600 calls a minute; an address that sent 30 wrong credentials in 15 minutes gets `429` before its next one is checked, the right one included.
 
 Keys have a scope: `admin` keys (`ga_admin_…`) can use the whole admin API; `mcp` keys (`ga_mcp_…`) can only use the MCP endpoint `/mcp` ([mcp.md](mcp.md)) and get `401` here. Keys made before 1.0.45 start with `ea_admin_` and `ea_mcp_` and keep working. Admin endpoints have no CORS: call them from your backend or the bundled console.
 
