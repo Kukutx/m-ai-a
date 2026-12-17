@@ -275,7 +275,7 @@ test("approving tools keeps the keyboard where the person goes on", async ({ pag
     // Approve all: its button goes, so the focus goes to the notice of what was done.
     await dialog.getByRole("button", { name: "Approve all 2 waiting" }).focus();
     await page.keyboard.press("Enter");
-    await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Approve all", exact: true }).click();
+    await page.getByRole("dialog", { name: "Approve 2 tools as they are offered now?" }).getByRole("button", { name: "Approve all", exact: true }).click();
     await expect(dialog.locator("p.notice")).toHaveText("Approved: 2 tools.");
     await expect(dialog.locator("p.notice")).toBeFocused();
     expect((await desk.state()).map((t) => t.state)).toEqual(["approved", "approved", "approved"]);

@@ -18,7 +18,7 @@ test("adds a feed of suggested questions, shows it on an assistant, and hides on
     // The defaults read a content_feed feed; a feed's items are public suggestions, with no access tags.
     await expect(add.getByLabel("Text field")).toHaveValue("title");
     await expect(add.getByLabel("Rank field")).toHaveValue("data.rank");
-    await expect(add.getByLabel("Access tags")).toBeHidden();
+    await expect(add.getByRole("group", { name: "Who can read it" })).toBeHidden();
     // Never weekly: its items would stop showing before the next read.
     await expect(add.getByLabel("Keep in sync")).toHaveValue("24");
     await expect(add.getByLabel("Keep in sync").locator("option")).toHaveText(["Only when I click Sync", "Every 6 hours", "Daily"]);

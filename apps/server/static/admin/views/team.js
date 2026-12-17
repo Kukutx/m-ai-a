@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, copyButton, csv, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, copyButton, csv, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { onIdentityChange } from "../lib/session.js";
 
@@ -106,7 +106,7 @@ function scopeDialog(u, widgets) {
     h("label", { class: "check" }, some, tx("Only these sites")),
     list,
     msg,
-    h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
   const dlg = modal(tx("Sites of {0}", who), form);
 }
@@ -145,7 +145,7 @@ export async function team(main) {
     role.disabled = locked;
     role.onchange = async () => {
       // Signs the person out of the console too: ask first, and put the menu back if not.
-      if (!(await confirmAction(tx("Change the role of {0} to {1}? They will have to sign in again.", who, roleName(role.value)), tx("Change role"), { danger: false }))) {
+      if (!(await confirmAction(ask(tx("Change the role of {0} to {1}? They will have to sign in again."), who, roleName(role.value)), tx("Change role"), { danger: false }))) {
         role.value = u.role;
         return;
       }
@@ -207,7 +207,7 @@ export async function team(main) {
                       type: "button",
                       text: tx("Reset verification"),
                       onclick: safely(async () => {
-                        const text = tx("Reset the two-step verification of {0}? Their authenticator app, passkeys and recovery codes are removed and they are signed out. They set it up again at their next sign-in.", who);
+                        const text = ask(tx("Reset the two-step verification of {0}? Their authenticator app, passkeys and recovery codes are removed and they are signed out. They set it up again at their next sign-in."), who);
                         if (!(await confirmAction(text, tx("Reset two-step verification")))) return;
                         await api("DELETE", `/users/${u.id}/second-factors`);
                         announce(tx("Two-step verification of {0} reset.", who));
@@ -234,8 +234,8 @@ export async function team(main) {
                   text: u.disabled ? tx("Enable") : tx("Disable"),
                   onclick: safely(async () => {
                     // Nothing tells the person (no e-mail): the one who disables them does.
-                    const ask = tx("Disable {0}? They are signed out and cannot sign in until someone enables them again. They get no notice: tell them yourself.", who);
-                    if (!u.disabled && !(await confirmAction(ask, tx("Disable")))) return;
+                    const question = ask(tx("Disable {0}? They are signed out and cannot sign in until someone enables them again. They get no notice: tell them yourself."), who);
+                    if (!u.disabled && !(await confirmAction(question, tx("Disable")))) return;
                     await api("PATCH", `/users/${u.id}`, { disabled: !u.disabled });
                     await backToRow(u.id);
                   }),
@@ -245,7 +245,7 @@ export async function team(main) {
                   type: "button",
                   text: tx("Remove"),
                   onclick: safely(async () => {
-                    if (!(await confirmAction(tx("Remove {0}?", u.email), tx("Remove")))) return;
+                    if (!(await confirmAction(ask(tx("Remove {0}?"), u.email), tx("Remove")))) return;
                     await api("DELETE", `/users/${u.id}`);
                     route();
                   }),
@@ -255,11 +255,21 @@ export async function team(main) {
       ),
     );
   }
-  if (!users.length) rows.append(h("tr", {}, h("td", { colspan: 7, class: "muted", text: tx("No console users yet. Invite people below.") })));
+  if (!users.length) rows.append(h("tr", {}, h("td", { colspan: 7, class: "muted", text: tx("No console users yet.") })));
+  // Invite opens its form in a dialog, as every other «New»; what it said after an invitation shows on the page.
+  const invite = h("button", { class: "btn primary", type: "button", text: tx("Invite"), onclick: () => inviteDialog({ mail, passwords, sso: sso.enabled, firstOwner: isOwner() && !users.some((u) => u.role === "owner") }) });
+  const note = invited ? notice(invited) : null;
+  invited = null;
 
   main.append(
-    h("div", { class: "card" }, h("h2", { text: tx("People") }), h("table", { class: "stacked" }, headRow(tx("Person"), tx("Role"), tx("Status"), tx("Sign-in"), tx("Two-step verification"), tx("Last sign-in"), ""), rows)),
-    h("div", { class: "card" }, h("h2", { text: tx("Invite") }), inviteForm({ mail, passwords, sso: sso.enabled, firstOwner: isOwner() && !users.some((u) => u.role === "owner") })),
+    h(
+      "div",
+      { class: "card" },
+      h("h2", { text: tx("People") }),
+      h("div", { class: "row", style: "margin-bottom:12px" }, invite),
+      note,
+      h("table", { class: "stacked" }, headRow(tx("Person"), tx("Role"), tx("Status"), tx("Sign-in"), tx("Two-step verification"), tx("Last sign-in"), ""), rows),
+    ),
     ssoCard(sso, { passwords }),
   );
   // A server before 1.0.44 has no switch; without single sign-on there is nothing to switch.
@@ -336,17 +346,21 @@ function passwordsCard(sso, { on, users }) {
   return h("div", { class: "card" }, h("h2", { text: tx("Passwords") }), form);
 }
 
-/** What the invite card says once the page shows again after an invitation (an Admin who invited an Admin). */
+/** What the page says once it shows again after an invitation (an Admin who invited an Admin). */
 let invited = null;
 onIdentityChange(() => (invited = null));
+
+/** The invitation form, in a dialog. */
+function inviteDialog(opts) {
+  modal(tx("Invite"), inviteForm(opts));
+}
 
 function inviteForm({ mail, passwords, sso, firstOwner }) {
   const email = h("input", { name: "email", type: "email", required: true, maxlength: 320, placeholder: tx("name@company.com") });
   const name = h("input", { name: "name", maxlength: 100, placeholder: tx("Optional") });
   // No Owner account yet (a new organization): the first person invited is usually its Owner.
   const role = roleSelect(firstOwner ? "owner" : "editor");
-  const msg = h("div", {}, invited ? notice(invited) : null);
-  invited = null;
+  const msg = h("div");
   const form = h(
     "form",
     {
@@ -358,6 +372,7 @@ function inviteForm({ mail, passwords, sso, firstOwner }) {
             // Where passwords are allowed, the invited person gets a link to set one (for an Owner or Admin, from an Owner).
             const fromOwner = passwords && !isOwner() && (u.role === "owner" || u.role === "admin");
             if (fromOwner) invited = tx("The set-password link will be sent to {0} by an Owner.", u.email);
+            form.closest("dialog")?.close();
             route();
             if (passwords && !fromOwner) await passwordLink(u, mail).catch(showError);
           } catch (err) {
@@ -376,14 +391,14 @@ function inviteForm({ mail, passwords, sso, firstOwner }) {
           : passwords
             ? mail
               ? tx("They get an e-mail with a link to set their password.")
-              : tx("You get a link to give them, to set their password.")
+              : tx("You get a link to send them.")
             : tx("They sign in with single sign-on using this address."),
       ),
       field(tx("Name"), name),
     ),
-    field(tx("Role"), role, tx("Reserved to owners: managing owners and full-access API keys, single sign-on, the retention period, deleting an assistant or a widget (with their conversations).")),
+    field(tx("Role"), role, null, tx("Only owners can manage owners and full-access API keys, single sign-on and the retention period, and delete an assistant or a widget with its conversations.")),
     msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Invite") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Invite") })),
   );
   const saved = guardUnsaved(form);
   return form;
@@ -401,7 +416,7 @@ function ssoCard(sso, { passwords }) {
   // Saved with another server key (SECRET_KEY): it counts as missing until it is entered again.
   const unreadable = sso.clientSecretUnreadable ? h("span", { class: "bad", text: owner ? tx("Client secret not readable: enter it again.") : tx("Client secret not readable: an Owner must enter it again.") }) : null;
   const domains = h("input", { ...NOT_SIGN_IN, name: "allowedDomains", value: sso.allowedDomains.join(", "), placeholder: tx("company.com, subsidiary.com") });
-  const auto = h("select", { name: "autoProvisionRole" }, h("option", { value: "", text: tx("Off: invited people only") }), ROLES.filter(([r]) => r !== "owner").map(([r, label]) => h("option", { value: r, text: tx("On, as {0}", label), selected: sso.autoProvisionRole === r })));
+  const auto = h("select", { name: "autoProvisionRole" }, h("option", { value: "", text: tx("Off: invited people only (recommended)") }), ROLES.filter(([r]) => r !== "owner").map(([r, label]) => h("option", { value: r, text: tx("On, as {0}", label), selected: sso.autoProvisionRole === r })));
   const enabled = h("input", { type: "checkbox", checked: sso.updatedAt ? sso.enabled : true });
   if (kept) {
     issuer.readOnly = true;
@@ -441,10 +456,10 @@ function ssoCard(sso, { passwords }) {
           }
         }),
     },
-    field(tx("Issuer URL"), issuer, owner ? tx("Its /.well-known/openid-configuration is checked when you save.") : null),
+    field(tx("Issuer URL"), issuer),
     h("div", { class: "two" }, field(tx("Client id"), clientId), field(tx("Client secret"), clientSecret, unreadable)),
-    field(tx("Allowed e-mail domains"), domains, tx("Comma separated. Empty allows any domain for invited people.")),
-    field(tx("Create accounts on first sign-in"), auto, tx("Off is safest: only people you invite can sign in.")),
+    field(tx("Allowed e-mail domains"), domains, tx("Comma-separated. Empty: any domain.")),
+    field(tx("Create accounts on first sign-in"), auto),
     h(
       "div",
       {},
@@ -479,8 +494,8 @@ function ssoCard(sso, { passwords }) {
     "div",
     { class: "card" },
     h("h2", { text: tx("Single sign-on (OpenID Connect)") }),
-    h("p", { text: tx("People sign in with their work account at your identity provider. Ask its administrators to require multi-factor authentication there: the console does not ask for two-step verification after single sign-on.") }),
-    h("p", { class: "muted small", text: tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider. Create a web application there with this redirect URI:") }),
+    helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), ""),
+    helpLine(tx("Redirect address to register with your provider:"), tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider: create a web application there with this address.")),
     h("div", { class: "row", style: "margin-bottom:12px" }, h("code", { text: sso.redirectUri }), copyButton(sso.redirectUri)),
     // Nothing to keep yet: without a provider the rest of the form is for an Owner.
     sso.updatedAt || owner ? form : ownerNote(tx("Only an Owner can set up single sign-on.")),

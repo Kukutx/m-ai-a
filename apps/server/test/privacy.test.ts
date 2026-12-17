@@ -893,10 +893,10 @@ describe("console", () => {
     for (const source of [read("views", "models.js"), read("lib", "addresses.js")]) expect(source).not.toMatch(/looksLocal|isLocal|isPrivate/);
   });
 
-  it("names the model in each Use for this alias box", () => {
+  it("names the model in each Use for this type box", () => {
     const source = readFileSync(join(import.meta.dirname, "..", "static", "admin", "views", "models.js"), "utf8");
     const box = /type: "checkbox",\s+checked: on,[\s\S]*?"data-focus"/.exec(source)?.[0] ?? "";
-    expect(box).toContain('"aria-label": tx("Use {0} for this alias", name(d))');
+    expect(box).toContain('"aria-label": tx("Use {0} for this type", name(d))');
   });
 
   it("shows the overview in UTC when the server does not know the browser's time zone", () => {
@@ -938,8 +938,8 @@ describe("console", () => {
     expect(overview).toMatch(/p\.fix === "address"\s*\?\s*tx\("This server never calls this address/);
   });
 
-  it("says where an assistant's alias is chosen that only private keeps helpers and search on the network", () => {
+  it("says where an assistant's model type is chosen that Private keeps search and small tasks to the same models", () => {
     const source = readFileSync(join(import.meta.dirname, "..", "static", "admin", "views", "assistants.js"), "utf8");
-    expect(source).toMatch(/field\(tx\("Model alias"\), f\.modelAlias, tx\("Only \\"private\\" also keeps helper tasks and search on your network\."\)\)/);
+    expect(source).toContain('field(tx("Model type"), f.modelAlias, null, tx("With Private, search and small tasks also use only models on your network or approved for confidential data."))');
   });
 });

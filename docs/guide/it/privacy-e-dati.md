@@ -90,7 +90,7 @@ Solo se l'assistenza tecnica li ha configurati:
 
 **Dettatura vocale** (disattivata per impostazione predefinita): se il widget offre il microfono, il parlato viene riconosciuto dal browser del visitatore; Chrome ed Edge inviano l'audio al servizio online del produttore. Il server riceve solo il testo risultante. L'ascolto si ferma quando il visitatore preme Fatto o Annulla, dopo 8 secondi di silenzio, dopo 2 minuti o quando la domanda viene inviata.
 
-Per sapere quale fornitore risponde: pagina **Modelli di IA** della console, tabella **Quale modello risponde**. I modelli contrassegnati «configurazione del server» sono impostati dall'assistenza tecnica, che può indicarti fornitore e regione. Ogni modello mostra dove tratta i dati (**UE**, **fuori dall'UE**, **area non nota**): ricavato dal suo indirizzo, oppure impostato da un amministratore in base al contratto del fornitore.
+Per sapere quale fornitore risponde: pagina **Modelli di IA** della console, sezione **Ordine dei modelli**. I modelli contrassegnati «configurazione del server» sono impostati dall'assistenza tecnica, che può indicarti fornitore e regione. Ogni modello mostra dove tratta i dati (**UE**, **fuori dall'UE**, **area non nota**): ricavato dal suo indirizzo, oppure impostato da un amministratore in base al contratto del fornitore.
 
 ## Tempi di conservazione
 
@@ -201,7 +201,7 @@ Le persone devono sapere che stanno interagendo con un sistema di intelligenza a
 | Avvertenza e collegamento all'informativa | Testo e indirizzo | **Assistenti**, **Widget** |
 | Conferma di lettura dell'informativa, e se anche una nuova conversazione o una ricerca la attendono | Spenta / accesa; **Chiedila anche prima di**: una nuova conversazione, una ricerca (entrambe spente di default) | **Widget → Modifica** |
 | Ruoli nella console | Proprietario, amministratore, redattore, analista, operatore, visualizzatore | **Utenti e accesso** |
-| Contenuti pubblici e riservati | Tag di accesso per ogni fonte | **Base di conoscenza** |
+| Contenuti pubblici e riservati | **Chi può leggerla**, per ogni fonte | **Base di conoscenza** |
 | Ubicazione del server, cifratura dei dischi, backup, log | Secondo l'hosting | Assistenza tecnica |
 
 ## Testo di esempio per l'informativa

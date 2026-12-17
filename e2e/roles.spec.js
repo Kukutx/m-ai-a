@@ -75,8 +75,12 @@ test("an admin is not offered the owner-only controls, and an owner is", async (
   await expect(retention).toHaveAttribute("readonly", "");
   await expect(page.locator("label", { has: retention })).toContainText("Only an Owner can change how long conversations are kept.");
   await openPage(page, "team");
-  await expect(page.locator("form select[name=role] option")).toContainText(["Viewer: statistics only, no conversations"]);
-  await expect(page.locator("form select[name=role] option", { hasText: /^Owner/ })).toHaveCount(0);
+  await page.locator("section.page:not(.pending)").getByRole("button", { name: "Invite", exact: true }).click();
+  const invite = page.getByRole("dialog", { name: "Invite" });
+  await expect(invite.locator("select[name=role] option")).toContainText(["Viewer: statistics only, no conversations"]);
+  await expect(invite.locator("select[name=role] option", { hasText: /^Owner/ })).toHaveCount(0);
+  await invite.getByRole("button", { name: "Cancel" }).click();
+  await expect(invite).toHaveCount(0);
   // Whoever controls the sign-on provider can sign in as anyone invited: setting it up is for an owner.
   await expect(page.locator(".owner-note")).toHaveText("Only an Owner can set up single sign-on.");
   await expect(page.locator('input[name="issuer"]')).toHaveCount(0);

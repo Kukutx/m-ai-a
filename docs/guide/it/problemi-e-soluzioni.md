@@ -19,7 +19,7 @@ Che cosa vede il visitatore: una risposta come «Non ho trovato nulla su questo 
 | --- | --- |
 | L'informazione non è nelle fonti | **Base di conoscenza → Prova la ricerca** con la stessa domanda. Se non esce nulla di pertinente, aggiungi la pagina o una risposta verificata (**Analisi → Lacune nei contenuti → Scrivi la risposta**) |
 | La fonte esiste ma non è selezionata nell'assistente | **Assistenti → Modifica → Fonti** |
-| La fonte è riservata (tag di accesso diversi da `public`) e il visitatore non ha effettuato l'accesso | Controlla la colonna **Accesso** della fonte: le informazioni pubbliche vanno etichettate `public` |
+| La fonte è riservata (non leggibile da **Tutti**) e il visitatore non ha effettuato l'accesso | Controlla la colonna **Accesso** della fonte: le informazioni pubbliche devono essere leggibili da **Tutti** |
 | La pagina non è stata letta (protetta da login, costruita solo con JavaScript, fuori dalla cartella di partenza, oltre il **Numero massimo di pagine**) | Cercala in **Documenti** della fonte; vedi [Una fonte non si aggiorna](#una-fonte-non-si-aggiorna-o-mancano-delle-pagine) |
 | I visitatori usano parole diverse da quelle delle pagine | Aggiungi quelle formulazioni come righe in più nella domanda di una risposta verificata |
 
@@ -49,7 +49,7 @@ Che cosa vede il visitatore: «Ecco cosa ho trovato nelle fonti disponibili:» s
 | Causa probabile | Che cosa fare |
 | --- | --- |
 | Non è collegato nessun modello linguistico | **Modelli di IA → Collega un modello** |
-| Il widget ha esaurito il limite giornaliero di token (avviso «… ha esaurito il limite di token di oggi») | Tutto torna normale alla mezzanotte UTC. Se succede spesso, alza il **Limite giornaliero di token** in **Widget → Modifica** (o il valore predefinito in **Impostazioni**) |
+| Il widget ha esaurito il limite giornaliero di token (avviso «… ha esaurito il limite di token di oggi») | Tutto torna normale quando il conteggio riparte (alle 00:00 UTC; l'ora sul tuo orologio è nel «?» del campo). Se succede spesso, alza il **Limite giornaliero di token** in **Widget → Modifica** (o il valore predefinito in **Impostazioni**) |
 | Tutti i modelli sono andati in errore (chiave rifiutata, credito esaurito, fornitore non disponibile) | **Modelli di IA → Prova** su ogni modello; vedi più avanti |
 
 ### «Al momento l'assistente non è disponibile» o «Il servizio di intelligenza artificiale non è al momento disponibile»
@@ -68,13 +68,13 @@ Altri messaggi che il visitatore può vedere: «La risposta ha richiesto troppo 
 
 ### Modelli di riserva: risposte da un altro modello
 
-L'avviso della Panoramica dice «Il …% delle risposte è stato dato da un sistema di riserva». Quando il primo modello di un alias va in errore prima di scrivere, risponde automaticamente il successivo, fino alla modalità «Solo citazioni». Il visitatore non vede errori, ma le risposte possono peggiorare o diventare citazioni. L'avviso indica il modello e la causa:
+L'avviso della Panoramica dice «Il …% delle risposte è stato dato da un sistema di riserva». Quando il primo modello di un tipo di modello va in errore prima di scrivere, risponde automaticamente il successivo, fino alla modalità «Solo citazioni». Il visitatore non vede errori, ma le risposte possono peggiorare o diventare citazioni. L'avviso indica il modello e la causa:
 
 | Causa indicata | Che cosa significa | Che cosa fare |
 | --- | --- | --- |
 | «la chiave API è stata rifiutata» | La chiave è sbagliata, revocata o scaduta | Crea una nuova chiave presso il fornitore; **Modelli di IA → Modifica → Chiave API**, **Prova la connessione**, **Salva** |
 | «il credito dell'account è esaurito» | Credito prepagato o tetto di spesa raggiunto | Ricarica o alza il tetto nell'account del fornitore; poi **Prova** |
-| «troppe richieste, oppure quota esaurita» | Limite di richieste o quota del fornitore | Chiedi al fornitore di alzarlo, oppure aggiungi un secondo modello per lo stesso alias |
+| «troppe richieste, oppure quota esaurita» | Limite di richieste o quota del fornitore | Chiedi al fornitore di alzarlo, oppure aggiungi un secondo modello per lo stesso tipo di modello |
 | «il modello non è stato trovato sul server» | Nome del modello sbagliato, modello ritirato dal fornitore o non caricato sul server locale | **Carica i modelli del server** e scegline uno valido |
 | «non ha risposto in tempo» / «il server del fornitore ha restituito errori» | Fornitore lento o in difficoltà | Di solito è temporaneo; se persiste, aggiungi un altro modello o passa a un altro |
 | «non era raggiungibile» | Indirizzo sbagliato, problema di rete, server locale spento | Controlla l'indirizzo; per i server locali avvisa l'assistenza tecnica |

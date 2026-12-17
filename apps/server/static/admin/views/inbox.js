@@ -4,7 +4,7 @@
 // Filters (site, assistant, search) and saved views for teams with many sites; everything else stays behind a click.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
+import { announce, api, ask, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
 import { correctButton } from "./answers.js";
@@ -468,7 +468,7 @@ export async function inbox(main) {
             text: tx("Resolve"),
             onclick: async (e) => {
               const b = e.currentTarget;
-              if (!(await confirmAction(plural(ids.length, tx("Close {0} request?", fmtNumber(ids.length)), tx("Close {0} requests?", fmtNumber(ids.length))), tx("Resolve"), { danger: false }))) return;
+              if (!(await confirmAction(ask(plural(ids.length, tx("Close {0} request?"), tx("Close {0} requests?")), fmtNumber(ids.length)), tx("Resolve"), { danger: false }))) return;
               each(b, (id) => api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true }), (n) => tx("{0} closed.", fmtNumber(n)));
             },
           })
@@ -1005,14 +1005,14 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     };
   };
   /** A button on a text of the channel: the action, then the channel state read again (sent or changed meanwhile shows there). */
-  const textAction = (text, path, ask) => (o) =>
+  const textAction = (text, path, confirm) => (o) =>
     h("button", {
       class: "btn",
       type: "button",
       text,
       onclick: (e) =>
         busy(e.currentTarget, async () => {
-          if (ask && !(await confirmAction(...ask))) return;
+          if (confirm && !(await confirmAction(...confirm))) return;
           try {
             await api("POST", `/conversations/${id}/channel/outgoing/${o.id}/${path}`);
           } catch (err) {
@@ -1172,7 +1172,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     let who = typeof err.details?.assignee === "string" ? err.details.assignee : null;
     // Older servers give no reason: read who has it.
     if (!who && !reason) who = (await api("GET", `/conversations/${id}`)).assignee?.name ?? null;
-    if (!(await confirmAction(tx("{0} is already handling this conversation. Take it over anyway?", who || tx("Someone else")), tx("Take over anyway"), { danger: false }))) return false;
+    if (!(await confirmAction(ask(tx("{0} is already handling this conversation. Take it over anyway?"), who || tx("Someone else")), tx("Take over anyway"), { danger: false }))) return false;
     await api("POST", `/conversations/${id}/assign`, { force: true });
     return true;
   };
@@ -1352,8 +1352,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
             // Draft parts not filled in yet: say so and select the first one, unless the person sends anyway.
             const left = toFill.filter((s) => content.includes(s));
             const unfilled = (n) =>
-              plural(n, tx("{0} part of the draft in square brackets is still to fill in: {1}. Send anyway?", fmtNumber(n), left[0]),
-                tx("{0} parts of the draft in square brackets are still to fill in, such as {1}. Send anyway?", fmtNumber(n), left[0]));
+              ask(plural(n, tx("{0} part of the draft in square brackets is still to fill in: {1}. Send anyway?"), tx("{0} parts of the draft in square brackets are still to fill in, such as {1}. Send anyway?")), fmtNumber(n), left[0]);
             if (left.length && !(await confirmAction(unfilled(left.length), tx("Send anyway"), { danger: false }))) {
               const at = input.value.indexOf(left[0]);
               input.focus();
