@@ -30,9 +30,11 @@ stays formal and plain.
    two of those columns and a `narrow()` field one, at the width of the fields around them. *Stripe's and Linear's
    two-column settings rows; Bootstrap's grid rows.*
 5. **A hint never repeats its placeholder.** The placeholder shows a value's shape (`support`, `https://…/v1`); the
-   hint says what people would otherwise get wrong. When the placeholder says it, there is no hint.
-   *Each thing said once: console-texts.md rule 1; Stripe's fields, where the placeholder is an example and the help
-   says something else.*
+   hint says what people would otherwise get wrong. When the placeholder says it, there is no hint. A field that may
+   be left empty says so in its label, «(optional)», never in its placeholder or at the start of its hint; a list
+   shows short names, and what the chosen one means goes in the hint under it. *Each thing said once:
+   console-texts.md rule 1; Stripe's fields, where the placeholder is an example and the help says something else;
+   GOV.UK's optional fields and selects.*
 6. **A line that must be seen is a note, not a value.** Something with consequences (data processed outside the EU) is
    said in the warning colour where the person decides, not only as the value of a list further down.
    *Stripe's and Vercel's inline callouts.*
@@ -50,7 +52,7 @@ stays formal and plain.
 | `setHint(field, hint)` | Sets, changes or removes the hint of a `field()` (a text or an element; `null` removes it), keeping the control's description in step. |
 | `row(...fields)` | Fields side by side, at most two (rule 4). |
 | `lead(short, long)` | A short field before a long one in a row (a method before its URL, as API tools show them): the first as wide as it needs. |
-| `narrow(field)` | A field for a short value (a time zone, a number of months), as wide as such a value needs (GOV.UK's fixed-width inputs). |
+| `narrow(field)` | A field for a short value (a time zone, a number of months): one column of a row of two, the whole width where rows stack (GOV.UK's fixed-width inputs, on the form's grid). |
 | `check(input, text, hint?, more?)` | A tick box, its text, «?» right after the text, its hint under it. |
 | `advanced(...children)` | «Advanced settings», closed (rule 1). |
 | `unit(input, text)` | A control with its unit at its end; `.setUnit(next)` changes it, `null` hides it (rule 8). |
