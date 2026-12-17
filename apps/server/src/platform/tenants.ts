@@ -18,6 +18,8 @@ export interface TenantRow {
   created_at: Date;
   updated_at: Date;
   suspended_at: Date | null;
+  /** 1.0.55 (migration 069): a customer, or the platform organization. */
+  kind?: "customer" | "platform";
   /** 1.0.55 (migration 070). */
   suspension_reason: SuspensionReason | null;
   deletion_scheduled_for: Date | null;
@@ -47,11 +49,14 @@ export const toTenant = (r: TenantRow): Tenant => ({
   dailyTokenCeiling: r.daily_token_ceiling ?? null,
 });
 
-/** Tenant columns plus 30-day usage: conversations still stored; tokens of the last 30 UTC days from the usage ledger (deleted conversations included). */
+/**
+ * Tenant columns plus 30-day usage: conversations still stored; tokens of the last 30 UTC days from the usage ledger
+ * (deleted conversations included). Input counts every token read, the prompt cache's reads and writes included.
+ */
 const WITH_USAGE = (sql: Sql) => sql`
   t.*,
   (SELECT count(*) FROM conversations c WHERE c.tenant_id = t.id AND c.created_at >= now() - interval '30 days') AS conversations,
-  (SELECT coalesce(sum(u.input_tokens), 0) FROM usage_ledger u WHERE u.tenant_id = t.id AND u.day > (now() AT TIME ZONE 'UTC')::date - 30) AS input_tokens,
+  (SELECT coalesce(sum(u.input_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) FROM usage_ledger u WHERE u.tenant_id = t.id AND u.day > (now() AT TIME ZONE 'UTC')::date - 30) AS input_tokens,
   (SELECT coalesce(sum(u.output_tokens), 0) FROM usage_ledger u WHERE u.tenant_id = t.id AND u.day > (now() AT TIME ZONE 'UTC')::date - 30) AS output_tokens`;
 
 export async function listTenants(
@@ -155,11 +160,11 @@ export async function scheduleDeletion(
   sql: Sql,
   id: string,
   p: { confirmName: string; reason: string; requestedBy: string; days: number },
-  onScheduled?: (tx: Tx, t: TenantRow) => Promise<void>,
+  onScheduled?: (tx: Tx, t: TenantRow) => Promise<unknown>,
 ): Promise<TenantRow | ScheduleRefusal> {
   const r = await sql.begin(async (tx) => {
     const [t] = await tx<{ name: string; status: string; deletion_scheduled_for: Date | null }[]>`
-      SELECT name, status, deletion_scheduled_for FROM tenants WHERE id = ${id} FOR UPDATE`;
+      SELECT name, status, deletion_scheduled_for FROM tenants WHERE id = ${id} AND kind = 'customer' FOR UPDATE`;
     if (!t) return "not_found" as const;
     if (t.status !== "suspended") return "active" as const;
     // Exactly the name, as Chatwoot, Intercom and Supabase ask: no trimming, no case folding.
@@ -177,9 +182,9 @@ export async function scheduleDeletion(
 }
 
 /** Cancels a scheduled deletion; the organization stays suspended. Null when there is none to cancel. */
-export async function cancelDeletion(sql: Sql, id: string, onCancelled?: (tx: Tx, t: TenantRow, was: Date) => Promise<void>): Promise<TenantRow | "not_found" | null> {
+export async function cancelDeletion(sql: Sql, id: string, onCancelled?: (tx: Tx, t: TenantRow, was: Date) => Promise<unknown>): Promise<TenantRow | "not_found" | null> {
   const r = await sql.begin(async (tx) => {
-    const [t] = await tx<{ deletion_scheduled_for: Date | null }[]>`SELECT deletion_scheduled_for FROM tenants WHERE id = ${id} FOR UPDATE`;
+    const [t] = await tx<{ deletion_scheduled_for: Date | null }[]>`SELECT deletion_scheduled_for FROM tenants WHERE id = ${id} AND kind = 'customer' FOR UPDATE`;
     if (!t) return "not_found" as const;
     if (!t.deletion_scheduled_for) return null;
     await tx`
@@ -197,7 +202,7 @@ export async function cancelDeletion(sql: Sql, id: string, onCancelled?: (tx: Tx
 export async function dueDeletions(sql: Sql, limit = 20): Promise<{ id: string; name: string }[]> {
   return sql<{ id: string; name: string }[]>`
     SELECT id, name FROM tenants
-    WHERE deletion_scheduled_for IS NOT NULL AND deletion_scheduled_for <= now() AND status = 'suspended'
+    WHERE deletion_scheduled_for IS NOT NULL AND deletion_scheduled_for <= now() AND status = 'suspended' AND kind = 'customer'
     ORDER BY deletion_scheduled_for, id LIMIT ${limit}`;
 }
 
@@ -211,7 +216,7 @@ export type DeleteResult = "deleted" | "not_found" | "active" | "not_due";
  * deletion time has passed (`not_due` otherwise: none scheduled, cancelled meanwhile, or not yet), and `beforeDelete`
  * runs in the same transaction first (the platform log's entry, which outlives the tenant).
  */
-export async function deleteTenant(sql: Sql, id: string, o: { due?: boolean; beforeDelete?: (tx: Tx, t: { id: string; name: string }) => Promise<void> } = {}): Promise<DeleteResult> {
+export async function deleteTenant(sql: Sql, id: string, o: { due?: boolean; beforeDelete?: (tx: Tx, t: { id: string; name: string }) => Promise<unknown> } = {}): Promise<DeleteResult> {
   try {
     return await deleteTenantOnce(sql, id, o);
   } catch (err) {
@@ -222,10 +227,10 @@ export async function deleteTenant(sql: Sql, id: string, o: { due?: boolean; bef
   }
 }
 
-function deleteTenantOnce(sql: Sql, id: string, o: { due?: boolean; beforeDelete?: (tx: Tx, t: { id: string; name: string }) => Promise<void> }): Promise<DeleteResult> {
+function deleteTenantOnce(sql: Sql, id: string, o: { due?: boolean; beforeDelete?: (tx: Tx, t: { id: string; name: string }) => Promise<unknown> }): Promise<DeleteResult> {
   return sql.begin(async (tx) => {
     const [t] = await tx<{ name: string; status: string; due: boolean }[]>`
-      SELECT name, status, coalesce(deletion_scheduled_for <= now(), false) AS due FROM tenants WHERE id = ${id} FOR UPDATE`;
+      SELECT name, status, coalesce(deletion_scheduled_for <= now(), false) AS due FROM tenants WHERE id = ${id} AND kind = 'customer' FOR UPDATE`;
     if (!t) return "not_found";
     if (t.status !== "suspended") return "active";
     if (o.due && !t.due) return "not_due";

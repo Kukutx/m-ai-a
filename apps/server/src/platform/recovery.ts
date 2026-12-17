@@ -77,11 +77,11 @@ export async function startRecovery(
   input: RecoveryInput,
   by: Acting,
   waitHours: number,
-  onStarted?: (tx: Tx, r: RecoveryRow) => Promise<void>,
+  onStarted?: (tx: Tx, r: RecoveryRow) => Promise<unknown>,
 ): Promise<RecoveryRow | StartRefusal> {
   const r = await sql.begin(async (tx) => {
     // The organization's row first: two recoveries started at once are one after the other here.
-    const [t] = await tx<{ local_passwords: boolean }[]>`SELECT local_passwords FROM tenants WHERE id = ${tenantId} FOR UPDATE`;
+    const [t] = await tx<{ local_passwords: boolean }[]>`SELECT local_passwords FROM tenants WHERE id = ${tenantId} AND kind = 'customer' FOR UPDATE`;
     if (!t) return "not_found" as const;
     // The link sets a password: an organization that signs in only through its own provider is recovered there.
     if (!t.local_passwords) return "passwords_off" as const;
@@ -122,7 +122,7 @@ export async function approveRecovery(
   id: string,
   by: Acting,
   waitHours: number,
-  onApproved?: (tx: Tx, r: RecoveryRow) => Promise<void>,
+  onApproved?: (tx: Tx, r: RecoveryRow) => Promise<unknown>,
 ): Promise<RecoveryRow | ApproveRefusal> {
   const r = await sql.begin(async (tx) => {
     const [row] = await tx<RecoveryRow[]>`SELECT * FROM tenant_recoveries WHERE id = ${id} FOR UPDATE`;
@@ -144,7 +144,7 @@ export async function cancelRecovery(
   sql: Sql,
   id: string,
   by: string,
-  o: { tenantId?: string; onCancelled?: (tx: Tx, r: RecoveryRow) => Promise<void> } = {},
+  o: { tenantId?: string; onCancelled?: (tx: Tx, r: RecoveryRow) => Promise<unknown> } = {},
 ): Promise<RecoveryRow | "not_found" | "not_open"> {
   const r = await sql.begin(async (tx) => {
     const [row] = await tx<RecoveryRow[]>`
@@ -173,7 +173,7 @@ export async function getRecovery(sql: Sql | Tx, id: string): Promise<RecoveryRo
 export async function dueRecoveries(sql: Sql, limit = 20): Promise<{ id: string }[]> {
   return sql<{ id: string }[]>`
     SELECT r.id FROM tenant_recoveries r JOIN tenants t ON t.id = r.tenant_id
-    WHERE r.sent_at IS NULL AND r.cancelled_at IS NULL AND r.send_after IS NOT NULL AND r.send_after <= now() AND t.status = 'active'
+    WHERE r.sent_at IS NULL AND r.cancelled_at IS NULL AND r.send_after IS NOT NULL AND r.send_after <= now() AND t.status = 'active' AND t.kind = 'customer'
     ORDER BY r.send_after, r.id LIMIT ${limit}`;
 }
 
@@ -187,7 +187,7 @@ export type SendOutcome =
  * `unsend` when that fails, so the next round tries again). An invitation's 72 hours, whatever the account had: the
  * person was told when the link comes, and a reset link's 30 minutes would often be gone before it is read.
  */
-export async function makeRecoveryLink(sql: Sql, id: string, onSent?: (tx: Tx, r: RecoveryRow) => Promise<void>): Promise<SendOutcome> {
+export async function makeRecoveryLink(sql: Sql, id: string, onSent?: (tx: Tx, r: RecoveryRow) => Promise<unknown>): Promise<SendOutcome> {
   return sql.begin(async (tx) => {
     const [row] = await tx<RecoveryRow[]>`SELECT * FROM tenant_recoveries WHERE id = ${id} FOR UPDATE`;
     if (!row || row.sent_at || row.cancelled_at) return { sent: false as const, why: "gone" as const };

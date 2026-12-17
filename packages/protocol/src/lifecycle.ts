@@ -45,8 +45,6 @@ export const TenantLifecycleFields = {
 export const TenantLifecyclePatch = {
   /** With `status: "suspended"`; kept while suspended, cleared on reactivation. */
   suspensionReason: SuspensionReason,
-  /** `null` removes the ceiling. */
-  dailyTokenCeiling: DailyTokenCeiling.nullable(),
 };
 
 /** DELETE /v1/platform/tenants/{id}: the organisation's name typed again, and why. */
@@ -102,8 +100,8 @@ export type Recovery = z.infer<typeof Recovery>;
 export const RecoveryList = z.object({ items: z.array(Recovery) });
 
 /**
- * The organisation's ceiling as its own people see it (read-only, set by the provider). What was used against it is
- * the usage meter's (its own route).
+ * An organisation's daily token ceiling: set by the provider with PUT /v1/platform/tenants/{id}/token-ceiling (`null`
+ * removes it), read by the organisation's own people. What was used against it is the usage meter's (its own route).
  */
 export const TokenCeilingView = z.object({
   /** null = the provider set none. */

@@ -1,14 +1,18 @@
 /**
  * An organization's lifecycle through the platform API (1.0.55): suspension with a reason, which stops its queued jobs
  * and its answers in progress; the deletion scheduled days ahead with the name typed again, cancellable until then and
- * carried out by the job; the recovery of access by e-mail after a wait; and the daily token ceiling as a value.
+ * carried out by the job; the recovery of access by e-mail after a wait; the daily token ceiling; and the platform
+ * organization, which none of these reaches.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTenant } from "../src/db/store.js";
 import { JobWorker, enqueueJob, type JobRow } from "../src/knowledge/jobs.js";
 import { createLogger } from "../src/lib/log.js";
+import { recordUsage } from "../src/lib/usageEvents.js";
 import { runDueDeletions, sendDueRecoveries } from "../src/platform/lifecycleJobs.js";
+import { ensurePlatformOrganization } from "../src/platform/organization.js";
 import { approveRecovery } from "../src/platform/recovery.js";
+import { tokenCeilingReached } from "../src/platform/tokenCeiling.js";
 import { consoleApp, type ConsoleApp } from "./fixtures/consoleApp.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -33,6 +37,10 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
   };
   const actions = async (tenantId: string) =>
     (await t.sql<{ action: string }[]>`SELECT action FROM audit_log WHERE tenant_id = ${tenantId} ORDER BY at, id`).map((r) => r.action);
+  /** The platform log's entries about a customer (they outlive it), as `action by actor`. */
+  const platformLog = async (tenantId: string) =>
+    (await t.sql<{ action: string; actor_type: string; actor_name: string }[]>`
+      SELECT action, actor_type, actor_name FROM audit_log WHERE about_tenant_id = ${tenantId} ORDER BY at, id`).map((r) => `${r.action} by ${r.actor_type}:${r.actor_name}`);
   /** Lets the background e-mails go out. */
   const settle = () => new Promise((r) => setTimeout(r, 50));
 
@@ -119,7 +127,7 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       const before = Date.now();
       const scheduled = await del({ confirmName: "Comune di esempio D", reason: "Contract ended" });
       expect(scheduled.status).toBe(202);
-      expect(scheduled.body.deletion).toMatchObject({ reason: "Contract ended", requestedBy: "platform token" });
+      expect(scheduled.body.deletion).toMatchObject({ reason: "Contract ended", requestedBy: "platform operator" });
       const days = (Date.parse(scheduled.body.deletion.scheduledFor) - before) / 86_400_000;
       expect(days).toBeGreaterThan(6.99);
       expect(days).toBeLessThan(7.01);
@@ -154,23 +162,61 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       expect((await platform("GET", `/tenants/${id}`)).status).toBe(404);
       expect((await platform("GET", `/tenants/${kept.id}`)).body).toMatchObject({ status: "suspended", deletion: null });
       expect(await actions(id)).toEqual([]);
+      // The platform log keeps the schedule and the deletion, which the job carried out.
+      expect(await platformLog(id)).toEqual(expect.arrayContaining(["tenant.deletion-schedule by system:platform operator", "tenant.delete by system:scheduled job"]));
+    });
+  });
+
+  describe("the platform organization", () => {
+    it("is never suspended, deleted, recovered or limited through these routes", async () => {
+      const own = await ensurePlatformOrganization(t.sql);
+      expect((await platform("DELETE", `/tenants/${own.id}`, { confirmName: own.name, reason: "r" })).status).toBe(404);
+      expect((await platform("DELETE", `/tenants/${own.id}/deletion`)).status).toBe(404);
+      expect((await platform("GET", `/tenants/${own.id}/recoveries`)).status).toBe(404);
+      expect((await platform("POST", `/tenants/${own.id}/recoveries`, { email: "x@example.org", reason: "r", ticket: "t" })).status).toBe(404);
+      expect((await platform("PUT", `/tenants/${own.id}/token-ceiling`, { dailyTokenCeiling: 10 })).status).toBe(404);
+      expect((await t.sql`SELECT daily_token_ceiling, deletion_scheduled_for FROM tenants WHERE id = ${own.id}`)[0]).toEqual({ daily_token_ceiling: null, deletion_scheduled_for: null });
     });
   });
 
   describe("daily token ceiling", () => {
     it("is set by the platform, shown to the organization, and recorded", async () => {
       const { id, owner } = await organisation("Comune di esempio G");
+      const ceiling = (body: unknown) => platform("PUT", `/tenants/${id}/token-ceiling`, body);
       expect((await platform("GET", `/tenants/${id}`)).body.dailyTokenCeiling).toBeNull();
-      expect((await platform("PATCH", `/tenants/${id}`, { dailyTokenCeiling: 0 })).status).toBe(400);
-      expect((await platform("PATCH", `/tenants/${id}`, { dailyTokenCeiling: 1.5 })).status).toBe(400);
-      expect((await platform("PATCH", `/tenants/${id}`, { dailyTokenCeiling: 500_000 })).body.dailyTokenCeiling).toBe(500_000);
+      expect((await ceiling({ dailyTokenCeiling: 0 })).status).toBe(400);
+      expect((await ceiling({ dailyTokenCeiling: 1.5 })).status).toBe(400);
+      expect((await ceiling({})).status).toBe(400);
+      expect((await ceiling({ dailyTokenCeiling: 500_000 })).body.dailyTokenCeiling).toBe(500_000);
       expect((await t.call(owner.token, "GET", "/usage/ceiling")).body).toEqual({ dailyTokenCeiling: 500_000 });
-      // Read-only for the organization: its own API has no way to change it.
+      // Only its own route (platform:limits.write) sets it: the tenant's PATCH and the organization's own API do not.
+      await platform("PATCH", `/tenants/${id}`, { dailyTokenCeiling: 7 });
       await t.call(owner.token, "PATCH", "/settings", { dailyTokenCeiling: 9_000_000 });
       expect((await platform("GET", `/tenants/${id}`)).body.dailyTokenCeiling).toBe(500_000);
-      expect((await platform("PATCH", `/tenants/${id}`, { dailyTokenCeiling: null })).body.dailyTokenCeiling).toBeNull();
-      const [row] = await t.sql<{ changes: unknown }[]>`SELECT changes FROM audit_log WHERE tenant_id = ${id} AND action = 'tenant.update' ORDER BY at LIMIT 1`;
-      expect(row!.changes).toEqual({ dailyTokenCeiling: 500_000 });
+      expect((await ceiling({ dailyTokenCeiling: null })).body.dailyTokenCeiling).toBeNull();
+      const rows = await t.sql<{ changes: unknown }[]>`SELECT changes FROM audit_log WHERE tenant_id = ${id} AND action = 'tenant.token-ceiling' ORDER BY at, id`;
+      expect(rows.map((r) => r.changes)).toEqual([{ dailyTokenCeiling: 500_000, was: null }, { dailyTokenCeiling: null, was: 500_000 }]);
+      expect(await platformLog(id)).toEqual(expect.arrayContaining(["tenant.token-ceiling by system:platform operator"]));
+    });
+
+    it("is reached by every model token of the UTC day, every site together, the cache's included", async () => {
+      const { id } = await organisation("Comune di esempio K");
+      const other = await organisation("Comune di esempio L");
+      const use = (tenantId: string, unit: "input" | "output" | "cache_read" | "cache_write", quantity: number, at?: Date) =>
+        recordUsage(t.sql, [{ tenantId, source: "answer", unit, quantity, ...(at ? { at } : {}) }]);
+      await use(id, "input", 400);
+      expect(await tokenCeilingReached(t.sql, id)).toBeNull();
+      await platform("PUT", `/tenants/${id}/token-ceiling`, { dailyTokenCeiling: 1000 });
+      await use(id, "output", 300);
+      await use(id, "cache_read", 200);
+      // An earlier day's use and another organization's do not count.
+      await use(id, "input", 5000, new Date(Date.now() - 86_400_000 * 2));
+      await use(other.id, "input", 5000);
+      expect(await tokenCeilingReached(t.sql, id)).toBeNull();
+      await use(id, "cache_write", 100);
+      expect(await tokenCeilingReached(t.sql, id)).toEqual({ ceiling: 1000, used: 1000 });
+      // The platform's 30-day figure reads every token read as input, the cache's included.
+      expect((await platform("GET", `/tenants/${id}`)).body.usage).toMatchObject({ inputTokens: 400 + 200 + 100 + 5000, outputTokens: 300 });
     });
   });
 
@@ -187,7 +233,7 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       const before = Date.now();
       const r = await start({ ...base, email: owner.email.toUpperCase() });
       expect(r.status).toBe(201);
-      expect(r.body).toMatchObject({ status: "waiting", email: owner.email, newAddress: false, requestedBy: "platform token", approvedBy: "platform token" });
+      expect(r.body).toMatchObject({ status: "waiting", email: owner.email, newAddress: false, requestedBy: "platform operator", approvedBy: "platform operator" });
       expect(JSON.stringify(r.body)).not.toMatch(/token=|set-password/);
       const hours = (Date.parse(r.body.sendAfter) - before) / 3_600_000;
       expect(hours).toBeGreaterThan(23.99);
@@ -218,6 +264,14 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       expect((await t.auth("/auth/password-link/check", { token })).body).toMatchObject({ email: owner.email, purpose: "invite" });
       expect((await platform("GET", `/tenants/${id}/recoveries`)).body.items[0]).toMatchObject({ id: again.body.id, status: "sent" });
       expect(await actions(id)).toEqual(expect.arrayContaining(["tenant.recovery-start", "recoveries.cancel", "tenant.recovery-link"]));
+      // The platform log names who did each: the operator, the organization's owner, the job.
+      expect(await platformLog(id)).toEqual(
+        expect.arrayContaining([
+          "tenant.recovery-start by system:platform operator",
+          `tenant.recovery-cancel by user:${owner.email}`,
+          "tenant.recovery-link by system:scheduled job",
+        ]),
+      );
     });
 
     it("needs a second named operator for a new address, then makes a new owner", async () => {

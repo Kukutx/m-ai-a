@@ -1,18 +1,20 @@
 /**
  * An organization's lifecycle through the platform API (1.0.55): its deletion scheduled days ahead with the name typed
- * again, cancellable until then; the recovery of access when no owner can sign in; and, for the organization's own
- * people, the recoveries in progress (to cancel one) and the daily token ceiling the provider set.
- * Suspension (with its reason) and the ceiling are written with PATCH /v1/platform/tenants/{id} (platform.ts).
+ * again, cancellable until then; the recovery of access when no owner can sign in; its daily token ceiling; and, for
+ * the organization's own people, the recoveries in progress (to cancel one) and the ceiling the provider set.
+ * Suspension (with its reason) is written with PATCH /v1/platform/tenants/{id} (platform.ts). The platform
+ * organization is never one of these customers: it answers 404, as in platform.ts.
  */
 import type { Context, Hono } from "hono";
 import { RecoveryInput, RecoveryList, Recovery, Tenant, TenantDeletionInput, TokenCeilingView } from "@m-ai-a/protocol";
 import { inBackground } from "../../lib/background.js";
 import { badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
 import { trySend } from "../../lib/mail.js";
-import { lifecycleLog } from "../../platform/lifecycleLog.js";
+import { activeTraceIds } from "../../lib/telemetry.js";
+import { recordPlatformLog, writePlatformEntry } from "../../platform/log.js";
 import { lifecycleMailText, type LifecycleMail } from "../../platform/lifecycleMail.js";
 import { approveRecovery, cancelRecovery, getRecovery, listRecoveries, startRecovery, toRecovery, type Acting, type RecoveryRow } from "../../platform/recovery.js";
-import { cancelDeletion, getTenant, scheduleDeletion, toTenant } from "../../platform/tenants.js";
+import { cancelDeletion, getTenant, scheduleDeletion, toTenant, updateTenant } from "../../platform/tenants.js";
 import { actorName, param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
@@ -35,10 +37,16 @@ export function mailOwners(s: Services, tenantId: string, m: LifecycleMail): voi
   });
 }
 
-/** Who calls the platform API. Until named operators exist, the installation's shared token. */
+/** Who calls the platform API: a named operator, a platform key or the shared token (platformAuth). */
 export function acting(c: Context<AppEnv>): Acting {
-  const op = (c.get as (k: string) => unknown)("operator") as { kind: string; id: string | null; name: string } | undefined;
-  return op ? { kind: op.kind, id: op.id, name: op.name } : { kind: "token", id: null, name: "platform token" };
+  const op = c.get("operator");
+  return { kind: op.kind, id: op.id, name: op.name };
+}
+
+/** A customer organization, never the platform organization. */
+async function customerTenant(sql: Services["sql"], id: string) {
+  const t = await getTenant(sql, id);
+  return t && t.kind !== "platform" ? t : null;
 }
 
 const consoleUrl = (s: Services) => `${s.cfg.PUBLIC_BASE_URL.replace(/\/+$/, "")}/admin/`;
@@ -65,13 +73,13 @@ export function platformLifecycleRoutes(app: Hono<AppEnv>, s: Services): void {
         "is (400, `reason: name_mismatch`); `reason` is kept with the schedule. 409 `tenant_active` when it is not suspended, `deletion_scheduled` when " +
         "one is already scheduled. Its owners are e-mailed; the schedule is written to the tenant's audit log and to the platform log, and the deletion " +
         "itself to the platform log, which outlives the tenant. Before 1.0.55 this call deleted at once and took no body.",
-      auth: "platform", body: TenantDeletionInput, response: { status: 202, schema: Tenant },
+      auth: "platform", permission: "platform:tenants.delete", body: TenantDeletionInput, response: { status: 202, schema: Tenant },
     },
     async (c, { body }) => {
       const id = param(c, "id");
       const by = acting(c);
       const r = await scheduleDeletion(sql, id, { confirmName: body.confirmName, reason: body.reason, requestedBy: by.name, days: cfg.TENANT_DELETION_DAYS }, (tx, t) =>
-        lifecycleLog(tx, c, { action: "tenant.deletion-schedule", status: 202, tenantId: id, changes: { reason: body.reason, scheduledFor: t.deletion_scheduled_for?.toISOString() ?? null } }),
+        recordPlatformLog(tx, c, { action: "tenant.deletion-schedule", status: 202, tenantId: id, changes: { reason: body.reason, scheduledFor: t.deletion_scheduled_for?.toISOString() ?? null } }),
       );
       if (r === "not_found") throw notFound("tenant");
       if (r === "active") throw conflictBecause("suspend the tenant before deleting it", "tenant_active");
@@ -85,12 +93,12 @@ export function platformLifecycleRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "delete", path: "/v1/platform/tenants/{id}/deletion", tag: T, summary: "Cancel a tenant's scheduled deletion",
       description: "The tenant stays suspended. 409 `no_deletion` when none is scheduled. Its owners are e-mailed; written to both logs.",
-      auth: "platform", response: { status: 200, schema: Tenant },
+      auth: "platform", permission: "platform:tenants.write", response: { status: 200, schema: Tenant },
     },
     async (c) => {
       const id = param(c, "id");
       const r = await cancelDeletion(sql, id, (tx, _t, was) =>
-        lifecycleLog(tx, c, { action: "tenant.deletion-cancel", status: 200, tenantId: id, changes: { scheduledFor: was.toISOString(), by: acting(c).name } }),
+        recordPlatformLog(tx, c, { action: "tenant.deletion-cancel", status: 200, tenantId: id, changes: { scheduledFor: was.toISOString(), by: acting(c).name } }),
       );
       if (r === "not_found") throw notFound("tenant");
       if (r === null) throw conflictBecause("no deletion is scheduled for this tenant", "no_deletion");
@@ -101,10 +109,10 @@ export function platformLifecycleRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "get", path: "/v1/platform/tenants/{id}/recoveries", tag: R, summary: "A tenant's recoveries of access", auth: "platform",
-      response: { status: 200, schema: RecoveryList },
+      permission: "platform:recovery", response: { status: 200, schema: RecoveryList },
     },
     async (c) => {
-      const t = await getTenant(sql, param(c, "id"));
+      const t = await customerTenant(sql, param(c, "id"));
       if (!t) throw notFound("tenant");
       return c.json({ items: (await listRecoveries(sql, t.id)).map(toRecovery) });
     });
@@ -118,14 +126,14 @@ export function platformLifecycleRoutes(app: Hono<AppEnv>, s: Services): void {
         "record, as a new owner, once a second operator approved it (`POST /v1/platform/recoveries/{id}/approve`) and the same wait passed. Every owner " +
         "is e-mailed at once and may cancel it in the console until then. One open recovery per tenant (409 `recovery_open`). Needs e-mail on the " +
         "server (409 `mail_off`) and passwords allowed in the organization (409 `passwords_off`). A person's second factor is not reset here.",
-      auth: "platform", body: RecoveryInput, response: { status: 201, schema: Recovery },
+      auth: "platform", permission: "platform:recovery", body: RecoveryInput, response: { status: 201, schema: Recovery },
     },
     async (c, { body }) => {
       const id = param(c, "id");
       if (!s.mailer.configured) throw conflictBecause("recovery sends its link by e-mail: set up e-mail on this server first (SMTP_URL, MAIL_FROM)", "mail_off");
       const by = acting(c);
       const r = await startRecovery(sql, id, body, by, cfg.TENANT_RECOVERY_WAIT_HOURS, (tx, row) =>
-        lifecycleLog(tx, c, { action: "tenant.recovery-start", status: 201, tenantId: id, target: { type: "recovery", id: row.id }, changes: recoveryChanges(row) }),
+        recordPlatformLog(tx, c, { action: "tenant.recovery-start", status: 201, tenantId: id, target: { type: "recovery", id: row.id }, changes: recoveryChanges(row) }),
       );
       if (typeof r === "string") throw RECOVERY_REFUSALS[r]!();
       const t = (await getTenant(sql, id))!;
@@ -142,14 +150,14 @@ export function platformLifecycleRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Only a named operator other than the one who started it (403 `second_operator_required`; a platform key or the shared token never approves). " +
         "The wait starts now. 409 `not_awaiting` when it is not waiting for an approval.",
-      auth: "platform", response: { status: 200, schema: Recovery },
+      auth: "platform", permission: "platform:recovery", response: { status: 200, schema: Recovery },
     },
     async (c) => {
       const before = await getRecovery(sql, param(c, "id"));
       if (!before) throw notFound("recovery");
       const by = acting(c);
       const r = await approveRecovery(sql, before.id, by, cfg.TENANT_RECOVERY_WAIT_HOURS, (tx, row) =>
-        lifecycleLog(tx, c, { action: "tenant.recovery-approve", status: 200, tenantId: row.tenant_id, target: { type: "recovery", id: row.id }, changes: { sendAfter: row.send_after?.toISOString() ?? null, by: by.name } }),
+        recordPlatformLog(tx, c, { action: "tenant.recovery-approve", status: 200, tenantId: row.tenant_id, target: { type: "recovery", id: row.id }, changes: { sendAfter: row.send_after?.toISOString() ?? null, by: by.name } }),
       );
       if (r === "not_found") throw notFound("recovery");
       if (r === "not_awaiting") throw conflictBecause("this recovery is not waiting for an approval", "not_awaiting");
@@ -162,18 +170,34 @@ export function platformLifecycleRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "post", path: "/v1/platform/recoveries/{id}/cancel", tag: R, summary: "Cancel a recovery of access",
       description: "409 `not_open` once its link was sent or it was cancelled.",
-      auth: "platform", response: { status: 200, schema: Recovery },
+      auth: "platform", permission: "platform:recovery", response: { status: 200, schema: Recovery },
     },
     async (c) => {
       const by = acting(c);
       const r = await cancelRecovery(sql, param(c, "id"), by.name, {
-        onCancelled: (tx, row) => lifecycleLog(tx, c, { action: "tenant.recovery-cancel", status: 200, tenantId: row.tenant_id, target: { type: "recovery", id: row.id }, changes: { by: by.name } }),
+        onCancelled: (tx, row) => recordPlatformLog(tx, c, { action: "tenant.recovery-cancel", status: 200, tenantId: row.tenant_id, target: { type: "recovery", id: row.id }, changes: { by: by.name } }),
       });
       if (r === "not_found") throw notFound("recovery");
       if (r === "not_open") throw conflictBecause("this recovery is no longer open", "not_open");
       const t = await getTenant(sql, r.tenant_id);
       if (t) mailOwners(s, r.tenant_id, { kind: "recovery-cancelled", organisation: t.name, by: by.name, email: r.email });
       return c.json(toRecovery(r));
+    });
+
+  route(app, {
+      method: "put", path: "/v1/platform/tenants/{id}/token-ceiling", tag: T, summary: "Set a tenant's daily token ceiling",
+      description:
+        "Model tokens per UTC day for the whole organization, every site together, counted as a site's daily token budget counts them " +
+        "(`null` removes it; off by default). The organization's people see it (GET /v1/admin/usage/ceiling). Written to both logs " +
+        "(`tenant.token-ceiling`).",
+      auth: "platform", permission: "platform:limits.write", body: TokenCeilingView, response: { status: 200, schema: Tenant },
+    },
+    async (c, { body }) => {
+      const before = await customerTenant(sql, param(c, "id"));
+      if (!before) throw notFound("tenant");
+      const t = (await updateTenant(sql, before.id, { dailyTokenCeiling: body.dailyTokenCeiling }))!;
+      await recordPlatformLog(sql, c, { action: "tenant.token-ceiling", status: 200, tenantId: t.id, changes: { dailyTokenCeiling: body.dailyTokenCeiling, was: before.daily_token_ceiling } });
+      return c.json(toTenant(t));
     });
 
   // The organization's own people: the recoveries the provider started, to cancel one, and the provider's ceiling.
@@ -192,11 +216,32 @@ export function platformLifecycleRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c) => {
       const tenantId = c.get("tenantId");
+      const actor = c.get("actor");
       const who = actorName(c) ?? "an administrator";
+      const ids = activeTraceIds();
       const r = await cancelRecovery(sql, param(c, "id"), who, {
         tenantId,
-        // The organization's own log gets the admin API's entry (recoveries.cancel); the platform log gets this one.
-        onCancelled: (tx, row) => lifecycleLog(tx, c, { action: "tenant.recovery-cancel", status: 200, tenantId, target: { type: "recovery", id: row.id }, changes: { by: who }, customerLog: false }),
+        // The organization's own log gets the admin API's entry (recoveries.cancel); the platform log gets this one,
+        // named after the organization's person who cancelled.
+        onCancelled: (tx, row) =>
+          writePlatformEntry(tx, {
+            aboutTenantId: tenantId,
+            actor_type: actor.type,
+            actor_id: actor.id,
+            actor_name: actor.type === "user" ? (actor.email ?? actor.name) : actor.name,
+            action: "tenant.recovery-cancel",
+            method: c.req.method,
+            route: "/v1/admin/settings/recoveries/{id}/cancel",
+            target_type: "recovery",
+            target_id: row.id,
+            status: 200,
+            ip: c.get("clientAddress") ?? null,
+            user_agent: c.req.header("user-agent")?.slice(0, 300) ?? null,
+            request_id: c.get("requestId") ?? null,
+            trace_id: "trace_id" in ids ? ids.trace_id : null,
+            changes: { by: who },
+            support_grant_id: actor.grantId ?? null,
+          }),
       });
       if (r === "not_found") throw notFound("recovery");
       if (r === "not_open") throw conflictBecause("this recovery is no longer open", "not_open");

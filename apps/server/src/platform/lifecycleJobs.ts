@@ -7,7 +7,7 @@ import { LINK_SECONDS } from "../auth/limits.js";
 import { linkUrl } from "../auth/links.js";
 import type { Services } from "../http/env.js";
 import { trySend } from "../lib/mail.js";
-import { lifecycleLog } from "./lifecycleLog.js";
+import { recordPlatformLog } from "./log.js";
 import { lifecycleMailText } from "./lifecycleMail.js";
 import { dueRecoveries, endUnsendable, makeRecoveryLink, unsend } from "./recovery.js";
 import { deleteTenant, dueDeletions } from "./tenants.js";
@@ -21,7 +21,7 @@ export async function runDueDeletions(s: JobServices): Promise<number> {
     const r = await deleteTenant(s.sql, t.id, {
       due: true,
       // In the deleting transaction, before the organization's rows go: the platform log's entry outlives them.
-      beforeDelete: (tx, row) => lifecycleLog(tx, null, { action: "tenant.delete", status: 200, tenantId: row.id, changes: { name: row.name }, customerLog: false }),
+      beforeDelete: (tx, row) => recordPlatformLog(tx, null, { action: "tenant.delete", status: 200, tenantId: row.id, changes: { name: row.name }, customerLog: false }),
     });
     if (r === "deleted") {
       n++;
@@ -42,7 +42,7 @@ export async function sendDueRecoveries(s: JobServices): Promise<number> {
       continue;
     }
     const out = await makeRecoveryLink(s.sql, id, (tx, row) =>
-      lifecycleLog(tx, null, { action: "tenant.recovery-link", status: 200, tenantId: row.tenant_id, target: { type: "recovery", id: row.id }, changes: { email: row.email, newAddress: row.new_address } }),
+      recordPlatformLog(tx, null, { action: "tenant.recovery-link", status: 200, tenantId: row.tenant_id, target: { type: "recovery", id: row.id }, changes: { email: row.email, newAddress: row.new_address } }),
     );
     if (!out.sent) {
       if (out.why !== "gone" && out.why !== "not_due") {

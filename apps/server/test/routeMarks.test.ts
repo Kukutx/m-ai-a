@@ -51,6 +51,7 @@ const EXEMPT: Record<string, string> = {
   "PATCH /v1/platform/tenants/{id}": "an organisation's name, reference or status: no credential",
   "DELETE /v1/platform/tenants/{id}/deletion": "cancels an organisation's scheduled deletion: no credential",
   "POST /v1/platform/recoveries/{id}/cancel": "cancels a recovery of access: takes a way in away",
+  "PUT /v1/platform/tenants/{id}/token-ceiling": "a limit on an organisation's use: no credential",
   "PATCH /v1/platform/vendor": "the vendor's details: no credential",
   "PATCH /v1/platform/sign-in-page": "the sign-in page's texts, images and provider: no credential",
   "PATCH /v1/platform/console-theme": "the consoles' theme: no credential",
