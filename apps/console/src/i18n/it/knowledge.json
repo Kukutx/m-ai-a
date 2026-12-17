@@ -341,5 +341,6 @@
   "Enter the address without them (Edit): a site that needs a sign-in cannot be read this way.": "Inserisci l'indirizzo senza di essi (Modifica): un sito che richiede l'accesso non si può leggere in questo modo.",
   "The address, or one the site sent the sync on to, is not a web address (http or https).": "L'indirizzo, o uno a cui il sito ha rimandato, non è un indirizzo web (http o https).",
   "URL (optional)": "URL (facoltativo)",
-  "Choose one or more files.": "Scegli uno o più file."
+  "Choose one or more files.": "Scegli uno o più file.",
+  "It already reads these answers.": "Legge già queste risposte."
 }

@@ -14,10 +14,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { VERIFIED_ANSWER_MAX, VERIFIED_QUESTION_MAX, type Assistant, type KnowledgeSource, type VerifiedAnswer } from "@m-ai-a/protocol";
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
-import { Checkbox } from "@m-ai-a/ui/components/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
-import { Label } from "@m-ai-a/ui/components/label";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, AlertTriangle } from "lucide-react";
@@ -25,9 +23,10 @@ import { answerFor, firstQuestion, mergeLines, VISITOR_WORDS } from "../../../kn
 import { api } from "../../../session/api";
 import { useQueryKey, useSession } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
+import { CheckField } from "../../../shell/form";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { useTestSets } from "../../../testSets";
-import { AreaField, focusRefused, labelsIn, refusedOf, SelectField } from "../fields";
+import { AreaField, focusRefused, labelsIn, refusedOf, SelectField } from "../../../shell/formFields";
 
 const FORM = "verify";
 const NEW = "";
@@ -192,7 +191,7 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
               {t("Loading…")}
             </div>
           ) : (
-            <form id="verify-form" ref={box} className="flex flex-col gap-4" onSubmit={(e) => void submit(e)}>
+            <form id="verify-form" ref={box} className="flex flex-col gap-6" onSubmit={(e) => void submit(e)}>
               <SelectField
                 form={FORM}
                 path="sourceId"
@@ -238,19 +237,17 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
               {assistants.data?.length ? (
                 <FieldSet>
                   <FieldLegend variant="label">{t("Used by")}</FieldLegend>
-                  <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-3">
                     {assistants.data.map((a) => (
-                      <div key={a.id} className="flex items-center gap-2">
-                        <Checkbox
-                          id={`verify-use-${a.id}`}
-                          checked={uses(a)}
-                          disabled={reads(a)}
-                          onCheckedChange={(v) => setChosen((c) => ({ ...c, [a.id]: v === true }))}
-                        />
-                        <Label variant="option" htmlFor={`verify-use-${a.id}`}>
-                          {a.name}
-                        </Label>
-                      </div>
+                      <CheckField
+                        key={a.id}
+                        id={`verify-use-${a.id}`}
+                        label={a.name}
+                        checked={uses(a)}
+                        disabled={reads(a)}
+                        reason={reads(a) ? t("It already reads these answers.") : undefined}
+                        onChange={(v) => setChosen((c) => ({ ...c, [a.id]: v }))}
+                      />
                     ))}
                   </div>
                 </FieldSet>
