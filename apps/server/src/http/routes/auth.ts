@@ -43,6 +43,7 @@ import {
   ssoReady,
   wouldLeaveNoSsoOwner,
 } from "../../auth/localPasswords.js";
+import { openLinks } from "../../auth/links.js";
 import { authorizationUrl, completeLogin, discover, newAuthRequest, OidcError, type AuthRequest } from "../../auth/oidc.js";
 import { canManageRole, permissionsOf, requireOwner, scopable, sitesOf, widensSites } from "../../auth/permissions.js";
 import { recordAudit } from "../../lib/audit.js";
@@ -316,7 +317,9 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c) => {
       const users = await listUsers(sql, c.get("tenantId"));
       const held = await signIns(s).heldUsers(users);
-      return c.json(users.map((u) => toConsoleUser({ ...u, held: held.has(u.id) })));
+      // Whose invitation or reset link still works, and until when: a new link ends it, so the page says so.
+      const links = await openLinks(sql, users.map((u) => u.id));
+      return c.json(users.map((u) => ({ ...toConsoleUser({ ...u, held: held.has(u.id) }), passwordLink: links.get(u.id) ?? null })));
     });
 
   route(app, {
