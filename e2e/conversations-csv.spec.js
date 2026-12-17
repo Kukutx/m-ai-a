@@ -28,7 +28,7 @@ test("the CSV export keeps the columns and values of 1.0.53", async ({ page }) =
     page.waitForEvent("download"),
     page.getByRole("group", { name: "Export the last 30 days:" }).getByRole("button", { name: "CSV", exact: true }).click(),
   ]);
-  const lines = readFileSync(await csv.path(), "utf8").replace(/^﻿/, "").split("\r\n");
+  const lines = readFileSync(await csv.path(), "utf8").replace(/^\uFEFF/, "").split("\r\n");
   expect(lines[0]).toBe('"Conversation","Visitor","When","Written by","Message","Rating","Comment"');
   const cells = (line) => line.slice(1, -1).split('","');
   const asked = lines.map(cells).find((c) => c[4] === question);
