@@ -2934,7 +2934,7 @@
 "Tick \"Approved for confidential data\" first.": "请先勾选“获准处理机密数据”。",
 "Server address": "服务器地址",
 "Where the server answers the OpenAI-style API, usually ending in /v1. Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them.": "服务器提供 OpenAI 风格 API 的地址，通常以 /v1 结尾。私有网络地址（如 192.168.… 或 localhost）只有在服务器维护人员允许后才能使用。",
-"Only for small local models; leave empty otherwise.": "仅用于小型本地模型，否则请留空。",
+"In tokens; only for small local models.": "以 token 计；仅用于小型本地模型。",
 "The model can see images": "模型能看图片",
 "Visitors may attach screenshots.": "访客可以附上截图。",
 "Reachable from this server, not from your browser: in Docker, localhost is the container itself.": "要从服务器能访问到，而不是从你的浏览器：在 Docker 中，localhost 指容器本身。",
@@ -2983,5 +2983,8 @@
 "Description (optional)": "描述（可选）",
 "Must not include (optional)": "不得包含（可选）",
 "Must cite (optional)": "必须引用（可选）",
-"Client secret (optional)": "客户端密钥（可选）"
+"Client secret (optional)": "客户端密钥（可选）",
+"Context window (optional)": "上下文窗口（可选）",
+"API key (optional)": "API 密钥（可选）",
+"A field left empty shows the main text.": "留空的字段显示主文本。"
 }

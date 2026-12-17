@@ -627,12 +627,14 @@ function modelForm(x, names, markings, first, taken = []) {
   // ---- the key, the address and what depends on the kind of server
   const keyField = field(tx("API key"), f.apiKey);
   const urlField = field(tx("Server address"), f.baseUrl, null, tx("Where the server answers the OpenAI-style API, usually ending in /v1. Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them."));
-  const ctxField = field(tx("Context window (tokens)"), f.contextTokens, tx("Only for small local models; leave empty otherwise."));
+  const ctxField = field(tx("Context window (optional)"), f.contextTokens, tx("In tokens; only for small local models."));
   const vision = check(f.vision, tx("The model can see images"), tx("Visitors may attach screenshots."));
   const applyPreset = (fromUser) => {
     const p = preset;
     const claude = p.provider === "anthropic";
     urlField.hidden = claude;
+    // An OpenAI-style model needs its server's address (the server refuses one without it).
+    f.baseUrl.required = !claude;
     ctxField.hidden = claude;
     // Claude models always see images.
     vision.hidden = claude;
@@ -656,6 +658,8 @@ function modelForm(x, names, markings, first, taken = []) {
             : tx("Only if the server asks for one. Stored encrypted."),
     );
     f.apiKey.required = p.key === "required" && !x?.hasApiKey;
+    // Optional where the provider needs none or a key is saved already: its label says so (form pattern rule 5).
+    keyField.fmParts.name.textContent = f.apiKey.required ? tx("API key") : tx("API key (optional)");
     const saved = x && presetOf(x) === p ? x.model : null;
     offer(p.models ?? [], fromUser ? null : saved);
   };

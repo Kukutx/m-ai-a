@@ -2934,7 +2934,7 @@
 "Tick \"Approved for confidential data\" first.": "Prima spunta «Autorizzato ai dati riservati».",
 "Server address": "Indirizzo del server",
 "Where the server answers the OpenAI-style API, usually ending in /v1. Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them.": "L'indirizzo a cui il server offre l'API in stile OpenAI; di solito termina con /v1. Gli indirizzi di una rete privata (come 192.168.… o localhost) funzionano solo se chi gestisce il server li ha consentiti.",
-"Only for small local models; leave empty otherwise.": "Solo per piccoli modelli locali; altrimenti lascia vuoto.",
+"In tokens; only for small local models.": "In token; solo per piccoli modelli locali.",
 "The model can see images": "Il modello vede le immagini",
 "Visitors may attach screenshots.": "I visitatori possono allegare screenshot.",
 "Reachable from this server, not from your browser: in Docker, localhost is the container itself.": "Deve essere raggiungibile dal server, non dal tuo browser: in Docker, localhost è il container stesso.",
@@ -2983,5 +2983,8 @@
 "Description (optional)": "Descrizione (facoltativa)",
 "Must not include (optional)": "Non deve contenere (facoltativo)",
 "Must cite (optional)": "Deve citare (facoltativo)",
-"Client secret (optional)": "Segreto client (facoltativo)"
+"Client secret (optional)": "Segreto client (facoltativo)",
+"Context window (optional)": "Finestra di contesto (facoltativa)",
+"API key (optional)": "Chiave API (facoltativa)",
+"A field left empty shows the main text.": "Un campo lasciato vuoto mostra il testo principale."
 }
