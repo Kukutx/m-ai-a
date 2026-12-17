@@ -494,32 +494,46 @@ maintenance window.
 ### Rows linked across organizations
 
 From 1.0.55 the database itself refuses a row that points to a row of another
-organization (migration 073): a message whose conversation, a conversation
-whose widget, a passage whose document belongs to another organization, and
-so on for the 35 links between two tables of one organization. A database that
-already holds such a row, which only a defect could have written, stops the
-upgrade at start-up with nothing changed, naming each link and how many rows
-it has. Before upgrading to 1.0.55 or later, list those rows with
-[`deploy/check-tenant-links.sql`](../deploy/check-tenant-links.sql). It only
-reads, runs on any version and takes seconds:
+organization through one of the 35 links between two tables of one
+organization that migration 073 keys: a message whose conversation, a
+conversation whose widget, a passage whose document belongs to another
+organization, and so on. A database that already holds such a row, which only
+a defect could have written, stops the upgrade at start-up with nothing
+changed. Before upgrading to 1.0.55 or later, list those rows with
+[`deploy/check-tenant-links.sql`](../deploy/check-tenant-links.sql), from the
+release you upgrade to. It only reads, runs on any version and takes seconds.
+It needs PostgreSQL built with libxml, as the official images and the
+distributions' packages are:
 
 ```sh
-curl -fsSL -o check-tenant-links.sql https://raw.githubusercontent.com/Kukutx/m-ai-a/main/deploy/check-tenant-links.sql
-psql "$DATABASE_URL" -f check-tenant-links.sql
+curl -fsSL -o /tmp/check-tenant-links.sql https://raw.githubusercontent.com/Kukutx/m-ai-a/v1.0.55/deploy/check-tenant-links.sql
+psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f /tmp/check-tenant-links.sql
 # Docker Compose, in /opt/m-ai-a:
-sudo docker compose exec -T db sh -c 'psql -U postgres -d "$POSTGRES_DB"' < check-tenant-links.sql
+sudo docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U postgres -d "$POSTGRES_DB"' < /tmp/check-tenant-links.sql
 ```
 
 With another SQL client, run the file as it is in the server's database. The
-last line is the result: `ready: no row to fix in 35 links` means the upgrade
-can go ahead. Each other line is a row to fix: the link
+last line of the table is the result (psql then prints `ROLLBACK`, which only
+ends the check's read-only transaction): `ready: no row to fix in the 35 links
+073 keys` means the upgrade can go ahead; `not an m-ai-a database` means it ran
+in another database. Each other line is a row: the link
 (`messages.conversation_id -> conversations`), the row's key, its
-organization, what it points to and that row's organization. Find out which
-organization the row belongs to (its other links, its dates, the console of
-both), then do what the line says: point the column to a row of the row's own
-organization, empty it where the line offers that, or delete the row. Back up
-first ([backups](#backups-and-restore)), fix the rows in one transaction, and
-run the check again until it says `ready`.
+organization, what it points to and that row's organization.
+
+- A row of the first part stops the upgrade. Most likely it was written with
+  the wrong organization: if it belongs to the organization of what it points
+  to (its other links, its dates, the console of both say so), set its
+  `tenant_id` to that organization, and that of the rows of the tables the line
+  names that point to it, which the next run of the check lists otherwise.
+  Else point the column to a row of the row's own organization, or empty it
+  where the line offers that. Delete the row only as a last resort: the line
+  names the tables whose rows go with it.
+- A line `To look at` is an id with no key (a run's widget, an assistant's
+  sources, a console user's sites…) that names another organization's row. It
+  does not stop the upgrade; correct it the same way when it is wrong.
+
+Back up first ([backups](#backups-and-restore)), fix the rows in one
+transaction, and run the check again until it says `ready`.
 
 Run the check before a rolling update (Helm, or several servers): on a
 database with a row to fix, each new server stops at start-up, is started

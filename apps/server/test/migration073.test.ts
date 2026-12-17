@@ -106,7 +106,7 @@ describe.skipIf(!DB)("migration 073: rows of one organization point only to rows
       expect(err, k.name).toMatchObject({ code: "23503", constraint_name: k.name });
     }
     // Nothing moved: the check finds no row to fix.
-    expect((await runCheck(sql)).at(-1)?.what_to_do).toBe("ready: no row to fix in 35 links");
+    expect((await runCheck(sql)).at(-1)?.what_to_do).toBe("ready: no row to fix in the 35 links 073 keys");
   });
 
   it("refuses, key by key, an insert that points to another organization's row, and takes it with its own", { timeout: 180_000 }, async () => {

@@ -579,7 +579,16 @@ describe.skipIf(!DB)("functions that run in the caller's transaction (postgres)"
         const action = await createAction(tx, KEY, tenantId, ActionInput.parse({ name: "stato_pratica", title: "Stato pratica", description: "Lo stato di una pratica.", url: "https://api.example.com/stato" }));
         const mcp = await createMcpServer(tx, KEY, tenantId, McpServerInput.parse({ name: "documenti", title: "Documenti", url: "https://mcp.example.com/mcp" }));
         const all = { modelAlias: "standard", sourceIds: [src.id], playbookIds: [pb.id], actionIds: [action.id], mcpServerIds: [mcp.id], suggestionSources: { feedSourceId: feed.id } };
+        // The same items of another organization: refused as unknown, each on its list.
+        const other = await createTenant(tx, "Altro comune");
+        const theirs = {
+          sourceIds: [(await createSource(tx, other, { name: "Sua", type: "manual", url: null, access: ["public"], maxPages: 10 })).id],
+          playbookIds: [(await createPlaybook(tx, other, PlaybookInput.parse({ name: "cambio_residenza", title: "Cambio", description: "Chi cambia.", instructions: "Chiedi." }))).id],
+          actionIds: [(await createAction(tx, KEY, other, ActionInput.parse({ name: "stato_pratica", title: "Stato", description: "Lo stato.", url: "https://api.example.com/stato" }))).id],
+          mcpServerIds: [(await createMcpServer(tx, KEY, other, McpServerInput.parse({ name: "documenti", title: "Documenti", url: "https://mcp.example.com/mcp" }))).id],
+        };
         return {
+          otherOrganization: await outcome(validateAssistantRefs(tx, models, tenantId, theirs)),
           inside: await outcome(validateAssistantRefs(tx, models, tenantId, all)),
           // Read outside the transaction, the same references do not exist yet.
           outside: await outcome(validateAssistantRefs(sql, models, tenantId, { sourceIds: [src.id] })),
@@ -589,6 +598,15 @@ describe.skipIf(!DB)("functions that run in the caller's transaction (postgres)"
         };
       });
       expect(r.inside).toBe("ok");
+      expect(r.otherOrganization).toMatchObject({
+        code: "bad_request",
+        details: [
+          { path: "sourceIds", reason: "unknown_source" },
+          { path: "actionIds", reason: "unknown_action" },
+          { path: "mcpServerIds", reason: "unknown_mcp_server" },
+          { path: "playbookIds", reason: "unknown_playbook" },
+        ],
+      });
       expect(r.outside).toMatchObject({ code: "bad_request", message: "unknown knowledge sources" });
       expect(r.feedAsKnowledge).toMatchObject({ code: "bad_request", details: { reason: "feed_as_knowledge" } });
       expect(r.unknown).toMatchObject({ code: "bad_request", details: [{ path: "actionIds", reason: "unknown_action", missing: ["act_missing"] }] });

@@ -7,10 +7,10 @@ export const CHECK_FILE = fileURLToPath(new URL("../../../../deploy/check-tenant
 
 type Line = { link: string; row: string | null; organization: string | null; points_to: string | null; its_organization: string | null; what_to_do: string };
 
-/** The links the check names, as `child.column -> parent`, in its order. */
-export function checkedLinks(text = readFileSync(CHECK_FILE, "utf8")): string[] {
-  const values = /WITH links \(child, col, parent\) AS \(VALUES\n([\s\S]*?)\n\)/.exec(text)?.[1] ?? "";
-  return [...values.matchAll(/\('([a-z_]+)', '([a-z_]+)', '([a-z_]+)'\)/g)].map((m) => `${m[1]}.${m[2]} -> ${m[3]}`);
+/** The links the check names, as `child.column -> parent`, in its order: those 073 keys, or (`kind`) the ids with no key. */
+export function checkedLinks(kind: "key" | "id" | "ids" = "key", text = readFileSync(CHECK_FILE, "utf8")): string[] {
+  const values = /WITH links \(child, col, parent, kind\) AS \(VALUES\n([\s\S]*?)\n\), present/.exec(text)?.[1] ?? "";
+  return [...values.matchAll(/\('([a-z_]+)', '([a-z_]+)', '([a-z_]+)', '([a-z]+)'\)/g)].filter((m) => m[4] === kind).map((m) => `${m[1]}.${m[2]} -> ${m[3]}`);
 }
 
 /** Every one-column foreign key between two tables that both have tenant_id, other than tenant_id itself. */
