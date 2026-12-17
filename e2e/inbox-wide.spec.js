@@ -1467,7 +1467,7 @@ test("a dialog opened while «Prendi in carico» takes a moment is finished firs
   }
 });
 
-test("on a phone a title cut on its one line is read whole with «Mostra tutto» or a tap on it, and cut again after", async ({ page }) => {
+test("on a phone a title cut on its one line is read whole under the row with «Mostra tutto» or a tap on it, the row keeping its one line", async ({ page }) => {
   const long = "Vorrei sapere quali documenti servono per il rinnovo della carta d'identità elettronica di un minore residente all'estero";
   const w = made.widgets[4];
   const cid = await withMessages(await oneRequest(w, 310 * MIN, long), [Q, A]);
@@ -1475,25 +1475,75 @@ test("on a phone a title cut on its one line is read whole with «Mostra tutto»
     await phoneAt(page, 20);
     const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
     const title = shown.locator(".ib-head-top h2");
-    const state = () => title.evaluate((t) => ({ cut: t.scrollWidth > t.clientWidth + 1, height: t.getBoundingClientRect().height }));
-    const cut = await state();
-    expect(cut.cut, "cut on its one line").toBe(true);
+    const whole = shown.locator(".ib-head-whole");
+    const row = () => title.evaluate((t) => ({ cut: t.scrollWidth > t.clientWidth + 1, height: Math.round(t.getBoundingClientRect().height) }));
+    const before = await row();
+    expect(before.cut, "cut on its one line").toBe(true);
+    await expect(whole).toBeHidden();
     const all = shown.locator(".ib-head-all");
     await expect(all).toBeVisible();
     await all.click();
     await expect(all).toHaveText("Mostra meno");
-    const whole = await state();
-    expect(whole.cut, "whole").toBe(false);
-    expect(whole.height, "on more lines").toBeGreaterThan(cut.height * 1.5);
-    await expect(title).toHaveText(long);
-    // A tap on the title: cut again, and whole again.
+    await expect(whole).toBeVisible();
+    await expect(whole).toHaveText(long);
+    expect(await row(), "the row keeps its one line").toEqual(before);
+    const box = await whole.boundingBox();
+    expect(box.x + box.width, "within the screen").toBeLessThanOrEqual(390);
+    // A tap on the title: hidden again, and shown again.
     await title.click();
     await expect(all).toHaveText("Mostra tutto");
-    expect((await state()).cut).toBe(true);
+    await expect(whole).toBeHidden();
     await title.click();
     await expect(all).toHaveText("Mostra meno");
-    expect((await state()).cut).toBe(false);
+    await expect(whole).toBeVisible();
   } finally {
     await drop([cid]);
+  }
+});
+
+test("text typed at once after «Prendi in carico» lands whole in the reply box: a click then typing at 25 ms a key, and Enter on the button then typing; on a phone at 20 px and on a laptop", async ({ page }) => {
+  test.setTimeout(150_000);
+  const w = made.widgets[5];
+  const ids = [];
+  for (let n = 0; n < 4; n++) ids.push(await withMessages(await oneRequest(w, (320 + n) * MIN, `Presa e scritta subito ${n + 1}`), [Q, A]));
+  try {
+    await phoneAt(page, 20);
+    let n = 0;
+    for (const size of [
+      { width: 390, height: 844 },
+      { width: 1366, height: 768 },
+    ]) {
+      if (size.width > 900) await textAt(page, 16);
+      await page.setViewportSize(size);
+      for (const how of ["click", "Enter"]) {
+        const cid = ids[n++];
+        const what = `${size.width} × ${size.height}, ${how}`;
+        const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
+        const assign = `**/v1/admin/conversations/${cid}/assign`;
+        await page.route(assign, async (route) => {
+          await new Promise((r) => setTimeout(r, 2500));
+          await route.continue();
+        });
+        const take = shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" });
+        if (how === "click") await take.click();
+        else {
+          await take.focus();
+          await page.keyboard.press("Enter");
+        }
+        // At once, before the server answers.
+        await page.keyboard.type("Buongiorno, sono Anna.", { delay: 25 });
+        const mine = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=mine&site=${w.id}&c=${cid}"]`);
+        await expect(mine.locator(".ib-head-top .ib-main"), what).toHaveText("Segna come risolta", { timeout: 15_000 });
+        await page.unroute(assign);
+        await expect(mine.locator(".ib-input"), what).toHaveValue("Buongiorno, sono Anna.");
+        await expect(mine.locator(".ib-input"), what).toBeFocused();
+        // Typing on goes on at its end.
+        await page.keyboard.type(" Come posso aiutarla?", { delay: 25 });
+        await expect(mine.locator(".ib-input"), what).toHaveValue("Buongiorno, sono Anna. Come posso aiutarla?");
+        await mine.locator(".ib-input").fill("");
+      }
+    }
+  } finally {
+    await drop(ids);
   }
 });

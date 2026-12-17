@@ -1315,13 +1315,15 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     text: tx("Show all"),
     onclick: (e) => {
       const open = lines.classList.toggle("open");
-      heading.classList.toggle("whole", open);
+      wholeTitle.hidden = !open || !cut(heading);
       e.currentTarget.textContent = open ? tx("Show less") : tx("Show all");
       e.currentTarget.setAttribute("aria-expanded", String(open));
     },
   });
-  // A title cut on its one line (a phone): a tap shows it whole, as «Show all» does, and hides it again.
-  heading.addEventListener("click", () => (cut(heading) || heading.classList.contains("whole")) && whyAll.click());
+  // A title cut on its one line (a phone): shown whole under the row with «Show all», or a tap on it, and hidden again.
+  // Read out once, from the heading.
+  const wholeTitle = h("p", { class: "ib-head-whole", dir: "auto", hidden: true, "aria-hidden": "true", text: titleText(state) });
+  heading.addEventListener("click", () => (cut(heading) || !wholeTitle.hidden) && whyAll.click());
   // On a wide screen, the request's details in a column of their own beside the conversation, as mature help desks
   // show them (inbox.css: when the pane holds the conversation's column and about 320 px more); the header then keeps
   // the title, the buttons and the name. Each line only when there is something to say.
@@ -1344,7 +1346,18 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null,
   );
   // The buttons for the request's state; the first is its main action (on a phone the only one beside the title).
-  const takeButton = () => h("button", { class: "btn primary", type: "button", text: tx("Take over"), onclick: (e) => busy(e.currentTarget, () => act(async () => ((await takeOver()) === false ? false : wantFocus("reply")), "mine")) });
+  // The reply box takes the focus at once, before the server answers: what is typed meanwhile goes there and stays with
+  // its cursor when the request is drawn again (redraw).
+  const takeButton = () =>
+    h("button", {
+      class: "btn primary",
+      type: "button",
+      text: tx("Take over"),
+      onclick: (e) => {
+        if (form && !e.currentTarget.hasAttribute("aria-busy")) input.focus({ preventScroll: true });
+        return busy(e.currentTarget, () => act(async () => ((await takeOver()) === false ? false : wantFocus("reply")), "mine"));
+      },
+    });
   const resolveButton = () => h("button", { class: "btn", type: "button", text: tx("Resolve"), title: tx("The request is closed."), onclick: (e) => busy(e.currentTarget, () => act(() => api("POST", `/conversations/${id}/release`, { resolve: true }), "resolved")) });
   const handBackButton = () =>
     h("button", {
@@ -1381,7 +1394,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     rest,
     // Who asks, where from, the wait and the reason, the contact left: here, or in «Details» beside the conversation
     // when the pane is wide enough for both (inbox.css).
-    h("div", { class: "ib-head-info" }, lines, whyAll, state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null),
+    h("div", { class: "ib-head-info" }, wholeTitle, lines, whyAll, state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null),
     // Who may not reply still sees whether a reply would reach the person.
     provider && !canReply ? bar : null,
   );

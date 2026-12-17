@@ -145,6 +145,8 @@ main:has(>.page.ib-page){padding-bottom:16px}
    so a line that wraps starts with the channel, never with it. */
 .ib-head-info{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:3px 10px;min-width:0}
 .ib-head-info>.ib-contact{grid-column:1/-1}
+/* A title cut on its one line (a phone), whole under the row with «Show all» (inbox.js). */
+.ib-head-whole{grid-column:1/-1;margin:0;font-weight:600;overflow-wrap:anywhere}
 .ib-head-lines{display:grid;gap:3px;min-width:0}
 .ib-head-meta{display:flex;gap:.3em;font-size:.78125rem;color:var(--muted);min-width:0;white-space:nowrap}
 .ib-head-meta>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -334,8 +336,6 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-back{display:inline-flex;flex:none;gap:2px;margin:0;padding:4px 8px 4px 4px}
   .ib-back>.icon{width:20px;height:20px}
   .ib-head-top h2{flex:1 1 0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
-  /* Shown whole with «Show all», or a tap on it (inbox.js). */
-  .ib-head-top h2.whole{white-space:normal;overflow-wrap:anywhere}
   .ib-head-top>.ib-actions{flex:none}
   .ib-head-rest{display:grid;justify-items:start;gap:6px;padding:10px 12px 0}
   .ib-head-rest .ib-buttons{justify-content:flex-start}
