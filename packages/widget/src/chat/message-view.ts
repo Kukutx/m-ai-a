@@ -60,8 +60,19 @@ export class MessageView {
     body.addEventListener("wheel", (e) => e.deltaY < 0 && stopFollowing(), { passive: true });
     body.addEventListener("touchmove", stopFollowing, { passive: true });
     body.addEventListener("keydown", (e) => ["ArrowUp", "PageUp", "Home"].includes(e.key) && stopFollowing());
-    // Scrolled up by the visitor: nothing pulls them down; at the end, a card that grows comes into view.
-    body.addEventListener("scroll", () => (this.atEnd = this.nearBottom()), { passive: true });
+    // Scrolled up by the visitor: nothing pulls them down; at the end, a card that grows comes into view. Only a scroll up
+    // leaves the end: the event of our own scroll to the end can arrive after the content grew (a slow device), and
+    // growth alone is not the visitor leaving.
+    let top = body.scrollTop;
+    body.addEventListener(
+      "scroll",
+      () => {
+        const up = body.scrollTop < top - 1;
+        top = body.scrollTop;
+        if (up || this.nearBottom()) this.atEnd = this.nearBottom();
+      },
+      { passive: true },
+    );
     for (const type of ["animationend", "transitionend"]) body.addEventListener(type, () => this.atEnd && this.showCard());
     // Touch has no hover: with the line under messages on hover (1.0.50), a tap on a message shows its line and the buttons
     // under it, a tap elsewhere hides them. Not a tap on a link or a button in it, which does what it does. A pen hovers
