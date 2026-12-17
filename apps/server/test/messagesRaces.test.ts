@@ -191,7 +191,7 @@ describe.skipIf(!DB)("messages at the same moment (postgres)", () => {
     expect(answers).toEqual([]);
     // Nothing lost: refused as for a person (the widget then sends it to them), or stored with its run stopped.
     if (question.status === 409) {
-      expect((await question.json()).details).toMatchObject({ reason: "human_mode", mode: "human" });
+      expect((await question.json()).error.details).toMatchObject({ reason: "human_mode", mode: "human" });
     } else {
       expect(question.status).toBe(202);
       const created = await question.json();
@@ -213,7 +213,7 @@ describe.skipIf(!DB)("messages at the same moment (postgres)", () => {
     // After: 409 for a person, nothing stored as a question.
     const after = await req("POST", `/v1/conversations/${conv}/runs`, { token, body: { content: "E il sabato?" } });
     expect(after.status).toBe(409);
-    expect((await after.json()).details).toMatchObject({ reason: "human_mode" });
+    expect((await after.json()).error.details).toMatchObject({ reason: "human_mode" });
   });
 
   it("a message to a person sent while they hand the conversation back is refused, not stored where nobody reads it", async () => {
@@ -239,7 +239,7 @@ describe.skipIf(!DB)("messages at the same moment (postgres)", () => {
       go();
       const res = await sent;
       expect(res.status).toBe(409);
-      expect((await res.json()).details).toMatchObject({ reason: "assistant_mode", mode: "assistant" });
+      expect((await res.json()).error.details).toMatchObject({ reason: "assistant_mode", mode: "assistant" });
     } finally {
       s.limiter.hit = hit;
     }
