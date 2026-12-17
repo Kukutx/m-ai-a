@@ -5,8 +5,9 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
+import { advanced as advancedFold, check, field, row as fieldRow } from "../lib/form.js";
 import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
 
@@ -500,10 +501,8 @@ async function newChannel(assistants, adapters, signal) {
           }
         }),
     },
-    field(tx("Name"), name),
-    field(tx("Assistant"), assistant),
-    field(tx("Language"), language, tx("The language of automatic messages.")),
-    field(tx("Channel"), provider),
+    fieldRow(field(tx("Name"), name), field(tx("Channel"), provider)),
+    fieldRow(field(tx("Assistant"), assistant), field(tx("Language"), language, tx("The language of automatic messages."))),
     h("p", { class: "small muted", text: tx("The channel starts off: switch it on once it is set up.") }),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create") })),
@@ -549,7 +548,7 @@ export function settingRows(adapter, c, write) {
       input = h("input", { name: `settings.${f.name}`, type: "checkbox", checked: value === true });
       input.dataset.label = label;
       inputs.set(f, input);
-      return h("div", {}, h("label", { class: "check" }, input, label), hint ? h("p", { class: "muted small check-hint" }, hint) : null);
+      return check(input, label, hint);
     } else if (f.kind === "choice") {
       input = h("select", { name: `settings.${f.name}` }, (f.options ?? []).map((o) => h("option", { value: o, selected: o === value, text: choiceText(f, o) })));
     } else {
@@ -583,7 +582,7 @@ export function settingRows(adapter, c, write) {
   };
   // Settings rarely changed (a gateway's address, an API version) are folded away.
   const advanced = adapter.fields.filter((f) => f.advanced).flatMap(row).filter(Boolean);
-  const folded = h("details", { class: "fold" }, h("summary", { text: tx("Advanced settings") }), h("div", { style: "display:grid;gap:10px" }, advanced));
+  const folded = advancedFold(...advanced);
   const rows = [...adapter.fields.filter((f) => !f.advanced).flatMap(row), advanced.length ? folded : null];
   showOnly();
   for (const w of new Set(only.map(([, x]) => x.field))) [...inputs].find(([x]) => x.name === w)?.[1].addEventListener("change", showOnly);
@@ -778,9 +777,9 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       h("legend", { text: tx("Answers") }),
       field(tx("Assistant"), assistant),
       field(tx("Privacy notice"), privacy, tx("Linked under the AI notice that opens every conversation.")),
-      h("div", {}, h("label", { class: "check" }, ack, tx("Ask to confirm the privacy notice before the first question")), h("p", { class: "muted small check-hint", text: tx("As on the website: questions wait until the person picks the confirmation.") })),
-      h("label", { class: "check" }, sources, tx("Show sources")),
-      h("div", {}, h("label", { class: "check" }, leave, tx("Let people leave their request to the team")), h("p", { class: "muted small check-hint", text: tx("Outside operator hours, or when nobody joined in time: the team replies in this chat.") })),
+      check(ack, tx("Ask to confirm the privacy notice before the first question"), tx("As on the website: questions wait until the person picks the confirmation.")),
+      check(sources, tx("Show sources")),
+      check(leave, tx("Let people leave their request to the team"), tx("Outside operator hours, or when nobody joined in time: the team replies in this chat.")),
       field(tx("Daily token budget"), budget, tx("Past it, answers are passages of the sources, as on the website.")),
     ),
     msg,
