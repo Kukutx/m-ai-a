@@ -74,6 +74,10 @@ fieldset.fm-group .fm-field{font-weight:400}
 /* A row gives back its fields' bottom margin, as outside the section. */
 .fm-more-body>.fm-row{margin-bottom:calc(-1 * var(--space-4))}
 @media (prefers-reduced-motion:reduce){.fm-more>summary::before{transition:none}}
+/* The same disclosure inside a line of text or a notice (technical details, a test message): no rule above it, the
+   summary in the text's size and the muted colour, so every disclosure of the console has one look. */
+.fm-more.fm-more-inline{border-top:0;padding-top:0}
+.fm-more-inline>summary{font-weight:500;font-size:inherit;color:var(--muted)}
 
 /* A control with its unit at the end (Bootstrap's input group): the unit in the control's own frame. */
 .fm-affix{display:flex;align-items:stretch;min-width:0}
