@@ -18,6 +18,8 @@ const WEBHOOK_EVENTS = () => [
   ["guardrail.triggered", tx("A guardrail blocks a question or an answer")],
   ["source.synced", tx("A knowledge source is updated")],
   ["insights.digest", tx("The weekly insights digest is ready")],
+  ["alert.opened", tx("Something needs attention (an alert opens)")],
+  ["alert.resolved", tx("An alert is over")],
   ["audit.recorded", tx("A change is recorded in the audit log")],
 ];
 const eventLabel = (code) => WEBHOOK_EVENTS().find(([c]) => c === code)?.[1] ?? code;

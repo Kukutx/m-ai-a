@@ -2945,6 +2945,10 @@ export const WebhookEventType = z.enum([
   "guardrail.triggered",
   /** The weekly insights digest (topics, resolution, suggested docs) is ready. */
   "insights.digest",
+  /** Something needs attention (an Overview code held 10 minutes, background work or e-mail stuck): 1.0.55. */
+  "alert.opened",
+  /** An alert that was announced is over: 1.0.55. */
+  "alert.resolved",
 ]);
 export type WebhookEventType = z.infer<typeof WebhookEventType>;
 

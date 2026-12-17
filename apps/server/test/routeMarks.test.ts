@@ -53,6 +53,7 @@ const EXEMPT: Record<string, string> = {
   "PATCH /v1/platform/vendor": "the vendor's details: no credential",
   "PATCH /v1/platform/sign-in-page": "the sign-in page's texts, images and provider: no credential",
   "PATCH /v1/platform/console-theme": "the consoles' theme: no credential",
+  "POST /v1/platform/alerts/{id}/seen": "marks an alert seen: no credential, no way in",
 };
 
 /** The handlers registered outside route(), each with what it answers. None reads the console's cookie. */

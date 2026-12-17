@@ -373,6 +373,8 @@
 "A guardrail blocks a question or an answer": "防护规则拦截了一个问题或一条回答",
 "A knowledge source is updated": "知识来源已更新",
 "The weekly insights digest is ready": "每周洞察摘要已生成",
+"Something needs attention (an alert opens)": "有事项需要处理（产生告警）",
+"An alert is over": "告警已解除",
 "A change is recorded in the audit log": "审计日志记录了一项修改",
 "Choose at least one event.": "请至少选择一个事件。",
 "Every 6 hours": "每 6 小时",

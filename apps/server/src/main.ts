@@ -21,6 +21,7 @@ import { checkSuggestionsJob } from "./suggestions/check.js";
 import { scheduleSuggestionChecks } from "./suggestions/queue.js";
 import { expireWaits } from "./runs/handoffWaits.js";
 import { HANDOFF_MAIL_INTERVAL_MS, mailWaiting } from "./runs/handoffMail.js";
+import { startAlerts } from "./alerts/index.js";
 
 // A setting that cannot work stops the server with one line per problem.
 const cfg = loadConfigOrExit();
@@ -117,7 +118,11 @@ const mailDue = () => {
     .finally(() => (mailing = false));
 };
 
+// Refused e-mails tried again, the heartbeat for availability, alerts and their notices, weekly summaries (1.0.55).
+const alerting = startAlerts(s);
+
 const timers = [
+  ...alerting.timers,
   // Every instance looks for lost runs: each run is ended by one UPDATE, so they never clash.
   setInterval(() => void s.executor.reapStale(cfg.RUN_REAPER_STALE_MS).catch((err) => log.warn({ err }, "reaper failed")), cfg.RUN_REAPER_INTERVAL_MS),
   // Every instance ends waits past their limit: each under its conversation's row lock, skipped when another holds it.
@@ -167,7 +172,7 @@ async function shutdown(signal: string) {
   timers.forEach(clearInterval);
   s.connections.stop();
   server.close();
-  await Promise.allSettled([worker?.stop(), s.executor.shutdown(cfg.SHUTDOWN_GRACE_MS), s.channels?.stop()]);
+  await Promise.allSettled([worker?.stop(), s.executor.shutdown(cfg.SHUTDOWN_GRACE_MS), s.channels?.stop(), alerting.stop()]);
   await closeDatabase(s);
   await telemetry?.shutdown().catch(() => {});
   process.exit(0);

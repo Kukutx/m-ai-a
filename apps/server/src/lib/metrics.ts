@@ -20,6 +20,27 @@ class Counter {
   }
 }
 
+/** A value that goes up and down (a queue's depth, an age), set whole by whoever measures it. */
+class Gauge {
+  private values = new Map<string, number>();
+  constructor(readonly name: string, readonly help: string) {}
+  set(labels: Labels, value: number) {
+    this.values.set(key(labels), value);
+  }
+  /** Replaces every value: label sets not given are gone (a job type whose queue emptied). */
+  reset(entries: [Labels, number][]) {
+    this.values = new Map(entries.map(([l, v]) => [key(l), v]));
+  }
+  value(labels: Labels = {}): number | undefined {
+    return this.values.get(key(labels));
+  }
+  render(): string {
+    const lines = [`# HELP ${this.name} ${this.help}`, `# TYPE ${this.name} gauge`];
+    for (const [k, v] of this.values) lines.push(`${this.name}${k ? `{${k}}` : ""} ${v}`);
+    return lines.join("\n");
+  }
+}
+
 class Histogram {
   private buckets: number[];
   private data = new Map<string, { counts: number[]; sum: number; count: number }>();
@@ -66,13 +87,21 @@ export const metrics = {
   budgetFallbacks: new Counter("ga_budget_extractive_runs_total", "Runs answered in extractive mode because the daily token budget was used up"),
   rejected: new Counter("ga_rejected_total", "Requests refused by a capacity limit, by reason"),
   privatePeer: new Counter("ga_private_peer_requests_total", "Requests from a private or loopback address while TRUST_PROXY is off (production)"),
-  mailFailed: new Counter("ga_mail_failed_total", "Console e-mails the mail server refused or could not take, by kind"),
+  mailFailed: new Counter("ga_mail_failed_total", "Attempts to send an e-mail that the mail server refused or could not take, by kind (each is tried again until it is dropped)"),
+  mailSent: new Counter("ga_mail_sent_total", "E-mails the mail server took, by kind"),
+  mailDropped: new Counter("ga_mail_dropped_total", "E-mails given up, by kind and reason: failed (every attempt refused) or expired (not sent before its link or notice stopped meaning anything)"),
+  mailWaiting: new Gauge("ga_mail_waiting", "E-mails waiting to be sent or tried again"),
+  mailOldestWait: new Gauge("ga_mail_oldest_wait_seconds", "How long the oldest e-mail still waiting has waited"),
+  jobsWaiting: new Gauge("ga_jobs_waiting", "Background jobs due and not taken by any worker, by type"),
+  jobsOldestWait: new Gauge("ga_jobs_oldest_wait_seconds", "How long the oldest due background job of each type has waited for a worker"),
+  alertsOpen: new Gauge("ga_alerts_open", "Alerts not resolved, by severity and whether they are the installation's own (scope=installation) or an organization's"),
+  backgroundFailed: new Counter("ga_background_failed_total", "Work after an answer (an e-mail, a lookup) that failed, by task"),
   signIns: new Counter("ga_console_password_sign_ins_total", "Console password sign-in steps by outcome (held: refused without checking, while an address is held off)"),
   officialSearches: new Counter("ga_official_searches_total", "Searches of official websites by outcome: searched, no_results, failed (an error or time limit of the search), limit (a conversation's or a day's)"),
   geminiAnswersCut: new Counter("ga_gemini_answers_cut_total", "Gemini answers that ended early after text was shown, by deployment and finish reason"),
   render(): string {
     return (
-      [this.runs, this.failovers, this.tokens, this.ttft, this.duration, this.http, this.tools, this.webhooks, this.mcp, this.guardrails, this.evals, this.circuitOpen, this.budgetFallbacks, this.rejected, this.privatePeer, this.mailFailed, this.signIns, this.officialSearches, this.geminiAnswersCut]
+      [this.runs, this.failovers, this.tokens, this.ttft, this.duration, this.http, this.tools, this.webhooks, this.mcp, this.guardrails, this.evals, this.circuitOpen, this.budgetFallbacks, this.rejected, this.privatePeer, this.mailFailed, this.mailSent, this.mailDropped, this.mailWaiting, this.mailOldestWait, this.jobsWaiting, this.jobsOldestWait, this.alertsOpen, this.backgroundFailed, this.signIns, this.officialSearches, this.geminiAnswersCut]
         .map((m) => m.render())
         .join("\n\n") + "\n"
     );

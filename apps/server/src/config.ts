@@ -278,6 +278,20 @@ const EnvSchema = z.object({
     .max(320)
     .refine((v) => /^[^\r\n<>@]*<[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>$|^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(v), "an e-mail address, optionally with a name: Assistant console <no-reply@example.com>")
     .optional(),
+  /**
+   * Whoever runs this server (a support mailbox): the addresses, comma-separated, that get the installation's own
+   * alerts by e-mail (background jobs nobody works on, e-mail given up, the server not answering for a while). Unset:
+   * those alerts are only logged, counted in /metrics and listed by the platform API.
+   */
+  ALERTS_EMAIL: z
+    .string()
+    .default("")
+    .transform((v) => [...new Set(v.split(",").map((a) => a.trim().toLowerCase()).filter(Boolean))])
+    .pipe(z.array(z.string().max(254).regex(/^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/, "e-mail addresses, comma-separated, e.g. support@example.org")).max(10, "at most 10 addresses")),
+  /** Background jobs due this long (minutes) and taken by no worker raise an alert: no instance runs RUN_WORKER, or its worker is stuck. */
+  JOBS_STUCK_MINUTES: z.coerce.number().int().min(1).max(1_440).default(15),
+  /** The share of a month (percent) the server should answer (E8); a month below it is marked in the availability report. */
+  AVAILABILITY_TARGET_PERCENT: z.coerce.number().min(50).max(100).default(99),
   /** Allow ingestion from private/loopback addresses (development only). */
   INGEST_ALLOW_PRIVATE_NETWORKS: bool.default(false),
   /**
@@ -366,7 +380,7 @@ export class ConfigError extends Error {
 /** Parse and check the configuration; clear mistakes throw ConfigError, suspicious settings become configWarnings(). */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = EnvSchema.safeParse(setVars(env));
-  if (!parsed.success) throw new ConfigError(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
+  if (!parsed.success) throw new ConfigError(parsed.error.issues.map(problemText));
   const { errors, warnings } = checkConfig(parsed.data, env);
   if (errors.length) throw new ConfigError(errors);
   warningsOf.set(parsed.data, warnings);
@@ -395,8 +409,25 @@ export const configWarnings = (cfg: Config): string[] => warningsOf.get(cfg) ?? 
 /** Evaluation limits from the environment (for callers without the whole configuration). */
 export const evalLimits = (env: NodeJS.ProcessEnv = process.env) => {
   const r = EvalEnv.safeParse(setVars(env));
-  return r.success ? r.data : EvalEnv.parse({});
+  // A value that cannot work is said, never replaced by the default in silence.
+  if (!r.success) throw new ConfigError(r.error.issues.map(problemText));
+  return r.data;
 };
+
+/**
+ * One problem in words, naming the setting and what it takes. The value itself is never repeated: it may be a secret
+ * (a key, an address with a password).
+ */
+export function problemText(i: z.core.$ZodIssue): string {
+  const name = i.path.join(".") || "(configuration)";
+  const issue = i as z.core.$ZodIssue & { expected?: string; values?: unknown[]; origin?: string; minimum?: number | bigint; maximum?: number | bigint };
+  if (issue.code === "invalid_type" && issue.expected === "number") return `${name}: must be a number, e.g. ${name}=10`;
+  if (issue.code === "invalid_type" && issue.expected === "int") return `${name}: must be a whole number, e.g. ${name}=10`;
+  if (issue.code === "invalid_value" && issue.values?.length) return `${name}: must be one of ${issue.values.map((v) => String(v)).join(", ")}`;
+  if (issue.code === "too_small" && issue.origin === "number") return `${name}: must be at least ${issue.minimum}`;
+  if (issue.code === "too_big" && issue.origin === "number") return `${name}: must be at most ${issue.maximum}`;
+  return `${name}: ${i.message}`;
+}
 
 /** Provider settings that MODELS_CONFIG replaces (the timeouts and circuit settings still apply). */
 const MODEL_ENV_VARS = [
@@ -415,6 +446,93 @@ export const isLocalAddress = (address: string): boolean => {
   return LOCAL_HOSTS.has(host) || host.endsWith(".localhost");
 };
 
+/** Every setting this server reads from its environment (EnvSchema), and the process's own (PGAPPNAME). */
+const KNOWN = new Set<string>([...Object.keys(EnvSchema.shape), "PGAPPNAME"]);
+
+/**
+ * Names that are not this server's but sit in the same environment: the Compose file's and the installer's (one .env
+ * serves both, docs/configuration.md), the package's own, and those of the test and development tools.
+ */
+const NOT_OURS = new Set<string>([
+  "COMPOSE_PROJECT_NAME", "COMPOSE_PROFILES", "DOMAIN", "POSTGRES_IMAGE", "POSTGRES_PASSWORD", "POSTGRES_DB", "POSTGRES_USER",
+  "M_AI_A_VERSION", "EMBED_ASSISTANT_VERSION", "OLLAMA_VERSION", "OLLAMA_HOST", "OLLAMA_KEEP_ALIVE", "OLLAMA_MODELS", "PUBLISH_PORT",
+  "LOCAL_EMBEDDINGS", "KEYS_FILE", "CONSOLE_DEV_PORT",
+]);
+const notOurs = (name: string) => NOT_OURS.has(name) || /^(?:(?:E2E|TEST|M2|OTEL|SEED|NPM|PNPM)_|PG)/.test(name) || /_(?:TEST|DEV)_PORT$/.test(name);
+
+/**
+ * The first words of this server's settings (ANTHROPIC, DATABASE, MAIL, ...): an unknown name starting with one is
+ * most likely meant for this server. NODE is left out: Node.js reads NODE_OPTIONS and others of its own.
+ */
+const FAMILIES = new Set([...KNOWN].filter((k) => k.includes("_")).map((k) => k.split("_")[0]!).filter((w) => w !== "NODE"));
+
+/** Settings whose default, when a mistyped name leaves them unset, exposes something or deletes or keeps data against the operator's wish. */
+const PROTECTIVE = new Map<string, string>([
+  ["METRICS_TOKEN", "/metrics answers anyone"],
+  ["AUDIT_RETENTION_DAYS", "the audit log is deleted after 400 days"],
+  ["DEFAULT_RETENTION_DAYS", "conversations are kept forever"],
+  ["NODE_ENV", "the server runs in development mode, without its production checks"],
+]);
+
+/** Edits (insert, delete, replace, swap two neighbours) between two names, up to `max` (more: max + 1). */
+export function nameDistance(a: string, b: string, max = 2): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i]![j] = Math.min(d[i]![j]!, d[i - 2]![j - 2]! + 1);
+    }
+  }
+  return Math.min(d[a.length]![b.length]!, max + 1);
+}
+
+/**
+ * Names in the environment that look meant for this server but are none of its settings: they start with one of its
+ * settings' first words and an underscore, or are one letter from a setting (two from one of 8 letters or more), case
+ * aside. Empty ones count as unset and are left
+ * alone, as everywhere. `meant`: the setting it is closest to, when one is that close.
+ */
+export function unknownSettings(env: NodeJS.ProcessEnv, alsoKnown: ReadonlySet<string> = new Set()): { name: string; meant: string | null }[] {
+  const out: { name: string; meant: string | null }[] = [];
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined || value.trim() === "" || KNOWN.has(name) || alsoKnown.has(name) || notOurs(name.toUpperCase())) continue;
+    const upper = name.toUpperCase();
+    let meant: string | null = KNOWN.has(upper) ? upper : null;
+    if (!meant && upper.length >= 6) {
+      let best = 3;
+      for (const k of KNOWN) {
+        // Two letters off only for longer names: DBHOST is not HOST.
+        const dist = nameDistance(upper, k, k.length >= 8 ? 2 : 1);
+        if (dist <= (k.length >= 8 ? 2 : 1) && dist < best) [best, meant] = [dist, k];
+      }
+    }
+    if (meant || (upper.includes("_") && FAMILIES.has(upper.split("_")[0]!))) out.push({ name, meant });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const SAMPLERS = new Set(["always_on", "always_off", "traceidratio", "parentbased_always_on", "parentbased_always_off", "parentbased_traceidratio"]);
+
+/**
+ * OpenTelemetry's own variables, which lib/telemetry.ts reads as the specification says: a value it cannot use is
+ * ignored there, so it is named here.
+ */
+export function telemetryWarnings(env: NodeJS.ProcessEnv): string[] {
+  const out: string[] = [];
+  const sampler = env.OTEL_TRACES_SAMPLER?.trim();
+  if (sampler && !SAMPLERS.has(sampler.toLowerCase())) out.push(`OTEL_TRACES_SAMPLER is not one of ${[...SAMPLERS].join(", ")}: every trace is kept (parentbased_always_on)`);
+  const arg = env.OTEL_TRACES_SAMPLER_ARG?.trim();
+  if (arg && !(Number.isFinite(Number(arg)) && Number(arg) >= 0 && Number(arg) <= 1)) out.push("OTEL_TRACES_SAMPLER_ARG must be a number from 0 to 1: 1 is used (every trace)");
+  for (const [name, value] of Object.entries(env)) {
+    if (!/^OTEL_(?:SPAN_|EVENT_|LINK_)?(?:ATTRIBUTE_)?[A-Z_]*_LIMIT$/.test(name) || !value?.trim()) continue;
+    const n = Number(value.trim());
+    if (!Number.isInteger(n) || n < 0) out.push(`${name} must be a whole number, 0 or more: it is ignored`);
+  }
+  return out;
+}
+
 /**
  * Startup check of settings that parse but cannot work as meant. Errors: the server would run
  * without something the operator asked for. Warnings: likely mistakes (some only in production).
@@ -425,8 +543,9 @@ export function checkConfig(cfg: Config, env: NodeJS.ProcessEnv = process.env): 
   const set = setVars(env);
   const production = cfg.NODE_ENV === "production";
 
+  // Variables a MODELS_CONFIG file reads through ${VAR}: in use, whatever their names.
+  let referenced = new Set<string>();
   if (cfg.MODELS_CONFIG) {
-    let referenced = new Set<string>();
     try {
       const r = readModelsFile(cfg.MODELS_CONFIG, env);
       warnings.push(...r.warnings);
@@ -458,6 +577,18 @@ export function checkConfig(cfg: Config, env: NodeJS.ProcessEnv = process.env): 
   if (!cfg.SMTP_URL && cfg.MAIL_FROM) errors.push("MAIL_FROM is set but SMTP_URL is not: set both to send console e-mails, or neither");
 
   if (set.TRUST_PROXY_HOPS && !cfg.TRUST_PROXY) warnings.push("TRUST_PROXY_HOPS is set but TRUST_PROXY is off, so X-Forwarded-For is not read");
+
+  const names = unknownSettings(env, referenced);
+  for (const u of names) {
+    const meant = u.meant ? ` Did you mean ${u.meant}?` : "";
+    // A protection the operator clearly meant to set is off: the server does not start without it.
+    if (u.meant && PROTECTIVE.has(u.meant) && set[u.meant] === undefined && (u.meant !== "METRICS_TOKEN" || production)) {
+      errors.push(`${u.name} is not a setting.${meant} ${u.meant} is not set, so ${PROTECTIVE.get(u.meant)}: correct the name, or remove the line`);
+    } else {
+      warnings.push(`${u.name} is not a setting of this server and is ignored.${meant || " The settings are listed in docs/configuration.md."}`);
+    }
+  }
+  warnings.push(...telemetryWarnings(env));
 
   if (production) {
     if (isLocalAddress(cfg.PUBLIC_BASE_URL)) {

@@ -1,8 +1,10 @@
 /**
  * Work that runs after the answer has been sent (a lookup and an e-mail whose timing must not show in the
- * response). Errors are logged, never thrown. Tests wait for it with `backgroundIdle()`.
+ * response). Errors are logged and counted (`ga_background_failed_total`, by task), never thrown. Tests wait for it
+ * with `backgroundIdle()`.
  */
 import type { Logger } from "pino";
+import { metrics } from "./metrics.js";
 
 const running = new Set<Promise<void>>();
 
@@ -11,7 +13,10 @@ export function inBackground(log: Pick<Logger, "error">, what: string, fn: () =>
     .then(fn)
     .then(
       () => undefined,
-      (err: unknown) => log.error({ err, task: what }, "background task failed"),
+      (err: unknown) => {
+        metrics.backgroundFailed.inc({ task: what });
+        log.error({ err, task: what }, "background task failed");
+      },
     )
     .finally(() => running.delete(p));
   running.add(p);

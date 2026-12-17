@@ -919,6 +919,7 @@ export const ACCESS_USERS = "users";
 
 export * from "./admin.js";
 export * from "./channels.js";
+export * from "./alerts.js";
 export * from "./tools.js";
 export * from "./text.js";
 

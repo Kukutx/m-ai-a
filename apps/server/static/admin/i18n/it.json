@@ -373,6 +373,8 @@
 "A guardrail blocks a question or an answer": "Una protezione blocca una domanda o una risposta",
 "A knowledge source is updated": "Una fonte di conoscenza viene aggiornata",
 "The weekly insights digest is ready": "Il riepilogo settimanale delle analisi è pronto",
+"Something needs attention (an alert opens)": "Qualcosa richiede attenzione (si apre un avviso)",
+"An alert is over": "Un avviso è risolto",
 "A change is recorded in the audit log": "Una modifica viene registrata nel registro delle attività",
 "Choose at least one event.": "Scegli almeno un evento.",
 "Every 6 hours": "Ogni 6 ore",
