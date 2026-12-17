@@ -140,8 +140,11 @@ test("a request taken over says who handles it, in its header and in «Dettagli�
     const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
     await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
     await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta");
-    await expect(shown.locator(".ib-details")).toContainText(/Stato\s*in carico a Owner Example/);
-    await expect(shown.locator(".ib-head")).toContainText("in carico a Owner Example");
+    // The name the server keeps for whoever took it over.
+    const [{ assignee_name: name }] = await withTestDatabase((sql) => sql`SELECT assignee_name FROM conversations WHERE id = ${cid}`);
+    expect(name).toBeTruthy();
+    await expect(shown.locator(".ib-details")).toContainText(new RegExp(`Stato\\s*in carico a ${name} · ha atteso`));
+    await expect(shown.locator(".ib-head")).toContainText(`in carico a ${name}`);
   } finally {
     await drop([cid]);
   }
