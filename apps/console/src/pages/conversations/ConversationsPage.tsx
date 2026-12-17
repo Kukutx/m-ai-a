@@ -121,7 +121,8 @@ export function ConversationsPage() {
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Button wrap type="button" variant="link" size="inline" className="max-w-full text-left" onClick={() => setReading(c)}>
-              <span dir="auto" className="line-clamp-2 break-words">
+              {/* A visitor's words: a long one (an address) breaks anywhere, so it never sets the table's width. */}
+              <span dir="auto" className="line-clamp-2 wrap-anywhere">
                 {c.title ? maskedText(t, c.title) : t("(untitled)")}
               </span>
             </Button>

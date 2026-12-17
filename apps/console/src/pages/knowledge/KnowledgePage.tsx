@@ -194,13 +194,13 @@ type Show = (next: Open, from?: HTMLElement | null) => void;
 /**
  * The sources: a table where the page has room for one, a card each where it has not (phones, tablets, beside the side
  * menu on a narrow screen). The page's own width decides (a container query), not the screen's: the table needs about
- * 48rem at its narrowest (Italian, 100 % text) and reads without squeezing from 52rem.
+ * 48rem at its narrowest (Italian, 100 % text) and reads without squeezing from 56rem (@4xl).
  */
 function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show }) {
   const { t } = useI18n();
   return (
     <div className="@container/sources">
-      <ul className="flex flex-col gap-3 @min-[52rem]/sources:hidden" aria-label={t("Knowledge sources")}>
+      <ul className="flex flex-col gap-3 @4xl/sources:hidden" aria-label={t("Knowledge sources")}>
         {sources.map((s) => (
           <li key={s.id} className="rounded-lg border bg-card p-4 text-card-foreground">
             {/* The actions go under the name when both do not fit (large text on a phone). */}
@@ -239,7 +239,7 @@ function SourceList({ sources, show }: { sources: KnowledgeSource[]; show: Show 
           </li>
         ))}
       </ul>
-      <div className="hidden rounded-lg border bg-card @min-[52rem]/sources:block">
+      <div className="hidden rounded-lg border bg-card @4xl/sources:block">
         <Table aria-label={t("Knowledge sources")}>
           <TableHeader>
             <TableRow>
@@ -292,11 +292,12 @@ function SourceName({ source: s }: { source: KnowledgeSource }) {
   const access = accessChoice(s.access);
   const settings = s.config ?? s.feed;
   return (
+    // The name is the address until someone writes one: a long word breaks anywhere, so it never sets the table's width.
     <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="font-medium break-words text-heading" dir="auto">
+      <span className="font-medium wrap-anywhere text-heading" dir="auto">
         {s.name}
       </span>
-      <span className="text-sm break-words text-muted-foreground">
+      <span className="text-sm wrap-anywhere text-muted-foreground">
         {s.url ? `${typeLabel(t, s.type)} · ${shortAddress(s.url)}` : typeLabel(t, s.type)}
       </span>
       {isFeed(s.type) ? null : (

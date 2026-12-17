@@ -193,3 +193,19 @@ test("the menu follows a rotation and a change of text size, and opens each time
   await expect(page).toHaveURL(/\/console\/knowledge$/);
   await expect(drawer).toBeHidden();
 });
+
+test("something wider than the room beside the menu scrolls in its own box, not the page", async ({ page }, info) => {
+  test.skip(info.project.name !== "tablet-landscape", "once, beside the side menu");
+  await signIn(page);
+  // A stand-in for the kit's Table (a box that scrolls sideways) holding a row wider than any screen: the page beside
+  // the menu keeps its width, so the box scrolls and the page does not.
+  const seen = await page.evaluate(async () => {
+    const box = document.createElement("div");
+    box.style.overflowX = "auto";
+    box.innerHTML = '<div style="width: 2000px; height: 1px"></div>';
+    document.querySelector("main").prepend(box);
+    await new Promise(requestAnimationFrame);
+    return { box: box.scrollWidth > box.clientWidth, page: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth };
+  });
+  expect(seen, "the box scrolls, the page is not wider than the screen").toEqual({ box: true, page: 0 });
+});
