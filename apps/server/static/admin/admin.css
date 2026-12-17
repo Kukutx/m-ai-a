@@ -179,6 +179,9 @@ label .hint.bad,fieldset.field .hint.bad,.brand-form .hint.bad{color:var(--dange
 /* One height for a row's controls (1.0.54): a field or a list is as tall as a button beside it (a search box and its
    filters, a colour and its code); a text area keeps its room. Touch screens: at the end. */
 input,textarea,select{font:inherit;color:var(--fg);background:var(--field);border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);padding:5px 10px;width:100%;transition:border-color .12s,box-shadow .12s}
+/* A placeholder is an example, not a value: the regular weight in the theme's placeholder colour (AA on the field, light
+   and dark), while a typed value keeps the label's weight; Chrome's own grey failed AA. */
+input::placeholder,textarea::placeholder{color:var(--placeholder);opacity:1;font-weight:400}
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
 /* Read-only values look different from fields that can be changed (also a disabled select or secret field). */
 input[readonly],textarea[readonly],input:disabled:not([type=checkbox]):not([type=radio]),select:disabled{background:var(--code)}
