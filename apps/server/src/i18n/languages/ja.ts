@@ -6,9 +6,9 @@ export default {
   englishName: "Japanese",
   address: { default: "formal", informal: { takeoverGreeting: "こんにちは、{operator}です。何か手伝えることはある？" } },
   messages: {
-    extractiveIntro: "ドキュメントで見つかった内容は次のとおりです：",
+    extractiveIntro: "利用できる情報源で見つかった内容は次のとおりです：",
     extractiveNothing:
-      "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、担当窓口にお問い合わせください。",
+      "参照できる情報源には、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、担当窓口にお問い合わせください。",
     refusal: "申し訳ありませんが、このご依頼にはお応えできません。",
     failed: {
       model_error: "AI サービスは一時的に利用できません。しばらくしてからもう一度お試しください。",

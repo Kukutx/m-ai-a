@@ -5,6 +5,7 @@
  * found nothing and no guardrail stopped the question.
  */
 import type { Sql } from "../db/pool.js";
+import { saysSourcesLack } from "./sourcesLack.js";
 
 /**
  * SQL, true when the run aliased `r` counts as a question with its answer: not one whose answer only offered the
@@ -37,19 +38,29 @@ export interface AnswerFacts {
   searched: boolean;
   /** The answer had more than the numbered passages to draw on: a tool other than search and handoff, files, images or remembered facts. */
   otherMaterial: boolean;
+  /**
+   * The answer as stored and what it cites (1.0.55): whether it opens by saying that its sources lack what was asked
+   * (sourcesLack.ts). Absent: judged as before, by the facts above only.
+   */
+  answer?: { text: string; citations: readonly { official?: string | undefined }[] };
 }
 
 /**
  * A question without an answer: the search found nothing (for a short follow-up, nothing but the earlier topic, which the
- * answer does not cite), or the model, answering only from the sources, searched
- * again and its answer still cites none of them (it says it does not know). Never only because nothing is cited: a
- * greeting or a thank-you cites nothing too, and neither does an answer from a tool, a file or a remembered fact.
- * A guardrail's refusal is counted as such, not as a question without an answer.
+ * answer does not cite); the answer opens by saying that its sources lack what was asked, even when it cites passages
+ * beside that (the page of the service without the part asked for); or the model, answering only from the sources,
+ * searched again and its answer still cites none of them (it says it does not know). Never only because nothing is
+ * cited: a greeting or a thank-you cites nothing too, and neither does an answer from a tool, a file or a remembered
+ * fact. An answer from an official website outside the organisation's sources is an answer: it says that the site lacks
+ * it and where it took it from (Insights counts those apart). A guardrail's refusal is counted as such, not as a
+ * question without an answer.
  */
 export function unansweredAnswer(f: AnswerFacts): boolean {
   if (f.guardrail) return false;
   // Nothing found, or for a short follow-up only the earlier topic's passages, none of them cited.
   if (f.passages - (f.earlier ?? 0) <= 0 && f.cited === 0) return true;
-  if (f.refused || f.cited > 0) return false;
+  if (f.refused) return false;
+  if (f.answer && !f.otherMaterial && !f.answer.citations.some((c) => c.official) && saysSourcesLack(f.answer.text)) return true;
+  if (f.cited > 0) return false;
   return f.grounded && f.searched && !f.otherMaterial;
 }

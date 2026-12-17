@@ -6,9 +6,9 @@ export default {
   englishName: "French",
   address: { default: "formal", informal: { takeoverGreeting: "Salut, je suis {operator}. Comment je peux t'aider ?" } },
   messages: {
-    extractiveIntro: "Voici ce que j'ai trouvé dans la documentation :",
+    extractiveIntro: "Voici ce que j'ai trouvé dans les sources disponibles :",
     extractiveNothing:
-      "Je n'ai rien trouvé à ce sujet dans la documentation à laquelle j'ai accès. Essayez de reformuler votre question ou contactez l'équipe d'assistance.",
+      "Je n'ai rien trouvé à ce sujet dans les sources que je peux consulter. Essayez de reformuler votre question ou adressez-vous au service compétent.",
     refusal: "Désolé, je ne peux pas vous aider avec cette demande.",
     failed: {
       model_error: "Le service d'IA est momentanément indisponible. Veuillez réessayer dans un instant.",

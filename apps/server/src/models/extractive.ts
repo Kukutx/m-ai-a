@@ -64,11 +64,72 @@ export class ExtractiveChat implements ChatModel {
 /** A Markdown link, `[text](address)`, as the page reader writes links; group 1 is its text. */
 const LINK = /\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))+\)/g;
 
-function summarize(content: string, max: number): string {
+/**
+ * Words that end with a dot inside a sentence, lowercase and without their dots: abbreviations of laws and
+ * references (Italian «art. 46», «lett. b», «n. 445», «D.Lgs. 33/2013»), titles and common short forms of
+ * the languages the chat speaks most. A dotted form («D.P.R.», «s.p.a.», «z.B.», «e.g.») is caught by its
+ * inner dots, a single letter («L. 241», «c. 2») by its length.
+ */
+const ABBREVIATIONS = new Set([
+  // Italian
+  "co", "lett", "nn", "nr", "cfr", "ecc", "sig", "sigg", "sigra", "dott", "dottssa", "prof", "avv", "ing", "geom", "rag", "arch",
+  "sen", "tel", "ca", "ss", "seg", "segg", "rif", "prot", "reg", "cod", "vd", "fraz", "loc", "dlgs", "dpr", "dpcm", "racc",
+  // English
+  "etc", "mr", "mrs", "ms", "dr", "vs", "approx", "inc", "ltd", "jr", "sr", "dept", "ext", "ref", "cf",
+  // German
+  "bzw", "usw", "ggf", "abs", "str", "evtl", "inkl", "zzgl", "vgl", "bspw", "hr", "fr",
+  // French
+  "mme", "mlle", "env", "tél",
+  // Spanish and Portuguese
+  "núm", "pág", "sra", "srta", "dra", "ej", "aprox", "ud", "uds", "avda",
+]);
+
+/** Abbreviations that are words too («art», «all», «no», «est»): only before a number («art. 46», «all. 2», «No. 5»). */
+const BEFORE_NUMBER = new Set(["art", "artt", "no", "nos", "num", "pag", "pagg", "pp", "cap", "vol", "fig", "ch", "sec", "par", "all", "est", "int", "sc", "al", "ex", "av"]);
+
+/** German months: «am 1. März» is a date, not the end of a sentence. */
+const GERMAN_MONTH = /^(?:januar|jänner|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)\b/i;
+
+/**
+ * Whether the full stop at `i` (followed by a space) ends a sentence: not after an abbreviation, a single letter, a
+ * dotted short form or a list's number («Servono: 1. il modulo»), and not when a lowercase word follows («ecc. e»).
+ */
+function endsSentence(text: string, i: number): boolean {
+  const next = text.slice(i + 2);
+  if (/^\p{Ll}/u.test(next)) return false;
+  const before = text.slice(0, i);
+  const start = before.lastIndexOf(" ") + 1;
+  // Without what opens it and an elided article («(art.», «dell'art.»).
+  const word = before.slice(start).replace(/^[([«"'“‘]+/u, "").replace(/^\p{L}*[ld]['’](?=\p{L}{2})/iu, "");
+  if (!word) return false;
+  if (/^\p{L}$/u.test(word)) return false;
+  const bare = word.toLowerCase().replace(/\./g, "");
+  if (ABBREVIATIONS.has(bare) || (BEFORE_NUMBER.has(bare) && /^\d/.test(next))) return false;
+  // D.Lgs, d.p.r, s.p.a, z.B, e.g: short pieces of letters with dots between them (not an address such as example.org).
+  if (!/[@/]/.test(word) && /^\p{L}{1,4}(?:\.\p{L}{1,4})+$/u.test(word)) return false;
+  if (/^\d{1,2}$/.test(word)) {
+    if (GERMAN_MONTH.test(next)) return false;
+    // A list's number: at the start, after «:» or «;», or after a sentence that ended.
+    const prev = before.slice(0, Math.max(start - 1, 0)).trimEnd();
+    if (!prev || /[:;]$/.test(prev) || (prev.endsWith(".") && endsSentence(prev + " " + word, prev.length - 1))) return false;
+  }
+  return true;
+}
+
+/** Where the last sentence of `text` ends: the index of its full stop (or 。), -1 when none does. */
+export function lastSentenceEnd(text: string): number {
+  for (let i = text.length - 1; i >= 0; i--) {
+    if (text[i] === "。") return i;
+    if (text[i] === "." && text[i + 1] === " " && endsSentence(text, i)) return i;
+  }
+  return -1;
+}
+
+export function summarize(content: string, max: number): string {
   const clean = content.replace(/\s+/g, " ").trim();
   if (clean.length <= max) return clean;
   const cut = clean.slice(0, max);
-  const stop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("。"));
+  const stop = lastSentenceEnd(cut);
   let excerpt = stop > max * 0.5 ? cut.slice(0, stop + 1) : cut.replace(/\s+\S*$/, "");
   // Never half a link: the whole link when its text fits (the address does not count), else its text only.
   // A word trim drops the whole last word, also a link in it, so there the raw cut is the limit.

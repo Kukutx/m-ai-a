@@ -181,9 +181,9 @@ describe("short follow-ups (unit)", () => {
     expect(own("alors lundi ?")).toEqual(["lundi"]);
     // One word left, folded as its language folds it.
     for (const q of ["entonces el lunes?", "pues el lunes?", "então segunda?"]) expect(own(q), q).toHaveLength(1);
-    // Written without accents too; the keyword search still reads them.
+    // Written without accents too. The keyword search leaves them out as well (stopwords.ts SEARCH_FILLERS).
     expect(own("et plutot lundi ?")).toEqual(["lundi"]);
-    expect(queryTokens("e lunedì invece?")).toContain("invece");
+    expect(queryTokens("e lunedì invece?")).toEqual(["lunedì"]);
   });
 
   it("asks for the Monday hours with «e lunedì invece?», also when a passage has the filler; a topic word no page has still counts", async () => {

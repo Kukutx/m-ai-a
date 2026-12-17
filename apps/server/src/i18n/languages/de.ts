@@ -6,9 +6,9 @@ export default {
   englishName: "German",
   address: { default: "formal", informal: { takeoverGreeting: "Hallo, ich bin {operator}. Wie kann ich dir helfen?" } },
   messages: {
-    extractiveIntro: "Das habe ich in der Dokumentation gefunden:",
+    extractiveIntro: "Das habe ich in den verfügbaren Quellen gefunden:",
     extractiveNothing:
-      "In der Dokumentation, auf die ich Zugriff habe, habe ich dazu nichts gefunden. Formulieren Sie die Frage bitte anders oder wenden Sie sich an das Support-Team.",
+      "In den Quellen, die ich einsehen kann, habe ich zu diesem Thema nichts gefunden. Formulieren Sie die Frage bitte anders oder wenden Sie sich an die zuständige Stelle.",
     refusal: "Entschuldigung, bei dieser Anfrage kann ich nicht helfen.",
     failed: {
       model_error: "Der KI-Dienst ist vorübergehend nicht erreichbar. Bitte versuchen Sie es gleich noch einmal.",

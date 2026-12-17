@@ -7,9 +7,9 @@ export default {
   englishName: "English",
   address: {},
   messages: {
-    extractiveIntro: "Here is what I found in the documentation:",
+    extractiveIntro: "Here is what I found in the available sources:",
     extractiveNothing:
-      "I couldn't find anything about that in the documentation I have access to. Try rephrasing your question, or contact the support team.",
+      "I couldn't find anything on this topic in the sources I can consult. Try rephrasing your question, or contact the relevant office.",
     refusal: "Sorry, I can't help with that request.",
     failed: {
       model_error: "The AI service is temporarily unavailable. Please try again in a moment.",

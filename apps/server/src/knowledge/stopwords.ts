@@ -144,5 +144,44 @@ export const SEARCH_STOP_WORDS: readonly string[] = (
   "quel quelle quels quelles quand où qui au aux " +
   "do da dos das no na nos nas em um uma os as ao pode quero qual quais onde quem"
 ).split(" ");
+/**
+ * Fillers of a question, per language, that the keyword search also leaves out of its query: greetings and thanks,
+ * politeness, discourse words, «I would like to know», possessives and elided articles. Its filter «more than a third
+ * of the question's words» counted them, so a question padded with them needed more of its real words on one passage
+ * («Buongiorno, allora volevo sapere gli orari dell'anagrafe» needed three of seven, and a section with «orari» and
+ * «anagrafe» was dropped). A question of fillers only («grazie mille») keeps them, as before (tokenize.ts queryTokens).
+ * Words that are a topic in another language are in SEARCH_FILLERS_OWN.
+ */
+export const SEARCH_FILLERS: Readonly<Record<string, readonly string[]>> = {
+  it: [
+    "ciao", "salve", "buongiorno", "buonasera", "grazie", "prego", "scusi", "scusate", "scusa", "gentilmente", "cortesemente", "favore",
+    "allora", "comunque", "invece", "quindi", "dunque", "poi", "però", "pero", "anche", "ecco", "cioè", "cioe",
+    "volevo", "vorremmo", "sapere", "saper", "dire", "dirmi", "faccio", "facciamo", "bisogna", "bisogno", "occorre", "qualcosa", "qualche",
+    "mio", "mia", "miei", "mie", "questo", "questa", "questi", "queste", "quello", "quella", "quest", "quell",
+    "dell", "nell", "sull", "dall", "all", "anch",
+  ],
+  en: ["hello", "hi", "hey", "thanks", "thank", "kindly", "actually", "also", "just", "really", "anyway", "instead", "like", "want", "need", "know", "wondering", "wonder", "tell", "ok", "okay", "all"],
+  de: ["hallo", "danke", "bitte", "also", "eigentlich", "doch", "jedoch", "trotzdem", "dann", "gerne", "gern", "wissen", "würde", "mir", "mich", "mein", "meine"],
+  es: ["hola", "gracias", "buenos", "buenas", "entonces", "pues", "también", "saber", "quería", "quisiera", "necesito", "favor", "mis"],
+  fr: ["bonjour", "bonsoir", "salut", "merci", "svp", "alors", "donc", "aussi", "plutôt", "savoir", "aimerais", "souhaite", "souhaiterais", "ma"],
+  pt: ["olá", "ola", "obrigado", "obrigada", "então", "também", "queria", "gostaria", "saber", "meu", "minha"],
+};
+
+/**
+ * Fillers that are a topic word in another language, left out only of a question clearly written in their own
+ * (textLanguage): Italian «fare» is a ticket's price in English, German «mal» is Italian for ache, French «car», «son», «mes»
+ * and «mon» are words in English or Spanish.
+ */
+export const SEARCH_FILLERS_OWN: Readonly<Record<string, readonly string[]>> = {
+  it: ["fare", "serve", "servono"],
+  de: ["mal"],
+  fr: ["car", "son", "mes", "mon"],
+};
+
+const ALL_FILLERS: ReadonlySet<string> = new Set(Object.values(SEARCH_FILLERS).flat());
+const OWN_FILLERS = new Map(Object.entries(SEARCH_FILLERS_OWN).map(([l, words]) => [l, new Set([...ALL_FILLERS, ...words])]));
+
+/** The fillers the keyword search leaves out of a question in `language` (its textLanguage; null when unclear). */
+export const searchFillers = (language: string | null): ReadonlySet<string> => (language && OWN_FILLERS.get(language)) || ALL_FILLERS;
 /** The keyword search's CJK stop list: character pairs (and single characters) left out of the query. */
 export const SEARCH_CJK_STOP: readonly string[] = ["的", "了", "吗", "呢", "是", "我", "你", "怎么", "如何", "什么", "可以", "一个", "请问"];

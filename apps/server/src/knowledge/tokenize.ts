@@ -6,7 +6,7 @@
  * question's words fold, by its language when that is clear (see stem).
  */
 import { textLanguage } from "../i18n/messages.js";
-import { CJK_STOP, SEARCH_CJK_STOP, SEARCH_STOP_WORDS, STOP_WORDS } from "./stopwords.js";
+import { CJK_STOP, SEARCH_CJK_STOP, SEARCH_STOP_WORDS, STOP_WORDS, searchFillers } from "./stopwords.js";
 
 const CJK = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/u;
 /** Hiragana and katakana: a run with them is Japanese. */
@@ -211,18 +211,25 @@ export function queryParts(question: string, language: string | null = null): Qu
 }
 
 /**
- * Distinct, meaningful, folded query terms for the keyword search (max 32). `language`: whose endings of
- * number and gender fold too (see stem; the question's own is foldLanguage); without one, English suffixes only.
+ * Distinct, meaningful, folded query terms for the keyword search (max 32), without the fillers of the question's
+ * language (stopwords.ts searchFillers) unless nothing else is left. `language`: whose endings of number and gender
+ * fold too (see stem; the question's own is foldLanguage); without one, English suffixes only.
  */
 export function queryTokens(question: string, language: string | null = null): string[] {
-  const seen = new Set<string>();
-  for (const t of searchTokens(question)) {
-    if (SEARCH_STOP.has(t)) continue;
-    if (t.length < 2 && !CJK.test(t) && !/\d/.test(t)) continue;
-    seen.add(stem(t, language));
-    if (seen.size >= 32) break;
-  }
-  return [...seen];
+  const words = searchTokens(question);
+  const fillers = searchFillers(textLanguage(question));
+  const terms = (skip: (t: string) => boolean) => {
+    const seen = new Set<string>();
+    for (const t of words) {
+      if (SEARCH_STOP.has(t) || skip(t)) continue;
+      if (t.length < 2 && !CJK.test(t) && !/\d/.test(t)) continue;
+      seen.add(stem(t, language));
+      if (seen.size >= 32) break;
+    }
+    return [...seen];
+  };
+  const meant = terms((t) => fillers.has(t));
+  return meant.length ? meant : terms(() => false);
 }
 
 /**

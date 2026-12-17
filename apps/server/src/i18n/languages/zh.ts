@@ -6,8 +6,8 @@ export default {
   englishName: "Chinese",
   address: { default: "informal", formal: { takeoverGreeting: "您好，我是{operator}，请问有什么可以帮您？" } },
   messages: {
-    extractiveIntro: "以下是我在文档中找到的内容：",
-    extractiveNothing: "在我能查阅的文档中没有找到相关内容。请换一种方式提问，或联系客服团队。",
+    extractiveIntro: "以下是我在现有资料中找到的内容：",
+    extractiveNothing: "在我能查阅的资料中没有找到相关内容。请换一种方式提问，或联系相关部门。",
     refusal: "抱歉，我无法协助处理这个请求。",
     failed: {
       model_error: "AI 服务暂时不可用，请稍后再试。",
