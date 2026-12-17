@@ -5,6 +5,8 @@ import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
 import { finishMessage, guardrailsOf, handoffOf, insertMessage, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
+import { indexedPage } from "../knowledge/pages.js";
+import { pageOpener } from "./pageTools.js";
 import { readSecret } from "../lib/storedSecrets.js";
 import { newId } from "../lib/ids.js";
 import { validateArguments } from "../lib/jsonSchema.js";
@@ -32,11 +34,14 @@ import {
   handoffResult,
   handoffToolFor,
   HANDOFF_TOOL,
+  OPEN_PAGE_TOOL,
+  openPageToolDef,
   proposalResult,
   maskedArgumentRefusal,
   SEARCH_TOOL,
   searchToolDef,
   stringifyOutput,
+  toolFacts,
   type RunTool,
 } from "./tools.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
@@ -372,6 +377,8 @@ export class RunExecutor {
     job: RunJob,
     models: ModelRegistry,
     onSearch: (q: string, period: SearchPeriod | null) => Promise<string>,
+    /** `open_page` (with the search): a page of the assistant's own sources, whole. */
+    onOpenPage: (input: Record<string, unknown>) => Promise<string>,
     onHandoff: (reason: string) => Promise<string>,
     /** The tool offers a person (the card) instead of handing over (1.0.47). */
     confirm: boolean,
@@ -389,6 +396,14 @@ export class RunExecutor {
           const period = periodOf(input);
           return period === "invalid" ? { content: INVALID_PERIOD, isError: true } : { content: await onSearch(String(input.query ?? ""), period), isError: false };
         },
+      });
+      // A whole page, when the passages found are a slice of a longer one (a listing, a long table, fees).
+      tools.set(OPEN_PAGE_TOOL, {
+        def: openPageToolDef,
+        title: "Reading a page",
+        kind: "builtin",
+        confirm: false,
+        run: async (input) => ({ content: await onOpenPage(input), isError: false }),
       });
     }
     if (a.handoff.enabled) {
@@ -714,7 +729,18 @@ export class RunExecutor {
         }
         return withAnswerLanguage(found, answerIn);
       };
-      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onHandoff, confirm);
+      // Pages are read from the index only, in the search's own scope (sources and access): never fetched.
+      const pageScope = { tenantId: job.tenantId, sourceIds: a.source_ids, access: job.access };
+      const open = pageOpener(sources, (ref, part) => timeInto(timings, "retrievalMs", () => indexedPage(sql, pageScope, ref, { part })), { now });
+      const onOpenPage = async (input: Record<string, unknown>): Promise<string> => {
+        const { text: page, fresh } = await open(input);
+        if (fresh.length) {
+          await send("retrieval.completed", { sources: sources.map(toCitation) });
+          await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+        }
+        return withAnswerLanguage(page, answerIn);
+      };
+      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onOpenPage, onHandoff, confirm);
       const playbooks = playbooksLoad && !blocked ? await playbooksLoad : [];
       if (playbooks.length && !tools.has(PLAYBOOK_TOOL)) {
         tools.set(PLAYBOOK_TOOL, {
@@ -786,7 +812,13 @@ export class RunExecutor {
         instructions: a.instructions,
         groundedOnly: a.grounded_only,
         tools: tools.size
-          ? { search: tools.has(SEARCH_TOOL), handoff: tools.has(HANDOFF_TOOL), actions: [...tools.values()].some((t) => t.kind !== "builtin"), official: tools.has(OFFICIAL_TOOL) }
+          ? {
+              search: tools.has(SEARCH_TOOL),
+              handoff: tools.has(HANDOFF_TOOL),
+              actions: [...tools.values()].some((t) => t.kind !== "builtin"),
+              official: tools.has(OFFICIAL_TOOL),
+              page: tools.get(OPEN_PAGE_TOOL)?.def === openPageToolDef,
+            }
           : undefined,
         handoffConfirm: confirm,
         memory: memory !== undefined,
@@ -962,6 +994,8 @@ export class RunExecutor {
       // Whether Insights counts it as a question without an answer (stored with the run's completion below).
       // An offer of a person with no text is no answer: neither a question without one (offer_only, with the answer).
       const proposalOnly = !!offer.proposal && !text.trim();
+      // By the tools this answer had: a tool of an integration that took a built-in's name is not that built-in.
+      const used = toolFacts(toolLog.map((x) => (tools.get(x.name)?.kind === "builtin" ? x.name : `external:${x.name}`)));
       const unanswered = !proposalOnly && unansweredAnswer({
         passages: sources.length,
         earlier: Math.min(turn?.earlierOnly ?? 0, sources.length),
@@ -969,8 +1003,8 @@ export class RunExecutor {
         guardrail: !!guardrail,
         refused,
         grounded: a.grounded_only,
-        searched: toolLog.some((x) => x.name === SEARCH_TOOL),
-        otherMaterial: toolLog.some((x) => x.name !== SEARCH_TOOL && x.name !== HANDOFF_TOOL) || !!files?.length || attached.length > 0 || !!memory?.length,
+        searched: used.searched,
+        otherMaterial: used.otherMaterial || !!files?.length || attached.length > 0 || !!memory?.length,
       });
       const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly });
       // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.

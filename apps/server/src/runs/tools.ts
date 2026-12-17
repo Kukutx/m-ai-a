@@ -41,6 +41,20 @@ export function maskedArgumentRefusal(tool: Pick<RunTool, "kind">, input: Record
 
 export const SEARCH_TOOL = "search_knowledge";
 export const HANDOFF_TOOL = "handoff_to_human";
+export const OPEN_PAGE_TOOL = "open_page";
+
+/** Built-in tools that look in the assistant's own sources: calling one counts as searching for the "unanswered" rule. */
+const LOOKING_TOOLS: ReadonlySet<string> = new Set([SEARCH_TOOL, OPEN_PAGE_TOOL]);
+
+/**
+ * What the tools an answer called say about it, for the "unanswered" rule (insights/unanswered.ts): it searched (the
+ * search, or a page opened), or it had material beside the sources (any other tool but the handoff). So a "not found"
+ * after opening a page is still a question without an answer. Names are the built-in tools' own; a tool of an
+ * integration that took a built-in's name is passed under another name (see the executor).
+ */
+export function toolFacts(names: readonly string[]): { searched: boolean; otherMaterial: boolean } {
+  return { searched: names.some((n) => LOOKING_TOOLS.has(n)), otherMaterial: names.some((n) => !LOOKING_TOOLS.has(n) && n !== HANDOFF_TOOL) };
+}
 
 const DAY = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
 
@@ -60,6 +74,24 @@ export const searchToolDef: ToolDef = {
       to: { ...DAY, description: "Last day of the period, YYYY-MM-DD; the same as `from` for one day." },
     },
     required: ["query"],
+    additionalProperties: false,
+  },
+};
+
+export const openPageToolDef: ToolDef = {
+  name: OPEN_PAGE_TOOL,
+  description:
+    "Read a whole page of this site's sources and get it back as a new numbered source you can cite. Give the number of a source you have (or the url a source gives). " +
+    "Use it when a source is only a part of a longer page that holds the answer: a list or table (how many there are, all of them), " +
+    "or a page's fees, documents needed, deadlines, opening hours, steps or requirements. Only pages of this site's sources can be opened, at most 3 per answer; " +
+    "a long page comes in parts, and the result says when there are more.",
+  parameters: {
+    type: "object",
+    properties: {
+      source: { type: "integer", minimum: 1, description: "The number (index) of a source you have: its whole page is opened." },
+      url: { type: "string", minLength: 8, maxLength: 2048, description: "Or the page's address, as a source's url gives it." },
+      part: { type: "integer", minimum: 1, maximum: 50, description: "For a long page, the part to read: 1 (the default) is the start." },
+    },
     additionalProperties: false,
   },
 };

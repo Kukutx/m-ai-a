@@ -18,7 +18,9 @@ import type { ChatTurn, SourcePassage, TextTurn, ToolCall, ToolResult } from "..
 import { auxAlias, contextualQuery, helperModels, quotesQueryOf, turnPassages } from "./assist.js";
 import { AnswerWatch, checkQuestion, TermMatcher } from "./guardrails.js";
 import { answerTimeZone, buildSystemPrompt, buildUserTurn, citedAnswer, citedPassages, relativeDay, sourcesBlock, todayOf, trimHistory, withAnswerLanguage, withoutCitationMarks, type PromptClock } from "./prompt.js";
-import { HANDOFF_TOOL, handoffResult, handoffToolDef, SEARCH_TOOL, searchToolDef } from "./tools.js";
+import { HANDOFF_TOOL, handoffResult, handoffToolDef, OPEN_PAGE_TOOL, openPageToolDef, SEARCH_TOOL, searchToolDef } from "./tools.js";
+import { indexedPage } from "../knowledge/pages.js";
+import { pageOpener } from "./pageTools.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { placeholdersGiven, visitorText } from "./visitorText.js";
@@ -123,6 +125,8 @@ export function knowledgeSearch(
     for (const f of found) {
       const k = `${f.documentId}:${f.content.slice(0, 200)}`;
       if (!keep(f) || seen.has(k) || sources.length + fresh.length >= max || fresh.length >= most) continue;
+      // A passage of a page the model opened (open_page) is in that page already.
+      if (sources.some((s) => !s.chunkId && s.documentId === f.documentId && s.content.includes(f.content.trim()))) continue;
       // Another page's copy of text the model already has (a listing repeating an article) adds nothing.
       if (coversPassage([...sources, ...fresh].filter((x) => x.documentId !== f.documentId), f, asked)) continue;
       seen.add(k);
@@ -268,6 +272,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const now = { date: new Date(), timeZone: answerTimeZone(styleOf(a).timeZone, null) };
   const period = (r: SearchPeriod) => eventsInRange(deps.sql, { tenantId: p.tenantId, sourceIds: a.source_ids, access }, r);
   const search = knowledgeSearch(sources, find, { now, period });
+  const open = pageOpener(sources, (ref, part) => indexedPage(deps.sql, { tenantId: p.tenantId, sourceIds: a.source_ids, access }, ref, { part }), { now });
   const canUseTools = deps.models.hasLanguageModel(a.model_alias);
   // Playbooks only read text, so they run here too (evaluations test them).
   const playbooks = canUseTools && a.playbook_ids.length ? (await listPlaybooks(deps.sql, p.tenantId, a.playbook_ids)).filter((r) => r.enabled) : [];
@@ -276,7 +281,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const officialAlias = canUseTools && official.enabled && official.domains.length ? officialSearchAlias(helpers, a.model_alias, aux) : null;
   const officialDef = officialAlias ? officialToolDef(official.domains) : null;
   const tools = [
-    ...(canUseTools && a.agentic_search && a.source_ids.length ? [searchToolDef] : []),
+    ...(canUseTools && a.agentic_search && a.source_ids.length ? [searchToolDef, openPageToolDef] : []),
     ...(canUseTools && a.handoff.enabled ? [handoffToolDef] : []),
     ...(playbooks.length ? [playbookToolDef(playbooks)] : []),
     ...(officialDef ? [officialDef] : []),
@@ -285,7 +290,9 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     assistantName: a.name,
     instructions: a.instructions,
     groundedOnly: a.grounded_only,
-    tools: tools.length ? { search: tools.includes(searchToolDef), handoff: tools.includes(handoffToolDef), actions: false, official: !!officialDef } : undefined,
+    tools: tools.length
+      ? { search: tools.includes(searchToolDef), handoff: tools.includes(handoffToolDef), actions: false, official: !!officialDef, page: tools.includes(openPageToolDef) }
+      : undefined,
     style: styleOf(a),
     playbooks,
     masked: placeholdersGiven(visitor.masked, { history, memory: undefined, files: undefined, page: undefined }),
@@ -365,6 +372,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
         const asked = periodOf(call.input);
         content = asked === "invalid" ? INVALID_PERIOD : withAnswerLanguage((await search(String(call.input.query ?? ""), asked)).text, answerIn);
       }
+      else if (call.name === OPEN_PAGE_TOOL && tools.includes(openPageToolDef)) content = withAnswerLanguage((await open(call.input)).text, answerIn);
       else if (call.name === HANDOFF_TOOL) {
         handoff = true;
         content = handoffResult({ message: confirmation, url: a.handoff.url }, answerIn, handoffForeign(a, spoken, confirmation));
