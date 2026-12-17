@@ -13,16 +13,13 @@ export function opsRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, { method: "get", path: "/healthz", tag: "Ops", summary: "Liveness", auth: "none", response: { status: 200, schema: Health } },
     (c) => c.json({ status: "ok" as const, version: s.version }));
 
-  route(app, { method: "get", path: "/readyz", tag: "Ops", summary: "Readiness (database reachable, not shutting down)", auth: "none", response: { status: 200, schema: Health } },
+  route(app, { method: "get", path: "/readyz", tag: "Ops", summary: "Readiness (database answers in time, not shutting down)", auth: "none", response: { status: 200, schema: Health } },
     async (c) => {
       // While shutting down, load balancers should stop sending new questions here.
       if (!s.executor.accepting) return c.json({ status: "unavailable" as const, version: s.version }, 503);
-      try {
-        await s.sql`SELECT 1`;
-        return c.json({ status: "ok" as const, version: s.version });
-      } catch {
-        return c.json({ status: "unavailable" as const, version: s.version }, 503);
-      }
+      // On a connection of its own, within READYZ_TIMEOUT_MS: never in line behind the pool's queries.
+      if (await s.readiness.ready()) return c.json({ status: "ok" as const, version: s.version });
+      return c.json({ status: "unavailable" as const, version: s.version }, 503);
     });
 
   route(app, { method: "get", path: "/metrics", tag: "Ops", summary: "Prometheus metrics", auth: "none", response: { status: 200, description: "Prometheus text format", contentType: "text/plain" } },
