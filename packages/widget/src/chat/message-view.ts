@@ -642,8 +642,8 @@ function actions(d: MessageDeps, vm: ViewMessage, meta: HTMLElement): HTMLElemen
     if (label) row.appendChild(h("div", { class: "ga-rate", role: "group", "aria-labelledby": label.id }, label, ...buttons));
     else row.append(...buttons);
   }
-  // Rating as text: the copy button in a part of its own that may go under the rating (on a phone, or with the line
-  // shown always), the line before it.
+  // Rating as text: the copy button in a part of its own, the line before it; the part goes under the rating when it
+  // does not fit beside it (styles.ts).
   if (asText) row.appendChild(h("div", { class: "ga-copy-row" }, meta, copy));
   else row.appendChild(meta);
   return row;

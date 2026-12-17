@@ -135,7 +135,7 @@ for (const messageMetaShow of ["hover", "always"]) {
   test(`rating as text: the line at the start of the copy button's part, the copy button at the row's end (${messageMetaShow})`, async ({ page }) => {
     const answer = await answerWithReplies(page, { theme: { messageMetaShow, feedbackStyle: "text" } });
     await page.mouse.move(0, 0);
-    await expectTextRating(answer, messageMetaShow);
+    await expectTextRating(answer);
     // On hover it shows where it is: nothing moves.
     if (messageMetaShow === "hover") {
       const away = await partsOf(answer);

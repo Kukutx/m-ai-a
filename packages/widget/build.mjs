@@ -338,11 +338,11 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // line fading out before the next fades in, its width easing between them, closed under the pointer and kept closed
 // there until the pointer leaves, a question asked only once read and aimed at, the × kept on touch screens with a
 // finger-sized target. Only the widgets with the 1.0.47 button settings fetch it; the loader is unchanged.
-// App 226.25 KB (2026-12-17, 1.0.53; measured 231,553 / 70,350 B gzip, rounded up to the next 256 B): the line under an
+// App 226.25 KB (2026-12-17, 1.0.53; measured 231,491 / 70,340 B gzip, rounded up to the next 256 B): the line under an
 // answer in the row with its copy button (with rating as text, at the start of the copy button's part), else the
 // message's last part, with no room of its own on hover and once the answer is written; shown always, under the icons
 // when it does not fit beside them; the conversation kept at its end once an answer's buttons and quick replies come; a
-// mouse counted as a tap where the device cannot hover, and no hover kept after a touch (967 B).
+// mouse counted as a tap where the device cannot hover, and no hover kept after a touch (905 B).
 const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 226.25 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(

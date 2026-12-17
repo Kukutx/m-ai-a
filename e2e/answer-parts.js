@@ -105,11 +105,11 @@ export const heightWithoutLine = (message) =>
   });
 
 /**
- * Rating as text: the line at the start of the copy button's part, the copy button at the row's end, on one line; shown
- * always, that part under the rating with the name whole (it does not fit beside it on a laptop or a phone panel); on
- * hover, the line takes no room.
+ * Rating as text: the line at the start of the copy button's part, the copy button at the row's end, on one line, the
+ * name whole; that part beside the rating, or, where it does not fit there, under it at the row's start. In both modes:
+ * on hover the line is laid out the same, only not seen.
  */
-export async function expectTextRating(answer, messageMetaShow) {
+export async function expectTextRating(answer) {
   const p = await answer.evaluate((a) => {
     const box = (s) => {
       const r = a.querySelector(s).getBoundingClientRect();
@@ -122,14 +122,10 @@ export async function expectTextRating(answer, messageMetaShow) {
   expect(p.meta.right).toBeLessThanOrEqual(p.copy.left);
   expect(Math.abs(p.copy.right - p.row.right)).toBeLessThan(1);
   expect(p.row.bottom).toBeLessThanOrEqual(p.followups.top);
-  if (messageMetaShow === "always") {
-    expect(p.meta.top).toBeGreaterThanOrEqual(p.rate.bottom);
-    expect(Math.abs(p.meta.left - p.row.left)).toBeLessThan(1);
-    expect(p.whole).toBe(true);
-  } else {
-    const [height, without] = await heightWithoutLine(answer);
-    expect(height).toBe(without);
-  }
+  expect(p.whole).toBe(true);
+  const under = p.meta.top >= p.rate.bottom && Math.abs(p.meta.left - p.row.left) < 1;
+  const beside = Math.abs(p.meta.middle - p.rate.middle) < 2 && p.meta.left >= p.rate.right;
+  expect(under || beside).toBe(true);
 }
 
 /** Scroll height left under the conversation's view: 0 at its end. */

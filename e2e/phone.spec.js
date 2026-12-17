@@ -98,7 +98,7 @@ test("a tap on an answer shows its line beside its icons, not under its quick re
 for (const messageMetaShow of ["hover", "always"]) {
   test(`rating as text on a phone: the line at the start of the copy button's part, nothing moves when a tap shows it (${messageMetaShow})`, async ({ page }) => {
     const answer = await answerWithReplies(page, { theme: { messageMetaShow, feedbackStyle: "text" } });
-    await expectTextRating(answer, messageMetaShow);
+    await expectTextRating(answer);
     if (messageMetaShow === "hover") {
       const before = await partsOf(answer);
       await answer.locator(".ga-content p").first().tap({ position: { x: 4, y: 4 } });
