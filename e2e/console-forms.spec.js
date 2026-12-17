@@ -16,8 +16,8 @@ const audit = (root) =>
     const shown = (n) => !!n && n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden";
     const labelOf = (n) => (n.closest("label, fieldset, .fm-check")?.querySelector(".fm-label, .label-line, legend, .fm-check-text")?.textContent ?? n.getAttribute("name") ?? n.tagName).trim().slice(0, 50);
     const CONTROL = "input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea";
-    // Rows of fields: every cell used, the controls level.
-    for (const grid of el.querySelectorAll(".two, .fm-row")) {
+    // Rows of fields: every cell used, the controls level (a short field's row leaves its second column empty on purpose).
+    for (const grid of el.querySelectorAll(".two, .fm-row:not(.fm-narrow)")) {
       if (!shown(grid)) continue;
       const box = grid.getBoundingClientRect();
       const rows = [];
@@ -263,9 +263,16 @@ test.describe("the form pattern", () => {
     await dialog.getByRole("checkbox", { name: "Approved for confidential data", exact: true }).check();
     await expect(privateBox).toBeEnabled();
     await expect(dialog.locator(".fm-reason")).toBeHidden();
+  });
 
-    // «Used for»: one type to a line, its name alone and what it is for under it; the approval Private depends on
-    // before the list; another type a field of its own, after it.
+  test("«Used for» in the model dialog: one type to a line, the approval Private needs before it", async ({ page }) => {
+    await signIn(page);
+    await openPage(page, "models");
+    await page.getByRole("button", { name: "Connect a model" }).click();
+    const dialog = page.locator("dialog[open]");
+    await unfold(dialog);
+    // One type to a line, its name alone and what it is for under it; the approval Private depends on before the
+    // list; another type a field of its own, after it.
     const types = dialog.getByRole("group", { name: "Used for" });
     await expect(types.getByRole("checkbox", { name: "Standard", exact: true })).toHaveAccessibleDescription("For answers");
     const boxes = await Promise.all((await types.getByRole("checkbox").all()).map((b) => b.boundingBox()));
