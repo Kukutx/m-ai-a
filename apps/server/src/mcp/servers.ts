@@ -1,7 +1,6 @@
 import type { McpRemoteTool, McpServer, McpServerInput } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { detachFromAssistants, inTransaction } from "../db/store.js";
-import { encrypt } from "../lib/crypto.js";
 import { refuseOlderRevision } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
@@ -11,7 +10,7 @@ import { httpProblem, outboundProblem, type OutboundCode, type OutboundProblem }
 import { toolResultText } from "./protocol.js";
 import { maskSecrets } from "../lib/secrets.js";
 import { shownAddress } from "../lib/addresses.js";
-import { isUnreadable, openSecret, SECRET_UNREADABLE, secretMoves, secretOriginChanged, UnreadableSecretError } from "../lib/storedSecrets.js";
+import { isUnreadable, openSecret, sealSecret, SECRET_UNREADABLE, secretMoves, secretOriginChanged, UnreadableSecretError } from "../lib/storedSecrets.js";
 import { approvedInUse, toolsShown, type StoredApproval } from "./approval.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -83,10 +82,11 @@ export async function getMcpServer(sql: Tx, tenantId: string, id: string): Promi
 
 export async function createMcpServer(sql: Tx, key: Buffer, tenantId: string, a: McpServerInput): Promise<McpServerRow> {
   const names = Object.keys(a.headers);
+  const id = newId("mcp");
   const rows = await sql<McpServerRow[]>`
     INSERT INTO mcp_servers (id, tenant_id, name, title, url, headers, header_names, confirm, require_user, allowed_tools, enabled)
-    VALUES (${newId("mcp")}, ${tenantId}, ${a.name}, ${a.title}, ${a.url},
-            ${names.length ? encrypt(key, JSON.stringify(a.headers)) : null}, ${names},
+    VALUES (${id}, ${tenantId}, ${a.name}, ${a.title}, ${a.url},
+            ${names.length ? sealSecret(key, { kind: "mcp_server", id }, JSON.stringify(a.headers)) : null}, ${names},
             ${a.confirm}, ${a.requireUser}, ${a.allowedTools ? a.allowedTools : null}, ${a.enabled})
     RETURNING *`;
   return rows[0]!;
@@ -102,7 +102,7 @@ export async function updateMcpServer(sql: Tx, key: Buffer, tenantId: string, id
     refuseOlderRevision("MCP server", p.revision, c.revision ?? 0);
     // Saved headers (credentials) go only to the origin they were saved for: another one needs them again.
     if (p.url !== undefined && p.headers === undefined && c.headers && secretMoves(c.url, p.url)) throw secretOriginChanged("headers", "headers", c.url);
-    const headers = p.headers !== undefined ? (Object.keys(p.headers).length ? encrypt(key, JSON.stringify(p.headers)) : null) : c.headers;
+    const headers = p.headers !== undefined ? (Object.keys(p.headers).length ? sealSecret(key, { kind: "mcp_server", id: c.id }, JSON.stringify(p.headers)) : null) : c.headers;
     const headerNames = p.headers !== undefined ? Object.keys(p.headers) : c.header_names;
     const allowed = p.allowedTools !== undefined ? p.allowedTools : c.allowed_tools;
     const rows = await tx<McpServerRow[]>`
@@ -149,7 +149,7 @@ const CLIENT_TTL_MS = 10 * 60_000;
 /** The server's request headers; UnreadableSecretError when they were saved under another SECRET_KEY (logged once). */
 export function mcpHeaders(d: Pick<McpDeps, "key" | "log">, row: McpServerRow): Record<string, string> {
   if (!row.headers) return {};
-  const owner = { kind: "mcp_server", id: row.id, tenantId: row.tenant_id };
+  const owner = { kind: "mcp_server" as const, id: row.id, tenantId: row.tenant_id };
   return JSON.parse(openSecret(d.key, row.headers, owner, d.log, "The saved headers cannot be read (they were saved under another SECRET_KEY): enter them again.")) as Record<string, string>;
 }
 

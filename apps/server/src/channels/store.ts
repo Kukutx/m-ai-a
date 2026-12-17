@@ -9,9 +9,8 @@ import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import type { WidgetRow } from "../db/store.js";
-import { encrypt } from "../lib/crypto.js";
 import { badRequest, conflictBecause } from "../lib/errors.js";
-import { isUnreadable, readSecret, secretMoves } from "../lib/storedSecrets.js";
+import { isUnreadable, readSecret, sealSecret, secretMoves } from "../lib/storedSecrets.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import type { ActionResult, ChannelAdapter, Connection } from "./adapter.js";
 import { adapterOf } from "./adapters/index.js";
@@ -198,7 +197,7 @@ export async function saveConnection(
 ): Promise<{ row: ConnectionRow; before: ConnectionRow | null }> {
   const [before = null] = await sql<ConnectionRow[]>`SELECT * FROM channel_connections WHERE tenant_id = ${widget.tenant_id} AND widget_id = ${widget.id} FOR UPDATE`;
   const { settings, secrets } = await mergeConnection(before, key, adapter, input, policy, log);
-  const sealed = Object.keys(secrets).length ? encrypt(key, JSON.stringify(secrets)) : null;
+  const sealed = Object.keys(secrets).length ? sealSecret(key, { kind: "channel_connection", id: widget.id }, JSON.stringify(secrets)) : null;
   // Another provider starts with nothing set at it.
   const [row] = await sql<ConnectionRow[]>`
     INSERT INTO channel_connections (widget_id, tenant_id, provider, settings, secrets_enc)

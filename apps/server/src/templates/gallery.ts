@@ -9,7 +9,8 @@ import type { Sql } from "../db/pool.js";
 import { createAssistant, createSource, createWidget, setSourceStatus } from "../db/store.js";
 import { addCases, createSuite, getSuite } from "../evals/evals.js";
 import { type IngestDeps, upsertDocument } from "../knowledge/ingest.js";
-import { deriveKey, encrypt } from "../lib/crypto.js";
+import { deriveKey } from "../lib/crypto.js";
+import { sealSecret } from "../lib/storedSecrets.js";
 import { randomToken } from "../lib/ids.js";
 import { TEMPLATES, type TemplateDef, templateFor } from "./assistants.js";
 import { DEMO_SITES, type DemoSite } from "./demoSites.js";
@@ -137,7 +138,7 @@ async function installSite(sql: Sql, deps: IngestDeps, tenantId: string, site: G
           features: { feedback: true, sources: true, history: true, voice: false, attachments: tpl.widget.attachments, helpCenter: tpl.widget.helpCenter },
           dailyTokenBudget: o.dailyTokenBudget ?? null,
         }),
-        encrypt(deriveKey(o.secretKey, "widget-secret-encryption"), `ga_whs_${randomToken(32)}`),
+        (id) => sealSecret(deriveKey(o.secretKey, "widget-secret-encryption"), { kind: "widget", id }, `ga_whs_${randomToken(32)}`),
       )
     ).id;
 

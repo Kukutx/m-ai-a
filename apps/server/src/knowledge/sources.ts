@@ -9,6 +9,7 @@ import { can } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
 import { createSource, feedSettingsOf, getSource, readsWithHeaders, updateSource, type SourceRow, type StoredFeedSettings } from "../db/store.js";
 import { badRequest, forbidden } from "../lib/errors.js";
+import { newId } from "../lib/ids.js";
 import { FEED_KEEP_DAYS, FEED_MAX_SYNC_HOURS, FEED_SYNC_HOURS } from "../suggestions/feed.js";
 import { sealHeaders, storedSettings } from "./connectors/jsonApi.js";
 
@@ -50,9 +51,11 @@ export async function createSourceChecked(sql: Tx, w: SourceWriter, body: Knowle
   const { config, feed: feedInput, ...input } = body;
   const feed = body.type === "suggestions" ? (feedInput ?? SuggestionFeedConfig.parse({})) : null;
   if (feed) assertFeedInterval(input.syncIntervalHours);
-  const api = body.type === "api" && config ? { config: storedSettings(config, Object.keys(config.headers ?? {})), secretHeadersEnc: sealHeaders(w.secretsKey, config.headers ?? {}) } : {};
-  const fed = feed ? { config: storedFeed(feed, Object.keys(feed.headers ?? {})), secretHeadersEnc: sealHeaders(w.secretsKey, feed.headers ?? {}), syncIntervalHours: input.syncIntervalHours === undefined ? FEED_SYNC_HOURS : input.syncIntervalHours } : {};
-  return createSource(sql, w.tenantId, { ...input, ...api, ...fed });
+  // The headers are sealed for the new source's id.
+  const id = newId("src");
+  const api = body.type === "api" && config ? { config: storedSettings(config, Object.keys(config.headers ?? {})), secretHeadersEnc: sealHeaders(w.secretsKey, id, config.headers ?? {}) } : {};
+  const fed = feed ? { config: storedFeed(feed, Object.keys(feed.headers ?? {})), secretHeadersEnc: sealHeaders(w.secretsKey, id, feed.headers ?? {}), syncIntervalHours: input.syncIntervalHours === undefined ? FEED_SYNC_HOURS : input.syncIntervalHours } : {};
+  return createSource(sql, w.tenantId, { ...input, ...api, ...fed, id });
 }
 
 /** Changes a source with the admin API's patch, with its rules. Null when there is no such source; `before` is as it was. */
@@ -66,13 +69,13 @@ export async function updateSourceChecked(sql: Tx, w: SourceWriter, id: string, 
   if (feed && before.type === "suggestions") {
     // Without headers in the new settings, the stored ones (and their names) stay.
     patch.config = storedFeed(feed, feed.headers !== undefined ? Object.keys(feed.headers) : (feedSettingsOf(before)?.headerNames ?? []));
-    if (feed.headers !== undefined) patch.secretHeadersEnc = sealHeaders(w.secretsKey, feed.headers);
+    if (feed.headers !== undefined) patch.secretHeadersEnc = sealHeaders(w.secretsKey, id, feed.headers);
   }
   if (config && before.type === "api") {
     // Without headers in the new settings, the stored ones (and their names) stay.
     const current = config.headers === undefined ? before : null;
     patch.config = storedSettings(config, config.headers !== undefined ? Object.keys(config.headers) : (current?.config?.headerNames ?? []));
-    if (config.headers !== undefined) patch.secretHeadersEnc = sealHeaders(w.secretsKey, config.headers);
+    if (config.headers !== undefined) patch.secretHeadersEnc = sealHeaders(w.secretsKey, id, config.headers);
   }
   const source = await updateSource(sql, w.tenantId, id, patch);
   return source ? { before, source } : null;

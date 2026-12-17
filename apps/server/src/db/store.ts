@@ -959,7 +959,8 @@ export async function createWidget(
   sql: Tx,
   tenantId: string,
   input: Omit<WidgetInput, "kind"> & { kind?: WidgetInput["kind"] | undefined },
-  encryptedSecret: string,
+  /** The identity secret, sealed for the new widget's id. */
+  sealSecret: (widgetId: string) => string,
   by: string | null = null,
 ): Promise<WidgetRow> {
   const id = newId("wgt");
@@ -971,7 +972,7 @@ export async function createWidget(
                          answer_languages, source_language_note, paused_at, paused_by, pause_mode)
     VALUES (${id}, ${tenantId}, ${channel ? "channel" : "website"}, ${input.assistantId}, ${input.name}, ${input.allowedOrigins},
             ${sql.json(input.theme)}, ${input.defaultLocale}, ${sql.json(input.features)},
-            ${input.dailyTokenBudget}, ${encryptedSecret}, ${input.access}, ${input.signInUrl}, ${input.signInMessage},
+            ${input.dailyTokenBudget}, ${sealSecret(id)}, ${input.access}, ${input.signInUrl}, ${input.signInMessage},
             ${sql.json(withoutEmpty(input.texts ?? {}) as never)}, ${answer.list}, ${answer.note},
             ${channel ? sql`now()` : null}, ${channel ? by : null}, ${channel ? "notice" : null})
     RETURNING *`;
@@ -1448,12 +1449,14 @@ export async function createSource(
     access: string[];
     maxPages: number;
     syncIntervalHours?: number | null;
-    /** api and suggestions sources: settings to store, and the headers already encrypted. */
+    /** api and suggestions sources: settings to store, and the headers already encrypted for `id`. */
     config?: ApiSourceSettings | StoredFeedSettings | null;
     secretHeadersEnc?: string | null;
+    /** The new source's id, when its headers were encrypted for it; else a new one. */
+    id?: string;
   },
 ): Promise<SourceRow> {
-  const id = newId("src");
+  const id = input.id ?? newId("src");
   const api = readsWithHeaders(input.type);
   const rows = await sql<SourceRow[]>`
     INSERT INTO knowledge_sources (id, tenant_id, name, type, description, url, access, max_pages, sync_interval_hours, config, secret_headers_enc)

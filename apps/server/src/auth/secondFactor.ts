@@ -19,11 +19,11 @@ import type { Sql } from "../db/pool.js";
 import type { Services } from "../http/env.js";
 import { inBackground } from "../lib/background.js";
 import { readBrand } from "../lib/brand.js";
-import { encrypt, sha256 } from "../lib/crypto.js";
+import { sha256 } from "../lib/crypto.js";
 import { ApiError, conflictBecause, forbidden, notFound } from "../lib/errors.js";
 import { trySend } from "../lib/mail.js";
 import { metrics } from "../lib/metrics.js";
-import { readSecret } from "../lib/storedSecrets.js";
+import { readSecret, sealSecret } from "../lib/storedSecrets.js";
 import { secondFactors, type UserRow } from "./console.js";
 import { CODE_CHECKS_PER_ACCOUNT, PENDING_SECONDS, PENDING_WRONG_CODES, PER_IP } from "./limits.js";
 import { mailText, type MailKind } from "./mailTexts.js";
@@ -312,7 +312,7 @@ export class SecondFactors {
   /** A new authenticator secret kept apart until a code confirms it; returns what the setup screen shows. */
   private async startTotp(account: AccountRow): Promise<{ secret: string; uri: string; qrSvg: string }> {
     const secret = newTotpSecret();
-    await this.s.sql`UPDATE console_users SET totp_pending_enc = ${encrypt(this.s.secretsKey, secret)} WHERE id = ${account.id}`;
+    await this.s.sql`UPDATE console_users SET totp_pending_enc = ${sealSecret(this.s.secretsKey, { kind: "console_user", id: account.id }, secret)} WHERE id = ${account.id}`;
     const [issuer, label] = await this.appNames(account);
     return totpSetup(secret, issuer, label);
   }

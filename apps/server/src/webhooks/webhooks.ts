@@ -3,12 +3,11 @@ import { STATUS_CODES } from "node:http";
 import type { Logger } from "pino";
 import type { Webhook, WebhookEventType, WebhookInput } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
-import { encrypt } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
 import { safeFetch } from "../knowledge/safeFetch.js";
-import { isUnreadable, openSecret } from "../lib/storedSecrets.js";
+import { isUnreadable, openSecret, sealSecret } from "../lib/storedSecrets.js";
 import { shownAddress } from "../lib/addresses.js";
 import { maskSecrets } from "../lib/secrets.js";
 
@@ -54,9 +53,10 @@ export async function getWebhook(sql: Tx, tenantId: string, id: string): Promise
 }
 
 export async function createWebhook(sql: Tx, key: Buffer, tenantId: string, w: WebhookInput, secret: string): Promise<WebhookRow> {
+  const id = newId("whk");
   const rows = await sql<WebhookRow[]>`
     INSERT INTO webhooks (id, tenant_id, url, description, events, enabled, secret)
-    VALUES (${newId("whk")}, ${tenantId}, ${w.url}, ${w.description}, ${w.events}, ${w.enabled}, ${encrypt(key, secret)})
+    VALUES (${id}, ${tenantId}, ${w.url}, ${w.description}, ${w.events}, ${w.enabled}, ${sealSecret(key, { kind: "webhook", id }, secret)})
     RETURNING *`;
   return rows[0]!;
 }
@@ -73,7 +73,7 @@ export async function updateWebhook(
   const rows = await sql<WebhookRow[]>`
     UPDATE webhooks SET url = ${p.url ?? c.url}, description = ${p.description ?? c.description},
       events = ${p.events ?? c.events}, enabled = ${p.enabled ?? c.enabled},
-      secret = ${p.secret ? encrypt(key, p.secret) : c.secret}, updated_at = now()
+      secret = ${p.secret ? sealSecret(key, { kind: "webhook", id: c.id }, p.secret) : c.secret}, updated_at = now()
     WHERE tenant_id = ${tenantId} AND id = ${id}
     RETURNING *`;
   return rows[0] ?? null;

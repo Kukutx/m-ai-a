@@ -5,8 +5,8 @@
  */
 import type { ApiDateOrder, ApiSourceConfig, ApiSourceSettings } from "@m-ai-a/protocol";
 import { parse } from "node-html-parser";
-import { encrypt, sha256Hex } from "../../lib/crypto.js";
-import { openSecret, type SecretOwner } from "../../lib/storedSecrets.js";
+import { sha256Hex } from "../../lib/crypto.js";
+import { openSecret, sealSecret, type SecretOwner } from "../../lib/storedSecrets.js";
 import { eventRangeOf } from "../eventDates.js";
 import { DocumentReadError, extractDocument } from "../extract.js";
 import { HTML_LIMITS_TEXT, normalizeDate } from "../html.js";
@@ -54,9 +54,9 @@ export class ApiItemLimit extends ApiPageError {}
 // Settings and headers
 // ---------------------------------------------------------------------------
 
-/** Headers encrypted for storage; null when there are none. */
-export function sealHeaders(key: Buffer, headers: Record<string, string>): string | null {
-  return Object.keys(headers).length ? encrypt(key, JSON.stringify(headers)) : null;
+/** Headers encrypted for storage in source `sourceId`; null when there are none. */
+export function sealHeaders(key: Buffer, sourceId: string, headers: Record<string, string>): string | null {
+  return Object.keys(headers).length ? sealSecret(key, { kind: "source", id: sourceId }, JSON.stringify(headers)) : null;
 }
 
 /** The stored headers; UnreadableSecretError when they were saved under another SECRET_KEY (logged once with `log`). */

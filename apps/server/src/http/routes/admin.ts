@@ -116,7 +116,6 @@ import { createSourceChecked, updateSourceChecked, type SourceWriter } from "../
 import { documentProblem, DocumentWithoutTextError, extractDocument } from "../../knowledge/extract.js";
 import { HTML_LIMITS, HTML_LIMITS_TEXT, normalizeDate } from "../../knowledge/html.js";
 import { documentEvent } from "../../knowledge/eventDates.js";
-import { encrypt } from "../../lib/crypto.js";
 import { csvFile } from "../../lib/csv.js";
 import { ApiPageError, ApiThrottled, openHeaders, previewApi, TEST_MAX_REQUESTS, testLimits } from "../../knowledge/connectors/jsonApi.js";
 import { ApiError, badRequest, conflictBecause, notFound, refuseOlderRevision } from "../../lib/errors.js";
@@ -132,7 +131,7 @@ import { actorName, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import type { WidgetCache } from "../middleware.js";
 import { publicSuffixWildcard } from "../../auth/origin.js";
-import { secretOriginChanged } from "../../lib/storedSecrets.js";
+import { sealSecret, secretOriginChanged } from "../../lib/storedSecrets.js";
 import { assertChannelReady, connectionDeps, connectionsToUnregister, registerIfStale, unregisterAll } from "../../channels/store.js";
 import { hostingCountry } from "../../lib/vendor.js";
 
@@ -485,7 +484,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       refuseAnswerLanguages(body);
       if (body.kind === "channel" && body.access === "signed-in") throw channelAccess();
       const secret = newSecret();
-      const w = await createWidget(sql, tid(c), body.kind === "channel" ? { ...body, allowedOrigins: [] } : body, encrypt(s.secretsKey, secret), actorName(c));
+      const w = await createWidget(sql, tid(c), body.kind === "channel" ? { ...body, allowedOrigins: [] } : body, (id) => sealSecret(s.secretsKey, { kind: "widget", id }, secret), actorName(c));
       return c.json({ widget: toWidget(w, s.secretsKey), identitySecret: secret, embedSnippet: snippet(w.id) }, 201);
     });
 
@@ -525,7 +524,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   route(app, { method: "post", path: "/v1/admin/widgets/{id}/rotate-secret", confirm: { action: "widgets.identity-secret", when: "always" }, tag: A, summary: "Rotate the identity secret", description: "Existing user tokens stop working immediately.", auth: "admin", response: { status: 200, schema: WidgetSecret } },
     async (c) => {
       const secret = newSecret();
-      if (!(await setWidgetSecret(sql, tid(c), param(c, "id"), encrypt(s.secretsKey, secret)))) throw notFound("widget");
+      if (!(await setWidgetSecret(sql, tid(c), param(c, "id"), sealSecret(s.secretsKey, { kind: "widget", id: param(c, "id") }, secret)))) throw notFound("widget");
       widgets.invalidate(param(c, "id"));
       return c.json({ widgetId: param(c, "id"), identitySecret: secret });
     });

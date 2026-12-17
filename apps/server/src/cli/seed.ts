@@ -23,7 +23,8 @@ import { debugLevel, exitOnDatabaseProblem, prepareDatabase } from "../db/startu
 import { createAssistant, createSource, createTenant, createWidget, insertAdminKey, setSourceStatus } from "../db/store.js";
 import { setDefaultLanguage } from "../i18n/messages.js";
 import { upsertDocument } from "../knowledge/ingest.js";
-import { deriveKey, encrypt } from "../lib/crypto.js";
+import { deriveKey } from "../lib/crypto.js";
+import { sealSecret } from "../lib/storedSecrets.js";
 import { createLogger } from "../lib/log.js";
 import { randomToken } from "../lib/ids.js";
 import { loadModelsFile, ModelRegistry } from "../models/registry.js";
@@ -123,7 +124,7 @@ try {
         texts: {},
         answerLanguages: DEFAULT_ANSWER_LANGUAGES,
       },
-      encrypt(deriveKey(cfg.SECRET_KEY, "widget-secret-encryption"), secret),
+      (id) => sealSecret(deriveKey(cfg.SECRET_KEY, "widget-secret-encryption"), { kind: "widget", id }, secret),
     );
 
     console.log(`

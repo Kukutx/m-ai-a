@@ -2,13 +2,12 @@ import { createHmac } from "node:crypto";
 import type { Action, ActionInput } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { detachFromAssistants, inTransaction } from "../db/store.js";
-import { encrypt } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import { safeFetch } from "../knowledge/safeFetch.js";
 import { shownAddress } from "../lib/addresses.js";
 import { badRequest, refuseOlderRevision } from "../lib/errors.js";
-import { isUnreadable, readSecret, SECRET_ORIGIN_CHANGED, SECRET_UNREADABLE, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
+import { isUnreadable, readSecret, sealSecret, SECRET_ORIGIN_CHANGED, SECRET_UNREADABLE, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -113,10 +112,13 @@ function assertOwnHost(url: string): void {
 export async function createAction(sql: Tx, key: Buffer, tenantId: string, a: ActionInput): Promise<ActionRow> {
   const names = Object.keys(a.headers);
   assertOwnHost(a.url);
+  const id = newId("act");
+  // The headers are sealed for this action's row.
+  const encrypt = (k: Buffer, text: string) => sealSecret(k, { kind: "action", id }, text);
   const rows = await sql<ActionRow[]>`
     INSERT INTO actions (id, tenant_id, name, title, description, parameters, method, url, headers, header_names,
                          confirm, require_user, timeout_ms, enabled)
-    VALUES (${newId("act")}, ${tenantId}, ${a.name}, ${a.title}, ${a.description}, ${sql.json(a.parameters as never)},
+    VALUES (${id}, ${tenantId}, ${a.name}, ${a.title}, ${a.description}, ${sql.json(a.parameters as never)},
             ${a.method}, ${a.url}, ${names.length ? encrypt(key, JSON.stringify(a.headers)) : null}, ${names},
             ${a.confirm}, ${a.requireUser}, ${a.timeoutMs}, ${a.enabled})
     RETURNING *`;
@@ -135,7 +137,7 @@ export async function updateAction(sql: Tx, key: Buffer, tenantId: string, id: s
     if (p.url !== undefined) assertOwnHost(p.url);
     // Saved headers (credentials) go only to the origin they were saved for: another one needs them again.
     if (p.url !== undefined && p.headers === undefined && c.headers && secretMoves(c.url, p.url)) throw secretOriginChanged("headers", "headers", c.url);
-    const headers = p.headers !== undefined ? (Object.keys(p.headers).length ? encrypt(key, JSON.stringify(p.headers)) : null) : c.headers;
+    const headers = p.headers !== undefined ? (Object.keys(p.headers).length ? sealSecret(key, { kind: "action", id: c.id }, JSON.stringify(p.headers)) : null) : c.headers;
     const headerNames = p.headers !== undefined ? Object.keys(p.headers) : c.header_names;
     const rows = await tx<ActionRow[]>`
       UPDATE actions SET

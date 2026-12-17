@@ -11,7 +11,6 @@ import type { DataLocation, ModelConnection, ModelConnectionInput, ModelConnecti
 import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
 import { guardedFetch, refusedBeforeLookup } from "../knowledge/safeFetch.js";
-import { encrypt } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import { AnthropicChat } from "./anthropic.js";
@@ -24,7 +23,7 @@ import { ErrorCode } from "@m-ai-a/protocol";
 import { maskSecrets } from "../lib/secrets.js";
 import { ANTHROPIC_API_URL, dataLocation } from "./location.js";
 import { regionOf, storedRegion } from "./region.js";
-import { isUnreadable, readSecret, SECRET_UNREADABLE, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
+import { isUnreadable, readSecret, sealSecret, SECRET_UNREADABLE, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
 import { PRIVATE_ALIAS } from "./registry.js";
 import { availabilityOf, dayOf } from "./expiry.js";
 import { cappedFetch, errorText, readText } from "./limits.js";
@@ -120,11 +119,12 @@ export async function getConnection(sql: Sql, tenantId: string, id: string): Pro
 }
 
 export async function createConnection(d: ConnectionDeps, tenantId: string, input: ModelConnectionInput): Promise<ModelConnectionRow> {
+  const id = newId("mdl");
   const [row] = await d.sql<ModelConnectionRow[]>`
     INSERT INTO model_connections (id, tenant_id, name, provider, base_url, model, api_key_enc, api_key_hint, aliases, vision, context_tokens, enabled,
       trusted_private, input_price_per_mtok, output_price_per_mtok, available_until, output_marking, region)
-    VALUES (${newId("mdl")}, ${tenantId}, ${input.name}, ${input.provider}, ${input.baseUrl}, ${input.model},
-      ${input.apiKey ? encrypt(d.key, input.apiKey) : null}, ${input.apiKey ? hint(input.apiKey) : null},
+    VALUES (${id}, ${tenantId}, ${input.name}, ${input.provider}, ${input.baseUrl}, ${input.model},
+      ${input.apiKey ? sealSecret(d.key, { kind: "model_connection", id }, input.apiKey) : null}, ${input.apiKey ? hint(input.apiKey) : null},
       ${[...new Set(input.aliases)]}, ${input.vision}, ${input.contextTokens}, ${input.enabled},
       ${input.trustedPrivate ?? false}, ${input.inputPricePerMillion ?? null}, ${input.outputPricePerMillion ?? null},
       ${input.availableUntil ?? null}, ${input.outputMarking ?? null}, ${input.region ?? null})
@@ -151,7 +151,7 @@ export async function updateConnection(d: ConnectionDeps, tenantId: string, id: 
   if (patch.baseUrl !== undefined) set.base_url = patch.baseUrl;
   if (patch.model !== undefined) set.model = patch.model;
   if (patch.apiKey !== undefined) {
-    set.api_key_enc = patch.apiKey === null ? null : encrypt(d.key, patch.apiKey);
+    set.api_key_enc = patch.apiKey === null ? null : sealSecret(d.key, { kind: "model_connection", id }, patch.apiKey);
     set.api_key_hint = patch.apiKey === null ? null : hint(patch.apiKey);
   }
   if (patch.aliases !== undefined) set.aliases = [...new Set(patch.aliases)];
