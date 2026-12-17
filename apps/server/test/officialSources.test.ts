@@ -16,7 +16,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { chunkText } from "../src/knowledge/chunk.js";
 import { extractDocument } from "../src/knowledge/extract.js";
-import { embeddingScorer, leadInOf, OFFICIAL_LIMITS, officialDocumentId, officialDomainOf, officialPassages, officialUrl, platformOf, publicHost, readOfficialPage, servedAddress, type OfficialPageReader } from "../src/knowledge/officialSources.js";
+import { embeddingScorer, leadInOf, OFFICIAL_LIMITS, withLeadIn, officialDocumentId, officialDomainOf, officialPassages, officialUrl, platformOf, publicHost, readOfficialPage, servedAddress, type OfficialPageReader } from "../src/knowledge/officialSources.js";
 import { FetchBlockedError, type FetchedDocument } from "../src/knowledge/safeFetch.js";
 import { createLogger } from "../src/lib/log.js";
 import { AnthropicChat, webResultsOf } from "../src/models/anthropic.js";
@@ -389,6 +389,78 @@ describe("the passages of the pages found", () => {
       const b = found.find((f) => f.url === second);
       expect(b?.content).toMatch(/^- rinnovo del contributo/);
       expect(b?.content).not.toContain(leadIn);
+    });
+
+    /** The passages chunkText cuts from a page, as officialPassages reads it. */
+    const chunksOf = async (html: string) => {
+      const doc = await extractDocument(Buffer.from(html), { contentType: "text/html", name: "/p", baseUrl: url, signal });
+      return { text: doc.text, chunks: chunkText(doc.text, doc.title ?? "") };
+    };
+    const neutral = (n: number) => "Il testo generale descrive le modalità previste dall'ente per tutte le persone interessate. ".repeat(n);
+
+    it("keeps a list at its limit whole: the lead-in adds to the passage's length, it takes nothing from the list", async () => {
+      const lead = "Chi lavora fuori dal paese deve allegare:";
+      const items = Array.from({ length: 35 }, (_, i) => `<li>voce ${String(i + 1).padStart(2, "0")} documento di prova allegato, copia</li>`).join("");
+      const html = `<html><head><title>Documenti</title></head><body>${filler(8)}<h2>Modalità</h2><p>${neutral(10)}</p><p>${lead}</p><ul>${items}</ul>${filler(8)}</body></html>`;
+      const { chunks } = await chunksOf(html);
+      const list = chunks.find((c) => c.content.startsWith("- voce 01"))!;
+      expect(list.content.length).toBeGreaterThan(OFFICIAL_LIMITS.passageChars - lead.length);
+      expect(list.content.length).toBeLessThanOrEqual(OFFICIAL_LIMITS.passageChars);
+      const found = await officialPassages([{ url, title: "Documenti" }], "voce documento di prova allegato", { domains, signal, read: fakeReader({ [url]: page(url, html) }).read });
+      const p = found.find((f) => f.content.includes("voce 01"))!;
+      expect(p.content).toBe(`${lead}\n${list.content}`);
+      expect(p.content.endsWith("- voce 35 documento di prova allegato, copia")).toBe(true);
+    });
+
+    it("cuts a passage with a lead-in from its end, never the lead-in", () => {
+      const long = `- ${"parola ".repeat(400)}`;
+      const out = withLeadIn(leadIn, long);
+      expect(out.startsWith(`${leadIn}\n- parola`)).toBe(true);
+      expect(out.endsWith("…")).toBe(true);
+      expect(out.length).toBeLessThanOrEqual(OFFICIAL_LIMITS.passageChars + leadIn.length + 2);
+      expect(withLeadIn(null, long).length).toBeLessThanOrEqual(OFFICIAL_LIMITS.passageChars + 1);
+    });
+
+    it("finds the lead-in among all the page's passages, not only those compared with the question", async () => {
+      // Over 40 passages that fit the question a little; the lead-in's passage fits it not at all, so it is not among
+      // the 40 compared, while its list's passage is.
+      const many = Array.from({ length: 45 }, (_, i) => `<h2>Avviso ${i}</h2><p>Avviso numero ${i} sul contributo dell'ente, pubblicato nella sezione degli avvisi per la cittadinanza.</p>`).join("");
+      const lead = "Per chi lavora fuori dal paese, la richiesta deve essere:";
+      const html = `<html><head><title>Avvisi</title></head><body>${many}<h2>Modalità</h2><p>${neutral(11)}</p><p>${lead}</p>
+        <ul><li>presentata per ogni periodo di lavoro;</li><li>rinnovata annualmente dal primo aprile per il contributo.</li></ul></body></html>`;
+      const { text, chunks } = await chunksOf(html);
+      expect(text.length).toBeGreaterThan(OFFICIAL_LIMITS.wholePage);
+      expect(chunks.length).toBeGreaterThan(OFFICIAL_LIMITS.compared);
+      const at = chunks.findIndex((c) => c.content.trimEnd().endsWith(lead));
+      expect(chunks[at + 1]!.content).toMatch(/^- presentata/);
+      const found = await officialPassages([{ url, title: "Avvisi" }], "rinnovata annualmente contributo", { domains, signal, read: fakeReader({ [url]: page(url, html) }).read });
+      expect(found.find((f) => f.content.includes("rinnovata annualmente"))?.content.startsWith(`${lead}\n- presentata`)).toBe(true);
+    });
+
+    it("carries the lead-in on a short page given in several passages too", async () => {
+      const lead = "Per chi lavora fuori dal paese, la richiesta deve essere:";
+      const items = Array.from({ length: 8 }, (_, i) => `<li>condizione ${i + 1} per la richiesta del contributo, da indicare nel modulo.</li>`).join("");
+      const html = `<html><head><title>Contributo</title></head><body><h2>Modalità</h2><p>${neutral(11)}</p><p>${lead}</p><ul>${items}</ul></body></html>`;
+      const { text, chunks } = await chunksOf(html);
+      expect(text.length).toBeLessThanOrEqual(OFFICIAL_LIMITS.wholePage);
+      expect(chunks).toHaveLength(2);
+      expect(chunks[0]!.content.length + chunks[1]!.content.length + 2).toBeGreaterThan(OFFICIAL_LIMITS.passageChars);
+      const found = await officialPassages([{ url, title: "Contributo" }], "richiesta del contributo", { domains, signal, read: fakeReader({ [url]: page(url, html) }).read });
+      expect(found).toHaveLength(2);
+      expect(found[1]!.content.startsWith(`${lead}\n- condizione 1`)).toBe(true);
+    });
+
+    it("carries only the last line, and only before a list that starts the passage", () => {
+      const list = { heading: "Domanda", content: "- presentata per ogni periodo;\n- rinnovata ogni anno." };
+      // A paragraph of several lines: only its last line is the lead-in.
+      expect(leadInOf({ heading: "Domanda", content: `Testo.\n\nUna riga prima.\n${leadIn}` }, list)).toBe(leadIn);
+      // A list further down the passage, after a paragraph, is not introduced by the line before the passage.
+      expect(leadInOf({ heading: "Domanda", content: `Testo.\n\n${leadIn}` }, { heading: "Domanda", content: "Un paragrafo.\n\n- voce" })).toBeNull();
+      // Every way a list item starts.
+      for (const item of ["- voce", "– voce", "* voce", "+ voce", "• voce", "1. voce", "12) voce", "a) voce", "b) voce"])
+        expect(leadInOf({ heading: "Domanda", content: leadIn }, { heading: "Domanda", content: `${item}\naltro` }), item).toBe(leadIn);
+      for (const text of ["voce", "A) Voce", "2025 voce", "-voce"])
+        expect(leadInOf({ heading: "Domanda", content: leadIn }, { heading: "Domanda", content: text }), text).toBeNull();
     });
   });
 });

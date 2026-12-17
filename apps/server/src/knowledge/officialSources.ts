@@ -228,7 +228,8 @@ export function embeddingScorer(model: EmbeddingModel | null): MeaningScorer | u
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S*$/, "")}…` : s);
 
-const LIST_ITEM = /^\s*(?:[-*+•]|\d{1,3}[.)])\s+\S/u;
+/** A list item's first line: «- », «– », «* », «+ », «• », «1. », «1) » or «a) ». */
+const LIST_ITEM = /^\s*(?:[-–*+•]|\d{1,3}[.)]|[a-z]\))\s+\S/u;
 /** A longer line ending in ":" is not carried: a passage grows by at most this. */
 const LEAD_IN_CHARS = 200;
 
@@ -243,6 +244,14 @@ export function leadInOf(previous: { heading: string | null; content: string } |
   if (!first || !LIST_ITEM.test(first)) return null;
   const last = previous.content.trimEnd().split("\n").at(-1)?.trim() ?? "";
   return last.length > 1 && last.length <= LEAD_IN_CHARS && last.endsWith(":") ? last : null;
+}
+
+/**
+ * A passage as given, with its list's lead-in (if any) at the top: cut from its end at the passage's length plus the
+ * lead-in's, so the lead-in never pushes the list's last item out and is never cut itself.
+ */
+export function withLeadIn(leadIn: string | null, content: string): string {
+  return leadIn ? clip(`${leadIn}\n${content}`, OFFICIAL_LIMITS.passageChars + leadIn.length + 1) : clip(content, OFFICIAL_LIMITS.passageChars);
 }
 
 /**
@@ -329,8 +338,8 @@ export async function officialPassages(
     }
     for (const x of chosen) {
       const c = candidates[x.i]!;
-      // A list's lead-in left in the passage before goes first; the passage is cut from its end, never the lead-in.
-      const content = clip(c.leadIn ? `${c.leadIn}\n${x.content}` : x.content, OFFICIAL_LIMITS.passageChars);
+      // A list's lead-in left in the passage before goes first (the total of all passages still applies).
+      const content = withLeadIn(c.leadIn, x.content);
       if (found.length >= OFFICIAL_LIMITS.passages || chars + content.length > OFFICIAL_LIMITS.chars) break;
       chars += content.length;
       found.push({
