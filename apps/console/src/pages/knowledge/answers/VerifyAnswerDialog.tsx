@@ -121,9 +121,9 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
   const failure = React.useRef<HTMLDivElement>(null);
   const hiddenNote = React.useRef<HTMLParagraphElement>(null);
   const partialNote = React.useRef<HTMLParagraphElement>(null);
-  /** The line a save stopped to show, focused once it is drawn (it may be new). */
+  /** The line a save stopped to show, focused as soon as it is in the page (it may be new). */
   const [noteToFocus, setNoteToFocus] = React.useState<"hidden" | "partial" | null>(null);
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!noteToFocus) return;
     (noteToFocus === "hidden" ? hiddenNote : partialNote).current?.focus();
     setNoteToFocus(null);

@@ -144,7 +144,7 @@ describe("saving a verified answer from another page", () => {
     expect(await screen.findByText("Hidden because the visitor wrote it about themselves: [e-mail hidden] and [phone number hidden]. It stays hidden when saved.")).toBeTruthy();
     expect(puts).toEqual([]);
     expect((screen.getByLabelText("Answer") as HTMLTextAreaElement).value).toBe("Call [phone number hidden] or the office, +39 000 111 2222.");
-    expect(document.activeElement?.textContent).toContain("Hidden because the visitor wrote it about themselves");
+    await waitFor(() => expect(document.activeElement?.textContent).toContain("Hidden because the visitor wrote it about themselves"));
     save();
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0]).toMatchObject({ question: "Write to [e-mail hidden]", answer: "Call [phone number hidden] or the office, +39 000 111 2222.", conversationId: "conv_1", fromVisitor: true });
@@ -165,7 +165,7 @@ describe("saving a verified answer from another page", () => {
     save();
     expect(await screen.findByText(TOO_LONG)).toBeTruthy();
     expect(puts).toEqual([]);
-    expect(document.activeElement?.textContent).toBe(TOO_LONG);
+    await waitFor(() => expect(document.activeElement?.textContent).toBe(TOO_LONG));
     // Seen: the next Save saves.
     save();
     await waitFor(() => expect(puts).toHaveLength(1));
