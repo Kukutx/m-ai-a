@@ -4,7 +4,8 @@ import { openChat } from "./handoff-widget.js";
 // The assistant's offer of a person (1.0.47) in view with its answers (1.0.54), as in the demo: a sourced answer first,
 // then "Vorrei parlare con un operatore". The card's Yes and No were left 142 px below the end of the conversation on
 // a laptop. On a 2553×1382 screen at 150 %, a 1366×768 laptop (light and dark) and a phone at 125 % text, in the
-// `institutional` preset; the file runs in the phone project (its name) and sets each size itself.
+// `institutional` preset, with the processor slowed six times; the file runs in the phone project (its name) and sets
+// each size itself.
 
 const CARD = "Vuoi parlare con un operatore?";
 const YES = "Sì, parla con un operatore";
@@ -64,7 +65,10 @@ async function answersInView(panel, at) {
 async function offerAfterASourcedAnswer(page, request, textSize) {
   const w = await sourcedWidget(request);
   try {
-    if (textSize) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: textSize, fixed: 13 } });
+    const cdp = await page.context().newCDPSession(page);
+    // A slow device (or a busy one): the scroll event of the widget's own scroll to the end arrives after the card grew.
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+    if (textSize) await cdp.send("Page.setFontSizes", { fontSizes: { standard: textSize, fixed: 13 } });
     const { panel } = await openChat(page, w.widget.id);
     const input = panel.getByRole("textbox");
     await input.fill(QUESTION);
