@@ -20,14 +20,14 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, Download } from "lucide-react";
-import { csvSemicolon, dayInZone, formats, type Formats } from "../format";
-import { DEFAULT_PERIOD, PERIODS, type Period } from "../period";
-import { api, download } from "../session/api";
-import { useQueryKey } from "../session/session";
-import { DataTable, type Column } from "../shell/DataTable";
-import { PageHeading } from "../shell/PageHeading";
-import { Section } from "../shell/Section";
-import { withZone } from "../zone";
+import { csvSemicolon, dayInZone, formats, type Formats } from "../../format";
+import { DEFAULT_PERIOD, PERIODS, type Period } from "../../period";
+import { api, download } from "../../session/api";
+import { useQueryKey } from "../../session/session";
+import { DataTable, type Column } from "../../shell/DataTable";
+import { PageHeading } from "../../shell/PageHeading";
+import { Section } from "../../shell/Section";
+import { withZone } from "../../zone";
 
 const KIND: Record<ModelKind, string> = { cloud: msg("Cloud model"), local: msg("Local model"), extractive: msg("Quotes only"), other: msg("No longer configured") };
 const BUCKETS: readonly [UsageBucket, string][] = [
