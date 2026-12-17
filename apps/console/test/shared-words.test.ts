@@ -134,6 +134,11 @@ describe("sync words", () => {
       url: "https://example.org/a",
       urlLabel: "One of them:",
     });
+    expect(partialRead(w, "robots_closed", "website", { count: 2, url: "https://example.org/robots.txt" })).toEqual({
+      said: "The site's robots.txt does not let this assistant read the 2 pages the start page links to: only the start page was read, and nothing was removed.",
+      todo: "Ask whoever runs the site to allow this assistant in its robots.txt.",
+      url: "https://example.org/robots.txt",
+    });
     expect(partialRead(w, "something_new", "website")).toBeNull();
   });
 

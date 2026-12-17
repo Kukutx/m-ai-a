@@ -96,6 +96,17 @@ export function partialRead({ t, lang }: Words, code: string, type: string | nul
       urlLabel,
     };
   }
+  if (code === "robots_closed") {
+    // A website whose robots.txt closes every page the start page links to: only the start page was read (no page
+    // was found gone, so nothing went).
+    return {
+      said: one
+        ? t("The site's robots.txt does not let this assistant read the page the start page links to: only the start page was read, and nothing was removed.")
+        : t("The site's robots.txt does not let this assistant read the {0} pages the start page links to: only the start page was read, and nothing was removed.", num(count)),
+      todo: t("Ask whoever runs the site to allow this assistant in its robots.txt."),
+      url,
+    };
+  }
   if (code === "pages_moved_out") {
     // Website pages that now redirect where the crawl reads no link: skipped, as pages gone.
     return {

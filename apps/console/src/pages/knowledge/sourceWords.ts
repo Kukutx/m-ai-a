@@ -183,6 +183,25 @@ export function syncProblem({ t, lang }: Words, e: SourceSyncError | null | unde
         todo: t("Sync again later; if it keeps happening, tell whoever runs the site."),
         url: e.params.url,
       };
+    case "robots_closed":
+      return {
+        said: t("The site's robots.txt does not let this assistant read the pages the start page links to, and the start page has no text of its own: nothing was read."),
+        todo: t("Ask whoever runs the site to allow this assistant in its robots.txt."),
+        url: e.params.url,
+      };
+    case "needs_javascript":
+      return {
+        said: t("The site shows its pages only with JavaScript, which this server does not run: they gave no text to read."),
+        todo: t("Use the site's sitemap or its API as the source, or ask whoever runs the site for pages that can be read without JavaScript."),
+        url: e.params.url,
+      };
+    case "noindex":
+      return {
+        said: isOne(lang, e.params.pages)
+          ? t("The page read asks not to be indexed (noindex), so the source was emptied.")
+          : t("All {0} pages read ask not to be indexed (noindex), so the source was emptied.", n(e.params.pages)),
+        todo: t("If the pages are meant for the public, ask whoever runs the site to remove noindex from them."),
+      };
     case "throttled":
       return { said: t("The address kept asking to wait (error {0}), also after the sync waited and tried again.", e.params.status), todo: t("Sync again later, or less often.") };
     case "no_pages":

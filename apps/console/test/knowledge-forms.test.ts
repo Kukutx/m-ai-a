@@ -98,6 +98,14 @@ describe("sources in words", () => {
     expect(syncProblem(w, { code: "list_empty", params: { listedBy: "llms_txt" } }, "sitemap")?.said).toBe("llms.txt listed no pages, so nothing was removed.");
     expect(syncProblem(w, { code: "address_not_allowed", params: { reason: "credentials" } }, "sitemap")?.said).toMatch(/user name and password/);
     expect(syncProblem(w, { code: "address_not_allowed", params: { reason: "protocol" } }, "website")?.url).toBeUndefined();
+    // Why a site gave nothing: its robots.txt, pages that need JavaScript, pages that ask not to be indexed.
+    expect(syncProblem(w, { code: "robots_closed", params: { url: "https://example.org/robots.txt" } }, "website")).toMatchObject({
+      todo: "Ask whoever runs the site to allow this assistant in its robots.txt.",
+      url: "https://example.org/robots.txt",
+    });
+    expect(syncProblem(w, { code: "needs_javascript", params: { url: "https://example.org/" } }, "website")).toMatchObject({ said: expect.stringMatching(/only with JavaScript/), url: "https://example.org/" });
+    expect(syncProblem(w, { code: "noindex", params: { pages: 1 } }, "website")?.said).toBe("The page read asks not to be indexed (noindex), so the source was emptied.");
+    expect(syncProblem(w, { code: "noindex", params: { pages: 1200 } }, "website")?.said).toBe("All 1,200 pages read ask not to be indexed (noindex), so the source was emptied.");
     expect(syncProblem(w, null, "website")).toBeNull();
     // A code from a newer server: no sentence, so the page shows the technical details only.
     expect(syncProblem(w, { code: "brand_new", params: {} } as never, "website")).toBeNull();

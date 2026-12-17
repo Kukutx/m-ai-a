@@ -199,6 +199,18 @@ export function partialRead(code, type, params = {}, goneRemoved = false) {
       urlLabel,
     };
   }
+  if (code === "robots_closed") {
+    // A website whose robots.txt closes every page the start page links to: only the start page was read.
+    return {
+      said: plural(
+        params.count,
+        tx("The site's robots.txt does not let this assistant read the page the start page links to: only the start page was read, and nothing was removed."),
+        tx("The site's robots.txt does not let this assistant read the {0} pages the start page links to: only the start page was read, and nothing was removed.", fmtNumber(params.count)),
+      ),
+      todo: tx("Ask whoever runs the site to allow this assistant in its robots.txt."),
+      url: params.url,
+    };
+  }
   if (code === "pages_moved_out") {
     // Website pages that now redirect where the crawl reads no link: skipped, as pages gone. `url`: the first by address.
     return {

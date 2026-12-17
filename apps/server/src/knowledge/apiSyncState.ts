@@ -108,6 +108,7 @@ export function syncNotes(source: Pick<SourceRow, "status" | "url" | "config" | 
   return partial.notes.filter((n) => {
     if (n.code === "sitemap_unread" || n.code === "start_unread") return typeof n.params?.url === "string";
     if (n.code === "pages_unread" || n.code === "pages_cut" || n.code === "pages_moved_out" || n.code === "gone_removed") return isCount(n.params?.count);
+    if (n.code === "robots_closed") return isCount(n.params?.count) && typeof n.params?.url === "string";
     return (n.code === "page_limit" || n.code === "sitemap_files") && isCount(n.params?.limit);
   });
 }
