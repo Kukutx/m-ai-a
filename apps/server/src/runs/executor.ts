@@ -3,14 +3,14 @@ import type { Logger } from "pino";
 import type { ClientToolDef, PageContext } from "@m-ai-a/protocol";
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
-import { finishMessage, guardrailsOf, handoffOf, insertMessage, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
+import { finishMessage, getAssistant, guardrailsOf, handoffOf, insertMessage, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
 import { readSecret } from "../lib/storedSecrets.js";
 import { validateArguments } from "../lib/jsonSchema.js";
 import { metrics } from "../lib/metrics.js";
 import { quoteSettingsOf } from "../models/extractive.js";
 import type { ModelRegistry } from "../models/registry.js";
-import { ModelError, type ChatTurn, type SourcePassage, type ToolCall, type ToolResult } from "../models/types.js";
+import { ModelError, type ChatTurn, type ImageInput, type SourcePassage, type ToolCall, type ToolResult } from "../models/types.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { auxAlias, contextualQuery, helperModels, quotesQueryOf, suggestFollowUps, turnPassages } from "./assist.js";
 import { filesForModel, forModel, pageForModel, placeholdersGiven, visitorText, type ModelText } from "./visitorText.js";
@@ -77,6 +77,58 @@ export interface RunJob {
    * declined at once instead of waiting for an answer that cannot come; the stored answer's tool list marks it `declined`.
    */
   textOnly?: boolean | undefined;
+  /** Spike: the run goes on from where it parked at a question (see RunExecutor.resume). */
+  resume?: Resumed | undefined;
+}
+
+/**
+ * Spike: what a parked run needs to go on that is stored nowhere else. Read back besides (not counted here, already
+ * stored): the run's tokens, timings, first token, deployment; the answer's text and tool list; the journal row of
+ * the question (call id and binding); the run's events (next seq, call ids, a handoff requested); the offer of a person.
+ */
+export interface ParkedState {
+  /** The model's conversation so far: history, the question's turn (without images) and the steps, with this step's results so far. */
+  transcript: ChatTurn[];
+  /** The passages given (citations, and what a later search leaves out). */
+  sources: SourcePassage[];
+  /** The handoff tool asked first when the run started (the conversation's state may have changed since). */
+  confirm: boolean;
+  /** What the quotes mode searches with, if a model call fails over to it. */
+  quotesQuery: string;
+  /** Passages found only by the previous question (for unanswered). */
+  earlierOnly: number;
+  /** The asker, as the run started (the session is not stored with the run). */
+  access: string[];
+  subject: RunSubject;
+  clientTools: ClientToolDef[] | null;
+  locale: string | null;
+  extractiveOnly: boolean;
+}
+
+/** Spike: a parked run as read back for its continuation. */
+interface Resumed {
+  parked: ParkedState;
+  seq: number;
+  waiting: { callId: string; binding: CallBinding };
+  message: MessageRow;
+  text: string;
+  toolLog: { name: string; isError: boolean; declined?: true }[];
+  total: { inputTokens: number; outputTokens: number };
+  timings: Partial<RunTimings>;
+  firstTokenMs: number | null;
+  deploymentId: string | null;
+  createdAt: Date;
+  started: number;
+  proposal: { reason: string | null } | null;
+  handedOff: boolean;
+  callIds: string[];
+}
+
+/** Spike: thrown by runTool once a question is asked while parking is on; execute() parks the run. */
+class RunParked extends Error {
+  constructor() {
+    super("parked");
+  }
 }
 
 export interface ExecutorOptions {
@@ -176,6 +228,37 @@ export function pausedRunMessage(question: string | null, locale: string | null 
   return messages(answerLanguage(question ?? "", locale, defaultLocale)).paused;
 }
 
+/** Spike: the model's conversation as stored with a parked run: images are read again from the question when it goes on. */
+function withoutImages(transcript: ChatTurn[]): ChatTurn[] {
+  return transcript.map((t) => (t.role === "user" && t.images ? { role: "user", content: t.content } : t));
+}
+
+/** Spike: the stored conversation with the question's images back on its last question turn. */
+function withImages(transcript: ChatTurn[], images: ImageInput[] | undefined): ChatTurn[] {
+  const out = [...transcript];
+  if (!images) return out;
+  for (let i = out.length - 1; i >= 0; i--) {
+    const t = out[i]!;
+    if (t.role === "user") {
+      out[i] = { ...t, images };
+      break;
+    }
+  }
+  return out;
+}
+
+/**
+ * Spike: the step a parked run parked in, taken off its stored conversation: the step's number, its calls (the last
+ * assistant turn) and the results it has (the last tool turn, removed: the step adds it back complete).
+ */
+function stepOf(transcript: ChatTurn[]): { step: number; calls: ToolCall[]; results: ToolResult[] } {
+  const last = transcript.pop();
+  const asked = transcript.at(-1);
+  if (last?.role !== "tool" || asked?.role !== "assistant" || !asked.toolCalls?.length) throw new Error("parked run without its step");
+  const step = transcript.filter((t) => t.role === "assistant" && t.toolCalls?.length).length - 1;
+  return { step, calls: asked.toolCalls, results: [...last.results] };
+}
+
 /** What a past question carried, for the history: images are not sent again; files are in <user_files>. */
 function attachedNote(atts: { mediaType: string; name: string | null }[]): string {
   const images = atts.filter((a) => isImage(a.mediaType)).length;
@@ -198,6 +281,10 @@ export class RunExecutor {
   private readonly waiting: (() => void)[] = [];
   private readonly perIp = new Map<string, number>();
   private draining = false;
+  /** Spike: a question parks the run instead of waiting in its slot. */
+  parkQuestions = process.env.SPIKE_PARK === "1";
+  /** Spike: runs parked and continued by this executor (tests read them). */
+  readonly parkLog: { parked: number; resumed: number } = { parked: 0, resumed: 0 };
 
   constructor(
     private readonly sql: Sql,
@@ -296,7 +383,7 @@ export class RunExecutor {
     )
       .catch((err) => this.log.error({ err, run: job.runId }, "run crashed"))
       .finally(() => {
-        this.active.delete(job.runId);
+        if (this.active.get(job.runId) === controller) this.active.delete(job.runId);
         ticket.release();
       });
   }
@@ -341,6 +428,7 @@ export class RunExecutor {
         error_message = CASE WHEN status = 'cancelled' THEN error_message ELSE 'run interrupted' END,
         finished_at = now()
       WHERE finished_at IS NULL AND status IN ('queued', 'running', 'cancelled')
+        AND (parked_at IS NULL OR status = 'cancelled')
         AND coalesce(heartbeat_at, created_at) < now() - make_interval(secs => ${staleMs / 1000})
       RETURNING id, status, assistant_message_id, context->>'locale' AS locale,
         (SELECT content FROM messages WHERE id = user_message_id) AS question,
@@ -357,6 +445,115 @@ export class RunExecutor {
       }
     }
     return rows.length;
+  }
+
+  /** Parked runs that can go on (answered, expired or cancelled), each continued once across instances. */
+  private static readonly READY = `finished_at IS NULL AND parked_at IS NOT NULL AND (status = 'cancelled' OR EXISTS (
+      SELECT 1 FROM run_inputs i WHERE i.run_id = runs.id AND i.taken_at IS NULL AND i.tool_name IS NOT NULL
+        AND (i.data IS NOT NULL OR i.expires_at <= now())))`;
+
+  /** Spike: continue the parked runs that can go on (an answer, the question's expiry, a cancel). Returns how many. */
+  async resumeDue(): Promise<number> {
+    const rows = await this.sql<{ id: string }[]>`SELECT id FROM runs WHERE ${this.sql.unsafe(RunExecutor.READY)}`;
+    let n = 0;
+    for (const r of rows) if (await this.resume(r.id)) n++;
+    return n;
+  }
+
+  /**
+   * Spike: continue a parked run here, once it can go on: the instance that claims it (clears parked_at) continues
+   * it, with the same run id and event sequence. False when it is not parked, not ready, or claimed elsewhere.
+   */
+  async resume(runId: string): Promise<boolean> {
+    if (this.draining) return false;
+    const [r] = await this.sql<
+      {
+        id: string;
+        tenant_id: string;
+        conversation_id: string;
+        widget_id: string;
+        user_message_id: string;
+        assistant_message_id: string | null;
+        parked: ParkedState;
+        input_tokens: number | null;
+        output_tokens: number | null;
+        first_token_ms: number | null;
+        deployment_id: string | null;
+        timings: Partial<RunTimings> | null;
+        created_at: Date;
+        started_at: Date | null;
+        context: PageContext | null;
+      }[]
+    >`
+      UPDATE runs SET parked_at = NULL, heartbeat_at = now()
+      WHERE id = ${runId} AND ${this.sql.unsafe(RunExecutor.READY)}
+      RETURNING id, tenant_id, conversation_id, widget_id, user_message_id, assistant_message_id, parked, input_tokens, output_tokens,
+        first_token_ms, deployment_id, timings, created_at, started_at, context`;
+    if (!r) return false;
+    try {
+      const p = r.parked;
+      const [q] = await this.sql<MessageRow[]>`SELECT * FROM messages WHERE id = ${r.user_message_id}`;
+      const [m] = await this.sql<MessageRow[]>`SELECT * FROM messages WHERE id = ${r.assistant_message_id}`;
+      const [conv] = await this.sql<{ assistant_id: string; default_locale: string | null }[]>`
+        SELECT c.assistant_id, w.default_locale FROM conversations c JOIN widgets w ON w.id = ${r.widget_id} WHERE c.id = ${r.conversation_id}`;
+      const assistant = conv && (await getAssistant(this.sql, r.tenant_id, conv.assistant_id));
+      const [w] = await this.sql<{ call_id: string; tool_name: string; args_digest: string; tool_version: string }[]>`
+        SELECT call_id, tool_name, args_digest, tool_version FROM run_inputs
+        WHERE run_id = ${r.id} AND taken_at IS NULL AND tool_name IS NOT NULL ORDER BY created_at DESC LIMIT 1`;
+      const [ev] = await this.sql<{ seq: number | null; calls: string[] | null; handed: boolean }[]>`
+        SELECT max(seq) AS seq, array_agg(DISTINCT data->>'callId') FILTER (WHERE type LIKE 'tool.%') AS calls,
+          bool_or(type = 'handoff.requested') AS handed
+        FROM run_events WHERE run_id = ${r.id}`;
+      const [offer] = await this.sql<{ reason: string | null }[]>`SELECT reason FROM handoff_proposals WHERE message_id = ${r.assistant_message_id}`;
+      if (!q || !m || !assistant || !w) throw new Error("parked run incomplete");
+      const timings = r.timings ?? {};
+      this.parkLog.resumed++;
+      this.start({
+        runId: r.id,
+        tenantId: r.tenant_id,
+        widgetId: r.widget_id,
+        conversationId: r.conversation_id,
+        userMessage: q.content ? q : { ...q, content: messages(p.locale ?? conv.default_locale).filesOnly },
+        assistant,
+        access: p.access,
+        subject: p.subject,
+        context: r.context ?? undefined,
+        clientTools: p.clientTools ?? undefined,
+        locale: p.locale,
+        extractiveOnly: p.extractiveOnly,
+        resume: {
+          parked: p,
+          seq: ev?.seq ?? 0,
+          waiting: { callId: w.call_id, binding: { name: w.tool_name, argsDigest: w.args_digest, version: w.tool_version } },
+          message: m,
+          text: m.content,
+          toolLog: (m as unknown as { tool_calls: Resumed["toolLog"] | null }).tool_calls ?? [],
+          total: { inputTokens: r.input_tokens ?? 0, outputTokens: r.output_tokens ?? 0 },
+          timings,
+          firstTokenMs: r.first_token_ms,
+          deploymentId: r.deployment_id,
+          createdAt: r.created_at,
+          started: (r.started_at?.getTime() ?? Date.now()) - (timings.queueMs ?? 0),
+          proposal: offer ? { reason: offer.reason } : null,
+          handedOff: ev?.handed ?? false,
+          callIds: (ev?.calls ?? []).filter(Boolean),
+        },
+      });
+      return true;
+    } catch (err) {
+      this.log.error({ err, run: runId }, "could not continue a parked run");
+      // Parked again: the reaper or the next attempt sees it.
+      await this.sql`UPDATE runs SET parked_at = now() WHERE id = ${runId} AND finished_at IS NULL`.catch(() => {});
+      return false;
+    }
+  }
+
+  /** Spike: the answer to the question a parked run asked, taken once; none once it expired (closed then). */
+  private async parkedAnswer(runId: string, w: { callId: string; binding: CallBinding }): Promise<Record<string, unknown> | null> {
+    const answer = await takeAnswer(this.sql, runId, w.callId, w.binding);
+    if (answer) return answer;
+    await closeQuestion(this.sql, runId, w.callId);
+    return takeAnswer(this.sql, runId, w.callId, w.binding);
   }
 
   /** Wait for the widget's answer to a tool.input_required event: the answer given for this very call, taken once. */
@@ -440,8 +637,10 @@ export class RunExecutor {
 
   private async execute(job: RunJob, controller: AbortController, timings: RunTimings): Promise<void> {
     const { sql, bus } = this;
-    const started = Date.now();
-    let seq = 0;
+    const resume = job.resume;
+    if (resume) Object.assign(timings, resume.timings);
+    const started = resume ? resume.started : Date.now();
+    let seq = resume?.seq ?? 0;
     // One append at a time, in call order: streams rely on a run's events committing in sequence.
     // After a failed append (its number may be taken by another writer) nothing more is appended.
     let appending: Promise<unknown> = Promise.resolve();
@@ -483,18 +682,22 @@ export class RunExecutor {
     let text = "";
     /** The passages the answer is given, once found (the same array as `sources` below). */
     let passages: SourcePassage[] = [];
-    let deploymentId: string | null = null;
+    let deploymentId: string | null = resume?.deploymentId ?? null;
     /** The deployment that answered is the built-in extractive mode (as the router reports it: also its stand-in). */
     let builtin = false;
-    const usage = { inputTokens: 0, outputTokens: 0 };
+    // Parked: the run's tokens so far are stored on it as the total with its helper calls.
+    const helpersAtPark = helperTotals(timings);
+    const usage = resume
+      ? { inputTokens: resume.total.inputTokens - helpersAtPark.inputTokens, outputTokens: resume.total.outputTokens - helpersAtPark.outputTokens }
+      : { inputTokens: 0, outputTokens: 0 };
     /** When the run was created (its day in the usage ledger), known once it started. */
-    let createdAt: Date | null = null;
+    let createdAt: Date | null = resume?.createdAt ?? null;
     /** The run's tokens are in the usage ledger: written onto the run (its triggers count them), or counted after its deletion. */
     let usageCounted = false;
-    let firstTokenMs: number | null = null;
-    const toolLog: { name: string; isError: boolean; declined?: true }[] = [];
+    let firstTokenMs: number | null = resume?.firstTokenMs ?? null;
+    const toolLog: { name: string; isError: boolean; declined?: true }[] = resume ? [...resume.toolLog] : [];
     /** The tool-call ids given in this run (runCallId). */
-    const callIds = new Set<string>();
+    const callIds = new Set<string>(resume?.callIds ?? []);
     const a = job.assistant;
     // The tenant's console-connected models first, then the server's; only the extractive mode when asked.
     const tenantModels = this.models.forTenant(job.tenantId);
@@ -513,17 +716,17 @@ export class RunExecutor {
       const queued = Date.now();
       await this.acquire(signal);
       slot = true;
-      timings.queueMs = Date.now() - queued;
+      if (!resume) timings.queueMs = Date.now() - queued;
       // Paused while the question waited for a place: it ends here, no model is called.
-      await this.endIfPaused(job);
+      if (!resume) await this.endIfPaused(job);
       const [run] = await sql<{ status: string; created_at: Date }[]>`
-        UPDATE runs SET status = CASE WHEN status = 'queued' THEN 'running' ELSE status END, started_at = now(), heartbeat_at = now()
+        UPDATE runs SET status = CASE WHEN status = 'queued' THEN 'running' ELSE status END, ${resume ? sql`` : sql`started_at = now(), `}heartbeat_at = now()
         WHERE id = ${job.runId} RETURNING status, created_at`;
       createdAt = run?.created_at ?? null;
       if (run?.status === "cancelled") controller.abort(new Error("cancelled"));
       else if (run?.status !== "running") controller.abort(new RunTakenOver(run?.status ?? "deleted"));
       signal.throwIfAborted();
-      await send("run.started", { modelAlias: a.model_alias });
+      if (!resume) await send("run.started", { modelAlias: a.model_alias });
 
       const historyRows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; attachments: { mediaType: string; name: string | null }[] }[]>`
         SELECT role, CASE WHEN author_name IS NOT NULL THEN '[' || author_name || ', a person on the support team, wrote:] ' || content ELSE content END AS content,
@@ -558,17 +761,18 @@ export class RunExecutor {
       const g = guardrailsOf(a);
       const terms = new TermMatcher(g.blockedTerms);
       const termHit = terms.find(job.userMessage.content) !== null;
-      let handedOff = false;
+      let handedOff = resume?.handedOff ?? false;
       // Ask the visitor before passing them to a person (1.0.47): the run offers one (handoff.proposed, the card) and
       // the visitor's "yes" asks for them; nothing reaches the team before. Not while they already wait for one: asking
       // again then keeps their place and reminds the team, as without asking first (there is nothing to confirm). That
       // is read here for the prompt and the tool, and decided again on the locked conversation when the run hands over
       // or offers a person: the visitor may have asked (the person button) or stopped waiting meanwhile.
       const askFirst = a.handoff.enabled && handoffOf(a.handoff).confirm!;
-      const confirm =
-        askFirst && !(await sql`SELECT 1 FROM conversations WHERE tenant_id = ${job.tenantId} AND id = ${job.conversationId} AND ${sql.unsafe(VISITOR_WAITING)}`).length;
+      const confirm = resume
+        ? resume.parked.confirm
+        : askFirst && !(await sql`SELECT 1 FROM conversations WHERE tenant_id = ${job.tenantId} AND id = ${job.conversationId} AND ${sql.unsafe(VISITOR_WAITING)}`).length;
       /** The offer of a person this answer makes, with the request's reason (one per answer). */
-      const offer: { proposal: { reason: string | null } | null } = { proposal: null };
+      const offer: { proposal: { reason: string | null } | null } = { proposal: resume?.proposal ?? null };
       const propose = async (reason: string | null): Promise<void> => {
         if (offer.proposal || !assistantMsg) return;
         offer.proposal = { reason };
@@ -604,7 +808,7 @@ export class RunExecutor {
       // language than the visitor's (the model writes in theirs). Asking first, the card may be shown, also to a visitor
       // who waited when the run started (when their request ended meanwhile).
       const foreign = (askFirst && spoken.found !== null && languageOf(spoken.found) !== spoken.language) || (!confirm && handoffForeign(a, spoken, handoffMessage(a, spoken)));
-      if (!termHit && a.handoff.enabled && !job.userMessage.attachments?.length && onlyAsksForPerson(job.userMessage.content) && !foreign) {
+      if (!resume && !termHit && a.handoff.enabled && !job.userMessage.attachments?.length && onlyAsksForPerson(job.userMessage.content) && !foreign) {
         await this.endIfPaused(job);
         assistantMsg = await this.beginAnswer(job);
         await send("message.started", { messageId: assistantMsg.id });
@@ -643,10 +847,13 @@ export class RunExecutor {
         metrics.runs.inc({ status: "completed", deployment: "none" });
         return;
       }
-      const guard = checkQuestion(
-        { models: helpers, log: this.log },
-        { alias: aux, question: visitor.question, previous: [...history].reverse().find((t) => t.role === "user")?.content, guardrails: g, terms, signal, language, own: { assistant: a, visitor: spoken }, beforeFailover },
-      );
+      // Parked: the question was checked before (not blocked: it called a tool).
+      const guard = resume
+        ? Promise.resolve(null)
+        : checkQuestion(
+            { models: helpers, log: this.log },
+            { alias: aux, question: visitor.question, previous: [...history].reverse().find((t) => t.role === "user")?.content, guardrails: g, terms, signal, language, own: { assistant: a, visitor: spoken }, beforeFailover },
+          );
       guard.catch(() => {}); // awaited below; this only avoids an unhandled rejection if the run ends first (e.g. paused)
 
       // Playbooks the model may open, loaded while retrieval runs.
@@ -677,11 +884,13 @@ export class RunExecutor {
             })
           : null;
 
-      const query = a.source_ids.length && !termHit
+      const query = resume
+        ? resume.parked.quotesQuery
+        : a.source_ids.length && !termHit
         ? await timeInto(timings, "rewriteMs", () => contextualQuery(helpers, { alias: aux, question: visitor.question, history, useModel: a.query_rewrite, signal, beforeFailover }))
         : visitor.question;
       // Paused meanwhile (e.g. while the question was rewritten): the search (its embedding model) is not started.
-      if (a.source_ids.length && !termHit) await this.endIfPaused(job);
+      if (!resume && a.source_ids.length && !termHit) await this.endIfPaused(job);
       const retrieveWith = (m: SearchModels, q: string, exclude: string[] = []) =>
         withSpan("retrieval", { attributes: { "m_ai_a.source_count": a.source_ids.length } }, async (span) => {
           const r = await retrieve(sql, m, this.log, { tenantId: job.tenantId, sourceIds: a.source_ids, access: job.access, query: q, exclude });
@@ -691,17 +900,20 @@ export class RunExecutor {
       const retrieveFor = (q: string, exclude: string[] = []) => timeInto(timings, "retrievalMs", () => retrieveWith(searchModels.searchFor(a.model_alias), q, exclude));
       // A short follow-up is searched with the previous question too, by its words only (no model called).
       const turn =
-        a.source_ids.length && !termHit
+        !resume && a.source_ids.length && !termHit
           ? await timeInto(timings, "retrievalMs", () =>
               turnPassages((q) => retrieveWith(searchModels.searchFor(a.model_alias), q), (q) => retrieveWith({ embeddings: null }, q), { query, question: visitor.question, history, log: this.log }),
             )
           : null;
-      const sources: SourcePassage[] = turn?.sources ?? [];
+      const sources: SourcePassage[] = resume ? resume.parked.sources : (turn?.sources ?? []);
+      const earlierOnly = resume ? resume.parked.earlierOnly : (turn?.earlierOnly ?? 0);
       /** What the search looked for, as shown with the run: both texts when the previous question was searched too. */
       const searched = turn?.also ? `${query} | ${turn.also}` : query;
       passages = sources;
       const blocked: GuardrailVerdict | null = await guard;
-      if (blocked) {
+      if (resume) {
+        // Stored and sent before the run parked.
+      } else if (blocked) {
         sources.length = 0;
         await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = 0, guardrail = ${blocked.kind}, guardrail_detail = ${blocked.detail} WHERE id = ${job.runId}`;
       } else {
@@ -780,9 +992,9 @@ export class RunExecutor {
       const files = blocked ? undefined : filesForModel(a, await filesLoad, filesBudget);
       const images = imagesLoad && !blocked ? await imagesLoad : undefined;
       // Paused while the question was prepared (its search, the guardrail check): the model is not called, no answer begun.
-      await this.endIfPaused(job);
-      assistantMsg = await this.beginAnswer(job);
-      await send("message.started", { messageId: assistantMsg.id });
+      if (!resume) await this.endIfPaused(job);
+      assistantMsg = resume ? resume.message : await this.beginAnswer(job);
+      if (!resume) await send("message.started", { messageId: assistantMsg.id });
 
       const page = pageForModel(a, job.context);
       // Also with masking off now, text masked earlier (stored messages, memory, files) can hold placeholders:
@@ -801,7 +1013,9 @@ export class RunExecutor {
         playbooks,
         masked: placeholders,
       });
-      const transcript: ChatTurn[] = [
+      const transcript: ChatTurn[] = resume
+        ? withImages(resume.parked.transcript, images)
+        : [
         ...history,
         {
           role: "user",
@@ -819,11 +1033,12 @@ export class RunExecutor {
           ...(images ? { images } : {}),
         },
       ];
+      if (resume) text = resume.text;
 
       let pending = "";
       let lastFlush = 0;
       /** When the first piece of text was sent. */
-      let firstFlush = 0;
+      let firstFlush = resume && text ? 1 : 0;
       const messageId = assistantMsg.id;
       // Sent with the source numbers it will be stored with (one per page), so the numbers shown do not change at the end.
       // Read again from each step: the answer stored is the text after the last tool call.
@@ -859,16 +1074,26 @@ export class RunExecutor {
       /** The passages an answer that only quotes cites, when it says (a copy may stand in for a passage). */
       let cited: SourcePassage[] | null = null;
       const watch = new AnswerWatch(terms);
+      if (resume && g.checkAnswers && text) watch.push(text);
       let answerTerm: string | null = null;
       /** Where the text after the last tool call starts: what the model wrote before calling a tool is not the answer. */
       let answerStart = 0;
-      for (let step = 0; step < MAX_TOOL_STEPS && !blocked && !answerTerm; step++) {
+      // Parked: the step it parked in goes on with its calls, after the results it has.
+      let parkedStep = resume ? stepOf(transcript) : null;
+      let waiting = resume?.waiting ?? null;
+      for (let step = parkedStep?.step ?? 0; step < MAX_TOOL_STEPS && !blocked && !answerTerm; step++) {
         const lastStep = step === MAX_TOOL_STEPS - 1;
         let stepText = "";
         const calls: ToolCall[] = [];
         let raw: { provider: string; content: unknown } | undefined;
         const sep = text && !text.endsWith("\n") ? "\n\n" : "";
         let sepSent = false;
+        let results: ToolResult[] = [];
+        if (parkedStep) {
+          calls.push(...parkedStep.calls);
+          results = parkedStep.results;
+          parkedStep = null;
+        } else {
         for await (const { deploymentId: dep, builtin: quotes, chunk } of models.stream(a.model_alias, {
           system,
           messages: transcript,
@@ -925,9 +1150,47 @@ export class RunExecutor {
         await flush(true);
         marks = streamedMarks(() => cited ?? sources);
         transcript.push({ role: "assistant", content: stepText, toolCalls: calls, ...(raw ? { raw } : {}) });
-        const results: ToolResult[] = [];
-        for (const call of calls) {
-          const r = await this.runTool(job, tools, call, signal, send, placeholders, callIds);
+        }
+        for (const call of calls.slice(results.length)) {
+          let r: Awaited<ReturnType<RunExecutor["runTool"]>>;
+          try {
+            r = await this.runTool(job, tools, call, signal, send, placeholders, callIds, waiting);
+          } catch (err) {
+            if (!(err instanceof RunParked)) throw err;
+            // Spike: park. Every event sent is stored first; the run keeps its status (running) and frees its slot.
+            await appending;
+            if (appendFailed) throw appendFailed;
+            stopHeartbeat();
+            if (flushTimer) clearTimeout(flushTimer);
+            const total = withHelpers(usage, timings);
+            const state: ParkedState = {
+              transcript: [...withoutImages(transcript), { role: "tool", results }],
+              sources,
+              confirm,
+              quotesQuery: quotesQueryOf(turn, query, visitor.question),
+              earlierOnly,
+              access: job.access,
+              subject: job.subject,
+              clientTools: job.clientTools ?? null,
+              locale: job.locale ?? null,
+              extractiveOnly: !!job.extractiveOnly,
+            };
+            const parkedOk = await sql.begin(async (tx) => {
+              const [p] = await tx`
+                UPDATE runs SET parked = ${tx.json(state as never)}, parked_at = now(), input_tokens = ${total.inputTokens}, output_tokens = ${total.outputTokens},
+                  first_token_ms = ${firstTokenMs}, deployment_id = ${deploymentId}, timings = ${tx.json(timings as never)}
+                WHERE id = ${job.runId} AND finished_at IS NULL RETURNING id`;
+              if (!p) return false;
+              await tx`UPDATE messages SET content = ${text}, tool_calls = ${tx.json(toolLog)} WHERE id = ${assistantMsg!.id}`;
+              return true;
+            });
+            if (!parkedOk) throw new RunTakenOver("finished");
+            this.parkLog.parked++;
+            // An answer (or a cancel) that came before the run was parked: it goes on at once.
+            void this.resume(job.runId).catch((e: unknown) => this.log.error({ err: e, run: job.runId }, "could not continue a parked run"));
+            return;
+          }
+          waiting = null;
           toolLog.push({ name: call.name, isError: r.isError, ...(r.declined ? { declined: true as const } : {}) });
           results.push({ callId: call.id, name: call.name, content: r.content, isError: r.isError });
         }
@@ -971,7 +1234,7 @@ export class RunExecutor {
       const proposalOnly = !!offer.proposal && !text.trim();
       const unanswered = !proposalOnly && unansweredAnswer({
         passages: sources.length,
-        earlier: Math.min(turn?.earlierOnly ?? 0, sources.length),
+        earlier: Math.min(earlierOnly, sources.length),
         cited: citations.length,
         guardrail: !!guardrail,
         refused,
@@ -1196,8 +1459,21 @@ export class RunExecutor {
     placeholders: boolean,
     /** The tool-call ids given so far in this run. */
     callIds: Set<string>,
+    /** Spike: this call's question was asked before the run parked (its id and binding, from the journal row). */
+    waiting: { callId: string; binding: CallBinding } | null = null,
   ): Promise<{ content: string; isError: boolean; declined?: boolean }> {
     const tool = tools.get(call.name);
+    if (!tool && waiting) {
+      // Removed while the visitor was asked: as for a tool changed meanwhile (only a «yes» reaches that check).
+      const answer = await this.parkedAnswer(job.runId, waiting);
+      if (!answer) {
+        await send("tool.completed", { callId: waiting.callId, name: call.name, isError: true });
+        return { content: "The user did not confirm the action in time; it was not performed.", isError: true };
+      }
+      const yes = answer.approved === true;
+      await send("tool.completed", { callId: waiting.callId, name: call.name, isError: yes });
+      return yes ? { content: CHANGED_MEANWHILE, isError: true } : { content: "The user declined this action. It was not performed. Ask how else you can help.", isError: false };
+    }
     if (!tool) return { content: `Unknown tool "${call.name}".`, isError: true };
     const invalid = validateArguments(tool.def.parameters, call.input);
     if (invalid) return { content: `Invalid arguments: ${invalid}`, isError: true };
@@ -1208,11 +1484,11 @@ export class RunExecutor {
       return refusal;
     }
     // Tool-call ids come from the model provider; namespaced for the public API, and unique in the run whatever it sent.
-    const callId = runCallId(call.id, callIds);
+    const callId = waiting?.callId ?? runCallId(call.id, callIds);
     // Paused: no tool starts (a search, an action, a page tool), and nobody is asked to confirm one.
-    await this.endIfPaused(job);
+    if (!waiting) await this.endIfPaused(job);
 
-    if ((tool.kind === "client" || tool.confirm) && job.textOnly) {
+    if (!waiting && (tool.kind === "client" || tool.confirm) && job.textOnly) {
       // Nothing on a text-only channel can confirm an action or run a tool of the page.
       await send("tool.started", { callId, name: call.name, title: tool.title });
       await send("tool.completed", { callId, name: call.name, isError: true });
@@ -1225,9 +1501,12 @@ export class RunExecutor {
         declined: true,
       };
     }
-    if (tool.kind === "client" || tool.confirm) {
+    if (waiting || tool.kind === "client" || tool.confirm) {
       const kind = tool.kind === "client" ? "client" : "confirmation";
       const metricTool = tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name;
+      let answer: Record<string, unknown> | null;
+      if (waiting) answer = await this.parkedAnswer(job.runId, waiting);
+      else {
       // Changed, turned off or detached since the run started: not offered (and not performed: checked again below).
       if (tool.stillCurrent && !(await tool.stillCurrent())) {
         await send("tool.started", { callId, name: call.name, title: tool.title });
@@ -1252,7 +1531,9 @@ export class RunExecutor {
         input: call.input,
         timeoutMs: INPUT_TIMEOUT_MS,
       });
-      const answer = await this.waitForInput(job.runId, callId, binding, signal);
+      if (this.parkQuestions) throw new RunParked();
+      answer = await this.waitForInput(job.runId, callId, binding, signal);
+      }
       if (!answer) {
         await send("tool.completed", { callId, name: call.name, isError: true });
         return {
