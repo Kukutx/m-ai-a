@@ -137,6 +137,16 @@ a certificate from your organization's own authority: run the check with
   seconds, not until the stream times out. An answer marked lost while its
   instance was only stalled (a long database pause) is stopped there at its
   next heartbeat and writes nothing more.
+- **Questions to the visitor** (1.0.55): a run that asks the visitor to
+  confirm an action or waits for a tool of the page parks: what it continues
+  from is stored in `run_parks` (one row per waiting run) and it frees its
+  place, so waiting visitors hold no slot (`MAX_CONCURRENT_RUNS`), memory or
+  connection. The instance that receives the answer (or a stop) continues it;
+  questions past their 2-minute limit, and answers given while no instance
+  could take them, are continued by every instance every
+  `RUN_REAPER_INTERVAL_MS` (5 seconds) and at start-up. One instance claims a
+  run (the row is deleted in the claiming statement, `SKIP LOCKED`), so it
+  never goes on twice. The reaper does not end parked runs.
 - **Waits for a person** past their limit (1.0.47) are ended by every instance
   every `HANDOFF_EXPIRY_INTERVAL_MS` (5 seconds): each round takes the due
   waits of `handoff_waits` (a small table, one row per waiting conversation,
@@ -206,6 +216,12 @@ On SIGTERM (a rolling update, `docker compose stop`, a node drain) an instance:
    same as when an instance is lost (up to 5 seconds);
 4. sends the last run events to the other instances and closes the database
    (up to 10 seconds, when the database does not answer), and exits.
+
+A run waiting for the visitor's answer (an action to confirm, a tool of the
+page) is not in progress: it is parked in the database (1.0.55), so neither a
+restart nor a lost instance ends it. The answer, sent to any instance, continues
+it there, and an instance that starts takes up the answers given while none
+ran. Before 1.0.55 such a run held its place and was interrupted at a restart.
 
 The orchestrator must wait longer than that, or it kills the process first
 and those answers are only marked failed about 12 seconds later
