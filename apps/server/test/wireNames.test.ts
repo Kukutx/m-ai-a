@@ -254,7 +254,6 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["apps/server/src/webhooks/webhooks.ts", '"m-ai-a-webhooks/1.0"', "webhook user agent"],
   ["apps/server/src/mcp/client.ts", "`m-ai-a-mcp/${", "MCP client user agent"],
   ["apps/server/src/http/app.ts", 'app.get("/widget/*"', "the loader's address, /widget/loader.js"],
-  ["apps/server/src/http/app.ts", 'rel === "embed-assistant.d.ts" ? "m-ai-a.d.ts"', "type declarations under the name before 1.0.45 (alias)"],
   ["examples/php/m_ai_a.php", "function ga_widget(array $cfg, string $src, ?string $nonce = null): void", "PHP helper"],
   ["examples/php/m_ai_a.php", "function ea_widget(array $cfg, string $src, ?string $nonce = null): void", "PHP helper under the name before 1.0.45 (alias)"],
   ["examples/php/m_ai_a.php", "ga_widget($cfg, $src, $nonce);", "the old PHP helper calls the new one"],
