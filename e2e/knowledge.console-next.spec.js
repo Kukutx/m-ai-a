@@ -238,7 +238,8 @@ test.describe("Knowledge, computer", () => {
     await expect(dialog.getByText("Saved.")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Add a document" })).toBeFocused();
     await dialog.getByRole("searchbox", { name: "Search by title" }).fill("e2e pushed");
-    await expect(dialog.getByText(/^1 of \d+ documents match\.$/)).toBeVisible();
+    // The count, then «Saved.» while the save is the last thing done.
+    await expect(dialog.getByText(/^1 of \d+ documents match\./)).toBeVisible();
     await expectScreenOk(page);
     await dialog.getByRole("button", { name: "Delete E2E pushed document" }).click();
     const confirm = page.getByRole("dialog", { name: "Please confirm" });

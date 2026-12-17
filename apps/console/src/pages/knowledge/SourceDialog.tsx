@@ -144,8 +144,9 @@ export function SourceDialog({
       t("A JSON list, such as a portal's most searched pages. An assistant shows its items under Suggested questions, Also show, while its sources answer them."),
     ],
   };
-  // Short enough to show whole on a phone with large text (390 px at 125 %); the hint says the rest.
-  const urlPlaceholder = api_ || feed ? "https://example.com/api" : "https://example.com";
+  // Short enough to show whole, with room to spare, on a phone with large text (390 px at 125 %): «example.org» is as
+  // reserved as «example.com» (RFC 2606) and narrower. The hint says the rest.
+  const urlPlaceholder = api_ || feed ? "https://example.org/api" : "https://example.org";
   const urlHint: Partial<Record<SourceType, [string, string?]>> = {
     website: [t("The start page: links are followed on the same site, under its folder."), t("Pages that robots.txt excludes are skipped.")],
     sitemap: [t("A sitemap.xml or llms.txt file.")],
