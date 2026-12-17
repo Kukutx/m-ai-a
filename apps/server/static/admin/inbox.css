@@ -351,6 +351,19 @@ main:has(>.page.ib-page){padding-bottom:16px}
 }
 /* The way back as its arrow alone on a phone, so the title keeps its room; its name stays for screen readers. */
 @container ib-pane (max-width:36rem){.ib-back-text{display:none}.ib-back{padding:4px 6px}}
+/* A narrow reply box at a larger text size too (the box's width in rem): the actions as icons, Send on their row. */
+@container (max-width:26.25rem){.ib-hint,.ib-tool-text{display:none}.ib-tools{flex-wrap:nowrap}.ib-tool{padding:6px 10px}.ib-tools>[type=submit]{margin-left:auto}}
+/* A short window (a phone or a tablet held sideways, 1.0.53): the messages keep their room. An open request's row
+   scrolls away with the rest, and the reply box is one line beside its actions, a few lines once written in. */
+@media (max-height:500px){
+  .ib-head-top{position:static}
+  .ib-composer{grid-template-columns:minmax(0,1fr) auto;grid-auto-flow:row dense;align-items:end;column-gap:8px}
+  .ib-composer>*{grid-column:1/-1}
+  .ib-composer>.ib-input{grid-column:1;height:calc(1lh + 18px);min-height:0;padding:8px 10px;resize:none}
+  .ib-composer>.ib-input:focus,.ib-composer>.ib-input:not(:placeholder-shown){height:calc(4lh + 18px)}
+  .ib-composer>.ib-tools{grid-column:2;flex-wrap:nowrap}
+  .ib-composer .ib-hint,.ib-composer .ib-tool-text{display:none}
+}
 @media (max-width:640px){
   .rp-item{grid-template-columns:minmax(0,1fr);padding:12px 0}
   .rp-tools{grid-column:1;grid-row:auto;flex-wrap:wrap;gap:4px}

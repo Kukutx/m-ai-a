@@ -955,11 +955,14 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // would find the page before's). It is placed once it shows (the open rule, under draw()).
   const live = () => !thread.closest(".page.pending");
   // On a phone the room for the messages starts under the row that stays in sight (inbox.css), where it stays once the
-  // page scrolls; on a wider screen at the thread's top.
+  // page scrolls (under the console's bar in a short window, where the row scrolls away); on a wider screen at the
+  // thread's top.
   const viewTop = (s) => {
     if (s === thread) return thread.getBoundingClientRect().top;
     const row = thread.parentElement.querySelector(".ib-head-top");
-    return row ? parseFloat(getComputedStyle(row).top) + row.getBoundingClientRect().height : 0;
+    if (row && getComputedStyle(row).position === "sticky") return parseFloat(getComputedStyle(row).top) + row.getBoundingClientRect().height;
+    // A short window: the row scrolls away with the rest, the room starts under the console's bar.
+    return Math.max(0, document.querySelector(".mobilebar")?.getBoundingClientRect().bottom ?? 0);
   };
   /**
    * Where the newest message is in sight: at the end of the conversation, or, when it is taller than the room between the
