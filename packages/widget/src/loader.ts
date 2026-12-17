@@ -191,7 +191,7 @@ font:14px/1.45 ${FONT};font-size:calc(14px * var(--ga-text-scale,1));animation:g
 .ga-teaser-close:hover{opacity:1}
 .ga-teaser-text:focus-visible,.ga-teaser-close:focus-visible{outline:2px solid var(--ga-focus,var(--ga-accent));outline-offset:2px}
 @keyframes ga-teaser-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.ga-launcher:hover{filter:brightness(.94);transform:translateY(-1px)}
+@media (hover:hover){.ga-launcher:hover{filter:brightness(.94);transform:translateY(-1px)}}
 .ga-launcher:focus-visible{outline:3px solid var(--ga-focus,var(--ga-accent));outline-offset:2px;
 box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#fff)}
 .ga-launcher[hidden]{display:none}

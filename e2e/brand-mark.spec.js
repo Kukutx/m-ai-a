@@ -198,7 +198,9 @@ test("Settings: the Console look's defaults follow the installation's mark, also
     const signInForm = page.locator("form:has(select[name=language])");
     // Nothing of the organization's, no mark: the product's name and the built-in icon.
     await expect(look.locator('input[name="brand.name"]')).toHaveAttribute("placeholder", "M-AI-A");
-    await expect(look.locator(".logo-box")).toHaveText("Built-in icon");
+    // The built-in icon is the console's own mark in the box, with its name under the buttons.
+    await expect(look.locator(".logo-box").getByRole("img", { name: "Built-in icon" })).toBeVisible();
+    await expect(look.getByText("Built-in icon", { exact: true })).toBeVisible();
     await expect(look.getByText("Empty: M-AI-A.", { exact: false })).toBeVisible();
     // A mark saved in the sign-in page's form on the same page: the look's defaults and preview follow it at once.
     await signInForm.locator("input[name=logo]").fill(MARK);
@@ -208,6 +210,7 @@ test("Settings: the Console look's defaults follow the installation's mark, also
     await expect(look.locator('input[name="brand.name"]')).toHaveAttribute("placeholder", "Marchio E2E");
     await expect(look.getByText("Empty: Marchio E2E.", { exact: false })).toBeVisible();
     await expect(look.locator(".logo-box img")).toHaveAttribute("src", MARK);
+    await expect(look.getByText("Built-in icon", { exact: true })).toBeHidden();
     await expect(look.locator(".brand-preview .brand img")).toHaveAttribute("src", MARK);
     await expect(look.locator(".brand-preview .brand .brand-text")).toContainText("Marchio E2E");
     await look.locator('input[name="brand.subtitle"]').fill("Servizi digitali E2E");
