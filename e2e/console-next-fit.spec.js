@@ -34,12 +34,15 @@ async function openFromMenu(page, id) {
   await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
 }
 
+// Columns of several parts (DataTable's `stack`) share the room with the name instead of fitting their values.
+const STACKED = ["Site", "Scope", "Problems", "Suggested article", "Models (in the order they take over)"];
+
 /**
  * The columns after the first that are wider than their heading or their widest value, short columns whose heading
  * takes more than one line, and tables wider than their box.
  */
 const loose = (page) =>
-  page.evaluate(() => {
+  page.evaluate((stacked) => {
     const textWidth = (el) => {
       const r = document.createRange();
       r.selectNodeContents(el);
@@ -61,7 +64,7 @@ const loose = (page) =>
       if (box.scrollWidth > box.clientWidth + 1) out.push(`a table ${box.scrollWidth} px wide in ${box.clientWidth} px`);
       const heads = [...table.querySelectorAll(":scope>thead>tr>th")];
       heads.forEach((th, i) => {
-        if (i === 0) return;
+        if (i === 0 || stacked.includes(th.textContent.trim())) return;
         const cells = [...table.querySelectorAll(`:scope>tbody>tr>td:nth-child(${i + 1})`)];
         const pad = parseFloat(getComputedStyle(th).paddingLeft) + parseFloat(getComputedStyle(th).paddingRight);
         const need = Math.max(textWidth(th) + pad, ...cells.map((td) => textWidth(td) + pad));
@@ -71,7 +74,7 @@ const loose = (page) =>
       });
     }
     return { tables, out };
-  });
+  }, STACKED);
 
 for (const [width, height, text] of [
   [2576, 1354, 1],
@@ -84,7 +87,7 @@ for (const [width, height, text] of [
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height });
     if (text !== 1)
-      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: 13 * text } });
+      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
     await signIn(page);
     let tables = 0;
     const out = [];
