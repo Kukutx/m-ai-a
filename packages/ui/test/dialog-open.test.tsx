@@ -203,6 +203,24 @@ describe("a dialog opened on a list", () => {
     expect(screen.getByRole("heading", { name: "Answers" }).tabIndex).toBe(-1);
   });
 
+  it("with a form under the list, focuses its title when the page says it opens to read", async () => {
+    render(
+      <Dialog open>
+        <DialogContent aria-describedby={undefined} opensOn="title">
+          <DialogTitle>Documents</DialogTitle>
+          <ul>
+            <li>Opening hours</li>
+          </ul>
+          <form>
+            <label htmlFor="title">Title</label>
+            <input id="title" />
+          </form>
+        </DialogContent>
+      </Dialog>,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Documents" })));
+  });
+
   it("whose search is the form's question, focuses that field", async () => {
     render(
       <Dialog open>
