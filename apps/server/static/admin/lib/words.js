@@ -62,22 +62,15 @@ export function accessTags(choice, groups) {
 const names = (list) => [...new Set((list ?? []).map((t) => String(t).trim()).filter(Boolean))];
 
 /**
- * An API key reads as a person would: everyone's knowledge always, "also" what is for anyone signed in or for some
- * groups (the server matches a key's tags as they are, so everyone's knowledge needs "public" among them).
+ * A new API key's tags: it reads as a person would, everyone's knowledge always and "also" what is for anyone signed
+ * in or for some groups (the server matches a key's tags as they are, so everyone's knowledge needs "public" among
+ * them). For new keys only: the console never edits a key's tags (PATCH /keys renames), and a key limited to some
+ * groups alone is made through the API.
  */
 export function keyAccessTags(choice, groups) {
   if (choice === "everyone") return [EVERYONE];
   if (choice === "signedIn") return [EVERYONE, SIGNED_IN];
   return [EVERYONE, ...names(groups).filter((t) => t !== EVERYONE)];
-}
-
-/** A key's tags as its chooser shows them: what keyAccessTags reads back (any other mix shows as groups). */
-export function keyAccessChoice(tags) {
-  const list = names(tags);
-  const rest = list.filter((t) => t !== EVERYONE);
-  if (list.includes(EVERYONE) && rest.length === 0) return { choice: "everyone", groups: [] };
-  if (list.includes(EVERYONE) && rest.length === 1 && rest[0] === SIGNED_IN) return { choice: "signedIn", groups: [] };
-  return { choice: "groups", groups: rest };
 }
 
 /**

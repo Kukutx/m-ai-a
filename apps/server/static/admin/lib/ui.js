@@ -3,7 +3,7 @@
 import { LANG, LANGS, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
-import { accessChoice, accessTags, askParts, groupsProblem, keyAccessChoice, keyAccessTags, splitQuestion } from "./words.js";
+import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, splitQuestion } from "./words.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -1082,13 +1082,13 @@ let choosers = 0;
  * Who may read some knowledge, as people say it: everyone, anyone signed in, or some groups by name. Kept as the
  * API's access tags (public, users, the groups' names), as before; a mix the first two cannot say shows as groups
  * with every tag, so saving it unchanged keeps it. `words` names the three choices where they read otherwise; `key`:
- * an API key, which always reads everyone's knowledge and "also" the rest (lib/words.js keyAccessTags).
+ * a new API key, which always reads everyone's knowledge and "also" the rest (lib/words.js keyAccessTags).
  * `tags()` throws, marked on the group names, when the groups chosen are none or name everyone or anyone signed in:
  * call it only while the chooser is shown (a hidden one asks nothing).
  */
 export function accessChooser(tags, legend, words = {}, { key = false } = {}) {
   const { everyone = tx("Everyone"), signedIn = tx("Anyone signed in"), groups: groupsLabel = tx("Only these groups") } = words;
-  const now = key ? keyAccessChoice(tags) : accessChoice(tags);
+  const now = accessChoice(tags);
   const name = `access-choice-${++choosers}`;
   const radios = Object.fromEntries(["everyone", "signedIn", "groups"].map((v) => [v, h("input", { type: "radio", name, value: v, checked: now.choice === v })]));
   // The groups' names, typed; the server's refusal of a tag lands here (its field is access).

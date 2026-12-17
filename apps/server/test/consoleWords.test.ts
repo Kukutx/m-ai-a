@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { accessChoice, accessTags, askParts, groupsProblem, keyAccessChoice, keyAccessTags, msToSeconds, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
+import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, msToSeconds, secondsToMs, splitQuestion, utcMidnightClock } from "../static/admin/lib/words.js";
 
 /** A template as the console shows it in each language (the English text is the key). */
 const catalogs: Record<string, Record<string, string>> = Object.fromEntries(
@@ -61,19 +61,12 @@ describe("console words", () => {
     expect(accessTags("groups", [" staff ", "hr", "staff", ""])).toEqual(["staff", "hr"]);
   });
 
-  it("gives an API key everyone's knowledge always, and also what its choice adds", () => {
+  it("gives a new API key everyone's knowledge always, and also what its choice adds", () => {
     // The server matches a key's tags as they are: without "public" it would read none of everyone's knowledge.
     expect(keyAccessTags("everyone", [])).toEqual(["public"]);
     expect(keyAccessTags("signedIn", [])).toEqual(["public", "users"]);
     expect(keyAccessTags("groups", [" staff ", "hr", "public", ""])).toEqual(["public", "staff", "hr"]);
-    // Read back to the same choice.
-    for (const [choice, groups] of [["everyone", []], ["signedIn", []], ["groups", ["staff", "hr"]]] as const) {
-      expect(keyAccessChoice(keyAccessTags(choice, [...groups]))).toEqual({ choice, groups });
-    }
-    // Keys saved before, with any other mix, show as groups and save unchanged (everyone's knowledge added).
-    expect(keyAccessChoice(["staff"])).toEqual({ choice: "groups", groups: ["staff"] });
-    expect(keyAccessChoice(["public", "users", "staff"])).toEqual({ choice: "groups", groups: ["users", "staff"] });
-    expect(keyAccessTags("groups", keyAccessChoice(["public", "users", "staff"]).groups)).toEqual(["public", "users", "staff"]);
+    expect(keyAccessTags("groups", ["users", "staff"])).toEqual(["public", "users", "staff"]);
   });
 
   it("refuses no groups, and the names of everyone and anyone signed in, under these groups", () => {

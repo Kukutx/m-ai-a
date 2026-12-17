@@ -104,8 +104,8 @@ MCP server); «Invita» adds a person; «Elimina» deletes a thing, «Rimuovi» 
   lost and, where it can be made again, how.
 - Words from values, `lib/words.js` (no page needed, tested in `consoleWords.test.ts`): `splitQuestion`,
   `utcMidnightClock` (when a daily count starts again, on the reader's clock), `msToSeconds` / `secondsToMs`,
-  `accessChoice` / `accessTags` behind `accessChooser` (`lib/ui.js`; an API key's choices, which always include
-  everyone's knowledge, are `keyAccessChoice` / `keyAccessTags`), `groupsProblem` (no group, or `public` / `users`
+  `accessChoice` / `accessTags` behind `accessChooser` (`lib/ui.js`; a new API key's tags, which always include
+  everyone's knowledge, come from `keyAccessTags`), `groupsProblem` (no group, or `public` / `users`
   typed as a group), `askParts` behind `ask`. `typeName` gives a model type's name.
 - New console: the same rules. `apps/console/DESIGN.md` covers its components.
 - Every changed text changes in every catalog that has it (`apps/server/static/admin/i18n/*.json`,
