@@ -15,6 +15,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
   - **Chat session tokens:** only those issued by `m-ai-a` for `m-ai-a:chat` are accepted (`embed-assistant` tokens of 1.0.44 or older are refused; the widget starts a new session by itself).
   - **Single sign-on:** the sign-in state is read only from `ga_oidc` (`__Host-ga_oidc` on https); the `ea_oidc` cookie is no longer read or cleared.
   - **The key of stored secrets before 1.0.45:** servers no longer move stored secrets from it (the 10-minute move of 1.0.45 to 1.0.53), `rotate-secrets --before-1.0.45` is gone, and a single sign-on started on 1.0.44 is no longer finished. **A database last migrated by 1.0.44 or older is refused at start-up**, before anything changes, with a message that says what to do: upgrade to 1.0.53 first (any version from 1.0.45 to 1.0.53 does it) and keep it running for 10 minutes, so that it moves those secrets, then to this version. `upgrade.sh` refuses to go back below 1.0.45.
+  - **The crawler's name:** robots.txt groups and `<meta name>` tags for `embed-assistant` no longer apply (only `m-ai-a`, the first word of `FETCH_USER_AGENT`, and `*`), and the default `User-Agent` is `m-ai-a-ingest/1.0 (+https://github.com/kukutx/m-ai-a)`, without «formerly embed-assistant-ingest». A site that allows or blocks the crawler by the old name must name `m-ai-a`.
 
 ### New
 

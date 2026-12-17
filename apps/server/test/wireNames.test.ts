@@ -18,7 +18,7 @@ import { ADMIN_KEY_PREFIX, MCP_KEY_PREFIX, generateAdminKey, hasKeyPrefix, isApi
 import { CONSOLE_SESSION_PREFIX } from "../src/auth/console.js";
 import { SessionSigner } from "../src/auth/session.js";
 import { loadConfig } from "../src/config.js";
-import { CRAWLER_AGENT, OLD_CRAWLER_AGENT, parseRobots, robotsAllows } from "../src/knowledge/crawl.js";
+import { CRAWLER_AGENT, parseRobots, robotsAllows } from "../src/knowledge/crawl.js";
 import { extractPage } from "../src/knowledge/html.js";
 import { DEFAULT_USER_AGENT, type SafeFetchOptions } from "../src/knowledge/safeFetch.js";
 import { deriveKey } from "../src/lib/crypto.js";
@@ -180,18 +180,14 @@ describe("crawling", () => {
     expect(CRAWLER_AGENT).toBe("m-ai-a");
     expect(robotsAllows(parseRobots("User-agent: *\nAllow: /\n\nUser-agent: m-ai-a\nDisallow: /private"), "/private/a")).toBe(false);
     expect(extractPage('<html><head><meta name="m-ai-a" content="noindex"></head><body><p>x</p></body></html>', "https://www.example.com/").noindex).toBe(true);
-    expect(DEFAULT_USER_AGENT).toBe("m-ai-a-ingest/1.0 (+https://github.com/kukutx/m-ai-a; formerly embed-assistant-ingest)");
+    expect(DEFAULT_USER_AGENT).toBe("m-ai-a-ingest/1.0 (+https://github.com/kukutx/m-ai-a)");
   });
 
-  it("follows the rules sites wrote for embed-assistant (alias until 1.0.48)", () => {
-    expect(OLD_CRAWLER_AGENT).toBe("embed-assistant");
-    expect(robotsAllows(parseRobots("User-agent: *\nAllow: /\n\nUser-agent: embed-assistant\nDisallow: /private"), "/private/a")).toBe(false);
-    // Groups for either name are combined, and win over *.
+  it("no longer follows rules written for the name before 1.0.45: the group for m-ai-a, else *", () => {
     const both = parseRobots("User-agent: *\nDisallow: /\n\nUser-agent: m-ai-a\nDisallow: /a\n\nUser-agent: embed-assistant\nDisallow: /b");
-    expect([robotsAllows(both, "/a"), robotsAllows(both, "/b"), robotsAllows(both, "/c")]).toEqual([false, false, true]);
-    expect(extractPage('<html><head><meta name="embed-assistant" content="noindex"></head><body><p>x</p></body></html>', "https://www.example.com/").noindex).toBe(true);
-    // The old name in the comment: firewall rules written for it still match.
-    expect(DEFAULT_USER_AGENT).toContain("embed-assistant-ingest");
+    expect([robotsAllows(both, "/a"), robotsAllows(both, "/b"), robotsAllows(both, "/c")]).toEqual([false, true, true]);
+    expect(robotsAllows(parseRobots("User-agent: *\nAllow: /\n\nUser-agent: embed-assistant\nDisallow: /private"), "/private/a")).toBe(true);
+    expect(extractPage('<html><head><meta name="embed-assistant" content="noindex"></head><body><p>x</p></body></html>', "https://www.example.com/").noindex).toBe(false);
   });
 });
 
@@ -253,7 +249,7 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["apps/server/src/lib/telemetry.ts", 'getTracer("m-ai-a")', "tracer name"],
   ["apps/server/src/lib/telemetry.ts", 'OTEL_SERVICE_NAME || "m-ai-a"', "default service.name"],
   ["apps/server/src/runs/executor.ts", '"m_ai_a.run_id"', "span attribute"],
-  ["apps/server/src/knowledge/safeFetch.ts", '"m-ai-a-ingest/1.0 (+https://github.com/kukutx/m-ai-a; formerly embed-assistant-ingest)"', "crawler user agent"],
+  ["apps/server/src/knowledge/safeFetch.ts", '"m-ai-a-ingest/1.0 (+https://github.com/kukutx/m-ai-a)"', "crawler user agent"],
   ["apps/server/src/auth/oidc.ts", '"m-ai-a-sso/1.0"', "SSO user agent"],
   ["apps/server/src/webhooks/webhooks.ts", '"m-ai-a-webhooks/1.0"', "webhook user agent"],
   ["apps/server/src/mcp/client.ts", "`m-ai-a-mcp/${", "MCP client user agent"],
