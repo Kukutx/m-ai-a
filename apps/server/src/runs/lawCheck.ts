@@ -169,12 +169,13 @@ function lawContext(o: CheckInput) {
 }
 
 /**
- * Whether a sentence (or list item) can be shown before the end of the answer: the check at the end will leave it as
- * it is. Not the «taken from <site>» sentence, which stays only while some of the law stays.
+ * How the check at the end will see a sentence (or list item), against the passages read so far: "law" (it relies on a
+ * law and stays), "plain" (it stays), "fails" (it goes), or "site": the «taken from <site>» sentence, which stays only
+ * while some of the law stays.
  */
-export function lawUnitPasses(unit: string, o: CheckInput): boolean {
-  if (unit.toLowerCase().includes(o.provider.site)) return false;
-  return lawContext(o).judge(unit) !== "fails";
+export function lawUnitVerdict(unit: string, o: CheckInput): "law" | "plain" | "fails" | "site" {
+  const v = lawContext(o).judge(unit);
+  return v === "plain" && unit.toLowerCase().includes(o.provider.site) ? "site" : v;
 }
 
 /**
@@ -185,18 +186,15 @@ export function lawChecked(text: string, o: CheckInput & { language: string | nu
   const { read, judge } = lawContext(o);
   const units = answerUnits(text);
   const drop = new Set<number>();
-  let lawLeft = 0;
-  units.forEach((u, i) => {
-    const verdict = judge(u.text);
-    if (verdict === "fails") drop.add(i);
-    else if (verdict === "law") lawLeft++;
-  });
+  const verdicts = units.map((u) => judge(u.text));
+  verdicts.forEach((v, i) => v === "fails" && drop.add(i));
   // A sentence that introduces a list («Secondo l'art. 22 …:») takes the list with it.
   for (const i of [...drop]) {
     if (!/:\s*$/.test(units[i]!.text)) continue;
     for (let j = i + 1; j < units.length && units[j]!.item; j++) drop.add(j);
   }
   if (!drop.size) return { text, dropped: [] };
+  const lawLeft = verdicts.filter((v, i) => v === "law" && !drop.has(i)).length;
   // The «not on the site, taken from <site>» sentence is left only while some of the law is left.
   if (!lawLeft) units.forEach((u, i) => u.text.toLowerCase().includes(o.provider.site) && !drop.has(i) && drop.add(i));
   const dropped = [...drop].sort((a, b) => a - b).map((i) => units[i]!.text);
@@ -219,13 +217,17 @@ export function lawChecked(text: string, o: CheckInput & { language: string | nu
 /**
  * Holds back what the visitor would see of an answer while it can still be taken out by the check: complete sentences
  * and list items go out as they come while each passes the check against the passages read so far (passages are only
- * added, so it still passes at the end); from the first one that does not, the rest waits for the check at the end,
- * whose text then replaces what was shown (message.completed).
+ * added, so it still passes at the end). The «taken from <site>» sentence waits, with what follows it, until a sentence
+ * that relies on a law passes (then it stays at the end too). From the first sentence that does not pass, the rest waits
+ * for the check at the end, whose text then replaces what was shown (message.completed).
  */
 export class LawHold {
   private buffer = "";
+  /** Sentences waiting for a sentence of law after the «taken from <site>» one. */
+  private waiting = "";
+  private lawShown = false;
   private holding = false;
-  constructor(private readonly passes: (unit: string) => boolean) {}
+  constructor(private readonly verdict: (unit: string) => "law" | "plain" | "fails" | "site") {}
 
   /** Takes a piece of the answer; returns what may be sent now. */
   take(piece: string): string {
@@ -238,29 +240,53 @@ export class LawHold {
       if (!m) return out;
       const cut = m.index + 1;
       const unit = this.buffer.slice(0, cut);
-      if (unit.trim() && !this.passes(unit)) {
-        this.holding = true;
-        return out;
-      }
-      out += unit;
       this.buffer = this.buffer.slice(cut);
+      if (!this.next(unit)) return out;
+      out += this.ready();
     }
   }
 
-  /** At the end: the last sentence when it passes and nothing was held, else "" (the check's text replaces it). */
+  /** At the end: what is left when it passes and nothing waits, else "" (the check's text replaces it). */
   rest(): string {
     if (this.holding) return "";
     const r = this.buffer;
     this.buffer = "";
-    if (r.trim() && !this.passes(r)) {
-      this.holding = true;
-      return "";
-    }
-    return r;
+    if (!this.next(r)) return "";
+    const out = this.ready();
+    if (this.waiting.trim()) this.holding = true;
+    return out;
   }
 
   /** Whether part of the answer waited for the check. */
   get held(): boolean {
     return this.holding;
+  }
+
+  private shown = "";
+  /** Judges one sentence; false once the rest must wait for the end. */
+  private next(unit: string): boolean {
+    if (!unit.trim()) {
+      (this.waiting ? (s: string) => (this.waiting += s) : (s: string) => (this.shown += s))(unit);
+      return true;
+    }
+    const v = this.verdict(unit);
+    if (v === "fails") {
+      this.holding = true;
+      return false;
+    }
+    if (v === "law") this.lawShown = true;
+    if (this.waiting || (v === "site" && !this.lawShown)) this.waiting += unit;
+    else this.shown += unit;
+    if (this.waiting && this.lawShown) {
+      this.shown += this.waiting;
+      this.waiting = "";
+    }
+    return true;
+  }
+
+  private ready(): string {
+    const r = this.shown;
+    this.shown = "";
+    return r;
   }
 }

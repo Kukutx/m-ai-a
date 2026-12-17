@@ -23,7 +23,7 @@ import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../
 import { requestHandoff } from "./handoff.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
 import { LAW_TOOL, lawProviderFor, lawReading, lawToolDef } from "./lawArticles.js";
-import { LawHold, lawChecked, lawUnitPasses } from "./lawCheck.js";
+import { LawHold, lawChecked, lawUnitVerdict } from "./lawCheck.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { asksForPerson, onlyAsksForPerson } from "./personRequest.js";
 import { answerTimeZone, buildSystemPrompt, buildUserTurn, citedAnswer, filesCharBudget, streamedMarks, toCitation, trimHistory, withAnswerLanguage, withoutCitationMarks } from "./prompt.js";
@@ -886,7 +886,7 @@ export class RunExecutor {
       let quotedHandoff = false;
       /** The passages an answer that only quotes cites, when it says (a copy may stand in for a passage). */
       let cited: SourcePassage[] | null = null;
-      if (lawProvider) lawHold = new LawHold((unit) => lawUnitPasses(unit, { sources: cited ?? sources, provider: lawProvider }));
+      if (lawProvider) lawHold = new LawHold((unit) => lawUnitVerdict(unit, { sources: cited ?? sources, provider: lawProvider }));
       const watch = new AnswerWatch(terms);
       let answerTerm: string | null = null;
       /** Where the text after the last tool call starts: what the model wrote before calling a tool is not the answer. */
