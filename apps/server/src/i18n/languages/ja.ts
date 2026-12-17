@@ -32,6 +32,9 @@ export default {
     teamName: "サポート担当",
     officialStep: "公式サイトを確認しています",
     officialNotOnSite: "この情報はサイトに掲載されていません。サイト {source}（{link}）から引用しました。",
+    lawStep: "法令を読んでいます",
+    lawNotRead: "回答の一部が根拠とした法令の現行条文を読めなかったため、その部分を省きました。",
+    lawNotReadLink: "条文はこちらで読めます: {link}",
     quotesModeNotice: "アシスタントは要約を書かずに、情報源の該当箇所をそのまま引用して回答します。",
     handoffCard: {
       question: "担当者と話しますか？",

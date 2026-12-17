@@ -531,10 +531,14 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     };
     expect(await tools([{ name: "stato_pratica", isError: false }])).toEqual(["actions"]);
     expect(await tools([{ name: "mcp_protocollo__cerca", isError: true }])).toEqual(["actions"]);
-    // Built-in tools read the knowledge or the team's settings; a page tool's result is read; a declined action ran not.
+    // Built-in tools read the knowledge, the team's settings or public official sites; a page tool's result is read; a
+    // declined action ran not.
     expect(
       await tools(
-        [{ name: "search_knowledge", isError: false }, { name: "handoff_to_human", isError: false }, { name: "compila_modulo", isError: false }, { name: "invia_pec", isError: false, declined: true }],
+        [
+          { name: "search_knowledge", isError: false }, { name: "handoff_to_human", isError: false }, { name: "search_official_sources", isError: false },
+          { name: "read_law_article", isError: false }, { name: "compila_modulo", isError: false }, { name: "invia_pec", isError: false, declined: true },
+        ],
         ["compila_modulo"],
       ),
     ).toEqual([]);

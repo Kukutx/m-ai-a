@@ -572,6 +572,61 @@ export const PUBLIC_ADMINISTRATION_DOMAINS: readonly string[] = [
   "garanteprivacy.it",
 ];
 
+/**
+ * An article of a national law chosen for a common question (1.0.54): the model reads it first when a visitor's
+ * question fits its topic. `ref` is the provider's identifier of the article: for `normattiva` its URN
+ * (`urn:nir:stato:legge:1990-08-07;241~art22`, with `:1` before `~art` for an annex).
+ */
+export const LawArticleRef = z.object({
+  /** What visitors ask that it answers, in the site's language. */
+  topic: z.string().trim().min(2).max(200),
+  ref: z
+    .string()
+    .trim()
+    .max(200)
+    .regex(/^urn:nir:[a-z.]+:[a-z.]+:\d{4}-\d{2}-\d{2};[0-9a-z]+(?::\d+)?~art\d+[a-z]*$/i, "an article URN such as urn:nir:stato:legge:1990-08-07;241~art22"),
+});
+export type LawArticleRef = z.infer<typeof LawArticleRef>;
+
+/**
+ * National law texts read at answer time (1.0.54): when the organisation's sources do not answer a question that a
+ * national law governs, the model reads the article's text in force from the country's database of laws (the
+ * provider: `normattiva` for Italy) and answers from it with the article's own link; the server then takes out of the
+ * answer any law the run did not read. Off by default. Only the act's kind, number, year and the article are sent to
+ * the provider, never words of the visitor. Replaced as a whole when sent.
+ */
+export const LawSources = z.object({
+  enabled: z.boolean().default(false),
+  provider: z.enum(["normattiva"]).default("normattiva"),
+  /** Articles read in one conversation. */
+  perConversation: z.number().int().min(1).max(20).default(6),
+  /** Articles read in one day (UTC) for this assistant, all conversations together. */
+  perDay: z.number().int().min(1).max(5000).default(300),
+  /** Articles chosen for common questions, read first when a question fits. */
+  articles: z.array(LawArticleRef).max(100).default([]),
+});
+export type LawSources = z.infer<typeof LawSources>;
+export const DEFAULT_LAW_SOURCES: LawSources = { enabled: false, provider: "normattiva", perConversation: 6, perDay: 300, articles: [] };
+
+/** A starting list of articles for a Comune in Italy (1.0.54): what residents ask that a national law answers. Sent as `articles` through the admin API; never applied unless sent. */
+export const MUNICIPAL_LAW_ARTICLES: readonly LawArticleRef[] = [
+  { topic: "Autocertificazione al posto dei certificati", ref: "urn:nir:presidente.repubblica:decreto:2000-12-28;445~art46" },
+  { topic: "Dichiarazione sostitutiva dell'atto di notorietà", ref: "urn:nir:presidente.repubblica:decreto:2000-12-28;445~art47" },
+  { topic: "Accesso ai documenti amministrativi: chi ne ha diritto", ref: "urn:nir:stato:legge:1990-08-07;241~art22" },
+  { topic: "Accesso ai documenti amministrativi: come si chiede, tempi e ricorsi", ref: "urn:nir:stato:legge:1990-08-07;241~art25" },
+  { topic: "Silenzio assenso: quando una domanda si intende accolta se il Comune non risponde", ref: "urn:nir:stato:legge:1990-08-07;241~art20" },
+  { topic: "Accesso civico e accesso civico generalizzato (FOIA)", ref: "urn:nir:stato:decreto.legislativo:2013-03-14;33~art5" },
+  { topic: "Multe: pagamento ridotto entro 5 giorni", ref: "urn:nir:stato:decreto.legislativo:1992-04-30;285~art202" },
+  { topic: "Ricorso al prefetto contro una multa", ref: "urn:nir:stato:decreto.legislativo:1992-04-30;285~art203" },
+  { topic: "Ricorso al giudice di pace contro una multa", ref: "urn:nir:stato:decreto.legislativo:1992-04-30;285~art204bis" },
+  { topic: "Cambio di residenza: entro quando dichiararlo", ref: "urn:nir:presidente.repubblica:decreto:1989-05-30;223:1~art13" },
+  { topic: "Cambio di residenza: in quanti giorni il Comune lo registra", ref: "urn:nir:stato:decreto.legge:2012-02-09;5~art5" },
+  { topic: "SPID e accesso ai servizi online", ref: "urn:nir:stato:decreto.legislativo:2005-03-07;82~art64" },
+  { topic: "Permesso di soggiorno", ref: "urn:nir:stato:decreto.legislativo:1998-07-25;286~art5" },
+  { topic: "Poteri e ordinanze del sindaco", ref: "urn:nir:stato:decreto.legislativo:2000-08-18;267~art50" },
+  { topic: "Opposizione al verbale davanti al giudice di pace: termini", ref: "urn:nir:stato:decreto.legislativo:2011-09-01;150~art7" },
+];
+
 export const Assistant = z.object({
   id: Id,
   name: z.string(),
@@ -621,6 +676,8 @@ export const Assistant = z.object({
   suggestionSources: SuggestionSources.default({ feedSourceId: null, verifiedAnswers: false }),
   /** Official websites it may search (1.0.50); absent before (= off). */
   officialSources: OfficialSources.default(DEFAULT_OFFICIAL_SOURCES),
+  /** National law texts it may read (1.0.54); absent before (= off). */
+  lawSources: LawSources.default(DEFAULT_LAW_SOURCES),
   /**
    * The template it was created from (GET /v1/admin/assistant-templates), or null. The readiness check
    * reads the template's safeguards and audience tags from it. Absent before 1.0.43.
@@ -667,6 +724,8 @@ const AssistantFields = {
   suggestionSources: SuggestionSources,
   /** Replaced as a whole when sent (1.0.50). */
   officialSources: OfficialSources,
+  /** Replaced as a whole when sent (1.0.54). */
+  lawSources: LawSources,
 };
 
 export const AssistantInput = z.object({
@@ -695,6 +754,7 @@ export const AssistantInput = z.object({
   mainLanguage: AssistantFields.mainLanguage.default(null),
   suggestionSources: SuggestionSources.default({ feedSourceId: null, verifiedAnswers: false }),
   officialSources: AssistantFields.officialSources.default(DEFAULT_OFFICIAL_SOURCES),
+  lawSources: AssistantFields.lawSources.default(DEFAULT_LAW_SOURCES),
   /** The template the form started from; unknown ids are refused. Not part of the version history. */
   templateId: TemplateId.nullable().optional(),
   changeNote: z.string().trim().max(300).optional(),
