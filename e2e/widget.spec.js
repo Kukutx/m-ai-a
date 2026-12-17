@@ -20,13 +20,24 @@ for (const colorScheme of ["light", "dark"]) {
     await expect(answer).toContainText(/script/i, { timeout: 15_000 });
     await expect(answer.locator(".ga-cite").first()).toBeVisible();
     await expectAccessible(page);
-    // Closing keeps the conversation; the next open asks before showing it (resumeConversation "ask").
+    // Closed and opened again: a new conversation, nothing of the last one asked about or shown (resumeConversation
+    // unset, 1.0.54); one quiet row of the start, or History, leads back to it.
     await page.getByRole("button", { name: "Close chat" }).first().click();
     await page.getByRole("button", { name: "Virtual assistant" }).click();
-    await expect(page.getByRole("group", { name: "Continue your previous conversation?" })).toBeVisible();
-    await expect(page.locator(".ga-msg-assistant .ga-cite")).toHaveCount(0);
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page.locator(".ga-welcome")).toBeVisible();
+    await expect(page.getByRole("group", { name: "Continue your previous conversation?" })).toHaveCount(0);
+    await expect(page.locator(".ga-msg")).toHaveCount(0);
+    const back = page.getByRole("button", { name: "Continue the previous conversation" });
+    await expect(back).toBeVisible();
+    await expectAccessible(page);
+    if (colorScheme === "light") await back.click();
+    else {
+      await page.locator("[aria-haspopup=menu]").click();
+      await page.getByRole("menuitem", { name: "Conversations" }).click();
+      await page.locator(".ga-history-open").first().click();
+    }
     await expect(page.locator(".ga-msg-assistant").last()).toContainText(/script/i);
+    await expect(back).toHaveCount(0);
   });
 }
 
