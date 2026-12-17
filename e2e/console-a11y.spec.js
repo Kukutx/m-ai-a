@@ -412,15 +412,16 @@ test("a page drawn again keeps the focus near where it was: a control switched o
       await route.fulfill({ response, json: list });
     });
     const syncRow = page.getByRole("row").filter({ hasText: "Focus sync e2e" });
-    const sync = syncRow.getByRole("button", { name: "Sync" });
+    // Exact: the row's «⋯» is named after the source ("More actions for Focus sync e2e").
+    const sync = syncRow.getByRole("button", { name: "Sync", exact: true });
     const before = await sync.elementHandle();
     await sync.focus();
     await page.keyboard.press("Enter");
     await expect.poll(() => before.evaluate((el) => el.isConnected)).toBe(false);
     await expect(sync).toBeDisabled();
-    await expect(syncRow.getByRole("button", { name: "Edit" })).toBeFocused();
+    await expect(syncRow.getByRole("button", { name: "Edit", exact: true })).toBeFocused();
     await page.waitForTimeout(3500);
-    await expect(syncRow.getByRole("button", { name: "Edit" })).toBeFocused();
+    await expect(syncRow.getByRole("button", { name: "Edit", exact: true })).toBeFocused();
     await page.unroute("**/v1/admin/sources");
 
     // A row deleted: the page's title takes the focus.

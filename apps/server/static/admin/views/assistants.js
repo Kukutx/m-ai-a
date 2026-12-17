@@ -801,7 +801,13 @@ function previewPane(config) {
     const el = h("div", { class: `bubble ${cls}` }, h("div", { class: "who", text: who }), ...content);
     log.append(el);
     log.scrollTop = log.scrollHeight;
+    keepInView();
     return el;
+  };
+  // Where the log grows with the page (a phone), the question field is kept above the editor's save bar as the turns come
+  // in (the dialog's scroll padding, admin.css); where it is visible already, nothing moves.
+  const keepInView = () => {
+    if (document.activeElement === input) input.scrollIntoView({ block: "nearest" });
   };
   reset.onclick = () => {
     generation += 1;
@@ -846,6 +852,7 @@ function previewPane(config) {
     } finally {
       askButton.disabled = false;
       input.focus();
+      keepInView();
     }
   };
   input.addEventListener("keydown", (e) => {
