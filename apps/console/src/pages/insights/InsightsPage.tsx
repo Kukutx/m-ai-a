@@ -136,13 +136,18 @@ function Figure({ title, value, ring, detail }: { title: string; value: string; 
     <div className="@container/figure">
       <Card size="sm" className="h-full">
         <CardHeader>
-          {/* As tall as the longest name of its row (TileGrid), so the values line up. */}
-          <CardDescription>{title}</CardDescription>
-          {/* The value on one line, so a row's values start level; the ring repeats the share, and a narrow tile leaves it out. */}
-          <div className="flex min-h-12 items-center justify-between gap-3">
-            <CardTitle variant="figure">{value}</CardTitle>
-            {ring !== undefined ? <ProgressRing value={ring} className="hidden @3xs/figure:block" /> : null}
-          </div>
+          {/* As tall as the longest name of its row (TileGrid), so the values line up. The ring repeats the share: small,
+              at the top right by the name at every width (as the classic tiles' icons), one line tall, so the name's
+              next lines take the tile's whole width on a narrow tile. */}
+          <CardDescription>
+            {ring !== undefined ? (
+              <span className="float-end ms-2 flex">
+                <ProgressRing value={ring} className="size-5" />
+              </span>
+            ) : null}
+            {title}
+          </CardDescription>
+          <CardTitle variant="figure">{value}</CardTitle>
           {detail ? <p className="text-sm text-muted-foreground">{detail}</p> : null}
         </CardHeader>
       </Card>
