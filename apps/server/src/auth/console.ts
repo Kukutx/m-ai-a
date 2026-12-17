@@ -7,7 +7,8 @@ import { isUnreadable, readSecret } from "../lib/storedSecrets.js";
 import { OidcError } from "./oidc.js";
 import { newId, randomToken } from "../lib/ids.js";
 import { iso, isoOrNull } from "../lib/time.js";
-import { HOLD_KEEP_DAYS, SECOND_FACTOR_GRACE_DAYS } from "./limits.js";
+import { HOLD_KEEP_DAYS } from "./limits.js";
+import { everyoneSql, promotionGraceSql } from "./signInPolicy.js";
 import { scopable } from "./permissions.js";
 import { newPublicId } from "./cookieSession.js";
 
@@ -46,6 +47,8 @@ export interface UserRow {
   has_passkey?: boolean;
   /** Set by the caller (SignIns.heldUsers): sign-in attempts are held off or slowed down. */
   held?: boolean;
+  /** Read with the organization (accountColumns): its sign-in policy as stored (signInPolicy.ts); null: none chosen. */
+  sign_in_policy?: unknown;
 }
 
 /** The host passkeys are made for (PUBLIC_BASE_URL's), set when the services start; passkeys of another host do not count. */
@@ -120,10 +123,11 @@ export async function updateUser(
       disabled = ${p.disabled ?? sql`disabled`},
       widget_scope = ${p.widgetScope !== undefined ? p.widgetScope : sql`widget_scope`},
       second_factor_due_at = ${
+        // A promotion starts the organization's grace, unless its policy already asked this person for a factor.
         p.role === "owner" || p.role === "admin"
-          ? sql`CASE WHEN role NOT IN ('owner', 'admin') AND totp_secret_enc IS NULL
+          ? sql`CASE WHEN role NOT IN ('owner', 'admin') AND NOT ${everyoneSql(sql)} AND totp_secret_enc IS NULL
               AND NOT EXISTS (SELECT 1 FROM console_passkeys k WHERE k.user_id = console_users.id)
-              THEN now() + make_interval(days => ${SECOND_FACTOR_GRACE_DAYS}) ELSE second_factor_due_at END`
+              THEN now() + make_interval(days => ${promotionGraceSql(sql)}) ELSE second_factor_due_at END`
           : sql`second_factor_due_at`
       },
       updated_at = now()

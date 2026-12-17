@@ -4150,6 +4150,7 @@ export const ConfirmAction = z.enum([
   "sso.change",
   "sso.remove",
   "settings.local-passwords",
+  "settings.sign-in-policy",
   "users.invite",
   "users.grant",
   "users.password-link",

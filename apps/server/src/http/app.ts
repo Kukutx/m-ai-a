@@ -35,6 +35,7 @@ import { opsRoutes } from "./routes/ops.js";
 import { publicRoutes } from "./routes/public.js";
 import { channelRoutes } from "./routes/channels.js";
 import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from "./routes/consoleSession.js";
+import { signInPolicyRoutes } from "./routes/signInPolicy.js";
 import { securityNotices } from "../auth/securityMail.js";
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
 import { themedPage } from "./consolePage.js";
@@ -63,6 +64,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   secondFactorRoutes(app, s);
   accountRoutes(app, s);
   consoleSessionRoutes(app, s);
+  signInPolicyRoutes(app, s);
   inboxRoutes(app, s);
   channelRoutes(app, s);
   evalRoutes(app, s);

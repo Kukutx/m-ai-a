@@ -50,6 +50,7 @@ import {
   PER_IP,
 } from "./limits.js";
 import { approximateAddress, mailText } from "./mailTexts.js";
+import { secondFactorForEveryone } from "./signInPolicy.js";
 import { recoveryCodesLeft, recoveryKeys, type RecoveryKey } from "./recoveryCodes.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -59,10 +60,13 @@ export interface AccountRow extends UserRow {
   tenant_name: string;
   tenant_active: boolean;
   local_passwords: boolean;
+  /** The organization's sign-in policy as stored (signInPolicy.ts); null: none chosen. */
+  sign_in_policy: unknown;
 }
 
 /** The columns of an AccountRow, for a query over `console_users u JOIN tenants t`. */
-export const accountColumns = (sql: Tx) => sql`u.*, ${userExtras(sql, "u")}, t.name AS tenant_name, (t.status = 'active') AS tenant_active, t.local_passwords`;
+export const accountColumns = (sql: Tx) =>
+  sql`u.*, ${userExtras(sql, "u")}, t.name AS tenant_name, (t.status = 'active') AS tenant_active, t.local_passwords, t.sign_in_policy`;
 
 /** May sign in with a password: has one, is enabled, and the organization is active and allows passwords. */
 export const qualifies = (a: AccountRow): boolean => a.password_hash !== null && !a.disabled && a.tenant_active && a.local_passwords;
@@ -523,5 +527,9 @@ export class SignIns {
   }
 }
 
-/** Owners and admins who sign in with a password must use a second factor. */
-export const secondFactorRequired = (u: Pick<UserRow, "role">): boolean => u.role === "owner" || u.role === "admin";
+/**
+ * Owners and admins who sign in with a password must use a second factor; everyone, where the organization's sign-in
+ * policy asks for it (1.0.54). `sign_in_policy` is required so that no caller forgets the organization's policy.
+ */
+export const secondFactorRequired = (u: Pick<UserRow, "role"> & { sign_in_policy: unknown }): boolean =>
+  u.role === "owner" || u.role === "admin" || secondFactorForEveryone(u.sign_in_policy);

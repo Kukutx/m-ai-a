@@ -21,6 +21,7 @@ import { isLocalAddress, type Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { bodyDigest, findCookieSession, proofTarget, restoreProof, takeProof, type CookieSession } from "../auth/cookieSession.js";
 import type { AccountRow } from "../auth/signIn.js";
+import { idleMinutesOf } from "../auth/signInPolicy.js";
 import { ApiError, badRequest, forbidden } from "../lib/errors.js";
 import { isJsonType } from "./define.js";
 import type { AppEnv, Services } from "./env.js";
@@ -129,12 +130,19 @@ export function confirmWith(session: Pick<CookieSession, "method">, account: Pic
   return account.password_hash ? ["password"] : [];
 }
 
-/** How the console describes a cookie session (probe, hand-over, key sign-in, session_changed). */
-export function sessionInfo(cfg: Pick<Config, "CONSOLE_IDLE_MINUTES">, s: CookieSession, account: Pick<AccountRow, "password_hash" | "totp_secret_enc" | "has_passkey"> | null): ConsoleSessionInfo {
+/**
+ * How the console describes a cookie session (probe, hand-over, key sign-in, session_changed). A person's "no console
+ * open" limit is their organization's when its sign-in policy has a shorter one.
+ */
+export function sessionInfo(
+  cfg: Pick<Config, "CONSOLE_IDLE_MINUTES">,
+  s: CookieSession,
+  account: (Pick<AccountRow, "password_hash" | "totp_secret_enc" | "has_passkey"> & { sign_in_policy?: unknown }) | null,
+): ConsoleSessionInfo {
   return {
     id: s.publicId,
     expiresAt: s.expiresAt.toISOString(),
-    idleMinutes: cfg.CONSOLE_IDLE_MINUTES,
+    idleMinutes: idleMinutesOf(cfg.CONSOLE_IDLE_MINUTES, account?.sign_in_policy),
     method: s.method,
     factor: s.factor,
     actor: { type: s.keyId ? "api_key" : "user", id: (s.keyId ?? s.userId)!, name: s.name, email: s.email, role: s.role },

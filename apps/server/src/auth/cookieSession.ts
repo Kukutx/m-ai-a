@@ -17,6 +17,7 @@ import { randomToken } from "../lib/ids.js";
 import { ADMIN_KEY_PREFIX, hasKeyPrefix, hashAdminKey } from "./adminKey.js";
 import type { SecondFactor, SignInMethod } from "./console.js";
 import { scopable } from "./permissions.js";
+import { idleAliveSql } from "./signInPolicy.js";
 import type { Role } from "@m-ai-a/protocol";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -71,8 +72,9 @@ interface Row {
 
 /**
  * The live cookie session of this token, or null: carried by the cookie, not expired, used within `idleMinutes` (0: no
- * such limit), its organization active; a person enabled (a password session only while the organization allows
- * passwords); a key not revoked and with the admin scope. Last use is written at most once a minute, as for bearer sessions.
+ * such limit) or its organization's shorter limit (its sign-in policy), its organization active; a person enabled (a
+ * password session only while the organization allows passwords); a key not revoked and with the admin scope. Last use
+ * is written at most once a minute, as for bearer sessions.
  */
 export async function findCookieSession(sql: Tx, token: string, idleMinutes: number): Promise<CookieSession | null> {
   if (!COOKIE_TOKEN_SHAPE.test(token)) return null;
@@ -85,7 +87,7 @@ export async function findCookieSession(sql: Tx, token: string, idleMinutes: num
       LEFT JOIN admin_keys k ON k.id = s.key_id
       JOIN tenants t ON t.id = coalesce(u.tenant_id, k.tenant_id)
     WHERE s.token_hash = ${hash} AND s.carrier = 'cookie' AND s.expires_at > now() AND t.status = 'active'
-      ${idleMinutes > 0 ? sql`AND s.last_seen_at > now() - make_interval(mins => ${idleMinutes})` : sql``}
+      AND ${idleAliveSql(sql, idleMinutes)}
       AND (
         (s.user_id IS NOT NULL AND NOT u.disabled AND (s.method = 'sso' OR t.local_passwords))
         OR (s.key_id IS NOT NULL AND s.method = 'key' AND k.revoked_at IS NULL AND 'admin' = ANY(k.scopes))
