@@ -78,10 +78,16 @@ describe("the page registry", () => {
   it("opens a page that is outside the menu at its address, with the permission it gives", () => {
     expect(findPage("no-such-page")).toBeNull();
     expect(findPage(ACCOUNT_PAGE.id)).toEqual({ page: ACCOUNT_PAGE, group: null });
-    for (const page of PAGES.values()) {
-      const found = findPage(page.id);
-      expect(found?.page.built, page.id).toBe(true);
-      if (page.outsideMenu) expect(found).toEqual({ page: { id: page.id, ...page.outsideMenu, built: true }, group: null });
+    for (const page of PAGES.values()) expect(findPage(page.id)?.page.built, page.id).toBe(true);
+    // A folder that says it is outside the menu, as one opened from the Inbox would.
+    const outsideMenu = { title: "Quick replies", icon: ACCOUNT_PAGE.icon, perm: "conversations:read" };
+    const pages = PAGES as Map<string, RegisteredPage>;
+    pages.set("quick-replies", { id: "quick-replies", file: "pages/quick-replies/page.ts", load, outsideMenu });
+    try {
+      expect(findPage("quick-replies")).toEqual({ page: { id: "quick-replies", ...outsideMenu, built: true }, group: null });
+      expect(pageProblems(PAGES, MENU, FIXED)).toEqual([]);
+    } finally {
+      pages.delete("quick-replies");
     }
   });
 });
