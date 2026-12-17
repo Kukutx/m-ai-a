@@ -15,7 +15,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 - **No promise of a reply at a time.** Outside the hours in `message` mode the reply said «ti risponderanno qui a partire da domani alle 9:00»; it now says when the team is back and that it will answer there («il team torna domani alle 9:00 e ti risponderà qui»), in every language (the `from` forms of the server's time phrases go). The leave-a-contact form said «un operatore ti ricontatterà (il prima possibile)»; it now says the team can also answer at the contact left, and its confirmation that the team will answer in the chat or at that contact when someone is available.
 - **Smaller things.** The person button's availability dot sits at its corner with a ring in the header's colour, no longer over the icon; the contact form says which field is wrong under that field («Controlla l'indirizzo e-mail.», «Controlla il numero di telefono.»), and a form the server did not take says so above its button, marking no field; the notice while answers are only quotes reads «In questo momento rispondo riportando le pagine del sito, senza riassumerle.» in place of the technical wording. The waiting line's first words are shorter in Spanish, French, Portuguese and Albanian («Esperando operador», «En attente d’un agent», «Aguardando atendente», «Në pritje të operatorit»), so that, said in the header, they fit a 390 px phone with its text at 125 %, as every language's do now. The contact form's fields are at 16 px on touch screens, so a phone does not zoom in on them. The loader is unchanged; the chat's code grows by 5,558 B (230,586 to 236,144) and 1,741 B compressed.
 
-## 1.0.53 (Unreleased)
+## 1.0.53
 
 ### Changed
 
