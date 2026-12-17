@@ -298,7 +298,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
     // of texts that hold many: no reason given.
     hiddenNote.textContent = everyDetail || hidden.has("taxId") || hidden.has("card")
       ? tx("Hidden: {0}. It stays hidden when saved.", names)
-      : tx("Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.", names);
+      : tx("Hidden because the person wrote it about themselves: {0}. It stays hidden when saved.", names);
   };
   showHidden();
   // Names and postal addresses are not recognised: the person checks them.
@@ -312,9 +312,9 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
     uncheckedNote.hidden = !unchecked.size;
     uncheckedNote.textContent =
       unchecked.size > 1
-        ? tx("The visitor sent pictures and the assistant used actions, which are not checked: check e-mails and numbers too.")
+        ? tx("The person sent pictures and the assistant used actions, which are not checked: check e-mails and numbers too.")
         : unchecked.has("images")
-          ? tx("The visitor sent pictures, which are not checked: check e-mails and numbers too.")
+          ? tx("The person sent pictures, which are not checked: check e-mails and numbers too.")
           : tx("The assistant used actions, whose results are not checked: check e-mails and numbers too.");
   };
   showUnchecked();

@@ -1068,7 +1068,7 @@ test("shows a request for a person handed over at once as such in the inbox and 
 /** The correction dialog's line when the conversation was too long to check in full. */
 const TOO_LONG = "The conversation is too long to check in full: check e-mails and numbers too.";
 /** Its line when the visitor sent pictures and the assistant used actions, which cannot be compared. */
-const NOT_CHECKED = "The visitor sent pictures and the assistant used actions, which are not checked: check e-mails and numbers too.";
+const NOT_CHECKED = "The person sent pictures and the assistant used actions, which are not checked: check e-mails and numbers too.";
 
 test("«Correct this answer»: starts from the answer already saved, hides what the visitor wrote about themselves, and says what a save left undone", async ({ page }) => {
   test.setTimeout(90_000);
@@ -1108,12 +1108,12 @@ test("«Correct this answer»: starts from the answer already saved, hides what 
   await turns.nth(1).getByRole("button", { name: "Correct this answer" }).click();
   const dialog = page.locator("dialog[open]", { has: page.getByRole("heading", { name: "Save as verified answer" }) });
   await expect(dialog.getByRole("textbox", { name: /^Question/ })).toHaveValue(shown);
-  await expect(dialog.getByText(/^Hidden because the visitor wrote it about themselves: \[e-mail hidden\]\./)).toBeVisible();
+  await expect(dialog.getByText(/^Hidden because the person wrote it about themselves: \[e-mail hidden\]\./)).toBeVisible();
   // What is hidden, by name: names and postal addresses are left to the person.
   const check = dialog.getByText(/^Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden\. Check names, addresses, birth dates and ID numbers yourself\.$/);
   await expect(check).toBeVisible();
   // One block with the note above it: no empty gap between them.
-  const above = await dialog.getByText(/^Hidden because the visitor wrote it about themselves: /).boundingBox();
+  const above = await dialog.getByText(/^Hidden because the person wrote it about themselves: /).boundingBox();
   const below = await check.boundingBox();
   expect(below.y - (above.y + above.height)).toBeLessThan(10);
   // Read in full, no pictures or actions: no line saying it was not checked in full.
