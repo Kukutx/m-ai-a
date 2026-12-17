@@ -252,6 +252,12 @@ const EnvSchema = z.object({
   /** Allow ingestion from private/loopback addresses (development only). */
   INGEST_ALLOW_PRIVATE_NETWORKS: bool.default(false),
   /**
+   * Lets an admin mark a website source as read with its owner's permission (1.0.55): its crawl then reads the pages
+   * the site's robots.txt closes to crawlers. Off by default: whether such a permission may be relied on is for the
+   * operator's DPO and legal advice. Off, the mark cannot be set, and one set before is not followed.
+   */
+  INGEST_OWNER_PERMISSION: bool.default(false),
+  /**
    * User-Agent of the requests that read knowledge sources (pages, sitemaps, robots.txt, APIs), so site
    * admins see who reads them, e.g. "ComuneDiEsempio-assistente/1.0 (+https://www.example.com/assistente)".
    * Unset: the built-in one. Its first word also selects the robots.txt group, besides "m-ai-a".

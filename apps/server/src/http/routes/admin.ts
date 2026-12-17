@@ -31,6 +31,8 @@ import {
   KnowledgeSourceInput,
   KnowledgeSourcePatch,
   SourceSyncInput,
+  SourceAddressCheck,
+  SourceAddressCheckInput,
   FileUploadResult,
   ConversationSort,
   HandoffState,
@@ -113,6 +115,7 @@ import { embedSourceDescriptions, organizationTimeZone, upsertDocument, type Sho
 import { answerKey, checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
 import { AnswersFileError, answersFileDisposition, NOT_TEXT_CHARS, readAnswersFile } from "../../knowledge/answersFile.js";
 import { createSourceChecked, updateSourceChecked, type SourceWriter } from "../../knowledge/sources.js";
+import { AddressCheckFailed, checkSourceAddress } from "../../knowledge/addressCheck.js";
 import { documentProblem, DocumentWithoutTextError, extractDocument } from "../../knowledge/extract.js";
 import { HTML_LIMITS, HTML_LIMITS_TEXT, normalizeDate } from "../../knowledge/html.js";
 import { documentEvent } from "../../knowledge/eventDates.js";
@@ -758,6 +761,30 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         });
       } catch (err) {
         throw testFailed("feed", err, limits.signal);
+      }
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/sources/check-address", tag: A, summary: "Look at a source's address before saving it",
+      description:
+        "Reads what a sync of a website, single page or sitemap (llms.txt) source reads first, and says what would stand in its way, with the codes of a failed sync " +
+        "(`robots_closed` when the site's robots.txt closes it to this crawler, `needs_javascript` when the page shows its content only with JavaScript, `noindex`, " +
+        "`http_status`, `site_unreachable` and the others), the most important first; `landed` is where the address leads when that is elsewhere. Nothing is saved. " +
+        `Within SOURCE_TEST_TIMEOUT_MS (10 s by default; then 400 with \`reason: timeout\`), and up to ${SOURCE_TESTS_PER_MINUTE} checks and tests a minute per tenant (test-api and test-feed included).`,
+      auth: "admin", body: SourceAddressCheckInput, response: { status: 200, schema: SourceAddressCheck },
+    },
+    async (c, { body }) => {
+      await s.limiter.hit(`source-test:${tid(c)}`, SOURCE_TESTS_PER_MINUTE, 60);
+      const signal = AbortSignal.timeout(s.cfg.SOURCE_TEST_TIMEOUT_MS);
+      try {
+        return c.json(await checkSourceAddress(body.type, body.url, { allowPrivate: s.ingest.allowPrivate, signal }));
+      } catch (err) {
+        if (signal.aborted) {
+          const seconds = Math.round(s.cfg.SOURCE_TEST_TIMEOUT_MS / 1000);
+          throw new ApiError(ErrorCode.BadRequest, `could not check the address: the check stopped after ${seconds} s, the longest a check waits (a sync waits longer)`, { reason: "timeout", seconds });
+        }
+        if (err instanceof AddressCheckFailed) throw new ApiError(ErrorCode.BadRequest, `could not check the address: ${err.message}`);
+        throw err;
       }
     });
 

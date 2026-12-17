@@ -42,7 +42,7 @@ s.connections.start();
 
 const worker = cfg.RUN_WORKER
   ? new JobWorker(sql, log, {
-      ingest_source: ingestJob(s.ingest),
+      ingest_source: ingestJob({ ...s.ingest, maxRunMs: cfg.JOB_MAX_RUN_MS, ownerPermission: cfg.INGEST_OWNER_PERMISSION }),
       deliver_webhook: (job) =>
         deliverWebhook({ sql, key: s.secretsKey, log, allowPrivate: cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS }, job).then(
           () => metrics.webhooks.inc({ status: "ok" }),

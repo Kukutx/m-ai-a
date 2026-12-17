@@ -21,6 +21,8 @@ import { sourceChanged, sourceSuggests } from "../suggestions/queue.js";
 import { dropStaleItems, FEED_MAX_ITEMS, feedChanged, feedItems, readFeed, shownPrint, skippedNote, storeFeedItems, touchFeedItems } from "../suggestions/feed.js";
 import { toSearchText, withoutLinkTargets } from "./tokenize.js";
 import { pageErrorOf, SyncFailure, syncErrorOf } from "./syncErrors.js";
+import { isHtml, needsJavaScript } from "./pageSignals.js";
+import { JOB_MAX_RUN_MS_DEFAULT } from "../config.js";
 
 export interface IngestDeps {
   sql: Sql;
@@ -33,6 +35,35 @@ export interface IngestDeps {
   apiPageDelayMs?: number;
   /** Waits before each new try of an embeddings request refused for a while (prepareDocuments); tests shorten them. */
   embedRetryMs?: readonly number[];
+  /**
+   * The longest a sync holds its source (JOB_MAX_RUN_MS, as the job worker waits for it): a sync still running then
+   * is left behind by its worker, so its claim on the source is no longer renewed and lapses, and the next sync can
+   * read the source. Default: JOB_MAX_RUN_MS's.
+   */
+  maxRunMs?: number;
+  /**
+   * INGEST_OWNER_PERMISSION: a website source marked as read with its owner's permission is crawled without the
+   * site's robots.txt rules. Off (the default), the mark is not followed.
+   */
+  ownerPermission?: boolean;
+  /** How long a sync's claim on its source lasts unless renewed, and how often it is renewed; tests shorten them. */
+  syncLease?: { seconds: number; renewMs: number };
+  /**
+   * Called after a sync that read its source and stored the result (also one that found nothing changed, and one
+   * that emptied a source whose pages all ask not to be indexed): documents the server makes from a source's own
+   * (GENERATED_DOCUMENT_PREFIX) are made again here. A failure is logged; the sync stays done.
+   */
+  afterSync?: (tenantId: string, sourceId: string) => Promise<void> | void;
+}
+
+/** The afterSync hook, its failure logged. */
+async function synced(deps: IngestDeps, tenantId: string, sourceId: string): Promise<void> {
+  if (!deps.afterSync) return;
+  try {
+    await deps.afterSync(tenantId, sourceId);
+  } catch (err) {
+    deps.log.warn({ err, sourceId }, "ingest: the work after a sync failed");
+  }
 }
 
 export interface DocumentPayload {
@@ -49,8 +80,19 @@ export interface DocumentPayload {
 }
 
 const MAX_HNSW_DIM = 2000;
-const CRAWL_ACCEPT = "text/html,application/xhtml+xml,text/markdown,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.5";
+/** What a crawl asks for: pages first, then the documents it reads. */
+export const CRAWL_ACCEPT = "text/html,application/xhtml+xml,text/markdown,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.5";
 const indexedDims = new Set<number>();
+/** A page with less text than this (in characters, white space aside at its ends) stores no document. */
+export const MIN_PAGE_TEXT = 20;
+
+/**
+ * The start of the externalId of a document the server makes for a source itself (a list of its items, say), never
+ * read from the source: a sync leaves such documents alone (it neither removes nor counts them).
+ */
+export const GENERATED_DOCUMENT_PREFIX = "m-ai-a:";
+/** The documents a sync reads and removes: not those the server makes itself (GENERATED_DOCUMENT_PREFIX). */
+const readDocument = (sql: Tx) => sql`starts_with(external_id, ${GENERATED_DOCUMENT_PREFIX}) IS NOT TRUE`;
 
 /**
  * Insert or replace one document and its chunks. Unchanged content (same hash)
@@ -267,13 +309,18 @@ export async function upsertDocument(
         event_start = ${eventStart}, event_end = ${eventEnd}, content_hash = ${hash}, updated_at = now() WHERE id = ${id}`;
       await tx`DELETE FROM chunks WHERE document_id = ${id}`;
     } else {
-      id = newId("doc");
-      await tx`
+      // Another write may have stored this document since it was read above (two pushes of a new document at once):
+      // then that row is updated, and its id and passages are the ones to replace.
+      const fresh = newId("doc");
+      const [row] = await tx<{ id: string }[]>`
         INSERT INTO documents (id, tenant_id, source_id, external_id, title, url, published_at, modified_at, event_start, event_end, content_hash)
-        VALUES (${id}, ${source.tenant_id}, ${source.id}, ${doc.externalId}, ${doc.title}, ${doc.url}, ${published}, ${modified}, ${eventStart}, ${eventEnd}, ${hash})
+        VALUES (${fresh}, ${source.tenant_id}, ${source.id}, ${doc.externalId}, ${doc.title}, ${doc.url}, ${published}, ${modified}, ${eventStart}, ${eventEnd}, ${hash})
         ON CONFLICT (source_id, external_id) DO UPDATE SET title = EXCLUDED.title, url = EXCLUDED.url,
           published_at = EXCLUDED.published_at, modified_at = EXCLUDED.modified_at, event_start = EXCLUDED.event_start, event_end = EXCLUDED.event_end,
-          content_hash = EXCLUDED.content_hash, updated_at = now()`;
+          content_hash = EXCLUDED.content_hash, updated_at = now()
+        RETURNING id`;
+      id = row!.id;
+      if (id !== fresh) await tx`DELETE FROM chunks WHERE document_id = ${id}`;
     }
     const docId = id;
     for (let i = 0; i < chunks.length; i++) {
@@ -595,8 +642,7 @@ const SKIPPABLE_STATUS = new Set([401, 403, 404, 410]);
 const tooLarge = HTML_LIMITS_TEXT;
 
 /** How long a sync's claim on its source lasts unless renewed; a crashed worker's claim lapses after it. */
-const SYNC_LEASE_SECONDS = 300;
-const SYNC_LEASE_RENEW_MS = 60_000;
+const SYNC_LEASE = { seconds: 300, renewMs: 60_000 };
 
 /** Thrown when a sync could not renew its lease and another one may have taken the source over. */
 class SyncLeaseLost extends Error {}
@@ -745,9 +791,10 @@ export async function ingestSource(
 ): Promise<void> {
   const run: AcceptanceRun | null = accept ? { accept, attempt, settled: false } : null;
   const holder = randomUUID();
+  const leaseTimes = deps.syncLease ?? SYNC_LEASE;
   const [claim] = await deps.sql<{ holder: string }[]>`
     INSERT INTO source_sync_leases (source_id, holder, expires_at)
-    SELECT id, ${holder}, now() + ${SYNC_LEASE_SECONDS} * interval '1 second' FROM knowledge_sources WHERE id = ${sourceId}
+    SELECT id, ${holder}, now() + ${leaseTimes.seconds} * interval '1 second' FROM knowledge_sources WHERE id = ${sourceId}
     ON CONFLICT (source_id) DO UPDATE SET holder = EXCLUDED.holder, expires_at = EXCLUDED.expires_at
       WHERE source_sync_leases.expires_at < now()
     RETURNING holder`;
@@ -761,16 +808,26 @@ export async function ingestSource(
     throw busy;
   }
   const lease = { lost: false };
+  // Renewed up to the longest run time: a sync still running then (a request or a write that hangs) is left behind by
+  // its worker, and its claim lapses `seconds` later, so the source is free for the next sync. Should the
+  // sync go on after all, it stops at its next step and writes nothing (its lease is lost).
+  const until = Date.now() + (deps.maxRunMs ?? JOB_MAX_RUN_MS_DEFAULT);
   const renew = setInterval(() => {
+    if (Date.now() >= until) {
+      lease.lost = true;
+      clearInterval(renew);
+      deps.log.warn({ sourceId }, "ingest: the sync still runs at the longest run time (JOB_MAX_RUN_MS): its claim on the source is no longer renewed");
+      return;
+    }
     deps.sql`
-      UPDATE source_sync_leases SET expires_at = now() + ${SYNC_LEASE_SECONDS} * interval '1 second'
+      UPDATE source_sync_leases SET expires_at = now() + ${leaseTimes.seconds} * interval '1 second'
       WHERE source_id = ${sourceId} AND holder = ${holder}`.then(
       (r) => {
         if (r.count === 0) lease.lost = true;
       },
       (err: unknown) => deps.log.warn({ sourceId, err: (err as Error).message }, "ingest: could not renew the sync lease"),
     );
-  }, SYNC_LEASE_RENEW_MS);
+  }, leaseTimes.renewMs);
   renew.unref?.();
   const lostError = () => new SyncLeaseLost("the sync lease lapsed; another sync may own this source now");
   const fence: WriteFence = async (tx) => {
@@ -881,6 +938,32 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     let movedOutUrl: string | null = null;
     /** A page was refused for being on a private network (INGEST_ALLOW_PRIVATE_NETWORKS is off). */
     let privateRefused = false;
+    /** Pages read that ask not to be indexed (`noindex`): a read whose every page does empties the source. */
+    let noindexPages = 0;
+    /** Pages that gave no text and show their content only with JavaScript (see needsJavaScript), and the first of them. */
+    let scriptPages = 0;
+    let scriptUrl: string | null = null;
+    /**
+     * website: links of the start page's folder that robots.txt closes to this crawler, and the pages visited other
+     * than the start page and the pages it forwards to: none visited with some closed is a site robots.txt closes.
+     */
+    const robotsClosed = new Set<string>();
+    let linkedVisited = 0;
+    /** website: robots.txt closed every link of the start page's folder, with its address (set after the crawl). */
+    let closedByRobots: { count: number; url: string } | null = null;
+    /**
+     * The address a page's canonical may give its document: one the source reads (website: a page of its crawl;
+     * others: on the page's own origin), else the page keeps its own. A canonical elsewhere (another site, another
+     * folder, a path robots.txt closes) would make the document a page the source does not read, and its link in
+     * answers a page of another site.
+     */
+    let canonicalReads = (canonical: string, pageUrl: string): boolean => {
+      try {
+        return new URL(canonical).origin === new URL(pageUrl).origin;
+      } catch {
+        return false;
+      }
+    };
     /**
      * Why pages failed, by kind (a code and its status or reason; "?" when it cannot be told), with the first of
      * each: a sync that read no page says the one cause when all failed alike (SourceSyncError).
@@ -1018,6 +1101,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     const visit = async (url: string): Promise<string[]> => {
       lease.check(); // outside the per-page catch: a lost lease ends the run, it is not a page failure
       attempted++;
+      // A linked page the crawl took (robots.txt allowed it), whatever it answers.
+      if (url !== startUrl && !forwarded.has(url)) linkedVisited++;
       try {
         const known = await knownPage(deps.sql, sourceId, url);
         const hops = url === startUrl ? null : linkHops;
@@ -1063,9 +1148,14 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
           throw err;
         });
         if (!page) return [];
-        const externalId = page.canonical ?? res.url;
+        const externalId = page.canonical && canonicalReads(page.canonical, res.url) ? page.canonical : res.url;
         let storedHash: string | null = null;
-        const hasText = page.text.trim().length >= 20;
+        const hasText = page.text.trim().length >= MIN_PAGE_TEXT;
+        if (page.noindex) noindexPages++;
+        else if (!hasText && !page.forward && isHtml(res.contentType) && needsJavaScript(res.body)) {
+          scriptPages++;
+          scriptUrl ??= res.url;
+        }
         if (!page.noindex && hasText) {
           if (seen.has(externalId)) {
             // Another url of this crawl stored the same document (a shared canonical url): point here too.
@@ -1173,6 +1263,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         if (run) run.settled = true;
         deps.log.info({ sourceId, requests: result.pages?.length }, "ingest: api source unchanged (304 Not Modified)");
         await emitWebhook(deps.sql, tenantId, "source.synced", { sourceId, status: "succeeded", unchanged: true, failures: 0, skipped: 0 }).catch(() => {});
+        await synced(deps, tenantId, sourceId);
         return;
       }
       apiPages = result.pages;
@@ -1231,6 +1322,13 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         return !!n && reads(n);
       };
       linkHops = { allows: (u) => hopAllowed(u, scope, readsAddress, robots), ends: readsAddress };
+      canonicalReads = (canonical) => readsAddress(canonical);
+      /** What the crawl reads, as `reads`; a link of the folder that robots.txt closes is counted (robotsClosed). */
+      const crawlReads = (u: string) => {
+        if (reads(u)) return true;
+        if (inScope(u, scope)) robotsClosed.add(u);
+        return false;
+      };
       /** Pages a sitemap lists that this crawl may read (in the start page's folder, allowed by robots.txt). */
       const inCrawl = (u: string) => {
         const n = normalizeUrl(u);
@@ -1259,7 +1357,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       if (filesLeft) readPart(`the sitemap files after the first ${MAX_SITEMAP_FILES} (a sitemap index the site lists has more than a sync reads)`, { code: "sitemap_files", params: { limit: MAX_SITEMAP_FILES } });
       // A site with more pages than the limit is read in part: the pages not read this time may still be there.
       // The same pages are read each time (crawl's order), and none is removed until the limit covers the site.
-      const { more } = await crawl([source.url!, ...fromSitemaps], { maxPages: source.max_pages, accept: reads }, visit);
+      const { more } = await crawl([source.url!, ...fromSitemaps], { maxPages: source.max_pages, accept: crawlReads }, visit);
       if (more || overLimit) {
         readPart(`the pages after the first ${source.max_pages} (the site has more than the page limit: raise "Max pages" or narrow the start address)`, { code: "page_limit", params: { limit: source.max_pages } });
       }
@@ -1277,6 +1375,12 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
           params: { count: cutLinks + cut, linked: cutLinks, ...(cutLinksUrl ? { url: cutLinksUrl } : {}) },
         });
       } else readBeginning();
+      // The start page links to pages of its folder and robots.txt closes every one of them to this crawler: only the
+      // start page was read (it is the address typed in, as a single page is). The pages it leads to are unknown.
+      if (robotsClosed.size && !linkedVisited) {
+        closedByRobots = { count: robotsClosed.size, url: `${scope.origin}/robots.txt` };
+        if (seen.size) readPart(`the pages the start page links to: the site's robots.txt (${closedByRobots.url}) closes them to this crawler`, { code: "robots_closed", params: closedByRobots });
+      }
       if (movedOut) {
         notes.push(`${movedOut} page(s) read before now redirect where the crawl reads no link (another site, outside the folder, a path robots.txt disallows), so they were not read`);
         partialNotes.push({ code: "pages_moved_out", params: { count: movedOut, ...(movedOutUrl ? { url: movedOutUrl } : {}) } });
@@ -1325,6 +1429,32 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     // A list source whose empty list got here (accepted, or empty after an accepted empty list) removes what it holds.
     const emptyList = listed?.items === 0;
     if (seen.size === 0 && !emptyList) {
+      // Pages that answered but gave nothing to keep: why, when the pages say it.
+      if (scriptPages && !failures) {
+        throw new SyncFailure(`the pages read show their content only with JavaScript, which a sync does not run, so no text was found (${scriptUrl})`, { code: "needs_javascript", params: { url: scriptUrl! } });
+      }
+      if (closedByRobots && !failures) {
+        throw new SyncFailure(`the site's robots.txt (${closedByRobots.url}) closes to this crawler every page the start page links to, and the start page has no text to keep, so nothing was read`, {
+          code: "robots_closed",
+          params: { url: closedByRobots.url },
+        });
+      }
+      // A complete read whose every page asks not to be indexed: the site is empty for the knowledge, and the source
+      // with it. A read that failed or stopped in part removes nothing, as always; an accepted shorter list goes the
+      // ordinary way, which records it.
+      if (noindexPages && !failures && !keepAll && startFailure === null && !run) {
+        const message = `every page read (${noindexPages}) asks not to be indexed (noindex), so the documents of this source were removed`;
+        await lease.write(async (tx) => {
+          await tx`DELETE FROM documents WHERE source_id = ${sourceId} AND ${readDocument(tx)}`;
+          await tx`DELETE FROM page_validators WHERE source_id = ${sourceId}`;
+          await saveApiState(tx, sourceId, null, null, null, null);
+          await setSourceStatus(tx, tenantId, sourceId, "failed", message, { code: "noindex", params: { pages: noindexPages } });
+        });
+        deps.log.warn({ sourceId, pages: noindexPages }, `ingest: ${message}`);
+        await emitWebhook(deps.sql, tenantId, "source.synced", { sourceId, status: "failed", error: message }).catch(() => {});
+        await synced(deps, tenantId, sourceId);
+        return;
+      }
       // One cause when every page failed alike (the site gave no answer, a private address, one HTTP status); else how many failed.
       const [alike] = pageErrors.size === 1 ? [...pageErrors.values()] : [null];
       const why: SourceSyncError = privateRefused ? { code: "private_network", params: { url: source.url! } } : (alike ?? { code: "no_pages", params: { failed: failures } });
@@ -1356,7 +1486,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         }
       }
       if (prune) {
-        removed = (await tx`DELETE FROM documents WHERE source_id = ${sourceId} AND NOT (external_id = ANY(${keep}))`).count;
+        removed = (await tx`DELETE FROM documents WHERE source_id = ${sourceId} AND NOT (external_id = ANY(${keep})) AND ${readDocument(tx)}`).count;
         await tx`DELETE FROM page_validators WHERE source_id = ${sourceId} AND NOT (external_id = ANY(${keep}))`;
       } else if (gone.size && healthy && !refusal) {
         // A read in part still removes the documents of the pages it found gone or now behind a sign-in (a page taken
@@ -1389,6 +1519,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     // Receivers learn when a sync removed documents because an admin accepted a shorter list.
     const acceptedShorterList = accept && outcome?.applied && prune ? { accepted: accept.items, items: outcome.items, lastComplete: outcome.lastComplete, removed } : undefined;
     await emitWebhook(deps.sql, tenantId, "source.synced", { sourceId, status: "succeeded", pages: seen.size, failures, skipped, ...(acceptedShorterList ? { acceptedShorterList } : {}) }).catch(() => {});
+    await synced(deps, tenantId, sourceId);
   } catch (err) {
     // A lost lease (also while writing the failure below) goes to ingestSource: the sync that took over reports the source's status.
     if (err instanceof SyncLeaseLost) throw err;
@@ -1615,11 +1746,11 @@ async function auditAcceptance(tx: Tx, tenantId: string, sourceId: string, accep
 async function removable(tx: Tx, sourceId: string, keep: string[]): Promise<{ toRemove: number; digest: string; titles: string[] }> {
   const [row] = await tx<{ n: number; digest: string }[]>`
     SELECT count(*)::int AS n, md5(coalesce(string_agg(external_id, E'\\n' ORDER BY external_id COLLATE "C"), '')) AS digest
-    FROM documents WHERE source_id = ${sourceId} AND NOT (external_id = ANY(${keep}))`;
+    FROM documents WHERE source_id = ${sourceId} AND NOT (external_id = ANY(${keep})) AND ${readDocument(tx)}`;
   // Each run of digits sorts by its length (leading zeros aside) then its digits; equal titles by id.
   const titles = await tx<{ title: string }[]>`
     SELECT left(d.title, 200) AS title FROM documents d
-    WHERE d.source_id = ${sourceId} AND NOT (d.external_id = ANY(${keep}))
+    WHERE d.source_id = ${sourceId} AND NOT (d.external_id = ANY(${keep})) AND ${readDocument(tx)}
     ORDER BY (
       SELECT string_agg(CASE WHEN m[1] ~ '^[0-9]' THEN lpad(length(ltrim(m[1], '0'))::text, 3, '0') || ltrim(m[1], '0') ELSE m[1] END, '' ORDER BY n)
       FROM regexp_matches(left(d.title, 200), '[0-9]+|[^0-9]+', 'g') WITH ORDINALITY AS r(m, n)
@@ -1630,7 +1761,7 @@ async function removable(tx: Tx, sourceId: string, keep: string[]): Promise<{ to
 
 /** How many documents the source holds. */
 async function heldDocuments(sql: Sql, sourceId: string): Promise<number> {
-  const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM documents WHERE source_id = ${sourceId}`;
+  const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM documents WHERE source_id = ${sourceId} AND ${readDocument(sql)}`;
   return row?.n ?? 0;
 }
 
@@ -1666,7 +1797,7 @@ export async function organizationTimeZone(sql: Sql, tenantId: string, sourceId?
 async function documentsDigest(sql: Tx, sourceId: string): Promise<string> {
   const [row] = await sql<{ digest: string }[]>`
     SELECT md5(coalesce(string_agg(external_id || ':' || content_hash, E'\\n' ORDER BY external_id), '')) AS digest
-    FROM documents WHERE source_id = ${sourceId}`;
+    FROM documents WHERE source_id = ${sourceId} AND ${readDocument(sql)}`;
   return row?.digest ?? "";
 }
 
@@ -1738,7 +1869,7 @@ async function storedIds(sql: Sql, sourceId: string, url: string): Promise<strin
  */
 async function removeGone(tx: Tx, sourceId: string, urls: string[], keep: string[]): Promise<number> {
   const kept = new Set(keep);
-  const ids = (await tx<{ external_id: string }[]>`SELECT external_id FROM documents WHERE source_id = ${sourceId} AND url = ANY(${urls})`)
+  const ids = (await tx<{ external_id: string }[]>`SELECT external_id FROM documents WHERE source_id = ${sourceId} AND url = ANY(${urls}) AND ${readDocument(tx)}`)
     .map((r) => r.external_id)
     .filter((id) => !kept.has(id));
   await tx`DELETE FROM page_validators WHERE source_id = ${sourceId} AND (url = ANY(${urls}) OR external_id = ANY(${ids}))`;

@@ -1659,6 +1659,8 @@ export type SourceSyncInput = z.infer<typeof SourceSyncInput>;
  * `pages_moved_out` (1.0.54): pages of a website crawl that stored a document before now redirect where the crawl
  * reads no link (another site, outside the start page's folder, a path robots.txt disallows), so they were not read
  * (`count`; `url`: the first of them by address); their documents went as those of pages gone, as usual.
+ * `robots_closed` (1.0.55): the site's robots.txt (`url`) closes to this crawler every page of the start page's folder
+ * that the start page links to (`count` of them), so only the start page was read and nothing was removed.
  * `gone_removed`, first when there: the read in part removed the documents of pages it found gone (`count`), and
  * nothing else.
  */
@@ -1670,6 +1672,7 @@ export const SourceSyncNote = z.discriminatedUnion("code", [
   z.object({ code: z.literal("start_unread"), params: z.object({ url: z.string() }) }),
   z.object({ code: z.literal("pages_cut"), params: z.object({ count: z.number().int(), linked: z.number().int().optional(), url: z.string().optional() }) }),
   z.object({ code: z.literal("pages_moved_out"), params: z.object({ count: z.number().int(), url: z.string().optional() }) }),
+  z.object({ code: z.literal("robots_closed"), params: z.object({ count: z.number().int(), url: z.string() }) }),
   z.object({ code: z.literal("gone_removed"), params: z.object({ count: z.number().int() }) }),
 ]);
 export type SourceSyncNote = z.infer<typeof SourceSyncNote>;
@@ -1695,6 +1698,12 @@ export type SourceNoAnswerReason = z.infer<typeof SourceNoAnswerReason>;
  * - `http_status`: `url` (the sitemap, llms.txt, the single page, the API or the feed) answered HTTP `status`;
  * - `robots_unreachable`: the website's robots.txt at `url` answered HTTP `status` (a server error or 429), so its
  *   rules are unknown and no page was read;
+ * - `robots_closed` (1.0.55): the website's robots.txt at `url` closes to this crawler every page the start page links
+ *   to in its folder, and the start page gave no text, so nothing was read;
+ * - `needs_javascript` (1.0.55): the page at `url` shows its content only with JavaScript (a `<noscript>` asks for it,
+ *   or the element its scripts fill is empty), which a sync does not run, and no page gave text;
+ * - `noindex` (1.0.55): every one of the `pages` pages read asks not to be indexed (`noindex`), so the source was
+ *   emptied: its documents were removed;
  * - `throttled`: the API or the feed kept asking to wait (HTTP `status`, 429 or 503) after the sync waited and tried again;
  * - `no_pages`: no page gave a document: `failed` pages failed, for different reasons (when all failed alike, that
  *   cause is the code: `site_unreachable`, `http_status`, `private_network`); 0: the pages read have no text to keep
@@ -1718,6 +1727,9 @@ export const SourceSyncError = z.discriminatedUnion("code", [
   z.object({ code: z.literal("address_not_allowed"), params: z.object({ reason: z.enum(["credentials", "protocol"]) }) }),
   z.object({ code: z.literal("http_status"), params: z.object({ status: z.number().int(), url: z.string() }) }),
   z.object({ code: z.literal("robots_unreachable"), params: z.object({ status: z.number().int(), url: z.string() }) }),
+  z.object({ code: z.literal("robots_closed"), params: z.object({ url: z.string() }) }),
+  z.object({ code: z.literal("needs_javascript"), params: z.object({ url: z.string() }) }),
+  z.object({ code: z.literal("noindex"), params: z.object({ pages: z.number().int() }) }),
   z.object({ code: z.literal("throttled"), params: z.object({ status: z.number().int() }) }),
   z.object({ code: z.literal("no_pages"), params: z.object({ failed: z.number().int() }) }),
   z.object({ code: z.literal("not_json"), params: z.object({}) }),
@@ -1733,6 +1745,31 @@ export const SourceSyncError = z.discriminatedUnion("code", [
   z.object({ code: z.literal("stopped"), params: z.object({}) }),
 ]);
 export type SourceSyncError = z.infer<typeof SourceSyncError>;
+
+/**
+ * Body of `POST /v1/admin/sources/check-address` (1.0.55): the address of a website, single page or sitemap (or
+ * llms.txt) source, looked at before the source is saved.
+ */
+export const SourceAddressCheckInput = z.object({
+  type: z.enum(["website", "url", "sitemap"]),
+  url: HttpUrl,
+});
+export type SourceAddressCheckInput = z.infer<typeof SourceAddressCheckInput>;
+
+/**
+ * What a sync of the address would meet, as the codes of a failed sync (SourceSyncError), the most important first;
+ * empty when nothing stands in the way. A website: its robots.txt (`site_unreachable`, `robots_unreachable`,
+ * `robots_closed` when it closes every page of the folder the start page links to), its start page (`http_status`,
+ * `noindex` with `pages` 1, `needs_javascript`, `no_pages` with `failed` 0 for a page without text) and the guard's
+ * refusals (`private_network`, `reserved_address`, `address_not_allowed`); a single page the same, robots.txt aside; a
+ * sitemap or llms.txt: whether it answers and lists anything (`list_empty`). `landed`: where the address leads after
+ * its redirects (and a page that only forwards), when that is another address; null otherwise.
+ */
+export const SourceAddressCheck = z.object({
+  landed: z.string().nullable(),
+  problems: z.array(SourceSyncError),
+});
+export type SourceAddressCheck = z.infer<typeof SourceAddressCheck>;
 
 export const KnowledgeSource = z.object({
   id: Id,
