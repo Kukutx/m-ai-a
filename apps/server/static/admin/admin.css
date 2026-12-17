@@ -121,8 +121,17 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 .card>:first-child{margin-top:0}.card>:last-child{margin-bottom:0}
 /* A row of tiles: as many as fit, each at least 170 px; a last row with fewer tiles shares the whole width, so no row
    ends in an empty cell at any width (1.0.55). */
-.grid{display:flex;flex-wrap:wrap;gap:var(--space-3);margin-bottom:var(--space-4)}
-.grid>*{flex:1 1 170px;min-width:0}
+.grid{--tile-gap:var(--space-3);display:flex;flex-wrap:wrap;gap:var(--tile-gap);margin-bottom:var(--space-4)}
+/* A row of figures (cards, stats): as many to a row as fit at 170 px each, at most six, and the rows even, as the new
+   console's TileGrid does: seven are four and three, six are three and three where four fit, never one alone beside
+   empty room or one stretched across a row. The count is read with :has(), the room with a container query. */
+.grid{container:tiles/inline-size}
+.grid>*{flex:1 1 calc((100% - (var(--cols,1) - 1) * var(--tile-gap)) / var(--cols,1) - .05rem);min-width:0}
+@container tiles (min-width:364px){.grid:is(:has(>:nth-child(2):last-child),:has(>:nth-child(3):last-child),:has(>:nth-child(4):last-child),:has(>:nth-child(5):last-child),:has(>:nth-child(6):last-child),:has(>:nth-child(7):last-child),:has(>:nth-child(8):last-child),:has(>:nth-child(9):last-child),:has(>:nth-child(10):last-child),:has(>:nth-child(11):last-child),:has(>:nth-child(12):last-child))>*{--cols:2}}
+@container tiles (min-width:558px){.grid:is(:has(>:nth-child(2):last-child),:has(>:nth-child(4):last-child))>*{--cols:2}.grid:is(:has(>:nth-child(3):last-child),:has(>:nth-child(5):last-child),:has(>:nth-child(6):last-child),:has(>:nth-child(7):last-child),:has(>:nth-child(8):last-child),:has(>:nth-child(9):last-child),:has(>:nth-child(10):last-child),:has(>:nth-child(11):last-child),:has(>:nth-child(12):last-child))>*{--cols:3}}
+@container tiles (min-width:752px){.grid:is(:has(>:nth-child(2):last-child))>*{--cols:2}.grid:is(:has(>:nth-child(3):last-child),:has(>:nth-child(5):last-child),:has(>:nth-child(6):last-child),:has(>:nth-child(9):last-child))>*{--cols:3}.grid:is(:has(>:nth-child(4):last-child),:has(>:nth-child(7):last-child),:has(>:nth-child(8):last-child),:has(>:nth-child(10):last-child),:has(>:nth-child(11):last-child),:has(>:nth-child(12):last-child))>*{--cols:4}}
+@container tiles (min-width:946px){.grid:is(:has(>:nth-child(2):last-child))>*{--cols:2}.grid:is(:has(>:nth-child(3):last-child),:has(>:nth-child(6):last-child))>*{--cols:3}.grid:is(:has(>:nth-child(4):last-child),:has(>:nth-child(7):last-child),:has(>:nth-child(8):last-child),:has(>:nth-child(11):last-child),:has(>:nth-child(12):last-child))>*{--cols:4}.grid:is(:has(>:nth-child(5):last-child),:has(>:nth-child(9):last-child),:has(>:nth-child(10):last-child))>*{--cols:5}}
+@container tiles (min-width:1140px){.grid:is(:has(>:nth-child(2):last-child))>*{--cols:2}.grid:is(:has(>:nth-child(3):last-child))>*{--cols:3}.grid:is(:has(>:nth-child(4):last-child),:has(>:nth-child(7):last-child),:has(>:nth-child(8):last-child))>*{--cols:4}.grid:is(:has(>:nth-child(5):last-child),:has(>:nth-child(9):last-child),:has(>:nth-child(10):last-child))>*{--cols:5}.grid:is(:has(>:nth-child(6):last-child),:has(>:nth-child(11):last-child),:has(>:nth-child(12):last-child))>*{--cols:6}}
 .grid>.card{margin:0}
 /* A value too long for its card wraps (anywhere, as an id has no spaces) instead of scrolling inside it. */
 .stat{display:flex;flex-direction:column;justify-content:space-between;gap:6px;overflow-wrap:anywhere}

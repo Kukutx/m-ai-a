@@ -57,7 +57,7 @@ main:has(>.page.ib-page){padding-top:var(--main-pad-top)}
 .card{border-color:color-mix(in srgb,var(--border) 85%,transparent);border-radius:var(--radius);padding:var(--space-5) var(--space-6);margin-bottom:var(--space-5);
   box-shadow:var(--shadow-xs),0 6px 16px -10px color-mix(in srgb,var(--ink) 16%,transparent)}
 .card>h2,.card>.top h2,.card>details>summary h2{font-size:var(--text-base);font-weight:600;letter-spacing:-.005em}
-.grid{gap:var(--space-4);margin-bottom:var(--space-5)}
+.grid{--tile-gap:var(--space-4);margin-bottom:var(--space-5)}
 .split{gap:var(--space-4);margin-bottom:var(--space-5)}
 
 /* ---------------------------------------------------------------- buttons and fields */
