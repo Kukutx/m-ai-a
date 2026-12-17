@@ -17,6 +17,7 @@ const P = {
 /** Icons. */
 export const I = {
   send: svg('<path d="M12 19V5M5 12l7-7 7 7"/>'),
+  toLatest: svg('<path d="M12 5v14M5 12l7 7 7-7"/>'),
   stop: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>',
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   compose: svg('<path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="M18.4 3.6a2 2 0 0 1 2.9 2.9L12 15.8 8 17l1.2-4z"/>'),
