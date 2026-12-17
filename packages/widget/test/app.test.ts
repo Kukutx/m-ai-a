@@ -4678,7 +4678,7 @@ describe("files picked (1.0.50)", () => {
     });
     const attach = () => w.$<HTMLButtonElement>(".ga-attach")!;
     w.handle.open();
-    await until(() => attach() && !attach().hidden && w.$<HTMLTextAreaElement>(".ga-input")!.placeholder.includes("Maria Rossi"));
+    await until(() => attach() && !attach().hidden && w.$<HTMLTextAreaElement>(".ga-input")!.placeholder === IT.messagePerson);
     pick(w, png("foto.png"));
     await until(() => w.$(".ga-tray-item") && !w.$(".ga-tray-busy"));
     const input = w.$<HTMLTextAreaElement>(".ga-input")!;
