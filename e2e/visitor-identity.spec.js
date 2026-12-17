@@ -36,7 +36,9 @@ test("the session names the visitor by a tag, and a session refused in one tab l
   expect(first.subject.id).not.toContain(anon);
 
   // The kept session is about to end when a second tab opens: that tab starts the next one and keeps it, while the
-  // first tab still holds the earlier one.
+  // first tab still holds the earlier one. (Two sessions of one visitor started in the same second are one token.)
+  const { iat } = JSON.parse(Buffer.from(first.token.split(".")[1], "base64url").toString());
+  await expect.poll(() => Math.floor(Date.now() / 1000), { timeout: 3_000 }).toBeGreaterThan(iat);
   await page.evaluate(([k, s]) => localStorage.setItem(k, JSON.stringify({ ...s, expiresAt: new Date(Date.now() + 30_000).toISOString() })), [key("session"), first]);
   const second = await page.context().newPage();
   const minted = second.waitForResponse(startsSession);
