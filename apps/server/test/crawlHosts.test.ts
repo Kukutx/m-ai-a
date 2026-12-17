@@ -20,10 +20,14 @@ import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 
-/** The stand-in web, by address: a redirect (`to`), or a page (`html`; `status`, 200 by default), after `delayMs`. */
-const web = new Map<string, { to?: string; html?: string; status?: number; delayMs?: number }>();
-/** Every request sent, in order. */
+/**
+ * The stand-in web, by address: a redirect (`to`), or a page (`html`; `status`, 200 by default; with `etag`, 304 to a
+ * request that names it), after `delayMs`.
+ */
+const web = new Map<string, { to?: string; html?: string; status?: number; delayMs?: number; etag?: string }>();
+/** Every request sent, in order, and those answered 304. */
 const requested: string[] = [];
+const notModified: string[] = [];
 vi.mock("../src/knowledge/safeFetch.js", async (original) => {
   const real = await original<typeof import("../src/knowledge/safeFetch.js")>();
   return {
@@ -41,8 +45,13 @@ vi.mock("../src/knowledge/safeFetch.js", async (original) => {
           url = new URL(page.to, url);
           continue;
         }
+        if (page?.etag && opts.headers?.["if-none-match"] === page.etag) {
+          notModified.push(url.href);
+          return { url: url.href, status: 304, contentType: "", body: "", bytes: Buffer.alloc(0), headers: { etag: page.etag } };
+        }
         const body = page?.html ?? "Not found";
-        return { url: url.href, status: page ? (page.status ?? 200) : 404, contentType: "text/html; charset=utf-8", body, bytes: Buffer.from(body), headers: {} };
+        const headers: Record<string, string> = page?.etag ? { etag: page.etag } : {};
+        return { url: url.href, status: page ? (page.status ?? 200) : 404, contentType: "text/html; charset=utf-8", body, bytes: Buffer.from(body), headers };
       }
       throw new real.FetchBlockedError("too many redirects");
     },
@@ -100,6 +109,7 @@ describe.skipIf(!DB)("website crawls across hosts and schemes", () => {
   beforeEach(() => {
     web.clear();
     requested.length = 0;
+    notModified.length = 0;
   });
 
   it("follows a linked page's redirects through the other of http and https on its host, and reads the page only where the crawl reads links", async () => {
@@ -174,6 +184,120 @@ describe.skipIf(!DB)("website crawls across hosts and schemes", () => {
     await ingestSource(s.ingest, tenantId, src.id);
     // Through /k, /z4 is the fifth forward in a row: read.
     expect(await titles(src.id)).toEqual(["Page Z4"]);
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
+  });
+
+  /** A source at `start`, synced once: its status, the titles of its documents, and what was requested. */
+  const syncOnce = async (start: string, name: string, ingest = s.ingest) => {
+    const src = await admin("POST", "/sources", { name, type: "website", url: start }, 201);
+    await ingestSource(ingest, tenantId, src.id).catch(() => {});
+    const source = await admin("GET", `/sources/${src.id}`);
+    const docs = await titles(src.id);
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
+    return { source, titles: docs, requested: [...requested] };
+  };
+  /** A home page at `home` linking `links`, each a page titled by its path; robots.txt for `origin` when given. */
+  const site = (home: string, links: string[], robots?: Record<string, string>) => {
+    web.set(home, { html: page("Home", ...links) });
+    for (const l of links) web.set(new URL(l, home).href, { html: page(`Page ${new URL(l, home).pathname}`) });
+    for (const [origin, txt] of Object.entries(robots ?? {})) web.set(`${origin}/robots.txt`, { html: txt });
+  };
+
+  it("reads a site whose start address lands on www., without it, or on https, where it landed", async () => {
+    for (const [typed, landed] of [
+      ["https://site.example/dir/", "https://www.site.example/dir/"],
+      ["https://www.site.example/dir/", "https://site.example/dir/"],
+      ["http://site.example/dir/", "https://site.example/dir/"],
+    ] as const) {
+      web.clear();
+      requested.length = 0;
+      web.set(typed, { to: landed });
+      site(landed, ["/dir/a", "b", "/other/c"]);
+      // The sitemap the landed site lists: a page no link reaches.
+      const origin = new URL(landed).origin;
+      web.set(`${origin}/robots.txt`, { html: `User-agent: *\nDisallow: /dir/b\nSitemap: ${origin}/sitemap.xml\n` });
+      web.set(`${origin}/sitemap.xml`, { html: `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${origin}/dir/orphan</loc></url></urlset>` });
+      web.set(`${origin}/dir/orphan`, { html: page("Page /dir/orphan") });
+      const { source, titles: read, requested: asked } = await syncOnce(typed, `Landing ${typed}`);
+      expect(source, typed).toMatchObject({ status: "succeeded", url: typed, lastError: null });
+      // The landed folder, by the landed site's robots.txt and sitemap: /other/ is outside it, /dir/b disallowed.
+      expect(read, typed).toEqual(["Home", "Page /dir/a", "Page /dir/orphan"]);
+      expect(asked).not.toContain(new URL("/other/c", landed).href);
+      expect(asked).not.toContain(new URL("/dir/b", landed).href);
+      // The start page is asked for once.
+      expect(asked.filter((u) => u === typed)).toHaveLength(1);
+      // robots.txt of the address typed in, then of where it landed.
+      expect(asked.filter((u) => u.endsWith("/robots.txt"))).toEqual([`${new URL(typed).origin}/robots.txt`, `${new URL(landed).origin}/robots.txt`]);
+    }
+  });
+
+  it("asks for the start page once, with what the last sync stored of it", async () => {
+    web.set("https://site.example/", { html: page("Home", "/a"), etag: '"v1"' });
+    web.set("https://site.example/a", { html: page("Page /a") });
+    const src = await admin("POST", "/sources", { name: "Validators", type: "website", url: "https://site.example/" }, 201);
+    await ingestSource(s.ingest, tenantId, src.id);
+    requested.length = 0;
+    await ingestSource(s.ingest, tenantId, src.id);
+    expect(notModified).toEqual(["https://site.example/"]);
+    expect(requested).toEqual(["https://site.example/robots.txt", "https://site.example/", "https://site.example/a"]);
+    expect(await titles(src.id)).toEqual(["Home", "Page /a"]);
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
+  });
+
+  it("keeps the folder typed in when the start lands inside it, and takes the landed page's when it lands elsewhere", async () => {
+    web.set("https://site.example/", { to: "/portal/home" });
+    site("https://site.example/portal/home", ["/portal/a", "/news/b"]);
+    expect((await syncOnce("https://site.example/", "Into a subfolder")).titles).toEqual(["Home", "Page /news/b", "Page /portal/a"]);
+    web.clear();
+    web.set("https://site.example/old/", { to: "/new/home" });
+    site("https://site.example/new/home", ["/new/a", "/old/b"]);
+    const moved = await syncOnce("https://site.example/old/", "Moved folder");
+    expect(moved.titles).toEqual(["Home", "Page /new/a"]);
+    expect(moved.requested).not.toContain("https://site.example/old/b");
+  });
+
+  it("reads where a start address on another domain lands, with that site's robots.txt", async () => {
+    web.set("https://old-name.example/", { to: "https://new-name.example/" });
+    site("https://new-name.example/", ["/a", "/private/b", "https://old-name.example/c"], {
+      "https://old-name.example": "User-agent: *\nDisallow: /a\n",
+      "https://new-name.example": "User-agent: *\nDisallow: /private\n",
+    });
+    const { source, titles: read, requested: asked } = await syncOnce("https://old-name.example/", "Renamed");
+    expect(source).toMatchObject({ status: "succeeded", url: "https://old-name.example/" });
+    // The robots.txt of the site it landed on judges its pages; the old name's pages are another site's.
+    expect(read).toEqual(["Home", "Page /a"]);
+    expect(asked).not.toContain("https://new-name.example/private/b");
+    expect(asked).not.toContain("https://old-name.example/c");
+  });
+
+  it("fails as before when the start address loops or lands on a private address, and asks nothing more", async () => {
+    web.set("https://loop.example/", { to: "https://loop.example/a" });
+    web.set("https://loop.example/a", { to: "https://www.loop.example/" });
+    web.set("https://www.loop.example/", { to: "https://loop.example/" });
+    const loop = await syncOnce("https://loop.example/", "Loop");
+    // The start page is asked for once: 5 redirects at most, then it fails as any page that cannot be read.
+    expect(loop.source).toMatchObject({ status: "failed", syncError: { code: "no_pages", params: { failed: 1 } } });
+    const chain = ["https://loop.example/", "https://loop.example/a", "https://www.loop.example/"];
+    expect(loop.requested).toEqual(["https://loop.example/robots.txt", ...chain, ...chain]);
+    requested.length = 0;
+    web.set("https://inside.example/", { to: "http://10.1.2.3/" });
+    const closed = await syncOnce("https://inside.example/", "Private", { ...s.ingest, allowPrivate: false });
+    expect(closed.source).toMatchObject({ status: "failed", syncError: { code: "private_network" } });
+    expect(closed.requested).toEqual(["https://inside.example/robots.txt", "https://inside.example/"]);
+  });
+
+  it("keeps the pages of a site read over http that now sends every address to https", async () => {
+    site("http://site.example/dir/", ["/dir/a", "/dir/b"]);
+    const src = await admin("POST", "/sources", { name: "To https", type: "website", url: "http://site.example/dir/" }, 201);
+    await ingestSource(s.ingest, tenantId, src.id);
+    expect(await titles(src.id)).toEqual(["Home", "Page /dir/a", "Page /dir/b"]);
+    web.clear();
+    for (const p of ["", "a", "b", "robots.txt"]) web.set(`http://site.example/dir/${p}`, { to: `https://site.example/dir/${p}` });
+    web.set("http://site.example/robots.txt", { to: "https://site.example/robots.txt" });
+    site("https://site.example/dir/", ["/dir/a", "/dir/b"]);
+    await ingestSource(s.ingest, tenantId, src.id);
+    expect(await admin("GET", `/sources/${src.id}`)).toMatchObject({ status: "succeeded", url: "http://site.example/dir/" });
+    expect(await titles(src.id)).toEqual(["Home", "Page /dir/a", "Page /dir/b"]);
     await admin("DELETE", `/sources/${src.id}`, undefined, 204);
   });
 });

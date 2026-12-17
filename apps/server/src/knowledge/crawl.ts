@@ -101,6 +101,18 @@ export function crawlScope(start: string): { origin: string; prefix: string } {
   return { origin: u.origin, prefix: u.pathname.endsWith("/") ? u.pathname : u.pathname.replace(/[^/]*$/, "") };
 }
 
+/**
+ * The folder a website crawl stays in once its start page answered from `landed`, after its own redirects: on the
+ * origin it landed on (`www.` added or removed, `https`, another name), under the folder typed in when the page
+ * landed inside it (a home page that moved into a subfolder: the address typed in still says how much of the site to
+ * read), else under the folder of the page it landed on.
+ */
+export function landedScope(start: string, landed: string): { origin: string; prefix: string } {
+  const typed = crawlScope(start);
+  const to = crawlScope(landed);
+  return { origin: to.origin, prefix: new URL(landed).pathname.startsWith(typed.prefix) ? typed.prefix : to.prefix };
+}
+
 export function inScope(url: string, scope: { origin: string; prefix: string }): boolean {
   const u = new URL(url);
   return u.origin === scope.origin && u.pathname.startsWith(scope.prefix) && !ASSET.test(u.pathname);

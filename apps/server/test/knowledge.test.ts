@@ -258,6 +258,7 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
         if (plain.includes(rq.url)) return page(`Plain ${rq.url.slice(-1)}`, "<p>One of several plain pages of the folder.</p>");
         if (rq.url === "/hop/moved-start") return moved("/elsewhere/home");
         if (rq.url === "/elsewhere/home") return page("Elsewhere home", `<p>Where a start address outside the folder leads.</p><a href="/hop/p0">p0</a> <a href="/elsewhere/page">page</a>`);
+        if (rq.url === "/elsewhere/page") return page("Elsewhere page", "<p>A page in the folder the start address leads to.</p>");
         return page("Should not be read", "<p>A redirect led here that the crawl should not follow.</p>");
       }
       if (rq.url === "/help/") return page("Help center", `<p>Start here for questions about orders.</p><a href="faq?utm_source=nav">FAQ</a> <a href="/help/hidden">Hidden</a> <a href="/help/private">Private</a> <a href="/help/nofollow-target" rel="nofollow">x</a> <a href="/help/logo.png">logo</a>`);
@@ -895,10 +896,11 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
     hopPhase = 0;
     await admin("DELETE", `/sources/${src.id}`, undefined, 204);
 
-    // The start address is read wherever its redirects lead, as typed in; its links stay in its own folder.
+    // The start address is read wherever its redirects lead, as typed in, and the crawl reads in the folder it landed
+    // in, outside the one typed in.
     const moved = await admin("POST", "/sources", { name: "Moved start", type: "website", url: `${base}/hop/moved-start` }, 201);
     await ingestSource(s.ingest, tenantId, moved.id);
-    expect(await titles(moved.id)).toEqual(["Elsewhere home", "Plain 0"]);
+    expect(await titles(moved.id)).toEqual(["Elsewhere home", "Elsewhere page"]);
     await admin("DELETE", `/sources/${moved.id}`, undefined, 204);
   });
 

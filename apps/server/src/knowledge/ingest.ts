@@ -12,10 +12,10 @@ import { newId } from "../lib/ids.js";
 import { ModelError, type EmbeddingModel } from "../models/types.js";
 import { CHUNKER_VERSION, chunkText } from "./chunk.js";
 import { extractDocument, parseLlmsTxt, UnsupportedDocumentError } from "./extract.js";
-import { crawl, crawlScope, fetchRobots, hopAllowed, inScope, normalizeUrl, RobotsUnreachable, robotsAllows } from "./crawl.js";
+import { crawl, crawlScope, fetchRobots, hopAllowed, inScope, landedScope, normalizeUrl, RobotsUnreachable, robotsAllows } from "./crawl.js";
 import { API_READER_VERSION, bodyFieldsLabel, openHeaders, syncApi, type ApiPageRecord } from "./connectors/jsonApi.js";
 import { HTML_LIMITS_TEXT, parseSitemap } from "./html.js";
-import { blockedBy, conditionalHeaders, MAX_REDIRECTS, safeFetch } from "./safeFetch.js";
+import { blockedBy, conditionalHeaders, MAX_REDIRECTS, safeFetch, type FetchedDocument } from "./safeFetch.js";
 import { privateNetworkMessage } from "../lib/outbound.js";
 import { sourceChanged, sourceSuggests } from "../suggestions/queue.js";
 import { dropStaleItems, FEED_MAX_ITEMS, feedChanged, feedItems, readFeed, shownPrint, skippedNote, storeFeedItems, touchFeedItems } from "../suggestions/feed.js";
@@ -1009,6 +1009,11 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
      * once robots.txt is read.
      */
     let linkHops: { allows: (u: URL) => boolean; ends: (href: string) => boolean } | null = null;
+    /** One request for a page (its redirects followed), as every visit makes it. */
+    const pageFetch = (url: string, headers: Record<string, string>, onRequest?: (u: URL) => void) =>
+      safeFetch(url, { ...fetchOpts, maxBytes: 20 * 1024 * 1024, accept: CRAWL_ACCEPT, headers, ...(onRequest ? { onRequest } : {}) });
+    /** website: the start page's first answer, asked for before the crawl to learn where it lands (its visit takes it). */
+    let startAnswer: Promise<FetchedDocument> | null = null;
     /** Fetch, extract and store one page; returns its links (for website crawls). */
     const visit = async (url: string): Promise<string[]> => {
       lease.check(); // outside the per-page catch: a lost lease ends the run, it is not a page failure
@@ -1022,7 +1027,10 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
             }
           : undefined;
         const fetchPage = async (headers: Record<string, string>) => {
-          const res = await safeFetch(url, { ...fetchOpts, maxBytes: 20 * 1024 * 1024, accept: CRAWL_ACCEPT, headers, ...(onRequest ? { onRequest } : {}) });
+          // The start page's first answer was asked for with these same headers.
+          const first = url === startUrl ? startAnswer : null;
+          if (first) startAnswer = null;
+          const res = await (first ?? pageFetch(url, headers, onRequest));
           if (hops && !hops.ends(res.url)) throw new LeftCrawl(res.url);
           return res;
         };
@@ -1191,16 +1199,30 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       // one without text leaves the read incomplete for an acceptance.
       await judgeList(result.distinct, result.pageError, failures > 0);
     } else if (source.type === "website") {
-      const scope = crawlScope(source.url!);
+      const typed = crawlScope(source.url!);
       // While robots.txt cannot be read, the site's rules are unknown and no page may be read (RFC 9309): the sync
       // fails and changes nothing, and its job tries again.
-      const robots = await fetchRobots(scope.origin, fetchOpts).catch((err: unknown) => {
-        if (err instanceof RobotsUnreachable) {
-          const message = `${err.message}: the site's rules are unknown, so no page was read and nothing changed`;
-          throw err.status ? new SyncFailure(message, { code: "robots_unreachable", params: { status: err.status, url: `${scope.origin}/robots.txt` } }) : new Error(message);
-        }
-        throw err;
-      });
+      const robotsOf = (origin: string) =>
+        fetchRobots(origin, fetchOpts).catch((err: unknown) => {
+          if (err instanceof RobotsUnreachable) {
+            const message = `${err.message}: the site's rules are unknown, so no page was read and nothing changed`;
+            throw err.status ? new SyncFailure(message, { code: "robots_unreachable", params: { status: err.status, url: `${origin}/robots.txt` } }) : new Error(message);
+          }
+          throw err;
+        });
+      let robots = await robotsOf(typed.origin);
+      // The start page is asked for first, to learn where it lands after its own redirects (www. added or removed,
+      // https, another name, a subfolder): the crawl reads there (see landedScope), by the robots.txt of the site it
+      // landed on, as if that address had been typed in. Its visit takes this answer; one that failed is the start
+      // page's failure, as before, and the crawl keeps the address typed in. The source's address does not change.
+      startAnswer = pageFetch(startUrl!, conditionalHeaders(await knownPage(deps.sql, sourceId, startUrl!)));
+      const landed = await startAnswer.then(
+        (res) => res.url,
+        () => null,
+      );
+      const scope = landed ? landedScope(source.url!, landed) : typed;
+      if (scope.origin !== typed.origin) robots = await robotsOf(scope.origin);
+      if (scope.origin !== typed.origin || scope.prefix !== typed.prefix) deps.log.info({ sourceId, landed, scope }, "ingest: the start address lands elsewhere: the crawl reads there");
       const allowed = (u: string) => inScope(u, scope) && robotsAllows(robots, new URL(u).pathname + new URL(u).search);
       /** The addresses (normalized) the crawl reads: the start page, and those in its folder that robots.txt allows. */
       const reads = (u: string) => u === startUrl || allowed(u);
