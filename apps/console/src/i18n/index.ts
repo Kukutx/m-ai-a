@@ -11,6 +11,7 @@ import itInsights from "./it/insights.json";
 import itKnowledge from "./it/knowledge.json";
 import itLanguages from "./it/languages.json";
 import itOverview from "./it/overview.json";
+import itPlatform from "./it/platform.json";
 import itReadiness from "./it/readiness.json";
 import itShell from "./it/shell.json";
 import itSettings from "./it/settings.json";
@@ -28,6 +29,7 @@ export const FILES: Record<string, Catalog> = {
   "it/knowledge.json": itKnowledge,
   "it/languages.json": itLanguages,
   "it/overview.json": itOverview,
+  "it/platform.json": itPlatform,
   "it/readiness.json": itReadiness,
   "it/shell.json": itShell,
   "it/settings.json": itSettings,
@@ -38,5 +40,5 @@ export const FILES: Record<string, Catalog> = {
 };
 
 export const CATALOGS: Partial<Record<Lang, Catalog>> = {
-  it: { ...kitIt, ...itCommon, ...itShell, ...itSettings, ...itShared, ...itReadiness, ...itLanguages, ...itSignin, ...itUsage, ...itWidgets, ...itKnowledge, ...itGallery, ...itOverview, ...itConversations, ...itInsights },
+  it: { ...kitIt, ...itCommon, ...itShell, ...itSettings, ...itShared, ...itReadiness, ...itLanguages, ...itSignin, ...itUsage, ...itWidgets, ...itKnowledge, ...itGallery, ...itOverview, ...itConversations, ...itInsights, ...itPlatform },
 };

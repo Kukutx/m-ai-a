@@ -7,6 +7,8 @@ import {
   Activity,
   Bot,
   BookOpen,
+  Building2,
+  KeyRound,
   ChartLine,
   Clock,
   FlaskConical,
@@ -19,14 +21,17 @@ import {
   ScrollText,
   Server,
   Settings,
+  ShieldCheck,
   Smartphone,
   SquareMousePointer,
+  UserCog,
   Users,
   Webhook,
   Zap,
   type LucideIcon,
 } from "lucide-react";
 import { msg } from "@m-ai-a/ui/i18n";
+import type { PlatformPermission } from "@m-ai-a/protocol";
 
 export interface Page {
   id: string;
@@ -104,4 +109,50 @@ export function findPage(id: string): { page: Page; group: Group | null } | null
 export function homePage(can: (perm: string | null) => boolean): Page | null {
   const all = GROUPS.flatMap((g) => g.pages).filter((p) => can(p.perm));
   return all.find((p) => p.built) ?? all[0] ?? null;
+}
+
+/** A page of the platform area (the provider's console over every organisation, /console/platform/…). */
+export interface PlatformPage {
+  id: string;
+  /** English title, translated where shown. */
+  title: string;
+  icon: LucideIcon;
+  /** Its address under /console. */
+  to: "/platform" | "/platform/access" | "/platform/operators" | "/platform/log" | "/platform/settings";
+  /** The platform permission it needs (GET /v1/platform/me `permissions`); the server refuses as well. */
+  perm: PlatformPermission;
+}
+
+export interface PlatformGroup {
+  label: string | null;
+  pages: PlatformPage[];
+}
+
+/** The platform area's menu (design: provider and customer consoles, §6), drawn from the operator's platform permissions. */
+export const PLATFORM_GROUPS: readonly PlatformGroup[] = [
+  { label: null, pages: [{ id: "customers", title: msg("Customers"), icon: Building2, to: "/platform", perm: "platform:tenants.read" }] },
+  {
+    label: msg("Access"),
+    pages: [
+      { id: "access", title: msg("Support access"), icon: ShieldCheck, to: "/platform/access", perm: "platform:support" },
+      { id: "operators", title: msg("Operators"), icon: UserCog, to: "/platform/operators", perm: "platform:operators.read" },
+    ],
+  },
+  {
+    label: msg("Platform"),
+    pages: [
+      { id: "log", title: msg("Platform log"), icon: ScrollText, to: "/platform/log", perm: "platform:log.read" },
+      { id: "settings", title: msg("Provider settings"), icon: KeyRound, to: "/platform/settings", perm: "platform:vendor.read" },
+    ],
+  },
+];
+
+/** The platform page an address is on ("/console/platform/customers/…" is the customers' page). */
+export function platformPageOf(pathname: string): { page: PlatformPage; group: PlatformGroup } | null {
+  const id = pathname.replace(/^\/(console\/)?platform\/?/, "").split("/")[0] || "customers";
+  for (const group of PLATFORM_GROUPS) {
+    const page = group.pages.find((p) => p.id === id);
+    if (page) return { page, group };
+  }
+  return null;
 }

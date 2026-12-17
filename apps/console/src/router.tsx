@@ -4,8 +4,8 @@
  * Areas, each with its own frame, side by side under the root:
  * - the organisation's area (`tenantRoute`): its pages at /console/<page>, in AppShell with the organisation's
  *   menu and brand;
- * - the platform area, Proxima's view of every organisation, gets its own layout route here at /console/platform/…,
- *   beside the organisation's, with its own frame and menu (not built yet);
+ * - the platform area, the provider's view of every organisation, at /console/platform/…, beside the organisation's,
+ *   with its own frame and menu (platform/PlatformLayout.tsx), for operators only, loaded only when one opens it;
  * - the component gallery at /console/gallery, and every sign-in step at /console/gallery/sign-in, for owners and
  *   admins, outside both.
  */
@@ -23,6 +23,7 @@ import { OverviewPage } from "./pages/overview/OverviewPage";
 import { UsagePage } from "./pages/UsagePage";
 import { WidgetsPage } from "./pages/WidgetsPage";
 import { pageSearch } from "./period";
+import { customersSearch, grantsSearch, logSearch } from "./platform/search";
 
 const rootRoute = createRootRoute({
   component: Outlet,
@@ -45,7 +46,9 @@ const tenantRoute = createRoute({
 });
 
 function Home() {
-  const { can } = useSession();
+  const { can, state } = useSession();
+  // The provider's operators work in the platform area; their own organisation has only its account pages.
+  if (state.status === "signed-in" && state.me.type === "operator") return <Navigate to="/platform" replace />;
   const home = homePage(can);
   return home ? <Navigate to="/$pageId" params={{ pageId: home.id }} replace /> : <NotFoundPage />;
 }
@@ -80,8 +83,61 @@ const signInGalleryRoute = createRoute({
   component: lazyRouteComponent(() => import("./gallery/SignInGallery"), "SignInGallery"),
 });
 
+/** The platform area: its frame and guard, then its pages; none of it is downloaded until an operator opens it. */
+const platformRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "platform",
+  component: lazyRouteComponent(() => import("./platform/PlatformLayout"), "PlatformLayout"),
+});
+const platformCustomers = createRoute({
+  getParentRoute: () => platformRoute,
+  path: "/",
+  validateSearch: customersSearch,
+  component: lazyRouteComponent(() => import("./platform/CustomersPage"), "CustomersPage"),
+});
+const platformCustomerHome = createRoute({
+  getParentRoute: () => platformRoute,
+  path: "customers/$tenantId",
+  component: function CustomerHome() {
+    const { tenantId } = platformCustomerHome.useParams();
+    return <Navigate to="/platform/customers/$tenantId/$tab" params={{ tenantId, tab: "overview" }} replace />;
+  },
+});
+const platformCustomer = createRoute({
+  getParentRoute: () => platformRoute,
+  path: "customers/$tenantId/$tab",
+  component: lazyRouteComponent(() => import("./platform/CustomerPage"), "CustomerPage"),
+});
+const platformAccess = createRoute({
+  getParentRoute: () => platformRoute,
+  path: "access",
+  validateSearch: grantsSearch,
+  component: lazyRouteComponent(() => import("./platform/GrantsPage"), "GrantsPage"),
+});
+const platformOperators = createRoute({
+  getParentRoute: () => platformRoute,
+  path: "operators",
+  component: lazyRouteComponent(() => import("./platform/OperatorsPage"), "OperatorsPage"),
+});
+const platformLog = createRoute({
+  getParentRoute: () => platformRoute,
+  path: "log",
+  validateSearch: logSearch,
+  component: lazyRouteComponent(() => import("./platform/LogPage"), "LogPage"),
+});
+const platformSettings = createRoute({
+  getParentRoute: () => platformRoute,
+  path: "settings",
+  component: lazyRouteComponent(() => import("./platform/SettingsPage"), "PlatformSettingsPage"),
+});
+
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([tenantRoute.addChildren([indexRoute, pageRoute]), galleryRoute, signInGalleryRoute]),
+  routeTree: rootRoute.addChildren([
+    tenantRoute.addChildren([indexRoute, pageRoute]),
+    platformRoute.addChildren([platformCustomers, platformCustomerHome, platformCustomer, platformAccess, platformOperators, platformLog, platformSettings]),
+    galleryRoute,
+    signInGalleryRoute,
+  ]),
   basepath: "/console",
   defaultPreload: false,
   scrollRestoration: true,
