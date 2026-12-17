@@ -43,6 +43,9 @@ function Input({
         // m-ai-a: the designer's field: the field surface, the theme's control border (at 3:1), a larger radius.
         "h-9 w-full min-w-0 rounded-lg border-(length:--control-border) border-input bg-field px-3 py-1 text-base transition-[color,box-shadow] outline-none selection:bg-primary selection:text-primary-foreground file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-placeholder disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
         "focus-visible:border-ring focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50",
+        // m-ai-a: a search field's clear button (Chromium, Safari) keeps its room while hidden, which cut the end of the
+        // placeholder («Titolo o visitator»); while the placeholder shows there is nothing to clear, so it takes none.
+        "[&:placeholder-shown::-webkit-search-cancel-button]:hidden",
         "aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40",
         inputVariants({ variant, inputSize }),
         className

@@ -69,9 +69,9 @@ describe("Insights: adding a question to a test set", () => {
     const set = (await within(dialog).findByRole("combobox", { name: "Test set" })) as HTMLSelectElement;
     expect(set.value).toBe("s2");
     expect(offPattern(dialog)).toEqual([]);
-    // Optional, said in the label; the hint says how to write it, once.
-    const must = within(dialog).getByRole("textbox", { name: "The answer must include (optional)" });
-    expect(described(must)).toEqual(["One phrase per line"]);
+    // Optional, said in a short label; the hint says what to write and how, once.
+    const must = within(dialog).getByRole("textbox", { name: "In the answer (optional)" });
+    expect(described(must)).toEqual(["Expected phrases, one per line."]);
   });
 
   it("chooses the first test set when the page is not filtered", async () => {
@@ -97,8 +97,13 @@ describe("Insights: adding a question to the suggested ones", () => {
     expect(row).toBeTruthy();
     expect(within(row as HTMLElement).getByRole("combobox", { name: "Language" })).toBeTruthy();
     expect(offPattern(dialog)).toEqual([]);
-    // The visitor's words, said under the field while the text is theirs.
-    expect(described(within(dialog).getByRole("textbox", { name: "Suggested question" }))).toContain("A visitor's words: rewrite them as the team would ask.");
+    // Under the field, read while writing: what saving masks, and the visitor's words while the text is theirs. The
+    // description above says only where the question goes.
+    const field = within(dialog).getByRole("textbox", { name: "Suggested question" });
+    expect(described(field)).toContain("Email addresses and phone numbers are masked when saved. A visitor's words: rewrite them as the team would ask.");
+    expect(dialog.querySelector('[data-slot="dialog-description"]')!.textContent).toBe("The question shows on the chat's start screen, in the language chosen.");
+    fireEvent.change(field, { target: { value: "Can I renew my identity card on the website?" } });
+    expect(described(field)).toContain("Email addresses and phone numbers are masked when saved. ");
   });
 
   it("gives the assistant the whole row when it has no other language", async () => {
@@ -149,6 +154,10 @@ describe("readiness: confirming an item", () => {
     expect(within(dialog).queryByRole("button", { name: /^More about/ })).toBeNull();
     const recorded = within(dialog).getByText("Your name and today's date are recorded with the confirmation and shown in the list.");
     expect(recorded.closest("[hidden]")).toBeNull();
+    // Not a second line of the note's hint: a note of its own, with its icon.
+    const notice = recorded.closest('[role="note"]');
+    expect(notice?.querySelector("svg")).toBeTruthy();
+    expect(notice?.contains(note)).toBe(false);
     expect(described(within(dialog).getByRole("button", { name: "Confirm" }))).toEqual(["Your name and today's date are recorded with the confirmation and shown in the list."]);
   });
 });

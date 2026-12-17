@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // The review of the form pattern on Conversations, readiness and Insights (1.0.55): on a narrow page the filters fold
-// under an icon button beside the search, which says how many are on in its name and on a counter, and is filled while
-// open; each folded filter has its name above it; «Clear filters» is in sight under the filters, not folded with them.
+// under an icon button beside the search, which says how many are on in its name and on a counter, and is on its
+// accent tone while open; each folded filter has its name above it; folded, the filters on are chips that take them
+// off; the period alone keeps its own width; «Clear filters» is in sight under the filters, not folded with them.
 // A readiness confirmation's title quotes the item in Italian. The suggestion dialog says where the question goes
 // first and speaks of a language only when there is one to choose; the test set's phrases are the answer's. The
 // layout at each width is measured in a browser: e2e/console-next-filters.spec.js.
@@ -57,7 +58,7 @@ describe("Conversations: the folded filters", () => {
     });
   });
 
-  it("folds them under an icon button named «Filtri (n)», with the count on a counter, filled while open", async () => {
+  it("folds them under an icon button named «Filtri (n)», with the count on a counter, its open state on the outline's", async () => {
     show(<ConversationsPage />, "/console/conversations?site=w2", "it");
     const button = await screen.findByRole("button", { name: "Filtri (1)" });
     // Icon only: no word beside the icon takes the search's room; the counter says how many are on.
@@ -68,10 +69,51 @@ describe("Conversations: the folded filters", () => {
     expect(button.getAttribute("data-variant")).toBe("outline");
     await act(async () => void fireEvent.click(button));
     expect(button.getAttribute("aria-expanded")).toBe("true");
-    // Open: filled, as a toggle that is on.
-    expect(button.getAttribute("data-variant")).toBe("default");
-    await act(async () => void fireEvent.click(button));
+    // Open: the same outline button on its accent tone (aria-expanded), flat, not the filled main action's look.
     expect(button.getAttribute("data-variant")).toBe("outline");
+    expect(button.className).toContain("aria-expanded:bg-accent");
+    await act(async () => void fireEvent.click(button));
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("says the filters on as chips under the search while folded, each taking its filter off", async () => {
+    show(<ConversationsPage />, "/console/conversations?site=w2&assistant=a1", "it");
+    const button = await screen.findByRole("button", { name: "Filtri (2)" });
+    const list = await screen.findByRole("list", { name: "Filtri attivi" });
+    const site = await within(list).findByRole("button", { name: "Rimuovi il filtro «Sito: School website»" });
+    expect(within(list).getByRole("button", { name: "Rimuovi il filtro «Assistente: Front desk»" })).toBeTruthy();
+    // The name holds the words in sight (WCAG 2.5.3), and only a phone's toolbar shows them.
+    expect(site.textContent).toBe("Sito: School website");
+    expect(list.className).toContain("@lg/filters:hidden");
+    // Open, the fields say it: no chips.
+    await act(async () => void fireEvent.click(button));
+    expect(screen.queryByRole("list", { name: "Filtri attivi" })).toBeNull();
+    await act(async () => void fireEvent.click(button));
+    // A chip takes its filter off; the focus goes to the filter button, not to the page's start.
+    api.mockClear();
+    await act(async () => void fireEvent.click(within(screen.getByRole("list", { name: "Filtri attivi" })).getByRole("button", { name: /Sito/ })));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Filtri (1)" })).toBeTruthy());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Filtri (1)" }));
+    expect(within(screen.getByRole("list", { name: "Filtri attivi" })).queryByRole("button", { name: /Sito/ })).toBeNull();
+    await waitFor(() => expect(api.mock.calls.some(([path]) => String(path).startsWith("/v1/admin/conversations") && !String(path).includes("widgetId"))).toBe(true));
+  });
+
+  it("gives the period alone its own width beside the search, sharing a row only with a site or an assistant", async () => {
+    api.mockImplementation((path: unknown) => {
+      if (typeof path !== "string") return Promise.resolve({});
+      if (path.startsWith("/v1/admin/conversations")) return Promise.resolve({ items: [], nextCursor: null });
+      if (path === "/v1/admin/widgets") return Promise.resolve([{ id: "w1", name: "Town website" }]);
+      if (path === "/v1/admin/assistants") return Promise.resolve([{ id: "a1", name: "Front desk" }]);
+      return Promise.resolve({});
+    });
+    show(<ConversationsPage />, "/console/conversations", "it");
+    const button = await screen.findByRole("button", { name: "Filtri" });
+    const fold = document.getElementById(button.getAttribute("aria-controls")!)!;
+    await waitFor(() => expect(within(fold).queryByRole("combobox", { name: "Sito" })).toBeNull());
+    const period = within(fold).getByRole("combobox", { name: "Ultima attività" }).closest('[data-slot="native-select-wrapper"]')!;
+    // No share of a row: no grow, no zero basis; the panel beside the search from middle width.
+    expect(period.className).not.toMatch(/@lg\/filters:(grow|basis-0)/);
+    expect(fold.className).toContain("@lg/filters:w-auto");
   });
 
   it("has no counter when none is on, and its name says «Filtri» alone", async () => {
@@ -107,6 +149,9 @@ describe("Conversations: the folded filters", () => {
     // edge (no padding of its own).
     expect(clear.closest("div")!.querySelector('[role="status"]')).toBeTruthy();
     expect(clear.getAttribute("data-size")).toBe("inline");
+    // On a touch screen a finger's target (2.75rem), its line's height given back (measured: the filters' e2e).
+    expect(clear.className).toContain("pointer-coarse:min-h-(--target-touch)");
+    expect(clear.className).toContain("pointer-coarse:-my-3");
   });
 });
 
@@ -156,22 +201,22 @@ describe("Insights: the dialogs' words", () => {
     const dialog = await screen.findByRole("dialog", { name: "Aggiungi alle domande suggerite" });
     await within(dialog).findByRole("combobox", { name: "Assistente" });
     const description = () => dialog.querySelector('[data-slot="dialog-description"]')!.textContent;
-    expect(description()).toBe(
-      "La domanda compare nella schermata iniziale della chat. I dati personali, come indirizzi e-mail e numeri di telefono, vengono mascherati al salvataggio.",
-    );
+    expect(description()).toBe("La domanda compare nella schermata iniziale della chat.");
+    // What saving masks, under the field where it is read while writing; «email» whole, never broken at a hyphen.
+    const hint = dialog.querySelector(`[id="${within(dialog).getByRole("textbox", { name: "Domanda suggerita" }).id}-hint"]`);
+    expect(hint?.textContent).toMatch(/^E-mail e numeri di telefono vengono mascherati al salvataggio\. /);
     expect(within(dialog).getByText("Ancora nessuna domanda suggerita.")).toBeTruthy();
     expect(dialog.textContent).not.toMatch(/questa lingua/);
     fireEvent.change(within(dialog).getByRole("combobox", { name: "Assistente" }), { target: { value: "a2" } });
     await within(dialog).findByRole("combobox", { name: "Lingua" });
-    expect(description()).toBe(
-      "La domanda compare nella schermata iniziale della chat, nella lingua scelta. I dati personali, come indirizzi e-mail e numeri di telefono, vengono mascherati al salvataggio.",
-    );
+    expect(description()).toBe("La domanda compare nella schermata iniziale della chat, nella lingua scelta.");
     expect(within(dialog).getByText("Ancora nessuna domanda suggerita in questa lingua.")).toBeTruthy();
   });
 
-  it("names the phrases a test case checks as the answer's", async () => {
+  it("names the phrases a test case checks as the answer's, in a short label with the explanation in the hint", async () => {
     api.mockResolvedValue({ items: [{ id: "s1", name: "Frequent questions", assistantId: "a1" }] });
     show(<AddToTestSetDialog question="When is the office open?" onClose={() => {}} />, "/console/insights", "it");
-    expect(await screen.findByRole("textbox", { name: "La risposta deve contenere (facoltativo)" })).toBeTruthy();
+    const must = await screen.findByRole("textbox", { name: "Nella risposta (facoltativo)" });
+    expect(document.getElementById(must.getAttribute("aria-describedby")!)!.textContent).toBe("Frasi attese, una per riga.");
   });
 });
