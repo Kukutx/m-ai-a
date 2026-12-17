@@ -13,6 +13,10 @@ All notable changes are documented here. The project follows [Semantic Versionin
 - **The contact link has its own text.** **Contact link text (optional)** in the assistant's handoff settings, with a version per language in **Texts for visitors** (`handoff.urlLabel`, `texts[L].handoffUrlLabel`; at most 60 characters), names the contact page link («Prenota un appuntamento»); empty, the widget says «Pagina dei contatti» in the visitor's language, as before. The console's fields now say which text is the button's (**“Talk to a person” button text**) and which the link's (**Contact link address**, **Contact link text**); the readiness check asks for the link text in each language when it is set.
 - **Smaller things.** The person button's availability dot sits at its corner with a ring in the header's colour, no longer over the icon; the contact form says which field is wrong under that field («Controlla l'indirizzo e-mail.», «Controlla il numero di telefono.»); the notice while answers are only quotes reads «In questo momento rispondo riportando le pagine del sito, senza riassumerle.» in place of the technical wording. The loader is unchanged; the chat's code grows by 1.9 KB (0.5 KB compressed).
 
+### Fixes
+
+- **Answers cite the passage that says it.** A model sometimes numbered the sources itself (1, 2, 3 in the order it used them) instead of using the numbers they were given, most often after a tool had added passages (a search of the site or of the official websites), whose numbers go on after the first ones. The answer then showed the wrong page under a fact: for a lost identity card, the steps taken from the official CIE website were shown as coming from whichever passage had number 1, an unrelated article of law. The answer instructions now say that a source's number is its `index`, used as given, also in a tool's results, and never one of the model's own, with examples that do not start at 1. Nothing to set; the prompt's cache is rebuilt once, at each assistant's first answer after the update.
+
 ## 1.0.52
 
 ### Before you upgrade
