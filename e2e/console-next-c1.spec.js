@@ -88,7 +88,7 @@ async function keyboardWalk(page) {
       const el = document.activeElement;
       el.scrollIntoView({ block: "nearest" });
       const r = el.getBoundingClientRect();
-      return { name: (el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s+/g, " ").trim(), shown: r.width > 0 && r.height > 0 };
+      return { name: (el.getAttribute("aria-label") ?? el.labels?.[0]?.textContent ?? el.textContent ?? "").replace(/\s+/g, " ").trim(), shown: r.width > 0 && r.height > 0 };
     });
     expect(stop.shown, stop.name).toBe(true);
     stops.push(stop.name);
