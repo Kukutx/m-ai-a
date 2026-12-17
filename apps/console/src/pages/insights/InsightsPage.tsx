@@ -100,7 +100,7 @@ export function InsightsPage() {
           <>
             <Figures ins={insights.data} f={f} />
             {someSites ? <p className="text-muted-foreground">{t("The topics of the questions cover every site: people with access to every site see them.")}</p> : <Topics days={days} />}
-            {insights.data.quotesWithheld ? <Withheld ins={insights.data} f={f} /> : <Quotes ins={insights.data} f={f} />}
+            {insights.data.quotesWithheld ? <Withheld ins={insights.data} f={f} /> : <Quotes ins={insights.data} f={f} assistant={filters.assistant || undefined} />}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <Tools ins={insights.data} f={f} />
               <Guardrails ins={insights.data} f={f} />
@@ -250,8 +250,11 @@ function AddButton({ label, done, question, onClick, className }: { label: strin
   );
 }
 
-/** The lists that quote what visitors wrote, with what can be done with each question here. */
-function Quotes({ ins, f }: { ins: Insights; f: Formats }) {
+/**
+ * The lists that quote what visitors wrote, with what can be done with each question here. `assistant`: the one the
+ * page is filtered by, which the dialogs choose first.
+ */
+function Quotes({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: string }) {
   const { t, lang } = useI18n();
   const { can } = useSession();
   const [open, setOpen] = React.useState<Open>(null);
@@ -364,8 +367,8 @@ function Quotes({ ins, f }: { ins: Insights; f: Formats }) {
           ))}
         </ListCard>
       ) : null}
-      {open?.kind === "suite" ? <AddToTestSetDialog question={open.question} onAdded={() => mark(`suite:${open.question}`)} onClose={() => setOpen(null)} /> : null}
-      {open?.kind === "suggestion" ? <AddSuggestionDialog question={open.question} onAdded={() => mark(`suggestion:${open.question}`)} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "suite" ? <AddToTestSetDialog question={open.question} assistant={assistant} onAdded={() => mark(`suite:${open.question}`)} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "suggestion" ? <AddSuggestionDialog question={open.question} assistant={assistant} onAdded={() => mark(`suggestion:${open.question}`)} onClose={() => setOpen(null)} /> : null}
       {/* The rated answers carry no assistant (GET /insights), so none is ticked beforehand, as in the classic console. */}
       {open?.kind === "verify" ? <VerifyAnswerDialog question={open.question} answer={open.answer} fromVisitor onSaved={() => mark(open.row)} onClose={() => setOpen(null)} /> : null}
     </>

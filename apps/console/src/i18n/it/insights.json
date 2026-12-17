@@ -80,7 +80,6 @@
   "Create one in Quality tests": "Creane una in Test di qualità",
   "Test set": "Serie di test",
   "Must include": "Deve contenere",
-  "One phrase per line (optional)": "Una frase per riga (facoltativo)",
   "Personal data such as e-mail addresses and phone numbers is masked when saved. Visitors see it on the chat's start screen, in this language.": "I dati personali, come indirizzi e-mail e numeri di telefono, vengono mascherati al salvataggio. I visitatori la vedono nella schermata iniziale della chat, in questa lingua.",
   "The assistants could not be loaded": "Non è stato possibile caricare gli assistenti",
   "There is no assistant yet.": "Non c'è ancora nessun assistente.",
@@ -89,5 +88,7 @@
   "Write the question.": "Scrivi la domanda.",
   "A visitor's words: rewrite them as the team would ask.": "Parole di un visitatore: riscrivile come le formulerebbe il team.",
   "Already suggested: {0}": "Già suggerite: {0}",
-  "No suggested questions in this language yet.": "Ancora nessuna domanda suggerita in questa lingua."
+  "No suggested questions in this language yet.": "Ancora nessuna domanda suggerita in questa lingua.",
+  "Must include (optional)": "Deve contenere (facoltativo)",
+  "One phrase per line": "Una frase per riga"
 }
