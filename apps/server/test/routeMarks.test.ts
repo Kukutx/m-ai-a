@@ -61,7 +61,6 @@ const EXEMPT: Record<string, string> = {
 
 /** Actions whose routes come with another part of the same release, with which; each fails here once a route uses it. */
 const PENDING_ACTIONS: Record<string, string> = {
-  "platform.tenant-delete": "the scheduled deletion of an organisation (tenant lifecycle)",
   "platform.support": "support access to an organisation",
 };
 
