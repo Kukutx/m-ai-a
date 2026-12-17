@@ -1,6 +1,9 @@
 -- 1.0.54: the sign-in policy of each organization (src/auth/signInPolicy.ts). NULL: no owner chose one, and the
 -- installation's rules apply as before. Additive: older versions do not read the column; the triggers below keep the
 -- session maximum and the provider's own rules under any version.
+-- The new column has no default (no rewrite); each lock is waited for at most 5 s (then nothing changes and the server
+-- stops, to be started again).
+SET LOCAL lock_timeout = '5s';
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS sign_in_policy jsonb;
 
 -- No console session outlives its organization's maximum: every new row (a password or single sign-on sign-in, a

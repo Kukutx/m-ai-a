@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ the organization's sign-in policy (1.0.54)
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { announce, api, busySubmit, confirmAction, errorNotice, field, guardUnsaved, h, notice, ownerNote, readOnly } from "../lib/ui.js";
+import { announce, api, ask, busySubmit, confirmAction, errorNotice, field, guardUnsaved, h, notice, ownerNote, readOnly } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 
 /** The rules of a policy in one line: who uses two-step verification, the days to set it up, sessions. */
@@ -116,7 +116,7 @@ export function signInPolicyCard(view, { users }) {
           try {
             const r = rules();
             const tighter = r.sessionHours < current.sessionHours || (r.secondFactor === "everyone" && current.secondFactor !== "everyone");
-            if (tighter && !(await confirmAction(tx("Apply the new sign-in rules? {0}", effect.textContent || rulesText(r)), tx("Apply"), { danger: false }))) return;
+            if (tighter && !(await confirmAction(ask(tx("Apply the new sign-in rules? {0}"), effect.textContent || rulesText(r)), tx("Apply"), { danger: false }))) return;
             await api("PUT", "/settings/sign-in-policy", chosen() === "custom" ? { preset: "custom", ...r } : { preset: chosen() });
             saved();
             announce(tx("Sign-in policy saved. Every Owner gets an e-mail about it."));
