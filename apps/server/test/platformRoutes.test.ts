@@ -140,7 +140,9 @@ describe.skipIf(!DB)("who reaches /v1/admin and /v1/platform (postgres)", () => 
       }
       for (const [who, token] of [["a platform key", key], ["the platform token", TOKEN]] as const) {
         const res = await call(token, r);
-        if (res.status !== 401) wrong.push(`${name(r)} with ${who} → ${res.status}`);
+        // The browser session's own routes do not exist without CONSOLE_PREVIEW (404 to anyone).
+        const absent = r.path.startsWith("/v1/admin/session/") && res.status === 404;
+        if (res.status !== 401 && !absent) wrong.push(`${name(r)} with ${who} → ${res.status}`);
       }
     }
     expect(wrong).toEqual([]);

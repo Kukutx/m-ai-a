@@ -337,7 +337,8 @@ describe.skipIf(!DB)("platform operators (postgres)", () => {
         await q;
         return null;
       } catch (err) {
-        return (err as { code?: string; detail?: string }).detail ?? (err as { code?: string }).code ?? "?";
+        const e = err as { code?: string; detail?: string };
+        return e.code === "P0001" ? (e.detail ?? "?") : (e.code ?? "?");
       }
     };
     expect(await rule(t.sql`UPDATE tenants SET status = 'suspended' WHERE id = ${platformId}`)).toBe("platform_organization");
