@@ -226,7 +226,7 @@ describe("Claude on AWS Bedrock's Messages API", () => {
     // The connection test refuses it before any call, with a code about the address.
     const r = await testConnection({ id: "t", provider: "anthropic", baseUrl: null, model: MODEL, apiKey: KEY }, false);
     expect(r).toMatchObject({ ok: false, code: "unreachable" });
-    expect(r.error).toMatch(/bedrock-runtime\.eu-south-1\.amazonaws\.com\/anthropic/);
+    expect(r.error).toContain("for example https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic,");
     const path = await testConnection({ id: "t", provider: "anthropic", baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com", model: MODEL, apiKey: KEY }, false);
     expect(path).toMatchObject({ ok: false, code: "unreachable" });
     expect(net.calls).toHaveLength(0);

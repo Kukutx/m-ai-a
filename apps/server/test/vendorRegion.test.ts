@@ -408,7 +408,7 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
       const r = await call(app, adminKey, method, `/v1/admin${path}`, body);
       expect(r.status, JSON.stringify(body)).toBe(400);
       expect(r.body.error.details).toEqual([expect.objectContaining({ path: "baseUrl", reason: "bedrock_address_required" })]);
-      expect(r.body.error.message).toMatch(/bedrock-runtime/);
+      expect(r.body.error.message).toContain("for example https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic,");
     };
     await refused("POST", "/model-connections", bedrock);
     await refused("POST", "/model-connections", { ...bedrock, baseUrl: null });
