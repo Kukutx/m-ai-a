@@ -32,6 +32,9 @@ export default {
     teamName: "Equipo de atención",
     officialStep: "Consultando sitios web oficiales",
     officialNotOnSite: "Esta información no está en el sitio: la he tomado del sitio {source} ({link}).",
+    lawStep: "Leyendo la norma",
+    lawNotRead: "No he podido leer el texto vigente de la norma en la que se basaba una parte de la respuesta, así que la he omitido.",
+    lawNotReadLink: "Puedes leer el artículo aquí: {link}",
     quotesModeNotice: "El asistente responde con fragmentos de sus fuentes, sin redactar un resumen.",
     handoffCard: {
       question: "¿Quieres hablar con una persona?",

@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/app.js";
 import { languageFile } from "./language-files.js";
 import { IDENTIFY_GRACE_MS } from "../src/client.js";
-import { personPlaceholder } from "../src/composer.js";
 import { I } from "../src/dom.js";
 import { STRINGS, type Locale } from "../src/i18n/index.js";
 import { STYLES } from "../src/styles.js";
@@ -594,15 +593,10 @@ describe("views", () => {
     expect(w.$<HTMLButtonElement>(".ga-send")!.disabled).toBe(false);
   });
 
-  it("the input names the person answering in full, or the team when the name is long", async () => {
-    const t = STRINGS.it;
-    expect(personPlaceholder(t, "Maria Rossi")).toBe("Scrivi a Maria Rossi…");
-    expect(personPlaceholder(t, " Operatore ")).toBe("Scrivi a Operatore…");
-    expect(personPlaceholder(t, "Ufficio  Tributi")).toBe("Scrivi a Ufficio Tributi…");
-    expect(personPlaceholder(t, "x".repeat(20))).toBe(`Scrivi a ${"x".repeat(20)}…`);
-    expect(personPlaceholder(t, "Ufficio Relazioni con il Pubblico")).toBe("Scrivi all'operatore…");
-    expect(personPlaceholder(STRINGS.en, "Support team")).toBe("Message Support team…");
-    expect(personPlaceholder(STRINGS.en, "Customer Relations Office")).toBe("Write to the support team…");
+  it("while a person answers the input says to write a message, without their name (the header has it) or a preposition", async () => {
+    // "Scrivi a Anna…" was wrong Italian before a vowel (1.0.54); no language puts a name in it now.
+    for (const [lang, t] of Object.entries(STRINGS)) expect(t.messagePerson, lang).not.toContain("{name}");
+    expect(STRINGS.it.messagePerson).toBe("Scrivi un messaggio…");
 
     const w = mount(undefined, {}, (path, method) => {
       if (path === "/v1/conversations/conv_1/runs") return json({ error: { code: "conflict", message: "human mode", details: { mode: "human" } } }, 409);
@@ -613,8 +607,8 @@ describe("views", () => {
     await until(() => w.$(".ga-suggestion"));
     w.$<HTMLButtonElement>(".ga-suggestion")!.click();
     const input = w.$<HTMLTextAreaElement>(".ga-input")!;
-    await until(() => input.placeholder === "Scrivi all'operatore…");
-    expect(input.getAttribute("aria-label")).toBe("Scrivi all'operatore…");
+    await until(() => input.placeholder === "Scrivi un messaggio…");
+    expect(input.getAttribute("aria-label")).toBe("Scrivi un messaggio…");
     expect(w.$(".ga-subtitle")!.textContent).toBe("Ti risponde Ufficio Relazioni con il Pubblico");
   });
 
@@ -1561,7 +1555,48 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     await until(() => w.$(".ga-subtitle")!.textContent === joined);
     await until(() => w.$$(".ga-msg-assistant").some((m) => m.textContent!.includes("Buongiorno, sono Maria.")));
     expect(w.$$(".ga-system").map((n) => n.textContent)).toContain(IT.agentJoined.replace("{name}", "Maria Rossi"));
-    expect(w.$<HTMLTextAreaElement>(".ga-input")!.placeholder).toBe(personPlaceholder(IT, "Maria Rossi"));
+    expect(w.$<HTMLTextAreaElement>(".ga-input")!.placeholder).toBe(IT.messagePerson);
+  });
+
+  it("while a person has the conversation the AI notice goes, and comes back with the assistant (1.0.54)", async () => {
+    const { follows, route } = unasked();
+    const w = mount(undefined, {}, route);
+    w.handle.open();
+    await until(() => w.$(".ga-msg-user") && follows.length === 1);
+    expect(w.$(".ga-disclaimer-text")).not.toBeNull();
+    follows[0]!.push(takeover(8) + frame(9, "message.created", { message: reply }));
+    await until(() => w.$(".ga-subtitle")!.textContent === joined);
+    await until(() => w.$(".ga-disclaimer-text") === null);
+    // Handed back to the assistant: the notice again.
+    follows[0]!.push(
+      frame(10, "conversation.updated", { conversation: { id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, handoffRequestedAt: OLD, handoffEnded: "released", mode: "assistant", agentName: null } }),
+    );
+    await until(() => w.$(".ga-disclaimer-text") !== null);
+  });
+
+  it("a round button goes to the newest content while it is out of view, named in the visitor's language (1.0.54)", async () => {
+    const { follows, route } = unasked();
+    const w = mount(undefined, {}, route);
+    w.handle.open();
+    await until(() => w.$(".ga-msg-user") && follows.length === 1);
+    const body = w.$(".ga-body")!;
+    const btn = w.$<HTMLButtonElement>(".ga-to-latest")!;
+    let top = 0;
+    Object.defineProperty(body, "scrollHeight", { get: () => 1000, configurable: true });
+    Object.defineProperty(body, "clientHeight", { get: () => 300, configurable: true });
+    Object.defineProperty(body, "scrollTop", { get: () => top, set: (v: number) => (top = v), configurable: true });
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => !btn.hidden);
+    expect(btn.getAttribute("aria-label")).toBe(IT.toLatest);
+    btn.click();
+    expect(top).toBe(1000);
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => btn.hidden);
+    // Less than a line below: no button.
+    top = 640;
+    body.dispatchEvent(new Event("scroll"));
+    await tick();
+    expect(btn.hidden).toBe(true);
   });
 
   it("closing the chat stops following; opening it again picks up what came meanwhile", async () => {
@@ -3605,6 +3640,25 @@ describe("a calm panel (1.0.50)", () => {
     expect(w.$(".ga-rate")).toBeNull();
     expect(w.$$(".ga-msg-assistant .ga-actions .ga-icon-btn[aria-pressed]")).toHaveLength(2);
   });
+
+  it("the step of reading a whole page (read_source_page) is named in the widget's language, not with the server's English title", async () => {
+    const read: Route = (path) =>
+      path === "/v1/runs/run_1/events"
+        ? sse([
+            ["message.started", { messageId: "msg_a" }],
+            ["tool.started", { callId: "c1", name: "read_source_page", title: "Reading a page" }],
+            ["tool.completed", { callId: "c1", name: "read_source_page", isError: false }],
+            ["message.delta", { messageId: "msg_a", text: ANSWER }],
+            ["message.completed", { message: msg({ id: "msg_a", role: "assistant", content: ANSWER, citations: cites }) }],
+            ["run.completed", { usage: null }],
+          ])
+        : answered()(path);
+    const w = mount("institutional", {}, read);
+    await ask(w);
+    await until(() => w.$(".ga-msg-assistant .ga-tool"));
+    expect(w.$$(".ga-msg-assistant .ga-tool").map((s) => s.textContent)).toEqual([IT.stepPage]);
+    expect(IT.stepPage).toBe("Lettura della pagina");
+  });
 });
 
 describe("an empty chat starts as a conversation (theme.welcomeStyle, 1.0.50)", () => {
@@ -3642,9 +3696,9 @@ describe("an empty chat starts as a conversation (theme.welcomeStyle, 1.0.50)", 
     await until(() => w.$(".ga-suggestion"));
     expect(w.$(".ga-start")).toBeNull();
     expect(w.$(".ga-greet")).toBeNull();
-    expect(w.$(".ga-welcome > img.ga-welcome-img")).not.toBeNull();
-    expect(w.$(".ga-welcome > h2")!.textContent).toBe("Buongiorno");
-    expect(w.$(".ga-welcome > p.ga-intro")!.textContent).toBe(INTRO);
+    expect(w.$(".ga-welcome > .ga-hello > img.ga-welcome-img")).not.toBeNull();
+    expect(w.$(".ga-hello-text > h2")!.textContent).toBe("Buongiorno");
+    expect(w.$(".ga-hello-text > p.ga-intro")!.textContent).toBe(INTRO);
     expect(w.$(".ga-section-title")!.textContent).toBe("Domande frequenti");
     expect(w.$(".ga-suggestion svg")).not.toBeNull();
     await ask(w);
@@ -3686,9 +3740,28 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     expect(w.$(".ga-msg")).toBeNull();
     expect(w.$(".ga-resume")!.getAttribute("role")).toBe("group");
     expect(w.$("#ga-resume-q")!.textContent).toBe("Vuoi continuare la conversazione precedente?");
-    expect(w.$(".ga-resume + .ga-welcome")).not.toBeNull();
+    // One start at a time (1.0.54): the greeting, then the question; no list over or under it.
+    expect(w.$(".ga-welcome + .ga-resume")).not.toBeNull();
+    expect(w.$(".ga-greet h2")!.textContent).toBe("Buongiorno");
+    expect(w.$$(".ga-suggestion, .ga-link-card, .ga-section-title")).toHaveLength(0);
     expect(button(w, "Continua")).toBeTruthy();
     expect(button(w, "Nuova conversazione")).toBeTruthy();
+  });
+
+  it("the start as a page (hero): the picture and the greeting, then the question, no empty heading; the lists after New conversation", async () => {
+    device();
+    const w = mount(undefined, { ...ASK, welcomeStyle: "hero", sections: true, welcomeImageUrl: "https://api.example/immagini/maia.png" }, stored);
+    w.handle.open();
+    await until(() => w.$(".ga-resume"));
+    expect(w.$(".ga-welcome > .ga-hello > img.ga-welcome-img")).not.toBeNull();
+    expect(w.$(".ga-hello-text > h2")!.textContent).toBe("Buongiorno");
+    expect(w.$(".ga-welcome + .ga-resume")).not.toBeNull();
+    expect(w.$$(".ga-section-title, .ga-suggestion, .ga-link-card")).toHaveLength(0);
+    button(w, "Nuova conversazione").click();
+    await until(() => w.$(".ga-suggestion"));
+    expect(w.$(".ga-resume")).toBeNull();
+    expect(w.$$(".ga-section-title").map((e) => e.textContent)).toEqual(["Domande frequenti", "Servizi online"]);
+    expect(w.$$(".ga-section").every((s) => s.querySelector(".ga-suggestion, .ga-link-card"))).toBe(true);
   });
 
   it("a new page: asked first, nothing read from the server until Continue; Continue shows it", async () => {
@@ -3737,8 +3810,16 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
         button(w, "Nuova conversazione").click();
         expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
         expect(w.$(".ga-resume")).toBeNull();
+        w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      } else {
+        // The quick replies wait for the choice (1.0.54: not drawn under the question); the message box does not.
+        expect(w.$(".ga-suggestion")).toBeNull();
+        await until(() => !w.$<HTMLElement>(".ga-footer")!.inert);
+        const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+        input.value = "Orari dell'anagrafe";
+        input.dispatchEvent(new Event("input"));
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       }
-      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
       await until(() => w.$(".ga-msg-assistant .ga-actions"));
       expect(w.$(".ga-resume"), how).toBeNull();
       expect(w.root.textContent!.includes(SECRET), how).toBe(false);
@@ -3785,6 +3866,101 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
       if (open) expect(w.root.activeElement, want).toBeNull();
       w.handle.destroy();
     }
+  });
+
+  // Unset (1.0.54): a new conversation at each reopening, as in chat apps; the last one in History.
+  const DEFAULT = { resumeConversation: undefined };
+  const listed: Route = (path, method) =>
+    path === "/v1/conversations" && method === "GET" ? json({ items: [{ id: "conv_1", title: "Anagrafe", createdAt: OLD, updatedAt: OLD }], nextCursor: null }) : stored(path, method);
+
+  it("unset: closed and opened again, a new conversation, nothing asked or shown of the last one, which History lists", async () => {
+    device();
+    const w = mount(undefined, DEFAULT, listed);
+    w.handle.open();
+    await until(() => decided(w) && w.$(".ga-welcome"));
+    await tick();
+    expect(w.$(".ga-resume")).toBeNull();
+    expect(shows(w)).toBe(false);
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
+    expect(w.sent.some((r) => r.path.startsWith("/v1/conversations/conv_1"))).toBe(false);
+    expect(w.$(".ga-suggestion")).not.toBeNull();
+    // History, in the menu: the last conversation is there, and opens.
+    w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
+    const history = w.$$<HTMLButtonElement>("[role=menuitem]").find((b) => b.textContent === "Conversazioni")!;
+    expect(history.hidden).toBe(false);
+    history.click();
+    await until(() => w.$(".ga-history-open"));
+    expect(w.$$(".ga-history-open span").map((e) => e.textContent)).toEqual(["Anagrafe"]);
+    w.$<HTMLButtonElement>(".ga-history-open")!.click();
+    await until(() => w.root.textContent!.includes(SECRET));
+  });
+
+  it("unset: the new start leads back to the last conversation in one tap, quietly; not after New chat, nor with History off", async () => {
+    const menuItem = (w: W, text: string) => w.$$<HTMLButtonElement>("[role=menuitem]").find((b) => b.textContent === text)!;
+    for (const welcomeStyle of [undefined, "hero"]) {
+      device();
+      const w = mount(undefined, { ...DEFAULT, welcomeStyle }, listed);
+      w.handle.open();
+      await until(() => decided(w) && w.$(".ga-welcome .ga-previous"));
+      const back = w.$<HTMLButtonElement>(".ga-previous")!;
+      expect(back.textContent, welcomeStyle).toBe("Continua la conversazione precedente");
+      // A row of its own under the greeting, before the lists (in view on a laptop).
+      expect(back.previousElementSibling?.matches(welcomeStyle === "hero" ? ".ga-hello" : ".ga-greet"), welcomeStyle).toBe(true);
+      expect(back.nextElementSibling?.querySelector(".ga-suggestion") ?? back.nextElementSibling?.matches(".ga-suggestions"), welcomeStyle).toBeTruthy();
+      expect(w.$(".ga-suggestion")).not.toBeNull();
+      expect(shows(w)).toBe(false);
+      back.click();
+      await until(() => w.root.textContent!.includes(SECRET));
+      expect(w.$(".ga-previous")).toBeNull();
+      w.handle.destroy();
+    }
+    // New chat from the new start: a start of its own, nothing leads back (History still lists it).
+    device();
+    const fresh = mount(undefined, DEFAULT, listed);
+    fresh.handle.open();
+    await until(() => decided(fresh) && fresh.$(".ga-previous"));
+    fresh.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
+    menuItem(fresh, "Nuova conversazione").click();
+    await tick();
+    expect(fresh.$(".ga-welcome")).not.toBeNull();
+    expect(fresh.$(".ga-previous")).toBeNull();
+    fresh.handle.destroy();
+    // History off: nothing on this device leads back to it.
+    device();
+    const off = mount(undefined, DEFAULT, (path, method) =>
+      path.endsWith("/config") ? json({ ...config(DEFAULT), features: { feedback: true, sources: true, history: false } }) : listed(path, method),
+    );
+    off.handle.open();
+    await until(() => decided(off) && off.$(".ga-welcome"));
+    await tick();
+    expect(off.$(".ga-previous")).toBeNull();
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
+  });
+
+  it("unset or 'new', with a person handling it or a request for one waiting: that conversation, never a new one", async () => {
+    for (const theme of [DEFAULT, { resumeConversation: "new" }]) {
+      for (const recent of [true, false]) {
+        const at = Date.now() - (recent ? 60_000 : 31 * 60_000);
+        device({ "m-ai-a:wgt_1:active": `${at}c`, "m-ai-a:wgt_1:handoff": JSON.stringify({ c: "conv_1", t: Date.now() }) });
+        const w = mount(undefined, theme, stored);
+        w.handle.open();
+        const label = JSON.stringify([theme, recent]);
+        await until(() => decided(w) && shows(w));
+        expect(w.$(".ga-resume"), label).toBeNull();
+        expect(localStorage.getItem("m-ai-a:wgt_1:conversation"), label).toBe("conv_1");
+        w.handle.destroy();
+      }
+    }
+  });
+
+  it("unset: the next page of a tab that had the chat open shows the conversation as it was", async () => {
+    device();
+    sessionStorage.setItem("m-ai-a:wgt_1:open", "1");
+    const w = mount(undefined, DEFAULT, stored);
+    w.handle.open();
+    await until(() => decided(w) && shows(w));
+    expect(w.$(".ga-resume")).toBeNull();
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
   });
 
   it("another page in the same tab, left with the chat open: shown as it was; another tab, or a tab closed with it open: asked", async () => {
@@ -3840,6 +4016,33 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
         await until(() => c.$(".ga-resume"));
         c.handle.destroy();
       }
+      a.handle.destroy();
+      b.handle.destroy();
+    }
+    sessionStorage.clear();
+  });
+
+  it("unset: another tab has it open on screen now: shown here too, not taken from it; that tab's panel closed: a new one", async () => {
+    device();
+    for (const [state, fresh] of [
+      ["open", false],
+      ["closed", true],
+    ] as const) {
+      sessionStorage.clear();
+      localStorage.setItem("m-ai-a:wgt_1:conversation", "conv_1");
+      const a = mount(undefined, { resumeConversation: "continue" }, stored);
+      a.handle.open();
+      await until(() => a.root.textContent!.includes(SECRET));
+      if (state === "closed") a.handle.close();
+      // The other tab: its own sessionStorage.
+      sessionStorage.clear();
+      const b = mount(undefined, DEFAULT, stored);
+      b.handle.open();
+      await until(() => decided(b) && (b.$(".ga-welcome") || shows(b)));
+      await tick();
+      expect(b.$(".ga-resume"), state).toBeNull();
+      expect(shows(b), state).toBe(!fresh);
+      expect(localStorage.getItem("m-ai-a:wgt_1:conversation"), state).toBe(fresh ? null : "conv_1");
       a.handle.destroy();
       b.handle.destroy();
     }
@@ -4215,7 +4418,9 @@ describe("dictation (1.0.50)", () => {
 
   it("words dictated as the chat closes go with the conversation held behind the question: back with Continue, gone with New conversation", async () => {
     for (const choice of ["Continua", "Nuova conversazione"]) {
+      // A new visitor each time: the conversation of the last one would be asked about at once.
       sessionStorage.clear();
+      localStorage.clear();
       const { w, input, listen } = await start((path, method) => {
         if (path.endsWith("/config")) return json({ ...config({ resumeConversation: "ask" }), features: { feedback: true, sources: true, history: true, voice: true } });
         if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: [], nextCursor: null });
@@ -4473,7 +4678,7 @@ describe("files picked (1.0.50)", () => {
     });
     const attach = () => w.$<HTMLButtonElement>(".ga-attach")!;
     w.handle.open();
-    await until(() => attach() && !attach().hidden && w.$<HTMLTextAreaElement>(".ga-input")!.placeholder.includes("Maria Rossi"));
+    await until(() => attach() && !attach().hidden && w.$<HTMLTextAreaElement>(".ga-input")!.placeholder === IT.messagePerson);
     pick(w, png("foto.png"));
     await until(() => w.$(".ga-tray-item") && !w.$(".ga-tray-busy"));
     const input = w.$<HTMLTextAreaElement>(".ga-input")!;
