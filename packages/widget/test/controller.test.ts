@@ -584,10 +584,12 @@ describe("asking", () => {
     const steps: [string, string, string][] = [
       ["search_knowledge", "Searching the knowledge base", it.stepSearch],
       ["read_source_page", "Reading a page", it.stepPage],
+      ["handoff_to_human", "Contacting the team", it.stepHandoff],
       ["open_playbook", "Reading the playbook", it.stepPlaybook],
       ["search_official_sources", "Checking official websites", it.stepOfficial],
       ["read_law_article", "Reading the law", it.stepLaw],
       ["remember", "Remembering", it.memoryUpdated],
+      ["forget", "Updating memory", it.memoryUpdated],
     ];
     const s = setup({
       t: it,
