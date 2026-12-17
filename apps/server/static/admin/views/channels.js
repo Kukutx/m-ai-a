@@ -38,15 +38,19 @@ export function addressText(provider, address) {
 /** Where a person is reached, inside a sentence: «on WhatsApp», «in the simulator». */
 export const onChannel = (provider) => (provider === "simulator" ? tx("in the simulator") : tx("on {0}", channelName(provider)));
 
+/** Whether an address is a phone number people can read and call: not a Telegram chat id nor a simulator's id. */
+const isPhone = (provider, address) => provider !== "telegram" && /^\+?\d{8,15}$/.test(address ?? "");
 /**
  * Who writes, from a conversation's channel mark or a channel thread: their name, then their number. The name and the
- * number reach only those who may reply. A Telegram chat id says nothing to people: shown only without a name.
+ * number reach only those who may reply. A chat id says nothing to people: never a label (personAddress has it).
  */
 function contactOf(p) {
   const name = p?.name ?? p?.displayName ?? null;
-  const address = p?.address && !(p.provider === "telegram" && name) ? addressText(p.provider, p.address) : null;
+  const address = isPhone(p?.provider, p?.address) ? addressText(p.provider, p.address) : null;
   return [name, address].filter(Boolean);
 }
+/** The person's address as the provider knows it (a number spaced, a chat id as it is), for a tip; "" without one. */
+export const personAddress = (p) => (p?.address ? addressText(p.provider, p.address) : "");
 /**
  * «Name · number · WhatsApp», or «Person on WhatsApp» for those who do not see who it is. `next`: the text shown right
  * after it; a channel it already names is not named twice.
@@ -57,7 +61,7 @@ export const personText = (p, next = "") => {
   const channel = channelName(p.provider);
   return (next.toLocaleLowerCase().includes(channel.toLocaleLowerCase()) ? who : [...who, channel]).join(" · ");
 };
-/** The person's label on their messages: their name, else their number, else «Person on WhatsApp». */
+/** The person's label on their messages: their name, else their phone number, else «Person on Telegram». */
 export const personLabel = (p) => contactOf(p)[0] ?? tx("Person {0}", onChannel(p.provider));
 
 /** Whether a reply sent now reaches the person: their last message is less than the provider's window ago. */

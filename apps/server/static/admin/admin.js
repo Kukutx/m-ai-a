@@ -248,6 +248,11 @@ function render(error) {
       ),
     ),
   );
+  // The bar's height, for what stays in sight under it on a phone (inbox.css: an open request's row). Kept while the bar
+  // is hidden (a wider window), so it is right at once when the window narrows again.
+  const bar = document.querySelector(".mobilebar");
+  if (bar && typeof ResizeObserver === "function")
+    new ResizeObserver(() => bar.offsetHeight && document.documentElement.style.setProperty("--mobilebar-h", `${bar.offsetHeight}px`)).observe(bar);
   watchWaiting();
   route();
 }

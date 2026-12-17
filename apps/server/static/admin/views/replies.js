@@ -10,7 +10,15 @@ import { onIdentityChange } from "../lib/session.js";
 import { announce, api, ApiError, busy, busySubmit, confirmAction, errorNotice, field, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
-export const VARIABLES = () => [["{operator}", tx("your name, as visitors see it")]];
+export const VARIABLES = () => [["{operator}", tx("your name, as people see it")]];
+
+/** The Inbox's last address in this tab (its view, channel and open request), kept by the Inbox as it is drawn. */
+export const INBOX_LAST = "m-ai-a-admin-inbox-last";
+/** Where «← Inbox» goes back to: the Inbox's last address in this tab, else the Inbox. Only an Inbox address is followed. */
+export const inboxBack = () => {
+  const last = sessionStorage.getItem(INBOX_LAST) ?? "";
+  return /^#\/inbox(\?[^#]*)?$/.test(last) ? last : "#/inbox";
+};
 
 // The list, read once and kept a minute: the picker opens at once, a change on the page shows at the next opening.
 let cache = null;
@@ -19,8 +27,13 @@ const load = () => {
   return cache.list;
 };
 const forget = () => (cache = null);
-// Someone else signs in: the list kept (or still on its way) was the one before's.
-onIdentityChange(forget);
+// Someone else signs in: the list kept (or still on its way) and where the Inbox was are the one before's.
+onIdentityChange(() => {
+  forget();
+  try {
+    sessionStorage.removeItem(INBOX_LAST);
+  } catch {}
+});
 
 /** The console's language and replies for every language first, then the others. */
 const ordered = (list) => [...list].sort((a, b) => Number(!(a.language === null || a.language === LANG)) - Number(!(b.language === null || b.language === LANG)));
@@ -264,8 +277,8 @@ function greetingCard(g) {
           }
         }),
     },
-    h("label", { class: "check" }, enabled, tx("Greet the visitor when someone takes a request over")),
-    h("p", { class: "muted small", style: "margin:0" }, tx("Sent as that person, in the visitor's language, for example:"), " ", h("q", { dir: "auto", text: shown })),
+    h("label", { class: "check" }, enabled, tx("Greet the person when someone takes a request over")),
+    h("p", { class: "muted small", style: "margin:0" }, tx("Sent in the name of whoever takes it over, in the person's language, for example:"), " ", h("q", { dir: "auto", text: shown })),
     h(
       "details",
       {},
@@ -361,6 +374,9 @@ export async function replies(main) {
     });
   main.append(
     ...present(
+    // A page of its own, not a dialog (1.0.54): a list to order and edit, and the greeting. The way back to the Inbox,
+    // where it is opened from, is at hand.
+    h("a", { class: "btn ghost rp-back", href: inboxBack(), text: `← ${tx("Inbox")}` }),
     h(
       "div",
       { class: "row", style: "justify-content:space-between;margin-bottom:16px" },

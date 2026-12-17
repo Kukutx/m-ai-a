@@ -139,7 +139,7 @@ test("the assistant form keeps a feed someone else chose after the page loaded, 
       await page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
       await openCategory(page, "Texts for visitors");
       await expect(feedField.locator("option:checked")).toHaveText(shown);
-      await expect(form.getByRole("checkbox", { name: /The verified answers visitors use most/ })).toBeChecked();
+      await expect(form.getByRole("checkbox", { name: /The verified answers people use most/ })).toBeChecked();
     };
     /** Changes the greeting, and the feed to None when `none`, saves; what was saved. */
     const save = async (greeting, none = false) => {
@@ -209,7 +209,7 @@ async function savedAnswers(page) {
   return answers;
 }
 
-const VISITOR_WORDS = "A visitor's words: rewrite them as the team would ask.";
+const VISITOR_WORDS = "A person's words: rewrite them as the team would ask.";
 
 test("keeps a visitor's question saved unchanged from Insights marked as a visitor's words, capitals and all", async ({ page, baseURL }) => {
   // The mark keeps a visitor's wording out of the suggested questions until the team rewrites it. Words no
