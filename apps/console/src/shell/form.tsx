@@ -9,8 +9,9 @@
  * - UnitInput: a field with its unit at its end, read with the value.
  * - useFollow: a value the form fills in and keeps following until the person types their own.
  * Fields by API path, with a save's refused values marked on them: formFields.tsx. A form puts its fields in a column
- * with `gap-6`, as a row's fields stacked on a narrow screen and «Advanced settings» do: one rhythm, twice the room
- * between fields that a label has from its control.
+ * with FORM_STACK, as a row's fields stacked on a narrow screen and «Advanced settings» do: one rhythm, twice the room
+ * between fields that a label has from its control, closer on a phone (GOV.UK: 20 px between groups there, 30 from
+ * tablets up), so a phone's dialog with large text keeps its fields and hints above its footer.
  * Each is how mature settings pages do it (Stripe, Vercel, Linear; GOV.UK and Bootstrap Italia for the tone).
  */
 import * as React from "react";
@@ -21,6 +22,9 @@ import { Field, FieldDescription, FieldError, FieldHelp, FieldLabel, FieldRow } 
 import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup } from "@m-ai-a/ui/components/input-group";
 import { useI18n } from "@m-ai-a/ui/i18n";
+
+/** The column of a form's fields: 4 steps apart on a phone, 6 from sm up (the kit's FieldRow stacks alike). */
+export const FORM_STACK = "flex flex-col gap-4 sm:gap-6";
 
 /** What a control needs from its field: its id, its description (hint, unit, refusal) and whether it is refused. */
 export type ControlProps = { id: string; "aria-describedby"?: string; "aria-invalid"?: true };
@@ -121,7 +125,7 @@ export function FormRow({ children, whole }: { children: React.ReactNode; whole?
   if (fields.length > 2 && import.meta.env.DEV) throw new Error("FormRow holds at most two fields: a third leaves an empty cell on a narrower screen.");
   const box = React.useRef<HTMLDivElement>(null);
   const fits = useFitsHalf(box, whole);
-  return <div ref={box}>{fits ? <FieldRow>{fields}</FieldRow> : <div className="flex flex-col gap-6">{fields}</div>}</div>;
+  return <div ref={box}>{fits ? <FieldRow>{fields}</FieldRow> : <div className={FORM_STACK}>{fields}</div>}</div>;
 }
 
 /**
@@ -223,7 +227,7 @@ export function Advanced({ refused = false, children }: { refused?: boolean; chi
         <ChevronRight aria-hidden="true" className="size-4 transition-transform group-open/advanced:rotate-90" />
         {t("Advanced settings")}
       </summary>
-      <div className="mt-6 flex flex-col gap-6">{children}</div>
+      <div className={`mt-4 sm:mt-6 ${FORM_STACK}`}>{children}</div>
     </details>
   );
 }

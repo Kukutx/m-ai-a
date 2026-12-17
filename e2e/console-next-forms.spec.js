@@ -135,6 +135,7 @@ for (const width of [1366, 2576]) {
       await toSet.click();
       const sets = page.getByRole("dialog", { name: "Add to a test set" });
       await expect(sets).toBeVisible();
+      await expect(sets.getByRole("combobox", { name: "Test set" })).toBeFocused();
       await expect(sets.getByRole("combobox", { name: "Test set" }).locator("option:checked")).toHaveText("Front desk questions");
       expect(await audit(sets)).toEqual([]);
       await sets.getByRole("button", { name: "Cancel" }).click();
@@ -166,7 +167,9 @@ for (const width of [1366, 2576]) {
       const confirm = page.getByRole("dialog", { name: /^Confirm/ });
       await expect(confirm).toBeVisible();
       expect(await audit(confirm)).toEqual([]);
+      // Opened over the list: on its note, not on the «?» before it (the list's focus trap undid the note's autoFocus).
       const note = confirm.getByRole("textbox", { name: "Note (optional)", exact: true });
+      await expect(note).toBeFocused();
       await expect(note).toHaveAccessibleDescription("Who decided, and on which document.");
       await confirm.getByRole("button", { name: "More about Note (optional)" }).click();
       await expect(confirm.getByText("Your name and today's date are recorded with the confirmation and shown in the list.")).toBeVisible();
@@ -211,6 +214,27 @@ test.describe("on a phone, the text at 125 %", () => {
     await expect(page.getByRole("button", { name: "Filtri (1)" })).toBeVisible();
     // No page wider than the screen.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+
+  test("Insights' test-set window: every field and hint above its footer, the long description read from the line start", async ({ page, request, baseURL }) => {
+    await setUp(request, baseURL);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await signIn(page, "it");
+    await openFromMenu(page, "insights");
+    const open = page.getByRole("button", { name: /^Aggiungi a una serie di test/ }).first();
+    await open.scrollIntoViewIfNeeded();
+    await open.click();
+    const sets = page.getByRole("dialog", { name: "Aggiungi a una serie di test" });
+    await expect(sets).toBeVisible();
+    await expect(sets.getByRole("combobox", { name: "Serie di test" })).toBeFocused();
+    const footer = await sets.locator('[data-slot="dialog-footer"]').boundingBox();
+    const hint = await sets.getByText("Una frase per riga", { exact: true }).boundingBox();
+    expect(hint.y + hint.height).toBeLessThanOrEqual(footer.y);
+    // Four lines of description: from the start of each line, the title with it; a short one stays centred.
+    const header = sets.locator('[data-slot="dialog-header"]');
+    await expect(header).toHaveAttribute("data-long", "");
+    expect(await header.evaluate((h) => getComputedStyle(h).textAlign)).toBe("start");
   });
 });
 

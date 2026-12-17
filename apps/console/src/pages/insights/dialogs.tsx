@@ -20,7 +20,7 @@ import { PageLink } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
-import { FormField, FormRow } from "../../shell/form";
+import { FORM_STACK, FormField, FormRow } from "../../shell/form";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { useTestSets } from "../../testSets";
 import { phrases, suggestionBody } from "./insightsText";
@@ -126,7 +126,7 @@ export function AddToTestSetDialog({ question, assistant, onAdded, onClose }: { 
             </PageLink>
           </p>
         ) : (
-          <form id={`${id}-form`} onSubmit={submit} noValidate className="flex flex-col gap-6">
+          <form id={`${id}-form`} onSubmit={submit} noValidate className={FORM_STACK}>
             <FormField id={`${id}-suite`} label={t("Test set")}>
               {(p) => (
                 <NativeSelect {...p} value={chosen} onChange={(e) => setSuite(e.target.value)} className="w-full">
@@ -234,7 +234,7 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
             </PageLink>
           </p>
         ) : (
-          <form id={`${id}-form`} onSubmit={submit} noValidate className="flex flex-col gap-6">
+          <form id={`${id}-form`} onSubmit={submit} noValidate className={FORM_STACK}>
             {/* Side by side, as the classic console's; the assistant takes the row when there is no other language, and
                 each its own row when a name would be cut at half the width. */}
             <FormRow whole={list.map((x) => x.name)}>
