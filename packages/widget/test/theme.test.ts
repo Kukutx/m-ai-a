@@ -578,7 +578,7 @@ describe("fonts and text size (1.0.49)", () => {
     expect(STYLES).toContain("@supports selector(:has(a)){");
     expect(outside(STYLES)).not.toContain(":has(");
     for (const file of ["launcher-look.ts", "loader.ts"]) {
-      const src = readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
+      const src = readFileSync(`${process.cwd()}/src/${file}`, "utf8");
       expect(outside(src), file).not.toContain(":has(");
     }
     // The earlier answers' buttons stay hidden until hover in every browser: main's rule is whole.

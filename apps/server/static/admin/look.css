@@ -242,7 +242,7 @@ fieldset.box{min-width:0}
 }
 /* A help line's «?» right after its last word, not at the end of its longest line. */
 .help-block>.hint-line{display:block}
-.help-block>.hint-line>.hint-more{display:inline-flex;vertical-align:-3px;margin-inline-start:6px}
+.help-block>.hint-line>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:-3px;margin-inline-start:6px}
 /* The logo's box without a logo: the console's own mark, as in the menu, on the card's colour in either theme. */
 .logo-box:has(>.mark){background:var(--panel)}
 .logo-box>.mark{width:40px;height:40px;border-radius:var(--radius-control);background:var(--accent);color:var(--accent-fg);display:grid;place-items:center}
