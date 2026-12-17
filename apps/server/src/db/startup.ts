@@ -84,8 +84,8 @@ export function targetOf(sql: Sql, url: string): DatabaseTarget {
  */
 export const FIRST_MIGRATION_OF_1_0_45 = "046_widget_pause.sql";
 
-/** The database's default names: today's, and the one installs before 1.0.45 keep (embed_assistant). */
-const DEFAULT_DATABASES = ["m_ai_a", "embed_assistant"]; // embed_assistant: installs before 1.0.45
+/** The database's default name (Docker Compose, install.sh). */
+const DEFAULT_DATABASES = ["m_ai_a"];
 
 /** A name as written in SQL. */
 const ident = (name: string) => (/^[a-z_][a-z0-9_]*$/.test(name) ? name : `"${name.replace(/"/g, '""')}"`);

@@ -29,7 +29,7 @@ The script prints the console URL and the first admin key (also saved in `/opt/m
 | Backup now | `./backup.sh` (daily at 03:30 by cron; 14 kept in `backups/`) |
 | Semantic search without an API | run `install.sh` again with `LOCAL_EMBEDDINGS=1`: a multilingual embedding model (bge-m3, about 1.3 GB of memory) runs next to the server, then *Sync* each source once to embed it |
 | Off-site backups | set `BACKUP_UPLOAD_URL` in `.env` to a write URL prefix, e.g. an Oracle Object Storage pre-authenticated request ending in `/o/` (on Oracle Cloud, [`offsite-backup.sh`](../oracle-cloud/README.md#off-site-backups) sets it up without copying anything) |
-| Restore | `docker compose stop server`, then `docker compose exec -T db sh -c 'pg_restore -U postgres -d "$POSTGRES_DB" --clean --if-exists' < backups/<file>.dump`, then `docker compose start server` (a server that starts during a restore finds some tables not loaded yet; copies made before 1.0.45 are named `embed-assistant-*.dump`) |
+| Restore | `docker compose stop server`, then `docker compose exec -T db sh -c 'pg_restore -U postgres -d "$POSTGRES_DB" --clean --if-exists' < backups/<file>.dump`, then `docker compose start server` (a server that starts during a restore finds some tables not loaded yet) |
 
 ## Moving later
 
@@ -37,10 +37,4 @@ Nothing here is tied to the host. To move to a managed database (Supabase, Neon,
 
 ## Installed before 1.0.45
 
-Servers installed before 1.0.45 (as embed-assistant) keep their data. Run `install.sh` once, before or after upgrading to 1.0.45.
-
-- On a server installed before 1.0.45, `install.sh` run again moves `/opt/embed-assistant` to `/opt/m-ai-a` and leaves a link at the old path. It writes the compose project name (`COMPOSE_PROJECT_NAME=embed-assistant`) and the database name (`POSTGRES_DB=embed_assistant`) into `.env`, so the same volumes and the same database stay in use. It renames the version line to `M_AI_A_VERSION`, replaces the backup cron file with `/etc/cron.d/m-ai-a-backup`, and turns the deploy-gate actions into aliases of the new ones (see [`../ssh-deploy`](../ssh-deploy/)).
-- `upgrade.sh` writes `POSTGRES_DB` and `COMPOSE_PROJECT_NAME` into `.env` when they are missing, and keeps the version line that the compose file reads.
-- Each release is published both as `ghcr.io/kukutx/m-ai-a` and, until 1.0.48, as `ghcr.io/kukutx/embed-assistant`. Both scripts pull a version that exists only under the old name and tag it under the new one.
-
-The old names keep working until 1.0.48 at the earliest: the database default, the path link, the version line `EMBED_ASSISTANT_VERSION` and the old deploy-gate actions.
+A server installed before 1.0.45 goes through 1.0.53 first: run the `install.sh` of 1.0.53 with `VERSION=1.0.53` (it moves the install to the names of today and keeps its data), keep it running for 10 minutes, so that it moves its stored secrets to the key of today, then upgrade it to this version. This version's `install.sh` and `upgrade.sh` refuse such an install before changing anything, and so does the server (it does not start on a database last used by 1.0.44 or older). With the deploy workflows: [operations](../../docs/operations.md#servers-set-up-before-1045).

@@ -316,7 +316,7 @@ Tracing is off until an OTLP endpoint is set. It uses the standard OpenTelemetry
 |---|---|
 | `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Turns tracing on, e.g. `http://otel-collector:4318`. OTLP over HTTP (protobuf). |
 | `OTEL_EXPORTER_OTLP_HEADERS` | Auth headers for hosted backends, e.g. `x-honeycomb-team=…`. |
-| `OTEL_SERVICE_NAME` | Defaults to `m-ai-a` (`embed-assistant` before 1.0.45: set it to keep traces under the old service). Span attributes are `m_ai_a.*` (`embed_assistant.*` before 1.0.45). |
+| `OTEL_SERVICE_NAME` | Defaults to `m-ai-a`. Span attributes are `m_ai_a.*`. |
 | `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG` | e.g. `parentbased_traceidratio` and `0.1` to keep 10 %. |
 | `OTEL_BSP_SCHEDULE_DELAY`, `OTEL_BSP_MAX_QUEUE_SIZE`, `OTEL_BSP_MAX_EXPORT_BATCH_SIZE`, `OTEL_BSP_EXPORT_TIMEOUT` | Batching of exported spans (milliseconds and counts), as in the OpenTelemetry specification. |
 | `OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT`, `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT` (or the general `OTEL_ATTRIBUTE_*` ones), `OTEL_SPAN_EVENT_COUNT_LIMIT`, `OTEL_SPAN_LINK_COUNT_LIMIT`, `OTEL_EVENT_ATTRIBUTE_COUNT_LIMIT`, `OTEL_LINK_ATTRIBUTE_COUNT_LIMIT` | Span limits, as in the OpenTelemetry specification. |

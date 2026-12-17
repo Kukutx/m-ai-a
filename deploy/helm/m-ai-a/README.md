@@ -4,4 +4,4 @@ How to install it and its settings: [docs/operations.md](../../../docs/operation
 
 ## Releases installed before 1.0.45
 
-Before 1.0.45 the chart was named `embed-assistant`. That name is part of every resource name and of the Deployments' selector, which cannot change. Upgrade such a release with `--set nameOverride=embed-assistant`, and keep the value in its values file: its resources keep their names. Without it, `helm upgrade` stops before changing anything and says so. Tools that render the chart without a cluster (`helm template`, Argo CD) do not stop: add the value before the first sync.
+`nameOverride` names every resource and the Deployments' selector, which cannot change: a release keeps in its values file the value it was installed with (a release installed before 1.0.45 set it on its way through 1.0.45 to 1.0.53, whose chart stops an upgrade without it). A release still on 1.0.44 or older goes through the chart of 1.0.53 first.
