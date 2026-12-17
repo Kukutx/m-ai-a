@@ -17,7 +17,7 @@ export interface RenderOptions {
   headingLevel?: number;
 }
 
-const SAFE_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+const SAFE_PROTOCOLS = new Set(["http:", "https:", "mailto:", "tel:"]);
 
 export function safeUrl(raw: string): string | null {
   try {
@@ -37,8 +37,27 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string): HTMLEl
 
 // Code spans are cut out first (see protectCode), so this pattern never sees backticks as syntax.
 // Links and images: the address may hold one level of parentheses ("…/Foo_(bar)").
+// Then a bare e-mail address and a phone number (each part bounded, so every start reads a few characters at most).
 const INLINE =
-  /\*\*([\s\S]+?)\*\*|\*([^*\s](?:[\s\S]*?[^*\s])?)\*|(!?)\[([^\]\n]*)\]\(((?:[^()\s\uE000]|\([^()\s\uE000]*\))+)(?:\s+"[^"]*")?\)|\[(\d{1,2})\]|(https?:\/\/[^\s<>()\uE000]*[^\s<>().,;:!?'"*\uE000])/g;
+  /\*\*([\s\S]+?)\*\*|\*([^*\s](?:[\s\S]*?[^*\s])?)\*|(!?)\[([^\]\n]*)\]\(((?:[^()\s\uE000]|\([^()\s\uE000]*\))+)(?:\s+"[^"]*")?\)|\[(\d{1,2})\]|(https?:\/\/[^\s<>()\uE000]*[^\s<>().,;:!?'"*\uE000])|([\w.%+-]{1,64}@[a-z\d-]{1,63}(?:\.[a-z\d-]{1,63}){0,6}\.[a-z]{2,24})|(\+?\d(?:[ -]?\d){5,14})/gi;
+/** Words before a phone number that say it is one (in the widget's languages); `fax` after them says it is not. */
+const PHONE_WORD = /tel|phone|cell|mobile|chiam|call|appel|llam|ruf|verde|whatsapp|电话|電話|전화|тел|هاتف/giu;
+/** Characters a phone number or an e-mail address never touches: with one of them before or after, it is part of something else. */
+const JOINED = /[\p{L}\p{N}_@/+-]/u;
+
+/**
+ * Whether the bare address or number found at `at` (up to `end`) in `text` stands alone: nothing it is part of before or
+ * after it, nor a decimal part (",50"). A phone number also needs a word before it that names one (`Tel.`, «chiama il»),
+ * within a few characters and after any «fax», or a leading `+`: a number alone may be a date, a tax id, a record.
+ */
+function standsAlone(text: string, at: number, end: number, phone: boolean): boolean {
+  if (JOINED.test(text[at - 1] ?? "") || JOINED.test(text[end] ?? "") || (/[.,]/.test(text[end] ?? "") && /\d/.test(text[end + 1] ?? ""))) return false;
+  if (!phone || text[at] === "+") return true;
+  const before = text.slice(Math.max(0, at - 32), at).toLowerCase();
+  let word = -1;
+  for (const m of before.matchAll(PHONE_WORD)) word = m.index;
+  return word >= 0 && before.lastIndexOf("fax") < word;
+}
 /** One link with text, maybe bold, maybe followed by its citations and a period. */
 const LINK_ONLY = String.raw`(?<b>\*\*)?\[[^\]\n]+\]\((?:[^()\s]|\([^()\s]*\))+(?:\s+"[^"]*")?\)\k<b>(?:\s*\[\d{1,2}\])*\.?`;
 /** A whole paragraph that is one link: the answer's action. */
@@ -139,13 +158,19 @@ function decoded(s: string): string | null {
   }
 }
 
-/** False when the text looks like an address (a URL, a domain, an e-mail) other than the real one. */
+/** False when the text looks like an address (a URL, a domain, an e-mail, a phone number) other than the real one. */
 function honestLabel(label: string, href: string): boolean {
+  const u = new URL(href);
+  const digits = label.replace(/\D/g, "");
+  if (u.protocol === "tel:" && /^[\s*_]*\+?[\d\s().-]+[\s*_]*$/.test(label) && digits.length >= 6) {
+    // A number to call named by a number: the same one, with or without its country code.
+    const [a, b] = [digits, (decoded(u.pathname) ?? "").replace(/\D/g, "")].sort((x, y) => x.length - y.length);
+    return b!.endsWith(a!);
+  }
   const claimed = claimedHost(label);
   if (!claimed) return true;
-  const u = new URL(href);
   if (claimed.startsWith("mailto:")) return u.protocol === "mailto:" && decoded(u.pathname)?.toLowerCase() === claimed.slice(7);
-  if (u.protocol === "mailto:") return false;
+  if (u.protocol === "mailto:" || u.protocol === "tel:") return false;
   const host = u.hostname.toLowerCase().replace(/^www\./, "");
   return host === claimed || host.endsWith(`.${claimed}`);
 }
@@ -160,6 +185,7 @@ const SHORT_PATH = 48;
 export function shortUrl(href: string): string {
   const u = new URL(href);
   if (u.protocol === "mailto:") return href.slice(7).split("?")[0]!;
+  if (u.protocol === "tel:") return decoded(u.pathname) ?? u.pathname;
   const host = u.host.replace(/^www\./, "");
   const parts = u.pathname.split("/").filter(Boolean);
   const path = parts.join("/");
@@ -180,19 +206,31 @@ export function renderInline(text: string, parent: Node, opts: RenderOptions): v
   inline(protectCode(text.replace(/[\uE000\uE001]/g, ""), codes), parent, opts, codes);
 }
 
-function inline(text: string, parent: Node, opts: RenderOptions, codes: string[]): void {
+/** `inLink`: the text of a link, where an address or a number is never a link of its own. */
+function inline(text: string, parent: Node, opts: RenderOptions, codes: string[], inLink = false): void {
   let last = 0;
-  const re = new RegExp(INLINE.source, "g");
+  const re = new RegExp(INLINE.source, INLINE.flags);
   for (let m = re.exec(text); m; m = re.exec(text)) {
     if (m.index > last) appendText(text.slice(last, m.index), parent, codes);
     last = m.index + m[0].length;
-    if (m[1] !== undefined) {
+    const contact = m[8] ?? m[9];
+    if (contact !== undefined) {
+      // A bare e-mail address or phone number: a tap writes or calls (the number with its digits and leading + only).
+      if (inLink || !standsAlone(text, m.index, last, m[9] !== undefined)) parent.appendChild(document.createTextNode(contact));
+      else {
+        const a = el("a");
+        a.href = m[8] !== undefined ? `mailto:${m[8]}` : `tel:${m[9]!.replace(/[^\d+]/g, "")}`;
+        a.textContent = contact;
+        finishLink(a, opts);
+        parent.appendChild(a);
+      }
+    } else if (m[1] !== undefined) {
       const b = el("strong");
-      inline(m[1], b, opts, codes);
+      inline(m[1], b, opts, codes, inLink);
       parent.appendChild(b);
     } else if (m[2] !== undefined) {
       const i = el("em");
-      inline(m[2], i, opts, codes);
+      inline(m[2], i, opts, codes, inLink);
       parent.appendChild(i);
     } else if (m[4] !== undefined && m[5] !== undefined) {
       // An image is never loaded (tracking, unknown hosts): it becomes a link named by its text.
@@ -203,13 +241,13 @@ function inline(text: string, parent: Node, opts: RenderOptions, codes: string[]
         a.href = href;
         const label = text.replace(CODE_MARK, (_, n: string) => codes[Number(n)] ?? "");
         // Text that names another address (or no text) shows the real one instead.
-        if (label && honestLabel(label, href)) inline(text, a, opts, codes);
+        if (label && honestLabel(label, href)) inline(text, a, opts, codes, true);
         else a.textContent = shortUrl(href);
         finishLink(a, opts);
         parent.appendChild(a);
       } else {
         // An address that is not allowed (data:, javascript:…): its text only.
-        inline(text, parent, opts, codes);
+        inline(text, parent, opts, codes, inLink);
       }
     } else if (m[6] !== undefined) {
       const node = opts.citation?.(Number(m[6]));
@@ -230,7 +268,9 @@ function inline(text: string, parent: Node, opts: RenderOptions, codes: string[]
       } else parent.appendChild(document.createTextNode(m[0]));
     } else if (m[7] !== undefined) {
       const href = safeUrl(m[7]);
-      if (href) {
+      // In a link's text: its readable part, as text (a link inside a link is no link).
+      if (href && inLink) parent.appendChild(document.createTextNode(shortUrl(href)));
+      else if (href) {
         const a = el("a");
         a.href = href;
         // A bare address shows its readable part, not its parameters.
@@ -468,10 +508,10 @@ function paragraph(text: string, opts: RenderOptions, action: boolean): HTMLPara
  * their text (`urls`: "text (address)"), no code, emphasis or heading marks.
  */
 export function plainText(md: string, { urls = false }: { urls?: boolean } = {}): string {
-  return md
+  return tabbed(md)
     .replace(/\s?\[(\d{1,2})\](?!\()/g, "")
     .replace(/!?\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/g, (_, text: string, url: string) =>
-      urls && safeUrl(url) && text.trim() !== url ? `${text.trim() ? `${text} ` : ""}(${url.replace(/^mailto:/, "")})` : text,
+      urls && safeUrl(url) && ![url, url.replace(/^(mailto|tel):/, "")].includes(text.trim()) ? `${text.trim() ? `${text} ` : ""}(${url.replace(/^(mailto|tel):/, "")})` : text,
     )
     // Without `urls`, a bare address reads as it shows, without its parameters.
     .replace(BARE_URL, (u) => {
@@ -486,6 +526,34 @@ export function plainText(md: string, { urls = false }: { urls?: boolean } = {})
     .replace(/(^|[^\w*])[*_](?=[^\s*_])([^*_\n]*?[^\s*_])[*_](?![\w*])/g, "$1$2")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+/** A table's rows as lines of cells apart by tabs, as a spreadsheet or a document takes a table; no line of dashes. */
+function tabbed(md: string): string {
+  const lines = md.split("\n");
+  const out: string[] = [];
+  let fenced = false;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]!;
+    if (isFence(l)) fenced = !fenced;
+    if (fenced || !l.includes("|") || !isTableSep(lines[i + 1] ?? "")) {
+      out.push(l);
+      continue;
+    }
+    out.push(splitRow(l).join("\t"));
+    for (i += 2; i < lines.length && lines[i]!.includes("|") && lines[i]!.trim(); i++) out.push(splitRow(lines[i]!).join("\t"));
+    i--;
+  }
+  return out.join("\n");
+}
+
+/** Code spans, link addresses and bare addresses: where "[1]" is no citation marker. */
+const NOT_MARKERS = /`[^`\n]+`|\]\((?:[^()\s]|\([^()\s]*\))+(?:\s+"[^"]*")?\)|https?:\/\/[^\s<>()]*/g;
+
+/** `f` applied to `text` with the parts `re` finds set aside meanwhile (kept as they are). Linear. */
+function aside(text: string, re: RegExp, f: (s: string) => string): string {
+  const kept: string[] = [];
+  return f(text.replace(/[\uE000\uE001]/g, "").replace(re, (m) => `\uE000${kept.push(m) - 1}\uE001`)).replace(CODE_MARK, (_, n: string) => kept[Number(n)] ?? "");
 }
 
 /** A citation marker, not a link's text, with the spaces before it. */
@@ -511,9 +579,11 @@ export function collapseCitations(md: string): string {
     .map((lines) => {
       const text = lines.join("\n");
       if (lines.some(isFence) || !text.includes("[")) return text;
-      const lastAt = new Map<string, number>();
-      for (const m of text.matchAll(MARKER)) lastAt.set(m[1]!, m.index);
-      return text.replace(MARKER, (all: string, n: string, at: number) => (lastAt.get(n) === at ? all.trimStart() : "")).replace(AFTER_STOP, "$2$1");
+      return aside(text, NOT_MARKERS, (rest) => {
+        const lastAt = new Map<string, number>();
+        for (const m of rest.matchAll(MARKER)) lastAt.set(m[1]!, m.index);
+        return rest.replace(MARKER, (all: string, n: string, at: number) => (lastAt.get(n) === at ? all.trimStart() : "")).replace(AFTER_STOP, "$2$1");
+      });
     })
     .join("\n");
 }
@@ -525,7 +595,14 @@ export function collapseCitations(md: string): string {
  */
 export function citationNumbers(md: string, known?: Set<number>): Map<number, number> {
   const out = new Map<number, number>();
-  for (const m of md.matchAll(/\[(\d{1,2})\](?!\()/g)) {
+  // Not in code (a block, a span) nor in an address: numbers there are no sources (also while an answer streams).
+  let fenced = false;
+  const prose = md
+    .split("\n")
+    .filter((l) => (isFence(l) ? ((fenced = !fenced), false) : !fenced))
+    .join("\n")
+    .replace(NOT_MARKERS, "");
+  for (const m of prose.matchAll(/\[(\d{1,2})\](?!\()/g)) {
     const n = Number(m[1]);
     if (!out.has(n) && (!known || known.has(n))) out.set(n, out.size + 1);
   }

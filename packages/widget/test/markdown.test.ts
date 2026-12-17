@@ -427,3 +427,91 @@ describe("collapseCitations (1.0.50)", () => {
     expect(cpuMs(() => collapseCitations(long))).toBeLessThan(200);
   });
 });
+
+describe("e-mail addresses and phone numbers in answers (W13)", () => {
+  const links = (md: string) => [...html(md).querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
+
+  it("a bare e-mail address writes to it; the full stop after it stays text", () => {
+    const d = html("Scrivi a protocollo@comune.example.org. Oppure a uff.anagrafe+web@example.it");
+    expect(links("Scrivi a protocollo@comune.example.org. Oppure a uff.anagrafe+web@example.it")).toEqual([
+      ["protocollo@comune.example.org", "mailto:protocollo@comune.example.org"],
+      ["uff.anagrafe+web@example.it", "mailto:uff.anagrafe+web@example.it"],
+    ]);
+    expect(d.textContent).toBe("Scrivi a protocollo@comune.example.org. Oppure a uff.anagrafe+web@example.it");
+    expect(d.querySelector("a")!.getAttribute("target")).toBeNull();
+  });
+
+  it("a phone number named as one calls it, with its digits only", () => {
+    expect(links("Telefono: 06 1234 5678.")).toEqual([["06 1234 5678", "tel:0612345678"]]);
+    expect(links("**Tel.** 0471-123456 (lun-ven)")).toEqual([["0471-123456", "tel:0471123456"]]);
+    expect(links("Puoi chiamare il numero verde 800 123 456 oppure il cellulare 333 1234567.")).toEqual([
+      ["800 123 456", "tel:800123456"],
+      ["333 1234567", "tel:3331234567"],
+    ]);
+    expect(links("Call +39 06 1234 5678")).toEqual([["+39 06 1234 5678", "tel:+390612345678"]]);
+    // A leading + says it is a phone number by itself.
+    expect(links("Dall'estero: +39 06 1234 5678")).toEqual([["+39 06 1234 5678", "tel:+390612345678"]]);
+    expect(links("电话：010 1234 5678")).toEqual([["010 1234 5678", "tel:01012345678"]]);
+  });
+
+  it("numbers that are no phone numbers stay text", () => {
+    for (const md of [
+      "P.IVA 01234567890",
+      "Protocollo n. 0012345 del 12/03/2024",
+      "IBAN IT60X0542811101000000123456",
+      "CAP 00185, importo 1234567,89 euro",
+      "Fax 06 1234 5678",
+      "Codice 123456789012",
+      "Anni 2024 2025 2026",
+    ]) expect(links(md), md).toEqual([]);
+    // The fax after a phone number: only the phone number calls.
+    expect(links("Tel. 06 1234 5678, fax 06 8765 4321")).toEqual([["06 1234 5678", "tel:0612345678"]]);
+  });
+
+  it("never a link inside a link, and a link's address shown in its text stays readable", () => {
+    const d = html("[info@example.org](mailto:info@example.org) e [https://www.e.it/p?id=4](https://www.e.it/p?id=4) e [tel. 06 1234 5678](https://e.it/contatti)");
+    expect(d.querySelectorAll("a a")).toHaveLength(0);
+    expect([...d.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["info@example.org", "e.it/p", "tel. 06 1234 5678"]);
+  });
+
+  it("a link to call keeps its number as text only when it is the number it calls", () => {
+    expect(links("[06 1234 5678](tel:+390612345678) [06 1234 5678](tel:+390699999999) [Chiama](tel:0612345678) [2024-2025](https://e.it/bando)")).toEqual([
+      ["06 1234 5678", "tel:+390612345678"],
+      ["+390699999999", "tel:+390699999999"],
+      ["Chiama", "tel:0612345678"],
+      ["2024-2025", "https://e.it/bando"],
+    ]);
+    expect(safeUrl("tel:+390612345678")).toBe("tel:+390612345678");
+    expect(plainText("[Chiama](tel:+390612345678) o [06 1234](tel:061234)", { urls: true })).toBe("Chiama (+390612345678) o 06 1234 (061234)");
+  });
+
+  it("renders long runs of letters and digits in linear time", () => {
+    const md = `${"a".repeat(30_000)}@ ${"1 ".repeat(15_000)} tel ${"9".repeat(30_000)}`;
+    expect(cpuMs(() => html(md))).toBeLessThan(400);
+  });
+});
+
+describe("copy keeps tables (W14)", () => {
+  it("a table's cells apart by tabs, one row a line, no line of dashes", () => {
+    const md = "Orari:\n\n| Ufficio | Giorni | Ore |\n|---|:---:|---|\n| **Anagrafe** | lun-ven | 9-12 [1] |\n| Tributi | mar | 9-12 |\n\nFine.";
+    expect(plainText(md, { urls: true })).toBe("Orari:\n\nUfficio\tGiorni\tOre\nAnagrafe\tlun-ven\t9-12\nTributi\tmar\t9-12\n\nFine.");
+  });
+
+  it("leaves a table written inside code as it is", () => {
+    expect(plainText("```\n| a | b |\n|---|---|\n| 1 | 2 |\n```")).not.toContain("\t");
+  });
+});
+
+describe("numbers inside code or addresses are no sources (§35)", () => {
+  it("are not numbered, also while the answer streams", () => {
+    expect([...citationNumbers("Usa `elenco[1]` e vedi [2].")]).toEqual([[2, 1]]);
+    expect([...citationNumbers("```\nx = a[3]\n```\nVedi [4] e [3].")]).toEqual([[4, 1], [3, 2]]);
+    expect([...citationNumbers("```\nx = a[3]\n")]).toEqual([]);
+    expect([...citationNumbers("[modulo](https://e.it/a[5]) e [6]; https://e.it/b[7] e [8]")]).toEqual([[6, 1], [8, 2]]);
+  });
+
+  it("are left as they are when markers are collapsed", () => {
+    expect(collapseCitations("Usa `x[1]` e poi [1].")).toBe("Usa `x[1]` e poi.[1]");
+    expect(collapseCitations("Vedi [la pagina](https://e.it/a[1]) [1] e altro [1].")).toBe("Vedi [la pagina](https://e.it/a[1]) e altro.[1]");
+  });
+});
