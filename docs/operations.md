@@ -650,9 +650,10 @@ admin API, the widget's API and the channels from the server's own route list
 and calls each as one tenant with another's ids (in the path, the query and the
 body): each is refused, answers nothing of the other's, changes nothing of the
 other's and links nothing of the two (`apps/server/test/tenantIsolation.test.ts`).
-One tenant's questions hold at most `MAX_CONCURRENT_RUNS` plus
-`RUN_QUEUE_MAX_PER_TENANT` places at once, writing or waiting, so a burst from
-one leaves room for the others ([configuration](configuration.md)).
+While another tenant has questions in, a tenant holding `MAX_CONCURRENT_RUNS`
+plus half of `RUN_QUEUE_MAX` places, writing or waiting, is answered busy for
+its next question, so a burst from one leaves room for the others; alone, a
+tenant takes every place ([configuration](configuration.md)).
 With `PLATFORM_ADMIN_TOKEN` set, operators manage them over the platform API:
 
 | Call | |

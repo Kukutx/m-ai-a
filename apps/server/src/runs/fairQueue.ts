@@ -6,8 +6,10 @@
  * - FairSlots: the answers written at once (MAX_CONCURRENT_RUNS). A free place goes to the organisation that holds the
  *   fewest places now; between equals, to the question that has waited longest. A question of an organisation with no
  *   answer in progress therefore waits for one place to free up at most, however many another one has queued.
- * - TenantShares: the places one organisation may hold at once, writing or waiting (MAX_CONCURRENT_RUNS plus
- *   RUN_QUEUE_MAX_PER_TENANT), so a burst cannot fill the whole queue and leave the others refused as busy.
+ * - TenantShares: the places one organisation may hold at once, writing or waiting (MAX_CONCURRENT_RUNS plus half of
+ *   RUN_QUEUE_MAX), while another organisation holds some too, so a burst cannot fill the whole queue and leave the
+ *   others refused as busy. Alone, an organisation takes every place, as one queue does; RUN_QUEUE_MAX_PER_TENANT makes
+ *   the share a cap that holds alone too.
  */
 
 interface Waiter {
@@ -125,11 +127,19 @@ export class FairSlots {
   }
 }
 
-/** The places one organisation may hold at once (answers being written or waiting); unset = no limit. */
+/**
+ * The places one organisation may hold at once (answers being written or waiting). Past its share, an organisation's
+ * new questions are refused while another organisation holds a place; alone, it may take more. The places it holds are
+ * never taken back: when another arrives, it only gets no new ones until it is below its share again.
+ */
 export class TenantShares {
   private readonly held = new Map<string, number>();
 
-  constructor(private readonly max: number = Infinity) {}
+  /** `share`: unset = no limit. `cap`: the share holds for an organisation alone too. */
+  constructor(
+    private readonly share: number = Infinity,
+    private readonly cap = false,
+  ) {}
 
   /** Places the organisation holds now. */
   heldBy(tenantId: string): number {
@@ -139,7 +149,7 @@ export class TenantShares {
   /** Take a place for the organisation, or null when it holds its share already. The function gives it back, once. */
   take(tenantId: string): (() => void) | null {
     const n = this.heldBy(tenantId);
-    if (n >= this.max) return null;
+    if (n >= this.share && (this.cap || this.othersHold(tenantId))) return null;
     this.held.set(tenantId, n + 1);
     let given = false;
     return () => {
@@ -149,5 +159,10 @@ export class TenantShares {
       if (left > 0) this.held.set(tenantId, left);
       else this.held.delete(tenantId);
     };
+  }
+
+  /** Another organisation holds a place (an organisation is in `held` only while it holds some). */
+  private othersHold(tenantId: string): boolean {
+    return this.held.size > (this.held.has(tenantId) ? 1 : 0);
   }
 }

@@ -159,8 +159,8 @@ const EnvSchema = z.object({
   MAX_CONCURRENT_RUNS: z.coerce.number().int().min(1).max(10_000).default(100),
   RUN_QUEUE_MAX: z.coerce.number().int().min(0).max(100_000).default(100),
   /**
-   * Of RUN_QUEUE_MAX, the places one organisation's questions may hold, so one organisation's burst leaves room for the
-   * others (runs/fairQueue.ts). Unset: half of RUN_QUEUE_MAX, rounded up.
+   * Of RUN_QUEUE_MAX, the places one organisation's questions may hold, always (runs/fairQueue.ts). Unset: half of
+   * RUN_QUEUE_MAX, rounded up, only while another organisation has questions in; alone, one takes every place.
    */
   RUN_QUEUE_MAX_PER_TENANT: z.coerce.number().int().min(0).max(100_000).optional(),
   /** Answers in progress per client IP in this process (many visitors may share one IP). */

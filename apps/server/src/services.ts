@@ -125,7 +125,10 @@ export function createServices(
       perIpMax: cfg.MAX_ACTIVE_RUNS_PER_IP,
       ...(overrides.officialReader ? { officialReader: overrides.officialReader } : {}),
     }),
-    runShares: new TenantShares(cfg.MAX_CONCURRENT_RUNS + (cfg.RUN_QUEUE_MAX_PER_TENANT ?? Math.ceil(cfg.RUN_QUEUE_MAX / 2))),
+    runShares: new TenantShares(
+      cfg.MAX_CONCURRENT_RUNS + (cfg.RUN_QUEUE_MAX_PER_TENANT ?? Math.ceil(cfg.RUN_QUEUE_MAX / 2)),
+      cfg.RUN_QUEUE_MAX_PER_TENANT !== undefined,
+    ),
     limiter: new RateLimiter(sql, deriveKey(cfg.SECRET_KEY, "rate-limit-keys")),
     sessions: new SessionSigner(
       deriveKey(cfg.SECRET_KEY, "session-token"),
