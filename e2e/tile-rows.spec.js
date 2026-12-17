@@ -36,6 +36,7 @@ for (const [width, height] of [
   [1366, 768],
   [1024, 768],
   [768, 1024],
+  [390, 844],
 ]) {
   test.describe(`${width} px`, () => {
     test.use({ viewport: { width, height } });
@@ -50,7 +51,8 @@ for (const [width, height] of [
           seen++;
           const counts = g.rows.map((r) => r.length);
           const n = counts.reduce((a, b) => a + b, 0);
-          const fit = Math.max(1, Math.min(8, Math.floor((g.width + g.gap) / (170 + g.gap))));
+          // Two to a row from 320 px (a phone), then as many 170 px tiles as fit.
+          const fit = Math.max(g.width >= 320 ? 2 : 1, Math.min(8, Math.floor((g.width + g.gap) / (170 + g.gap))));
           if (counts.length !== Math.ceil(n / fit)) wrong.push(`${view} «${g.name}»: rows of ${counts.join(" + ")} in ${g.width} px, where ${fit} fit to a row`);
           if (Math.max(...counts) - Math.min(...counts) > 1) wrong.push(`${view} «${g.name}»: rows of ${counts.join(" + ")}`);
           for (const r of g.rows) if (Math.max(...r) - Math.min(...r) > 2) wrong.push(`${view} «${g.name}»: a row's tiles ${r.join(", ")} px wide`);
