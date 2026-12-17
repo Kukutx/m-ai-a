@@ -706,6 +706,8 @@ La tabella mostra **Quando**, **Azione**, **Oggetto** (il nome o l'identificativ
 
 Usalo per sapere chi ha modificato un assistente e quando, per verificare con il tuo RPD/DPO esportazioni e cancellazioni, o per capire che cosa è cambiato poco prima di un problema. La semplice lettura di una conversazione non viene registrata: solo modifiche, esportazioni e cancellazioni.
 
+Quando il servizio è gestito per voi da un fornitore, anche ciò che il suo personale fa sulla vostra organizzazione (sospenderla o riattivarla, una chiave di recupero, i dati del fornitore, la pagina di accesso, il tema) resta qui: **Autore** mostra l'indirizzo della persona del fornitore che l'ha fatto, oppure *platform operator* per le procedure automatiche del fornitore.
+
 **Che cosa non fare.** Qui non si può eliminare nulla. Le voci contengono gli indirizzi IP del personale: non condividerle oltre le persone che ne hanno bisogno.
 
 ## Altre pagine
