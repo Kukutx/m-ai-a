@@ -93,13 +93,14 @@ export function platformOperatorRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "post", path: "/v1/platform/operators", confirm: { action: "platform.operator", when: "always" }, tag: O, summary: "Invite an operator",
+      method: "post", path: "/v1/platform/operators", confirm: { action: "platform.operator", when: "on-change" }, tag: O, summary: "Invite an operator",
       description:
         "An account in the platform organization with the role given, and an invitation link (72 hours): e-mailed when the server can send e-mail " +
         "(`send`, default true), `url` only when it was not. Needs `platform:operators.manage`; the shared token may invite a `platform_owner` " +
         "only while the platform has no enabled one (the first operator). `409 email_taken` when an operator has the address, " +
         "`409 address_in_customer` when a customer organization has it (an operator holds no customer membership). The operator signs in to " +
-        "the console like anyone else and sets up a second factor before using the platform.",
+        "the console like anyone else and sets up a second factor before using the platform. Confirmed again (every invitation gives access), " +
+        "after the permission check.",
       auth: "platform", permission: "platform:operators.read", body: PlatformOperatorInvite, response: { status: 201, schema: PlatformOperatorInvited },
     },
     async (c, { body }) => {
@@ -111,6 +112,8 @@ export function platformOperatorRoutes(app: Hono<AppEnv>, s: Services): void {
         await lockOperators(tx, platform.id);
         if (!platformCan(op, "platform:operators.manage") && (await enabledPlatformOwners(tx, platform.id)) > 0) requirePlatform(op, "platform:operators.manage");
         await stillHolds(tx, c, platform.id, "platform:operators.manage");
+        // Every invitation gives access: asked here, once the caller is known to be allowed (not before the refusal).
+        await c.get("confirm")?.("platform.operator", tx);
         const row = await createOperator(tx, platform.id, { email: body.email, name: body.name, role: body.role });
         const link = await issueLink(tx, row.id, "invite", op.kind === "operator" ? `user:${op.id}` : `platform:${op.kind}`);
         await recordPlatformLog(tx, c, { action: "operators.invite", status: 201, tenantId: null, target: { type: "operator", id: row.id }, changes: { email: body.email, role: body.role } });

@@ -67,6 +67,8 @@ CREATE OR REPLACE FUNCTION console_users_platform_rule() RETURNS trigger LANGUAG
 DECLARE
   k text;
 BEGIN
+  -- Writes of one address wait for each other (whatever the organization), so two at once cannot both pass the check.
+  PERFORM pg_advisory_xact_lock(hashtext('console_users.email'), hashtext(lower(NEW.email)));
   SELECT kind INTO k FROM tenants WHERE id = NEW.tenant_id;
   IF k = 'platform' THEN
     IF NEW.platform_role IS NULL THEN
