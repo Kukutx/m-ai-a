@@ -31,15 +31,17 @@ fieldset.fm-group .fm-field{font-weight:400}
 
 /* A tick box: its text, the «?» right after it, the hint under the text and starting where the text starts. The box
    has one size (larger on a touch screen, as admin.css makes it) and keeps it when the text wraps. */
-.fm-check,.fm-check-label{--fm-box:13px}
-@media (pointer:coarse){.fm-check,.fm-check-label{--fm-box:20px}}
 .fm-check{display:grid;gap:2px;min-width:0}
 .fm-check-label{align-items:center}
-.fm-check-label>input{flex:none;margin:0;width:var(--fm-box);height:var(--fm-box)}
+.fm-check-label>input{flex:none;margin:0;width:13px;height:13px}
 .fm-check-label>.hint-more{margin-top:0}
-.fm-check>.hint{margin:0 0 0 calc(var(--fm-box) + 8px);font-weight:400;color:var(--muted);font-size:.75rem}
+.fm-check>.hint{margin:0 0 0 21px;font-weight:400;color:var(--muted);font-size:.75rem}
 .fm-check>.hint.bad{color:var(--danger)}
-.fm-check>.help-text{margin:4px 0 0 calc(var(--fm-box) + 8px)}
+.fm-check>.help-text{margin:4px 0 0 21px}
+@media (pointer:coarse){
+  .fm-check-label>input{width:20px;height:20px}
+  .fm-check>:is(.hint,.help-text){margin-inline-start:28px}
+}
 
 /* «Advanced settings»: a line with a chevron that opens the rest (GitHub, Vercel; Bootstrap Italia's collapse). */
 .fm-more{border-top:1px solid var(--border);padding-top:var(--space-3);min-width:0}

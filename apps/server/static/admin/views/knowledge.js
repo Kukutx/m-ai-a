@@ -1,6 +1,7 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, showHint, helpLine, formActions, ask } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask } from "../lib/ui.js";
+import { advanced, field, row, setHint } from "../lib/form.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { answersDialog } from "./answers.js";
@@ -582,29 +583,42 @@ function sourceForm(done) {
   const f = {
     name: h("input", { name: "name", required: true, maxlength: 200, placeholder: tx("Help center") }),
     description: descriptionInput(null),
-    type: h("select", { name: "type" }, Object.entries(SOURCE_TYPES).map(([value, text]) => h("option", { value, text, disabled: readsWithHeaders({ type: value }) && !canEditApi() }))),
+    // A type this role cannot add says why in its own line of the list; «?» by the label says more.
+    type: h(
+      "select",
+      { name: "type" },
+      Object.entries(SOURCE_TYPES).map(([value, text]) => {
+        const barred = readsWithHeaders({ type: value }) && !canEditApi();
+        return h("option", { value, text: barred ? tx("{0} (Owner and Admin only)", text) : text, disabled: barred });
+      }),
+    ),
     url: h("input", { name: "url", type: "url", maxlength: 2048, placeholder: "https://example.com/help/" }),
     maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: "200" }),
     // New sites refresh daily, as the manual recommends; Sync now stays available.
     sync: syncSelect(24),
   };
   const msg = h("div");
-  const urlField = field(tx("URL"), f.url, tx("The site's start page, or a sitemap."), tx("Links are followed on the same site and under the same folder, respecting robots.txt. Sitemap: a sitemap.xml or llms.txt file."));
-  const pagesField = field(tx("Max pages"), f.maxPages);
-  const syncField = field(tx("Keep in sync"), f.sync);
-  const typeHint = h("p", { class: "muted small" });
-  // Why the API type is unavailable, read with the type list.
-  const apiNote = canEditApi()
-    ? null
-    : h(
-        "p",
-        { id: "source-api-note", class: "muted small", style: "margin:0" },
-        sentences(
+  // The type first, across the form: it decides what the rest asks for, and its hint says what it is.
+  // Why the API types are unavailable to this role: behind its «?», by the list where they show disabled.
+  const typeField = field(
+    tx("Type"),
+    f.type,
+    null,
+    canEditApi()
+      ? null
+      : sentences(
           tx("API (JSON) sources keep the credentials of another service, which the server then calls: only the Owner and Admin roles can add, change or test them."),
           tx("The same holds for feeds of suggested questions, whose items every visitor sees."),
         ),
-      );
-  if (apiNote) f.type.setAttribute("aria-describedby", apiNote.id);
+  );
+  const urlHint = tx("The site's start page, or a sitemap.");
+  const urlField = field(tx("URL"), f.url, urlHint, tx("Links are followed on the same site and under the same folder, respecting robots.txt. Sitemap: a sitemap.xml or llms.txt file."));
+  const pagesField = field(tx("Max pages"), f.maxPages);
+  const syncField = field(tx("Keep in sync"), f.sync);
+  // How many pages and how often: filled in, and folded with the settings few people change (an API's or a feed's
+  // own, when it has them: one «Advanced settings» per form).
+  const sizing = row(pagesField, syncField);
+  const more = advanced(sizing);
   const apiBox = apiSettings(null, () => f.url.value.trim());
   const feedBox = feedSettings(null, () => f.url.value.trim());
   const access = accessChooser(["public"], tx("Who can read it"));
@@ -621,15 +635,22 @@ function sourceForm(done) {
     const pushed = isPushed({ type: f.type.value });
     const isApi = f.type.value === "api";
     const isFeed = f.type.value === "suggestions";
-    for (const el of [urlField, pagesField, syncField]) el.hidden = pushed;
+    urlField.hidden = pushed;
     // A feed's items are public suggestions: no access tags, and no description for search.
     accessField.hidden = isFeed;
     descriptionField.hidden = isFeed;
     f.url.required = !pushed;
     f.url.placeholder = isApi ? "https://example.com/api/v1/news" : isFeed ? "https://example.com/api/content-feed/v1/ricerche_popolari" : "https://example.com/help/";
     // The start page and how a site is crawled: only for crawled sites.
-    showHint(urlField, !isApi && !isFeed);
-    pagesField.firstChild.textContent = isApi || isFeed ? tx("Max items") : tx("Max pages");
+    const site = !isApi && !isFeed;
+    setHint(urlField, site ? urlHint : null);
+    const help = urlField.querySelector(".hint-more");
+    help.hidden = !site;
+    if (!site) {
+      help.setAttribute("aria-expanded", "false");
+      urlField.fmParts.help.hidden = true;
+    }
+    pagesField.fmParts.name.textContent = isApi || isFeed ? tx("Max items") : tx("Max pages");
     // At most 100 items of a feed are read: the top of the list.
     f.maxPages.max = isFeed ? 100 : 5000;
     if (isFeed && Number(f.maxPages.value) > 100) f.maxPages.value = "100";
@@ -639,8 +660,9 @@ function sourceForm(done) {
     f.sync.value = String(sync);
     apiBox.show(isApi);
     feedBox.show(isFeed);
-    typeHint.textContent = PUSHED_HINTS[f.type.value] ?? "";
-    typeHint.hidden = !pushed && !isApi && !isFeed;
+    (isApi ? apiBox.more : isFeed ? feedBox.more : more.lastChild).append(sizing);
+    more.hidden = pushed || isApi || isFeed;
+    setHint(typeField, PUSHED_HINTS[f.type.value] ?? null);
   };
   f.type.addEventListener("change", showType);
   showType();
@@ -673,15 +695,14 @@ function sourceForm(done) {
           }
         }),
     },
-    h("div", { class: "two" }, field(tx("Name"), f.name), field(tx("Type"), f.type)),
-    apiNote,
-    typeHint,
-    descriptionField,
+    typeField,
+    field(tx("Name"), f.name),
     urlField,
+    descriptionField,
+    accessField,
     apiBox.el,
     feedBox.el,
-    h("div", { class: "two" }, accessField, pagesField),
-    syncField,
+    more,
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
   );
@@ -720,6 +741,8 @@ function sourceEdit(s) {
   const crawled = !isPushed(s);
   const apiBox = s.type === "api" ? apiSettings(s, () => f.url.value.trim()) : s.type === "suggestions" ? feedSettings(s, () => f.url.value.trim()) : null;
   apiBox?.show(true);
+  const sizing = crawled ? row(field(apiBox ? tx("Max items") : tx("Max pages"), f.maxPages), field(tx("Keep in sync"), f.sync)) : null;
+  if (apiBox && sizing) apiBox.more.append(sizing);
   const form = h(
     "form",
     {
@@ -739,12 +762,13 @@ function sourceEdit(s) {
         }),
     },
     field(tx("Name"), f.name),
+    crawled ? field(tx("URL"), f.url) : null,
     // A feed's items are public suggestions: no description for search, no access tags.
     s.type === "suggestions" ? null : field(tx("Description"), f.description, DESCRIPTION_HINT()),
-    crawled ? field(tx("URL"), f.url) : null,
-    apiBox?.el,
     access ? h("div", {}, access.el, h("p", { class: "muted small", style: "margin:4px 0 0", text: tx("A change applies to every stored document at once.") })) : null,
-    crawled ? h("div", { class: "two" }, field(apiBox ? tx("Max items") : tx("Max pages"), f.maxPages), field(tx("Keep in sync"), f.sync)) : null,
+    apiBox?.el,
+    // How many pages and how often: folded, in the API's or the feed's own section when it has one.
+    crawled && !apiBox ? advanced(sizing) : null,
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
@@ -787,6 +811,15 @@ function apiReadProblem(code, status, seconds) {
 }
 
 /**
+ * The hint of stored request headers: they cannot be read back, so it says which are set (the example stays the
+ * placeholder), or that they must be entered again.
+ */
+function headersHint(c, fresh) {
+  if (c.headersUnreadable) return h("span", { class: "bad", text: tx("Headers not readable: enter them again.") });
+  return c.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", c.headerNames.join(", ")) : fresh;
+}
+
+/**
  * Settings of an API source: headers (write-only), where the items are, field mapping, body format,
  * templates and pagination, with a test that shows the first documents without saving.
  */
@@ -800,8 +833,8 @@ function apiSettings(s, currentUrl) {
     return el;
   };
   const f = {
-    headers: h("textarea", { name: "config.headers", class: "mono", rows: 2, value: "", placeholder: c.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", c.headerNames.join(", ")) : '{ "Authorization": "Bearer …" }' }),
-    itemsPath: h("input", { name: "config.itemsPath", class: "mono", value: c.itemsPath ?? "", placeholder: tx("empty = the response is the list") }),
+    headers: h("textarea", { name: "config.headers", class: "mono", rows: 2, value: "", placeholder: '{ "Authorization": "Bearer …" }' }),
+    itemsPath: h("input", { name: "config.itemsPath", class: "mono", value: c.itemsPath ?? "", placeholder: "data.items" }),
     title: h("input", { name: "config.fields.title", class: "mono", value: fields.title ?? "", placeholder: "title" }),
     body: h("input", { name: "config.fields.body", class: "mono", value: Array.isArray(fields.body) ? fields.body.join(", ") : (fields.body ?? ""), placeholder: "body, summary" }),
     id: h("input", { name: "config.fields.id", class: "mono", value: fields.id ?? "", placeholder: "id" }),
@@ -823,9 +856,9 @@ function apiSettings(s, currentUrl) {
     nextPath: h("input", { name: "config.pagination.nextPath", class: "mono", value: p.nextPath ?? "", placeholder: "links.next" }),
   };
   const paramField = field(tx("Query parameter"), f.param);
-  const sizeFields = h("div", { class: "two" }, field(tx("Page size parameter (optional)"), f.sizeParam), field(tx("Page size (optional)"), f.size, tx("A shorter page is the last one.")));
-  const cursorField = field(tx("Cursor in the response"), f.cursorPath, tx("Dotted path of the next cursor, e.g. meta.next_cursor."));
-  const nextField = field(tx("Next page URL in the response"), f.nextPath, tx("Dotted path of the next page's address, e.g. links.next."));
+  const sizeFields = row(field(tx("Page size parameter (optional)"), f.sizeParam), field(tx("Page size (optional)"), f.size, tx("A shorter page is the last one.")));
+  const cursorField = field(tx("Cursor in the response"), f.cursorPath, tx("Dotted path of the next cursor."));
+  const nextField = field(tx("Next page URL in the response"), f.nextPath, tx("Dotted path of the next page's address."));
   const showPagination = () => {
     const t = f.pagination.value;
     paramField.hidden = !["page", "offset", "cursor"].includes(t);
@@ -895,49 +928,49 @@ function apiSettings(s, currentUrl) {
       }),
   });
 
+  let fold;
   const el = h(
     "fieldset",
     { class: "box" },
     h("legend", { text: tx("API settings") }),
     h("p", { class: "muted small", style: "margin:0", text: tx("Only GET requests are supported. Put the authentication (API key, bearer token) in the headers.") }),
-    field(
-      tx("Headers (JSON, stored encrypted)"),
-      f.headers,
-      c.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : tx("For example an API key or bearer token. Never shown again after saving."),
-    ),
-    field(tx("Items path"), f.itemsPath, tx("Where the list is in the response, as a dotted path (e.g. data.items). Leave empty when the response is the list itself.")),
-    h("div", { class: "two" }, field(tx("Title field (required)"), f.title), field(tx("Content fields (required)"), f.body, tx("One or more, comma-separated, joined in this order."))),
-    h("div", { class: "two" }, field(tx("ID field (optional)"), f.id, tx("A stable key of each item. Without it, title and date identify the item.")), field(tx("URL field (optional)"), f.url)),
-    h("div", { class: "two" }, field(tx("Publication date field (optional)"), f.published), field(tx("Last update field (optional)"), f.modified)),
-    h(
-      "div",
-      { class: "two" },
-      field(
-        tx("Event date field (optional)"),
-        f.eventDate,
-        tx("For events: the field with the event's date, or its first and last day (2026-12-19, 19 dicembre 2026, Sat, Dec 19 2026 - Sun, Dec 20 2026). The assistant can then list and count the events of a period."),
+    field(tx("Headers (JSON, stored encrypted)"), f.headers, headersHint(c, tx("For example an API key or bearer token. Never shown again after saving."))),
+    field(tx("Items path"), f.itemsPath, tx("Empty: the response is the list itself.")),
+    row(field(tx("Title field (required)"), f.title), field(tx("Content fields (required)"), f.body, tx("One or more, comma-separated, joined in this order."))),
+    // Dates, events, templates and pages: filled in where the product knows them, and folded.
+    (fold = advanced(
+      row(field(tx("ID field (optional)"), f.id, tx("A stable key of each item. Without it, title and date identify the item.")), field(tx("URL field (optional)"), f.url)),
+      row(field(tx("Publication date field (optional)"), f.published), field(tx("Last update field (optional)"), f.modified)),
+      row(
+        field(
+          tx("Event date field (optional)"),
+          f.eventDate,
+          tx("For events: the field with the event's date, or its first and last day (2026-12-19, 19 dicembre 2026, Sat, Dec 19 2026 - Sun, Dec 20 2026). The assistant can then list and count the events of a period."),
+        ),
+        field(tx("Event end field (optional)"), f.eventEnd, tx("When the API gives the event's last day in a field of its own.")),
       ),
-      field(tx("Event end field (optional)"), f.eventEnd, tx("When the API gives the event's last day in a field of its own.")),
-    ),
-    field(tx("Events page (optional)"), f.eventsUrl, tx("The site's page that lists all events: the assistant gives it when a period has more events than it lists.")),
-    field(
-      tx("Date order"),
-      f.dateOrder,
-      tx("How a date with the year last is read, e.g. 05/01/2026. ISO dates (2026-01-05) and Unix times are read either way. A date inside other text (Thu, 01/15/2026 - 11:40) is read when it is the only one there."),
-    ),
-    h("div", { class: "two" }, field(tx("Content format"), f.bodyFormat), field(tx("URL template (optional)"), f.urlTemplate, tx("For items without their own address, e.g. https://example.com/news/{{id}}."))),
-    field(tx("Document template (optional)"), f.template, tx("The document text, with {{field}} placeholders (dotted paths allowed); {{field|url}} reads a field as a link, without HTML. Empty: the title, then the content fields.")),
-    field(tx("Pagination"), f.pagination),
-    paramField,
-    sizeFields,
-    cursorField,
-    nextField,
+      field(tx("Events page (optional)"), f.eventsUrl, tx("The site's page that lists all events: the assistant gives it when a period has more events than it lists.")),
+      field(
+        tx("Date order"),
+        f.dateOrder,
+        tx("How a date with the year last is read, e.g. 05/01/2026. ISO dates (2026-01-05) and Unix times are read either way. A date inside other text (Thu, 01/15/2026 - 11:40) is read when it is the only one there."),
+      ),
+      row(field(tx("Content format"), f.bodyFormat), field(tx("URL template (optional)"), f.urlTemplate, tx("For items without their own address."))),
+      field(tx("Document template (optional)"), f.template, tx("The document text, with {{field}} placeholders (dotted paths allowed); {{field|url}} reads a field as a link, without HTML. Empty: the title, then the content fields.")),
+      field(tx("Pagination"), f.pagination),
+      paramField,
+      sizeFields,
+      cursorField,
+      nextField,
+    )),
     h("div", { class: "row" }, testBtn),
     out,
   );
   return {
     el,
     value,
+    /** Its «Advanced settings»: the source's own (how many items, how often) join it, so a form has one. */
+    more: fold.lastChild,
     /** Shown (and its required fields enforced) only for API sources. */
     show(on) {
       el.hidden = !on;
@@ -969,8 +1002,8 @@ function feedSettings(s, currentUrl) {
   const next = c.pagination?.type === "nextUrl" ? (c.pagination.nextPath ?? "") : s ? "" : "next";
   const input = (name, value, placeholder) => h("input", { name, class: "mono", value: value ?? "", placeholder });
   const f = {
-    headers: h("textarea", { name: "feed.headers", class: "mono", rows: 2, value: "", placeholder: c.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", c.headerNames.join(", ")) : '{ "X-Content-Feed-Key": "…" }' }),
-    itemsPath: input("feed.itemsPath", c.itemsPath ?? "items", tx("empty = the response is the list")),
+    headers: h("textarea", { name: "feed.headers", class: "mono", rows: 2, value: "", placeholder: '{ "X-Content-Feed-Key": "…" }' }),
+    itemsPath: input("feed.itemsPath", c.itemsPath ?? "items", "items"),
     text: input("feed.fields.text", fields.text ?? "title", "title"),
     language: input("feed.fields.language", fields.language ?? "lang", "lang"),
     rank: input("feed.fields.rank", fields.rank ?? "data.rank", "data.rank"),
@@ -1031,26 +1064,28 @@ function feedSettings(s, currentUrl) {
         }
       }),
   });
+  let fold;
   const el = h(
     "fieldset",
     { class: "box" },
     h("legend", { text: tx("Feed settings") }),
     h("p", { class: "muted small", style: "margin:0", text: tx("At most 100 items are read, by rank. An item shows only while the assistant's sources answer it. A feed that fails or answers an empty list keeps its last items for 7 days.") }),
-    field(
-      tx("Headers (JSON, stored encrypted)"),
-      f.headers,
-      c.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : tx("For example an access key. Never shown again after saving."),
-    ),
-    h("div", { class: "two" }, field(tx("Items path"), f.itemsPath), field(tx("Text field"), f.text, tx("The phrase visitors see."))),
-    h("div", { class: "two" }, field(tx("Language field"), f.language), field(tx("Language of items without one"), f.fallback, tx("Empty: the installation's language."))),
-    h("div", { class: "two" }, field(tx("Rank field"), f.rank, tx("Lower first. Empty: the order of the list.")), field(tx("Page field (optional)"), f.url, tx("The page people chose for it."))),
-    h("div", { class: "two" }, field(tx("ID field (optional)"), f.id), field(tx("Next page URL in the response"), f.nextPath, tx("Empty: one request."))),
+    field(tx("Headers (JSON, stored encrypted)"), f.headers, headersHint(c, tx("For example an access key. Never shown again after saving."))),
+    row(field(tx("Items path"), f.itemsPath, tx("Empty: the response is the list itself.")), field(tx("Text field"), f.text, tx("The phrase visitors see."))),
+    // Filled in for a content_feed feed: folded.
+    (fold = advanced(
+      row(field(tx("Language field"), f.language), field(tx("Language of items without one"), f.fallback, tx("Empty: the installation's language."))),
+      row(field(tx("Rank field"), f.rank, tx("Lower first. Empty: the order of the list.")), field(tx("Page field (optional)"), f.url, tx("The page people chose for it."))),
+      row(field(tx("ID field (optional)"), f.id), field(tx("Next page URL in the response"), f.nextPath, tx("Empty: one request."))),
+    )),
     h("div", { class: "row" }, testBtn),
     out,
   );
   return {
     el,
     value,
+    /** Its «Advanced settings»: the source's own (how many items, how often) join it, so a form has one. */
+    more: fold.lastChild,
     /** Shown (and its required field enforced) only for feeds. */
     show(on) {
       el.hidden = !on;
@@ -1207,7 +1242,7 @@ async function documentsDialog(s) {
 
   const f = {
     title: h("input", { name: "title", required: true, maxlength: 200 }),
-    url: h("input", { name: "url", type: "url", maxlength: 2048, placeholder: tx("optional") }),
+    url: h("input", { name: "url", type: "url", maxlength: 2048 }),
     content: h("textarea", { name: "content", required: true, rows: 8, placeholder: tx("Markdown or plain text") }),
   };
   const msg = h("div");
@@ -1231,7 +1266,7 @@ async function documentsDialog(s) {
                 }
               }),
           },
-          h("div", { class: "two" }, field(tx("Title"), f.title), field(tx("URL"), f.url)),
+          row(field(tx("Title"), f.title), field(tx("URL (optional)"), f.url)),
           field(tx("Content"), f.content),
           msg,
           h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save document") })),

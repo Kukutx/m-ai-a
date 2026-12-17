@@ -12,7 +12,8 @@ stays formal and plain.
 
 1. **Basics first; the rest under «Advanced settings», closed.** A form shows what most people fill in to get it
    working; settings with a good default, rare options and legal or technical details are folded under one
-   «Advanced settings» line with a chevron. It opens by itself when a field in it is wrong.
+   «Advanced settings» line with a chevron. It opens by itself when a field in it is wrong. A form has one such
+   section: when a part of it has its own (an API source's fields), the form's other folded settings go in that one.
    *Vercel's new-project form (build settings folded), Stripe's product form (more options folded); Bootstrap Italia's
    collapse.*
 2. **Fill in what the product knows.** A recommended choice is chosen, a name follows what was picked, a known price
@@ -33,8 +34,9 @@ stays formal and plain.
 6. **A line that must be seen is a note, not a value.** Something with consequences (data processed outside the EU) is
    said in the warning colour where the person decides, not only as the value of a list further down.
    *Stripe's and Vercel's inline callouts.*
-7. **A control that cannot be used says why, next to it.** A disabled choice carries its reason beside it, not in a
-   paragraph elsewhere. *GitHub's disabled options with their reason.*
+7. **A control that cannot be used says why, next to it.** A disabled choice carries its reason beside it (a tick
+   box under its text, an option of a list in its own line), not in a paragraph elsewhere; «?» may say more.
+   *GitHub's disabled options with their reason.*
 8. **A unit belongs to its control.** A currency or a unit sits at the control's end, in its frame, and is read with
    it. *Stripe's amount fields; Bootstrap's input group.*
 
