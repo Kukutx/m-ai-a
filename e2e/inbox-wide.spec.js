@@ -1547,3 +1547,79 @@ test("text typed at once after «Prendi in carico» lands whole in the reply box
     await drop(ids);
   }
 });
+
+test("«Segna come risolta» with nothing being written goes back to the list, which says «Richiesta risolta» with a link to it; with text being written the request stays open in Risolte; a resolved request's «Prendi in carico» is not the main green button; on a phone at 20 px and on a laptop", async ({ page }) => {
+  const w = made.widgets[6];
+  const ids = [];
+  for (let n = 0; n < 4; n++) ids.push(await withMessages(await oneRequest(w, (330 + n) * MIN, `Da risolvere ${n + 1}`), [Q, A]));
+  try {
+    await phoneAt(page, 20);
+    let n = 0;
+    for (const size of [
+      { width: 390, height: 844 },
+      { width: 1366, height: 768 },
+    ]) {
+      const what = `${size.width} × ${size.height}`;
+      if (size.width > 900) await textAt(page, 16);
+      await page.setViewportSize(size);
+      // Nothing written: back to the list.
+      const cid = ids[n++];
+      const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
+      await shown.getByRole("button", { name: "Segna come risolta" }).click();
+      await expect(page, what).toHaveURL(new RegExp(`#/inbox\\?tab=waiting&site=${w.id}$`));
+      const note = page.locator("section.page:not(.pending):not([aria-busy]) .ib-resolved");
+      await expect(note, what).toHaveText(`Richiesta risolta: Da risolvere ${n}. Apri`);
+      await note.getByRole("link", { name: "Apri" }).click();
+      const opened = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=resolved&c=${cid}"]`);
+      await expect(opened.locator(".ib-head-top .ib-main"), what).toHaveText("Prendi in carico");
+      await expect(opened.locator(".ib-head-top .ib-main"), what).not.toHaveClass(/\bprimary\b/);
+      // Something written: the request stays open, in Risolte, with it.
+      const other = ids[n++];
+      const second = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${other}`);
+      await second.locator(".ib-input").fill("Testo da tenere");
+      await second.getByRole("button", { name: "Segna come risolta" }).click();
+      const kept = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=resolved&site=${w.id}&c=${other}"]`);
+      await expect(kept.locator(".ib-input"), what).toHaveValue("Testo da tenere");
+      await kept.locator(".ib-input").fill("");
+    }
+  } finally {
+    await drop(ids);
+  }
+});
+
+test("written, taken over, left without saving and opened again before the answer: what is written in the request opened again stays, not what was given up", async ({ page }) => {
+  const w = made.widgets[6];
+  const cid = await withMessages(await oneRequest(w, 340 * MIN, "Bozza lasciata e riaperta"), [Q, A]);
+  try {
+    await phoneAt(page, 16);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const hash = `#/inbox?tab=waiting&site=${w.id}&c=${cid}`;
+    const shown = await inboxAt(page, hash);
+    const assign = `**/v1/admin/conversations/${cid}/assign`;
+    let answered;
+    const done = new Promise((r) => (answered = r));
+    await page.route(assign, async (route) => {
+      await new Promise((r) => setTimeout(r, 3500));
+      await route.continue();
+      answered();
+    });
+    await shown.locator(".ib-input").fill("Bozza vecchia");
+    await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
+    await shown.locator('.ib-view[data-view="resolved"]').click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Esci senza salvare" }).click();
+    await expect(page).toHaveURL(/tab=resolved&site=[^&]+$/);
+    await page.evaluate((h) => (location.hash = h), hash);
+    const again = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="${hash}"]`);
+    await again.locator(".ib-input").click();
+    await page.keyboard.type("Nuovo testo");
+    await done;
+    await page.unroute(assign);
+    const mine = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=mine&site=${w.id}&c=${cid}"]`);
+    await expect(mine.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta");
+    await expect(mine.locator(".ib-input")).toHaveValue("Nuovo testo");
+    await expect(mine.locator(".ib-input")).toBeFocused();
+    await mine.locator(".ib-input").fill("");
+  } finally {
+    await drop([cid]);
+  }
+});

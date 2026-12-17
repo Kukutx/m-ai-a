@@ -176,6 +176,8 @@ const wantFocus = (to) => (focusNext = { to, at: Date.now() });
  * stays where it was read (redraw). Taken by the very next drawing of the Inbox, for that request only.
  */
 let carried = null;
+// A request just resolved from its page (redraw): said once above the list the person is back in, with a way to it.
+let resolvedNote = null;
 let lastFocused = null;
 document.addEventListener("focusin", (e) => (lastFocused = e.target));
 // Someone else signs in in this tab: the Inbox opens for them as for anyone new (filters closed, the channels' order set
@@ -294,6 +296,8 @@ export async function inbox(main) {
   // Only the drawing that follows one's own action keeps what was written (redraw); any later one starts afresh.
   const carry = carried;
   carried = null;
+  const resolved = resolvedNote;
+  resolvedNote = null;
   await adoptBrowserName();
   const params = new URLSearchParams(location.hash.split("?")[1] ?? "");
   const tab = params.get("tab") ?? "waiting";
@@ -679,6 +683,9 @@ export async function inbox(main) {
       filters,
       ...present(outsideHoursBanner(hoursView)),
       bulkBar,
+      resolved
+        ? h("div", { class: "notice ok ib-resolved", role: "status" }, h("span", { dir: "auto", text: tx("Request resolved: {0}.", resolved.title) }), " ", h("a", { href: `#/inbox?${new URLSearchParams({ tab: "resolved", c: resolved.id })}`, text: tx("Open") }))
+        : null,
     ),
     list,
     more,
@@ -789,7 +796,7 @@ export async function inbox(main) {
       return null;
     });
     // Not one this person can open (another site's, or deleted): said where it would be, with the list kept.
-    if (conv) await conversationPane(pane, openId, conv, canReply, { src, siteName, back: () => go({ c: null }), follow: (next, quiet) => go({ tab: next ?? view.id }, quiet), carried: carry?.id === openId ? carry : null });
+    if (conv) await conversationPane(pane, openId, conv, canReply, { src, siteName, back: () => go({ c: null }), follow: (next, quiet) => go({ tab: next ?? view.id }, quiet), toList: () => go({ c: null }, true), carried: carry?.id === openId ? carry : null });
     else
       pane.append(
         h(
@@ -1242,21 +1249,33 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
    * drawn again and the person stays there. A dialog opened meanwhile (the name, say) is finished first: the page changes
    * once it closes, not under it.
    */
-  const redraw = (nextTab) => {
+  const redraw = (nextTab, toList = false) => {
     const [where, query] = location.hash.split("?");
-    if (where !== "#/inbox" || new URLSearchParams(query ?? "").get("c") !== id) return;
+    if (where !== "#/inbox" || new URLSearchParams(query ?? "").get("c") !== id) {
+      // Not for the request the person went to.
+      if (focusNext?.to === "reply") focusNext = null;
+      return;
+    }
     const dialog = document.querySelector("dialog[open]");
-    if (dialog) return dialog.addEventListener("close", () => redraw(nextTab), { once: true });
-    carried = { id, from: form ? input : null, toFill, anchor: () => anchor };
+    if (dialog) return dialog.addEventListener("close", () => redraw(nextTab, toList), { once: true });
+    // Left and opened again meanwhile: what is written is in the reply box on screen now, not in this one.
+    const shown = pane.isConnected ? input : document.querySelector(`main > .page[data-route="${CSS.escape(location.hash)}"] .ib-pane .ib-input`);
+    // Resolved with nothing being written: back to the list, which says so (resolvedNote).
+    if (toList && !shown?.value.trim()) {
+      resolvedNote = { id, title: titleText(state) };
+      ctx.toList();
+      return route();
+    }
+    carried = { id, from: form ? shown : null, toFill: pane.isConnected ? toFill : [], anchor: pane.isConnected ? () => anchor : null };
     ctx.follow(nextTab, true);
     route();
   };
-  const act = async (fn, nextTab) => {
+  const act = async (fn, nextTab, toList = false) => {
     try {
       // False: the person chose not to go on.
       if ((await fn()) === false) return;
       checkWaitingNow();
-      redraw(nextTab);
+      redraw(nextTab, toList);
     } catch (err) {
       showError(errorText(err));
     }
@@ -1350,7 +1369,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // its cursor when the request is drawn again (redraw).
   const takeButton = () =>
     h("button", {
-      class: "btn primary",
+      // Resolved: taken over again only to reopen it, not the step it waits for.
+      class: state?.handoffResolvedAt && !human ? "btn" : "btn primary",
       type: "button",
       text: tx("Take over"),
       onclick: (e) => {
@@ -1358,7 +1378,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         return busy(e.currentTarget, () => act(async () => ((await takeOver()) === false ? false : wantFocus("reply")), "mine"));
       },
     });
-  const resolveButton = () => h("button", { class: "btn", type: "button", text: tx("Resolve"), title: tx("The request is closed."), onclick: (e) => busy(e.currentTarget, () => act(() => api("POST", `/conversations/${id}/release`, { resolve: true }), "resolved")) });
+  const resolveButton = () => h("button", { class: "btn", type: "button", text: tx("Resolve"), title: tx("The request is closed."), onclick: (e) => busy(e.currentTarget, () => act(() => api("POST", `/conversations/${id}/release`, { resolve: true }), "resolved", true)) });
   const handBackButton = () =>
     h("button", {
       class: "btn",
@@ -1605,7 +1625,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       if (lastFocused === from) input.focus({ preventScroll: true });
       input.setSelectionRange(from.selectionStart, from.selectionEnd, from.selectionDirection);
     }
-    if (kept) anchor = kept.anchor();
+    if (kept?.anchor) anchor = kept.anchor();
     toAnchor();
   };
   if (ready()) place();

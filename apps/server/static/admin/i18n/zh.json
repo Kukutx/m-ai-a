@@ -2876,6 +2876,7 @@
 "The person has not written since the team's last reply. Draft a follow-up message anyway?": "对方在团队上次回复后还没有写新内容。仍要起草一条后续消息吗？",
 "Anonymous person": "匿名用户",
 "A person asks to talk to someone on the team": "对方要求联系工作人员",
+"Request resolved: {0}.": "请求已解决：{0}。",
 "Team name people see": "对方看到的团队名称",
 "What people wrote": "对方的原话",
 "Knowledge gaps, top questions and rated answers quote what people wrote, so they are shown only to roles that can read conversations. The figures on this page include them.": "知识库缺口、热门问题和被评价的回答会引用对方的原话，因此只对可以查看对话的角色显示。本页的数字已包含这些内容。",
