@@ -30,7 +30,8 @@ import { listMcpServers } from "../mcp/servers.js";
 import { listConnections } from "../models/connections.js";
 import { availabilityOf, dayOf } from "../models/expiry.js";
 import { modelKey, type ModelRegistry } from "../models/registry.js";
-import { auxAlias } from "../runs/assist.js";
+import { auxAlias, helperModels } from "../runs/assist.js";
+import { officialSearchAlias } from "../runs/officialSearch.js";
 import { ANSWER_MAX_OUTPUT_TOKENS } from "../runs/executor.js";
 import { templateById } from "../templates/assistants.js";
 import { FEED_KEEP_DAYS } from "../suggestions/feed.js";
@@ -213,6 +214,7 @@ export async function contexts(
       sources: sources.filter((x) => a.source_ids.includes(x.id)).map(readinessSource),
       languageModel: models.hasLanguageModel(a.model_alias),
       writers,
+      ...(officialOn(a) ? { officialSearch: officialSearchState(configured, a.model_alias) } : {}),
       writerKeys: [...new Set(configured.writers(a.model_alias).map((m) => m.key))].sort(),
       firstModel: named(models.firstModel(a.model_alias)),
       connections: writers.flatMap((m) => (m.connected && conns.has(m.id) ? [conns.get(m.id)!.conn] : [])),
@@ -315,6 +317,7 @@ function contextOf(
     sources: ReadinessContext["sources"];
     languageModel: boolean;
     writers: ReadinessContext["writers"];
+    officialSearch?: ReadinessContext["officialSearch"];
     writerKeys: string[];
     firstModel: ReadinessContext["firstModel"];
     connections: ReadinessContext["connections"];
@@ -386,6 +389,7 @@ function contextOf(
     sources: x.sources,
     languageModel: x.languageModel,
     writers: x.writers,
+    ...(x.officialSearch ? { officialSearch: x.officialSearch } : {}),
     writerKeys: x.writerKeys,
     firstModel: x.firstModel,
     connections: x.connections,
@@ -446,18 +450,28 @@ export function feedOf(sources: readonly Pick<SourceRow, "id" | "name" | "type" 
 const filled = (text: string | null | undefined) => !!text?.trim();
 
 /**
- * The assistant's versions (its texts and handoff messages in other languages), each with the main texts it has none
- * of, as the console counts them: those set (the handoff texts while handoff is on), but the refusal and handoff
- * messages only when written by an admin (a built-in or template text reaches each visitor in their language).
- * A version without typed suggested questions has some when `suggests` its language: the widget shows feed or
- * verified-answer items there.
+ * Whether an assistant's search of official websites can run, as the answers decide it (officialSearchAlias), on the
+ * models as configured (`models.asConfigured()`): a model paused or down after failures does not open the item.
  */
+export function officialSearchState(models: ModelRegistry, alias: string): NonNullable<ReadinessContext["officialSearch"]> {
+  if (models.dataLimit(alias) !== "external") return "private";
+  const aux = auxAlias(models, alias);
+  return officialSearchAlias(helperModels(models, alias, aux), alias, aux) ? "ready" : "no_search_model";
+}
+
 /** The assistant searches official websites (1.0.50): on, with websites listed (as the answers offer the tool). */
 export function officialOn(a: AssistantRow): boolean {
   const o = officialSourcesOf(a);
   return o.enabled && o.domains.length > 0;
 }
 
+/**
+ * The assistant's versions (its texts and handoff messages in other languages), each with the main texts it has none
+ * of, as the console counts them: those set (the handoff texts while handoff is on), but the refusal and handoff
+ * messages only when written by an admin (a built-in or template text reaches each visitor in their language).
+ * A version without typed suggested questions has some when `suggests` its language: the widget shows feed or
+ * verified-answer items there.
+ */
 export function assistantVersions(a: AssistantRow, suggests: (language: string) => boolean = () => false): Record<string, ReadinessVersion> {
   const texts = assistantTextsOf(a);
   const messages = Object.fromEntries(Object.entries(a.handoff.messages ?? {}).filter(([, m]) => filled(m)));

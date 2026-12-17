@@ -19,13 +19,13 @@ import { FetchBlockedError, type FetchedDocument } from "../src/knowledge/safeFe
 import { createLogger } from "../src/lib/log.js";
 import { AnthropicChat, webResultsOf } from "../src/models/anthropic.js";
 import { ModelRegistry } from "../src/models/registry.js";
-import { WebSearchFailed, type ChatChunk, type ChatModel, type ChatRequest, type SourcePassage, type WebResult, type WebSearchRequest } from "../src/models/types.js";
+import { ModelError, WebSearchFailed, type ChatChunk, type ChatModel, type ChatRequest, type SourcePassage, type WebResult, type WebSearchRequest } from "../src/models/types.js";
 import { countryOfDomains, OFFICIAL_TOOL, officialNote, officialSearch, officialSearchAlias, officialToolDef, searchWords, takeOfficialSearch } from "../src/runs/officialSearch.js";
 import { metrics } from "../src/lib/metrics.js";
 import { messages } from "../src/i18n/messages.js";
 import { buildSystemPrompt, sourcesBlock, toCitation } from "../src/runs/prompt.js";
 import { createServices } from "../src/services.js";
-import { contexts as readinessContexts } from "../src/readiness/readiness.js";
+import { officialSearchState, contexts as readinessContexts } from "../src/readiness/readiness.js";
 import { refusedDomains } from "../src/assistants/refs.js";
 
 const CIE_URL = "https://www.interno.gov.it/it/temi/cittadinanza-e-altri-diritti-civili/carta-identita-elettronica";
@@ -350,6 +350,33 @@ describe("which models search", () => {
     expect(officialSearchAlias(models, "private", "fast")).toBeNull();
     expect(officialSearchAlias(models, "standard", "fast")).toBe("fast");
     expect(officialSearchAlias(models, "standard", "standard")).toBe("standard");
+  });
+
+  it("tells readiness that a model that searches is set up, also while it fails or is paused", async () => {
+    for (const circuit of [undefined, { failures: 1, cooldownMs: 60_000 }]) {
+      const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } }, circuit ? { circuit } : {});
+      const failing: ChatModel = {
+        ...searcher("cloud", false),
+        async *stream(): AsyncIterable<ChatChunk> {
+          throw new ModelError("the model server answered 500", true, 500);
+        },
+      };
+      models.register(failing, ["standard"]);
+      expect(officialSearchState(models.asConfigured(), "standard")).toBe("ready");
+      expect(await models.complete("standard", { system: "s", prompt: "p", maxOutputTokens: 5 })).toBeNull();
+      // The answers skip it until a call succeeds; readiness looks at what is set up.
+      expect(models.canWebSearch("standard"), JSON.stringify(circuit)).toBe(false);
+      expect(officialSearchState(models.asConfigured(), "standard"), JSON.stringify(circuit)).toBe("ready");
+    }
+  });
+
+  it("tells readiness when the assistant's data is kept private, and when no model searches", () => {
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [], private: [], fast: [] } });
+    models.register(searcher("cloud", false), ["standard"]);
+    models.register({ id: "plain", provider: "test", model: "plain", available: () => true, async *stream() {} } as ChatModel, ["fast"]);
+    expect(officialSearchState(models.asConfigured(), "private")).toBe("private");
+    expect(officialSearchState(models.asConfigured(), "standard")).toBe("ready");
+    expect(officialSearchState(models.asConfigured(), "fast")).toBe("no_search_model");
   });
 
   it("offers nothing without a model that searches", () => {
@@ -945,14 +972,18 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     const tenantId = (await sql<{ id: string }[]>`SELECT id FROM tenants LIMIT 1`)[0]!.id;
     const deps = { sql, models: s.models, defaultRetentionDays: 0, warnDays: 30, evalPassPercent: 80 };
     const assistantOf = async () => (await readinessContexts(deps, tenantId, { widgetId }))[0]!.ctx.assistant;
+    const searchOf = async () => (await readinessContexts(deps, tenantId, { widgetId }))[0]!.ctx.officialSearch;
     for (const off of [{ enabled: false, domains: [] }, { enabled: false, domains: ["interno.gov.it"] }, { enabled: true, domains: [] }]) {
       await setOfficial(off);
       const a = await assistantOf();
       expect(Object.keys(a), JSON.stringify(off)).not.toContain("officialSources");
       expect(JSON.stringify(a)).not.toContain("officialSources");
+      // Nor is its readiness item worked out.
+      expect(await searchOf(), JSON.stringify(off)).toBeUndefined();
     }
     await setOfficial({ enabled: true, domains: ["interno.gov.it"] });
     expect((await assistantOf()).officialSources).toBe(true);
+    expect(await searchOf()).toBe("ready");
   });
 
   it("opens the data-protection review again while it is on, and only then", async () => {

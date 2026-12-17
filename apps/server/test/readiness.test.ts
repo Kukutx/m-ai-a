@@ -117,6 +117,17 @@ describe("readiness checks", () => {
     expect(item(ready({ retentionDays: null }), "retention", new Map([["retention", confirmation]]))!.state).toBe("todo");
   });
 
+  it("official websites: said when no model of the assistant can search them, or its data is kept private", () => {
+    // Off: nothing to say.
+    expect(state(ready(), "official_sources")).toBe("absent");
+    expect(state(ready({ officialSearch: "ready" }), "official_sources")).toBe("ok:");
+    const open = item(ready({ officialSearch: "no_search_model" }), "official_sources")!;
+    expect([open.state, open.reason, open.severity, open.params, open.fix]).toEqual(["todo", "no_search_model", "advice", { alias: "standard" }, { page: "assistants", id: "ast_1" }]);
+    expect(state(ready({ officialSearch: "private" }), "official_sources")).toBe("todo:private");
+    // With quotes only the model item says it already.
+    expect(state(ready({ officialSearch: "no_search_model", languageModel: false }), "official_sources")).toBe("absent");
+  });
+
   it("privacy notice and retention", () => {
     expect(state(ready({ widget: { ...ready().widget, id: "w", allowedOrigins: [ORIGIN], privacyUrl: null } }), "privacy_notice")).toBe("todo:missing");
     expect(state(ready({ retentionDays: null }), "retention")).toBe("todo:forever");

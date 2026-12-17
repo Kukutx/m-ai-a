@@ -91,8 +91,10 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   stays available for answers. `ga_official_searches_total` counts the searches of visitors (not of previews and
   evaluations) by `outcome`: `searched`, `no_results`, `failed`, `limit`. Previews and evaluations search too, on a daily count of their own, so tests never use up the
   visitors' searches.
-- **Which models.** Models with a web search (today Anthropic's, also when connected in the console); with none, the
-  tool is not offered. Never for the `private` alias: the search words would reach a search engine. Its tokens count
+- **Which models.** Models with a web search (today Anthropic's own API, also when connected in the console; not Claude
+  on AWS Bedrock, which has no web search tool); with none, the tool is not offered, and the readiness check gives
+  advice while the setting is on (`official_sources`). Whether another search engine (one in the EU, say) takes its
+  place there is for whoever runs the service to decide. Never for the `private` alias: the search words would reach a search engine. Its tokens count
   in the run's totals and the daily budget like a helper call's.
 - **Cost.** A search is one short call of the searching model plus the provider's search fee (Anthropic: 10 USD per
   1,000 searches at the time of writing), and the passages are read by the answer as tokens (about 2,500 at most).
