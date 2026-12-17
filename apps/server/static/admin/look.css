@@ -187,11 +187,10 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
 @media (min-width:901px){
   .ib-head-top h2{flex-basis:8em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 }
-/* A narrow phone: the request's title has the first row, on up to two lines beside the way back; its main button the
-   second row, at the left, so it never squeezes the title to a word. */
+/* A narrow phone: the request's title has the first row to itself beside the way back (one line, cut at its end; «Show
+   all» shows it whole), its main button the second row, at the left, so the title is never squeezed to a word. */
 @media (max-width:480px){
-  .ib-head-top{flex-wrap:wrap;align-items:flex-start;row-gap:6px;padding-bottom:8px}
-  .ib-head-top h2{flex:1 1 0;margin-top:5px;white-space:normal;text-overflow:clip;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+  .ib-head-top{flex-wrap:wrap;row-gap:6px;padding-bottom:8px}
   .ib-head-top>.ib-actions{flex:1 0 100%;max-width:none;align-items:flex-start;margin-inline-start:8px}
   .ib-head-top .ib-buttons{justify-content:flex-start}
 }
