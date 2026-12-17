@@ -1,5 +1,5 @@
 /**
- * The documents of a source, 500 at a time, with a filter by title, and a way to delete one (views/knowledge.js
+ * The documents of a source, 500 at a time, with a search by title, and a way to delete one (views/knowledge.js
  * documentsDialog). A source filled by hand also takes a document written here: one with the same title replaces it.
  */
 import * as React from "react";
@@ -8,12 +8,12 @@ import type { KnowledgeDocument, KnowledgeSource } from "@m-ai-a/protocol";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Input } from "@m-ai-a/ui/components/input";
-import { Label } from "@m-ai-a/ui/components/label";
+import { InputGroup } from "@m-ai-a/ui/components/input-group";
 import { Separator } from "@m-ai-a/ui/components/separator";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { ExternalLink, Trash2 } from "lucide-react";
+import { ExternalLink, Search, Trash2 } from "lucide-react";
 import { formats } from "../../format";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
@@ -55,8 +55,8 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
   const total = more ? Math.max(s.documentCount, all.length) : all.length;
   const count = more
     ? total > all.length
-      ? t("Showing {0} of {1} documents; the filter looks only at the ones shown.", f.num(all.length), f.num(total))
-      : t("Showing the first {0} documents; the filter looks only at the ones shown.", f.num(all.length))
+      ? t("Showing {0} of {1} documents; the search looks only at the ones shown.", f.num(all.length), f.num(total))
+      : t("Showing the first {0} documents; the search looks only at the ones shown.", f.num(all.length))
     : q
       ? t("{0} of {1} documents match.", f.num(shown.length), f.num(all.length))
       : "";
@@ -94,10 +94,10 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
           ) : (
             <div className="flex flex-col gap-3">
               {all.length ? (
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="documents-filter">{t("Filter by title")}</Label>
-                  <Input id="documents-filter" type="search" className="sm:max-w-80" value={filter} onChange={(e) => setFilter(e.target.value)} />
-                </div>
+                // The search of a list, as Conversations' and the answers' (GitHub's and Linear's lists): a magnifier.
+                <InputGroup icon={<Search />} className="sm:w-72">
+                  <Input type="search" aria-label={t("Search by title")} placeholder={t("Search…")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+                </InputGroup>
               ) : (
                 <p className="text-muted-foreground">{t("No documents.")}</p>
               )}

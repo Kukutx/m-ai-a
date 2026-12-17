@@ -222,7 +222,7 @@ test.describe("Knowledge, computer", () => {
     }
   });
 
-  test("documents: write one into a source filled by hand, filter, delete it; the focus stays in the dialog", async ({ page }) => {
+  test("documents: write one into a source filled by hand, search, delete it; the focus stays in the dialog", async ({ page }) => {
     await openKnowledge(page);
     const row = sourceRow(page, "Getting started (demo)");
     await row.getByRole("button", { name: "Documents" }).click();
@@ -232,7 +232,7 @@ test.describe("Knowledge, computer", () => {
     await dialog.getByLabel("Content").fill("Opening hours of the e2e office: always.");
     await dialog.getByRole("button", { name: "Save document" }).click();
     await expect(dialog.getByText("Saved.")).toBeVisible();
-    await dialog.getByLabel("Filter by title").fill("e2e pushed");
+    await dialog.getByRole("searchbox", { name: "Search by title" }).fill("e2e pushed");
     await expect(dialog.getByText(/^1 of \d+ documents match\.$/)).toBeVisible();
     await expectScreenOk(page);
     await dialog.getByRole("button", { name: "Delete E2E pushed document" }).click();
