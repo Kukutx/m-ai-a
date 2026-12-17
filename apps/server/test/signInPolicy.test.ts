@@ -126,7 +126,12 @@ describe.skipIf(!DB)("sign-in policy (postgres)", () => {
     expect(t.mail.to(other.email)).toHaveLength(1);
     expect(t.mail.to(admin.email)).toHaveLength(0);
     expect(t.mail.to(other.email)[0]!.text).toContain(`By: ${owner.email}`);
-    const [entry] = await t.sql<{ action: string; changes: any }[]>`SELECT action, changes FROM audit_log WHERE action = 'sign-in-policy.upsert'`;
+    // The same policy saved again: no notice.
+    t.mail.sent = [];
+    expect((await put(owner.token, { preset: "strict" })).status).toBe(200);
+    await backgroundIdle();
+    expect(t.mail.sent).toEqual([]);
+    const [entry] = await t.sql<{ action: string; changes: any }[]>`SELECT action, changes FROM audit_log WHERE action = 'sign-in-policy.upsert' ORDER BY at LIMIT 1`;
     expect(entry?.changes).toEqual({ preset: "strict" });
   });
 

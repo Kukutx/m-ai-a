@@ -65,7 +65,7 @@ export function signInPolicyRoutes(app: Hono<AppEnv>, s: Services): void {
       }
       const tenantId = c.get("tenantId");
       const who = await changer(c);
-      const { after } = await sql.begin(async (tx) => {
+      const { before, after, chosenBefore } = await sql.begin(async (tx) => {
         // Who signs in, and how, changes: confirmed again on a session in the browser's cookie, after the role check.
         await c.get("confirm")?.("settings.sign-in-policy", tx);
         return changeSignInPolicy(tx, cfg, tenantId, body, who);
@@ -73,7 +73,10 @@ export function signInPolicyRoutes(app: Hono<AppEnv>, s: Services): void {
       const by: NoticeActor =
         actor.type === "user" ? { type: "user", email: actor.email ?? actor.name ?? actor.id } : { type: "api_key", prefix: (await keyPrefix(actor.id)) ?? "?" };
       const { preset, ...rules } = after;
-      notifyOwners(s, tenantId, { kind: "sign-in-policy", preset, rules }, by);
+      // The same policy saved again changes nothing: no notice.
+      if (!chosenBefore || JSON.stringify(Object.entries(before).sort()) !== JSON.stringify(Object.entries(after).sort())) {
+        notifyOwners(s, tenantId, { kind: "sign-in-policy", preset, rules }, by);
+      }
       return c.json((await signInPolicyView(sql, cfg, tenantId))!);
     });
 
