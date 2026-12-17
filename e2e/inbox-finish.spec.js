@@ -2,7 +2,7 @@
 // handles a request is said, a request that comes in is shown, «/word» is held once and then sent as typed, and what
 // the review asked to keep tested is.
 import { randomBytes } from "node:crypto";
-import { expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 const MIN = 60_000;
 const id = (prefix) => `${prefix}_E2EFIN${randomBytes(8).toString("hex").toUpperCase()}`;
@@ -218,6 +218,8 @@ test("a reply that is only «/word» is held once (the list says why, «Gestisci
     await expect(shown.locator(".ib-thread .ib-msg.person").last()).toContainText("/zzservizi");
     // Changed after being held: held again.
     sent.length = 0;
+    // The browser logs the failed load (sometimes): expected here.
+    allowConsoleError(page, /status of 500 .*\/v1\/admin\/saved-replies/);
     await page.route("**/v1/admin/saved-replies*", (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "x" } } }));
     const hash = `#/inbox?tab=waiting&site=${w.id}&c=${ids[1]}`;
     await inboxAt(page, hash);
