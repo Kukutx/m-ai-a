@@ -829,7 +829,7 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 /* A short line with its details behind «?» (helpLine); the details open under it. */
 .help-block{margin:0 0 12px}
 /* Notes that read as one block (what a dialog hid, and what to check): no gap between them. */
-.notes{display:grid;gap:4px}.notes>p{margin:0}
+.notes{display:grid;gap:4px}.notes>p{margin:0}.notes>.caution{color:var(--warn)}
 .help-block>p{margin:0}
 .help-block>.help-text{margin-top:4px}
 .help-block>p.check-hint{margin:2px 0 0 24px}

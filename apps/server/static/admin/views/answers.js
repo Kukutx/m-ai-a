@@ -296,7 +296,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   // Names and postal addresses are not recognised: the person checks them.
   const checkNote = conversationId ? h("p", { class: "small muted", text: tx("Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden. Check names, addresses, birth dates and ID numbers yourself.") }) : null;
   // Too long to read in full: what was not read is not hidden either.
-  const partialNote = h("p", { class: "small", role: "status", tabindex: "-1", text: tx("The conversation is too long to check in full: check e-mails and numbers too."), hidden: !shown?.partial });
+  const partialNote = h("p", { class: "small caution", role: "status", tabindex: "-1", text: tx("The conversation is too long to check in full: check e-mails and numbers too."), hidden: !shown?.partial });
   // The source's answers: a question it already answers starts from its saved answer (unless an answer was typed).
   let read = { sourceId: null, list: [] };
   let typed = false;
