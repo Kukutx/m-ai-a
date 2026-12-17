@@ -109,19 +109,31 @@ AI model.
 call**, and reports the time to the first text and to the end, the model
 alias, the sources and the start of the answer. Without a language model the
 server answers with passages from the sources (quotes-only mode), which is
-supported: the line is a `WARN` that starts with `quotes-only mode: no AI
-model connected` and always ends with
-`[no AI model answered, only quotes from the sources]`, in that wording, for
-scripts that look for it. Each hint names the setting or the console page to
-change, so the check needs no other file. A widget for signed-in users
-only needs `--user-token` with a token signed for a test user
+supported: the line is a `WARN` that, in English, starts with `quotes-only
+mode: no AI model connected`, and in every language ends with
+`[no AI model answered, only quotes from the sources]`, in English and in that
+wording, for scripts that look for it. Each hint names the setting or the
+console page to change, so the check needs no other file. A widget for
+signed-in users only needs `--user-token` with a token signed for a test user
 ([identity](identity.md)). The options can also be set as environment
 variables: `SMOKE_URL`, `SMOKE_WIDGET`, `SMOKE_ORIGIN`, `SMOKE_ASK`,
 `SMOKE_USER_TOKEN` (better there than on the command line), `SMOKE_LOADER`
 (where the site loads `loader.js` from, if a CDN serves it), `SMOKE_TIMEOUT`
-(seconds per request, default 10) and `SMOKE_JSON=1`. Node.js does not trust
-a certificate from your organization's own authority: run the check with
-`NODE_EXTRA_CA_CERTS=<authority>.pem`.
+(seconds per request, default 10), `SMOKE_JSON=1` and `SMOKE_LANG`. Node.js
+does not trust a certificate from your organization's own authority: run the
+check with `NODE_EXTRA_CA_CERTS=<authority>.pem`.
+
+The check speaks Italian or English: `--lang it` or `--lang en`
+(`SMOKE_LANG`), otherwise the computer's language (`LC_ALL`, `LC_MESSAGES`,
+`LANG`, then the system's, which is what counts on Windows): Italian when it
+is Italian, English for any other. The lines, the hints and the help change;
+the hints name the console's places with the labels the classic console shows
+in that language (for example **Configurazione → Modelli di IA**, **Widget →
+Modifica → Siti autorizzati**). The status words (`OK`, `WARN`, `FAIL`,
+`SKIP`) and the exit status are the same in every language, and so are the
+`--json` field names, `id`, `title`, `status` and `data`: only `message` and
+`hint` follow the language. A monitoring job that reads the messages passes
+`--lang en`, so it does not depend on the computer it runs on.
 
 ## Scaling
 

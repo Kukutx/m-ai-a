@@ -3,7 +3,8 @@
  * the schema is dropped and recreated): all OK on a correct setup, and the problems it must find,
  * made by a widget open to any site and by proxies with common mistakes (buffering, CORS, admin API,
  * widget files). Answers come from a stand-in model, never a cloud one. Its plain-words helpers are
- * tested without a database.
+ * tested without a database. Runs are in English unless a test asks for Italian, whatever this
+ * computer's language.
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -17,7 +18,19 @@ import { SignJWT } from "jose";
 import { pino } from "pino";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { addressFinding, addressKind, appFileName, burst, httpsFinding, networkProblem, QUOTES_ONLY_MARKER, readOptions } from "../../../scripts/smoke.mjs";
+import {
+  addressFinding,
+  addressKind,
+  appFileName,
+  burst,
+  chooseLanguage,
+  httpsFinding,
+  LANGUAGES,
+  MESSAGES,
+  networkProblem,
+  QUOTES_ONLY_MARKER,
+  readOptions,
+} from "../../../scripts/smoke.mjs";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import type { Sql } from "../src/db/pool.js";
@@ -80,11 +93,11 @@ interface Run {
 }
 type Check = { id: string; status: string; message: string; hint?: string; data?: Record<string, any> };
 
-/** Runs the script as an operator would, without SMOKE_* variables from this shell. */
+/** Runs the script as an operator would, without SMOKE_* variables from this shell: in English unless `--lang` or `env` says otherwise. */
 function smoke(args: string[], env: Record<string, string> = {}): Promise<Run> {
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("SMOKE_")));
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [SCRIPT, ...args], { env: { ...clean, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [SCRIPT, ...args], { env: { ...clean, SMOKE_LANG: "en", ...env }, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     let err = "";
     child.stdout.on("data", (d) => (out += d));
@@ -275,6 +288,31 @@ describe.skipIf(!DB)("deployment check (postgres)", () => {
     expect(await conversations()).toBe(0);
   });
 
+  it("speaks Italian with --lang it: the same checks, statuses and data fields, Italian lines", async () => {
+    const en = checks(await smoke([base, ...site(widget), "--json"]));
+    const json = await smoke([base, ...site(widget), "--json", "--lang", "it"]);
+    expect(json.code, json.out + json.err).toBe(0);
+    const ita = checks(json);
+    expect(Object.keys(ita)).toEqual(Object.keys(en));
+    for (const [id, check] of Object.entries(en)) {
+      expect(ita[id]!.status, id).toBe(check.status);
+      expect(ita[id]!.title, id).toBe(check.title);
+      expect(Object.keys(ita[id]!.data ?? {}), id).toEqual(Object.keys(check.data ?? {}));
+    }
+    expect(ita.metrics!.message).toBe("/metrics richiede METRICS_TOKEN");
+    expect(ita["widget-files"]!.message).toBe(`loader.js (in cache 5 min) e ${APP} si caricano su altri siti`);
+
+    // The computer's language when nothing is asked for.
+    const text = await smoke([base, ...site(widget)], { SMOKE_LANG: "", LC_ALL: "it_IT.UTF-8" });
+    expect(text.code, text.out + text.err).toBe(0);
+    expect(text.out).toMatch(/^Controllo dell'installazione m-ai-a su http:\/\/127\.0\.0\.1:\d+, widget wgt_\w+ su https:\/\/www\.example\.com$/m);
+    expect(text.out).toMatch(/^OK {4}Server {16}la versione \d+\.\d+\.\d+ risponde, database raggiungibile$/m);
+    expect(text.out).toMatch(/^OK {4}Configurazione widget https:\/\/www\.example\.com è autorizzato; assistente "Sportello", aperto a tutti i visitatori$/m);
+    expect(text.out).toMatch(/^OK {4}Altri siti {12}un sito non presente in Siti autorizzati viene rifiutato \(403\)$/m);
+    expect(text.out).toMatch(/^Esito: tutti i controlli superati\.$/m);
+    expect(text.out).not.toMatch(/FAIL|WARN|Result:/);
+  });
+
   it("asks one question with --ask and reports how the answer streamed", async () => {
     const r = await smoke([base, "--json"], { SMOKE_ASK: QUESTION, SMOKE_WIDGET: widget, SMOKE_ORIGIN: SITE });
     expect(r.code, r.out + r.err).toBe(0);
@@ -303,6 +341,12 @@ describe.skipIf(!DB)("deployment check (postgres)", () => {
     const text = await smoke([base, ...site(quotesWidget), "--ask", QUESTION]);
     expect(text.code).toBe(0);
     expect(text.out).toMatch(/^WARN {2}Answer {10}answered in .*; quotes-only mode: no AI model connected .*\[no AI model answered, only quotes from the sources\]$/m);
+
+    // In Italian the line still ends with the English marker, and the hint names the console's Italian labels.
+    const ita = await smoke([base, ...site(quotesWidget), "--ask", QUESTION, "--lang", "it"]);
+    expect(ita.code).toBe(0);
+    expect(ita.out).toMatch(/^WARN {2}Risposta {14}risposta in .*; modalità Solo citazioni: nessun modello di IA collegato .*\[no AI model answered, only quotes from the sources\]$/m);
+    expect(ita.out).toMatch(/^ {28}Da fare: Per avere risposte scritte, collega un modello nella console, Configurazione > Modelli di IA, e usa Prova su quel modello/m);
   });
 
   it("fails when the answer fails, with the server's reason", async () => {
@@ -330,6 +374,14 @@ describe.skipIf(!DB)("deployment check (postgres)", () => {
     expect(r.out).toMatch(/^FAIL {2}Widget config {3}https:\/\/other\.example\.org is not in the widget's Allowed websites$/m);
     expect(r.out).toMatch(/^SKIP {2}Session/m);
     expect(r.out).toMatch(/To do: In the console, Widgets > Edit > Allowed websites/);
+
+    const ita = await smoke([base, "--widget", widget, "--origin", "https://other.example.org", "--lang", "it"]);
+    expect(ita.code).toBe(1);
+    expect(ita.out).toMatch(/^FAIL {2}Configurazione widget https:\/\/other\.example\.org non è tra i Siti autorizzati del widget$/m);
+    expect(ita.out).toMatch(/^ {28}Da fare: Nella console, Widget > Modifica > Siti autorizzati: aggiungi il sito esattamente come lo mostra il browser \(https, www, porta\)$/m);
+    expect(ita.out).toMatch(/^SKIP {2}Sessione {14}non verificata: https:\/\/other\.example\.org non è autorizzato \(vedi Configurazione widget\)$/m);
+    expect(ita.out).toMatch(/^Esito: 1 errore, nessun avviso\.$/m);
+    expect(ita.out).toMatch(/^Nel log del server queste richieste hanno un id che inizia con smoke-[0-9a-f]{8}\.$/m);
   });
 
   it("fails when a proxy answers the admin API without a key, and warns about public metrics", async () => {
@@ -549,16 +601,94 @@ describe("deployment check helpers", () => {
   });
 
   it("reads the options from the command line, then from SMOKE_* variables", () => {
-    expect(readOptions(["https://a.example/", "--origin", "https://www.example.com/page"], { SMOKE_WIDGET: "wgt_1", SMOKE_TIMEOUT: "3" })).toMatchObject({
+    expect(readOptions(["https://a.example/", "--origin", "https://www.example.com/page"], { SMOKE_WIDGET: "wgt_1", SMOKE_TIMEOUT: "3", SMOKE_LANG: "en" })).toMatchObject({
       base: "https://a.example",
       widget: "wgt_1",
       origin: "https://www.example.com",
       timeoutMs: 3000,
       json: false,
+      lang: "en",
     });
-    expect(readOptions([], { SMOKE_URL: "http://localhost:8787", SMOKE_JSON: "1" })).toMatchObject({ base: "http://localhost:8787", json: true });
-    expect(() => readOptions(["ftp://a.example"], {})).toThrow(/not an http\(s\) address/);
-    expect(() => readOptions(["https://a.example", "--timeout", "0"], {})).toThrow(/--timeout/);
+    expect(readOptions([], { SMOKE_URL: "http://localhost:8787", SMOKE_JSON: "1", SMOKE_LANG: "en" })).toMatchObject({ base: "http://localhost:8787", json: true });
+    expect(() => readOptions(["ftp://a.example"], { SMOKE_LANG: "en" })).toThrow(/not an http\(s\) address/);
+    expect(() => readOptions(["https://a.example", "--timeout", "0"], { SMOKE_LANG: "en" })).toThrow(/--timeout is in seconds/);
+    // Usage errors in the language asked for.
+    expect(readOptions(["https://a.example", "--lang", "it"], { SMOKE_LANG: "en" })).toMatchObject({ lang: "it" });
+    expect(() => readOptions(["ftp://a.example", "--lang", "it"], {})).toThrow(/^l'indirizzo del server non è un indirizzo http\(s\): ftp:\/\/a\.example$/);
+    expect(() => readOptions(["https://a.example", "--widget"], { SMOKE_LANG: "it" })).toThrow(/^--widget richiede un valore$/);
+    expect(() => readOptions(["https://a.example", "--colour"], { SMOKE_LANG: "en" })).toThrow(/^unknown option: --colour$/);
+  });
+
+  it("speaks the language asked for, else the computer's: Italian for it*, English otherwise", () => {
+    expect(chooseLanguage(["--lang", "it"], { SMOKE_LANG: "en" }, "en-US")).toBe("it");
+    expect(chooseLanguage(["https://a.example", "--lang=EN"], { LANG: "it_IT.UTF-8" }, "it-IT")).toBe("en");
+    expect(chooseLanguage([], { SMOKE_LANG: "it" }, "en-US")).toBe("it");
+    // LC_ALL, then LC_MESSAGES, then LANG, then the system's locale.
+    expect(chooseLanguage([], { LC_ALL: "C", LANG: "it_IT.UTF-8" }, "it-IT")).toBe("en");
+    expect(chooseLanguage([], { LC_MESSAGES: "it_IT.UTF-8", LANG: "en_US.UTF-8" }, "en-US")).toBe("it");
+    expect(chooseLanguage([], { LANG: "it_CH.UTF-8" }, "en-US")).toBe("it");
+    expect(chooseLanguage([], { SMOKE_LANG: "" }, "it-IT")).toBe("it");
+    expect(chooseLanguage([], {}, "de-DE")).toBe("en");
+    expect(chooseLanguage([], {}, "")).toBe("en");
+    expect(() => chooseLanguage(["--lang", "de"], {}, "en-US")).toThrow(/^--lang \(or SMOKE_LANG\) must be one of it, en, not: de$/);
+    expect(() => chooseLanguage([], { SMOKE_LANG: "fr" }, "it-IT")).toThrow(/^--lang \(o SMOKE_LANG\) deve essere uno tra it, en, non: fr$/);
+  });
+
+  it("refuses an unknown --lang with exit status 2, naming the languages it speaks", async () => {
+    // Said in the computer's language, English here.
+    const r = await smoke(["https://assistant.example.com", "--lang", "de"], { LC_ALL: "en_US.UTF-8" });
+    expect(r.code).toBe(2);
+    expect(r.err).toMatch(/^--lang \(or SMOKE_LANG\) must be one of it, en, not: de$/m);
+    expect(r.err).toMatch(/^Usage:$/m);
+    expect(r.out).toBe("");
+    const ita = await smoke([], { SMOKE_LANG: "it" });
+    expect(ita.code).toBe(2);
+    expect(ita.err).toMatch(/^indica l'indirizzo pubblico del server/);
+    expect(ita.err).toMatch(/^Uso:$/m);
+    expect(ita.err).toMatch(/^ {2}--lang <it\|en> +lingua dei messaggi .* \(SMOKE_LANG\)$/m);
+  });
+
+  it("has every text in Italian and English, with the same placeholders in each", () => {
+    const holes = (text: string) => [...new Set(text.match(/\{\w+\}/g) ?? [])].sort();
+    const entries = Object.entries(MESSAGES as Record<string, Record<string, string | string[]>>);
+    expect(entries.length).toBeGreaterThan(100);
+    for (const [key, entry] of entries) {
+      expect(Object.keys(entry).sort(), key).toEqual([...LANGUAGES].sort());
+      const [it_, en] = [[entry.it!].flat(), [entry.en!].flat()];
+      expect(it_.length, key).toBe(en.length);
+      en.forEach((text, i) => {
+        expect(text.trim() && it_[i]!.trim(), `${key} is empty`).toBeTruthy();
+        expect(holes(it_[i]!), `${key} [${i}]`).toEqual(holes(text));
+      });
+    }
+    // The marker scripts look for is put in, not translated.
+    expect(holes((MESSAGES as Record<string, { it: string }>)["answer.quotes"]!.it)).toContain("{marker}");
+  });
+
+  it("names console places with the classic console's own Italian labels", () => {
+    const catalog = JSON.parse(readFileSync(join(root, "apps", "server", "static", "admin", "i18n", "it.json"), "utf8")) as Record<string, string>;
+    // The English label of each place a hint names, and what the console shows in Italian.
+    const places: Record<string, string> = {
+      Build: "Configurazione",
+      "AI models": "Modelli di IA",
+      Test: "Prova",
+      Widgets: "Widget",
+      Embed: "Incorpora",
+      Edit: "Modifica",
+      "Allowed websites": "Siti autorizzati",
+      "Daily token budget": "Limite giornaliero di token",
+      Settings: "Impostazioni",
+      "Daily token budget per widget": "Limite giornaliero di token per widget",
+      Conversations: "Conversazioni",
+      "Rotate secret": "Rigenera il segreto",
+    };
+    const italian = Object.values(MESSAGES as Record<string, { it: string | string[] }>)
+      .map((m) => [m.it].flat().join("\n"))
+      .join("\n");
+    for (const [en, ita] of Object.entries(places)) {
+      expect(catalog[en], en).toBe(ita);
+      expect(italian, ita).toContain(ita);
+    }
   });
 
   it("names settings and console pages in its hints, not documentation files a release package lacks", () => {
