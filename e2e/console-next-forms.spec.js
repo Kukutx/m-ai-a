@@ -155,7 +155,7 @@ for (const width of [1366, 2576]) {
       expect(l.x).toBeGreaterThan(a.x + a.width);
     });
 
-    test("a readiness confirmation: its note on the pattern, what is recorded behind «?»", async ({ page, request, baseURL }) => {
+    test("a readiness confirmation: its note on the pattern, what is recorded in sight above «Confirm»", async ({ page, request, baseURL }) => {
       await setUp(request, baseURL);
       await signIn(page);
       const line = page.locator('li[data-kind="readiness"]');
@@ -168,8 +168,9 @@ for (const width of [1366, 2576]) {
       expect(await audit(confirm)).toEqual([]);
       const note = confirm.getByRole("textbox", { name: "Note (optional)", exact: true });
       await expect(note).toHaveAccessibleDescription("Who decided, and on which document.");
-      await confirm.getByRole("button", { name: "More about Note (optional)" }).click();
+      await expect(confirm.getByRole("button", { name: /^More about/ })).toHaveCount(0);
       await expect(confirm.getByText("Your name and today's date are recorded with the confirmation and shown in the list.")).toBeVisible();
+      await expect(confirm.getByRole("button", { name: "Confirm", exact: true })).toHaveAccessibleDescription("Your name and today's date are recorded with the confirmation and shown in the list.");
     });
   });
 }

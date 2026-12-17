@@ -109,3 +109,37 @@ describe("Conversations: the folded filters", () => {
     expect(clear.getAttribute("data-size")).toBe("inline");
   });
 });
+
+describe("readiness: the confirmation's title", () => {
+  const readiness = {
+    widgetId: "w1",
+    widgetName: "Front desk",
+    assistantId: "a1",
+    assistantName: "Assistant",
+    ready: false,
+    open: { blocking: 1, advice: 0 },
+    checkedAt: "2026-12-15T10:00:00Z",
+    items: [
+      {
+        id: "model",
+        severity: "blocking",
+        state: "todo",
+        manual: false,
+        confirmable: true,
+        tags: [],
+        reason: "quotes_only",
+        params: { alias: "support" },
+        fix: { page: "models", id: null },
+        confirmation: null,
+        fingerprint: "fp-1",
+        revision: 0,
+      } as unknown as ReadinessItem,
+    ],
+  } as WidgetReadiness;
+
+  it("quotes the item in Italian, with no colon before a capital", async () => {
+    show(<ReadinessList readiness={readiness} />, "/console/overview", "it");
+    fireEvent.click(await screen.findByRole("button", { name: "Conferma che è voluto…" }));
+    expect(await screen.findByRole("dialog", { name: "Conferma «Un modello di IA risponde»" })).toBeTruthy();
+  });
+});
