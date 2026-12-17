@@ -14,7 +14,7 @@ import { PLATFORM_OPERATOR, readVendor, writeVendor } from "../src/lib/vendor.js
 import { defaultModelsFile, ModelRegistry } from "../src/models/registry.js";
 import { OpenAICompatibleChat } from "../src/models/openaiCompatible.js";
 import { ENDPOINT_FAMILIES } from "../src/models/endpointRegions.js";
-import { defaultRegion, profileOutsideEu, regionOf } from "../src/models/region.js";
+import { defaultRegion, euSettingUntrue, regionOf } from "../src/models/region.js";
 import { createServices } from "../src/services.js";
 
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
@@ -81,20 +81,28 @@ describe("default region by address", () => {
     expect(at("https://bedrock.eu-central-1.s3.us-east-1.amazonaws.com/v1")).toBe("unknown");
   });
 
-  it("names the inference profile that may leave the EU, only for AWS Bedrock's addresses", () => {
-    const out = (baseUrl: string | null, model: string, provider = "anthropic") => profileOutsideEu({ provider, baseUrl, model });
-    const bedrock = "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic";
-    expect(out(bedrock, "global.anthropic.claude-haiku-5-5")).toBe("global");
-    expect(out(bedrock, "us.anthropic.claude-haiku-5-5")).toBe("us");
-    expect(out(bedrock, "GLOBAL.anthropic.claude-haiku-5-5")).toBe("global");
-    expect(out("https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1", "global.openai.gpt-oss-120b-1:0", "openai-compatible")).toBe("global");
-    // The EU profile, a model without a profile, and ids that do not say where they route are not refused here.
-    expect(out(bedrock, "eu.anthropic.claude-haiku-5-5")).toBeNull();
-    expect(out(bedrock, "anthropic.claude-haiku-5-5")).toBeNull();
-    expect(out(bedrock, "arn:aws:bedrock:eu-south-1:123456789012:application-inference-profile/a1b2c3d4e5f6")).toBeNull();
-    // Elsewhere a model id is only a name.
-    expect(out(null, "global.anthropic.claude-haiku-5-5")).toBeNull();
-    expect(out("https://llm.example.com/v1", "global.anthropic.claude-haiku-5-5", "openai-compatible")).toBeNull();
+  it("finds In the EU untrue for an AWS Bedrock address and model outside it, by its Region or its inference profile", () => {
+    const untrue = (baseUrl: string | null, model: string, provider = "anthropic") => euSettingUntrue({ provider, baseUrl, model });
+    const milan = "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic";
+    // A profile that may route anywhere, from any Region.
+    expect(untrue(milan, "global.anthropic.claude-haiku-5-5")).toBe(true);
+    expect(untrue(milan, "us.anthropic.claude-haiku-5-5")).toBe(true);
+    expect(untrue(milan, "GLOBAL.anthropic.claude-haiku-5-5")).toBe(true);
+    expect(untrue("https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1", "global.openai.gpt-oss-120b-1:0", "openai-compatible")).toBe(true);
+    // A Region outside the EU: the EU profile from London or Zurich may run there, a base id runs where it is called.
+    expect(untrue("https://bedrock-runtime.eu-west-2.amazonaws.com/anthropic", "eu.anthropic.claude-haiku-5-5")).toBe(true);
+    expect(untrue("https://bedrock-runtime.eu-central-2.amazonaws.com/anthropic", "eu.anthropic.claude-haiku-5-5")).toBe(true);
+    expect(untrue("https://bedrock-runtime.us-east-1.amazonaws.com/anthropic", "anthropic.claude-haiku-5-5")).toBe(true);
+    expect(untrue("https://bedrock-runtime.us-east-1.amazonaws.com/anthropic", "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3d4e5f6")).toBe(true);
+    // The EU profile or a base id from an EU Region, and ids or Regions that do not say, may be In the EU.
+    expect(untrue(milan, "eu.anthropic.claude-haiku-5-5")).toBe(false);
+    expect(untrue(milan, "anthropic.claude-haiku-5-5")).toBe(false);
+    expect(untrue(milan, "arn:aws:bedrock:eu-south-1:123456789012:application-inference-profile/a1b2c3d4e5f6")).toBe(false);
+    expect(untrue("https://bedrock-runtime.xx-east-9.amazonaws.com/anthropic", "anthropic.claude-haiku-5-5")).toBe(false);
+    // Elsewhere the admin knows better than the address.
+    expect(untrue(null, "global.anthropic.claude-haiku-5-5")).toBe(false);
+    expect(untrue("https://llm.example.com/v1", "global.anthropic.claude-haiku-5-5", "openai-compatible")).toBe(false);
+    expect(untrue("https://api.openai.com/v1", "gpt-x", "openai-compatible")).toBe(false);
   });
 
   it("reads Google Vertex AI regions and its global endpoint", () => {
@@ -335,14 +343,14 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
     expect(regions).toMatchObject({ [eu.id]: "eu", [oai.id]: "unknown", [claude.id]: "non_eu", [gw.id]: "eu", cloud: "non_eu", extractive: "eu" });
   });
 
-  it("refuses In the EU for a Bedrock inference profile that may route outside it", async () => {
+  it("refuses In the EU for a Bedrock address and model that may process the data outside it", async () => {
     const claude = { name: "Claude Bedrock EU", provider: "anthropic", baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic", model: "eu.anthropic.claude-haiku-5-5", apiKey: "test-bedrock-key-0000000000000000" };
     const created = await admin("POST", "/model-connections", { ...claude, region: "eu" }, 201);
     expect(created).toMatchObject({ region: "eu", regionAuto: false });
     const refused = async (method: string, path: string, body: unknown) => {
       const r = await call(app, adminKey, method, `/v1/admin${path}`, body);
       expect(r.status, JSON.stringify(body)).toBe(400);
-      expect(r.body.error.details).toEqual([expect.objectContaining({ path: "region", reason: "profile_outside_eu" })]);
+      expect(r.body.error.details).toEqual([expect.objectContaining({ path: "region", reason: "region_outside_eu" })]);
       return r;
     };
     // Created as In the EU on a global or US profile.
@@ -369,12 +377,54 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
     // The default for the EU profile from an EU address is the EU; from London it is outside it.
     const auto = await admin("POST", "/model-connections", { ...claude, name: "Claude auto" }, 201);
     expect(auto).toMatchObject({ region: "eu", regionAuto: true });
+    // Moved from Milan to London or Zurich, In the EU set by the same change is refused.
+    await refused("PATCH", `/model-connections/${auto.id}`, { baseUrl: "https://bedrock-runtime.eu-west-2.amazonaws.com/anthropic", apiKey: claude.apiKey, region: "eu" });
+    await refused("PATCH", `/model-connections/${auto.id}`, { ...claude, baseUrl: "https://bedrock-runtime.eu-central-2.amazonaws.com/anthropic", region: "eu" });
     expect(await admin("PATCH", `/model-connections/${auto.id}`, { baseUrl: "https://bedrock-runtime.eu-west-2.amazonaws.com/anthropic", apiKey: claude.apiKey })).toMatchObject({ region: "non_eu", regionAuto: true });
+    await refused("PATCH", `/model-connections/${auto.id}`, { region: "eu" });
+    // A Region outside the EU, by POST and by PATCH: London or Zurich with the EU profile, a base id in the US.
+    for (const [region, model] of [["eu-west-2", "eu.anthropic.claude-haiku-5-5"], ["eu-central-2", "eu.anthropic.claude-haiku-5-5"], ["us-east-1", "anthropic.claude-haiku-5-5"]]) {
+      await refused("POST", "/model-connections", { ...claude, name: `Claude ${region}`, baseUrl: `https://bedrock-runtime.${region}.amazonaws.com/anthropic`, model, region: "eu" });
+    }
+    // In the EU set before, repeated by a move to Zurich (the console's form sends it): the setting was for Milan, back to the default.
+    const moved = await admin("PATCH", at, { ...claude, baseUrl: "https://bedrock-runtime.eu-central-2.amazonaws.com/anthropic", region: "eu" });
+    expect(moved).toMatchObject({ region: "non_eu", regionAuto: true });
+    expect(await admin("PATCH", at, { ...claude, region: "eu" })).toMatchObject({ baseUrl: claude.baseUrl, region: "eu", regionAuto: false });
+    // A row saved In the EU before this rule is asked again by any change of where it runs, its stored region counting.
+    await sql`UPDATE model_connections SET model = 'global.anthropic.claude-haiku-5-5' WHERE id = ${created.id}`;
+    await refused("PATCH", at, { provider: "anthropic" });
+    expect(await admin("PATCH", at, { name: "Renamed only" })).toMatchObject({ region: "eu" });
+    expect(await admin("PATCH", at, { provider: "anthropic", region: null })).toMatchObject({ region: "non_eu", regionAuto: true });
     // The answers carry the key's last characters only.
     const listed = JSON.stringify(await admin("GET", "/model-connections"));
     expect(listed).not.toContain(claude.apiKey);
     expect(listed).toContain('"hasApiKey":true');
     for (const id of [created.id, auto.id]) await admin("DELETE", `/model-connections/${id}`, undefined, 204);
+  });
+
+  it("refuses a Bedrock model id or key without AWS's address, so that the key never goes to Anthropic's API", async () => {
+    const bedrock = { name: "Claude on Bedrock", provider: "anthropic", model: "eu.anthropic.claude-haiku-5-5", apiKey: "test-bedrock-key-0000000000000000" };
+    const refused = async (method: string, path: string, body: unknown) => {
+      const r = await call(app, adminKey, method, `/v1/admin${path}`, body);
+      expect(r.status, JSON.stringify(body)).toBe(400);
+      expect(r.body.error.details).toEqual([expect.objectContaining({ path: "baseUrl", reason: "bedrock_address_required" })]);
+      expect(r.body.error.message).toMatch(/bedrock-runtime/);
+    };
+    await refused("POST", "/model-connections", bedrock);
+    await refused("POST", "/model-connections", { ...bedrock, baseUrl: null });
+    // Spaces around the id change nothing.
+    await refused("POST", "/model-connections", { ...bedrock, model: " global.anthropic.claude-haiku-5-5 " });
+    await refused("POST", "/model-connections", { ...bedrock, model: "claude-haiku-5-5", apiKey: "ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw" });
+    // The connection test answers the same before any call.
+    const probe = await admin("POST", "/model-connections/test", { provider: "anthropic", model: bedrock.model, apiKey: bedrock.apiKey });
+    expect(probe).toMatchObject({ ok: false, code: "unreachable" });
+    // With the address it is saved, the id without its spaces; taking the address away later is refused too.
+    const saved = await admin("POST", "/model-connections", { ...bedrock, model: ` ${bedrock.model} `, baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic" }, 201);
+    expect(saved.model).toBe(bedrock.model);
+    await refused("PATCH", `/model-connections/${saved.id}`, { baseUrl: null, apiKey: bedrock.apiKey });
+    // A Claude model of Anthropic's own API keeps working without an address.
+    const own = await admin("POST", "/model-connections", { name: "Claude API", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-test-000000000000" }, 201);
+    for (const id of [saved.id, own.id]) await admin("DELETE", `/model-connections/${id}`, undefined, 204);
   });
 
   it("follows the hosting country for models on this network", async () => {

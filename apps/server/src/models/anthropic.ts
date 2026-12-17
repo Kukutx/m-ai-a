@@ -53,7 +53,7 @@ export class AnthropicChat implements ChatModel {
   readonly outside: boolean | undefined;
   readonly refusedAddress: "outbound" | "address" | undefined;
   readonly region: Region | undefined;
-  /** Claude's web search (1.0.50); none on AWS Bedrock, which serves no server tools to Claude. */
+  /** Claude's web search (1.0.50); none on AWS Bedrock, which has no web search tool for Claude. */
   readonly webSearch: ((req: WebSearchRequest, onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void) => Promise<WebResult[]>) | undefined;
   private client: Anthropic | null = null;
 

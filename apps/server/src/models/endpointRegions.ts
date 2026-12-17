@@ -31,7 +31,7 @@ export interface EndpointFamily {
   modelProfile?: { pattern: string; eu: string[]; unsaid?: string };
 }
 
-/** The family of AWS Bedrock's own endpoints, which also serve Claude's Messages API (without Anthropic's server tools). */
+/** The family of AWS Bedrock's own endpoints, which also serve Claude's Messages API (without Anthropic's web search tool). */
 export const AWS_BEDROCK = "AWS Bedrock";
 
 export const ENDPOINT_FAMILIES: EndpointFamily[] = [

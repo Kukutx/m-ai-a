@@ -10,10 +10,11 @@ import { offerQualityRuns } from "./evals.js";
 
 /**
  * Ready-made settings for the usual kinds of model server; the API only knows two protocols. `example`: a model name, for the hint.
- * `url`: a Claude preset with an address of its own; `noList`: the server lists no models to load.
+ * `url`: a Claude preset with an address of its own (required); `gateway`: an optional address, for a gateway in front of the API;
+ * `noList`: the server lists no models to load.
  */
 const PRESETS = [
-  { id: "anthropic", label: "Anthropic (Claude)", provider: "anthropic", baseUrl: "", key: "required", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], example: "claude-sonnet-5-5" },
+  { id: "anthropic", label: "Anthropic (Claude)", provider: "anthropic", baseUrl: "", gateway: true, key: "required", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], example: "claude-sonnet-5-5" },
   // Claude through AWS Bedrock's Messages API with a Bedrock API key; the model is an inference profile id (eu. keeps it in the EU).
   { id: "bedrock", label: "AWS Bedrock (Claude)", provider: "anthropic", baseUrl: "", url: "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic", noList: true, key: "required", models: ["eu.anthropic.claude-haiku-5-5"], example: "eu.anthropic.claude-haiku-5-5" },
   { id: "openai", label: "OpenAI", provider: "openai-compatible", baseUrl: "https://api.openai.com/v1", key: "required", example: "gpt-5-mini" },
@@ -26,11 +27,16 @@ const presetLabel = (p) => p.label || tx("Another OpenAI-compatible server");
 const BEDROCK_HOST = /^(?:vpce-[a-z0-9-]+\.)?bedrock-(?:runtime(?:-fips)?|mantle)\.[a-z0-9-]+\.(?:amazonaws\.com|vpce\.amazonaws\.com|api\.aws)$/i;
 const onBedrock = (url) => {
   try {
-    return BEDROCK_HOST.test(new URL(url).hostname);
+    return BEDROCK_HOST.test(new URL(url).hostname.replace(/\.$/, ""));
   } catch {
     return false;
   }
 };
+/** AWS Bedrock's ids of Claude models (`eu.anthropic.…`, `anthropic.…`), as the server tells them. */
+const BEDROCK_MODEL = /^([a-z]{2,6}(-[a-z]+)?\.)?anthropic\./i;
+const BEDROCK_EXAMPLE = PRESETS.find((p) => p.id === "bedrock");
+/** Whether a test's answer is about AWS Bedrock: by the kind chosen, the address or the model id. */
+const aboutBedrock = (preset, baseUrl, model) => preset?.id === "bedrock" || (preset?.provider === "anthropic" && (onBedrock(baseUrl ?? "") || BEDROCK_MODEL.test((model ?? "").trim())));
 const presetOf = (x) =>
   x.provider === "anthropic"
     ? PRESETS.find((p) => p.id === (x.baseUrl && onBedrock(x.baseUrl) ? "bedrock" : "anthropic"))
@@ -356,8 +362,26 @@ function aliasNames(aliases) {
   return [...new Set(["standard", "fast", "private", ...aliases.map((m) => m.alias)])];
 }
 
-/** Why a model test failed, by the API's code (auth_failed, no_credit…); null for an unknown code. */
-function modelProblem(code, status) {
+/** What to fix on AWS Bedrock, by the API's code; null where the usual words fit. */
+function bedrockProblem(code) {
+  switch (code) {
+    case "auth_failed":
+      return tx("AWS refused the call: check that the Bedrock API key is right and not expired, that its permissions allow this model, and that the model is enabled for the AWS account.");
+    case "model_not_found":
+      return tx("AWS did not find this model in that Region: check the inference profile id (for example {0}) and the Region in the address.", BEDROCK_EXAMPLE.example);
+    case "unreachable":
+      return tx("AWS Bedrock could not be reached at this address: Claude answers at Bedrock's address in your AWS Region, ending in /anthropic, for example {0}.", BEDROCK_EXAMPLE.url);
+    case "bad_response":
+      return tx("AWS answered, but not with Claude's API: check that the address ends in /anthropic.");
+    default:
+      return null;
+  }
+}
+
+/** Why a model test failed, by the API's code (auth_failed, no_credit…); null for an unknown code. `bedrock`: the model is on AWS Bedrock. */
+function modelProblem(code, status, bedrock = false) {
+  const aws = bedrock ? bedrockProblem(code) : null;
+  if (aws) return aws;
   switch (code) {
     case "auth_failed":
       return tx("The API key was refused: check that it is right and still active.");
@@ -384,17 +408,17 @@ function modelProblem(code, status) {
   }
 }
 
-function testResult(r) {
+function testResult(r, bedrock = false) {
   if (r.ok) return h("div", { class: "notice", role: "status" }, h("span", { class: "badge ok", text: tx("Works") }), " ", tx("Replied in {0}: {1}", fmtDuration(r.durationMs), r.reply || "…"));
-  const why = modelProblem(r.code, r.status) ?? tx("The model did not answer.");
+  const why = modelProblem(r.code, r.status, bedrock) ?? tx("The model did not answer.");
   return h("div", { class: "notice error", role: "alert" }, tx("It did not work: {0}", why), technicalDetails(r.error));
 }
 
 /** A failed request about a model (listing its models), with the API's code in words when it gives one. */
-function requestProblem(err, form) {
+function requestProblem(err, form, bedrock = false) {
   const d = err.details && !Array.isArray(err.details) ? err.details : null;
   // The API's stable code is details.reason (older servers: code).
-  const why = modelProblem(d?.reason ?? d?.code, d?.status);
+  const why = modelProblem(d?.reason ?? d?.code, d?.status, bedrock);
   return why ? h("div", { class: "notice error", role: "alert" }, why, technicalDetails(err.message)) : errorNotice(err, form);
 }
 
@@ -459,8 +483,7 @@ function modelForm(x, names, markings, first) {
   f.model.dataset.label = tx("Model");
   const urlHint = h("span");
   const urlField = field(tx("Server address (base URL)"), f.baseUrl, urlHint);
-  // Whether this kind of server takes an address (Anthropic's own API has none).
-  const sendsUrl = () => preset.provider !== "anthropic" || Boolean(preset.url);
+  const bedrock = () => aboutBedrock(preset, f.baseUrl.value.trim(), f.model.value);
   const localNote = h("p", { class: "small muted" });
   const ctxField = field(tx("Context window (tokens)"), f.contextTokens, tx("Only for small local models: long files are cut to fit. Leave empty otherwise (from 1,024 tokens)."));
   // Claude models always see images.
@@ -478,7 +501,7 @@ function modelForm(x, names, markings, first) {
   autoRegion(x?.regionAuto ? x.region : null);
   const askPlace = async () => {
     const q = new URLSearchParams({ provider: preset.provider });
-    if (sendsUrl() && f.baseUrl.value.trim()) q.set("baseUrl", f.baseUrl.value.trim());
+    if (f.baseUrl.value.trim()) q.set("baseUrl", f.baseUrl.value.trim());
     if (f.model.value.trim()) q.set("model", f.model.value.trim());
     const at = q.toString();
     if (at === asked) return;
@@ -517,11 +540,14 @@ function modelForm(x, names, markings, first) {
   const applyPreset = (fromUser) => {
     const p = preset;
     const claude = p.provider === "anthropic";
-    urlField.hidden = !sendsUrl();
-    f.baseUrl.placeholder = p.url ?? "https://…/v1";
+    // Bedrock's address is required: without it the key would go to Anthropic's API.
+    f.baseUrl.required = Boolean(p.url);
+    f.baseUrl.placeholder = p.url ?? (p.gateway ? "https://api.anthropic.com" : "https://…/v1");
     urlHint.textContent = p.url
       ? tx("AWS Bedrock's address in the AWS Region you call, ending in /anthropic, for example {0}.", p.url)
-      : tx("Where the server answers the OpenAI-style API, usually ending in /v1.");
+      : p.gateway
+        ? tx("Leave empty for Anthropic's API. Only for a gateway or proxy in front of it.")
+        : tx("Where the server answers the OpenAI-style API, usually ending in /v1.");
     loadButton.hidden = Boolean(p.noList);
     ctxField.hidden = claude;
     visionLabel.hidden = claude;
@@ -559,7 +585,7 @@ function modelForm(x, names, markings, first) {
   f.model.addEventListener("input", placeSoon);
   f.trusted.addEventListener("change", syncPrivate);
   const probe = () => {
-    const body = { provider: preset.provider, baseUrl: sendsUrl() ? f.baseUrl.value.trim() || null : null, model: f.model.value.trim() || undefined };
+    const body = { provider: preset.provider, baseUrl: f.baseUrl.value.trim() || null, model: f.model.value.trim() || undefined };
     if (f.apiKey.value.trim()) body.apiKey = f.apiKey.value.trim();
     else if (x) body.connectionId = x.id;
     return body;
@@ -581,7 +607,7 @@ function modelForm(x, names, markings, first) {
           result.replaceChildren(notice(r.models.length ? plural(r.models.length, tx("{0} model found: pick it in the Model field.", r.models.length), tx("{0} models found: pick one in the Model field.", r.models.length)) : tx("The server lists no models."), !r.models.length));
           if (r.models.length && !f.model.value) f.model.value = r.models[0];
         } catch (err) {
-          result.replaceChildren(requestProblem(err, form));
+          result.replaceChildren(requestProblem(err, form, bedrock()));
         }
       }),
   });
@@ -591,14 +617,16 @@ function modelForm(x, names, markings, first) {
     text: tx("Test the connection"),
     onclick: (e) =>
       busy(e.currentTarget, async () => {
+        if (!f.baseUrl.checkValidity()) return f.baseUrl.reportValidity();
         if (!f.model.value.trim()) return f.model.reportValidity();
         result.replaceChildren(notice(tx("Asking the model for a one-word reply…")));
         const at = target();
+        const aws = bedrock();
         try {
           const r = await api("POST", "/model-connections/test", probe());
-          result.replaceChildren(target() === at ? testResult(r) : "");
+          result.replaceChildren(target() === at ? testResult(r, aws) : "");
         } catch (err) {
-          result.replaceChildren(target() === at ? requestProblem(err, form) : "");
+          result.replaceChildren(target() === at ? requestProblem(err, form, aws) : "");
         }
       }),
   });
@@ -618,7 +646,7 @@ function modelForm(x, names, markings, first) {
           const body = {
             name: f.name.value.trim(),
             provider: preset.provider,
-            baseUrl: sendsUrl() ? f.baseUrl.value.trim() || null : null,
+            baseUrl: f.baseUrl.value.trim() || null,
             model: f.model.value.trim(),
             aliases: chosen,
             vision: preset.provider === "anthropic" || f.vision.checked,
@@ -704,8 +732,8 @@ async function testDialog(x) {
   const out = h("div", { "aria-live": "polite" }, notice(tx("Asking the model for a one-word reply…")));
   modal(tx("Test {0}", x.name), out);
   try {
-    out.replaceChildren(testResult(await api("POST", "/model-connections/test", { provider: x.provider, baseUrl: x.baseUrl, model: x.model, connectionId: x.id })));
+    out.replaceChildren(testResult(await api("POST", "/model-connections/test", { provider: x.provider, baseUrl: x.baseUrl, model: x.model, connectionId: x.id }), aboutBedrock(presetOf(x), x.baseUrl, x.model)));
   } catch (err) {
-    out.replaceChildren(requestProblem(err));
+    out.replaceChildren(requestProblem(err, undefined, aboutBedrock(presetOf(x), x.baseUrl, x.model)));
   }
 }

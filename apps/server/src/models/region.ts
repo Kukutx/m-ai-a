@@ -6,7 +6,9 @@ import { ANTHROPIC_API_URL, isLocalModelUrl } from "./location.js";
 const pattern = (p: string) => new RegExp(p, "i");
 
 /** The family of a known cloud address, or null; `name`: the region's name its host pattern found. */
-function familyOf(host: string, families: readonly EndpointFamily[]): { f: EndpointFamily; suffix?: string; name?: string } | null {
+function familyOf(hostname: string, families: readonly EndpointFamily[]): { f: EndpointFamily; suffix?: string; name?: string } | null {
+  // A fully qualified name (`….amazonaws.com.`) is the same host.
+  const host = hostname.replace(/\.$/, "");
   for (const f of families) {
     if (f.hosts?.includes(host)) return { f };
     const m = f.hostPattern ? pattern(f.hostPattern).exec(host) : null;
@@ -30,7 +32,7 @@ function plainModel(model: string): string {
 function familyRegion(known: { f: EndpointFamily; suffix?: string; name?: string }, url: URL, model: string | undefined): Region {
   const { f, suffix } = known;
   if (f.region) return f.region;
-  const host = url.hostname.toLowerCase();
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
   const before = host.slice(0, host.length - (suffix?.length ?? 0));
   const n = f.name;
   const name =
@@ -56,24 +58,19 @@ function profileOf(f: EndpointFamily, id: string): string | null {
 }
 
 /**
- * The inference profile in a model id that may route a call outside the EU whatever the address (`global`, `us`…), as
- * the family of a known cloud address reads it; null when the id names none, or an EU one, or the address is not known.
- * A connection set to `eu` by hand with such a profile is refused: the profile's routing makes the setting untrue.
+ * True when `eu` set by hand would be untrue for an AWS Bedrock address and model: their default is outside the EU (an
+ * AWS Region outside it, or an inference profile that may route outside it from wherever it is called, such as
+ * `global.` or the EU profile from London or Zurich). Elsewhere an admin may know better than the address.
  */
-export function profileOutsideEu(t: RegionTarget, families: readonly EndpointFamily[] = ENDPOINT_FAMILIES): string | null {
-  if (!t.baseUrl || !t.model) return null;
+export function euSettingUntrue(t: RegionTarget, families: readonly EndpointFamily[] = ENDPOINT_FAMILIES): boolean {
+  if (!t.baseUrl) return false;
   let host: string;
   try {
     host = new URL(t.baseUrl).hostname.toLowerCase();
   } catch {
-    return null;
+    return false;
   }
-  const f = familyOf(host, families)?.f;
-  if (!f?.modelProfile) return null;
-  const id = plainModel(t.model);
-  if (f.modelProfile.unsaid && pattern(f.modelProfile.unsaid).test(id)) return null;
-  const profile = profileOf(f, id);
-  return profile && !f.modelProfile.eu.includes(profile) ? profile : null;
+  return !!familyOf(host, families)?.f.modelProfile && defaultRegion(t, null, families) === "non_eu";
 }
 
 export interface RegionTarget {

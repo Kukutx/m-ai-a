@@ -145,7 +145,14 @@ function assertKeyStays(saved: Pick<ModelConnectionRow, "provider" | "base_url">
   if (next.provider !== from.provider || secretMoves(addressOf(from), addressOf(next))) throw secretOriginChanged("apiKey", "API key", addressOf(from), from.provider);
 }
 
-export async function updateConnection(d: ConnectionDeps, tenantId: string, id: string, patch: ModelConnectionPatch): Promise<ModelConnectionRow | null> {
+/** `check`: run on the row as locked, before the change; what it throws stops the change. */
+export async function updateConnection(
+  d: ConnectionDeps,
+  tenantId: string,
+  id: string,
+  patch: ModelConnectionPatch,
+  check?: (row: ModelConnectionRow) => void,
+): Promise<ModelConnectionRow | null> {
   const set: Record<string, unknown> = {};
   if (patch.name !== undefined) set.name = patch.name;
   if (patch.provider !== undefined) set.provider = patch.provider;
@@ -168,6 +175,7 @@ export async function updateConnection(d: ConnectionDeps, tenantId: string, id: 
   return d.sql.begin(async (tx) => {
     const [c] = await tx<ModelConnectionRow[]>`SELECT * FROM model_connections WHERE tenant_id = ${tenantId} AND id = ${id} FOR NO KEY UPDATE`;
     if (!c) return null;
+    check?.(c);
     if (patch.apiKey === undefined && c.api_key_enc) {
       assertKeyStays(c, { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url });
     }
@@ -208,13 +216,42 @@ export interface ConnectionTarget {
   region?: Region | null;
 }
 
-/** A problem with the details themselves, found before any call. */
-export function targetProblem(t: Pick<ConnectionTarget, "provider" | "baseUrl" | "apiKey">): string | null {
-  if (t.provider === "openai-compatible" && !t.baseUrl) return "an OpenAI-compatible model needs the server's base URL (for example https://api.openai.com/v1 or http://localhost:11434/v1)";
-  const bedrock = t.provider === "anthropic" && serviceName(t) === AWS_BEDROCK;
-  if (t.provider === "anthropic" && !t.apiKey) return bedrock ? "a Claude model on AWS Bedrock needs a Bedrock API key" : "a Claude model needs an Anthropic API key";
-  // AWS serves Claude's Messages API under /anthropic; the bare endpoint answers another API.
-  if (bedrock && !/\/anthropic\/?$/.test(new URL(t.baseUrl!).pathname)) return `Claude on AWS Bedrock answers at the address ending in /anthropic, for example https://${new URL(t.baseUrl!).host}/anthropic`;
+/** A problem with the details themselves, found before any call: `code` for the connection test, `reason` for a 400's details at `baseUrl`. */
+export interface TargetProblem {
+  message: string;
+  code: Extract<ModelProblemCode, "auth_failed" | "unreachable">;
+  reason?: "bedrock_address_required" | "bedrock_address_path";
+}
+
+// AWS Bedrock's model ids (`anthropic.…` with an optional inference profile, `eu.`, `global.`, `us-gov.`…) and its API keys
+// (long-term `ABSK…`, short-term `bedrock-api-key-…`): never for Anthropic's own API.
+const BEDROCK_MODEL = /^([a-z]{2,6}(-[a-z]+)?\.)?anthropic\./i;
+const BEDROCK_KEY = /^(?:ABSK|bedrock-api-key-)/;
+const BEDROCK_EXAMPLE = "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic";
+
+export function targetProblem(t: Pick<ConnectionTarget, "provider" | "baseUrl" | "apiKey"> & { model?: string | undefined }): TargetProblem | null {
+  if (t.provider === "openai-compatible" && !t.baseUrl) {
+    return { code: "unreachable", message: "an OpenAI-compatible model needs the server's base URL (for example https://api.openai.com/v1 or http://localhost:11434/v1)" };
+  }
+  if (t.provider !== "anthropic") return null;
+  // Without an address the key goes to Anthropic's API: refused for AWS's model ids and keys.
+  if (!t.baseUrl && (BEDROCK_MODEL.test(t.model?.trim() ?? "") || BEDROCK_KEY.test(t.apiKey ?? ""))) {
+    return {
+      code: "unreachable",
+      reason: "bedrock_address_required",
+      message: `This is a model or key of AWS Bedrock: enter AWS Bedrock's address in the AWS Region you call, for example ${BEDROCK_EXAMPLE}, so that the key is not sent to Anthropic's API`,
+    };
+  }
+  const bedrock = serviceName(t) === AWS_BEDROCK;
+  if (!t.apiKey) return { code: "auth_failed", message: bedrock ? "a Claude model on AWS Bedrock needs a Bedrock API key" : "a Claude model needs an Anthropic API key" };
+  // AWS serves Claude's Messages API under /anthropic (the SDK adds /v1/messages); the bare endpoint answers another API.
+  if (bedrock && !/\/anthropic\/?$/.test(new URL(t.baseUrl!).pathname)) {
+    return {
+      code: "unreachable",
+      reason: "bedrock_address_path",
+      message: `Claude on AWS Bedrock answers at the address ending in /anthropic, for example https://${new URL(t.baseUrl!).host.replace(/\.$/, "")}/anthropic`,
+    };
+  }
   return null;
 }
 
@@ -283,7 +320,7 @@ export async function testConnection(
   const started = Date.now();
   if (t.keyUnreadable) return { ok: false, reply: "", error: KEY_UNREADABLE, code: SECRET_UNREADABLE, status: null, durationMs: 0 };
   const problem = targetProblem(t);
-  if (problem) return { ok: false, reply: "", error: problem, code: t.provider === "anthropic" ? "auth_failed" : "unreachable", status: null, durationMs: 0 };
+  if (problem) return { ok: false, reply: "", error: problem.message, code: problem.code, status: null, durationMs: 0 };
   const model = buildChatModel(t, allowPrivate);
   let reply = "";
   try {
@@ -320,7 +357,7 @@ export function connectionError(err: unknown, allowPrivate: boolean, log?: Pick<
 export async function listProviderModels(t: Omit<ProbeTarget, "id" | "model">, allowPrivate: boolean): Promise<string[]> {
   if (t.keyUnreadable) throw new ApiError(ErrorCode.BadRequest, KEY_UNREADABLE, { reason: SECRET_UNREADABLE });
   const problem = targetProblem(t);
-  if (problem) throw new Error(problem);
+  if (problem) throw new Error(problem.message);
   // Its Messages API has no model list: the admin types the inference profile id.
   if (t.provider === "anthropic" && serviceName(t) === AWS_BEDROCK) {
     throw new ApiError(ErrorCode.BadRequest, "AWS Bedrock does not list its models here: type the inference profile id, for example eu.anthropic.claude-haiku-5-5.", { reason: "no_model_list" });

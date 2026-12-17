@@ -431,7 +431,7 @@ La pagina ha due tabelle:
 1. Crea la chiave nell'account del fornitore. Verifica con il tuo RPD/DPO le condizioni del fornitore e la regione in cui tratta i dati.
 2. **Collega un modello** → **Tipo di server**: **Anthropic (Claude)**, **AWS Bedrock (Claude)**, **OpenAI**, **Ollama**, **vLLM** oppure **Altro server compatibile con OpenAI**.
 3. **Nome**: compare solo in questo elenco.
-4. **Indirizzo del server (URL di base)**: è già compilato per i tipi noti; per un altro server prendilo dalla documentazione del fornitore (di solito termina con `/v1`).
+4. **Indirizzo del server (URL di base)**: è già compilato per i tipi noti; per un altro server prendilo dalla documentazione del fornitore (di solito termina con `/v1`). Per **Anthropic (Claude)** lascialo vuoto, a meno che un gateway o un proxy davanti all'API di Anthropic non te ne dia uno.
 5. **Chiave API**: incollala. Viene salvata cifrata e non verrà più mostrata; in seguito vedrai solo le ultime cifre.
 6. **Carica i modelli del server** e scegline uno nel campo **Modello**, oppure scrivi il nome del modello indicato dal fornitore.
 7. **Prova la connessione**: al modello viene chiesta una risposta di una parola. Dovresti leggere **Funziona** e «Ha risposto in …» (millisecondi o secondi) con la risposta; altrimenti «Non ha funzionato:» seguito dal motivo.
@@ -440,14 +440,14 @@ La pagina ha due tabelle:
 10. Seleziona **Il modello supporta le immagini** se è così (serve quando i visitatori allegano screenshot). Per un modello locale piccolo compila **Finestra di contesto (token)**; altrimenti lasciala vuota.
 11. Lascia selezionato **Usa questo modello (se disattivato, risponde il modello successivo nell'elenco)** e premi **Collega**.
 
-Per **Claude su AWS Bedrock** (per tenere i dati nell'UE), chi gestisce il vostro account AWS crea prima la chiave API e i permessi ([configurazione](../../configuration.md#claude-on-aws-bedrock-in-the-eu)); poi:
+Per **Claude su AWS Bedrock** (per tenere i dati nell'UE), chi gestisce il vostro account AWS crea prima la chiave API e i suoi permessi, e abilita una volta il modello per l'account ([configurazione](../../configuration.md#claude-on-aws-bedrock-in-the-eu)); poi:
 
 - **Indirizzo del server (URL di base)**: l'indirizzo di Bedrock nella regione AWS che chiami, che termina con `/anthropic`, per esempio `https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic`.
 - **Chiave API**: la chiave API di Bedrock.
-- **Modello**: l'id del profilo di inferenza, per esempio `eu.anthropic.claude-haiku-5-5`. Bedrock non elenca qui i suoi modelli, quindi **Carica i modelli del server** non compare. Un profilo che inizia con `eu.` tiene i dati nell'UE; **Nell'UE** in **Dove tratta i dati** viene rifiutato per un profilo `global.` o `us.`.
+- **Modello**: l'id del profilo di inferenza, per esempio `eu.anthropic.claude-haiku-5-5`. Bedrock non elenca qui i suoi modelli, quindi **Carica i modelli del server** non compare. Un profilo che inizia con `eu.` tiene i dati nell'UE; **Nell'UE** in **Dove tratta i dati** viene rifiutato per un profilo `global.` o `us.` e per una regione fuori dall'UE (Londra o Zurigo, per esempio).
 - **Utilizzabile fino al**: il giorno in cui scade la chiave API.
 - **Prova la connessione** dice in parole semplici cosa correggere su AWS (la chiave, i suoi permessi, l'accesso al modello, l'id del profilo).
-- Claude su Bedrock non ha la ricerca web: un assistente che cerca nei siti ufficiali ha bisogno di un altro modello che ce l'ha, e la **Verifica prima della pubblicazione** lo segnala.
+- Claude su Bedrock non ha lo strumento di ricerca web: un assistente che cerca nei siti ufficiali ha bisogno di un altro modello che ce l'ha, e la **Verifica prima della pubblicazione** lo segnala.
 
 Per un **modello locale**, l'indirizzo deve essere raggiungibile dal server dell'assistente, non dal tuo computer: `localhost` indica il server dell'assistente stesso. I server della rete interna vanno inoltre autorizzati nella configurazione del server: rivolgiti all'assistenza tecnica. Fino ad allora il modello è indicato come «non chiamabile».
 

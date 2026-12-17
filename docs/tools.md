@@ -92,7 +92,7 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   evaluations) by `outcome`: `searched`, `no_results`, `failed`, `limit`. Previews and evaluations search too, on a daily count of their own, so tests never use up the
   visitors' searches.
 - **Which models.** Models with a web search (today Anthropic's own API, also when connected in the console; not Claude
-  on AWS Bedrock, which serves no server tools); with none, the tool is not offered, and the readiness check gives
+  on AWS Bedrock, which has no web search tool); with none, the tool is not offered, and the readiness check gives
   advice while the setting is on (`official_sources`). Whether another search engine (one in the EU, say) takes its
   place there is for whoever runs the service to decide. Never for the `private` alias: the search words would reach a search engine. Its tokens count
   in the run's totals and the daily budget like a helper call's.

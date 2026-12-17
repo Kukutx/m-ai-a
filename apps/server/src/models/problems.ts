@@ -29,14 +29,17 @@ function bedrockProblem(status: number, text: string): ModelProblem | null {
       code: "auth_failed",
       status,
       message:
-        "AWS refused the call. Check that the Bedrock API key is active and not expired, that its IAM policy allows this inference profile and its model in each Region the profile uses, and that access to the model is enabled in the Bedrock console.",
+        "AWS refused the call. Check that the Bedrock API key is right, active and not expired; that its permissions allow this inference profile and its model in each Region the profile uses; " +
+        "and that the model is enabled for the account (the first call enables it, which takes AWS Marketplace permissions and a valid payment method, and may take a few minutes).",
     };
   }
   if (status === 404) {
     return {
       code: "model_not_found",
       status,
-      message: "AWS does not find this model here. Check the inference profile id (for example eu.anthropic.claude-haiku-5-5), the Region in the address, and that the Anthropic use case form is sent in the Bedrock console.",
+      message:
+        "AWS does not find this model here. Check the inference profile id (for example eu.anthropic.claude-haiku-5-5) and the Region in the address; " +
+        "Claude models before Claude Opus 4.7 also need Anthropic's use case details, sent once in the Bedrock console.",
     };
   }
   if (status === 400 && ON_DEMAND_UNSUPPORTED.test(text)) {

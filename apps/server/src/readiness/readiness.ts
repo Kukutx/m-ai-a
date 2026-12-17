@@ -450,15 +450,8 @@ export function feedOf(sources: readonly Pick<SourceRow, "id" | "name" | "type" 
 const filled = (text: string | null | undefined) => !!text?.trim();
 
 /**
- * The assistant's versions (its texts and handoff messages in other languages), each with the main texts it has none
- * of, as the console counts them: those set (the handoff texts while handoff is on), but the refusal and handoff
- * messages only when written by an admin (a built-in or template text reaches each visitor in their language).
- * A version without typed suggested questions has some when `suggests` its language: the widget shows feed or
- * verified-answer items there.
- */
-/**
  * Whether an assistant's search of official websites can run, as the answers decide it (officialSearchAlias), on the
- * models as configured: a model paused after failures does not open the item.
+ * models as configured (`models.asConfigured()`): a model paused or down after failures does not open the item.
  */
 export function officialSearchState(models: ModelRegistry, alias: string): NonNullable<ReadinessContext["officialSearch"]> {
   if (models.dataLimit(alias) !== "external") return "private";
@@ -472,6 +465,13 @@ export function officialOn(a: AssistantRow): boolean {
   return o.enabled && o.domains.length > 0;
 }
 
+/**
+ * The assistant's versions (its texts and handoff messages in other languages), each with the main texts it has none
+ * of, as the console counts them: those set (the handoff texts while handoff is on), but the refusal and handoff
+ * messages only when written by an admin (a built-in or template text reaches each visitor in their language).
+ * A version without typed suggested questions has some when `suggests` its language: the widget shows feed or
+ * verified-answer items there.
+ */
 export function assistantVersions(a: AssistantRow, suggests: (language: string) => boolean = () => false): Record<string, ReadinessVersion> {
   const texts = assistantTextsOf(a);
   const messages = Object.fromEntries(Object.entries(a.handoff.messages ?? {}).filter(([, m]) => filled(m)));
