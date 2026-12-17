@@ -198,6 +198,8 @@ export async function visitorDetails(sql: Sql, tenantId: string, conversationId:
     { widget_id: string; assistant_id: string; subject_id: string | null; handoff_contact: { email?: string | null; phone?: string | null; message?: string | null } | null }[]
   >`SELECT widget_id, assistant_id, subject_id, handoff_contact FROM conversations WHERE tenant_id = ${tenantId} AND id = ${conversationId}`;
   if (!conv || !seesSite(actor, conv.widget_id)) return null;
+  // Masking reads every source the assistant itself can use, whoever asks: narrow who sees (which conversations a
+  // person can open), never what gets masked. A detail it repeated from any of these is otherwise saved in the clear.
   const [pages, remembered, said, returned, files] = await Promise.all([
     sql<{ page: Page }[]>`
       SELECT context AS page FROM runs WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId} AND context IS NOT NULL ORDER BY created_at, id`,
