@@ -26,12 +26,9 @@ import { ModelRegistry } from "../src/models/registry.js";
 import { closeDatabase, createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
-/** Ports where something accepts connections and never answers, and where a database lets clients in and then answers no query. */
-const SILENT_PORT = Number(process.env.DB_LIMITS_TEST_PORT ?? 8988);
-const STUCK_PORT = Number(process.env.DB_LIMITS_STUCK_TEST_PORT ?? 8989);
 /** The statement limit of the pools under test, the pool wait, and how long the tests hold a lock: past the limit. */
 const LIMIT_MS = 500;
-const WAIT_MS = 300;
+const WAIT_MS = 1000;
 const HOLD_MS = LIMIT_MS + 700;
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -42,7 +39,7 @@ const rejected = (reason: string) => Number(metrics.render().match(new RegExp(`^
 describe("database limits: settings and errors", () => {
   const base = { SECRET_KEY: SECRET };
 
-  it("has defaults that leave a normal install as it was, and refuses values that cannot work", () => {
+  it("has defaults, turns off with 0, and refuses values that cannot work", () => {
     const cfg = loadConfig(base);
     expect(cfg).toMatchObject({ DATABASE_STATEMENT_TIMEOUT_MS: 60_000, DATABASE_POOL_WAIT_MS: 10_000, READYZ_TIMEOUT_MS: 2_000 });
     expect(loadConfig({ ...base, DATABASE_STATEMENT_TIMEOUT_MS: "0", DATABASE_POOL_WAIT_MS: "0" })).toMatchObject({ DATABASE_STATEMENT_TIMEOUT_MS: 0, DATABASE_POOL_WAIT_MS: 0 });
@@ -88,7 +85,11 @@ describe("database limits: settings and errors", () => {
 describe("database limits: readiness without an answer", () => {
   const servers: Server[] = [];
   const sockets = new Set<Socket>();
-  const listen = async (port: number, onConnection: (socket: Socket) => void) => {
+  /** Where something accepts connections and never answers, and where a database lets clients in and then answers no query. */
+  let silentPort = 0;
+  let stuckPort = 0;
+  /** Listens on a free port of this machine; returns it. */
+  const listen = async (onConnection: (socket: Socket) => void): Promise<number> => {
     const server = createServer((socket) => {
       sockets.add(socket);
       socket.on("error", () => {});
@@ -96,14 +97,15 @@ describe("database limits: readiness without an answer", () => {
       onConnection(socket);
     });
     servers.push(server);
-    await new Promise<void>((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve));
+    await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    return (server.address() as { port: number }).port;
   };
   beforeAll(async () => {
     // Accepts, reads and never answers: a database that hangs.
-    await listen(SILENT_PORT, () => {});
+    silentPort = await listen(() => {});
     // Lets the client in (authentication ok, its key, ready) and then answers nothing, a request to cancel included.
     const CANCEL_REQUEST = 80877102;
-    await listen(STUCK_PORT, (socket) =>
+    stuckPort = await listen((socket) =>
       socket.once("data", (first) => {
         if (first.length >= 8 && first.readInt32BE(4) === CANCEL_REQUEST) return;
         const key = Buffer.alloc(13);
@@ -121,7 +123,7 @@ describe("database limits: readiness without an answer", () => {
   });
 
   it("says not ready within its limit when the database lets it in and then answers no query", async () => {
-    const sql = createSql(`postgres://nobody:secret@127.0.0.1:${STUCK_PORT}/none`, 1, { statementTimeoutMs: 60_000 });
+    const sql = createSql(`postgres://nobody:secret@127.0.0.1:${stuckPort}/none`, 1, { statementTimeoutMs: 60_000 });
     const probe = databaseProbe(sql, 400);
     try {
       for (let i = 0; i < 2; i++) {
@@ -136,7 +138,7 @@ describe("database limits: readiness without an answer", () => {
   });
 
   it("says not ready within its limit when the database does not answer, and again at the next check", async () => {
-    const sql = createSql(`postgres://nobody:secret@127.0.0.1:${SILENT_PORT}/none`, 2, { statementTimeoutMs: 60_000 });
+    const sql = createSql(`postgres://nobody:secret@127.0.0.1:${silentPort}/none`, 2, { statementTimeoutMs: 60_000 });
     const s = createServices(loadConfig({ SECRET_KEY: SECRET, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", READYZ_TIMEOUT_MS: "400" }), { sql, log: createLogger("silent") });
     const app = createApp(s);
     try {
@@ -207,6 +209,9 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
     limited = createSql(DB!, 2, { statementTimeoutMs: LIMIT_MS, poolWaitMs: WAIT_MS });
+    // Both connections open before the tests: opening one counts towards the pool wait.
+    const warm = [await limited.reserve(), await limited.reserve()];
+    for (const c of warm) c.release();
     const cfg = loadConfig({ SECRET_KEY: SECRET, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", READYZ_TIMEOUT_MS: "1500" });
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
     s = createServices(cfg, { sql: limited, log: createLogger("silent"), models });
@@ -360,10 +365,12 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
   it("streams an export whose reading runs longer than the limit, whole", async () => {
     const assistant = await json(admin("POST", "/assistants", { name: "Help" }), 201);
     const { widget } = await json(admin("POST", "/widgets", { assistantId: assistant.id, name: "Site", allowedOrigins: ["https://www.example.com"] }), 201);
-    for (let i = 0; i < 120; i++) {
-      const conv = await createConversation(sql, { tenantId, widgetId: widget.id, assistantId: assistant.id, subjectId: `visitor-${i}`, subjectKind: "anonymous" }, `Question ${i}`);
-      await insertMessage(sql, { tenantId, conversationId: conv.id, role: "user", content: `Question ${i}`, status: "complete" });
-    }
+    const first = await createConversation(sql, { tenantId, widgetId: widget.id, assistantId: assistant.id, subjectId: "visitor-0", subjectKind: "anonymous" }, "Question 0");
+    await insertMessage(sql, { tenantId, conversationId: first.id, role: "user", content: "Question 0", status: "complete" });
+    await sql`INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind, title)
+      SELECT 'conv_limits_' || g, ${tenantId}, ${assistant.id}, ${widget.id}, 'visitor-' || g, 'anonymous', 'Question ' || g FROM generate_series(1, 119) g`;
+    await sql`INSERT INTO messages (id, tenant_id, conversation_id, role, content, status)
+      SELECT 'msg_limits_' || g, ${tenantId}, 'conv_limits_' || g, 'user', 'Question ' || g, 'complete' FROM generate_series(1, 119) g`;
     // The export's own reading waits past the limit (a long scan would too).
     const held = await holding("LOCK TABLE conversations IN ACCESS EXCLUSIVE MODE");
     const started = performance.now();
