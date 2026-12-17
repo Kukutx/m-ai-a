@@ -208,18 +208,34 @@ test("on a narrow phone with large text, the line beside the icons shows no stub
   await expect.poll(async () => (await lineSeen(answer)).text).toMatch(/^Assistente del Comune · IA · \d{2}:\d{2}$/);
 });
 
-// 312 px: a 390 px phone at 125 % text; 288 px: a 360 px one, where the line alone fits the row and the line with the
-// copy button does not, whatever the time.
-for (const width of [312, 288]) {
-  test(`rating as text shown always, on a narrow phone with large text: the line keeps the whole name, the copy button under it (${width} px)`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 675 });
-    const answer = await answerWithReplies(page, { ...MUNICIPALITY, theme: { ...MUNICIPALITY.theme, feedbackStyle: "text", messageMetaShow: "always" } }, IT);
+test("rating as text shown always, on a narrow phone with large text: the line keeps the whole name, the copy button under it where both do not fit", async ({ page }) => {
+  await page.setViewportSize({ width: 312, height: 675 });
+  const answer = await answerWithReplies(page, { ...MUNICIPALITY, theme: { ...MUNICIPALITY.theme, feedbackStyle: "text", messageMetaShow: "always" } }, IT);
+  const expectWhole = async () => {
     const seen = await lineSeen(answer);
     expect(seen.text).toMatch(/^Assistente del Comune · IA · \d{2}:\d{2}$/);
     expect(seen.cut).toBe(false);
     await expectTextRating(answer);
+  };
+  // The row's width, the line's own (its name whole) and the copy button's with the gap before it.
+  const { row, line, copy } = await answer.evaluate((a) => {
+    const meta = a.querySelector(".ga-meta");
+    const whole = meta.cloneNode(true);
+    Object.assign(whole.style, { position: "absolute", visibility: "hidden", width: "max-content", height: "auto" });
+    meta.after(whole);
+    const width = whole.getBoundingClientRect().width;
+    whole.remove();
+    return { row: a.querySelector(".ga-actions").clientWidth, line: width, copy: a.querySelector(".ga-copy").getBoundingClientRect().width + 6 };
   });
-}
+  // At 312 px the name is whole wherever the line alone fits the row (in the fonts of this machine it does; a wider
+  // default font may not hold it at this size).
+  if (line <= row) await expectWhole();
+  // Then a row where the line alone fits and the line with the copy button does not, whatever the font and the time:
+  // halfway between the two.
+  await page.setViewportSize({ width: Math.round(312 - row + line + copy / 2), height: 675 });
+  await expect.poll(() => answer.locator(".ga-actions").evaluate((r) => r.clientWidth)).toBeLessThan(line + copy);
+  await expectWhole();
+});
 
 test("rating as text on hover, on a narrow phone with large text: the copy button stays beside the line, a long name cut there", async ({ page }) => {
   await page.setViewportSize({ width: 312, height: 675 });
@@ -233,19 +249,22 @@ test("rating as text on hover, on a narrow phone with large text: the copy butto
   expect(line.x + line.width).toBeLessThanOrEqual(copy.x);
 });
 
-test("on a narrow phone with large text, quick replies take the room they need: none over two lines, one right edge", async ({ page }) => {
+test("on a narrow phone with large text, quick replies take the room they need: one that wraps takes the whole width, one right edge", async ({ page }) => {
   await page.setViewportSize({ width: 312, height: 675 });
   const answer = await answerWithReplies(page, MUNICIPALITY, { ...IT, replies: MUNICIPALITY_REPLIES });
-  const lines = await answer.locator(".ga-followup").evaluateAll((replies) =>
-    replies.map((r) => {
+  const replies = await answer.locator(".ga-followup").evaluateAll((all) =>
+    all.map((r) => {
       const s = getComputedStyle(r);
       const inner = r.getBoundingClientRect().height - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom) - parseFloat(s.borderTopWidth) - parseFloat(s.borderBottomWidth);
-      return Math.round(inner / parseFloat(s.lineHeight));
+      return { lines: Math.round(inner / parseFloat(s.lineHeight)), width: r.getBoundingClientRect().width, room: r.parentElement.clientWidth };
     }),
   );
-  expect(Math.max(...lines)).toBeLessThanOrEqual(2);
-  const { replies } = await partsOf(answer);
-  expect(new Set(replies.map((r) => r.right)).size).toBe(1);
+  // Where a reply wraps, it has the whole width (not the 85 % of a wider panel), so each of its lines keeps more words.
+  const wrapped = replies.filter((r) => r.lines > 1);
+  expect(wrapped.length).toBeGreaterThan(0);
+  for (const r of wrapped) expect(r.width).toBeGreaterThan(r.room - 1);
+  const { replies: boxes } = await partsOf(answer);
+  expect(new Set(boxes.map((r) => r.right)).size).toBe(1);
 });
 
 /** Sends a question from the composer. */
