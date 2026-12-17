@@ -1,16 +1,18 @@
 // The form pattern of the classic console (docs/console-form-pattern.md) as a check: what breaks it in a dialog or a
 // form, in words. One copy for every spec that opens a console form: console-forms holds every dialog to it; other
 // specs (an editor, a settings page) call it on what they open.
+import { OPTIONAL_MARK } from "../apps/server/static/admin/lib/labels.js";
 
 /**
  * What breaks the pattern in `root` (a dialog or a form), in words; an empty list when nothing does.
  * `only: "fields"` checks only what each field says: «(optional)» on a field that may be left empty, no «*» or
  * «(required)» in a label (required is said by the control: required, aria-required), no placeholder
  * that repeats its label, no hint that repeats its placeholder (no layout: rows, short fields, tick boxes, «?»).
- * «(optional)» is read in the console's languages: (optional), (facoltativo/a/i/e), （可选）.
+ * «(optional)» is read in the console's languages: (optional), (facoltativo/a/i/e), （可选）, with the console's own
+ * pattern (lib/labels.js).
  */
 export const audit = (root, { only = null } = {}) =>
-  root.evaluate((el, only) => {
+  root.evaluate((el, [only, optionalMark]) => {
     const out = [];
     const shown = (n) => !!n && n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden";
     const labelOf = (n) => (n.closest("label, fieldset, .fm-check")?.querySelector(".fm-label, .label-line, legend, .fm-check-text")?.textContent ?? n.getAttribute("name") ?? n.tagName).trim().slice(0, 50);
@@ -75,7 +77,7 @@ export const audit = (root, { only = null } = {}) =>
     // box, a choice, a list (its empty choice has a name of its own: Automatic, Not set) and a field that cannot be
     // changed are no such field; nor is one in a part whose line says that all of its fields may be left empty
     // (data-all-optional).
-    const OPTIONAL = /\s*[(（](optional|facoltativ[oaie]|可选)[)）]/i;
+    const OPTIONAL = new RegExp(optionalMark, "i");
     // A required field says it on its control (required, aria-required), never in its label: no «*», «(required)».
     const REQUIRED = /\*|[(（]\s*(required|obbligatori[oaie]|必填)\s*[)）]/i;
     const nameOf = (c) =>
@@ -104,4 +106,4 @@ export const audit = (root, { only = null } = {}) =>
       if (hints.some((t) => t.includes(p))) out.push(`hint repeats the placeholder «${c.placeholder}»: ${labelOf(c)}`);
     }
     return out;
-  }, only);
+  }, [only, OPTIONAL_MARK.source]);

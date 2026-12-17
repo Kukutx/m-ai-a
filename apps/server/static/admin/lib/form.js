@@ -4,18 +4,21 @@
 // already knows filled in; one short hint under a control and the details behind «?» right after its label; two
 // fields side by side share their top edge, and a hidden field leaves no empty cell. Styles: form.css.
 import { tx } from "./i18n.js";
+import { bareLabel } from "./labels.js";
 import { h, helpToggle } from "./ui.js";
+
+export { bareLabel };
 
 let names = 0;
 
 /**
  * A labelled control: the label with its «?» (when there is `more`) on one line, the control, then the one-line
  * `hint` (a text or an element). Same arguments as ui.js field(); the control remembers its label for error messages
- * and is named by the label alone, reading the hint as its description, so «?» is never part of its name.
+ * (without «(optional)», bareLabel) and is named by the label alone, reading the hint as its description, so «?» is never part of its name.
  */
 export function field(label, input, hint, more) {
   const control = input instanceof HTMLElement && ["INPUT", "SELECT", "TEXTAREA"].includes(input.tagName) ? input : (input?.querySelector?.("input, select, textarea") ?? null);
-  if (control && typeof label === "string" && !control.dataset.label) control.dataset.label = label;
+  if (control && typeof label === "string" && !control.dataset.label) control.dataset.label = bareLabel(label);
   const name = h("span", { id: `fm-name-${++names}` }, label);
   const help = more ? helpToggle(more, { cls: "hint help-text" }) : null;
   const shown = hint ? h("span", { class: "hint", id: `${name.id}-hint` }, hint) : null;

@@ -456,7 +456,7 @@ test("a page that redraws itself keeps what was being typed in its search box", 
   });
   await openPage(page, "overview");
   await openPage(page, "knowledge");
-  const query = page.getByRole("searchbox", { name: "Query" });
+  const query = page.getByRole("searchbox", { name: "Question", exact: true });
   const before = await query.elementHandle();
   await query.click();
   await page.keyboard.type("office ho");
