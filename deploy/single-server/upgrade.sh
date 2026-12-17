@@ -14,6 +14,12 @@ if [[ $v != latest && ! $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "usage: upgrade.sh [x.y.z|latest]" >&2
   exit 2
 fi
+# Versions before 1.0.45 cannot read the stored secrets of later ones (another key): not a way back.
+older() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]; }
+if [ "$v" != latest ] && older "$v" 1.0.45; then
+  echo "versions before 1.0.45 cannot read this server's stored secrets: nothing was changed" >&2
+  exit 2
+fi
 # One upgrade at a time on this host, whoever starts it.
 exec 9>.upgrade.lock
 if ! flock -w 600 9; then
@@ -126,16 +132,6 @@ rollback() {
 # An upgrade stopped half-way (an error, Ctrl-C, a lost SSH session) also goes back.
 trap '[ "$state" = upgrading ] && rollback "the upgrade stopped before it finished"' EXIT
 trap 'exit 1' INT TERM HUP
-
-# Back to a version before 1.0.45 from 1.0.45 or later: the stored secrets go back under the HKDF salt
-# that version reads, written by the version that runs now, stopped first so it cannot move them again.
-older() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]; }
-now=$(probe healthz 2>/dev/null | sed -n 's/.*"version":"\([0-9][0-9.]*\)".*/\1/p' || true)
-if [ "$v" != latest ] && older "$v" 1.0.45 && [ -n "$now" ] && ! older "$now" 1.0.45; then
-  docker compose stop server
-  docker compose run -T --rm --no-deps server node dist/cli/rotateSecrets.js --before-1.0.45 ||
-    rollback "the stored secrets could not be moved back for $v"
-fi
 
 setversion "$v"
 pull_server || rollback "the image for $v could not be pulled"

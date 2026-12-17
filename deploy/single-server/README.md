@@ -37,24 +37,10 @@ Nothing here is tied to the host. To move to a managed database (Supabase, Neon,
 
 ## Installed before 1.0.45
 
-Servers installed before 1.0.45 (as embed-assistant) keep their data. Run `install.sh` once, before or after upgrading to 1.0.45: it brings the `upgrade.sh` that can [go back below 1.0.45](#going-back-to-a-version-before-1045).
+Servers installed before 1.0.45 (as embed-assistant) keep their data. Run `install.sh` once, before or after upgrading to 1.0.45.
 
 - On a server installed before 1.0.45, `install.sh` run again moves `/opt/embed-assistant` to `/opt/m-ai-a` and leaves a link at the old path. It writes the compose project name (`COMPOSE_PROJECT_NAME=embed-assistant`) and the database name (`POSTGRES_DB=embed_assistant`) into `.env`, so the same volumes and the same database stay in use. It renames the version line to `M_AI_A_VERSION`, replaces the backup cron file with `/etc/cron.d/m-ai-a-backup`, and turns the deploy-gate actions into aliases of the new ones (see [`../ssh-deploy`](../ssh-deploy/)).
 - `upgrade.sh` writes `POSTGRES_DB` and `COMPOSE_PROJECT_NAME` into `.env` when they are missing, and keeps the version line that the compose file reads.
 - Each release is published both as `ghcr.io/kukutx/m-ai-a` and, until 1.0.48, as `ghcr.io/kukutx/embed-assistant`. Both scripts pull a version that exists only under the old name and tag it under the new one.
 
 The old names keep working until 1.0.48 at the earliest: the database default, the path link, the version line `EMBED_ASSISTANT_VERSION` and the old deploy-gate actions.
-
-## Going back to a version before 1.0.45
-
-Ten minutes after it starts, 1.0.45 moves the stored secrets (model connection API keys, action, MCP server and knowledge source headers, webhook and widget identity secrets, the single sign-on client secret) to a key that earlier versions cannot read, and logs a warning that says so. Before an earlier version starts, they must be moved back, with the 1.0.45 image and while no 1.0.45 server runs:
-
-- **`upgrade.sh` of 1.0.45 or later** (also through the Deploy workflow of [`../ssh-deploy`](../ssh-deploy/)): `./upgrade.sh 1.0.44` does it. It stops the server, moves the secrets back and starts 1.0.44.
-- **Any other way** (an `upgrade.sh` from before 1.0.45, because `install.sh` was not run again; or `docker compose` by hand), in the install folder, in this order:
-  1. `docker compose stop server`
-  2. `docker compose run --rm --no-deps server node dist/cli/rotateSecrets.js --before-1.0.45` (`.env` still names 1.0.45)
-  3. If `docker-compose.yml` names the image `ghcr.io/kukutx/m-ai-a` (a compose file of 1.0.45 or later), set it back to `ghcr.io/kukutx/embed-assistant`: versions before 1.0.45 exist only under that name. Then set the version line in `.env` to the earlier version and run `docker compose up -d server` (or the old `./upgrade.sh <version>`).
-
-  The order matters: a 1.0.45 server still running would move the secrets forward again.
-
-An earlier version started without this answers, but cannot use those secrets: its log and the console's *Overview → Health and forecast* list them, and nothing is lost. Do not rotate or re-enter these secrets on the earlier version: it says the widget's identity secret must be rotated, and rotating it breaks every site backend that signs user tokens with it. Set the version line back to 1.0.45 and do steps 1 to 3.

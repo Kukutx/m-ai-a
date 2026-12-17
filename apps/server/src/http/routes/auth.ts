@@ -49,7 +49,7 @@ import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
 import { readSignInPage, signInPageFor } from "../../lib/signInPage.js";
 import { readConsoleTheme } from "../../lib/consoleTheme.js";
-import { deriveKey, oldSaltKey } from "../../lib/crypto.js";
+import { deriveKey } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
 import { defaultLanguage } from "../../i18n/messages.js";
@@ -78,10 +78,7 @@ interface PendingLogin extends AuthRequest {
 
 export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   const { sql, cfg } = s;
-  const stateKeys = deriveKey(cfg.SECRET_KEY, "oidc-state");
-  const stateKey = new Uint8Array(stateKeys);
-  // A sign-in started on a server before 1.0.45 signed its state with the old HKDF salt: alias until 1.0.48.
-  const oldStateKey = new Uint8Array(oldSaltKey(stateKeys)!);
+  const stateKey = new Uint8Array(deriveKey(cfg.SECRET_KEY, "oidc-state"));
   const redirectUri = ssoRedirectUri(cfg.PUBLIC_BASE_URL);
   const secure = cfg.PUBLIC_BASE_URL.startsWith("https://");
   const state = secure ? { name: HOST_STATE_COOKIE, path: "/" } : { name: STATE_COOKIE, path: STATE_PATH };
@@ -208,8 +205,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     let pending: PendingLogin;
     try {
       if (!raw) return fail("the sign-in took too long or was started in another browser; try again");
-      const verify = (key: Uint8Array) => jwtVerify(raw, key, { algorithms: ["HS256"] });
-      pending = (await verify(stateKey).catch(() => verify(oldStateKey))).payload as unknown as PendingLogin; // old salt: alias until 1.0.48
+      pending = (await jwtVerify(raw, stateKey, { algorithms: ["HS256"] })).payload as unknown as PendingLogin;
     } catch {
       return fail("the sign-in expired; try again");
     }

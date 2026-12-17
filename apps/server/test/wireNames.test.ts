@@ -21,7 +21,7 @@ import { loadConfig } from "../src/config.js";
 import { CRAWLER_AGENT, OLD_CRAWLER_AGENT, parseRobots, robotsAllows } from "../src/knowledge/crawl.js";
 import { extractPage } from "../src/knowledge/html.js";
 import { DEFAULT_USER_AGENT, type SafeFetchOptions } from "../src/knowledge/safeFetch.js";
-import { deriveKey, oldSaltKey } from "../src/lib/crypto.js";
+import { deriveKey } from "../src/lib/crypto.js";
 import { metrics } from "../src/lib/metrics.js";
 import { maskSecrets } from "../src/lib/secrets.js";
 import { McpClient } from "../src/mcp/client.js";
@@ -169,11 +169,9 @@ describe("keys and secrets", () => {
   });
 
   it("derive the same keys from SECRET_KEY, so stored secrets stay readable", () => {
-    // HKDF over SECRET_KEY with the salt "m-ai-a" (since 1.0.45, computed on 2026-12-09), and the key of the salt
-    // "embed-assistant" that rides along to read what servers before 1.0.45 stored (computed on 2026-12-07; alias until 1.0.48).
+    // HKDF over SECRET_KEY with the salt "m-ai-a" (since 1.0.45, computed on 2026-12-09).
     const key = deriveKey(SECRET_KEY, "session");
     expect(key.toString("hex")).toBe("b6c4941a07830107841eee7a208fcc88ff9aff3c4c260790af1b28bafc760417");
-    expect(oldSaltKey(key)?.toString("hex")).toBe("dd7a4717e5216e98450e3f550c70af5ecbd7e214438c2c717dd83a92f57e452c");
   });
 });
 
@@ -325,7 +323,7 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["deploy/single-server/upgrade.sh", "'/^(M_AI_A|EMBED_ASSISTANT)_VERSION=/ {", "version line restored by a rollback"],
   ["deploy/single-server/upgrade.sh", "previous_line=$(grep -m1 \"^$key=\" .env || grep -m1 -E '^(M_AI_A|EMBED_ASSISTANT)_VERSION=' .env || true)", "version line a rollback goes back to"],
   ["deploy/single-server/upgrade.sh", "ref=$(docker compose config --images server 2>/dev/null | head -1 || true)", "the reference a rollback tags (the image may have the name before 1.0.45)"],
-  ["deploy/single-server/upgrade.sh", "node dist/cli/rotateSecrets.js --before-1.0.45", "stored secrets moved back before going below 1.0.45"],
+  ["deploy/single-server/upgrade.sh", "if [ \"$v\" != latest ] && older \"$v\" 1.0.45; then", "no way back below 1.0.45 (their stored secrets use another key)"],
   ["deploy/single-server/install.sh", "  DIR=/opt/m-ai-a\n", "install folder"],
   ["deploy/single-server/install.sh", "OLD_DIR=/opt/embed-assistant", "install folder before 1.0.45, moved and linked (alias until 1.0.48)"],
   ["deploy/single-server/install.sh", "$DIR/backup.sh >> /var/log/m-ai-a-backup.log 2>&1\" > /etc/cron.d/m-ai-a-backup", "backup cron file and its log"],
@@ -353,9 +351,7 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   [".github/workflows/operations.yml", "m-ai-a-$TASK\\$\" ~/gate.err; then\n            ACTION=embed-assistant", "deploy-gate actions before 1.0.45 (alias until 1.0.48)"],
   ["deploy/helm/m-ai-a/templates/_helpers.tpl", "{{- $old := \"embed-assistant\" -}}", "chart name before 1.0.45: an upgrade without nameOverride stops (alias until 1.0.48)"],
   ["apps/server/src/lib/crypto.ts", "const SALT = \"m-ai-a\";", "HKDF salt of every key derived from SECRET_KEY"],
-  ["apps/server/src/lib/crypto.ts", "const OLD_SALT = \"embed-assistant\";", "HKDF salt before 1.0.45, decrypt and verify only (alias until 1.0.48)"],
-  ["apps/server/src/db/pool.ts", "application_name: process.env.PGAPPNAME || \"m-ai-a\"", "connection name; servers before 1.0.45 connect as postgres.js"],
-  ["apps/server/src/ops/rotateSecrets.ts", "const OLDER_SERVER_APP_NAME = \"postgres.js\";", "connection name of servers before 1.0.45"],
+  ["apps/server/src/db/pool.ts", "application_name: process.env.PGAPPNAME || \"m-ai-a\"", "connection name"],
 ];
 
 describe("installed Helm releases", () => {

@@ -492,12 +492,11 @@ indexes by hand first with `CREATE INDEX CONCURRENTLY`, or upgrade in a short
 maintenance window.
 
 Rolling back the image is safe after an additive migration; the database is
-not rolled back. Going back below 1.0.45 needs one step first: ten minutes after it starts,
-1.0.45 moves the stored secrets to a key that earlier versions cannot read. Move
-them back with the 1.0.45 image while no 1.0.45 server runs: `upgrade.sh` of
-1.0.45 or later does it; otherwise follow the steps for
-[a single server](../deploy/single-server/README.md#going-back-to-a-version-before-1045) (also Docker
-Compose by hand, SSH deploy and Oracle Cloud) or [Helm](../deploy/helm/m-ai-a/README.md#going-back-to-a-version-before-1045).
+not rolled back. Versions before 1.0.45 are outside this: their stored secrets use
+another key. A server refuses to start on a database last migrated by 1.0.44 or older,
+before changing anything, and says to upgrade through 1.0.53 first (any version from
+1.0.45 to 1.0.53, left running for 10 minutes, moves those secrets); `upgrade.sh`
+refuses to go back below 1.0.45.
 
 ### The database image
 

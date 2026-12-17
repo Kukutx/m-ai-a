@@ -2,9 +2,11 @@
  * Start-up database errors: one line for whoever runs the server, saying what to do, with the
  * driver's message as the detail. The errors below have the shapes PostgreSQL and the driver give.
  */
+import { readdirSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { createSql, type Sql } from "../src/db/pool.js";
-import { databaseProblem, DatabaseStartupError, defaultDatabases, exitOnDatabaseProblem, postgresVersionWarning, prepareDatabase, targetOf } from "../src/db/startup.js";
+import { MIGRATIONS_DIR } from "../src/db/migrate.js";
+import { databaseProblem, DatabaseStartupError, defaultDatabases, exitOnDatabaseProblem, FIRST_MIGRATION_OF_1_0_45, postgresVersionWarning, prepareDatabase, refuseBefore1045, targetOf } from "../src/db/startup.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const URL_ = "postgres://app:secret-pw@db.example.com:5433/assistant";
@@ -147,6 +149,34 @@ describe("start-up database errors", () => {
     try {
       expect(await defaultDatabases(sql, [existing, `${existing}_none`])).toEqual([existing]);
     } finally {
+      await sql.end({ timeout: 1 });
+    }
+  });
+
+  it.skipIf(!DB)("refuses a database last migrated by 1.0.44 or older, before changing anything (postgres)", async () => {
+    const sql = createSql(DB!, 1);
+    try {
+      await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+      // A new database, and one whose first migration run failed, are new installs.
+      await expect(refuseBefore1045(sql)).resolves.toBeUndefined();
+      await sql`CREATE TABLE schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`;
+      await expect(refuseBefore1045(sql)).resolves.toBeUndefined();
+      // The migrations of 1.0.44, recorded as that version left them.
+      const before = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql") && f < FIRST_MIGRATION_OF_1_0_45).sort();
+      expect(before.at(-1)).toBe("045_console_accounts.sql");
+      for (const f of before) await sql`INSERT INTO schema_migrations (version) VALUES (${f})`;
+      const err = (await prepareDatabase(sql, DB!, () => {}).catch((e: unknown) => e)) as DatabaseStartupError;
+      expect(err).toBeInstanceOf(DatabaseStartupError);
+      expect(err.message).toMatch(/^This database was last used by version 1\.0\.44 or older, .* Upgrade to 1\.0\.53 first .* Nothing was changed\.$/);
+      expect(err.detail).toBe("latest migration applied: 045_console_accounts.sql");
+      // Nothing ran: no migration recorded, no table made.
+      expect((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM schema_migrations`)[0]!.n).toBe(before.length);
+      expect((await sql<{ t: string | null }[]>`SELECT to_regclass('tenants')::text AS t`)[0]!.t).toBeNull();
+      // Once a version of 1.0.45 or later has migrated it, it is no longer refused.
+      await sql`INSERT INTO schema_migrations (version) VALUES (${FIRST_MIGRATION_OF_1_0_45})`;
+      await expect(refuseBefore1045(sql)).resolves.toBeUndefined();
+    } finally {
+      await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;").catch(() => {});
       await sql.end({ timeout: 1 });
     }
   });
