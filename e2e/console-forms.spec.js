@@ -300,7 +300,8 @@ test.describe("the form pattern", () => {
       await page.setViewportSize({ width, height: width > 2000 ? 1440 : 768 });
       await goTo(page, "account");
       await expect(shownPage(page).getByLabel("New password")).toBeVisible();
-      await holds(shownPage(page), `account at ${width}`);
+      // Its own cards: the name people see in replies is the Inbox's form.
+      for (const card of await shownPage(page).locator(".card").filter({ hasNot: page.locator('[name="publicName"]') }).all()) await holds(card, `account at ${width}`);
     }
   });
 });

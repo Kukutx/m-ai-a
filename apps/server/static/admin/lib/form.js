@@ -25,7 +25,10 @@ export function field(label, input, hint, more) {
     control.id ||= `${name.id}-control`;
   }
   // The label points at the control: a click on its name goes to the field, a click on «?» opens the details.
-  return h("label", { class: "fm-field", for: control?.id }, h("span", { class: "label-line fm-label" }, name, help?.button), input, shown, help?.text);
+  const el = h("label", { class: "fm-field", for: control?.id }, h("span", { class: "label-line fm-label" }, name, help?.button), input, shown, help?.text);
+  // Its parts, for setHint().
+  el.fmParts = { name, control, hint: shown, help: help?.text ?? null };
+  return el;
 }
 
 /**
@@ -33,12 +36,14 @@ export function field(label, input, hint, more) {
  * in step: a hidden hint is not read either.
  */
 export function setHint(label, hint) {
-  let line = label.querySelector(":scope > .hint:not([data-field-error])");
-  const control = label.querySelector("input, select, textarea");
+  const parts = label.fmParts;
+  let line = parts.hint;
+  const control = parts.control;
   if (!line) {
-    line = h("span", { class: "hint", id: `${label.querySelector(".fm-label > span")?.id ?? `fm-name-${++names}`}-hint` });
-    const help = label.querySelector(":scope > .help-text");
-    label.insertBefore(line, help);
+    // Where field() puts it: after the control, before the details of «?».
+    line = parts.hint = h("span", { class: "hint", id: `${parts.name.id}-hint` });
+    if (parts.help) parts.help.before(line);
+    else label.append(line);
   }
   line.replaceChildren(...(hint ? [hint] : []));
   line.hidden = !hint;
