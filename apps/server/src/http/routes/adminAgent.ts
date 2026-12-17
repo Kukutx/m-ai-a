@@ -52,6 +52,7 @@ import { iso, isoOrNull } from "../../lib/time.js";
 import { safeFetch } from "../../knowledge/safeFetch.js";
 import { httpProblem, outboundProblem } from "../../lib/outbound.js";
 import { HANDOFF_TOOL, SEARCH_TOOL } from "../../runs/tools.js";
+import { SOURCE_PAGE_TOOL } from "../../runs/pageTools.js";
 import { createTopicReport, getTopicReport, listTopicReports, toTopicReport } from "../../insights/topics.js";
 import { databaseTimeZone, overview } from "../../insights/overview.js";
 import { capacity } from "../../insights/capacity.js";
@@ -100,7 +101,7 @@ const ExportQuery = Days.extend({
   /** CSV only: `semicolon` for spreadsheets that expect `;` (Italian and many other languages). */
   separator: z.enum(["comma", "semicolon"]).default("comma"),
 });
-const RESERVED_TOOL_NAMES = new Set([SEARCH_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL, LAW_TOOL]);
+const RESERVED_TOOL_NAMES = new Set([SEARCH_TOOL, SOURCE_PAGE_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL, LAW_TOOL]);
 
 const toKey = (r: KeyRow): ApiKey => ({
   id: r.id,
