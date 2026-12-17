@@ -145,6 +145,46 @@ describe("a dialog that opens", () => {
   });
 });
 
+describe("on a touch screen, a dialog that opens", () => {
+  const pointer = (coarse: boolean) =>
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) => ({ matches: coarse && query === "(pointer: coarse)", media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }) as MediaQueryList,
+    );
+
+  it("focuses its title, not its first text field: no keyboard over the buttons", async () => {
+    pointer(true);
+    render(
+      <Form>
+        <Fields />
+      </Form>,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Form" })));
+  });
+
+  it("still focuses a first field that brings no keyboard (a select)", async () => {
+    pointer(true);
+    render(
+      <Form>
+        <label htmlFor="set">Test set</label>
+        <select id="set">
+          <option>Front desk</option>
+        </select>
+      </Form>,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Test set" })));
+  });
+
+  it("with a mouse, focuses its first text field", async () => {
+    pointer(false);
+    render(
+      <Form>
+        <Fields />
+      </Form>,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Note (optional)" })));
+  });
+});
+
 describe("a dialog opened on a list", () => {
   it("focuses its title, not the list's filter (no keyboard over the list on a phone)", async () => {
     render(

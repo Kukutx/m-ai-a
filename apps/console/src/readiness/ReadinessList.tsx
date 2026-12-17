@@ -229,9 +229,10 @@ function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: Re
           <DialogDescription dir="auto">{describeItem({ t, plural, lang }, installation, shown)}</DialogDescription>
         </DialogHeader>
         <form id={`${id}-form`} onSubmit={(e) => void submit(e)} className={FORM_STACK}>
-          {/* One line on what to write. */}
+          {/* One line on what to write. No autoFocus: confirming is the task, the note is optional (the dialog opens on
+              it with a mouse, on its title on a touch screen: lib/open-focus.ts). */}
           <FormField id={`${id}-note`} label={t("Note (optional)")} hint={t("Who decided, and on which document.")}>
-            {(p) => <Textarea {...p} rows={2} maxLength={500} dir="auto" value={note} onChange={(e) => setNote(e.target.value)} autoFocus />}
+            {(p) => <Textarea {...p} rows={2} maxLength={500} dir="auto" value={note} onChange={(e) => setNote(e.target.value)} />}
           </FormField>
           {/* What confirming does, in sight above the buttons and read with «Confirm»: never behind a «?» (GOV.UK). */}
           <p id={`${id}-recorded`} className="text-sm text-muted-foreground">

@@ -3,7 +3,11 @@
    an autoFocus, which the outer dialog's focus trap undid. A form dialog opens on its first field instead, as GOV.UK
    and the WAI-ARIA dialog pattern advise; a dialog without fields on its first focusable element that is not a «?».
    A dialog opened on a list (its first field is the list's filter: a search field outside any form) is opened to read
-   it: it opens on its title, so a phone's keyboard does not rise over the list; the filter is one Tab away.
+   it: it opens on its title, so a phone's keyboard does not rise over the list; the filter is one Tab away. On a touch
+   screen a dialog never opens in a text field on its own: the keyboard would rise over its buttons (a confirmation's
+   optional note over «Conferma»); it opens on its title, and the keyboard comes when the person taps the field (Apple's
+   HIG, Gmail). A page that opens a dialog to type (a search, a new answer's question) says so with autoFocus, which
+   Radix keeps. With a mouse the first field takes the focus as above.
    Radix calls this only when nothing inside has the focus yet, so an autoFocus that held is kept. */
 
 const FIELDS = 'input:not([type="hidden"]), select, textarea, [role="checkbox"], [role="radio"], [role="switch"], [role="combobox"]'
@@ -30,8 +34,14 @@ function titleOf(box: HTMLElement): HTMLElement | null {
   return title
 }
 
-/** Where to open for the first field: the field, or the title when the field is a list's filter. */
-const openOn = (box: HTMLElement, field: HTMLElement) => (isFilter(field) ? (titleOf(box) ?? field) : field)
+/** A field that brings up a touch screen's keyboard. */
+const isTyped = (el: HTMLElement) =>
+  el instanceof HTMLTextAreaElement || el.isContentEditable || (el instanceof HTMLInputElement && /^(text|search|url|email|tel|password|number)$/.test(el.type))
+
+const touch = () => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches
+
+/** Where to open for the first field: the field; the title for a list's filter, or for a text field on a touch screen. */
+const openOn = (box: HTMLElement, field: HTMLElement) => (isFilter(field) || (touch() && isTyped(field)) ? (titleOf(box) ?? box) : field)
 
 /** The element a dialog's content should focus when it opens, or null to leave Radix's choice. */
 export function openingFocus(box: HTMLElement): HTMLElement | null {
