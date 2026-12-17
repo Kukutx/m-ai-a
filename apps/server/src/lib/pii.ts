@@ -214,18 +214,35 @@ for (const w of ["n", "n.", "n°", "nº", "nr", "nr.", "num", "num.", "numero", 
 const PHONE_SHAPES = [/^(?:0039|39)?3\d{8,9}$/, /^(?:0039|39)?0[1-9]\d{5,9}$/];
 
 /**
- * A copy of the text of the same length in which look-alike characters are plain ASCII: full-width
- * letters and digits, no-break and thin spaces, Unicode dashes (invisible characters become spaces).
- * The patterns run on it; what they find is replaced in the original, which otherwise stays as it was.
+ * A copy of the text of the same length in which look-alike characters are plain ASCII: full-width letters and
+ * digits, the digits of every script ("٣٩", "۳۹", "३९" as "39"), no-break and thin spaces, Unicode dashes. Invisible
+ * characters (soft hyphen, zero-width space and joiners, direction marks: INVISIBLE) become "-", which an e-mail address
+ * and a number may hold, so one written with them inside is found whole. The patterns run on it; what they find is
+ * replaced in the original, which otherwise stays as it was. A digit beyond the first plane ("𝟑", two UTF-16 units)
+ * stays as written: it is read in its plain form where details are compared (plainForm).
  */
-const LOOK_ALIKE = /[！-～  -‍  ⁠　﻿­‐-―−﹣]/g;
-function plainView(text: string): string {
+const LOOK_ALIKE = /[\uFF01-\uFF5E\u00A0\u2000-\u200A\u202F\u205F\u3000\u2010-\u2015\u2212\uFE63\p{Cf}\p{Default_Ignorable_Code_Point}]|(?![0-9])\p{Nd}/gu;
+/** Invisible characters: formatting ones (Unicode category Cf) and those that show nothing (default ignorable). */
+export const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+const INVISIBLE_ONLY = /^[\p{Cf}\p{Default_Ignorable_Code_Point}]+$/u;
+const DIGIT = /^\p{Nd}$/u;
+/** The value of a digit of any script: Unicode keeps each script's digits in runs of ten from 0, at most side by side. */
+function digitValue(n: number): number {
+  let zero = n;
+  while (DIGIT.test(String.fromCharCode(zero - 1))) zero--;
+  return (n - zero) % 10;
+}
+export function plainView(text: string): string {
   return text.replace(LOOK_ALIKE, (c) => {
-    const n = c.charCodeAt(0);
-    if (n >= 0xff01) return String.fromCharCode(n - 0xfee0);
+    const n = c.codePointAt(0)!;
+    if (n >= 0xff01 && n <= 0xff5e) return String.fromCharCode(n - 0xfee0);
+    if (DIGIT.test(c)) return c.length === 1 ? String(digitValue(n)) : c;
+    if (INVISIBLE_ONLY.test(c)) return "-".repeat(c.length);
     return (n >= 0x2010 && n <= 0x2015) || n === 0x2212 || n === 0xfe63 ? "-" : " ";
   });
 }
+/** A detail in the form it is compared in: without invisible characters, look-alikes as plain (NFKC), digits as ASCII. */
+export const plainForm = (value: string): string => plainView(value.replace(INVISIBLE, "").normalize("NFKC"));
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Starts after anything but a letter or digit ("_", "-", "." and "/" separate too), or right after one of `labels`. */

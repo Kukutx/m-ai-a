@@ -1189,16 +1189,17 @@ test("Insights' answers rated not helpful get «Correct this answer» by a conve
   }
   const dialog = page.locator("dialog[open]", { has: page.getByRole("heading", { name: "Save as verified answer" }) });
   // A conversation too long to read in full, with pictures and actions (the server's flags): the dialog says to check
-  // e-mails and numbers too.
+  // e-mails and numbers too. A tax code hidden (whoever wrote it, a picture the assistant read, say): no reason given.
   await page.route("**/without-visitor-data", async (route) => {
     const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), partial: true, unchecked: ["images", "actions"] } });
+    await route.fulfill({ response: res, json: { ...(await res.json()), masked: ["taxId"], partial: true, unchecked: ["images", "actions"] } });
   });
   // The reply is the starting point only when it cites the knowledge, without its marks.
   await row(`With sources ${tag}`).getByRole("button", { name: "Correct this answer" }).click();
   await expect(dialog.getByRole("textbox", { name: /^Answer/ })).toHaveValue("From 9 to 12.");
   await expect(dialog.getByText(TOO_LONG)).toBeVisible();
   await expect(dialog.getByText(NOT_CHECKED)).toBeVisible();
+  await expect(dialog.getByText("Hidden: [tax ID hidden]. It stays hidden when saved.")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toHaveCount(0);
   await page.unroute("**/without-visitor-data");

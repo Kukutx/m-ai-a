@@ -341,6 +341,7 @@
   "Enter the address without them (Edit): a site that needs a sign-in cannot be read this way.": "Inserisci l'indirizzo senza di essi (Modifica): un sito che richiede l'accesso non si può leggere in questo modo.",
   "The address, or one the site sent the sync on to, is not a web address (http or https).": "L'indirizzo, o uno a cui il sito ha rimandato, non è un indirizzo web (http o https).",
   "Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.": "Oscurato perché il visitatore lo ha scritto su di sé: {0}. Resta oscurato anche una volta salvato.",
+  "Hidden: {0}. It stays hidden when saved.": "Oscurato: {0}. Resta oscurato anche una volta salvato.",
   "Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden. Check names, addresses, birth dates and ID numbers yourself.": "Vengono oscurati solo e-mail, numeri di telefono, codici fiscali, IBAN, partite IVA e numeri di carta. Controlla tu nomi, indirizzi, date di nascita e numeri dei documenti.",
   "The conversation is too long to check in full: check e-mails and numbers too.": "La conversazione è troppo lunga per controllarla tutta: controlla anche e-mail e numeri.",
   "The visitor sent pictures, which are not checked: check e-mails and numbers too.": "Il visitatore ha inviato immagini, che non vengono controllate: controlla anche e-mail e numeri.",

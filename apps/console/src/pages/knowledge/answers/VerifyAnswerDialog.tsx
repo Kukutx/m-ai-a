@@ -350,7 +350,10 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
               {hidden.length ? (
                 <p ref={hiddenNote} tabIndex={-1} role="status" className="flex items-start gap-2 text-sm outline-none">
                   <EyeOff aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                  {t("Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.", listOf(lang, hidden.map((k) => maskedText(t, MARKER[k]))))}
+                  {/* A tax code or a card number is hidden whoever wrote it (a picture the assistant read, say): no reason given. */}
+                  {hidden.some((k) => k === "taxId" || k === "card")
+                    ? t("Hidden: {0}. It stays hidden when saved.", listOf(lang, hidden.map((k) => maskedText(t, MARKER[k]))))
+                    : t("Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.", listOf(lang, hidden.map((k) => maskedText(t, MARKER[k]))))}
                 </p>
               ) : null}
               {conversationId ? (

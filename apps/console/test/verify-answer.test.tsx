@@ -199,6 +199,13 @@ describe("saving a verified answer from another page", () => {
     }
   });
 
+  it("gives no reason for a tax code or a card number, hidden whoever wrote it (a picture the assistant read, say)", async () => {
+    serve({ puts: [], hide: (texts) => ({ texts: texts.map((x) => x.replace("RSSMRA80A00H501U", "[tax id]")), masked: ["email", "taxId"] }) });
+    show(<VerifyAnswerDialog question="My tax code?" answer="It is RSSMRA80A00H501U." conversationId="conv_1" onClose={() => {}} />);
+    expect(await screen.findByText("Hidden: [e-mail hidden] and [tax ID hidden]. It stays hidden when saved.")).toBeTruthy();
+    expect(screen.queryByText(/wrote it about themselves/)).toBeNull();
+  });
+
   it("says what a save that failed halfway saved and what not; saving again finishes it without repeating a step", async () => {
     const puts: Record<string, unknown>[] = [];
     const uses: string[] = [];

@@ -6,7 +6,7 @@
  * addresses at example domains. The audit log keeps the texts as saved, masked, never as sent (it outlives the
  * conversation and is not cleared when a visitor's data is erased).
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
@@ -19,8 +19,7 @@ import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
-import { VISITOR_DATA_CHECKS_PER_MINUTE } from "../src/http/routes/adminAgent.js";
-import { detailsCache } from "../src/knowledge/visitorData.js";
+import { detailsCache, MAX_COMPARED, VISITOR_DATA_CHECKS_PER_MINUTE } from "../src/knowledge/visitorData.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 
@@ -113,6 +112,11 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     await conversation("contact", { reply: "We will call you on +39 000 999 0000 or write to l.verdi@example.org.", contact: { email: "l.verdi@example.org", phone: "+39 000 999 0000" } });
   });
 
+  // Each test starts with every person's checks of the minute unused (see the tests of the limit).
+  beforeEach(async () => {
+    await sql`DELETE FROM rate_limits`;
+  });
+
   afterAll(async () => {
     if (!sql) return;
     try {
@@ -159,6 +163,60 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     expect(refused.error.code).toBe("rate_limited");
     // Someone else is not slowed down.
     await call(tokens.editor!, "POST", `/conversations/${rated.cited!.conv}/without-visitor-data`, { texts: ["Hello"] });
+  });
+
+  it("counts each save and each test case from a conversation with the checks, per person, before reading anything", async () => {
+    const source = (await admin("POST", "/sources", { name: "Counted answers", type: "answers" }, 201)).id;
+    const suite = (await admin("POST", "/evals", { name: "Counted cases", assistantId }, 201)).id;
+    const conv = rated.cited!.conv;
+    await admin("POST", `/conversations/${conv}/without-visitor-data`, { texts: ["Hello"] });
+    await admin("PUT", `/sources/${source}/answers`, { question: "Counted?", answer: REPLY, conversationId: conv });
+    // More cases from conversations than the minute has left: refused whole, nothing saved.
+    const cases = Array.from({ length: VISITOR_DATA_CHECKS_PER_MINUTE - 1 }, (_, i) => ({ question: `Case ${i}`, expectedAnswer: REPLY, conversationId: conv }));
+    expect((await admin("POST", `/evals/${suite}/cases`, { cases }, 429)).error.code).toBe("rate_limited");
+    const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM eval_cases WHERE suite_id = ${suite}`;
+    expect(n).toBe(0);
+    await admin("PUT", `/sources/${source}/answers`, { question: "Counted again?", answer: REPLY, conversationId: "conv_missing" }, 429);
+    // Without a conversation nothing is compared, nothing counted.
+    await admin("PUT", `/sources/${source}/answers`, { question: "Typed", answer: "From 9." });
+    await admin("POST", `/evals/${suite}/cases`, { cases: [{ question: "Typed", expectedAnswer: "From 9." }] }, 201);
+  });
+
+  it("masks every detail of a check that holds more than MAX_COMPARED: guesses at what another visitor wrote tell nothing", async () => {
+    const known = await signedIn({ subject: `user:${newId("sub")}`, said: ["Il mio numero è +39 000 000 4321", "Il mio numero: 0000004321"] });
+    const unknown = await signedIn({ subject: `user:${newId("sub")}`, said: ["Nessun numero"] });
+    const guesses = (from: number, as: (i: number) => string) => Array.from({ length: 950 }, (_, i) => as(from + i)).join(", ");
+    for (const as of [(i: number) => `+39 000 000 ${i}`, (i: number) => `pratica 000000${i}`]) {
+      const texts = [guesses(4000, as), guesses(4950, as)];
+      const r = await call(tokens.editor!, "POST", `/conversations/${known}/without-visitor-data`, { texts });
+      expect(r).toEqual(await call(tokens.editor!, "POST", `/conversations/${unknown}/without-visitor-data`, { texts }));
+      expect(r.texts.join()).not.toMatch(/\d{4}/);
+    }
+    // Fewer, and the visitor's are told apart (written where the masking takes them for references, too).
+    const few = { texts: ["pratica 0000004320, pratica 0000004321", "+39 000 000 4321"] };
+    expect((await call(tokens.editor!, "POST", `/conversations/${known}/without-visitor-data`, few)).texts).toEqual(["pratica 0000004320, pratica [phone]", "[phone]"]);
+    // The question and the answer count together.
+    const split = { texts: [Array.from({ length: 11 }, (_, i) => `pratica 000000${4315 + i}`).join(", "), "pratica 0000004300, ".repeat(10)] };
+    expect(await call(tokens.editor!, "POST", `/conversations/${known}/without-visitor-data`, split)).toEqual(
+      await call(tokens.editor!, "POST", `/conversations/${unknown}/without-visitor-data`, split),
+    );
+    // Saved the same way: the question and the answer are one check.
+    const source = (await admin("POST", "/sources", { name: "Guessed answers", type: "answers" }, 201)).id;
+    const many = guesses(4300, (i) => `+39 000 000 ${i}`);
+    const saved = await call(tokens.editor!, "PUT", `/sources/${source}/answers`, { question: "Numbers?", answer: many.slice(0, 19_000), conversationId: known });
+    expect(saved.answer).not.toMatch(/\d{4}/);
+  });
+
+  it("reads a visitor's digits in their own script and an address with invisible characters, in the question and the answer", async () => {
+    const said = "رقمي +٣٩ ٠٠٠ ٠٠٠ ٥٥٥٥ e la mia mail anna.ver\u00ADdi.rv@example.org";
+    const conv = await signedIn({ subject: `user:${newId("sub")}`, said: [said, "Carta ٤١١١ ١١١١ ١١١١ ١١١١"] });
+    const reply = "La richiameremo al +39 000 000 5555 e scriveremo a anna.verdi.rv@example.org. Orari: 9–12 [1].";
+    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: [said, reply] });
+    expect(r.texts).toEqual(["رقمي [phone] e la mia mail [email]", "La richiameremo al [phone] e scriveremo a [email]. Orari: 9–12 [1]."]);
+    expect(r.masked.sort()).toEqual(["email", "phone"]);
+    const source = (await admin("POST", "/sources", { name: "Answers in other scripts", type: "answers" }, 201)).id;
+    const saved = await call(tokens.editor!, "PUT", `/sources/${source}/answers`, { question: said, answer: reply, fromVisitor: true, conversationId: conv });
+    expect([saved.question, saved.answer]).toEqual(r.texts);
   });
 
   it("saves a verified answer and a test case without the visitor's details", async () => {
@@ -479,6 +537,19 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
         ["compila_modulo"],
       ),
     ).toEqual([]);
+    // A tool of the page in one run does not hide an action of the same name called in another.
+    const twice = await signedIn({ subject: `user:${newId("sub")}`, said: ["Where is my request?"] });
+    for (const page of [true, false]) {
+      const msg = newId("msg");
+      await sql`INSERT INTO messages ${sql({ id: msg, tenant_id: tenantId, conversation_id: twice, role: "assistant", content: "It is open.", status: "complete", tool_calls: sql.json([{ name: "stato_pratica", isError: false }]) })}`;
+      const run = newId("run");
+      await sql`INSERT INTO runs ${sql({
+        id: run, tenant_id: tenantId, conversation_id: twice, widget_id: siteId, user_message_id: newId("msg"), assistant_message_id: msg, status: "completed",
+        model_alias: "standard", assistant_version: 1, input_tokens: 1, output_tokens: 1,
+      })}`;
+      if (page) await sql`INSERT INTO run_events ${sql({ run_id: run, seq: 1, type: "tool.input_required", data: sql.json({ callId: "call_page", name: "stato_pratica", kind: "client" }) })}`;
+    }
+    expect((await call(tokens.editor!, "POST", `/conversations/${twice}/without-visitor-data`, { texts: ["It is open."] })).unchecked).toEqual(["actions"]);
   });
 
   it("takes full-width characters for the plain ones in what the visitor wrote and in the texts saved", async () => {

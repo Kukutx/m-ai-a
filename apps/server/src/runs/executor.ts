@@ -1242,7 +1242,8 @@ export class RunExecutor {
       }
       if (answer.approved !== true) {
         await send("tool.completed", { callId, name: call.name, isError: false });
-        return { content: "The user declined this action. It was not performed. Ask how else you can help.", isError: false };
+        // Marked in the stored answer's tool list, as on a channel: the action returned nothing.
+        return { content: "The user declined this action. It was not performed. Ask how else you can help.", isError: false, declined: true };
       }
       // Approved after a pause: the action is not performed.
       await this.endIfPaused(job);

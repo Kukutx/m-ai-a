@@ -123,7 +123,7 @@ import { ApiError, badRequest, conflictBecause, notFound, refuseOlderRevision } 
 import { randomToken } from "../../lib/ids.js";
 import { auditBody } from "../../lib/audit.js";
 import { redactPii } from "../../lib/pii.js";
-import { visitorDetails, withoutVisitorData } from "../../knowledge/visitorData.js";
+import { countVisitorDataChecks, visitorDetails, withoutVisitorDataIn } from "../../knowledge/visitorData.js";
 import { inSiteConversations, inSites } from "../../lib/siteFilter.js";
 import { usageSince, utcDaysStart } from "../../lib/usageLedger.js";
 import { MAX_SUGGESTIONS, suggestionKey, textHash } from "../../suggestions/choose.js";
@@ -906,10 +906,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       let { question, answer } = input;
       if (fromVisitor) question = redactPii(question);
       if (conversationId) {
+        // Counted with the checks the dialog makes: what a save masks tells as much.
+        await countVisitorDataChecks(s.limiter, tid(c), c.get("actor").id);
         const d = await visitorDetails(sql, tid(c), conversationId, c.get("actor"));
         if (!d) throw notFound("conversation");
-        question = withoutVisitorData(question, d).text;
-        answer = withoutVisitorData(answer, d).text;
+        [question, answer] = withoutVisitorDataIn([question, answer], d).texts as [string, string];
       }
       // The audit log keeps what was saved, masked as it was, not the texts as sent.
       c.set("auditChanges", auditBody({ ...body, question, answer }));

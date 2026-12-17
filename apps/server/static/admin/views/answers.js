@@ -291,7 +291,11 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   const hiddenNote = h("p", { class: "small", role: "status", tabindex: "-1" });
   const showHidden = () => {
     hiddenNote.hidden = !hidden.size;
-    hiddenNote.textContent = tx("Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.", new Intl.ListFormat(LANG, { type: "conjunction" }).format([...hidden].map((k) => maskedText(MARKER[k]))));
+    const names = new Intl.ListFormat(LANG, { type: "conjunction" }).format([...hidden].map((k) => maskedText(MARKER[k])));
+    // A tax code or a card number is hidden whoever wrote it (a picture the assistant read, say): no reason given.
+    hiddenNote.textContent = hidden.has("taxId") || hidden.has("card")
+      ? tx("Hidden: {0}. It stays hidden when saved.", names)
+      : tx("Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.", names);
   };
   showHidden();
   // Names and postal addresses are not recognised: the person checks them.

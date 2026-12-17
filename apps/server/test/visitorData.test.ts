@@ -5,7 +5,7 @@
  * prefix), a tax code born on day 00, addresses at example domains.
  */
 import { describe, expect, it } from "vitest";
-import { detailKey, detailsOf, MAX_SCANNED, MAX_WRITTEN, withoutVisitorData } from "../src/knowledge/visitorData.js";
+import { detailKey, detailsOf, MAX_COMPARED, MAX_SCANNED, MAX_WRITTEN, withoutVisitorData, withoutVisitorDataIn } from "../src/knowledge/visitorData.js";
 
 const visitor = detailsOf(
   ["Hello, my e-mail is luca.verdi@example.com and my number +39 000 000 0000.", "My tax code is RSSMRA80A00H501U, thanks."],
@@ -133,6 +133,71 @@ describe("a reply's text without the visitor's personal data", () => {
     // "+39 000 000 7777/8" is found as one number, not the visitor's: the visitor's, as they wrote it, is still masked.
     const d = detailsOf(["Call me: +39 000 000 7777"]);
     expect(withoutVisitorData("Tel. +39 000 000 7777/8", d)).toEqual({ text: "Tel. [phone]/8", masked: ["phone"] });
+  });
+
+  it("reads the digits of every script as digits, both ways: phone numbers and cards", () => {
+    // Arabic-Indic, Persian (Extended Arabic-Indic) and Devanagari digits, as a visitor writing in their language types them.
+    const scripts = { arabic: "+٣٩ ٠٠٠ ٠٠٠ ٥٥٥٥", persian: "+۳۹ ۰۰۰ ۰۰۰ ۵۵۵۵", devanagari: "+३९ ००० ००० ५५५५" };
+    for (const [script, number] of Object.entries(scripts)) {
+      const d = detailsOf([`رقمي ${number}`]);
+      expect(withoutVisitorData("La richiameremo al +39 000 000 5555.", d).text, script).toBe("La richiameremo al [phone].");
+      // The other way: the visitor wrote plain digits, the reply (in the visitor's language) another script's.
+      expect(withoutVisitorData(`رقمك ${number}.`, detailsOf(["Il mio numero è +39 000 000 5555"])).text, script).toBe("رقمك [phone].");
+      expect(detailKey(number), script).toBe(detailKey("+39 000 000 5555"));
+    }
+    // A card number is masked whoever wrote it, in any script's digits (Luhn-checked as plain digits).
+    const none = detailsOf([]);
+    for (const card of ["٤١١١ ١١١١ ١١١١ ١١١١", "۴۱۱۱ ۱۱۱۱ ۱۱۱۱ ۱۱۱۱", "४१११ ११११ ११११ ११११"]) {
+      expect(withoutVisitorData(`Carta ${card}.`, none), card).toEqual({ text: "Carta [card].", masked: ["card"] });
+    }
+    // The office's own number in another script stays, as in plain digits.
+    expect(withoutVisitorData("Ufficio: +٣٩ ٠٠٠ ١١١ ٢٢٢٢.", none).masked).toEqual([]);
+    // Digits a visitor wrote in look-alike forms the masking reads only as plain ones (NFKC): circled, mathematical bold.
+    for (const number of ["③③③ ⓪⓪⓪ ④③②①", "𝟑𝟑𝟑 𝟎𝟎𝟎 𝟒𝟑𝟐𝟏"]) {
+      expect(withoutVisitorData("La richiamiamo al 333 000 4321.", detailsOf([`numero ${number}`])).text, number).toBe("La richiamiamo al [phone].");
+    }
+  });
+
+  it("finds an e-mail address with invisible characters inside whole, both ways, and masks all of it", () => {
+    // Soft hyphen, zero-width space, non-joiner and joiner, word joiner, byte order mark; also between a word and the address.
+    for (const c of ["\u00AD", "\u200B", "\u200C", "\u200D", "\u2060", "\uFEFF"]) {
+      const name = JSON.stringify(c);
+      const d = detailsOf([`La mia mail: anna.ver${c}di.rv@exam${c}ple.org`]);
+      expect(withoutVisitorData("Scriveremo a anna.verdi.rv@example.org.", d).text, name).toBe("Scriveremo a [email].");
+      // The question saved: the whole address, not only from that character on.
+      expect(withoutVisitorData(`La mia mail: anna.ver${c}di.rv@exam${c}ple.org`, d).text, name).toBe("La mia mail: [email]");
+      const plain = detailsOf(["La mia mail: anna.verdi.rv@example.org"]);
+      expect(withoutVisitorData(`Scriveremo a anna.ver${c}di.rv@exam${c}ple.org.`, plain).text, name).toBe("Scriveremo a [email].");
+      // Glued to the word before it, the word goes with the address.
+      expect(withoutVisitorData(`Scriveremo a${c}anna.verdi.rv@example.org.`, plain).text, name).toBe("Scriveremo [email].");
+      expect(withoutVisitorData("Scriveremo a anna.verdi.rv@example.org.", detailsOf([`Mail:${c}anna.verdi.rv@example.org`])).text, name).toBe("Scriveremo a [email].");
+      expect(detailKey(`anna.ver${c}di.rv@exam${c}ple.org`), name).toBe("anna.verdi.rv@example.org");
+    }
+    // A phone number with them inside is one number, and is masked as written also where the masking finds no phone.
+    expect(withoutVisitorData("Tel. +39 000\u200B000\u00AD5555.", detailsOf(["numero +39 000 000 5555"])).text).toBe("Tel. [phone].");
+    expect(withoutVisitorData("Pratica 0000004321.", detailsOf(["Il mio numero: 000\u200B0004321"])).text).toBe("Pratica [phone].");
+  });
+
+  it("masks every detail when one check holds more than MAX_COMPARED: many guesses tell nothing", () => {
+    const d = detailsOf(["Il mio numero: 0000004321, la mia mail anna.guess@example.org"]);
+    const none = detailsOf(["Nessun dato"]);
+    const guesses = (n: number, as: (i: string) => string) => Array.from({ length: n }, (_, i) => as(String(4300 + i))).join(", ");
+    // Written where the masking takes them for references ("pratica …"), and as phone numbers and addresses.
+    for (const as of [(i: string) => `pratica 000000${i}`, (i: string) => `+39 000 000 ${i}`, (i: string) => `anna.g${i}@example.org`]) {
+      const many = [guesses(MAX_COMPARED, as), guesses(MAX_COMPARED, as)];
+      const masked = withoutVisitorDataIn(many, d);
+      expect(masked).toEqual(withoutVisitorDataIn(many, none));
+      expect(masked.texts.join(" ")).not.toMatch(/\d{4}@|\d{6}/);
+    }
+    // The texts of a check count together.
+    const half = (as: (i: string) => string) => [guesses(MAX_COMPARED / 2 + 1, as), guesses(MAX_COMPARED / 2 + 1, as)];
+    expect(withoutVisitorDataIn(half((i) => `pratica 000000${i}`), d)).toEqual(withoutVisitorDataIn(half((i) => `pratica 000000${i}`), none));
+    // Up to MAX_COMPARED, only the visitor's are masked: a number of a reference stays, the office's too.
+    const few = withoutVisitorDataIn([guesses(MAX_COMPARED - 2, (i) => `pratica 000000${i}`), "Ufficio: +39 000 111 2222, mail anna.guess@example.org"], d);
+    expect(few.texts[0]).toBe(guesses(MAX_COMPARED - 2, (i) => (i === "4321" ? "pratica [phone]" : `pratica 000000${i}`)));
+    expect(few.texts[1]).toBe("Ufficio: +39 000 111 2222, mail [email]");
+    // A date is no detail, also with many.
+    expect(withoutVisitorDataIn([`${guesses(MAX_COMPARED + 1, (i) => `+39 000 000 ${i}`)} il 16/12/2026`], none).texts[0]).toMatch(/\[phone\] il 16\/12\/2026$/);
   });
 
   it("compares details however written", () => {
