@@ -27,6 +27,7 @@ import { LAW_TOOL, lawProviderFor, lawReading, lawToolDef } from "./lawArticles.
 import { lawChecked } from "./lawCheck.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { placeholdersGiven, visitorText } from "./visitorText.js";
+import { samplingOf } from "./sampling.js";
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
 import { answerLanguage, handoffForeign, handoffMessage, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage } from "../i18n/messages.js";
 
@@ -72,6 +73,8 @@ export interface AnswerResult {
   /** The model that wrote the answer, as it was when it answered (registry.ts RoutedChunk.model); null: none. */
   model: FirstModel | null;
   latencyMs: number;
+  /** The tools offered to the model and each call that ran, in order, with its input (quality tests check them). */
+  tools: { offered: string[]; calls: { name: string; input: Record<string, unknown> }[] };
 }
 
 /** A period a search asks about (both days included, YYYY-MM-DD). */
@@ -236,6 +239,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   // For texts written per language (handoff message, refusals): the language of the visitor's latest messages, as written.
   const latest = [p.question, ...(p.history ?? []).filter((t) => t.role === "user").slice(-2).reverse().map((t) => t.content)];
   const spoken = { language, found: visitorLanguage(latest, p.locale).found };
+  const toolLog: AnswerResult["tools"] = { offered: [], calls: [] };
   const result = (over: Partial<AnswerResult>): AnswerResult => ({
     answer: "",
     citations: [],
@@ -248,6 +252,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     deploymentId: null,
     model: null,
     latencyMs: Date.now() - started,
+    tools: toolLog,
     ...over,
   });
 
@@ -294,6 +299,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     ...(officialDef ? [officialDef] : []),
     ...(lawDef ? [lawDef] : []),
   ];
+  toolLog.offered = tools.map((t) => t.name);
   const system = buildSystemPrompt({
     assistantName: a.name,
     instructions: a.instructions,
@@ -361,6 +367,8 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       question,
       sources,
       ...quoteSettingsOf(styleOf(a), deps.models),
+      // The assistant's temperature, as a widget answer has it (1.0.55).
+      ...samplingOf(a),
       quotesQuery: searched,
       maxOutputTokens: p.maxOutputTokens ?? 2048,
       signal,
@@ -390,6 +398,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     transcript.push({ role: "assistant", content: stepText, toolCalls: calls, ...(raw ? { raw } : {}) });
     const results: ToolResult[] = [];
     for (const call of calls) {
+      toolLog.calls.push({ name: call.name, input: call.input });
       let content: string;
       if (call.name === SEARCH_TOOL) {
         const asked = periodOf(call.input);

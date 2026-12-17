@@ -49,6 +49,15 @@ const QuotesFloor = z.number().min(0).max(1).nullable();
 export const AddressForm = z.enum(["default", "formal", "informal"]);
 export type AddressForm = z.infer<typeof AddressForm>;
 
+/**
+ * How much an assistant's answers vary (1.0.55): 0 = the most repeatable answers a model gives, 1 = the most varied;
+ * null = the model's own default. Only models that accept it get it: local and open models behind an OpenAI-compatible
+ * server, and Gemini. Current Claude models and OpenAI's reasoning models refuse it, so they keep their default, and so
+ * does a model whose answers carry the `vllm-gumbel` watermark, which needs its default to mark them. A quality-test run
+ * with `repeat` measures how repeatable the answers really are.
+ */
+export const Temperature = z.number().min(0).max(1).nullable();
+
 /** "Talk to a person". The handoff itself is delivered through the `handoff.requested` webhook. */
 /** How answers sound. Applied as rules in the system prompt, on top of the instructions. */
 export const AnswerStyle = z.object({
@@ -74,12 +83,17 @@ export const AnswerStyle = z.object({
   quotesMinRelevance: QuotesFloor.default(null),
   /** Form of address (1.0.47, see AddressForm); absent = `default` (responses leave out `default`). */
   address: AddressForm.optional(),
+  /**
+   * How much answers vary (1.0.55, see Temperature); absent or null = the model's own default (responses leave it out
+   * until it is set).
+   */
+  temperature: Temperature.optional(),
 });
 export type AnswerStyle = z.infer<typeof AnswerStyle>;
 export const DEFAULT_STYLE: AnswerStyle = { tone: "neutral", length: "medium", timeZone: null, quotesMinRelevance: null };
 /**
- * `style` on update (PATCH, preview drafts). `quotesMinRelevance` and `address` omitted, as by clients written before
- * them, are unchanged; null is the server's.
+ * `style` on update (PATCH, preview drafts). `quotesMinRelevance`, `address` and `temperature` omitted, as by clients
+ * written before them, are unchanged; null is the server's (for `temperature`, the model's).
  */
 export const AnswerStyleUpdate = AnswerStyle.extend({ quotesMinRelevance: QuotesFloor.optional() });
 export type AnswerStyleUpdate = z.infer<typeof AnswerStyleUpdate>;
@@ -4214,6 +4228,15 @@ export type ConfirmInput = z.infer<typeof ConfirmInput>;
 export const EvalOutcome = z.enum(["answer", "refuse", "handoff"]);
 export type EvalOutcome = z.infer<typeof EvalOutcome>;
 
+/**
+ * The tools an answer can call in a quality test (1.0.55), each offered only when the assistant has what it needs:
+ * `search_knowledge` and `read_source_page` (sources and search by the model), `handoff_to_human` (handoff on),
+ * `open_playbook` (playbooks), `search_official_sources` (official websites), `read_law_article` (law texts). Actions,
+ * MCP tools and page tools never run in a test, so a case cannot expect them.
+ */
+export const EvalTool = z.enum(["search_knowledge", "read_source_page", "handoff_to_human", "open_playbook", "search_official_sources", "read_law_article"]);
+export type EvalTool = z.infer<typeof EvalTool>;
+
 const Phrase = z.string().trim().min(1).max(300);
 const EvalCaseFields = {
   question: z.string().trim().min(1).max(4000),
@@ -4232,6 +4255,11 @@ const EvalCaseFields = {
   tags: z.array(z.string().trim().min(1).max(40)).max(10),
   /** Earlier turns of the conversation, oldest first, to test follow-up questions (multi-turn cases). */
   history: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(8000) })).max(20),
+  /**
+   * Tools the answer must call, each at least once (1.0.55): `read_law_article` for a question on a law,
+   * `read_source_page` for one a whole page answers… [] = not checked. See EvalTool.
+   */
+  expectedTools: z.array(EvalTool).max(6),
 };
 export const EvalCaseInput = z.object({
   question: EvalCaseFields.question,
@@ -4243,18 +4271,28 @@ export const EvalCaseInput = z.object({
   access: EvalCaseFields.access.default([]),
   tags: EvalCaseFields.tags.default([]),
   history: EvalCaseFields.history.default([]),
+  expectedTools: EvalCaseFields.expectedTools.default([]),
   /** The question was copied from what a visitor wrote: personal data in it is masked before saving. */
   fromVisitor: z.boolean().optional(),
 });
 export type EvalCaseInput = z.infer<typeof EvalCaseInput>;
-export const EvalCasePatch = z.object(EvalCaseFields).partial();
+export const EvalCasePatch = z.object(EvalCaseFields).partial().extend(EditRevision);
 /** Add one case or many (import). */
 export const EvalCasesInput = z.object({ cases: z.array(EvalCaseInput).min(1).max(500) });
-export const EvalCase = z.object({ id: Id, ...EvalCaseFields, createdAt: Timestamp, updatedAt: Timestamp });
+export const EvalCase = z.object({
+  id: Id,
+  ...EvalCaseFields,
+  /** See Revision (1.0.55). */
+  revision: Revision.default(0),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
 export type EvalCase = z.infer<typeof EvalCase>;
 export const EvalCaseList = z.object({ items: z.array(EvalCase) });
 
 export const EvalRunStatus = z.enum(["queued", "running", "completed", "failed", "cancelled"]);
+/** How often a suite runs by itself (1.0.55). */
+export const EvalSchedule = z.enum(["weekly"]);
 export const EvalRun = z.object({
   id: Id,
   suiteId: Id,
@@ -4275,6 +4313,12 @@ export const EvalRun = z.object({
   outputTokens: z.number().int(),
   error: z.string().nullable(),
   createdBy: z.string().nullable(),
+  /** `manual`: started by someone (createdBy); `schedule`: the suite's weekly run (1.0.55). */
+  trigger: z.enum(["manual", "schedule"]).default("manual"),
+  /** Each case was asked twice and the two answers compared: the `consistency` check (1.0.55). */
+  repeat: z.boolean().default(false),
+  /** The run checks the assistant's knowledge too; its report is the run's `knowledge` (1.0.55). */
+  knowledgeCheck: z.boolean().default(false),
   createdAt: Timestamp,
   startedAt: Timestamp.nullable(),
   finishedAt: Timestamp.nullable(),
@@ -4288,10 +4332,21 @@ export const EvalRunInput = z.object({
   version: z.number().int().positive().optional(),
   /** Score reference answers with a model judge (uses model tokens). */
   judge: z.boolean().default(true),
+  /**
+   * Same question, same answer (1.0.55): each case is asked twice and the two answers' facts (numbers, dates, times,
+   * addresses, links) and cited sources compared (the `consistency` check). Twice the model tokens.
+   */
+  repeat: z.boolean().default(false),
+  /**
+   * Check the assistant's knowledge too (1.0.55): documents no answer cited, old pages answers still cite, and pages of
+   * the same title whose sections of the same name disagree. The run's `knowledge`; a suite without cases may run it alone.
+   */
+  knowledgeCheck: z.boolean().default(false),
 });
 
 export const EvalCheck = z.object({
-  name: z.enum(["must_include", "must_not_include", "sources", "outcome", "judge"]),
+  /** `tools` and `consistency` since 1.0.55. */
+  name: z.enum(["must_include", "must_not_include", "sources", "outcome", "judge", "tools", "consistency"]),
   passed: z.boolean(),
   /** 0..1 */
   score: z.number(),
@@ -4304,9 +4359,17 @@ export const EvalCheck = z.object({
    * `lexical_match` {percent, judge?}: key terms compared without a model; `judge` (1.0.43) when a judge
    * model exists but gave no score, why: `failed`, `timeout` or `no_score` (its reply had none; then
    * `reply` holds the reply's first 200 characters, 1.0.43).
+   * 1.0.55: `tools_not_called` {tools, notOffered}: expected tools the answer did not call, and those of them the test
+   * did not offer (the assistant lacks what the tool needs, see EvalTool); `answers_differ` {onlyFirst, onlySecond,
+   * sourcesOnlyFirst, sourcesOnlySecond, outcomes?, answer}: facts and cited sources (titles) only one of the two
+   * answers has, the two outcomes when they differ, and the second answer's text (its first 2000 characters);
+   * `second_failed` {error}: the second answer of a repeated case failed (a time limit…), so nothing was compared.
    * null when a check passed with nothing to add.
    */
-  code: z.enum(["missing_terms", "forbidden_terms", "sources_not_cited", "wrong_outcome", "judge_score", "lexical_match"]).nullable().optional(),
+  code: z
+    .enum(["missing_terms", "forbidden_terms", "sources_not_cited", "wrong_outcome", "judge_score", "lexical_match", "tools_not_called", "answers_differ", "second_failed"])
+    .nullable()
+    .optional(),
   params: z.record(z.string(), z.unknown()).optional(),
 });
 export const EvalResult = z.object({
@@ -4325,10 +4388,135 @@ export const EvalResult = z.object({
   error: z.string().nullable(),
   /** The same case in the previous completed run of this suite, for regressions. */
   previous: z.object({ passed: z.boolean(), score: z.number() }).nullable(),
+  /**
+   * The tools the test offered the answer and each call it made, in order, with its input (search words, the page or
+   * article asked for). null in results before 1.0.55.
+   */
+  tools: z.object({ offered: z.array(z.string()), calls: z.array(z.object({ name: z.string(), input: z.record(z.string(), z.unknown()) })) }).nullable().default(null),
+  /** The documents of the passages the answer was given or found, one each (1.0.55; null before). */
+  sources: z.array(z.object({ documentId: z.string(), title: z.string(), url: z.string().nullable() })).nullable().default(null),
+  /** What the guardrail that refused matched (a term, a topic, a category), when one did (1.0.55; null before). */
+  guardrailDetail: z.string().nullable().default(null),
 });
 export type EvalResult = z.infer<typeof EvalResult>;
-export const EvalRunDetail = EvalRun.extend({ previousRunId: Id.nullable(), results: z.array(EvalResult) });
+
+/** A document named by the knowledge check. */
+const KnowledgeDocument = z.object({ documentId: z.string(), sourceId: z.string(), title: z.string(), url: z.string().nullable() });
+/**
+ * The knowledge check of a run (1.0.55), on the assistant's sources as they were when the run ended. Rules only, except
+ * `disagreeing` with the suite's `modelCheck` on. Each list holds its first 20 and `total` counts them all.
+ */
+export const KnowledgeCheck = z.object({
+  checkedAt: Timestamp,
+  /** Documents in the assistant's sources. */
+  documents: z.number().int(),
+  /** Documents no answer cited in the last `days` days, widget answers and quality tests together (by title). */
+  neverCited: z.object({ days: z.number().int(), total: z.number().int(), items: z.array(KnowledgeDocument) }),
+  /**
+   * Documents dated (their own date, the last change else the publication) more than `olderThanDays` days ago that
+   * answers cited in the last 7 days, most cited first.
+   */
+  oldCited: z.object({
+    olderThanDays: z.number().int(),
+    total: z.number().int(),
+    items: z.array(KnowledgeDocument.extend({ date: z.string(), citations: z.number().int() })),
+  }),
+  /**
+   * Two documents of the same title with a section of the same name whose facts (numbers, dates, times, addresses)
+   * differ: often an old copy of a page beside the new one. `modelChecked`: a model read each pair and kept only those
+   * that disagree, with its `reason`; otherwise each pair only may disagree (`reason` null).
+   */
+  disagreeing: z.object({
+    modelChecked: z.boolean(),
+    total: z.number().int(),
+    items: z.array(z.object({
+      heading: z.string(),
+      first: KnowledgeDocument.extend({ facts: z.array(z.string()) }),
+      second: KnowledgeDocument.extend({ facts: z.array(z.string()) }),
+      reason: z.string().nullable(),
+    })),
+  }),
+});
+export type KnowledgeCheck = z.infer<typeof KnowledgeCheck>;
+
+export const EvalRunDetail = EvalRun.extend({
+  previousRunId: Id.nullable(),
+  results: z.array(EvalResult),
+  /** The knowledge check (1.0.55): null when the run was not asked for one, until it is made, or when it failed. */
+  knowledge: KnowledgeCheck.nullable().default(null),
+});
 export type EvalRunDetail = z.infer<typeof EvalRunDetail>;
+
+/**
+ * Why a case failed (1.0.55), by rules on its stored result and the assistant's knowledge now; a model is asked only
+ * when no rule fits (`unclear` when none answers): `error` (no answer, e.g. a time limit); `guardrail` (a guardrail
+ * refused a question the case expects answered); `wrong_outcome` (answered, handed over or refused against the case);
+ * `tool_unavailable` (an expected tool the test could not offer); `tool_not_called`; `no_knowledge` (the sources hold
+ * no passage with what the case expects); `not_retrieved` (a passage holds it but the search did not give it);
+ * `retrieved_ignored` (the answer had it and did not use it); `outdated` (the answer used an old page); `wrong_source`
+ * (a cited passage says what the case forbids); `unstable` (the two answers of a repeated case differ).
+ */
+export const EvalFailure = z.enum([
+  "error", "guardrail", "wrong_outcome", "tool_unavailable", "tool_not_called", "no_knowledge", "not_retrieved",
+  "retrieved_ignored", "outdated", "wrong_source", "unstable", "unclear",
+]);
+export type EvalFailure = z.infer<typeof EvalFailure>;
+/**
+ * A suggested fix for a failed case (1.0.55). Nothing is applied: a person makes the change (and can try it first
+ * with POST /v1/admin/evals/{id}/cases/{caseId}/try), then saves it.
+ */
+export const EvalSuggestion = z.object({
+  runId: Id,
+  caseId: Id,
+  cause: EvalFailure,
+  fix: z.object({
+    /**
+     * Where to change: `source` (add or attach one), `document` (a page in a source: update or remove it),
+     * `instructions` (add `text` to the assistant's instructions), `verified_answer` (add `question` with `text` as
+     * its answer, in `sourceId` when the assistant has a source of verified answers), `guardrails` or `assistant`
+     * (the setting `setting`), `settings` (a server setting), `case` (the case itself may expect too much).
+     */
+    target: z.enum(["source", "document", "instructions", "verified_answer", "guardrails", "assistant", "settings", "case"]),
+    sourceId: z.string().nullable(),
+    documentId: z.string().nullable(),
+    title: z.string().nullable(),
+    url: z.string().nullable(),
+    /** The setting to change, as its field path (`lawSources.enabled`, `guardrails.blockedTerms`, `style.temperature`…). */
+    setting: z.string().nullable(),
+    question: z.string().nullable(),
+    text: z.string().nullable(),
+  }),
+  /** What the rules found, as codes with values, for the console to word. */
+  evidence: z.array(z.object({ code: z.string(), params: z.record(z.string(), z.unknown()) })),
+  /** A model wrote `fix.text` or chose the cause (false: rules alone, the text taken from the case). */
+  drafted: z.boolean(),
+});
+export type EvalSuggestion = z.infer<typeof EvalSuggestion>;
+
+/** Try one case on unsaved changes of the suite's assistant (1.0.55): the draft as in POST /v1/admin/assistants/preview. */
+export const EvalCaseTryInput = z.object({
+  draft: z.object(UpdateFields).partial().default({}),
+  /** Score a reference answer with a model judge (uses model tokens); false: key terms are compared. */
+  judge: z.boolean().default(true),
+});
+/** The case answered and scored on the draft, as a run's result would be (no `previous`). */
+export const EvalCaseTry = EvalResult.omit({ previous: true });
+
+/** Questions written from a source's passages (1.0.55): proposals, not saved. */
+export const EvalGenerateInput = z.object({
+  /** A source of the suite's assistant; default: all of them. */
+  sourceId: Id.optional(),
+  count: z.number().int().min(1).max(20).default(5),
+});
+export const EvalGenerated = z.object({
+  /** Each with the answer its passage gives and the passage's page as the expected source; add the ones to keep. */
+  items: z.array(z.object({
+    question: z.string(),
+    expectedAnswer: z.string().nullable(),
+    expectedSources: z.array(z.string()),
+    tags: z.array(z.string()),
+  })),
+});
 
 export const EvalSuite = z.object({
   id: Id,
@@ -4337,6 +4525,15 @@ export const EvalSuite = z.object({
   assistantId: Id,
   caseCount: z.number().int(),
   lastRun: EvalRun.nullable(),
+  /**
+   * `weekly`: the suite runs by itself every 7 days, with the knowledge check, on the assistant's current
+   * configuration (uses model tokens); null: only when someone starts it (1.0.55; the default).
+   */
+  schedule: EvalSchedule.nullable().default(null),
+  /** The knowledge check asks a model whether two copies of a section disagree (uses model tokens; 1.0.55, off by default). */
+  modelCheck: z.boolean().default(false),
+  /** See Revision (1.0.55). */
+  revision: Revision.default(0),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -4346,12 +4543,16 @@ export const EvalSuiteInput = z.object({
   name: z.string().trim().min(1).max(100),
   description: z.string().max(1000).default(""),
   assistantId: Id,
+  schedule: EvalSchedule.nullable().default(null),
+  modelCheck: z.boolean().default(false),
 });
 export const EvalSuitePatch = z.object({
   name: z.string().trim().min(1).max(100),
   description: z.string().max(1000),
   assistantId: Id,
-}).partial();
+  schedule: EvalSchedule.nullable(),
+  modelCheck: z.boolean(),
+}).partial().extend(EditRevision);
 
 // ---------------------------------------------------------------------------
 // Platform API (`/v1/platform/*`): operators of a multi-tenant installation

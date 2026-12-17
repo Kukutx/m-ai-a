@@ -5,20 +5,25 @@ import {
   EvalCaseList,
   EvalCasePatch,
   EvalCasesInput,
+  EvalCaseTry,
+  EvalCaseTryInput,
+  EvalGenerated,
+  EvalGenerateInput,
   EvalRun,
   EvalRunDetail,
   EvalRunInput,
   EvalRunList,
+  EvalSuggestion,
   EvalSuite,
   EvalSuiteInput,
   EvalSuiteList,
   EvalSuitePatch,
 } from "@m-ai-a/protocol";
+import { validateAssistantRefs } from "../../assistants/refs.js";
 import { getVersion } from "../../assistants/versions.js";
 import { getAssistant } from "../../db/store.js";
 import {
   addCases,
-  createRun,
   createSuite,
   deleteCase,
   deleteSuite,
@@ -34,12 +39,17 @@ import {
   toEvalSuite,
   updateCase,
   updateSuite,
+  type CaseRow,
+  type ResultRow,
   type SuiteRow,
 } from "../../evals/evals.js";
-import { enqueueJob } from "../../knowledge/jobs.js";
+import { generateQuestions } from "../../evals/generate.js";
+import { startRun } from "../../evals/start.js";
+import { suggestFix } from "../../evals/suggest.js";
+import { draftAssistant, tryCase } from "../../evals/tryCase.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
 import { redactPii } from "../../lib/pii.js";
-import { param, route } from "../define.js";
+import { param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
 export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
@@ -63,7 +73,9 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/evals", tag: T, summary: "Create an evaluation suite",
-      description: "A suite belongs to an assistant. Add cases, then start a run to score the assistant's answers.",
+      description:
+        "A suite belongs to an assistant. Add cases, then start a run to score the assistant's answers. " +
+        "`schedule: weekly` runs it by itself every 7 days with the knowledge check (uses model tokens; off by default).",
       auth: "admin", body: EvalSuiteInput, response: { status: 201, schema: EvalSuite },
     },
     async (c, { body }) => {
@@ -77,7 +89,10 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json(toEvalSuite(suite, await lastRunOf(sql, suite.id)));
     });
 
-  route(app, { method: "patch", path: "/v1/admin/evals/{id}", tag: T, summary: "Update an evaluation suite", auth: "admin", body: EvalSuitePatch, response: { status: 200, schema: EvalSuite } },
+  route(app, {
+      method: "patch", path: "/v1/admin/evals/{id}", tag: T, summary: "Update an evaluation suite",
+      description: REVISION_CHECK, auth: "admin", body: EvalSuitePatch, response: { status: 200, schema: EvalSuite },
+    },
     async (c, { body }) => {
       if (body.assistantId) await assistantOr400(c, body.assistantId);
       const suite = await updateSuite(sql, tid(c), param(c, "id"), body);
@@ -109,7 +124,11 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json({ items: (await addCases(sql, suite, cases)).map(toEvalCase) }, 201);
     });
 
-  route(app, { method: "patch", path: "/v1/admin/evals/{id}/cases/{caseId}", tag: T, summary: "Update a case", auth: "admin", body: EvalCasePatch, response: { status: 200, schema: EvalCase } },
+  route(app, {
+      method: "patch", path: "/v1/admin/evals/{id}/cases/{caseId}", tag: T, summary: "Update a case",
+      description: `${REVISION_CHECK} Two saves of the same case at once both keep what they change.`,
+      auth: "admin", body: EvalCasePatch, response: { status: 200, schema: EvalCase },
+    },
     async (c, { body }) => {
       const suite = await suiteOr404(c);
       const row = await updateCase(sql, suite.id, param(c, "caseId"), body);
@@ -129,12 +148,14 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/evals/{id}/runs", tag: T, summary: "Run the suite",
       description:
         "Answers every case in the background (no conversations are created and no actions, MCP or page tools run; a handoff is only recorded), " +
-        "then scores it. Pass `version` to evaluate a saved version from the assistant's history, or another `assistantId` to compare a different assistant on the same cases. Uses model tokens.",
+        "then scores it. Pass `version` to evaluate a saved version from the assistant's history, or another `assistantId` to compare a different assistant on the same cases. " +
+        "`repeat` asks each case twice and compares the two answers (twice the tokens); `knowledgeCheck` adds the run's `knowledge` report, and runs alone on a suite without cases. " +
+        "One run of a suite at a time: 409 `already_running`. Uses model tokens.",
       auth: "admin", body: EvalRunInput, response: { status: 202, schema: EvalRun },
     },
     async (c, { body }) => {
       const suite = await suiteOr404(c);
-      if (!Number(suite.case_count)) throw badRequest("the suite has no cases");
+      if (!Number(suite.case_count) && !body.knowledgeCheck) throw badRequest("the suite has no cases");
       const a = await assistantOr400(c, body.assistantId ?? suite.assistant_id);
       if (body.version !== undefined) {
         const saved = await getVersion(sql, a.tenant_id, a.id, body.version);
@@ -142,29 +163,17 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
         if (!s.models.forTenant(a.tenant_id).hasAlias(saved.config.modelAlias)) throw badRequest(`version ${body.version} uses the model alias "${saved.config.modelAlias}", which is no longer configured`);
       }
       const actor = c.get("actor");
-      // One run of a suite at a time: the suite's row is held from the check to the new run's job, so a second start
-      // (another tab or admin) waits, then finds this run. NO KEY UPDATE (the key does not change): the foreign-key check
-      // of a row that references the suite, such as a case, does not wait for it. The assistant first, as the new run's
-      // foreign key would take it: deleting it takes the assistant, then its suites, so the two never wait for each other.
-      const run = await sql.begin(async (tx) => {
-        const [kept] = await tx`SELECT 1 FROM assistants WHERE tenant_id = ${a.tenant_id} AND id = ${a.id} FOR KEY SHARE`;
-        if (!kept) throw badRequest(`assistant ${a.id} not found`);
-        const [locked] = await tx`SELECT 1 FROM eval_suites WHERE tenant_id = ${suite.tenant_id} AND id = ${suite.id} FOR NO KEY UPDATE`;
-        if (!locked) throw notFound("evaluation suite");
-        const active = await tx`SELECT 1 FROM eval_runs WHERE suite_id = ${suite.id} AND status IN ('queued', 'running') LIMIT 1`;
-        if (active.length) throw conflictBecause("a run of this suite is already in progress", "already_running");
-        const created = await createRun(tx, {
-          suite,
-          assistantId: a.id,
-          assistantVersion: body.version ?? a.version,
-          pinned: body.version !== undefined,
-          judge: body.judge,
-          createdBy: actor.name ?? actor.email ?? actor.id,
-        });
-        await enqueueJob(tx, suite.tenant_id, "run_eval", { runId: created.id });
-        return created;
+      const run = await startRun(sql, {
+        suite,
+        assistant: a,
+        version: body.version,
+        judge: body.judge,
+        repeat: body.repeat,
+        knowledgeCheck: body.knowledgeCheck,
+        createdBy: actor.name ?? actor.email ?? actor.id,
+        trigger: "manual",
       });
-      return c.json(toEvalRun(run), 202);
+      return c.json(toEvalRun(run!), 202);
     });
 
   route(app, { method: "get", path: "/v1/admin/evals/{id}/runs", tag: T, summary: "List runs of a suite (latest first)", auth: "admin", response: { status: 200, schema: EvalRunList } },
@@ -175,7 +184,9 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "get", path: "/v1/admin/eval-runs/{id}", tag: T, summary: "Get a run with per-case results",
-      description: "Each result includes the same case's outcome in the previous completed run (`previous`), to spot regressions.",
+      description:
+        "Each result includes the same case's outcome in the previous completed run (`previous`), to spot regressions. " +
+        "`knowledge`: the knowledge check, when the run was asked for one.",
       auth: "admin", response: { status: 200, schema: EvalRunDetail },
     },
     async (c) => {
@@ -190,5 +201,71 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
       const run = await getRun(sql, tid(c), param(c, "id"));
       if (!run) throw notFound("evaluation run");
       return c.json(toEvalRun(run));
+    });
+
+  // ------------------------------------------------------------------ help with failing cases (1.0.55)
+  route(app, {
+      method: "post", path: "/v1/admin/eval-runs/{id}/results/{caseId}/suggestion", tag: T, summary: "Suggest a fix for a failed case",
+      description:
+        "Why the case failed and what to change (a source, a page, the instructions, a verified answer, a setting), by rules on the result and the " +
+        "assistant's knowledge now; a model writes the text of the change when the assistant has one (`drafted`). Nothing is changed: try it with " +
+        "POST /v1/admin/evals/{id}/cases/{caseId}/try, then save it. 409 `passed` for a case that passed. Up to 30 a minute per tenant.",
+      auth: "admin", response: { status: 200, schema: EvalSuggestion },
+    },
+    async (c) => {
+      await s.limiter.hit(`eval-help:${tid(c)}`, 30, 60);
+      const run = await getRun(sql, tid(c), param(c, "id"));
+      if (!run) throw notFound("evaluation run");
+      const [result] = await sql<ResultRow[]>`SELECT * FROM eval_results WHERE run_id = ${run.id} AND case_id = ${param(c, "caseId")}`;
+      if (!result) throw notFound("result");
+      if (result.passed) throw conflictBecause("the case passed in this run: there is nothing to fix", "passed");
+      const [testCase] = await sql<CaseRow[]>`SELECT * FROM eval_cases WHERE suite_id = ${run.suite_id} AND id = ${result.case_id}`;
+      if (!testCase) throw notFound("case");
+      const assistant = await getAssistant(sql, tid(c), run.assistant_id);
+      if (!assistant) throw notFound("assistant");
+      return c.json(await suggestFix({ sql, models: s.models, log: s.log }, { runId: run.id, result, testCase, assistant }));
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/evals/{id}/cases/{caseId}/try", tag: T, summary: "Try a case on unsaved changes",
+      description:
+        "Answers the case with the suite's assistant changed by `draft` (as POST /v1/admin/assistants/preview) and scores it as a run would. " +
+        "Nothing is saved. Uses model tokens; counts toward the preview's 60 questions a minute per tenant.",
+      auth: "admin", body: EvalCaseTryInput, response: { status: 200, schema: EvalCaseTry },
+    },
+    async (c, { body }) => {
+      await s.limiter.hit(`preview:${tid(c)}`, 60, 60);
+      const suite = await suiteOr404(c);
+      const [testCase] = await sql<CaseRow[]>`SELECT * FROM eval_cases WHERE suite_id = ${suite.id} AND id = ${param(c, "caseId")}`;
+      if (!testCase) throw notFound("case");
+      const base = await assistantOr400(c, suite.assistant_id);
+      const draft = Object.fromEntries(Object.entries(body.draft).filter(([, v]) => v !== undefined)) as typeof body.draft;
+      await validateAssistantRefs(sql, s.models, tid(c), draft);
+      const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(120_000)]);
+      const deps = { sql, models: s.models, log: s.log, ...(s.officialReader ? { officialReader: s.officialReader } : {}) };
+      return c.json(await tryCase(deps, { tenantId: tid(c), assistant: draftAssistant(base, draft), testCase, judge: body.judge, signal }));
+    });
+
+  route(app, {
+      method: "post", path: "/v1/admin/evals/{id}/generate", tag: T, summary: "Write test questions from the assistant's sources",
+      description:
+        "A model reads passages of the assistant's sources (`sourceId`: one of them), pages the suite does not test first, and proposes a question " +
+        "for each, with the answer the passage gives and its page as the expected source. Nothing is saved: add the ones to keep with POST …/cases. " +
+        "409 `no_model` when the assistant has no language model. Uses model tokens; up to 30 a minute per tenant.",
+      auth: "admin", body: EvalGenerateInput, response: { status: 200, schema: EvalGenerated },
+    },
+    async (c, { body }) => {
+      await s.limiter.hit(`eval-help:${tid(c)}`, 30, 60);
+      const suite = await suiteOr404(c);
+      const a = await assistantOr400(c, suite.assistant_id);
+      if (body.sourceId !== undefined && !a.source_ids.includes(body.sourceId))
+        throw badRequest("the source is not one of the assistant's", [
+          { path: "sourceId", message: "not a source of the suite's assistant", code: "custom", reason: "unknown_source", missing: [body.sourceId] },
+        ]);
+      const items = await generateQuestions(
+        { sql, models: s.models, log: s.log },
+        { tenantId: tid(c), assistant: a, suiteId: suite.id, sourceIds: body.sourceId ? [body.sourceId] : a.source_ids, count: body.count, signal: c.req.raw.signal },
+      );
+      return c.json({ items });
     });
 }

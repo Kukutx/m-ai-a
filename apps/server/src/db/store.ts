@@ -207,6 +207,8 @@ export function styleOf(r: Pick<AssistantRow, "style">): AnswerStyle {
 /** A style sent on update over the saved one: without quotesMinRelevance or address (older clients) the saved ones stay. */
 export function updatedStyle(next: AnswerStyleUpdate, saved: AnswerStyle): AnswerStyle {
   const style = { ...next, quotesMinRelevance: next.quotesMinRelevance === undefined ? saved.quotesMinRelevance : next.quotesMinRelevance };
+  // 1.0.55: a style sent without temperature (an older client) keeps the saved one too.
+  if (next.temperature === undefined && saved.temperature !== undefined) style.temperature = saved.temperature;
   return withAddress(style, next.address ?? saved.address);
 }
 

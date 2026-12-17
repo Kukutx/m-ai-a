@@ -14,6 +14,7 @@ import { closeDatabase, createServices, serverVersion } from "./services.js";
 import { initTelemetry } from "./lib/telemetry.js";
 import { deliverWebhook } from "./webhooks/webhooks.js";
 import { failEvalRun, runEvalJob } from "./evals/evals.js";
+import { scheduleEvalRuns } from "./evals/start.js";
 import { analyzeTopicsJob, failTopicReport, scheduleDigests } from "./insights/topics.js";
 import { logUnreadableSecrets, SALT_MOVE_AFTER_MS, secretSaltMover } from "./ops/rotateSecrets.js";
 import { checkSuggestionsJob } from "./suggestions/check.js";
@@ -121,6 +122,8 @@ const timers = [
   maintenance("audit-purge", 6 * 3600_000, () => purgeAudit(sql, cfg.AUDIT_RETENTION_DAYS)),
   // Weekly insights digests (tenants with weeklyDigest); it takes its own lock.
   setInterval(() => void scheduleDigests(sql).catch((err) => log.warn({ err }, "digest scheduler failed")), 15 * 60_000),
+  // Weekly quality-test runs with the knowledge check (suites with schedule: weekly; 1.0.55).
+  maintenance("eval-schedule", 15 * 60_000, () => scheduleEvalRuns(sql)),
   maintenance("session-purge", 3600_000, () => purgeSessions(sql, cfg.CONSOLE_IDLE_MINUTES)),
   maintenance("suggestion-checks", 3600_000, () => scheduleSuggestionChecks(sql)),
   // Stored secrets of servers before 1.0.45 move to the new salt once none of those can be running.

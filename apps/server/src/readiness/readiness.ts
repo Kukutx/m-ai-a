@@ -541,6 +541,7 @@ async function suitesOf(sql: Sql, tenantId: string): Promise<Map<string, SuiteRo
         (SELECT count(*)::int FROM eval_results e WHERE e.run_id = x.id AND e.passed) AS passed,
         (SELECT v.config->>'modelAlias' FROM assistant_versions v WHERE v.assistant_id = x.assistant_id AND v.version = x.assistant_version) AS run_alias
       FROM eval_runs x WHERE x.suite_id = s.id AND x.assistant_id = s.assistant_id AND NOT x.pinned_version
+        AND x.total > 0 -- a run of the knowledge check alone (a suite without cases then, 1.0.55) scores no answers
       ORDER BY x.created_at DESC LIMIT 1
     ) r ON true
     WHERE s.tenant_id = ${tenantId}
