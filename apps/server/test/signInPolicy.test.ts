@@ -8,7 +8,9 @@ import { Secret, TOTP } from "otpauth";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createCookieSession, findCookieSession } from "../src/auth/cookieSession.js";
 import { updateUser } from "../src/auth/console.js";
+import { accountColumns, type AccountRow } from "../src/auth/signIn.js";
 import { idleMinutesOf, policyOf, PLATFORM, STANDARD, STRICT, within, floorOf } from "../src/auth/signInPolicy.js";
+import { sessionInfo } from "../src/http/consoleSession.js";
 import { backgroundIdle } from "../src/lib/background.js";
 import { consoleApp, type ConsoleApp } from "./fixtures/consoleApp.js";
 
@@ -109,6 +111,9 @@ describe.skipIf(!DB)("sign-in policy (postgres)", () => {
     const owner = await person("owner", { totp: true });
     const other = await person("owner", { totp: true });
     const admin = await person("admin", { totp: true });
+    // The "second factor added" e-mails of the set-up above.
+    await backgroundIdle();
+    t.mail.sent = [];
     const refused = await put(admin.token, { preset: "strict" });
     expect(refused.status).toBe(403);
     expect(refused.body.error.details).toMatchObject({ reason: "owner_only", action: "settings.sign-in-policy" });
@@ -258,7 +263,11 @@ describe.skipIf(!DB)("sign-in policy (postgres)", () => {
     expect(await findCookieSession(t.sql, s.token, 0)).toBeNull();
     const live = await createCookieSession(t.sql, { userId: owner.id }, { method: "sso", factor: null, hours: 12, ip: null, userAgent: null });
     await t.sql`UPDATE console_sessions SET last_seen_at = now() - interval '10 minutes' WHERE public_id = ${live.publicId}`;
-    expect(await findCookieSession(t.sql, live.token, 60)).not.toBeNull();
+    const found = await findCookieSession(t.sql, live.token, 60);
+    expect(found).not.toBeNull();
+    // The console is told the organization's limit, read with the account.
+    const [account] = await t.sql<AccountRow[]>`SELECT ${accountColumns(t.sql)} FROM console_users u JOIN tenants t ON t.id = u.tenant_id WHERE u.id = ${owner.id}`;
+    expect(sessionInfo({ CONSOLE_IDLE_MINUTES: 60 }, found!, account!).idleMinutes).toBe(15);
   });
 
   it("keeps the provider's own organization on its fixed rules", async () => {
@@ -277,6 +286,11 @@ describe.skipIf(!DB)("sign-in policy (postgres)", () => {
       expect((await view()).body.policy).toEqual({ preset: "platform", ...PLATFORM });
       const editor = await person("editor");
       expect((await signIn(editor.email)).body).toMatchObject({ next: "setup", postponable: false });
+      // Only that organization: a customer one cannot hold or keep the Platform rules.
+      await t.sql`UPDATE tenants SET kind = 'customer' WHERE id = ${t.tenantId}`;
+      expect((await view()).body.chosen).toBe(false);
+      await t.sql`UPDATE tenants SET sign_in_policy = ${t.sql.json({ preset: "platform", ...PLATFORM } as never)} WHERE id = ${t.tenantId}`;
+      expect((await view()).body.chosen).toBe(false);
     } finally {
       await t.sql`UPDATE tenants SET kind = 'customer'`;
       await t.sql`UPDATE tenants SET sign_in_policy = NULL`;
@@ -285,9 +299,9 @@ describe.skipIf(!DB)("sign-in policy (postgres)", () => {
   });
 
   it("lets the platform read a customer's policy and the floor", async () => {
-    const platform = await consoleApp(DB!, { PLATFORM_ADMIN_TOKEN: "platform-token-0123456789abcdef" }, { keepSchema: true });
+    const platform = await consoleApp(DB!, { PLATFORM_ADMIN_TOKEN: "platform-token-0123456789abcdef-0123456789" }, { keepSchema: true });
     try {
-      const get = (path: string) => platform.app.request(path, { headers: { authorization: "Bearer platform-token-0123456789abcdef" } });
+      const get = (path: string) => platform.app.request(path, { headers: { authorization: "Bearer platform-token-0123456789abcdef-0123456789" } });
       const r = await get(`/v1/platform/tenants/${t.tenantId}/sign-in-policy`);
       expect(r.status).toBe(200);
       expect(await r.json()).toMatchObject({ chosen: false, policy: { preset: "standard" } });
