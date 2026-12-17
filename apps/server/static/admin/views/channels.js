@@ -5,7 +5,7 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readOnly, safely, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
@@ -623,11 +623,16 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   // The settings as last saved, to tell values typed since (a check or test tries what the form shows, saved or not).
   const settingsNow = () => JSON.stringify(values().settings);
   let savedSettings = settingsNow();
+  // The widget's revision this form started from: a save over a newer one is asked about first (see savedMeanwhile).
+  const base = { revision: w.revision };
+  /** Saves the form; null when someone else saved the widget meanwhile and the person chose not to save over it. */
   const save = async () => {
     const { settings, secrets } = values();
     const theme = { ...w.theme, privacyUrl: privacy.value.trim() || null, privacyAck: { ...(w.theme?.privacyAck ?? {}), enabled: ack.checked } };
     const features = { ...w.features, sources: sources.checked, contactForm: leave.checked };
-    w = await api("PATCH", `/widgets/${w.id}`, { assistantId: assistant.value, dailyTokenBudget: budget.value ? Number(budget.value) : null, theme, features });
+    const next = await savedMeanwhile("PATCH", `/widgets/${w.id}`, { assistantId: assistant.value, dailyTokenBudget: budget.value ? Number(budget.value) : null, theme, features }, base, { ask: tx("Someone else saved this channel meanwhile. Replace their version with yours? To see their changes, close this window and open the channel again."), notSaved: tx("Not saved. To see their changes, close this window and open the channel again.") }, msg);
+    if (!next) return null;
+    w = next;
     changed = true;
     const saved = await api("PUT", `/widgets/${w.id}/channel`, { provider: adapter.id, settings, secrets });
     // Saved secrets are not typed again: their boxes say they are saved.
@@ -733,6 +738,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
           msg.replaceChildren();
           try {
             const saved = await save();
+            if (!saved) return;
             // On, and the provider refused the new settings: said here, the dialog stays open.
             if (saved.register && !saved.register.ok) return msg.replaceChildren(h("div", { class: "bad" }, tx("Saved, but the provider did not accept the new settings: its messages may not arrive."), " ", actionWhy(saved.register, adapter), technicalDetails(saved.register.detail)));
             changed = false;
