@@ -2992,7 +2992,6 @@
 "Second message after the greeting (optional)": "Secondo messaggio dopo il saluto (facoltativo)",
 "Headings (optional)": "Titoli (facoltativi)",
 "Allowed websites (optional)": "Siti autorizzati (facoltativi)",
-"Empty: the chat shows on no site. https:// is added when missing. https://*.example.com covers the subdomains. * alone allows every site: for testing only.": "Vuoto: la chat non compare su nessun sito. https:// viene aggiunto se manca. https://*.example.com comprende i sottodomini. * da solo vale per ogni sito: solo per le prove.",
 "Daily token budget (optional)": "Limite giornaliero di token (facoltativo)",
 "Hint message (optional)": "Messaggio di invito (facoltativo)",
 "Empty: as in the style.": "Vuoti: come previsto dallo stile.",
@@ -3017,5 +3016,7 @@
 "Client secret (optional)": "Segreto client (facoltativo)",
 "Context window (optional)": "Finestra di contesto (facoltativa)",
 "API key (optional)": "Chiave API (facoltativa)",
-"A field left empty shows the main text.": "Un campo lasciato vuoto mostra il testo principale."
+"A field left empty shows the main text.": "Un campo lasciato vuoto mostra il testo principale.",
+"Without allowed websites the chat shows on no site.": "Senza siti autorizzati la chat non compare su nessun sito.",
+"https:// is added when missing. https://*.example.com covers the subdomains. * alone allows every site: for testing only.": "https:// viene aggiunto se manca. https://*.example.com comprende i sottodomini. * da solo vale per ogni sito: solo per le prove."
 }

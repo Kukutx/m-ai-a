@@ -4,7 +4,7 @@ import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
 import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readItem, readOnly, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
-import { advanced, check as tick, field, narrow, row, unit } from "../lib/form.js";
+import { advanced, check as tick, field, narrow, note, row, unit } from "../lib/form.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
@@ -1562,6 +1562,11 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
     tx("The Institutional style takes the site's colour when the site declares one. The other styles always use this one, unless the embed code has data-accent-color=\"auto\"."),
   );
   accentField.append(...look.warnings);
+  // An empty list may be saved (the widget kept, shown nowhere): what it means shows under the field while it is empty.
+  const noSites = note(tx("Without allowed websites the chat shows on no site."));
+  const syncNoSites = () => (noSites.hidden = lines(f.origins.value).length > 0);
+  f.origins.addEventListener("input", syncNoSites);
+  syncNoSites();
   const items = [
     {
       key: "general",
@@ -1572,7 +1577,8 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
           null,
           null,
           row(field(tx("Name"), f.name), field(tx("Assistant"), f.assistantId)),
-          field(tx("Allowed websites (optional)"), f.origins, tx("One address per line."), tx("Empty: the chat shows on no site. https:// is added when missing. https://*.example.com covers the subdomains. * alone allows every site: for testing only.")),
+          field(tx("Allowed websites (optional)"), f.origins, tx("One address per line."), tx("https:// is added when missing. https://*.example.com covers the subdomains. * alone allows every site: for testing only.")),
+          noSites,
         ),
         group(
           tx("Access"),

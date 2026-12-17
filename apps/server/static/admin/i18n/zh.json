@@ -2992,7 +2992,6 @@
 "Second message after the greeting (optional)": "问候语之后的第二条消息（可选）",
 "Headings (optional)": "标题（可选）",
 "Allowed websites (optional)": "允许的网站（可选）",
-"Empty: the chat shows on no site. https:// is added when missing. https://*.example.com covers the subdomains. * alone allows every site: for testing only.": "留空：聊天不会出现在任何网站上。缺少 https:// 时会自动补上。https://*.example.com 包含所有子域名。单独的 * 允许所有网站，仅用于测试。",
 "Daily token budget (optional)": "每日 token 上限（可选）",
 "Hint message (optional)": "提示语（可选）",
 "Empty: as in the style.": "留空：跟随样式。",
@@ -3017,5 +3016,7 @@
 "Client secret (optional)": "客户端密钥（可选）",
 "Context window (optional)": "上下文窗口（可选）",
 "API key (optional)": "API 密钥（可选）",
-"A field left empty shows the main text.": "留空的字段显示主文本。"
+"A field left empty shows the main text.": "留空的字段显示主文本。",
+"Without allowed websites the chat shows on no site.": "没有允许的网站时，聊天不会出现在任何网站上。",
+"https:// is added when missing. https://*.example.com covers the subdomains. * alone allows every site: for testing only.": "缺少 https:// 时会自动补上。https://*.example.com 包含所有子域名。单独的 * 允许所有网站，仅用于测试。"
 }

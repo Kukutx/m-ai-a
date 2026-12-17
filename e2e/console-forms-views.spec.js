@@ -131,6 +131,38 @@ test("the widget editor's fields shown on a choice: «(optional)» or required w
   expect(await language.evaluate((i) => i.required)).toBe(false);
 });
 
+// A widget may be saved without allowed websites (shown on no site): the editor says so under the field, in the
+// warning colour, while the list is empty; with one site it says nothing. The list keeps its own mark in that column.
+test("no allowed websites: a warning under the field; one site: none", async ({ page }) => {
+  await signIn(page);
+  const [assistant] = await (await page.request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const made = await (await page.request.post("/v1/admin/widgets", { headers: auth(), data: { name: "No sites widget", assistantId: assistant.id, allowedOrigins: [] } })).json();
+  const id = made?.widget?.id ?? made?.id;
+  try {
+    await page.goto("/admin/#/widgets");
+    await expect(page.locator(`tr[data-widget="${id}"]`).getByText("none (blocked everywhere)")).toBeVisible();
+    await page.goto(`/admin/#/widgets?open=${id}`);
+    const dialog = page.locator("dialog[open]");
+    const sites = dialog.getByLabel("Allowed websites (optional)");
+    const warning = dialog.locator(".fm-note", { hasText: "Without allowed websites the chat shows on no site." });
+    await expect(sites).toHaveValue("");
+    await expect(warning).toBeVisible();
+    await expect(warning).toHaveClass(/\bwarn\b/);
+    await sites.fill("https://www.example.org");
+    await expect(warning).toBeHidden();
+    await sites.fill("");
+    await expect(warning).toBeVisible();
+    // A widget with a site: no warning as it opens.
+    await dialog.getByRole("button", { name: "Close" }).first().click();
+    await expect(dialog).toHaveCount(0);
+    await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
+    await expect(dialog.getByLabel("Allowed websites (optional)")).not.toHaveValue("");
+    await expect(dialog.locator(".fm-note", { hasText: "Without allowed websites" })).toBeHidden();
+  } finally {
+    await page.request.delete(`/v1/admin/widgets/${id}`, { headers: auth() });
+  }
+});
+
 // In English and in Italian, whose labels are longer (the row wrapped there first).
 const WORDS = {
   en: { copy: (name) => `Copy the ID of ${name}`, more: /^More actions for/, test: "Try" },
