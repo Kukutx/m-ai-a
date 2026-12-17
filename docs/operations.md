@@ -55,6 +55,14 @@ Answers stream as Server-Sent Events. Proxies in front of the server must not
 buffer responses and must allow long-lived requests (ingress-nginx:
 `proxy-buffering: "off"`, `proxy-read-timeout: "3600"`).
 
+### A host name for chat pages
+
+A widget's [chat page](guide/en/website-integration.md#a-chat-page-of-its-own) (1.0.55) opens on its own at `PUBLIC_BASE_URL/c/{widget}`. For the widget's allowed websites to show it in a frame too, give the server a second host name, such as `chat.example.com` beside `assistant.example.com`, with its certificate, sent to the same server, and set `CHAT_PAGE_URL=https://chat.example.com` ([configuration](configuration.md#core)). The console's host never serves a page meant to be framed ([access](access.md#the-console-session-in-the-browser)): the second name keeps the console's cookie away from framed pages, and it answers only the chat pages, `/healthz` and `/readyz` (anything else `404`).
+
+- The proxy must pass the browser's `Host` header: the server tells the two names apart by it. Caddy and ingress-nginx pass it as it is; with nginx, `proxy_set_header Host $host;`. A chat page asked under a third name is served with no frame allowed, and the server logs a warning once.
+- With the [single-server setup](../deploy/single-server/), a file `sites/chat.caddy` holding `chat.example.com { reverse_proxy server:8787 }`, `CHAT_PAGE_URL` in `.env`, then `docker compose up -d`. On Kubernetes, a second host on the Ingress and `CHAT_PAGE_URL` in the server's environment.
+- `/c/…` on `PUBLIC_BASE_URL` then sends people to the chat page's host, so links and QR codes made before keep working.
+
 ### Images of the sign-in page
 
 The sign-in page's logos, picture and background (*Settings → Theme and sign-in

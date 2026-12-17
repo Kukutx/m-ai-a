@@ -3,7 +3,7 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 import { ErrorCode } from "@m-ai-a/protocol";
 import { hashAdminKey, hasKeyPrefix, ADMIN_KEY_PREFIX } from "../auth/adminKey.js";
 import { CONSOLE_SESSION_PREFIX, findSessionUser } from "../auth/console.js";
-import { isOriginAllowed } from "../auth/origin.js";
+import { chatPageOrigin, widgetAllowsOrigin } from "../auth/origin.js";
 import { scopable } from "../auth/permissions.js";
 import { findAdminKey, getWidgetById, type WidgetRow } from "../db/store.js";
 import { ApiError, badRequest, forbidden, signInRequired, unauthorized } from "../lib/errors.js";
@@ -17,6 +17,7 @@ import { signIns } from "./routes/signIn.js";
 
 const isLoopback = (ip: string) => /^(127\.|::1$)/.test(ip);
 import type { AppEnv, Services } from "./env.js";
+import type { Config } from "../config.js";
 import { recordError, SpanKind, SpanStatusCode, tracer, withIncomingContext } from "../lib/telemetry.js";
 
 export function bearer(c: Context): string | null {
@@ -227,8 +228,9 @@ export class WidgetCache {
   }
 }
 
-export function assertOrigin(c: Context, widget: WidgetRow): void {
-  if (!isOriginAllowed(c.req.header("origin"), widget.allowed_origins)) {
+/** The widget's allowed websites, and its chat page while that is on (1.0.55), may use its public API. */
+export function assertOrigin(c: Context, widget: WidgetRow, cfg: Pick<Config, "PUBLIC_BASE_URL" | "CHAT_PAGE_URL">): void {
+  if (!widgetAllowsOrigin(c.req.header("origin"), widget, chatPageOrigin(cfg))) {
     throw new ApiError(ErrorCode.OriginNotAllowed, "this website is not allowed to use this assistant");
   }
 }
@@ -241,7 +243,7 @@ export function sessionAuth(s: Services, widgets: WidgetCache): MiddlewareHandle
     const claims = await s.sessions.verify(token);
     const widget = await widgets.get(claims.widgetId);
     if (!widget || widget.tenant_id !== claims.tenantId) throw unauthorized("session is no longer valid");
-    assertOrigin(c, widget);
+    assertOrigin(c, widget, s.cfg);
     // Also ends anonymous sessions started before the widget was limited to signed-in users.
     if (widget.access === "signed-in" && claims.subjectKind === "anonymous") throw signInRequired();
     c.set("session", claims);

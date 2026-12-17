@@ -1143,10 +1143,11 @@ const ThemeExtras = {
   /** The assistant's picture (`messageIconUrl`) beside its answers (1.0.50): `show` (absent) or `hide`. */
   messageAvatar: z.enum(["show", "hide"]).optional(),
   /**
-   * When the visitor opens the chat again after closing it, with a conversation on this device (1.0.50). `ask` (absent):
-   * a question first, nothing of the conversation shown until they choose to continue it (a shared computer).
-   * `continue`: it shows, as before 1.0.50. `new`: a new conversation. The chat staying open while the visitor moves to
-   * another page is not a reopening.
+   * When the visitor opens the chat again after closing it, with a conversation on this device (1.0.50). `new` (absent,
+   * since 1.0.54): a new conversation, the last one in History; never while a person on the team handles it or a request
+   * for one waits (then it shows). `ask` (the default from 1.0.50 to 1.0.53): a question first, nothing of the
+   * conversation shown until they choose to continue it (a shared computer). `continue`: it shows, as before 1.0.50. The
+   * chat staying open while the visitor moves to another page is not a reopening.
    */
   resumeConversation: z.enum(["ask", "continue", "new"]).optional(),
   /** Minutes without activity after which the next opening starts a new conversation without asking (1.0.50); absent = 30, 0 = never. */
@@ -1318,6 +1319,12 @@ export const Widget = z.object({
      * default: turn it on once the privacy notice covers it.
      */
     attachmentsToPerson: z.boolean(),
+    /**
+     * The chat page (1.0.55): the chat as a page of its own at `/c/{widgetId}` on the assistant server, for links, QR
+     * codes and apps; with the server's chat page host (CHAT_PAGE_URL) the allowed websites may also frame it. Off by
+     * default: off, the address answers 404. A website widget only.
+     */
+    chatPage: z.boolean(),
     /** Absent = local. */
     storage: WidgetStorage.optional(),
     /**
@@ -1427,6 +1434,8 @@ const FeaturesInput = z.object({
   contactForm: z.boolean().default(false),
   /** Files to a person of the team (1.0.50); off by default. */
   attachmentsToPerson: z.boolean().default(false),
+  /** The chat page at /c/{widgetId} (1.0.55); off by default. */
+  chatPage: z.boolean().default(false),
   /** Absent = local. */
   storage: WidgetStorage.optional(),
   /** Visitors may keep a conversation on their device (with `storage: "session"`, 1.0.49). Absent = false. */
@@ -1471,7 +1480,7 @@ export const WidgetInput = z.object({
   allowedOrigins: WidgetFields.allowedOrigins.default([]),
   theme: ThemeInput.default({ preset: "default", accentColor: "#2563eb", mode: "auto", position: "bottom-right", radius: 16, icon: "chat", iconUrl: null, launcherLabel: null, teaser: null, teaserDelay: 8, notice: null, noticeUrl: null, links: [] }),
   defaultLocale: WidgetFields.defaultLocale.default(null),
-  features: FeaturesInput.default({ feedback: true, sources: true, history: true, voice: false, attachments: false, attachmentsToPerson: false, helpCenter: false, contactForm: false }),
+  features: FeaturesInput.default({ feedback: true, sources: true, history: true, voice: false, attachments: false, attachmentsToPerson: false, helpCenter: false, contactForm: false, chatPage: false }),
   dailyTokenBudget: WidgetFields.dailyTokenBudget.default(null),
   access: WidgetFields.access.default("everyone"),
   signInUrl: WidgetFields.signInUrl.default(null),

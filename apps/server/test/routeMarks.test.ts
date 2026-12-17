@@ -56,7 +56,7 @@ const EXEMPT: Record<string, string> = {
 };
 
 /** The handlers registered outside route(), each with what it answers. None reads the console's cookie. */
-const OUTSIDE: Record<string, "redirect" | "product file" | "json" | "mcp"> = {
+const OUTSIDE: Record<string, "redirect" | "product file" | "json" | "mcp" | "chat page"> = {
   "GET /": "redirect",
   "GET /admin": "redirect",
   "GET /console": "redirect",
@@ -71,6 +71,8 @@ const OUTSIDE: Record<string, "redirect" | "product file" | "json" | "mcp"> = {
   "GET /demo": "product file",
   "GET /demo/demo.js": "product file",
   "GET /demo/sites.json": "json",
+  // A widget's chat as a page (1.0.55): 'none' on the console's host, framable only on its own host (chatPage.test.ts).
+  "GET /c/:widgetId": "chat page",
   "GET /openapi.json": "json",
   // The MCP endpoint: JSON-RPC with an admin key in Authorization.
   "GET /mcp": "mcp",

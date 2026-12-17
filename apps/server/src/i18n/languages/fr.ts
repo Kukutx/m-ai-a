@@ -17,6 +17,7 @@ export default {
       executor_lost: "La réponse a été interrompue. Veuillez réessayer.",
     },
     paused: "L'assistant est en pause pour le moment. Veuillez réessayer plus tard.",
+    chatPageUnavailable: "Ce chat n'est pas disponible.",
     filesOnly: "J'ai envoyé ce(s) fichier(s) sans question. Dis brièvement de quoi il s'agit et demande comment tu peux aider.",
     handoff: "J'ai transmis votre demande à un conseiller. Nous vous répondrons dès que possible.",
     handoffOriginal: "Votre demande a été transmise à l'équipe. Voici son message, dans sa langue d'origine :",

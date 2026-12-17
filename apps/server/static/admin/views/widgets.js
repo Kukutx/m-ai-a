@@ -1086,13 +1086,14 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     // The style the widget shows: the API gives it also for widgets saved without one (with a picture, the welcome page),
     // and Save sends the one chosen, so a picture left in the hidden field never brings the welcome page back.
     welcomeStyle: choice([["bubble", tx("Welcome message")], ["hero", tx("Welcome page with picture")]], t.welcomeStyle === "hero" ? "hero" : "bubble"),
+    // Empty: the widget's default, a new conversation (1.0.54; asking until 1.0.53).
     resumeConversation: choice(
       [
-        ["", tx("Ask whether to continue (default)")],
+        ["", tx("Start a new conversation (default)")],
+        ["ask", tx("Ask whether to continue")],
         ["continue", tx("Continue the conversation")],
-        ["new", tx("Start a new conversation")],
       ],
-      t.resumeConversation === "continue" || t.resumeConversation === "new" ? t.resumeConversation : "",
+      t.resumeConversation === "continue" || t.resumeConversation === "ask" ? t.resumeConversation : "",
     ),
     // Empty: the widget's default, 30 minutes.
     resumeAfterMinutes: h("input", { type: "number", min: 0, max: 1440, step: 1, placeholder: "30", value: t.resumeAfterMinutes == null ? "" : String(t.resumeAfterMinutes) }),
@@ -1158,6 +1159,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     attachmentsToPerson: h("input", { type: "checkbox", checked: w?.features.attachmentsToPerson === true }),
     helpCenter: h("input", { type: "checkbox", checked: w ? w.features.helpCenter : false }),
     contactForm: h("input", { type: "checkbox", checked: w ? w.features.contactForm === true : false }),
+    chatPage: h("input", { type: "checkbox", checked: w?.features.chatPage === true }),
   };
   // An assistant the list lacks (chosen since it was read): offered by its id, so a save keeps it, not the first one.
   if (w && !assistantsList.some((a) => a.id === w.assistantId)) f.assistantId.append(h("option", { value: w.assistantId, text: w.assistantId }));
@@ -1249,7 +1251,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   syncPrivacyNotice();
   // Each control is named after its place in the API, so a refused value is marked where it is.
   const PATHS = { origins: "allowedOrigins", locale: "defaultLocale", budget: "dailyTokenBudget", accent: "theme.accentColor", storage: "features.storage" };
-  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "contactForm"];
+  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "contactForm", "chatPage"];
   const TOP = ["name", "assistantId", "access", "signInUrl", "signInMessage"];
   for (const [k, el] of Object.entries(f)) {
     if (el instanceof HTMLElement) el.name = PATHS[k] ?? (TOP.includes(k) ? k : FEATURES.includes(k) ? `features.${k}` : `theme.${k}`);
@@ -1384,6 +1386,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             attachmentsToPerson: f.attachmentsToPerson.checked,
             helpCenter: f.helpCenter.checked,
             contactForm: f.contactForm.checked,
+            chatPage: f.chatPage.checked,
           },
         };
         if (JSON.stringify(body.texts) === openedTexts) delete body.texts;
@@ -1454,6 +1457,8 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
   const two = (...kids) => h("div", { class: "two" }, ...kids);
   const toTexts = h("button", { type: "button", class: "btn small", text: tx("Open Texts for visitors"), onclick: () => cats.select("texts", true) });
   const embed = h("div", { class: "sf-embed" });
+  // The chat page's address, once it is saved on (filled with the embed code).
+  const pageInfo = h("div", { class: "sf-chat-page" });
   const cats = sections({
     start: section,
     items: [
@@ -1667,9 +1672,22 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
         label: tx("Embed code"),
         hidden: !w,
         intro: tx("The code to paste on the pages of an allowed website, and what may still be missing."),
-        content: [embed],
+        content: [
+          embed,
+          group(
+            tx("Chat page"),
+            null,
+            checkWithHint(
+              f.chatPage,
+              tx("Chat page"),
+              tx("The chat on a page of its own: for links, QR codes and apps."),
+              tx("Anyone with its address can use it, as on your website. Your allowed websites can show it in a frame only when the server has an address of its own for chat pages."),
+            ),
+            pageInfo,
+          ),
+        ],
         // Read when the category is first shown.
-        onShow: () => w && embedCode(w, embed),
+        onShow: () => w && embedCode(w, embed, pageInfo),
       },
     ],
     // The preview beside every category: what the button and the header look like as the form is now.
@@ -1682,11 +1700,29 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
   return cats;
 }
 
-/** The widget's code to embed, with Copy, the readiness check and the attributes for developers. */
-async function embedCode(w, box) {
+/**
+ * The widget's code to embed, with Copy, the readiness check and the attributes for developers; in `page`, the chat
+ * page's address while it is saved on.
+ */
+async function embedCode(w, box, page) {
   box.replaceChildren(h("p", { class: "muted", text: tx("Loading…") }));
   try {
-    const { html } = await api("GET", `/widgets/${w.id}/snippet`);
+    const { html, chatPage } = await api("GET", `/widgets/${w.id}/snippet`);
+    page?.replaceChildren(
+      ...(chatPage
+        ? [
+            h("p", { class: "small", text: tx("Address of the chat page:") }),
+            h("pre", { text: chatPage.url }),
+            h("div", { class: "row" }, copyButton(chatPage.url), h("a", { class: "btn", href: chatPage.url, target: "_blank", rel: "noopener", text: tx("Open") })),
+            h("p", {
+              class: "muted small",
+              text: chatPage.framable
+                ? tx("Your allowed websites can also show it in a frame.")
+                : tx("It opens on its own only: to show it in a frame on your websites, ask whoever runs the server for an address for chat pages."),
+            }),
+          ]
+        : []),
+    );
     box.replaceChildren(
       group(
         null,

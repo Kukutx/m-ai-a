@@ -14,7 +14,7 @@ import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
 import { answerLanguagesOf, getAssistant, handoffOf, operatorOnline, pauseOf, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
 import { availabilityText, hoursStatus, withPresence } from "../../runs/hours.js";
 import { messages } from "../../i18n/messages.js";
-import { publicTextsOf } from "../../i18n/versions.js";
+import { publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
 import { withoutFontDefaults } from "../../lib/themeFont.js";
@@ -51,9 +51,9 @@ const publicAck = (a: ReturnType<typeof privacyAckOf>): PublicWidgetConfig["priv
 
 /**
  * The widget's stored features for the public config; the leave-a-contact form and files to a person (1.0.50) are set
- * apart (only when on, so other configs stay as they were).
+ * apart (only when on, so other configs stay as they were). The chat page (1.0.55) is the server's, not the chat's.
  */
-const featuresShown = ({ contactForm: _form, attachmentsToPerson: _person, ...rest }: WidgetRow["features"]) => rest;
+const featuresShown = ({ contactForm: _form, attachmentsToPerson: _person, chatPage: _page, ...rest }: WidgetRow["features"]) => rest;
 
 export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache): void {
   /** Whether each widget's daily token budget was used up, as last checked (per process). */
@@ -93,7 +93,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
     async (c) => {
       const widget = await widgets.get(param(c, "widgetId"));
       if (!widget) throw notFound("widget");
-      assertOrigin(c, widget);
+      assertOrigin(c, widget, s.cfg);
       const assistant = await getAssistant(s.sql, widget.tenant_id, widget.assistant_id);
       if (!assistant) throw notFound("widget");
       const models = s.models.forTenant(widget.tenant_id);
@@ -140,7 +140,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           suggestions: lists.main.suggestions,
           suggestionsQuotesReady: lists.main.suggestionsQuotesReady,
           placeholder: local.assistant.placeholder,
-          disclaimer: local.assistant.disclaimer,
+          disclaimer: shownNotice(local.assistant.disclaimer, local.mainLocale),
           ...(address && address !== "default" ? { address } : {}),
         },
         theme: look.theme,
@@ -204,7 +204,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
     async (c) => {
       const widget = await widgets.get(param(c, "widgetId"));
       if (!widget) throw notFound("widget");
-      assertOrigin(c, widget);
+      assertOrigin(c, widget, s.cfg);
       // Only for widgets that show it: the endpoint must not serve images for anything else.
       const logo = widget.theme.icon === "brand" ? await cachedLogo(s.sql, widget.tenant_id) : null;
       if (!logo) throw notFound("logo");
@@ -235,7 +235,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       await s.limiter.hit(`sess:ip:${c.get("clientIp")}`, s.cfg.RATE_LIMIT_SESSIONS_PER_HOUR_IP, 3600);
       const widget = await widgets.get(body.widgetId);
       if (!widget) throw notFound("widget");
-      assertOrigin(c, widget);
+      assertOrigin(c, widget, s.cfg);
       if (!body.userToken && widget.access === "signed-in") throw signInRequired();
       // Each anonymous session is a new visitor with its own limits: scripts must not mint them freely.
       if (!body.userToken && !c.req.header("origin") && !anonymousWithoutOrigin(s.cfg)) {

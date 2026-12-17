@@ -1,5 +1,6 @@
 import { normalizeOrigin, wildcardOrigin } from "@m-ai-a/protocol";
 import { parse } from "tldts";
+import type { Config } from "../config.js";
 
 /**
  * Browser origin check for public widget endpoints.
@@ -46,4 +47,42 @@ function matchesWildcard(origin: string, entry: string): boolean {
   if (!/^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/.test(sub)) return false;
   const suffix = parse(host, { allowPrivateDomains: true }).publicSuffix ?? "";
   return !suffix.endsWith(`.${w.suffix}`);
+}
+
+/**
+ * Where the chat page runs (1.0.55): the origin of CHAT_PAGE_URL, else of PUBLIC_BASE_URL. A widget with its chat page
+ * on answers this origin as one of its allowed websites: the page's own requests come from it, framed or not.
+ */
+export function chatPageOrigin(cfg: Pick<Config, "PUBLIC_BASE_URL" | "CHAT_PAGE_URL">): string {
+  return new URL(cfg.CHAT_PAGE_URL ?? cfg.PUBLIC_BASE_URL).origin.toLowerCase();
+}
+
+/** Whether a widget's public API answers a browser at `origin`: one of its allowed websites, or its chat page while on. */
+export function widgetAllowsOrigin(
+  origin: string | undefined,
+  widget: { allowed_origins: readonly string[]; features: { chatPage?: boolean } },
+  pageOrigin: string,
+): boolean {
+  if (isOriginAllowed(origin, widget.allowed_origins)) return true;
+  return widget.features.chatPage === true && normalizeOrigin(origin ?? "").toLowerCase() === pageOrigin;
+}
+
+/** An origin, or a subdomain wildcard, as a CSP source: scheme, host of DNS labels, optional port. */
+const CSP_SOURCE = /^https?:\/\/(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[1-9][0-9]{0,4})?$/;
+
+/**
+ * The chat page's `frame-ancestors` for a widget's allowed websites (1.0.55): each origin and subdomain wildcard,
+ * without `*` (any site may run the widget's script, but a site frames the page only when it is named), a wildcard on a
+ * public suffix (it allows no site) or anything else that is not a plain origin. None left: `'none'`. A wildcard there
+ * covers every subdomain, also one under a public suffix inside the domain, which isOriginAllowed leaves out.
+ */
+export function frameAncestors(allowed: readonly string[]): string {
+  const sources = new Set<string>();
+  for (const a of allowed) {
+    const entry = normalizeOrigin(a).toLowerCase();
+    if (!CSP_SOURCE.test(entry)) continue;
+    if (entry.includes("*") && (wildcardOrigin(entry) === null || publicSuffixWildcard(entry))) continue;
+    sources.add(entry);
+  }
+  return sources.size ? [...sources].join(" ") : "'none'";
 }

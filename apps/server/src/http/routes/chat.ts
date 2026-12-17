@@ -69,7 +69,7 @@ import { emitWebhook } from "../../webhooks/webhooks.js";
 import { iso } from "../../lib/time.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
-import { isOriginAllowed } from "../../auth/origin.js";
+import { chatPageOrigin, widgetAllowsOrigin } from "../../auth/origin.js";
 import type { WidgetCache } from "../middleware.js";
 
 const Page = z.object({
@@ -129,7 +129,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       if (!events && Date.now() - checked < SSE_ACCESS_CHECK_MS) return true;
       checked = Date.now();
       const w = await widgets.get(sess.widgetId);
-      if (!w || w.tenant_id !== sess.tenantId || !isOriginAllowed(origin, w.allowed_origins)) return false;
+      if (!w || w.tenant_id !== sess.tenantId || !widgetAllowsOrigin(origin, w, chatPageOrigin(s.cfg))) return false;
       return !(w.access === "signed-in" && sess.subjectKind === "anonymous");
     };
   }

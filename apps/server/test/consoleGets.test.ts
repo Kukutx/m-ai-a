@@ -30,8 +30,8 @@ const UNREACHED: Record<string, string> = {
   "GET /auth/brand/logo": "no sign-in logo is set here (consoleBrand.test.ts): it reads the logo",
 };
 
-/** The GETs not walked: they never read the console's cookie. */
-const OTHERS = /^\/(?:v1\/(?:platform|conversations|runs|messages|memories|search|help|widgets|sessions|channels)\b|mcp$|widget\/|healthz$|readyz$|metrics$)/;
+/** The GETs not walked: they never read the console's cookie (the chat page, /c/, has its own test: chatPage.test.ts). */
+const OTHERS = /^\/(?:v1\/(?:platform|conversations|runs|messages|memories|search|help|widgets|sessions|channels)\b|mcp$|widget\/|c\/|healthz$|readyz$|metrics$)/;
 
 /** Query strings a route needs. */
 const QUERY: Record<string, string> = {

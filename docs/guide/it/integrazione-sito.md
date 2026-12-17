@@ -2,7 +2,7 @@
 
 Come inserire la chat in un sito web e provarla prima che la vedano i visitatori. È pensata per chi gestisce il sito: il gruppo web, un redattore che può modificare i modelli di pagina, oppure il fornitore del sito. Quasi tutto si fa con un copia e incolla; le parti che richiedono uno sviluppatore sono segnalate.
 
-Indice: [Che cosa serve](#che-cosa-serve) · [Inserire il codice](#1-inserire-il-codice) · [Siti in PHP](#siti-in-php) · [Opzioni](#opzioni-nella-pagina) · [Contesto della pagina](#contesto-della-pagina) · [Utenti autenticati](#utenti-autenticati) · [Content Security Policy](#content-security-policy) · [Banner dei cookie, livello e posizione](#banner-dei-cookie-livello-e-posizione) · [Prove prima della pubblicazione](#prove-prima-della-pubblicazione) · [Codice precedente](#pagine-con-il-codice-di-una-versione-precedente) · [Rimozione](#rimozione)
+Indice: [Che cosa serve](#che-cosa-serve) · [Inserire il codice](#1-inserire-il-codice) · [Siti in PHP](#siti-in-php) · [Opzioni](#opzioni-nella-pagina) · [Contesto della pagina](#contesto-della-pagina) · [Utenti autenticati](#utenti-autenticati) · [Una pagina della chat](#una-pagina-della-chat) · [Content Security Policy](#content-security-policy) · [Banner dei cookie, livello e posizione](#banner-dei-cookie-livello-e-posizione) · [Prove prima della pubblicazione](#prove-prima-della-pubblicazione) · [Codice precedente](#pagine-con-il-codice-di-una-versione-precedente) · [Rimozione](#rimozione)
 
 ## Che cosa serve
 
@@ -152,6 +152,25 @@ Che cosa vedono i visitatori con **Solo chi ha effettuato l'accesso**:
 
 - se hanno effettuato l'accesso: la chat come sempre;
 - se non l'hanno effettuato: il pulsante compare comunque; aprendolo leggono «Per usare l'assistente accedi al sito.» (o il vostro messaggio) e, se l'amministratore ha indicato la pagina di accesso, un pulsante **Accedi** che la apre nella stessa scheda. Non c'è un campo in cui scrivere.
+
+## Una pagina della chat
+
+La chat può avere anche una pagina a sé, all'indirizzo del server dell'assistente: la chat già aperta, a tutta finestra (su un portatile, una colonna di larghezza comoda da leggere). Serve dove il codice non si può inserire o non c'è una pagina dove metterlo: un link in un'e-mail o in una newsletter, un codice QR su un manifesto o a uno sportello, la schermata di aiuto di un'app, un riquadro in una intranet di cui non si possono cambiare i modelli.
+
+1. In **Widget → Modifica → Codice di incorporamento**, attiva **Pagina della chat** e salva. Fino ad allora è spenta per ogni widget.
+2. **Codice di incorporamento** mostra poi l'indirizzo della pagina, `https://…/c/wgt_…`, con **Copia** e **Apri**. Un codice QR fatto con quell'indirizzo funziona su qualsiasi telefono.
+
+Chi ha l'indirizzo può usare la chat, come sul sito, con gli stessi limiti e budget; i motori di ricerca non elencano la pagina. Aspetto, lingua, schermata iniziale e funzioni sono quelli del widget. Nella pagina nessuno ha effettuato l'accesso: un widget impostato su **Solo chi ha effettuato l'accesso** vi mostra il suo messaggio di accesso, e la pagina legge solo i contenuti aperti a **Tutti**. Con **Pagina della chat** di nuovo spenta, entro un minuto l'indirizzo dice «Questa chat non è disponibile.».
+
+**In un riquadro.** In una pagina dei propri siti, per esempio una intranet o un portale:
+
+```html
+<iframe src="https://chat.example.com/c/wgt_…" title="Assistente" style="width:400px;height:640px;border:0"></iframe>
+```
+
+Solo i **Siti autorizzati** del widget possono mostrarla in un riquadro, ognuno indicato con il suo indirizzo o con un carattere jolly per i sottodomini (`https://*.example.com`); `*` da solo non lo permette a nessun sito. Un altro sito ottiene un riquadro vuoto: il browser si rifiuta di mostrarla. I riquadri richiedono un nome di host del server dedicato alle pagine della chat (`CHAT_PAGE_URL`, impostato da chi gestisce il server: [configurazione](../../configuration.md#core)); senza, la pagina si apre solo da sola, e **Codice di incorporamento** lo dice.
+
+Dove si può inserire il codice nelle proprie pagine, è da preferire: la chat sa allora in quale pagina si trova il visitatore ([contesto della pagina](#contesto-della-pagina)) e chi ha effettuato l'accesso ([utenti autenticati](#utenti-autenticati)).
 
 ## Content Security Policy
 
