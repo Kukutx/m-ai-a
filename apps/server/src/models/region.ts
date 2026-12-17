@@ -41,11 +41,39 @@ function familyRegion(known: { f: EndpointFamily; suffix?: string; name?: string
   if (!f.modelProfile) return byAddress;
   const id = plainModel(model ?? "");
   if (f.modelProfile.unsaid && pattern(f.modelProfile.unsaid).test(id)) return byAddress === "non_eu" ? "non_eu" : "unknown";
-  const profile = pattern(f.modelProfile.pattern).exec(id.split("/").pop()!)?.[1]?.toLowerCase();
+  const profile = profileOf(f, id);
   if (!profile) return byAddress;
-  // A profile that may route outside the EU wins over the address; an EU profile holds only from an EU address.
+  // A profile that may route outside the EU wins over the address; an EU profile keeps the address's answer: from London
+  // or Zurich it routes there too (AWS lists them among its destinations from those Regions).
   if (!f.modelProfile.eu.includes(profile)) return "non_eu";
-  return byAddress === "eu" ? "eu" : "unknown";
+  return byAddress;
+}
+
+/** The inference profile a model id names (`eu`, `global`, `us`…), for a family that reads one; null otherwise. */
+function profileOf(f: EndpointFamily, id: string): string | null {
+  if (!f.modelProfile) return null;
+  return pattern(f.modelProfile.pattern).exec(id.split("/").pop()!)?.[1]?.toLowerCase() ?? null;
+}
+
+/**
+ * The inference profile in a model id that may route a call outside the EU whatever the address (`global`, `us`…), as
+ * the family of a known cloud address reads it; null when the id names none, or an EU one, or the address is not known.
+ * A connection set to `eu` by hand with such a profile is refused: the profile's routing makes the setting untrue.
+ */
+export function profileOutsideEu(t: RegionTarget, families: readonly EndpointFamily[] = ENDPOINT_FAMILIES): string | null {
+  if (!t.baseUrl || !t.model) return null;
+  let host: string;
+  try {
+    host = new URL(t.baseUrl).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  const f = familyOf(host, families)?.f;
+  if (!f?.modelProfile) return null;
+  const id = plainModel(t.model);
+  if (f.modelProfile.unsaid && pattern(f.modelProfile.unsaid).test(id)) return null;
+  const profile = profileOf(f, id);
+  return profile && !f.modelProfile.eu.includes(profile) ? profile : null;
 }
 
 export interface RegionTarget {

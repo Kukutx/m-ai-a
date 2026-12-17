@@ -429,7 +429,7 @@ The page has two tables:
 ### Connect a model with an API key
 
 1. Create the key in your provider's account. Check with your DPO the provider's terms and the region where data is processed.
-2. **Connect a model** → **Kind of server**: **Anthropic (Claude)**, **OpenAI**, **Ollama**, **vLLM** or **Another OpenAI-compatible server**.
+2. **Connect a model** → **Kind of server**: **Anthropic (Claude)**, **AWS Bedrock (Claude)**, **OpenAI**, **Ollama**, **vLLM** or **Another OpenAI-compatible server**.
 3. **Name**: only shown in this list.
 4. **Server address (base URL)**: filled in for the known kinds; for another server, take it from the provider's documentation (it usually ends in `/v1`).
 5. **API key**: paste it. It is stored encrypted and never shown again; later you see only its last characters.
@@ -439,6 +439,15 @@ The page has two tables:
 9. Optional **Price per million input tokens** and **output tokens**, from the provider's price list, in any currency. They are used only for **Estimated cost** on the Overview.
 10. Tick **The model can see images** if it can (needed when visitors attach screenshots). For a small local model, fill in **Context window (tokens)**; otherwise leave it empty.
 11. Leave **Use this model (when off, the next model in the list answers)** ticked and press **Connect**.
+
+For **Claude on AWS Bedrock** (to keep the data in the EU), whoever manages your AWS account first creates the API key and the permissions ([configuration](../../configuration.md#claude-on-aws-bedrock-in-the-eu)); then:
+
+- **Server address (base URL)**: Bedrock's address in the AWS Region you call, ending in `/anthropic`, for example `https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic`.
+- **API key**: the Bedrock API key.
+- **Model**: the inference profile id, for example `eu.anthropic.claude-haiku-5-5`. Bedrock does not list its models here, so **Load the server's models** is not shown. A profile starting with `eu.` keeps the data in the EU; **In the EU** under **Where it processes the data** is refused for a `global.` or `us.` profile.
+- **Available until**: the day the API key expires.
+- **Test the connection** says in plain words what to fix on AWS (the key, its permissions, access to the model, the profile id).
+- Claude on Bedrock has no web search: an assistant that searches official websites needs another model that has one, and the **Readiness check** says so.
 
 For a **local model**, the address must be reachable from the assistant server, not from your computer: `localhost` means the assistant server itself. Servers on your internal network must also be allowed in the server's configuration: ask technical support. Until then the model is marked "cannot be called".
 

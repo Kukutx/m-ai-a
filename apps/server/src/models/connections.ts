@@ -23,7 +23,8 @@ import { ApiError } from "../lib/errors.js";
 import { ErrorCode } from "@m-ai-a/protocol";
 import { maskSecrets } from "../lib/secrets.js";
 import { ANTHROPIC_API_URL, dataLocation } from "./location.js";
-import { regionOf, storedRegion } from "./region.js";
+import { regionOf, serviceName, storedRegion } from "./region.js";
+import { AWS_BEDROCK } from "./endpointRegions.js";
 import { isUnreadable, readSecret, SECRET_UNREADABLE, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
 import { PRIVATE_ALIAS } from "./registry.js";
 import { availabilityOf, dayOf } from "./expiry.js";
@@ -210,7 +211,10 @@ export interface ConnectionTarget {
 /** A problem with the details themselves, found before any call. */
 export function targetProblem(t: Pick<ConnectionTarget, "provider" | "baseUrl" | "apiKey">): string | null {
   if (t.provider === "openai-compatible" && !t.baseUrl) return "an OpenAI-compatible model needs the server's base URL (for example https://api.openai.com/v1 or http://localhost:11434/v1)";
-  if (t.provider === "anthropic" && !t.apiKey) return "a Claude model needs an Anthropic API key";
+  const bedrock = t.provider === "anthropic" && serviceName(t) === AWS_BEDROCK;
+  if (t.provider === "anthropic" && !t.apiKey) return bedrock ? "a Claude model on AWS Bedrock needs a Bedrock API key" : "a Claude model needs an Anthropic API key";
+  // AWS serves Claude's Messages API under /anthropic; the bare endpoint answers another API.
+  if (bedrock && !/\/anthropic\/?$/.test(new URL(t.baseUrl!).pathname)) return `Claude on AWS Bedrock answers at the address ending in /anthropic, for example https://${new URL(t.baseUrl!).host}/anthropic`;
   return null;
 }
 
@@ -297,7 +301,7 @@ export async function testConnection(
     }
     return { ok: true, reply: reply.trim().slice(0, 200), error: null, code: null, status: null, durationMs: Date.now() - started };
   } catch (err) {
-    const p = modelProblem(err, allowPrivate);
+    const p = modelProblem(err, allowPrivate, serviceName(t));
     log?.warn({ provider: t.provider, code: p.code, status: p.status, err: logDetail(err) }, "model connection test failed");
     return { ok: false, reply: "", error: p.message, code: p.code, status: p.status, durationMs: Date.now() - started };
   }
@@ -317,6 +321,10 @@ export async function listProviderModels(t: Omit<ProbeTarget, "id" | "model">, a
   if (t.keyUnreadable) throw new ApiError(ErrorCode.BadRequest, KEY_UNREADABLE, { reason: SECRET_UNREADABLE });
   const problem = targetProblem(t);
   if (problem) throw new Error(problem);
+  // Its Messages API has no model list: the admin types the inference profile id.
+  if (t.provider === "anthropic" && serviceName(t) === AWS_BEDROCK) {
+    throw new ApiError(ErrorCode.BadRequest, "AWS Bedrock does not list its models here: type the inference profile id, for example eu.anthropic.claude-haiku-5-5.", { reason: "no_model_list" });
+  }
   const base = (t.baseUrl ?? (t.provider === "anthropic" ? ANTHROPIC_API_URL : "")).replace(/\/$/, "");
   const url = t.provider === "anthropic" ? `${base}/v1/models?limit=1000` : `${base}/models`;
   const headers: Record<string, string> =

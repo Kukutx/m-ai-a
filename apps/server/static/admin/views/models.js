@@ -8,18 +8,32 @@ import { route } from "../lib/nav.js";
 import { fmtDay } from "../lib/readiness.js";
 import { offerQualityRuns } from "./evals.js";
 
-/** Ready-made settings for the usual kinds of model server; the API only knows two protocols. `example`: a model name, for the hint. */
+/**
+ * Ready-made settings for the usual kinds of model server; the API only knows two protocols. `example`: a model name, for the hint.
+ * `url`: a Claude preset with an address of its own; `noList`: the server lists no models to load.
+ */
 const PRESETS = [
   { id: "anthropic", label: "Anthropic (Claude)", provider: "anthropic", baseUrl: "", key: "required", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], example: "claude-sonnet-5-5" },
+  // Claude through AWS Bedrock's Messages API with a Bedrock API key; the model is an inference profile id (eu. keeps it in the EU).
+  { id: "bedrock", label: "AWS Bedrock (Claude)", provider: "anthropic", baseUrl: "", url: "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic", noList: true, key: "required", models: ["eu.anthropic.claude-haiku-5-5"], example: "eu.anthropic.claude-haiku-5-5" },
   { id: "openai", label: "OpenAI", provider: "openai-compatible", baseUrl: "https://api.openai.com/v1", key: "required", example: "gpt-5-mini" },
   { id: "ollama", label: "Ollama", provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", key: "none", local: true, example: "llama3.3" },
   { id: "vllm", label: "vLLM", provider: "openai-compatible", baseUrl: "http://localhost:8000/v1", key: "optional", local: true, example: "Qwen/Qwen3-8B" },
   { id: "other", label: "", provider: "openai-compatible", baseUrl: "", key: "optional", example: "llama3.3" },
 ];
 const presetLabel = (p) => p.label || tx("Another OpenAI-compatible server");
+/** AWS Bedrock's own endpoints, as the server tells them (ENDPOINT_FAMILIES). */
+const BEDROCK_HOST = /^(?:vpce-[a-z0-9-]+\.)?bedrock-(?:runtime(?:-fips)?|mantle)\.[a-z0-9-]+\.(?:amazonaws\.com|vpce\.amazonaws\.com|api\.aws)$/i;
+const onBedrock = (url) => {
+  try {
+    return BEDROCK_HOST.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
 const presetOf = (x) =>
   x.provider === "anthropic"
-    ? PRESETS[0]
+    ? PRESETS.find((p) => p.id === (x.baseUrl && onBedrock(x.baseUrl) ? "bedrock" : "anthropic"))
     : (PRESETS.find((p) => p.provider === x.provider && p.baseUrl && x.baseUrl?.replace(/\/$/, "") === p.baseUrl) ?? PRESETS.at(-1));
 
 /** What the usual aliases are for; the names themselves are fixed (assistants refer to them). */
@@ -443,7 +457,10 @@ function modelForm(x, names, markings, first) {
   const keyHint = h("span", { class: "hint" });
   const modelHint = h("span", { class: "hint" });
   f.model.dataset.label = tx("Model");
-  const urlField = field(tx("Server address (base URL)"), f.baseUrl, tx("Where the server answers the OpenAI-style API, usually ending in /v1."));
+  const urlHint = h("span");
+  const urlField = field(tx("Server address (base URL)"), f.baseUrl, urlHint);
+  // Whether this kind of server takes an address (Anthropic's own API has none).
+  const sendsUrl = () => preset.provider !== "anthropic" || Boolean(preset.url);
   const localNote = h("p", { class: "small muted" });
   const ctxField = field(tx("Context window (tokens)"), f.contextTokens, tx("Only for small local models: long files are cut to fit. Leave empty otherwise (from 1,024 tokens)."));
   // Claude models always see images.
@@ -461,7 +478,7 @@ function modelForm(x, names, markings, first) {
   autoRegion(x?.regionAuto ? x.region : null);
   const askPlace = async () => {
     const q = new URLSearchParams({ provider: preset.provider });
-    if (preset.provider !== "anthropic" && f.baseUrl.value.trim()) q.set("baseUrl", f.baseUrl.value.trim());
+    if (sendsUrl() && f.baseUrl.value.trim()) q.set("baseUrl", f.baseUrl.value.trim());
     if (f.model.value.trim()) q.set("model", f.model.value.trim());
     const at = q.toString();
     if (at === asked) return;
@@ -500,7 +517,12 @@ function modelForm(x, names, markings, first) {
   const applyPreset = (fromUser) => {
     const p = preset;
     const claude = p.provider === "anthropic";
-    urlField.hidden = claude;
+    urlField.hidden = !sendsUrl();
+    f.baseUrl.placeholder = p.url ?? "https://…/v1";
+    urlHint.textContent = p.url
+      ? tx("AWS Bedrock's address in the AWS Region you call, ending in /anthropic, for example {0}.", p.url)
+      : tx("Where the server answers the OpenAI-style API, usually ending in /v1.");
+    loadButton.hidden = Boolean(p.noList);
     ctxField.hidden = claude;
     visionLabel.hidden = claude;
     localNote.hidden = !p.local;
@@ -509,7 +531,9 @@ function modelForm(x, names, markings, first) {
       if (!f.name.value || PRESETS.some((q) => presetLabel(q) === f.name.value)) f.name.value = presetLabel(p);
     }
     options.replaceChildren(...(p.models ?? []).map((m) => h("option", { value: m })));
-    modelHint.textContent = tx("The model's name on that server, for example {0}.", p.example);
+    modelHint.textContent = p.url
+      ? tx("The inference profile id, for example {0}. A profile starting with eu. keeps the data in the EU.", p.example)
+      : tx("The model's name on that server, for example {0}.", p.example);
     // A key saved with another server key (SECRET_KEY) counts as missing until it is entered again.
     keyHint.replaceChildren(
       x?.apiKeyUnreadable
@@ -534,13 +558,8 @@ function modelForm(x, names, markings, first) {
   f.baseUrl.addEventListener("input", placeSoon);
   f.model.addEventListener("input", placeSoon);
   f.trusted.addEventListener("change", syncPrivate);
-  if (!x) f.name.value = presetLabel(preset);
-  applyPreset(false);
-  syncPrivate();
-  askPlace();
-
   const probe = () => {
-    const body = { provider: preset.provider, baseUrl: preset.provider === "anthropic" ? null : f.baseUrl.value.trim() || null, model: f.model.value.trim() || undefined };
+    const body = { provider: preset.provider, baseUrl: sendsUrl() ? f.baseUrl.value.trim() || null : null, model: f.model.value.trim() || undefined };
     if (f.apiKey.value.trim()) body.apiKey = f.apiKey.value.trim();
     else if (x) body.connectionId = x.id;
     return body;
@@ -583,6 +602,10 @@ function modelForm(x, names, markings, first) {
         }
       }),
   });
+  if (!x) f.name.value = presetLabel(preset);
+  applyPreset(false);
+  syncPrivate();
+  askPlace();
 
   const form = h(
     "form",
@@ -595,7 +618,7 @@ function modelForm(x, names, markings, first) {
           const body = {
             name: f.name.value.trim(),
             provider: preset.provider,
-            baseUrl: preset.provider === "anthropic" ? null : f.baseUrl.value.trim() || null,
+            baseUrl: sendsUrl() ? f.baseUrl.value.trim() || null : null,
             model: f.model.value.trim(),
             aliases: chosen,
             vision: preset.provider === "anthropic" || f.vision.checked,
