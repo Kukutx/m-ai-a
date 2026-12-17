@@ -1552,7 +1552,7 @@
 "Message for visitors who are not signed in": "Messaggio per chi non ha effettuato l'accesso",
 "Empty: the built-in text, in the visitor's language.": "Se il campo è vuoto, compare il testo predefinito nella lingua del visitatore.",
 "Who can use the assistant": "Chi può usare l'assistente",
-"Signed in only: the others see a button to sign in.": "Solo chi ha effettuato l'accesso: gli altri vedono un pulsante per accedere.",
+"Signed in only: the others see a button to sign in.": "Solo utenti autenticati: gli altri vedono un pulsante per accedere.",
 "Price per million tokens: {0} in, {1} out": "Prezzo per milione di token: {0} in entrata, {1} in uscita",
 "Price per million input tokens": "Prezzo per milione di token in entrata",
 "Price per million output tokens": "Prezzo per milione di token in uscita",
