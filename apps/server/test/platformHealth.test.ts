@@ -18,6 +18,7 @@ import { healthDeps, siteBudget, tenantHealth, withHealth, type HealthDeps } fro
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
+const PLATFORM = "platform-token-0123456789abcdefghijklmnop";
 
 describe("a site's daily budget, as the answers apply it", () => {
   it("takes the site's own, else the organisation's, else the installation's; 0 is no limit", () => {
@@ -57,7 +58,7 @@ describe.skipIf(!DB)("platform health (postgres)", () => {
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", DEFAULT_DAILY_TOKEN_BUDGET: "2000" });
+    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", DEFAULT_DAILY_TOKEN_BUDGET: "2000", PLATFORM_ADMIN_TOKEN: PLATFORM });
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"], fast: ["extractive"] } });
     s = createServices(cfg, { sql, log: createLogger("silent"), models });
     app = createApp(s);
@@ -114,8 +115,12 @@ describe.skipIf(!DB)("platform health (postgres)", () => {
     await conv("conv_gone", "handoff_at = now() - interval '1 hour', deleted_at = now(), updated_at = '2026-12-13T10:00:00Z'");
   });
   afterAll(async () => {
-    await s?.close?.();
-    await sql?.end();
+    if (!sql) return;
+    try {
+      await s?.executor.shutdown(500);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
   });
 
   it("counts people, sign-ins, activity, sources and today's tokens from what the organisation stores", async () => {
@@ -179,6 +184,22 @@ describe.skipIf(!DB)("platform health (postgres)", () => {
     // The other figures still come.
     expect(h.tokensToday).toBe(1500);
     expect(warned).toHaveLength(1);
+  });
+
+  it("the platform API gives it on request, and each site on a customer's page", async () => {
+    const get = async (path: string) => {
+      const r = await app.request(path, { headers: { authorization: `Bearer ${PLATFORM}` } });
+      const text = await r.text();
+      expect(r.status, text).toBe(200);
+      return JSON.parse(text);
+    };
+    const find = (list: { items: { id: string; health?: Record<string, unknown> }[] }) => list.items.find((t) => t.id === busy)!;
+    expect(find(await get("/v1/platform/tenants?limit=50")).health).toBeUndefined();
+    const listed = find(await get("/v1/platform/tenants?limit=50&health=true")).health!;
+    expect(listed).toMatchObject({ tokensToday: 1500, handoffsWaiting: 1, people: { owners: 3, ownersWithoutSecondFactor: 1 }, sitesOverBudget: 1 });
+    expect(listed.siteList).toBeUndefined();
+    const one = await get(`/v1/platform/tenants/${busy}`);
+    expect(one.health.siteList.map((x: { name: string }) => x.name).sort()).toEqual(["Sito principale", "Sportello digitale"]);
   });
 
   it("holds figures and site names only: no address, person's name or conversation", async () => {
