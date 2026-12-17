@@ -151,7 +151,7 @@ describe("styles", () => {
     expect(STYLES).toContain(`--ga-font:${SYSTEM_FONT};`); // the default font
   });
 
-  it("the AI tag on answers looks like the text around it: no box, same size and colour, a dot before it", () => {
+  it("the AI tag on answers looks like the text around it: no box, same size and colour, a dot between it and the name", () => {
     const rules = [...STYLES.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }));
     // No box.
     expect(rules.filter((r) => r.sel.includes(".ga-ai") && /border|background|padding/.test(r.body)).map((r) => r.sel)).toEqual([]);
@@ -172,9 +172,9 @@ describe("styles", () => {
     expect(rules.find((r) => r.sel === ".ga-author-dot")?.body).toContain("flex:none");
     const own = rules.filter((r) => /\.ga-(subtitle|ai)\b/.test(r.sel) && /(^|;)\s*(color|font-size|font-weight):/.test(r.body));
     expect(own.map((r) => r.sel)).toEqual([]);
-    // "Assistente · IA · 11:39": the dot is an item of its own, so a right-to-left panel keeps it between the two.
-    expect(rules.find((r) => r.sel === ".ga-meta b+.ga-ai::before")?.body).toContain('content:"·"');
-    expect(rules.find((r) => r.sel === ".ga-meta b+.ga-ai")?.body).toContain("display:flex");
+    // "Assistente · IA · 11:39": the name and its dot laid out in the line's direction, so a right-to-left panel keeps the dot
+    // between the name and the tag (the dot itself: app.test.ts).
+    expect(rules.find((r) => r.sel === ".ga-who")?.body).toContain("display:flex");
   });
 });
 

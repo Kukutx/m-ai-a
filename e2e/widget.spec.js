@@ -102,12 +102,14 @@ test("on a 320 px screen a long assistant name keeps the icons' row on one line,
       rowHeight: box.height,
       iconHeight: icons[0].height,
       cut: b.scrollWidth > b.clientWidth,
+      // In the line's one line, not left out on the second line it hides.
+      shown: b.getBoundingClientRect().top >= line.getBoundingClientRect().top - 0.5 && b.getBoundingClientRect().bottom <= line.getBoundingClientRect().bottom + 0.5,
       rest: [line.querySelector(".ga-ai"), line.querySelector("time")].every((e) => e.scrollWidth <= e.clientWidth),
       inside: line.getBoundingClientRect().right <= r.closest(".ga-msg").getBoundingClientRect().right + 0.5,
       name: b.textContent,
     };
   });
-  expect(fit).toEqual({ oneLine: true, rowHeight: fit.iconHeight, iconHeight: fit.iconHeight, cut: true, rest: true, inside: true, name });
+  expect(fit).toEqual({ oneLine: true, rowHeight: fit.iconHeight, iconHeight: fit.iconHeight, cut: true, shown: true, rest: true, inside: true, name });
 });
 
 test("shown always, on a 320 px screen a name that does not fit beside the icons goes under them, whole", async ({ page }) => {
@@ -122,11 +124,12 @@ test("shown always, on a 320 px screen a name that does not fit beside the icons
     return {
       under: box.top >= Math.max(...icons.map((i) => i.bottom)) - 0.5,
       whole: b.scrollWidth <= b.clientWidth,
+      shown: b.getBoundingClientRect().top >= box.top - 0.5 && b.getBoundingClientRect().bottom <= box.bottom + 0.5,
       inside: box.right <= r.closest(".ga-msg").getBoundingClientRect().right + 0.5,
       name: b.textContent,
     };
   });
-  expect(fit).toEqual({ under: true, whole: true, inside: true, name });
+  expect(fit).toEqual({ under: true, whole: true, shown: true, inside: true, name });
   const p = await partsOf(answer);
   expect(p.actions.bottom).toBeLessThanOrEqual(p.followups.top);
 });

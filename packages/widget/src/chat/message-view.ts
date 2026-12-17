@@ -43,6 +43,12 @@ export interface MessageDeps {
 export class MessageView {
   /** The streaming answer is kept in view (until its question reaches the top, or the visitor scrolls). */
   following = false;
+  /**
+   * Where the view was last put while the run goes on (the question at its top, once the answer outgrew the view): what
+   * comes once the answer is written is followed from there, unless the visitor scrolled away from it (wheel, touch,
+   * keys, scrollbar, find-in-page alike).
+   */
+  private capped?: number;
   private readonly els = new Map<ViewMessage, HTMLElement>();
   private readonly queued = new Set<ViewMessage>();
   private raf = 0;
@@ -59,19 +65,19 @@ export class MessageView {
     // Touch has no hover: with the line under messages on hover (1.0.50), a tap on a message shows its line and the buttons
     // under it, a tap elsewhere hides them. Not a tap on a link or a button in it, which does what it does. A mouse counts
     // as a tap too where the device's main pointer cannot hover (a tablet with a trackpad): the hover is not used there.
-    // On a screen with both (a touch laptop), the hover a finger leaves behind is not used either: .ga-touch from a touch
-    // until the mouse moves again (styles.ts).
+    // On a screen with both (a touch laptop), the hover a finger leaves behind is not used either: .ga-touch from a finger
+    // until a mouse or a pen moves again (styles.ts).
     let touch = false;
     const hoverable = () => typeof matchMedia !== "function" || matchMedia("(hover: hover)").matches;
     body.addEventListener(
       "pointerdown",
       (e) => {
         touch = e.pointerType !== "mouse" || !hoverable();
-        if (e.pointerType !== "mouse") body.classList.add("ga-touch");
+        if (e.pointerType === "touch") body.classList.add("ga-touch");
       },
       { passive: true },
     );
-    body.addEventListener("pointermove", (e) => e.pointerType === "mouse" && body.classList.remove("ga-touch"), { passive: true });
+    body.addEventListener("pointermove", (e) => e.pointerType !== "touch" && body.classList.remove("ga-touch"), { passive: true });
     body.addEventListener("click", (e) => {
       if (!touch || this.d.env.vars?.metaShow !== "hover") return;
       const target = e.target as Element;
@@ -145,14 +151,23 @@ export class MessageView {
     if (this.raf) return;
     this.raf = requestAnimationFrame(() => {
       this.raf = 0;
-      const stick = this.d.chat.running ? this.following : this.nearBottom();
+      const { running } = this.d.chat;
+      // Also once the answer is written where the view stopped at its question meanwhile, and the visitor did not scroll.
+      const stick = (running ? this.following : this.nearBottom()) || (this.capped === this.body.scrollTop && !!this.written());
       for (const m of this.queued) {
         const el = this.els.get(m);
         if (el) fillMessage(this.d, el, m);
       }
       this.queued.clear();
       if (stick) this.followAnswer();
+      if (!running) this.capped = undefined;
     });
+  }
+
+  /** The last message, when it is an answer written in full. */
+  private written(): ViewMessage | undefined {
+    const m = this.d.chat.messages.at(-1);
+    return m?.role === "assistant" && m.status !== "streaming" ? m : undefined;
   }
 
   private messageEl(vm: ViewMessage): HTMLElement {
@@ -171,9 +186,7 @@ export class MessageView {
     const b = this.body;
     let target = b.scrollHeight - b.clientHeight;
     // The latest question, also when the whole answer arrived before this frame; the answer itself once written.
-    const messages = this.d.chat.messages;
-    const written = messages.at(-1)?.role === "assistant" && messages.at(-1)!.status !== "streaming" ? messages.at(-1) : undefined;
-    const last = written ?? [...messages].reverse().find((m) => m.role === "user");
+    const last = this.written() ?? [...this.d.chat.messages].reverse().find((m) => m.role === "user");
     const question = last ? this.els.get(last) : undefined;
     if (question) {
       const top = question.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop - 12;
@@ -183,6 +196,7 @@ export class MessageView {
       }
     }
     if (target > b.scrollTop) b.scrollTo({ top: target, behavior: "instant" as ScrollBehavior });
+    this.capped = b.scrollTop;
   }
 
   private nearBottom(): boolean {
@@ -215,14 +229,16 @@ function metaLine(env: Env, vm: ViewMessage): HTMLElement {
   const time = clock(env.lang, vm.createdAt);
   const named = vm.role !== "user" || env.vars!.meta === "name-time";
   const when = vm.unsent ? h("span", { text: env.t.notSent }) : time && h("time", { datetime: vm.createdAt, text: time });
+  const ai = vm.role === "assistant" && !vm.author;
   // A reply by a person on the team, and a question not sent, keep their line in view whatever messageMetaShow says.
   return h(
     "div",
     { class: vm.author || vm.unsent ? "ga-meta ga-meta-keep" : "ga-meta" },
-    vm.author && h("span", { class: "ga-author-dot" }),
-    named && h("b", { text: speaker(env, vm), "aria-hidden": "true" }),
+    // The name, with a person's dot before it and the dot before the AI tag after it: one item, which goes as a whole
+    // where the line is short (styles.ts).
+    named && h("span", { class: "ga-who", "aria-hidden": "true" }, vm.author && h("span", { class: "ga-author-dot" }), h("b", { text: speaker(env, vm) }), ai && "·"),
     // The assistant, not a person: the fixed AI tag (EU AI Act, art. 50).
-    vm.role === "assistant" && !vm.author && aiTag(env),
+    ai && aiTag(env),
     named && when && h("span", { "aria-hidden": "true", text: "·" }),
     when,
   );

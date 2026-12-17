@@ -343,7 +343,13 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // message's last part, with no room of its own on hover and once the answer is written; shown always, under the icons
 // when it does not fit beside them; the conversation kept at its end once an answer's buttons and quick replies come; a
 // mouse counted as a tap where the device cannot hover, and no hover kept after a touch (905 B).
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 226.25 * 1024, look: 27.5 * 1024 };
+// App 226.5 KB (2026-12-17, 1.0.53; measured 231,910 / 70,466 B gzip, rounded up to the next 256 B; 419 B more than
+// 231,491): the end of a streamed answer followed once it is written, where the view stopped at its question meanwhile
+// and the visitor did not scroll (125 B); no stub of a long name where fewer than about 15 letters of it fit, the name
+// and its dots one item laid out from the line's end (about 240 B with the item in message-view.ts); with rating as text
+// shown always, the copy button under the line rather than cut the name (33 B); quick replies up to the whole width on
+// a narrow panel with large text (40 B); `.ga-msg{position:relative}` taken out (-18 B).
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 226.5 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

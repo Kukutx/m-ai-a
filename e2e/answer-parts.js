@@ -34,12 +34,22 @@ export async function ask(page, questions) {
   }
 }
 
-/** `replies` the quick replies stored on the answer; `sources: false` takes its sources away. */
-export async function answerWithReplies(page, settings, { replies = REPLIES, sources = true } = {}) {
+/** The widget's buttons that `answerWithReplies` uses, in the languages it opens the widget in. */
+const BUTTONS = {
+  en: { launcher: "Virtual assistant", close: "Close chat", resume: "Continue" },
+  it: { launcher: "Assistente virtuale", close: "Chiudi la chat", resume: "Continua" },
+};
+
+/**
+ * `replies` the quick replies stored on the answer; `sources: false` takes its sources away; `locale` the widget's
+ * language (`it`: the line reads "Name · IA · 09:31").
+ */
+export async function answerWithReplies(page, settings, { replies = REPLIES, sources = true, locale = "en" } = {}) {
   const { widgetId } = seed();
+  const names = BUTTONS[locale];
   if (settings) await withSettings(page, settings);
-  await page.goto(`/demo?widget=${widgetId}`);
-  const launcher = page.getByRole("button", { name: "Virtual assistant" });
+  await page.goto(`/demo?widget=${widgetId}${locale === "en" ? "" : `&locale=${locale}`}`);
+  const launcher = page.getByRole("button", { name: names.launcher });
   await launcher.click();
   await ask(page, ["How do I add the assistant to my website?"]);
   const answer = page.locator(".ga-msg-assistant").last();
@@ -49,9 +59,9 @@ export async function answerWithReplies(page, settings, { replies = REPLIES, sou
     (sql) => sql`UPDATE messages SET suggestions = ${sql.json(replies)}, citations = ${sources ? sql`citations` : sql`'[]'::jsonb`}
       WHERE id = (SELECT id FROM messages WHERE conversation_id = ${id} AND role = 'assistant' ORDER BY created_at DESC LIMIT 1)`,
   );
-  await page.getByRole("button", { name: "Close chat" }).first().click();
+  await page.getByRole("button", { name: names.close }).first().click();
   await launcher.click();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: names.resume, exact: true }).click();
   await expect(answer.locator(".ga-followup")).toHaveCount(replies.length);
   await expect(answer.locator(".ga-sources")).toHaveCount(sources ? 1 : 0);
   // The question at the top, so the whole answer is on screen.
@@ -106,8 +116,9 @@ export const heightWithoutLine = (message) =>
 
 /**
  * Rating as text: the line at the start of the copy button's part, the copy button at the row's end, on one line, the
- * name whole; that part beside the rating, or, where it does not fit there, under it at the row's start. In both modes:
- * on hover the line is laid out the same, only not seen.
+ * name whole (shown always, the button goes under the line where the line needs the whole width); that part beside the
+ * rating, or, where it does not fit there, under it at the row's start. In both modes: on hover the line is laid out the
+ * same, only not seen.
  */
 export async function expectTextRating(answer) {
   const p = await answer.evaluate((a) => {
@@ -116,10 +127,19 @@ export async function expectTextRating(answer) {
       return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, middle: r.top + r.height / 2 };
     };
     const b = a.querySelector(".ga-meta b");
-    return { row: box(".ga-actions"), rate: box(".ga-rate"), meta: box(".ga-meta"), copy: box(".ga-copy"), followups: box(".ga-followups"), whole: b.scrollWidth <= b.clientWidth };
+    const [line, name] = [a.querySelector(".ga-meta"), b].map((e) => e.getBoundingClientRect());
+    return {
+      row: box(".ga-actions"),
+      rate: box(".ga-rate"),
+      meta: box(".ga-meta"),
+      copy: box(".ga-copy"),
+      followups: box(".ga-followups"),
+      whole: b.scrollWidth <= b.clientWidth && name.top >= line.top - 0.5 && name.bottom <= line.bottom + 0.5,
+      always: a.getRootNode().host.getAttribute("data-ga-meta-show") !== "hover",
+    };
   });
-  expect(Math.abs(p.meta.middle - p.copy.middle)).toBeLessThan(2);
-  expect(p.meta.right).toBeLessThanOrEqual(p.copy.left);
+  const besideLine = Math.abs(p.meta.middle - p.copy.middle) < 2 && p.meta.right <= p.copy.left;
+  expect(besideLine || (p.always && p.copy.top >= p.meta.bottom)).toBe(true);
   expect(Math.abs(p.copy.right - p.row.right)).toBeLessThan(1);
   expect(p.row.bottom).toBeLessThanOrEqual(p.followups.top);
   expect(p.whole).toBe(true);
@@ -152,6 +172,85 @@ export async function scriptedAnswer(page, answer) {
     return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-cache" }, body });
   });
 }
+
+/**
+ * As `scriptedAnswer`, but the events come as a model writes them: 12 parts, 80 ms apart (the answer's words in eight).
+ * Before the answer is complete the stream waits while the page's `__gaHold` is true; `__gaWritten` turns true once all
+ * its words are sent, `__gaSent` once the run's end is.
+ */
+export async function streamedAnswer(page, answer) {
+  await page.addInitScript(
+    ({ answer, replies }) => {
+      const fetchFirst = window.fetch;
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      window.fetch = function (input, init) {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const run = /\/v1\/runs\/([^/?]+)\/events/.exec(url);
+        if (!run) return fetchFirst.call(this, input, init);
+        const runId = decodeURIComponent(run[1]);
+        const messageId = `msg_${runId}`;
+        const ts = new Date().toISOString();
+        const words = answer.split(" ");
+        const per = Math.ceil(words.length / 8);
+        const deltas = Array.from({ length: 8 }, (_, i) => words.slice(i * per, (i + 1) * per).join(" ") + (i < 7 ? " " : ""));
+        const message = { id: messageId, role: "assistant", content: answer, citations: [], status: "complete", feedback: null, createdAt: ts };
+        let seq = 0;
+        const event = (type, data) => {
+          seq += 1;
+          return new TextEncoder().encode(`id: ${seq}\nevent: ${type}\ndata: ${JSON.stringify({ seq, runId, ts, type, data })}\n\n`);
+        };
+        const body = new ReadableStream({
+          async start(stream) {
+            try {
+              stream.enqueue(event("message.started", { messageId }));
+              for (const text of deltas) {
+                await sleep(80);
+                stream.enqueue(event("message.delta", { messageId, text }));
+              }
+              window.__gaWritten = true;
+              while (window.__gaHold) await sleep(20);
+              for (const [type, data] of [
+                ["message.completed", { message }],
+                ["message.suggestions", { messageId, suggestions: replies }],
+                ["run.completed", { usage: null }],
+              ]) {
+                await sleep(80);
+                stream.enqueue(event(type, data));
+              }
+              stream.close();
+              window.__gaSent = true;
+            } catch {
+              // The widget stopped reading (the run ended): nothing more to send.
+            }
+          },
+        });
+        return Promise.resolve(new Response(body, { status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } }));
+      };
+    },
+    { answer, replies: REPLIES },
+  );
+}
+
+/**
+ * What the line under an answer shows: the text of its parts in view (in their order on screen, not those it hides on a
+ * second line), and whether its name is cut.
+ */
+export const lineSeen = (answer) =>
+  answer.locator(".ga-meta").evaluate((line) => {
+    const box = line.getBoundingClientRect();
+    const rtl = getComputedStyle(line).direction === "rtl";
+    const seen = [...line.children]
+      .map((part) => ({ part, r: part.getBoundingClientRect() }))
+      .filter(({ r }) => r.width > 0 && r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5)
+      .sort((a, b) => (rtl ? b.r.left - a.r.left : a.r.left - b.r.left));
+    const words = ({ part }) => {
+      const copy = part.cloneNode(true);
+      copy.querySelectorAll(".ga-sr").forEach((sr) => sr.remove());
+      return [...copy.childNodes].map((n) => n.textContent.trim()).filter(Boolean).join(" ");
+    };
+    const name = line.querySelector("b");
+    return { text: seen.map(words).join(" "), cut: !!name && seen.some(({ part }) => part.contains(name)) && name.scrollWidth > name.clientWidth };
+  });
 
 /**
  * The panel never scrolls itself out of place: it holds no hidden height, and moving to each of `targets` as a screen

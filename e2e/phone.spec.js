@@ -1,5 +1,16 @@
 import { addOverlays, bilingualWidget, expect, expectAccessible, openPage, seed, signIn, test, title, widgetOnTop } from "./helpers.js";
-import { answerWithReplies, expectInOrder, expectTextRating, leftUnder, partsOf, questionEnds, scriptedAnswer, withSettings } from "./answer-parts.js";
+import {
+  answerWithReplies,
+  expectInOrder,
+  expectTextRating,
+  leftUnder,
+  lineSeen,
+  partsOf,
+  questionEnds,
+  scriptedAnswer,
+  streamedAnswer,
+  withSettings,
+} from "./answer-parts.js";
 
 test("uses the menu drawer on a phone", async ({ page }) => {
   await signIn(page);
@@ -112,31 +123,134 @@ for (const messageMetaShow of ["hover", "always"]) {
 const QUESTION = Array.from({ length: 6 }, (_, i) => `Point ${i + 1}: how do I change the colours, the button and the texts so that they match my website?`).join(" ");
 const ANSWER = Array.from({ length: 3 }, (_, i) => `Paragraph ${i + 1}. Open the console, choose the widget and change its colours, its button and its texts in Appearance; the website shows them at once.`).join("\n\n");
 
-for (const feedbackStyle of ["icons", "text"]) {
-  for (const messageMetaShow of ["hover", "always"]) {
-    test(`at the end of the conversation it stays at its end once an answer's buttons and quick replies come (${feedbackStyle}, ${messageMetaShow})`, async ({ page }) => {
-      await page.setViewportSize({ width: 412, height: 700 });
-      await withSettings(page, { theme: { messageMetaShow, feedbackStyle } });
-      await scriptedAnswer(page, ANSWER);
-      await page.goto(`/demo?widget=${seed().widgetId}`);
-      await page.getByRole("button", { name: "Virtual assistant" }).click();
-      const input = page.getByRole("textbox").last();
-      await input.fill(QUESTION);
-      await input.press("Enter");
-      const answer = page.locator(".ga-msg-assistant").last();
-      await expect(answer.locator(".ga-followup")).toHaveCount(3);
-      await expect.poll(() => leftUnder(page)).toBe(0);
-      // The answer's first words are still in view, and the whole conversation was more than the view holds.
-      const [body, start] = await Promise.all([page.locator(".ga-body").boundingBox(), answer.boundingBox()]);
-      expect(start.y).toBeGreaterThanOrEqual(body.y);
-      expect(await page.locator(".ga-body").evaluate((b) => b.scrollTop)).toBeGreaterThan(0);
-      // A tap shows the line in full above the message box.
-      if (messageMetaShow === "hover") await answer.locator(".ga-content p").first().tap({ position: { x: 4, y: 4 } });
-      const meta = answer.locator(".ga-meta");
-      await expect(meta).toHaveCSS("opacity", "1");
-      const line = await meta.boundingBox();
-      expect(line.y + line.height).toBeLessThanOrEqual(body.y + body.height);
-      expect(await leftUnder(page)).toBe(0);
-    });
+// The answer at once (one part), or as a model writes it (in parts, 80 ms apart): while it is written the view stops with
+// the question at its top; once written, what comes under it is followed.
+for (const delivery of ["at once", "streamed"]) {
+  for (const feedbackStyle of ["icons", "text"]) {
+    for (const messageMetaShow of ["hover", "always"]) {
+      test(`at the end of the conversation it stays at its end once an answer's buttons and quick replies come (${delivery}, ${feedbackStyle}, ${messageMetaShow})`, async ({ page }) => {
+        await page.setViewportSize({ width: 412, height: 700 });
+        await withSettings(page, { theme: { messageMetaShow, feedbackStyle } });
+        await (delivery === "streamed" ? streamedAnswer : scriptedAnswer)(page, ANSWER);
+        await page.goto(`/demo?widget=${seed().widgetId}`);
+        await page.getByRole("button", { name: "Virtual assistant" }).click();
+        await send(page, QUESTION);
+        const answer = page.locator(".ga-msg-assistant").last();
+        await expect(answer.locator(".ga-followup")).toHaveCount(3);
+        await expect.poll(() => leftUnder(page)).toBe(0);
+        // The answer's first words are still in view, and the whole conversation was more than the view holds.
+        const [body, start] = await Promise.all([page.locator(".ga-body").boundingBox(), answer.boundingBox()]);
+        expect(start.y).toBeGreaterThanOrEqual(body.y);
+        expect(await page.locator(".ga-body").evaluate((b) => b.scrollTop)).toBeGreaterThan(0);
+        // A tap shows the line in full above the message box.
+        if (messageMetaShow === "hover") await answer.locator(".ga-content p").first().tap({ position: { x: 4, y: 4 } });
+        const meta = answer.locator(".ga-meta");
+        await expect(meta).toHaveCSS("opacity", "1");
+        const line = await meta.boundingBox();
+        expect(line.y + line.height).toBeLessThanOrEqual(body.y + body.height);
+        expect(await leftUnder(page)).toBe(0);
+      });
+    }
   }
+}
+
+test("a visitor who scrolls up while an answer is written stays where they are once it is written", async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 700 });
+  await streamedAnswer(page, ANSWER);
+  await page.goto(`/demo?widget=${seed().widgetId}`);
+  await page.getByRole("button", { name: "Virtual assistant" }).click();
+  await page.evaluate(() => (window.__gaHold = true));
+  await send(page, QUESTION);
+  await page.waitForFunction(() => window.__gaWritten === true);
+  const answer = page.locator(".ga-msg-assistant").last();
+  await expect(answer.locator(".ga-content")).toContainText("Paragraph 3");
+  // The view stopped with the question at its top; the answer goes on under it.
+  const body = page.locator(".ga-body");
+  const scrollTop = () => body.evaluate((b) => b.scrollTop);
+  await expect.poll(() => leftUnder(page)).toBeGreaterThan(0);
+  const stopped = await scrollTop();
+  // The visitor goes back up a little, to the question.
+  const box = await body.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, -120);
+  await expect.poll(scrollTop).toBeLessThan(stopped);
+  let read = await scrollTop();
+  await expect.poll(async () => read === (read = await scrollTop())).toBe(true);
+  // The answer is written, its buttons and quick replies come: the view stays where the visitor put it.
+  await page.evaluate(() => (window.__gaHold = false));
+  await expect(answer.locator(".ga-followup")).toHaveCount(3);
+  // The run's end too (two frames for the widget to draw what came).
+  await page.waitForFunction(() => window.__gaSent === true);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await scrollTop()).toBe(read);
+  expect(await leftUnder(page)).toBeGreaterThan(0);
+});
+
+// The case of a municipality's site on a narrow phone with large text: the institutional preset at its largest text, in
+// Italian (the line reads "Assistente del Comune · IA · 09:31"), 312 px (a 390 px phone at 125 % text).
+const MUNICIPALITY = { theme: { preset: "institutional", textSize: "xlarge" }, name: "Assistente del Comune" };
+const MUNICIPALITY_REPLIES = ["Come prenoto un appuntamento all'anagrafe?", "Posso fare il cambio di residenza online con lo SPID?", "Quali sono gli orari dell'Ufficio Anagrafe?"];
+const IT = { locale: "it" };
+
+test("on a narrow phone with large text, the line beside the icons shows no stub of the name: «IA · time», the name read out whole", async ({ page }) => {
+  await page.setViewportSize({ width: 312, height: 675 });
+  const answer = await answerWithReplies(page, MUNICIPALITY, IT);
+  const seen = await lineSeen(answer);
+  expect(seen.text).toMatch(/^IA · \d{2}:\d{2}$/);
+  // A tap shows it as it is laid out.
+  await answer.locator(".ga-content p").first().tap({ position: { x: 4, y: 4 } });
+  await expect(answer.locator(".ga-meta")).toHaveCSS("opacity", "1");
+  expect(await lineSeen(answer)).toEqual(seen);
+  expectInOrder(await partsOf(answer));
+  expect(await answer.locator(":scope > .ga-sr").first().textContent()).toBe("Assistente del Comune:");
+  // Where the name fits, it stays (a common phone, the same text).
+  await page.setViewportSize({ width: 412, height: 700 });
+  await expect.poll(async () => (await lineSeen(answer)).text).toMatch(/^Assistente del Comune · IA · \d{2}:\d{2}$/);
+});
+
+// 312 px: a 390 px phone at 125 % text; 288 px: a 360 px one, where the line alone fits the row and the line with the
+// copy button does not, whatever the time.
+for (const width of [312, 288]) {
+  test(`rating as text shown always, on a narrow phone with large text: the line keeps the whole name, the copy button under it (${width} px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 675 });
+    const answer = await answerWithReplies(page, { ...MUNICIPALITY, theme: { ...MUNICIPALITY.theme, feedbackStyle: "text", messageMetaShow: "always" } }, IT);
+    const seen = await lineSeen(answer);
+    expect(seen.text).toMatch(/^Assistente del Comune · IA · \d{2}:\d{2}$/);
+    expect(seen.cut).toBe(false);
+    await expectTextRating(answer);
+  });
+}
+
+test("rating as text on hover, on a narrow phone with large text: the copy button stays beside the line, a long name cut there", async ({ page }) => {
+  await page.setViewportSize({ width: 312, height: 675 });
+  const name = "Assistente virtuale dello Sportello unico per le attività produttive del Comune";
+  const answer = await answerWithReplies(page, { name, theme: { ...MUNICIPALITY.theme, feedbackStyle: "text" } }, IT);
+  const seen = await lineSeen(answer);
+  expect(seen.text).toMatch(/^Assistente virtuale .+ · IA · \d{2}:\d{2}$/);
+  expect(seen.cut).toBe(true);
+  const [line, copy] = await Promise.all([answer.locator(".ga-meta").boundingBox(), answer.locator(".ga-copy").boundingBox()]);
+  expect(Math.abs(line.y + line.height / 2 - (copy.y + copy.height / 2))).toBeLessThan(2);
+  expect(line.x + line.width).toBeLessThanOrEqual(copy.x);
+});
+
+test("on a narrow phone with large text, quick replies take the room they need: none over two lines, one right edge", async ({ page }) => {
+  await page.setViewportSize({ width: 312, height: 675 });
+  const answer = await answerWithReplies(page, MUNICIPALITY, { ...IT, replies: MUNICIPALITY_REPLIES });
+  const lines = await answer.locator(".ga-followup").evaluateAll((replies) =>
+    replies.map((r) => {
+      const s = getComputedStyle(r);
+      const inner = r.getBoundingClientRect().height - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom) - parseFloat(s.borderTopWidth) - parseFloat(s.borderBottomWidth);
+      return Math.round(inner / parseFloat(s.lineHeight));
+    }),
+  );
+  expect(Math.max(...lines)).toBeLessThanOrEqual(2);
+  const { replies } = await partsOf(answer);
+  expect(new Set(replies.map((r) => r.right)).size).toBe(1);
+});
+
+/** Sends a question from the composer. */
+async function send(page, question) {
+  const input = page.getByRole("textbox").last();
+  await input.fill(question);
+  await input.press("Enter");
 }

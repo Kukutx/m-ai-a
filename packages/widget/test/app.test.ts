@@ -2163,7 +2163,7 @@ describe("the AI notice", () => {
       expect(e.title).toBe(team);
     }
     // The name under a message is not read out there (it is read before the message), so neither is its tooltip.
-    expect(w.$(".ga-msg-assistant .ga-meta b")!.getAttribute("aria-hidden")).toBe("true");
+    expect(w.$(".ga-msg-assistant .ga-meta b")!.closest("[aria-hidden=true]")).not.toBeNull();
   });
 
   it.each([undefined, "institutional", "minimal", "rounded"])("under every message (%s preset): the assistant's name, tag and time, its meaning read out; a person's dot, name and time, never the tag", async (preset) => {
@@ -2185,18 +2185,22 @@ describe("the AI notice", () => {
     expect(bot!.querySelectorAll(".ga-meta")).toHaveLength(1);
     const line = bot!.querySelector(".ga-content + .ga-actions > .ga-meta")!;
     expect(line.querySelector("b")!.textContent).toBe("Assistente del Comune");
-    expect(line.querySelector("b + .ga-ai [aria-hidden=true]")!.textContent).toBe(IT.aiTag);
+    // The name and the dot before the tag as one part, which goes as a whole where the line is short (styles.ts).
+    expect([...line.children].map((e) => e.className || e.tagName)).toEqual(["ga-who", "ga-ai", "SPAN", "TIME"]);
+    expect(line.querySelector(".ga-who")!.textContent).toBe("Assistente del Comune·");
+    expect(line.querySelector(".ga-who + .ga-ai [aria-hidden=true]")!.textContent).toBe(IT.aiTag);
     expect(line.querySelector(".ga-ai .ga-sr")!.textContent).toBe(IT.aiAssistant);
     expect(line.querySelector("time")!.getAttribute("datetime")).toBe(OLD);
-    expect(line.querySelector("b")!.getAttribute("aria-hidden")).toBe("true"); // already read out before the answer
+    expect(line.querySelector(".ga-who")!.getAttribute("aria-hidden")).toBe("true"); // already read out before the answer
     expect(bot!.firstElementChild!.className).toBe("ga-sr");
     expect(bot!.firstElementChild!.textContent).toBe("Assistente del Comune:");
     // A person on the team: "● Marco · 11:39" under the reply, never the tag; their name read out first.
     expect(person!.querySelectorAll(".ga-meta")).toHaveLength(1);
     const theirs = person!.querySelector(".ga-content + .ga-meta")!;
-    expect([...theirs.children].map((e) => e.className || e.tagName)).toEqual(["ga-author-dot", "B", "SPAN", "TIME"]);
-    expect(theirs.querySelector("b")!.textContent).toBe("Marco");
-    expect(theirs.querySelector("b")!.getAttribute("aria-hidden")).toBe("true");
+    expect([...theirs.children].map((e) => e.className || e.tagName)).toEqual(["ga-who", "SPAN", "TIME"]);
+    expect([...theirs.querySelector(".ga-who")!.children].map((e) => e.className || e.tagName)).toEqual(["ga-author-dot", "B"]);
+    expect(theirs.querySelector(".ga-who")!.textContent).toBe("Marco");
+    expect(theirs.querySelector(".ga-who")!.getAttribute("aria-hidden")).toBe("true");
     expect(person!.querySelector(".ga-ai")).toBeNull();
     expect(person!.firstElementChild!.textContent).toBe("Marco:");
     // The visitor: their line under their bubble too.
@@ -3667,7 +3671,7 @@ describe("a calm panel (1.0.50)", () => {
     }
   });
 
-  it("a touch on a screen that also has a mouse: the hover left behind is not used until the mouse moves", async () => {
+  it("a touch on a screen that also has a mouse: the hover left behind is not used until the mouse moves; a pen keeps its hover", async () => {
     const w = mount(undefined, {}, answered());
     await asked(w);
     const body = w.$(".ga-body")!;
@@ -3680,8 +3684,13 @@ describe("a calm panel (1.0.50)", () => {
     expect(body.classList.contains("ga-touch")).toBe(true);
     pointer("pointermove", "mouse");
     expect(body.classList.contains("ga-touch")).toBe(false);
-    pointer("pointerdown", "pen");
+    pointer("pointerdown", "touch");
     expect(body.classList.contains("ga-touch")).toBe(true);
+    // A pen hovers, and its hover shows the line: a pen moving clears it, a pen tap does not set it.
+    pointer("pointermove", "pen");
+    expect(body.classList.contains("ga-touch")).toBe(false);
+    pointer("pointerdown", "pen");
+    expect(body.classList.contains("ga-touch")).toBe(false);
     // The hover rules only where that class is not set.
     expect(STYLES.match(/\.ga-msg:hover/g)).toHaveLength(STYLES.match(/\.ga-body:not\(\.ga-touch\) \.ga-msg:hover/g)!.length);
   });

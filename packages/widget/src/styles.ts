@@ -99,10 +99,12 @@ export const STYLES = /* css */ `
   overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 /* Under the name, in one quiet style: the subtitle (cut if long). */
 .ga-title-sub{display:flex;gap:6px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted)}
-/* "Name · IA · 11:39" under answers: plain text, no box. */
-/* The dot is an item of its own, so it stays between the name and the tag in a right-to-left panel too. */
-.ga-meta b+.ga-ai{display:flex;gap:6px}
-.ga-meta b+.ga-ai::before{content:"·"}
+/* "Name · IA · 11:39" under answers: plain text, no box. The name and its dots are one item (the dot stays between the
+   name and the tag in a right-to-left panel too), whole or at least 14ch wide (about 15 letters): where it has less room
+   (a narrow phone with large text) it goes, with its dots, and "IA · 11:39" stays rather than a stub such as
+   "Assistente d…" (the line is laid out from its end and wraps onto a second line it hides). A short name shows whole
+   or not at all. */
+.ga-who{display:flex;gap:6px;flex:1 1 14ch;min-width:0;max-width:max-content}
 .ga-ai>[title]{cursor:help}
 /* A long subtitle or name in a meta line is cut, never wrapped. */
 .ga-subtitle,.ga-meta b{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -189,26 +191,27 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 .ga-suggestion svg{flex:none;color:var(--ga-faint)}
 .ga-panel[dir=rtl] :is(.ga-suggestion,.ga-link-card,.ga-notice,.ga-source,.ga-help-row,.ga-menu-item,.ga-content a) svg.ga-dir{transform:scaleX(-1)}
 
-/* position: the speaker read out before each message (.ga-sr, absolutely placed) stays inside it: else it hangs off the
-   panel, which then holds hidden scroll height, and a screen reader or find-in-page moving to a message shifts the
-   whole panel up out of reach. */
-.ga-msg{position:relative;margin:0 0 18px;display:flex;flex-direction:column}
+.ga-msg{margin:0 0 18px;display:flex;flex-direction:column}
 .ga-body:focus,.ga-msg:focus{outline:none}
 .ga-msg-user{align-items:flex-end}
 /* The assistant's picture beside its answers (messageIconUrl): everything in the answer starts after it. */
 .ga-msg.ga-with-icon,.ga-greet.ga-with-icon{position:relative;padding-inline-start:38px}
 .ga-msg-icon{position:absolute;top:0;inset-inline-start:0;width:28px;height:28px;object-fit:contain;border-radius:50%}
-.ga-meta{display:flex;align-items:baseline;gap:6px;margin-top:4px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted);white-space:nowrap}
+.ga-meta{display:flex;flex-flow:row-reverse wrap;justify-content:flex-end;align-items:baseline;gap:6px;height:1.3em;overflow:hidden;margin-top:4px;font-size:var(--ga-fs-xs);line-height:1.3;color:var(--ga-muted);white-space:nowrap}
+.ga-meta>.ga-ai{order:-1}
+.ga-meta>:nth-last-child(2){order:-2}
+.ga-meta>:last-child{order:-3}
 .ga-meta b{font-weight:400}
 /* The line under an answer sits in the row with its copy button (message-view.ts): after the copy and rating icons, or,
    with rating as text, at the start of the copy button's part, the button at its end. Under the whole answer, in one
    place for every answer. That part goes under the rating when it does not fit beside it, in both modes, so the line is
    read whole and nothing moves when it shows. Shown always, the line goes under the icons too when it does not fit
-   beside them, its name whole. A name still too long is cut first ("…": the AI tag and the time stay whole) and shows
-   whole on hover (app.ts). Without a copy button (a failed or stopped answer, a person's reply) the line is the
-   message's last part, as under a question. */
+   beside them, its name whole, and with rating as text the copy button goes under the line (on hover both keep one
+   line, below). A name still too long is cut first ("…": the AI tag and the time stay whole) and shows whole on hover
+   (app.ts). Without a copy button (a failed or stopped answer, a person's reply) the line is the message's last part,
+   as under a question. */
 .ga-actions>.ga-meta{margin:0;margin-inline-start:6px;min-width:0}
-.ga-copy-row{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0}
+.ga-copy-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:1 1 auto;min-width:0}
 .ga-copy-row>.ga-meta{margin:0;min-width:0}
 /* messageMetaShow "hover" (1.0.50, the default): the line shows when the pointer, the keyboard focus or a tap reaches the
    message, so nothing moves when it comes; still read by screen readers. A reply by a person on the team and a question
@@ -217,7 +220,7 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
    and not after a touch (.ga-touch, message-view.ts): the hover a tap leaves behind would keep the line once a second
    tap hid it, so the tap alone shows and hides it there. */
 :host([data-ga-meta-show=hover]) .ga-msg{margin-bottom:calc(var(--ga-fs-xs) * 1.3 + 8px)}
-:host([data-ga-meta-show=hover]) .ga-actions-meta:not(.ga-actions-text){flex-wrap:nowrap}
+:host([data-ga-meta-show=hover]) :is(.ga-actions-meta:not(.ga-actions-text),.ga-copy-row){flex-wrap:nowrap}
 :host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){opacity:0;pointer-events:none;transition:opacity .15s ease}
 :host([data-ga-meta-show=hover]) .ga-msg>.ga-meta:not(.ga-meta-keep){margin-top:2px;margin-bottom:calc(-2px - var(--ga-fs-xs) * 1.3)}
 :host([data-ga-meta-show=hover]) :is(.ga-msg:focus-within,.ga-msg.ga-meta-on) .ga-meta{opacity:1;pointer-events:auto}
@@ -473,10 +476,11 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-busy .ga-links{align-self:stretch;margin-top:2px}
 .ga-author-dot{flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--ga-accent-ui,var(--ga-accent))}
 /* Related questions as quick replies (1.0.50): small chips that wrap, at most 3, in every preset; on the visitor's side and
-   at most as wide as the visitor's own message (the bubble's 85%), so a long one wraps there and every one ends at one edge. */
+   at most as wide as the visitor's own message (the bubble's 85%), so a long one wraps there and every one ends at one edge;
+   on a narrow panel with large text, up to the whole width (18em), so a reply keeps a few words per line. */
 .ga-followups{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:12px}
 .ga-followups-label{font-size:var(--ga-label-size);font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
-.ga-followup{max-width:85%;text-align:start;font:inherit;font-size:var(--ga-fs-sm);line-height:1.35;color:var(--ga-accent-link);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-bubble);padding:8px 14px;cursor:pointer}
+.ga-followup{max-width:max(85%,min(100%,18em));text-align:start;font:inherit;font-size:var(--ga-fs-sm);line-height:1.35;color:var(--ga-accent-link);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-bubble);padding:8px 14px;cursor:pointer}
 .ga-followup:hover{background:var(--ga-surface-2);border-color:var(--ga-accent-ui,var(--ga-accent))}
 /* help center tabs (Home, Messages, Help) */
 .ga-tabs{display:flex;flex:none;border-top:1px solid var(--ga-border);padding:4px 8px calc(4px + env(safe-area-inset-bottom,0px));background:var(--ga-bg)}
@@ -564,7 +568,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-start .ga-greet h2{margin:0;font:inherit;letter-spacing:normal;color:inherit;text-wrap:pretty}
 .ga-start .ga-intro{margin:0;color:inherit}
 :host .ga-start .ga-suggestions{flex-direction:row;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:0}
-:host .ga-start .ga-suggestion{display:block;max-width:85%;font-size:var(--ga-fs-sm);line-height:1.35;color:var(--ga-accent-link);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-bubble);padding:8px 14px;text-decoration:none}
+:host .ga-start .ga-suggestion{display:block;max-width:max(85%,min(100%,18em));font-size:var(--ga-fs-sm);line-height:1.35;color:var(--ga-accent-link);background:var(--ga-bg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-bubble);padding:8px 14px;text-decoration:none}
 @media (hover:hover){:host .ga-start .ga-suggestion:hover{background:var(--ga-surface-2);border-color:var(--ga-accent-ui,var(--ga-accent));text-decoration:none}}
 /* A soft box, no coloured rule (1.0.50: the rule made every answer loud). */
 :host([data-ga-messages=boxed]) :is(.ga-msg-assistant,.ga-greet) .ga-content{background:var(--ga-surface);padding:10px 14px;border-radius:var(--ga-radius-md)}
