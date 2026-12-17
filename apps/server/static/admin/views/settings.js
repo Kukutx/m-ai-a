@@ -9,10 +9,12 @@ import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
 import { appearanceCard } from "./appearanceSettings.js";
 import { installation } from "../lib/languages.js";
-import { check, field, row } from "../lib/form.js";
+import { check, field, row, setHint } from "../lib/form.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
-const SCOPES = () => ({ mcp: tx("Knowledge for AI tools (MCP)"), admin: tx("Full admin access") });
+const SCOPES = () => ({ mcp: tx("AI tools (MCP)"), admin: tx("Full admin access") });
+/** What a key of each scope can do, under the scope chosen. */
+const SCOPE_TEXT = () => ({ mcp: tx("Reads the knowledge chosen below, from an AI tool's MCP settings."), admin: tx("Changes everything in this console, from scripts and integrations.") });
 /** Keys with full admin access hold every permission: only an Owner creates, renames or revokes them. */
 const ownerOnly = (scopes) => scopes.includes("admin") && !isOwner();
 
@@ -187,7 +189,11 @@ function newKeyDialog(reload) {
     },
     { key: true },
   );
-  const showAccess = () => (access.el.hidden = scope.value !== "mcp");
+  const scopeField = field(tx("Scope"), scope, SCOPE_TEXT()[scope.value]);
+  const showAccess = () => {
+    access.el.hidden = scope.value !== "mcp";
+    setHint(scopeField, SCOPE_TEXT()[scope.value] ?? null);
+  };
   scope.addEventListener("change", showAccess);
   showAccess();
   const msg = h("div");
@@ -226,7 +232,7 @@ function newKeyDialog(reload) {
           }
         }),
     },
-    row(field(tx("Name"), name), field(tx("Scope"), scope)),
+    row(field(tx("Name"), name), scopeField),
     access.el,
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create key") })),
