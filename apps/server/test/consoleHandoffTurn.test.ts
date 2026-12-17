@@ -186,8 +186,10 @@ describe("console: an offer of a person and the wait (1.0.47)", () => {
     expect(waitState({ mode: "assistant", waitingSince: at(-125_000), handoffEnded: "released", handoffAskedAt: at(-900_000), handoffExpiresAt: null })).toBe("waiting for 2 min");
     expect(waitState({ mode: "assistant", handoffEnded: "expired", handoffWaitedSeconds: 180 })).toBe("Nobody joined in time · waited 3 min");
     expect(waitState({ mode: "assistant", handoffEnded: "cancelled", handoffWaitedSeconds: 20 })).toBe("Cancelled by the person · waited less than a minute");
-    // A person joined: how long the visitor waited for them; a wait that ended before 1.0.47 is not known.
-    expect(waitState({ mode: "human", waitingSince: null, handoffEnded: null, handoffWaitedSeconds: 75 })).toBe("waited 1 min");
+    // A person joined: who handles it (1.0.55), then how long the visitor waited for them; a wait that ended before 1.0.47
+    // is not known.
+    expect(waitState({ mode: "human", waitingSince: null, handoffEnded: null, handoffWaitedSeconds: 75, assignee: { id: "u1", name: "Anna" } })).toBe("handled by Anna · waited 1 min");
+    expect(waitState({ mode: "human", waitingSince: null, handoffEnded: null, handoffWaitedSeconds: 75 })).toBe("handled by someone on the team · waited 1 min");
     expect(waitState({ mode: "assistant", handoffEnded: "resolved", handoffWaitedSeconds: null })).toBe("");
   });
 });
