@@ -91,7 +91,7 @@ export interface FormFieldProps {
 
 export function FormField({ id, label, hint, more, helpName, error, narrow, describedBy, className, children }: FormFieldProps) {
   const { button, details } = useDetails(id, label, more, helpName);
-  const described = ids(describedBy, hint && `${id}-hint`, error ? `${id}-error` : null);
+  const described = ids(describedBy, hint ? `${id}-hint` : null, error ? `${id}-error` : null);
   return (
     <Field data-invalid={error ? true : undefined} className={[narrow ? "max-w-2xs" : "", className ?? ""].join(" ").trim() || undefined}>
       <Head id={id} label={label} help={button} />
@@ -140,7 +140,7 @@ export function CheckField({ id, label, hint, more, helpName, checked, onChange,
         checked={checked}
         disabled={disabled}
         onCheckedChange={(v) => onChange(v === true)}
-        aria-describedby={ids(hint && `${id}-hint`, reason && `${id}-reason`)}
+        aria-describedby={ids(hint ? `${id}-hint` : null, reason ? `${id}-reason` : null)}
         className="mt-0.5"
       />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
