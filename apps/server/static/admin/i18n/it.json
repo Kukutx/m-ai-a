@@ -2871,7 +2871,6 @@
 "Sound when someone starts waiting": "Suono quando qualcuno si mette in attesa",
 "Browser notification when someone starts waiting": "Notifica del browser quando qualcuno si mette in attesa",
 "Signed-in person": "Persona autenticata",
-"Person ID": "ID della persona",
 "asked the person": "con conferma della persona",
 "One question per line: the first is shown, the others are more ways people ask it.": "Una domanda per riga: la prima è quella mostrata, le altre sono altri modi in cui le persone la pongono.",
 "Questions with the answer your team checked. When a person's question matches one of them, assistants that read this source answer from it and follow it over other sources. Add other ways people ask as extra lines of the question; with an embedding model, differently worded questions match too.": "Domande con una risposta verificata dalla redazione. Quando la domanda di una persona corrisponde a una di queste, gli assistenti che usano questa fonte rispondono in base alla risposta verificata, che ha la precedenza sulle altre fonti. Aggiungi come righe in più gli altri modi in cui si può porre la domanda; con un modello di embedding vengono riconosciute anche le domande formulate in modo diverso.",

@@ -2871,7 +2871,6 @@
 "Sound when someone starts waiting": "有人开始等待时播放提示音",
 "Browser notification when someone starts waiting": "有人开始等待时显示浏览器通知",
 "Signed-in person": "已登录用户",
-"Person ID": "用户 ID",
 "asked the person": "询问了对方",
 "One question per line: the first is shown, the others are more ways people ask it.": "每行一个问题：第一行用于显示，其余是对方的其他问法。",
 "Questions with the answer your team checked. When a person's question matches one of them, assistants that read this source answer from it and follow it over other sources. Add other ways people ask as extra lines of the question; with an embedding model, differently worded questions match too.": "由团队核对过答案的问题。对方的问题与其中一个匹配时，使用这个来源的助手会按这里的答案回答，并优先于其他来源。把其他问法写成问题的额外行；配置了向量模型时，措辞不同的问题也能匹配。",

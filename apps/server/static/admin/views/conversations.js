@@ -506,7 +506,9 @@ async function download(path, filename) {
 /** The last 30 days as a spreadsheet: one row per message, masked personal data in words. */
 async function exportCsv() {
   const text = await fetchExport("/conversations/export?days=30", (r) => r.text());
-  const rows = [[tx("Conversation"), tx("Person ID"), tx("When"), tx("Written by"), tx("Message"), tx("Rating"), tx("Comment")]];
+  // The columns and values of 1.0.53: files read by other programs depend on them (the page's own words may change; a
+  // rename here comes as a new column, the old one kept for a release).
+  const rows = [[tx("Conversation"), tx("Visitor"), tx("When"), tx("Written by"), tx("Message"), tx("Rating"), tx("Comment")]];
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     const c = JSON.parse(line);
@@ -514,7 +516,7 @@ async function exportCsv() {
     for (const m of c.messages ?? []) {
       const rating = m.feedback === "up" ? tx("helpful") : m.feedback === "down" ? tx("not helpful") : "";
       // A person of the team by name (as in the conversation), the assistant otherwise.
-      const by = m.role === "user" ? asker(c) : m.author?.name ? tx("{0} (team)", m.author.name) : tx("Assistant");
+      const by = m.role === "user" ? tx("Visitor") : m.author?.name ? tx("{0} (team)", m.author.name) : tx("Assistant");
       rows.push([title, c.subjectId, fmtDate(m.createdAt), by, maskedText(m.content), rating, m.feedbackComment ?? ""]);
     }
   }
