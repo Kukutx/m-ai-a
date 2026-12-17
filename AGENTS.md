@@ -18,6 +18,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first: setup, checks and the rules for c
 
 - Migrations: a new numbered file, additive only (new nullable or defaulted columns, no renames or drops), so the previous version still runs on the new schema. Say in `CHANGELOG.md` what a rollback loses.
 - Every change gets a line under `## x.y.z (Unreleased)` in `CHANGELOG.md`.
+- Console texts follow `docs/console-texts.md` (short labels, one hint, details behind «?», the glossary's words).
 - A changed visible text is changed everywhere it lives: console catalogs, widget `i18n/<code>.ts` (all languages), server `i18n/languages/<code>.ts` (all languages), and where `docs/guide/` quotes it. A new language is one file in each of those two folders plus a line in each `index.ts` (`apps/server/test/languageLists.test.ts` names what is missing).
 - Errors sent to the console or the widget carry a stable code (and details) that the client translates. Never pass raw upstream or library text to people.
 - Nothing tied to one customer, site, model or provider; examples use `example.com`.

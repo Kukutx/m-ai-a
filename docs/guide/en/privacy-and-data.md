@@ -90,7 +90,7 @@ Only if technical support has configured them:
 
 **Voice input** (off by default): if the widget offers the microphone, speech is recognized by the visitor's browser; Chrome and Edge send the audio to their maker's online service. The server receives only the resulting text. Listening stops when the visitor presses Done or Cancel, after 8 seconds of silence, after 2 minutes, or when the question is sent.
 
-To see which model provider answers: **AI models** in the console, table **Which model answers**. Models marked "server configuration" are set by technical support, who can tell you the provider and region. Each model shows where it processes the data (**EU**, **outside the EU**, **region not known**): read from its address, or set by an administrator from the provider's contract.
+To see which model provider answers: **AI models** in the console, section **Model order**. Models marked "server configuration" are set by technical support, who can tell you the provider and region. Each model shows where it processes the data (**EU**, **outside the EU**, **region not known**): read from its address, or set by an administrator from the provider's contract.
 
 ## Retention
 
@@ -201,7 +201,7 @@ Visitors must know they are talking to an AI system: the EU AI Act (Regulation (
 | Disclaimer and privacy notice link | Text and address | **Assistants**, **Widgets** |
 | Confirmation of the privacy notice, and whether a new conversation or a search waits for it too | Off / on; **Also ask before**: a new conversation, a search (both off by default) | **Widgets → Edit** |
 | Who has which role in the console | Owner, admin, editor, analyst, agent, viewer | **Team and sign-in** |
-| Which knowledge is public and which reserved | Access tags per source | **Knowledge** |
+| Which knowledge is public and which reserved | **Who can read it**, per source | **Knowledge** |
 | Server location, disk encryption, backups, logs | Per hosting | Technical support |
 
 ## Privacy notice template

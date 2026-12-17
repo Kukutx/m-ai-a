@@ -296,4 +296,5 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
 ## Texts
 
 Italian first, English too. The English text is the key; translations are in `src/i18n/it/*.json`, one file per group of
-pages. A design that changes a text changes it there; a test fails on a missing or unused one.
+pages. A design that changes a text changes it there; a test fails on a missing or unused one. How a text is
+written, its words and where its details go: `docs/console-texts.md`, for both consoles.

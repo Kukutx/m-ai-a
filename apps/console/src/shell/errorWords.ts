@@ -114,7 +114,7 @@ const FIELD_LABELS: Record<string, string> = {
   outputPricePerMillion: msg("Price per million output tokens"),
   contextTokens: msg("Context window (tokens)"),
   model: msg("Model"),
-  aliases: msg("Answers for these aliases"),
+  aliases: msg("Answers for these types"),
   question: msg("Question"),
   signInUrl: msg("Sign-in page address"),
   signInMessage: msg("Message for visitors who are not signed in"),
@@ -138,9 +138,9 @@ function reasonText(t: I18n["t"], num: (n: unknown) => string, d: Issue, f: stri
     case "origin_public_suffix":
       return t("{0}: * cannot cover a shared ending such as .co.uk or .github.io, where anyone can have a site: use your own domain, such as https://*.example.co.uk.", f);
     case "private_external":
-      return t("A model outside your network can answer the private alias only when it is marked as trusted with private data.");
+      return t("A model outside your network can answer for Private only when it is approved for confidential data.");
     case "no_model_left":
-      return t("At least one model that can answer now must stay in this alias.");
+      return t("At least one model that can answer now must stay in this type.");
     case "time_zone":
       return t("{0}: not a known time zone (for example Europe/Rome).", f);
     case "contact_scheme":

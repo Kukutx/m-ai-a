@@ -60,13 +60,67 @@ test("asks before deleting, in the console's own dialog", async ({ page }) => {
   await expect(page.locator("main")).toContainText("hooks.example.com");
   await page.getByRole("button", { name: "Delete" }).first().click();
   const dialog = page.locator("dialog[open]");
-  await expect(dialog).toHaveAccessibleDescription(/Delete this webhook\?/);
+  await expect(dialog).toHaveAccessibleName("Delete this webhook?");
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.locator("main")).toContainText("hooks.example.com");
   await page.getByRole("button", { name: "Delete" }).first().click();
   await page.locator("dialog[open]").getByRole("button", { name: "Delete" }).click();
   await expect(page.locator("main")).not.toContainText("hooks.example.com");
+});
+
+test("a secret shown once has the focus on its Copy, and closing it uncopied asks only about the secret", async ({ page }) => {
+  await signIn(page);
+  const [first] = await adminApi(page, "GET", "/assistants");
+  await adminApi(page, "POST", "/widgets", { assistantId: first.id, name: "Rotate e2e" });
+  const widgetId = (await adminApi(page, "GET", "/widgets")).find((w) => w.name === "Rotate e2e").id;
+  let webhookId;
+  try {
+    // A new webhook: saved, so no question about unsaved changes, only about its signing secret.
+    await openPage(page, "webhooks");
+    await page.getByRole("button", { name: "New webhook" }).click();
+    const form = page.getByRole("dialog", { name: "New webhook" });
+    await form.getByRole("textbox", { name: "Endpoint URL" }).fill("https://hooks.example.com/secret-e2e");
+    await form.getByRole("button", { name: "Create" }).click();
+    await expect(form.getByText("Webhook created.")).toBeVisible();
+    webhookId = (await adminApi(page, "GET", "/webhooks")).find((w) => w.url === "https://hooks.example.com/secret-e2e").id;
+    await expect(form.getByRole("button", { name: "Copy" })).toBeFocused();
+    await expect(form.locator(".form-actions").getByRole("button", { name: "Done" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    const ask = page.getByRole("dialog", { name: "Close without copying the signing secret?" });
+    await expect(ask).toBeVisible();
+    await expect(page.locator("dialog[open]")).toHaveCount(2);
+    await ask.getByRole("button", { name: "Cancel" }).click();
+    await form.getByRole("button", { name: "Close" }).first().click();
+    await page.getByRole("dialog", { name: "Close without copying the signing secret?" }).getByRole("button", { name: "Close anyway" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    // Its signing secret saved with another server key: Rotate secret makes a new one, and Copy has the focus.
+    await storeUnreadableSecret("webhooks", "secret", webhookId);
+    await openPage(page, "overview");
+    await openPage(page, "webhooks");
+    await page.locator("tr", { hasText: "secret-e2e" }).getByRole("button", { name: "Rotate secret" }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Rotate secret" }).click();
+    const signing = page.getByRole("dialog", { name: "New signing secret" });
+    await expect(signing.getByRole("button", { name: "Copy" })).toBeFocused();
+    await signing.getByRole("button", { name: "Close" }).first().click();
+    await page.getByRole("dialog", { name: "Close without copying the signing secret?" }).getByRole("button", { name: "Close anyway" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+
+    // A rotated identity secret: Copy is the only thing to do; closing before it asks, in short.
+    await openPage(page, "widgets");
+    await page.locator("tr", { hasText: "Rotate e2e" }).getByRole("button", { name: "Rotate secret" }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Rotate secret" }).click();
+    const rotated = page.getByRole("dialog", { name: "New identity secret" });
+    await expect(rotated.getByRole("button", { name: "Copy" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    const askRotated = page.getByRole("dialog", { name: "Close without copying the identity secret?" });
+    await expect(askRotated).toHaveAccessibleDescription("It is not shown again.");
+    await askRotated.getByRole("button", { name: "Close anyway" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  } finally {
+    if (webhookId) await adminApi(page, "DELETE", `/webhooks/${webhookId}`);
+    await adminApi(page, "DELETE", `/widgets/${widgetId}`);
+  }
 });
 
 test("tries an unsaved assistant change in the preview", async ({ page }) => {
@@ -264,7 +318,7 @@ test("writes an assistant's texts in another language, under a language bar, and
     await expect(greeting).toHaveValue(it.greeting);
     await expect(panel.locator('[name="handoff.messages.it"]')).toHaveValue(it.message);
     await panel.getByRole("button", { name: "Remove this language" }).click();
-    await expect(page.locator("dialog[open]").last()).toHaveAccessibleDescription(/Remove the texts in Italiano\?/);
+    await expect(page.locator("dialog[open]").last()).toHaveAccessibleName(/Remove the texts in Italiano\?/);
     await page.locator("dialog[open]").last().getByRole("button", { name: "Cancel" }).click();
     await expect(italian).toBeVisible();
     await panel.getByRole("button", { name: "Remove this language" }).click();
@@ -745,7 +799,11 @@ test("starts a new widget in the installation's language and keeps its texts in 
     id = widget.id;
     expect(widget.defaultLocale).toBe(defaults.language);
     expect(widget.texts).toEqual({ [other.code]: { subtitle: "Subtitle in another language" } });
-    await created.getByRole("button", { name: "Close" }).first().click();
+    // The focus is on the next step, the embed snippet's Copy. Nothing signs with the new identity secret yet (Rotate
+    // secret makes another): closing without copying it asks nothing.
+    await expect(created.getByRole("button", { name: "Copy" }).first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
 
     // Opened again: the tab is there; removed with confirmation and saved, the version is gone.
     await page.locator("tr", { hasText: "Languages e2e" }).getByRole("button", { name: "Edit" }).click();
@@ -822,7 +880,7 @@ test("connects an AI model and explains why a private address is refused", async
   // The test server keeps the default: no calls to private addresses typed in the console.
   await dialog.getByRole("button", { name: "Test the connection" }).click();
   await expect(dialog.locator(".notice.error")).toContainText("OUTBOUND_ALLOW_PRIVATE_NETWORKS");
-  await dialog.getByRole("textbox", { name: "Another alias" }).fill("support");
+  await dialog.getByRole("textbox", { name: "Another type" }).fill("support");
   await dialog.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   const main = page.locator("main");
@@ -831,7 +889,7 @@ test("connects an AI model and explains why a private address is refused", async
   await expect(main.locator(".chain").first()).toContainText("connected here");
   await page.getByRole("button", { name: "Disconnect" }).click();
   await page.locator("dialog[open]").getByRole("button", { name: "Disconnect" }).click();
-  await expect(main).toContainText("No models connected here yet");
+  await expect(main).toContainText("No models connected here");
 });
 
 test("saves the vendor details, sets a model's region by hand and exports usage as a spreadsheet", async ({ page }) => {
@@ -1122,7 +1180,9 @@ test("accepts a shorter API list after showing what it removes", async ({ page, 
       await expect(dialog.getByRole("status")).toHaveText(text);
       await expect(dialog.locator(".notice.error")).toHaveCount(0);
       await expect(dialog.getByRole("listitem")).toHaveCount(0);
-      await expect(dialog.getByRole("button")).toHaveText(["Close"]);
+      // Only the × (named Close) to act on.
+      await expect(dialog.getByRole("button")).toHaveCount(1);
+      await expect(dialog.getByRole("button").first()).toHaveAccessibleName("Close");
       await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
       await expectAccessible(page);
       await dialog.getByRole("button", { name: "Close" }).click();
@@ -2134,7 +2194,7 @@ test("Run all starts the other quality tests when one is already running or fail
     await signIn(page);
     await openPage(page, "assistants");
     await page.locator("main tr", { hasText: "Run all e2e" }).getByRole("button", { name: "Edit" }).click();
-    await page.locator("dialog[open]").getByLabel("Model alias").selectOption("fast");
+    await page.locator("dialog[open]").getByLabel("Model type").selectOption("fast");
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     const offer = page.locator("dialog[open]", { hasText: "Run the quality tests again?" });
     await expect(offer).toContainText("Run all first · Run all e2e");
@@ -2176,7 +2236,7 @@ async function assistantWithOffer(page, name) {
 /** Edits the assistant on the Assistants page to answer with another alias, and saves. */
 async function changeAlias(page, name, alias) {
   await page.locator("main tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
-  await page.locator("dialog[open]").getByLabel("Model alias").selectOption(alias);
+  await page.locator("dialog[open]").getByLabel("Model type").selectOption(alias);
   await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
 }
 
@@ -2314,4 +2374,13 @@ test("offers the quality tests again when another model answers first: turned of
   expect((await (await page.request.get(`/v1/admin/evals/${suite.id}/runs`, { headers: auth })).json()).items).toEqual([]);
   await page.request.delete(`/v1/admin/assistants/${a.id}`, { headers: auth });
   for (const c of [first, second]) await page.request.delete(`/v1/admin/model-connections/${c.id}`, { headers: auth });
+});
+
+test("an action's timeout left empty is asked for in the form, not refused in milliseconds", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "actions");
+  await page.getByRole("button", { name: "New action" }).click();
+  const timeout = page.getByRole("dialog", { name: "New action" }).getByRole("spinbutton", { name: "Timeout (seconds)" });
+  await timeout.fill("");
+  expect(await timeout.evaluate((el) => el.validity.valueMissing)).toBe(true);
 });

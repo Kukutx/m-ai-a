@@ -169,8 +169,9 @@ dialog{border:1px solid var(--border);border-radius:var(--radius);background:var
 dialog::backdrop{background:var(--overlay)}
 /* Title and Close stay fixed; only the body scrolls. */
 dialog[open]{display:flex;flex-direction:column;padding:0;overflow:hidden}
-dialog>.top{flex:none;margin:0;padding:16px 22px 12px;border-bottom:1px solid var(--border)}
-dialog>.top h2{margin:0}
+dialog>.top{flex:none;margin:0;padding:16px 22px 12px;border-bottom:1px solid var(--border);flex-wrap:nowrap}
+dialog>.top h2{margin:0;min-width:0;overflow-wrap:anywhere}
+dialog>.top>.dlg-close{flex:none}
 .dlg-body{flex:1 1 auto;min-height:0;overflow:auto;padding:16px 22px 20px}
 fieldset.box{border:1px solid var(--border);border-radius:var(--radius-control);padding:12px;display:grid;gap:10px}
 fieldset.box legend{font-weight:600;font-size:.8125rem;padding:0 4px}
@@ -815,6 +816,8 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* Help under a field in one line; «?» or the focus in the field shows the rest. */
 .hint-line{display:flex;align-items:flex-start;gap:6px;min-width:0}
+.label-line{display:flex;align-items:center;gap:6px;min-width:0}
+.label-line>.hint-more{margin-top:0}
 .hint-line>:first-child{flex:1;min-width:0}
 .check-hint+.hint-more,.hint-line>.check-hint{margin-left:0}
 .hint-line:has(>.check-hint){margin-left:24px}
@@ -823,6 +826,17 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .hint-more{flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;border:1px solid var(--border-strong);background:var(--panel);color:var(--muted);font:600 .75rem/1rem var(--font-text);padding:0;cursor:pointer;text-align:center}
 .hint-more:hover{color:var(--fg);border-color:var(--muted)}
 .hint-more[aria-expanded=true]{background:var(--fill-active);color:var(--active-fg);border-color:transparent}
+/* A short line with its details behind «?» (helpLine); the details open under it. */
+.help-block{margin:0 0 12px}
+.help-block>p{margin:0}
+.help-block>.help-text{margin-top:4px}
+.help-block>p.check-hint{margin:2px 0 0 24px}
+/* A line's «?» follows its text; under a field it stays at the field's right edge. */
+.help-block>.hint-line>:first-child,.hint-line>.check-hint:first-child{flex:0 1 auto}
+.stat .help-block{margin:0}
+/* Close (×) at the top right of a dialog; the form's Cancel and its main button at the bottom right. */
+.btn.icon-btn{padding:6px;line-height:0}
+.form-actions{margin-top:8px}
 /* Contrast notes beside the accent colour: short lines, the warning with its one-click fix. */
 .accent-note{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:.78125rem;color:var(--muted)}
 .accent-note.warn{color:var(--warn)}

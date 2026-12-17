@@ -101,7 +101,7 @@ Al massimo 20 etichette, con valori testuali brevi. Non inserire mai nomi, indir
 Serve in due casi:
 
 - il widget è impostato su **Solo chi ha effettuato l'accesso** (**Widget → Modifica → Chi può usare l'assistente**), oppure
-- alcuni contenuti sono riservati agli utenti autenticati o a gruppi (tag di accesso diversi da `public`).
+- alcuni contenuti sono riservati agli utenti autenticati o a gruppi (fonti non leggibili da **Tutti**).
 
 Come funziona: il vostro sito sa già chi ha effettuato l'accesso. Una piccola funzione sul vostro **server** crea per quella persona un token firmato di breve durata; la chat lo richiede e lo invia all'assistente. Il token è firmato con il **segreto di identità** del widget, mostrato una sola volta alla creazione del widget (un amministratore può generarne uno nuovo con **Rigenera il segreto**).
 

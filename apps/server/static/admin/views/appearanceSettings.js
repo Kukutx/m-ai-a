@@ -12,7 +12,7 @@ const THEME_LABELS = () => ({
   institutional: tx("Institutional: blue, the device's own fonts, flat buttons, small corners"),
 });
 
-const IMAGE_HINT = () => tx("An address on this server that starts with /, such as /images/logo.png. Empty: none.");
+const IMAGE_HINT = () => tx("For example /images/logo.png.");
 
 /** "Last saved by … on …", or nothing before the first save. */
 function savedLine() {
@@ -58,7 +58,7 @@ function themeForm(view) {
           }
         }),
     },
-    field(tx("Theme"), select, tx("Colours, fonts, corners and buttons of both consoles and of the sign-in page. An organization's own colour stays on top of it.")),
+    field(tx("Theme"), select, tx("For both consoles and the sign-in page.")),
     saved.p,
     msg,
     ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
@@ -162,10 +162,10 @@ function signInPageForm(view) {
           }
         }),
     },
-    h("p", { class: "muted", text: tx("What the sign-in page shows beside the form. Empty fields keep the product's own text, or show nothing; without a picture the form and the texts stand side by side in the middle.") }),
+    h("p", { class: "muted", text: tx("Texts and pictures beside the sign-in form. Empty: the product's own.") }),
     bar.el,
-    h("div", { class: "two" }, field(tx("Logo above the texts"), f.logo, IMAGE_HINT()), field(tx("Name beside the logo"), f.logoName, tx("Also read out in place of the logo. Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name."))),
-    h("div", { class: "two" }, field(tx("Picture beside the form"), f.mascot, tx("Shown on computers and tablets, small on phones, with a greeting.")), field(tx("Page background"), f.background, tx("Light pages only; the dark theme leaves it out."))),
+    h("div", { class: "two" }, field(tx("Logo above the texts"), f.logo, IMAGE_HINT()), field(tx("Name beside the logo"), f.logoName, tx("Also read out in place of the logo."), tx("Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name."))),
+    h("div", { class: "two" }, field(tx("Picture beside the form"), f.mascot, tx("Shown on computers and tablets, small on phones, with a greeting.")), field(tx("Page background"), f.background, tx("Light theme only."))),
     h("div", { class: "two" }, field(tx("\"Powered by\" name"), f.poweredByName), field(tx("\"Powered by\" logo"), f.poweredByLogo, IMAGE_HINT())),
     saved.p,
     msg,
