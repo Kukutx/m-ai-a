@@ -429,6 +429,15 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-disclaimer{margin:8px 8px 0;font-size:var(--ga-fs-xs);line-height:1.45;color:var(--ga-faint);text-align:var(--ga-disclaimer-align)}
 .ga-disclaimer a,.ga-ack-text a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
 .ga-disclaimer a{white-space:nowrap}
+/* After the first answer (1.0.54): one short line, the notice cut with an ellipsis before the privacy link, more room to read. */
+.ga-panel:has(.ga-msg-assistant) .ga-disclaimer:not(.ga-notes-open){display:flex;justify-content:center;gap:.3em;white-space:nowrap}
+.ga-panel:has(.ga-msg-assistant) .ga-disclaimer-text{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* The button to the newest content: round, over the bottom of the conversation, in the middle. */
+.ga-latest-wrap{position:relative;z-index:2;height:0;flex:none}
+.ga-to-latest{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);width:36px;height:36px;padding:0;display:grid;place-items:center;border-radius:50%;cursor:pointer;
+  border:1px solid var(--ga-border);background:var(--ga-bg);color:var(--ga-fg);box-shadow:0 4px 14px rgba(16,24,40,.16),0 1px 3px rgba(16,24,40,.1)}
+.ga-to-latest:hover{background:var(--ga-surface)}
+@media (pointer:coarse){.ga-to-latest{width:44px;height:44px}}
 .ga-disclaimer a svg,.ga-ack-text a svg{display:inline-block;width:.9em;height:.9em;margin-inline-start:2px;vertical-align:-.1em}
 .ga-ack{display:flex;align-items:center;gap:10px 12px;flex-wrap:wrap;margin:0 0 8px;padding:10px 12px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-sm);background:var(--ga-surface-2)}
 /* A long text scrolls on its own, so the button stays in the panel on small screens; the padding keeps the focus ring of its links whole. */
@@ -583,8 +592,8 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 :host .ga-start .ga-suggestions{flex-direction:row;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:0}
 :host .ga-start .ga-suggestion,.ga-followup{display:block;max-width:100%;min-height:40px;font:inherit;font-size:var(--ga-fs-sm);font-weight:500;line-height:1.35;text-align:start;
   color:var(--ga-accent-link);background:var(--ga-card-bg);border:1px solid color-mix(in srgb,var(--ga-accent-ui) 45%,var(--ga-border));
-  border-radius:var(--ga-radius-input);padding:9px 16px;text-decoration:none;box-shadow:0 1px 2px rgba(16,24,40,.06);cursor:pointer}
-@media (hover:hover){:host .ga-start .ga-suggestion:hover,.ga-followup:hover{background:var(--ga-tint);border-color:var(--ga-accent-ui);text-decoration:none}}
+  border-radius:min(22px,var(--ga-radius-input));padding:9px 16px;text-decoration:none;box-shadow:0 1px 2px rgba(16,24,40,.06);cursor:pointer}
+@media (hover:hover){.ga-followup:hover,:host .ga-start .ga-suggestion:hover{background:var(--ga-tint);border-color:var(--ga-accent-ui);text-decoration:none}}
 @media (pointer:coarse){:host .ga-start .ga-suggestion,.ga-followup{min-height:44px}}
 /* Sections under the greeting (the links): compact cards, the heading quiet. */
 .ga-start .ga-section{margin-top:4px}
@@ -597,10 +606,10 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
   .ga-body{padding-top:10px}
   .ga-footer{padding-top:6px}
   .ga-notes-btn{display:grid}
-  .ga-disclaimer:not(.ga-notes-open){display:none}
+  .ga-disclaimer:not(.ga-notes-open),.ga-panel:has(.ga-msg-assistant) .ga-disclaimer:not(.ga-notes-open){display:none}
 }
 /* Windows high-contrast and other forced-colour modes: keep shapes and focus visible. */
-@media (forced-colors: active){.ga-panel,.ga-composer,.ga-suggestion,.ga-followup,.ga-notice,.ga-link-card,.ga-ask,.ga-search,.ga-file,.ga-menu,.ga-msg-user .ga-bubble,.ga-signin-btn,.ga-ack{border:1px solid CanvasText}
+@media (forced-colors: active){.ga-panel,.ga-composer,.ga-suggestion,.ga-followup,.ga-notice,.ga-link-card,.ga-ask,.ga-search,.ga-file,.ga-menu,.ga-msg-user .ga-bubble,.ga-signin-btn,.ga-ack,.ga-to-latest{border:1px solid CanvasText}
   .ga-tab[aria-current=page],.ga-actions [aria-pressed=true],.ga-rate-btn[aria-pressed=true]{outline:2px solid Highlight;outline-offset:1px}
   .ga-tab[aria-current=page]::before{background:Highlight}
   .ga-send{border:1px solid ButtonText;forced-color-adjust:none;background:ButtonText;color:ButtonFace}.ga-composer:focus-within{outline:2px solid Highlight}}

@@ -138,6 +138,9 @@ class App {
   private home!: HomeDeps;
   private panel!: HTMLDivElement;
   private body!: HTMLDivElement;
+  /** To the newest content while it is out of view (1.0.54). */
+  private toLatest!: HTMLButtonElement;
+  private latestFrame = 0;
   private titleText!: HTMLHeadingElement;
   private titleSub!: HTMLDivElement;
   private aiDesc!: HTMLSpanElement;
@@ -336,9 +339,13 @@ class App {
       added: (vm) => {
         this.list.add(vm);
         this.syncPausedText();
+        this.syncLatest();
       },
       removed: (vm) => this.keepFocus(() => this.list.remove(vm)),
-      changed: (vm) => this.keepFocus(() => this.list.update(vm)),
+      changed: (vm) => {
+        this.keepFocus(() => this.list.update(vm));
+        this.syncLatest();
+      },
       showChat: () => this.renderChat(),
       inChat: () => this.nav.view === "chat",
       refreshHistory: () => {
@@ -354,6 +361,7 @@ class App {
       modeChanged: () => {
         if (!this.built) return;
         this.composer.syncPlaceholder();
+        this.composer.syncNotice();
         this.syncHandoff();
         this.composer.syncAttach();
         // A person joined while the paused screen was shown: their conversation goes on; nobody handles it any more: the
@@ -838,6 +846,16 @@ class App {
     closeBtn.dataset.role = "close";
 
     const body = (this.body = h("div", { class: "ga-body", role: "log", "aria-live": "off", tabindex: "-1" }));
+    // While the newest content is below the fold: a small round button to it (1.0.54); smooth unless the visitor asks
+    // for less motion (the body's scroll-behavior). A keyboard user goes on in the input, as the button leaves.
+    this.toLatest = h("button", { class: "ga-to-latest", type: "button", html: I.toLatest, hidden: true });
+    this.toLatest.addEventListener("click", () => {
+      const keyboard = this.toLatest.matches(":focus-visible");
+      this.list.following = true;
+      body.scrollTop = body.scrollHeight;
+      if (keyboard && !this.composer.footer.hidden) this.composer.input.focus({ preventScroll: true });
+    });
+    body.addEventListener("scroll", () => this.syncLatest(), { passive: true });
     this.bannerSlot = h("div");
     // Not read out as it changes: the minutes go on; the request and its end are read out when they happen. Under them,
     // what the visitor can do meanwhile (not while paused).
@@ -898,6 +916,7 @@ class App {
         closeBtn,
       ),
       body,
+      h("div", { class: "ga-latest-wrap" }, this.toLatest),
       this.waitBar,
       this.bannerSlot,
       composer.footer,
@@ -1296,8 +1315,10 @@ class App {
     const closed = team && !team.open ? team.text : null;
     const text = !closed && minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(this.env.lang).format(minutes)) : t.handoffWaiting;
     if (this.waitText.textContent !== text) this.waitText.textContent = text;
-    this.waitMore.textContent = closed ?? t.handoffMeanwhile;
-    this.waitMore.hidden = this.nav.view === "paused";
+    // That the assistant answers meanwhile: not once a person has the conversation (1.0.54).
+    const person = this.chat.human.mode === "human";
+    this.waitMore.textContent = closed ?? (person ? "" : t.handoffMeanwhile);
+    this.waitMore.hidden = this.nav.view === "paused" || !this.waitMore.textContent;
     this.cancelBtn.hidden = !cancel;
     if (cancel && this.cancelBtn.textContent !== cancel) this.cancelBtn.textContent = cancel;
     this.waitBar.hidden = false;
@@ -1352,6 +1373,21 @@ class App {
 
   // ---------------------------------------------------------------- views
   /** Header buttons, title, composer and tab bar for the current view. */
+  /** The button to the newest content: in the conversation, while what is below the fold is more than a line. */
+  private syncLatest() {
+    if (this.latestFrame || !this.toLatest) return;
+    this.latestFrame = requestAnimationFrame(() => {
+      this.latestFrame = 0;
+      const b = this.body;
+      const below = b.scrollHeight - b.scrollTop - b.clientHeight;
+      const show = this.nav.view === "chat" && this.chat.messages.length > 0 && below > 80;
+      if (show) label(this.toLatest, this.env.t.toLatest);
+      // Leaving with the focus on it: the focus goes on to the conversation, not to the page.
+      if (!show && this.ctx.root.activeElement === this.toLatest) b.focus({ preventScroll: true });
+      this.toLatest.hidden = !show;
+    });
+  }
+
   private chrome() {
     if (!this.built) return;
     const { env, nav, help } = this;
@@ -1366,6 +1402,7 @@ class App {
       this.composer.footer.hidden = false;
       this.composer.fit();
     } else this.composer.footer.hidden = v !== "chat";
+    this.syncLatest();
     this.tabBar.hidden = !tabs || gate || v === "chat" || v === "article";
     this.tabBtns.messages.hidden = !env.cfg?.features.history;
     for (const [tab, b] of Object.entries(this.tabBtns)) {

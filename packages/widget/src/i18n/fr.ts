@@ -7,6 +7,7 @@ export default {
   resumeQuestion: "Reprendre la conversation précédente ?",
   resumeContinue: "Reprendre",
   resumePrevious: "Reprendre la conversation précédente",
+  toLatest: "Aller au dernier message",
   resumeFirst: "Pour joindre un fichier, choisissez d’abord « {continue} » ou « {new} ».",
   clearChat: "Supprimer la conversation",
   chatCleared: "Conversation supprimée de cet appareil.",

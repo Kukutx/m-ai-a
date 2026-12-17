@@ -103,22 +103,51 @@ describe("presets", () => {
     }
   });
 
-  it("institutional: icon feedback (1.0.50), author and time, section titles in the primary colour, z-index 1035, 16px title", () => {
+  it("institutional: icon feedback (1.0.50), author and time, the modern chat (1.0.54), z-index 1035, 16px title", () => {
     expect(PRESETS.institutional).toMatchObject({ meta: "name-time", sections: true, zIndex: 1035 });
     expect(PRESETS.institutional.feedback).toBeUndefined();
-    // The greeting in the text colour (1.0.50); section titles in capitals in the primary colour (the institutional look).
+    // 1.0.54: cards and bubbles as every preset (no list rows, no full-width boxes), rounded, quiet section titles.
+    expect(PRESETS.institutional.suggestions).toBeUndefined();
+    expect(PRESETS.institutional.messages).toBeUndefined();
+    expect(PRESET_BASE.institutional.tokens?.["--ga-radius"]).toBe("16px");
     expect(PRESETS.institutional.tokens).not.toHaveProperty("--ga-heading-color");
-    expect(PRESETS.institutional.tokens).toMatchObject({
-      "--ga-label-color": "var(--ga-accent-link)",
-      "--ga-label-weight": "700",
-      "--ga-label-case": "uppercase",
-      "--ga-label-spacing": ".04em",
-      "--ga-label-size": "var(--ga-fs-xs)",
-    });
-    // Other presets keep the quiet, sentence-case titles.
-    expect(PRESETS.default.tokens?.["--ga-label-color"]).toBeUndefined();
+    for (const k of ["--ga-label-color", "--ga-label-weight", "--ga-label-case", "--ga-label-spacing", "--ga-label-size", "--ga-radius-control", "--ga-disclaimer-align"])
+      expect(PRESETS.institutional.tokens, k).not.toHaveProperty(k);
     expect(PRESETS.institutional.tokens?.["--ga-title-size"]).toBe("16px");
-    expect(PRESET_BASE.institutional.tokens).toMatchObject({ "--ga-focus": "#c46a00", "--ga-launcher-pill-radius": "4px" });
+    expect(PRESET_BASE.institutional.tokens).toMatchObject({ "--ga-focus": "#c46a00" });
+    expect(PRESET_BASE.institutional.tokens).not.toHaveProperty("--ga-launcher-pill-radius");
+  });
+
+  // A source's number is small (11.2 px in the institutional preset), so it needs 4.5:1 (WCAG 1.4.3): its text colour on
+  // its own background, in every preset, light and dark (1.0.54; 3.98:1 in the institutional preset before).
+  it("the source numbers reach 4.5:1 in every preset, light and dark", () => {
+    const rule = STYLES.match(/\.ga-cite\{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("background:var(--ga-bg)");
+    expect(rule).toContain("color:var(--ga-muted)");
+    expect(STYLES).not.toMatch(/\.ga-content \.ga-cite\{[^}]*color:(?!var\(--ga-muted\))/);
+    const block = (sel: string) => STYLES.slice(STYLES.indexOf(sel)).split("}")[0]!;
+    const tokens = (css: string) => Object.fromEntries([...css.matchAll(/(--ga-[a-z0-9-]+):([^;}]+)/g)].map((m) => [m[1]!, m[2]!.trim()]));
+    const light = tokens(block(":host{all:initial;"));
+    const dark = tokens(block(":host([data-ga-scheme=dark]){"));
+    const lum = (hex: string) => {
+      const n = hex.replace("#", "");
+      const c = [0, 2, 4].map((i) => parseInt(n.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+    };
+    const ratio = (a: string, b: string) => {
+      const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+      return (x! + 0.05) / (y! + 0.05);
+    };
+    for (const [name, preset] of Object.entries(PRESETS)) {
+      for (const scheme of ["light", "dark"] as const) {
+        const t = scheme === "light" ? { ...light, ...preset.tokens } : { ...light, ...dark, ...preset.tokens, ...preset.dark };
+        const fg = t["--ga-muted"]!;
+        const bg = t["--ga-bg"]!;
+        expect(fg, `${name} ${scheme} muted`).toMatch(/^#[0-9a-f]{6}$/i);
+        expect(bg, `${name} ${scheme} bg`).toMatch(/^#[0-9a-f]{6}$/i);
+        expect(ratio(fg, bg), `${name} ${scheme}: ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 });
 
@@ -336,7 +365,7 @@ describe("theme resolution", () => {
 
   it("applies the saved radius only with the default preset", () => {
     expect(themeCss(state({ radius: 0 }))).toContain("--ga-radius:0px");
-    expect(themeCss(state({ preset: "institutional", radius: 0 }))).toContain("--ga-radius:4px");
+    expect(themeCss(state({ preset: "institutional", radius: 0 }))).toContain("--ga-radius:16px");
     expect(themeCss(state({ preset: "institutional", radius: 0 }))).not.toContain("--ga-radius:0px");
   });
 

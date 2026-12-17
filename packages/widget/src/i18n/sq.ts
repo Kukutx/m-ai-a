@@ -8,6 +8,7 @@ export default {
   resumeQuestion: "Dëshironi ta vazhdoni bisedën e mëparshme?",
   resumeContinue: "Vazhdo",
   resumePrevious: "Vazhdo bisedën e mëparshme",
+  toLatest: "Shko te mesazhi më i fundit",
   resumeFirst: "Për të bashkëngjitur një skedar, zgjidhni fillimisht «{continue}» ose «{new}».",
   clearChat: "Fshi bisedën",
   chatCleared: "Biseda u fshi nga kjo pajisje.",

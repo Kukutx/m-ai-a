@@ -7,6 +7,7 @@ export default {
   resumeQuestion: "Quer continuar a conversa anterior?",
   resumeContinue: "Continuar",
   resumePrevious: "Continuar a conversa anterior",
+  toLatest: "Ir para a mensagem mais recente",
   resumeFirst: "Para anexar um arquivo, escolha primeiro “{continue}” ou “{new}”.",
   clearChat: "Apagar conversa",
   chatCleared: "Conversa apagada deste dispositivo.",

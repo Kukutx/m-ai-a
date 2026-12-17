@@ -7,6 +7,7 @@ export default {
   resumeQuestion: "前回の会話を続けますか？",
   resumeContinue: "続ける",
   resumePrevious: "前回の会話を続ける",
+  toLatest: "最新のメッセージへ移動",
   resumeFirst: "ファイルを添付するには、先に「{continue}」か「{new}」を選んでください。",
   clearChat: "会話を削除",
   chatCleared: "この端末から会話を削除しました。",

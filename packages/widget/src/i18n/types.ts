@@ -10,6 +10,8 @@ export interface Strings {
   resumeContinue: string;
   /** On the start screen after an open left a conversation for a new one (1.0.54): back to it. */
   resumePrevious: string;
+  /** The round button to the newest content, while it is out of view (1.0.54). */
+  toLatest: string;
   /** A file pasted or dropped while the question whether to continue shows: choose first; {continue} and {new} are the buttons. */
   resumeFirst: string;
   /** The menu item that deletes the conversation from this device (1.0.50), and what is read out after. */

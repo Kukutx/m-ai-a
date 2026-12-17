@@ -8,6 +8,7 @@ export default {
   resumeQuestion: "هل تريد متابعة المحادثة السابقة؟",
   resumeContinue: "متابعة",
   resumePrevious: "متابعة المحادثة السابقة",
+  toLatest: "الانتقال إلى أحدث رسالة",
   resumeFirst: "لإرفاق ملف، اختر أولاً «{continue}» أو «{new}».",
   clearChat: "حذف المحادثة",
   chatCleared: "تم حذف المحادثة من هذا الجهاز.",

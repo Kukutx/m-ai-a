@@ -8,6 +8,7 @@ export default {
   resumeQuestion: "Doriți să continuați conversația anterioară?",
   resumeContinue: "Continuați",
   resumePrevious: "Continuați conversația anterioară",
+  toLatest: "Mergeți la cel mai recent mesaj",
   resumeFirst: "Pentru a atașa un fișier, alegeți mai întâi „{continue}” sau „{new}”.",
   clearChat: "Ștergeți conversația",
   chatCleared: "Conversația a fost ștearsă de pe acest dispozitiv.",

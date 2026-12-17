@@ -266,7 +266,7 @@ export class Composer {
 
   /** The widget's settings: footer notice, dictation, attachments. */
   configure() {
-    this.renderDisclaimer();
+    this.syncNotice();
     this.d.ack.render();
     this.micBtn.hidden = !(this.d.env.cfg?.features.voice && speechRecognition());
     this.syncAttach();
@@ -283,14 +283,18 @@ export class Composer {
     this.syncSendButton();
   }
 
-  /** The footer notice, and the privacy link next to it. */
-  private renderDisclaimer() {
+  /**
+   * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
+   * goes (they answer, not the AI); it comes back when the assistant does (1.0.54). After the first answer CSS keeps both
+   * on one line, the notice cut short (its whole text is still read out).
+   */
+  syncNotice() {
     const { cfg, t } = this.d.env;
     // Not set in the console: the widget's own notice, in the visitor's language.
-    const text = cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
+    const text = this.d.chat.human.mode === "human" ? "" : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
     this.disclaimer.replaceChildren();
-    if (text) this.disclaimer.append(text);
+    if (text) this.disclaimer.append(h("span", { class: "ga-disclaimer-text", title: text, text }));
     if (privacy) {
       if (text) this.disclaimer.append(" ");
       this.disclaimer.append(link(t, privacy, "inline", {}, t.privacy));

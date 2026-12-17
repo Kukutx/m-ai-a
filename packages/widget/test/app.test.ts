@@ -1564,6 +1564,47 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     expect(w.$<HTMLTextAreaElement>(".ga-input")!.placeholder).toBe(personPlaceholder(IT, "Maria Rossi"));
   });
 
+  it("while a person has the conversation the AI notice goes, and comes back with the assistant (1.0.54)", async () => {
+    const { follows, route } = unasked();
+    const w = mount(undefined, {}, route);
+    w.handle.open();
+    await until(() => w.$(".ga-msg-user") && follows.length === 1);
+    expect(w.$(".ga-disclaimer-text")).not.toBeNull();
+    follows[0]!.push(takeover(8) + frame(9, "message.created", { message: reply }));
+    await until(() => w.$(".ga-subtitle")!.textContent === joined);
+    await until(() => w.$(".ga-disclaimer-text") === null);
+    // Handed back to the assistant: the notice again.
+    follows[0]!.push(
+      frame(10, "conversation.updated", { conversation: { id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, handoffRequestedAt: OLD, handoffEnded: "released", mode: "assistant", agentName: null } }),
+    );
+    await until(() => w.$(".ga-disclaimer-text") !== null);
+  });
+
+  it("a round button goes to the newest content while it is out of view, named in the visitor's language (1.0.54)", async () => {
+    const { follows, route } = unasked();
+    const w = mount(undefined, {}, route);
+    w.handle.open();
+    await until(() => w.$(".ga-msg-user") && follows.length === 1);
+    const body = w.$(".ga-body")!;
+    const btn = w.$<HTMLButtonElement>(".ga-to-latest")!;
+    let top = 0;
+    Object.defineProperty(body, "scrollHeight", { get: () => 1000, configurable: true });
+    Object.defineProperty(body, "clientHeight", { get: () => 300, configurable: true });
+    Object.defineProperty(body, "scrollTop", { get: () => top, set: (v: number) => (top = v), configurable: true });
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => !btn.hidden);
+    expect(btn.getAttribute("aria-label")).toBe(IT.toLatest);
+    btn.click();
+    expect(top).toBe(1000);
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => btn.hidden);
+    // Less than a line below: no button.
+    top = 640;
+    body.dispatchEvent(new Event("scroll"));
+    await tick();
+    expect(btn.hidden).toBe(true);
+  });
+
   it("closing the chat stops following; opening it again picks up what came meanwhile", async () => {
     // The second follow: the take-over made while the chat was closed.
     const { follows, route } = unasked((n) => (n === 1 ? takeover(8) : ""));
