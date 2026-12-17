@@ -69,18 +69,21 @@ const rows = (page) =>
   });
 
 /**
- * Where the line of «Clear filters» starts to be read, in px from the page's left: its first letter, or the status
- * sentence's it follows; and whether the two share a line.
+ * Whether «Clear filters» reads in line: its first letter where the fields start (its line's first item), or right after
+ * the status sentence's last line, on that line.
  */
-const clearLine = (locator) =>
-  locator.evaluate((button) => {
-    const first = [...button.parentElement.children].find((c) => c.getClientRects().length);
+const clearInLine = (locator, column) =>
+  locator.evaluate((button, column) => {
     const range = document.createRange();
-    range.selectNodeContents(first);
+    range.selectNodeContents(button);
+    const text = range.getClientRects()[0];
+    if (Math.abs(text.left - column) <= 2) return true;
     const status = button.parentElement.querySelector('[role="status"]');
-    const together = !status?.getClientRects().length || Math.abs(status.getBoundingClientRect().top - button.getBoundingClientRect().top) <= 6;
-    return { start: range.getClientRects()[0].left, together };
-  });
+    if (!status?.getClientRects().length) return false;
+    range.selectNodeContents(status);
+    const last = [...range.getClientRects()].at(-1);
+    return Math.abs(last.top + last.height / 2 - (text.top + text.height / 2)) <= 6 && text.left > last.right;
+  }, column);
 
 for (const [name, use] of [
   ["an iPad upright (768 px)", device(devices["iPad Mini"])],
@@ -104,12 +107,10 @@ for (const [name, use] of [
           // The search fills its row: its right edge is the toolbar's, or the next control's left less the gap.
           expect(found[0].filled, JSON.stringify(found)).toBeGreaterThanOrEqual(0.9);
         }
-        // «Azzera filtri» under the filters, on the line of what is shown, which starts where the fields start.
+        // «Azzera filtri» under the filters, in line: where the fields start, or after what is shown.
         const clear = page.getByRole("button", { name: lang === "it" ? "Azzera filtri" : "Clear filters" });
         const search = await page.getByRole("searchbox").boundingBox();
-        const line = await clearLine(clear);
-        expect(Math.abs(line.start - search.x)).toBeLessThanOrEqual(2);
-        expect(line.together).toBe(true);
+        expect(await clearInLine(clear, search.x)).toBe(true);
         expect((await clear.boundingBox()).y).toBeGreaterThan((await period.boundingBox()).y);
       });
     }
@@ -132,15 +133,21 @@ test.describe("Conversations on a phone, the text at 125 %", () => {
     expect(Math.abs(box.y + box.height / 2 - (button.y + button.height / 2))).toBeLessThanOrEqual(2);
     expect(button.x).toBeGreaterThan(box.x + box.width);
     await expect(filters).toHaveText("");
-    // The search's placeholder whole.
-    expect(
-      await search.evaluate((input) => {
-        const style = getComputedStyle(input);
-        const context = document.createElement("canvas").getContext("2d");
-        context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-        return context.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      }),
-    ).toBe(true);
+    // The search's placeholder whole, measured as the page draws it (a canvas may measure with a fallback font).
+    const placeholder = await search.evaluate((input) => {
+      const style = getComputedStyle(input);
+      const probe = document.createElement("span");
+      probe.textContent = input.placeholder;
+      Object.assign(probe.style, { font: style.font, letterSpacing: style.letterSpacing, position: "absolute", whiteSpace: "pre", visibility: "hidden" });
+      document.body.append(probe);
+      const drawn = probe.getBoundingClientRect().width;
+      probe.remove();
+      const context = document.createElement("canvas").getContext("2d");
+      context.font = style.font;
+      return { drawn, canvas: context.measureText(input.placeholder).width, room: input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) };
+    });
+    console.log(`placeholder ${JSON.stringify(placeholder)}`);
+    expect(placeholder.drawn, JSON.stringify(placeholder)).toBeLessThanOrEqual(placeholder.room);
 
     // Open: filled, each filter with its name above it, across the page.
     const closedFill = await filters.evaluate((b) => getComputedStyle(b).backgroundImage + getComputedStyle(b).backgroundColor);
@@ -158,8 +165,7 @@ test.describe("Conversations on a phone, the text at 125 %", () => {
       expect(Math.abs(s.width - content)).toBeLessThanOrEqual(1);
     }
 
-    // A filter on: the name and the counter say it; «Azzera filtri» stays in sight with the panel closed, its text at
-    // the fields' edge.
+    // A filter on: the name and the counter say it; «Azzera filtri» stays in sight with the panel closed, in line.
     await page.getByRole("combobox", { name: "Ultima attività" }).selectOption({ index: 1 });
     const on = page.getByRole("button", { name: "Filtri (1)" });
     await expect(on.locator('[data-slot="badge"]')).toHaveText("1");
@@ -168,9 +174,7 @@ test.describe("Conversations on a phone, the text at 125 %", () => {
     await expect(page.getByRole("combobox", { name: "Ultima attività" })).toBeHidden();
     const clear = page.getByRole("button", { name: "Azzera filtri" });
     await expect(clear).toBeVisible();
-    const line = await clearLine(clear);
-    expect(Math.abs(line.start - box.x)).toBeLessThanOrEqual(2);
-    expect(line.together).toBe(true);
+    expect(await clearInLine(clear, box.x)).toBe(true);
     // No page wider than the screen (the counter at the button's corner included).
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });

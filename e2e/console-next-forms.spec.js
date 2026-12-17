@@ -193,10 +193,15 @@ test.describe("on a phone, the text at 125 %", () => {
     const search = page.getByRole("searchbox");
     expect(
       await search.evaluate((input) => {
+        // Measured as the page draws it: a canvas may measure with a fallback font, wider than the theme's.
         const style = getComputedStyle(input);
-        const context = document.createElement("canvas").getContext("2d");
-        context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-        return context.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const probe = document.createElement("span");
+        probe.textContent = input.placeholder;
+        Object.assign(probe.style, { font: style.font, letterSpacing: style.letterSpacing, position: "absolute", whiteSpace: "pre", visibility: "hidden" });
+        document.body.append(probe);
+        const width = probe.getBoundingClientRect().width;
+        probe.remove();
+        return width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       }),
     ).toBe(true);
     const [box, button] = await Promise.all([search.boundingBox(), filters.boundingBox()]);
