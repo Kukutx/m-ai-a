@@ -739,7 +739,7 @@ export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
     const read = c.req.method === "GET" || READS_BY_POST.has(key);
     let entry: AuditInput | null = null;
     try {
-      entry = await requestEntry(c, status, async (a) => (a.targetParam ? (handlerParam(c, a.targetParam) ?? null) : null) ?? (await createdId(c.res)));
+      entry = await requestEntry(c, status, async (a) => (a.targetParam ? handlerParam(c, a.targetParam) : undefined) ?? (await createdId(c.res)));
       if (!entry) return;
       if (!read && !listed) {
         s.log.warn({ route, requestId: c.get("requestId") }, "audit log: a change recorded after it was made (the route did not record it in its transaction)");
