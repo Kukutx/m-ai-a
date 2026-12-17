@@ -235,8 +235,10 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 :host([data-ga-meta-show=hover]) :is(.ga-msg:hover,.ga-msg:focus-within,.ga-msg.ga-meta-on) .ga-meta{opacity:1}
 /* The same for the copy and rating buttons of earlier answers (as in ChatGPT and Claude): in place, so nothing moves;
    the latest answer keeps them in view. A button reached with the keyboard shows them. */
-/* Before a notice (a person took over, a request was sent) the answer keeps its actions in view: no blank row (1.0.54). */
+/* Before a notice (a person took over, a request was sent) the answer keeps its actions in view, and the notice comes
+   about 30px under them (1.0.54). */
 :host([data-ga-meta-show=hover]) .ga-msg:not(:last-child):not(:has(+.ga-msg-notice))>.ga-actions{opacity:0;pointer-events:none;transition:opacity .15s ease}
+:host([data-ga-meta-show=hover]) .ga-msg:has(+.ga-msg-notice){margin-bottom:18px}
 :host([data-ga-meta-show=hover]) :is(.ga-msg:hover,.ga-msg:focus-within,.ga-msg.ga-meta-on)>.ga-actions{opacity:1;pointer-events:auto}
 /* Notices (the visitor's choice, the office's card) have no name or time under them: close to what follows (1.0.54). */
 .ga-msg.ga-msg-notice,:host([data-ga-meta-show=hover]) .ga-msg.ga-msg-notice{margin-bottom:10px}
