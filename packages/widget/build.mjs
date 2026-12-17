@@ -352,9 +352,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // App 231 KB (2026-12-17, 1.0.54; measured 236,146 / 70,947 B gzip, 5,560 / 1,273 B more than 1.0.53's 230,586 / 69,674,
 // with under 1 KB over it): with the above, the offer of a person kept in view with its answers while it grows (a
 // ResizeObserver on the messages), the placeholder for a person without a name, :has() only under @supports.
-// App 236.5 KB (2026-12-17, 1.0.55; measured 236.2 KB, about 5.7 KB more than 231 KB's 236,146 B, little of it in gzip):
-// the institutional preset's own look as up to 1.0.53 (styles/institutional.ts), its rules under the preset's attribute.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 236.5 * 1024, look: 27.5 * 1024 };
+// App 235 KB (2026-12-17, 1.0.55; measured 240,108 / 71,882 B gzip, 3,817 / 697 B more than 231 KB's 236,291 / 71,185):
+// the institutional preset's own look (styles/institutional.ts), its rules under the preset's attribute.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 235 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

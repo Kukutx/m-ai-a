@@ -38,6 +38,7 @@ const LOOK = () => {
     title: title && { transform: title.textTransform, spacing: title.letterSpacing },
     avatar: avatar && { width: Math.round(box(avatar).width), height: Math.round(box(avatar).height), ring: cs(avatar).boxShadow, own: avatar.classList.contains("ga-avatar-own") },
     answer: content && { width: Math.round(box(content).width), column: Math.round(box(answer).width), radius: cs(content).borderTopLeftRadius, corner: cs(content).borderTopRightRadius, bg: cs(content).backgroundColor },
+    greet: $(".ga-greet > .ga-content") && { width: Math.round(box($(".ga-greet > .ga-content")).width), column: Math.round(box($(".ga-greet")).width) },
     picture: $(".ga-welcome-img") && { bottom: Math.round(box($(".ga-welcome-img")).bottom), height: Math.round(box($(".ga-welcome-img")).height), greeting: Math.round(box($(".ga-welcome h2")).top) },
     notice: $(".ga-disclaimer") && { size: cs($(".ga-disclaimer")).fontSize, text: cs($(".ga-panel")).fontSize, align: cs($(".ga-disclaimer")).textAlign },
     composerRadius: cs($(".ga-composer")).borderTopLeftRadius,
@@ -97,11 +98,14 @@ test("institutional: 4px corners, rows, full-width answer boxes, capital section
   expect(answered.answer.corner).toBe("4px");
   expect(answered.answer.bg).not.toBe("rgba(0, 0, 0, 0)");
 
-  // The header's own image: 40px, whole, no ring.
-  const own = await town.widget(page.request, { preset: "institutional", headerIconUrl: MARK }, { name: "Institutional own image" });
+  // The header's own image: 40px, whole, no ring. The greeting as the first message: a short one in a box as wide as the
+  // conversation too (a bubble would be as wide as its text), less the message picture's room.
+  const own = await town.widget(page.request, { preset: "institutional", headerIconUrl: MARK, welcomeStyle: "bubble" }, { name: "Institutional own image" });
   await open(page, own);
   await expect(page.locator(".ga-avatar.ga-avatar-own img")).toHaveAttribute("src", /./);
-  expect((await page.evaluate(LOOK)).avatar).toMatchObject({ width: 40, height: 40, ring: "none", own: true });
+  const bubbleStart = await page.evaluate(LOOK);
+  expect(bubbleStart.avatar).toMatchObject({ width: 40, height: 40, ring: "none", own: true });
+  expect(bubbleStart.greet.width).toBeGreaterThan(bubbleStart.greet.column - 48);
 });
 
 test("the default preset keeps its own look beside it: round corners, cards, answers in bubbles", async ({ page }) => {
