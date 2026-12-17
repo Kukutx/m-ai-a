@@ -353,6 +353,10 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-head-rest .ib-buttons{justify-content:flex-start}
   .ib-head-rest .btn{white-space:normal;text-align:center}
   .ib-head-info{padding:8px 12px 10px}
+  /* Who asks and where from take the whole width; «Show all» goes beside the wait, under them, so a short channel and
+     assistant are not cut for its sake (inbox.js measures the parts it holds). */
+  .ib-head-lines{display:contents}
+  .ib-head-info>.ib-head-lines>.ib-head-meta{grid-column:1/-1}
   .ib-head>.chan-bar-slot{padding:0 12px 10px}
   .ib-thread{max-height:none;overflow:visible;border-top:1px solid var(--border)}
   .ib-msg{max-width:92%}
