@@ -10,6 +10,12 @@
 
 ## Per i clienti
 
-- Le risposte che citano soltanto le fonti non si interrompono più dopo «art.», «n.» o «D.Lgs.»: il brano finisce alla fine di una frase.
-- La ricerca non tiene più conto delle parole di cortesia e di riempimento («buongiorno», «allora», «volevo sapere»), così una domanda scritta per esteso trova la pagina giusta.
-- Nelle Analisi, una risposta che dice che le fonti non contengono quanto chiesto conta tra le domande senza risposta, anche quando cita una pagina.
+### Modifiche
+
+- **La ricerca non tiene più conto delle parole di cortesia e di riempimento.** «Buongiorno», «allora», «volevo sapere» e simili non contano più, così una domanda scritta per esteso trova la pagina giusta.
+- **Il testo «nessun risultato» parla delle fonti, non di una documentazione o di un team di assistenza.** In inglese, tedesco, spagnolo, francese, portoghese, giapponese e cinese, come già in italiano.
+
+### Correzioni
+
+- **Le risposte che citano soltanto le fonti non si interrompono più dopo «art.», «n.» o «D.Lgs.».** Il brano finisce alla fine di una frase.
+- **Nelle Analisi, una risposta che dice che le fonti non contengono quanto chiesto conta tra le domande senza risposta, anche quando cita una pagina.**
