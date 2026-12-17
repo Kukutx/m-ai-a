@@ -3628,8 +3628,23 @@ describe("a calm panel (1.0.50)", () => {
     const parts = [...w.$(".ga-msg-assistant")!.children].map((e) => e.className.split(" ")[0]).filter((c) => c != "ga-sr");
     expect(parts.slice(parts.indexOf("ga-content"))).toEqual(["ga-content", "ga-sources", "ga-actions", "ga-followups"]);
     expect(w.$(".ga-msg-assistant .ga-actions > .ga-icon-btn + .ga-meta:last-child")).not.toBeNull();
-    // Not with :has(), which the browsers the widget is built for (chrome90, firefox90, safari15) do not know.
-    expect(STYLES).not.toContain(":has(");
+    // Not with :has() outside `@supports selector(:has(a))`: the browsers the widget is built for (chrome90, firefox90,
+    // safari15) do not know it, and drop a whole rule with it.
+    const bare = (css: string) => {
+      let out = "";
+      let i = 0;
+      for (let at; (at = css.indexOf("@supports selector(:has(", i)) >= 0; ) {
+        out += css.slice(i, at);
+        let depth = 0;
+        let j = css.indexOf("{", at);
+        for (; j < css.length; j++) if (css[j] === "{") depth++;
+        else if (css[j] === "}" && --depth === 0) break;
+        i = j + 1;
+      }
+      return out + css.slice(i);
+    };
+    expect(STYLES).toContain(":has(");
+    expect(bare(STYLES)).not.toContain(":has(");
     // The pointer shows the line and the buttons only where it can hover; on touch screens the tap alone does.
     expect(STYLES).not.toMatch(/^[^@\n]*\.ga-msg:hover/m);
     w.handle.destroy();

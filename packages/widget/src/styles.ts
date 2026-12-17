@@ -257,12 +257,16 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 @media (hover:hover){:host([data-ga-meta-show=hover]) .ga-body:not(.ga-touch) .ga-msg:hover .ga-meta{opacity:1;pointer-events:auto}}
 /* The same for the copy and rating buttons of earlier answers (as in ChatGPT and Claude): in place, so nothing moves;
    the latest answer keeps them in view. A button reached with the keyboard shows them. */
-/* Before a notice (a person took over, a request was sent) the answer keeps its actions in view, and the notice comes
-   about 30px under them (1.0.54). */
-:host([data-ga-meta-show=hover]) .ga-msg:not(:last-child):not(:has(+.ga-msg-notice))>.ga-actions{opacity:0;pointer-events:none;transition:opacity .15s ease}
-:host([data-ga-meta-show=hover]) .ga-msg:has(+.ga-msg-notice){margin-bottom:18px}
+:host([data-ga-meta-show=hover]) .ga-msg:not(:last-child)>.ga-actions{opacity:0;pointer-events:none;transition:opacity .15s ease}
 :host([data-ga-meta-show=hover]) :is(.ga-msg:focus-within,.ga-msg.ga-meta-on)>.ga-actions{opacity:1;pointer-events:auto}
 @media (hover:hover){:host([data-ga-meta-show=hover]) .ga-body:not(.ga-touch) .ga-msg:hover>.ga-actions{opacity:1;pointer-events:auto}}
+/* Before a notice (a person took over, a request was sent) the answer keeps its actions in view, and the notice comes
+   about 30px under them (1.0.54). Only where the has selector is known: elsewhere (Chrome before 105, Firefox before 121, Safari
+   before 15.4) a rule with it would be dropped whole, so the rule above, which hides earlier answers' buttons, has none. */
+@supports selector(:has(a)){
+:host([data-ga-meta-show=hover]) .ga-msg:has(+.ga-msg-notice)>.ga-actions{opacity:1;pointer-events:auto}
+:host([data-ga-meta-show=hover]) .ga-msg:has(+.ga-msg-notice){margin-bottom:18px}
+}
 /* Notices (the visitor's choice, the office's card) have no name or time under them: close to what follows (1.0.54). */
 .ga-msg.ga-msg-notice,:host([data-ga-meta-show=hover]) .ga-msg.ga-msg-notice{margin-bottom:10px}
 /* Under the question whether to continue (1.0.50): the greeting only, the quick replies once the visitor chose. */
