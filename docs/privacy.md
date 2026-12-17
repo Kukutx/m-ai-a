@@ -211,19 +211,28 @@ strictly necessary rather than asking for consent; check with your own policy.
 A conversation stays on the device as the widget's storage says (above). What a later opening shows is set per widget
 (*Widgets → Edit*, `theme.resumeConversation` and `theme.resumeAfterMinutes`, 1.0.50), for computers that several people use:
 
-- `ask` (the default): an opening of the chat, by the visitor or by the page itself (then without taking the focus),
-  first shows "Continue your previous conversation?" with **Continue** and **New chat**, and nothing of the
-  conversation, which is not read from the server until **Continue** (also not for the paused screen, nor while the
-  settings are read again). A reload or another page while the question is on screen asks again. **New chat**, or a
-  question asked instead, starts a new conversation, as the menu's **New chat** does. Not asked: on the next pages of a
-  tab that had the chat open (another tab, or a tab closed with the chat open, is asked); while another tab of this
-  browser shows that conversation in the same widget's open chat (it is in view there anyway; not History, Help or
-  another screen: before asking, the tabs are asked through a `BroadcastChannel` named after the widget, with only the
-  conversation id, and a tab still deciding does not answer; no answer within 150 ms, or no `BroadcastChannel`, asks);
-  and for a conversation the visitor chose to keep on the device (**Keep for 7 days**, whose notice says that anyone
-  using the browser can open it). Until the chat has decided, the message box is out of reach, and a question sent
-  meanwhile waits, then starts a new conversation if the visitor is asked.
-- `continue`: the conversation shows at once, as before 1.0.50. `new`: such an opening starts a new one.
+- `new` (the default since 1.0.54): an opening of the chat starts a new conversation, as the menu's **New chat** does,
+  and shows nothing of the last one, which stays in the menu's **History** in this browser (as in chat apps: each time
+  the visitor closes the chat and opens it again, it starts afresh; with History off, only `ask` leads back to it). The
+  start screen then has one quiet line, **Continue the previous conversation**, which opens it again as History does:
+  it names nothing of the conversation, and goes once the visitor asks something or starts a new chat. Not while a person on the team handles the
+  conversation or a request for one is open: then it shows. Not on the next pages of a tab that had the chat open, nor
+  while another tab of this browser shows that conversation in the same widget's open chat, nor for a conversation
+  kept on the device (the same exceptions as `ask`, below): then it shows.
+- `ask` (the default from 1.0.50 to 1.0.53): an opening of the chat, by the visitor or by the page itself (then without
+  taking the focus), first shows "Continue your previous conversation?" with **Continue** and **New chat** under the
+  greeting, and nothing of the conversation, which is not read from the server until **Continue** (also not for the
+  paused screen, nor while the settings are read again); the suggested questions and links come once the visitor
+  chose. A reload or another page while the question is on screen asks again. **New chat**, or a question asked
+  instead, starts a new conversation, as the menu's **New chat** does. Not asked: on the next pages of a tab that had
+  the chat open (another tab, or a tab closed with the chat open, is asked); while another tab of this browser shows
+  that conversation in the same widget's open chat (it is in view there anyway; not History, Help or another screen:
+  before asking, the tabs are asked through a `BroadcastChannel` named after the widget, with only the conversation
+  id, and a tab still deciding does not answer; no answer within 150 ms, or no `BroadcastChannel`, asks); and for a
+  conversation the visitor chose to keep on the device (**Keep for 7 days**, whose notice says that anyone using the
+  browser can open it). Until the chat has decided, the message box is out of reach, and a question sent meanwhile
+  waits, then starts a new conversation if the visitor is asked.
+- `continue`: the conversation shows at once, as before 1.0.50.
 - `resumeAfterMinutes` (30 when absent, 0 never, at most 1,440): a conversation left alone longer starts new at the next
   opening without asking, whatever the setting, unless a person on the team is handling it or a request for one is open.
 - The chat's menu has **Delete conversation**, which removes the open conversation from this device at any time: it is

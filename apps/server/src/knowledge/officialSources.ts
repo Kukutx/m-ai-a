@@ -228,6 +228,23 @@ export function embeddingScorer(model: EmbeddingModel | null): MeaningScorer | u
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S*$/, "")}…` : s);
 
+const LIST_ITEM = /^\s*(?:[-*+•]|\d{1,3}[.)])\s+\S/u;
+/** A longer line ending in ":" is not carried: a passage grows by at most this. */
+const LEAD_IN_CHARS = 200;
+
+/**
+ * The line that introduces a list («Per chi lavora all'estero, la domanda deve essere:») when the cut between two
+ * passages of one section of a page left it at the end of the first and the list at the start of the next: carried to
+ * the top of the next, so its items keep who or what they are for. Null for anything else.
+ */
+export function leadInOf(previous: { heading: string | null; content: string } | undefined, passage: { heading: string | null; content: string }): string | null {
+  if (!previous || previous.heading !== passage.heading) return null;
+  const first = passage.content.split("\n").find((l) => l.trim());
+  if (!first || !LIST_ITEM.test(first)) return null;
+  const last = previous.content.trimEnd().split("\n").at(-1)?.trim() ?? "";
+  return last.length > 1 && last.length <= LEAD_IN_CHARS && last.endsWith(":") ? last : null;
+}
+
 /**
  * The passages of the pages a search found that fit the query, best first (at most OFFICIAL_LIMITS.passages, and
  * OFFICIAL_LIMITS.perPage of one page), numbered 0: the caller numbers them after the sources it has. With `meaning`
@@ -260,7 +277,7 @@ export async function officialPassages(
       return { url: final, title: text.title?.trim() || p.title || shownHost(final.hostname), doc: text };
     }),
   );
-  type Candidate = { url: URL; title: string; doc: { published?: string | null; modified?: string | null }; heading: string | null; content: string; fit: number; whole: boolean };
+  type Candidate = { url: URL; title: string; doc: { published?: string | null; modified?: string | null }; heading: string | null; content: string; leadIn: string | null; fit: number; whole: boolean };
   const candidates: Candidate[] = [];
   read_.forEach((r, i) => {
     if (r.status === "rejected") return o.onSkip?.(pages[i]!.url.href, r.reason);
@@ -268,9 +285,10 @@ export async function officialPassages(
     if (!doc.text.trim()) return o.onSkip?.(url.href, "no text");
     // Short or long by its whole text: a long page with many small sections is not given as a short one.
     const whole = doc.text.length <= OFFICIAL_LIMITS.wholePage;
-    const all = chunkText(doc.text, title).map((c, at) => ({ c, at, fit: fit(query, title, c.heading, c.content) }));
+    const chunks = chunkText(doc.text, title);
+    const all = chunks.map((c, at) => ({ c, at, leadIn: leadInOf(chunks[at - 1], c), fit: fit(query, title, c.heading, c.content) }));
     const kept = whole ? all : [...all].sort((a, b) => b.fit - a.fit || a.at - b.at).slice(0, OFFICIAL_LIMITS.compared).sort((a, b) => a.at - b.at);
-    for (const { c, fit: f } of kept) candidates.push({ url, title, doc, heading: c.heading, content: c.content, fit: f, whole });
+    for (const { c, leadIn, fit: f } of kept) candidates.push({ url, title, doc, heading: c.heading, content: c.content, leadIn, fit: f, whole });
   });
   let similar: number[] | null = null;
   if (o.meaning && candidates.length) {
@@ -311,7 +329,8 @@ export async function officialPassages(
     }
     for (const x of chosen) {
       const c = candidates[x.i]!;
-      const content = clip(x.content, OFFICIAL_LIMITS.passageChars);
+      // A list's lead-in left in the passage before goes first; the passage is cut from its end, never the lead-in.
+      const content = clip(c.leadIn ? `${c.leadIn}\n${x.content}` : x.content, OFFICIAL_LIMITS.passageChars);
       if (found.length >= OFFICIAL_LIMITS.passages || chars + content.length > OFFICIAL_LIMITS.chars) break;
       chars += content.length;
       found.push({

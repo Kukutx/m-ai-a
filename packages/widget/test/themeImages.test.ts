@@ -281,16 +281,17 @@ describe("the picture beside the assistant's answers (messageIconUrl)", () => {
   });
 });
 
-describe("the picture above the greeting (welcomeImageUrl)", () => {
-  it("shows above the greeting, decorative, with its size kept while it loads", async () => {
+describe("the picture beside the greeting (welcomeImageUrl)", () => {
+  it("shows beside the greeting (1.0.54), decorative, with its size kept while it loads", async () => {
     const picture = url("mascot-320.png");
     const w = mount({ welcomeImageUrl: picture });
     await opened(w);
-    const img = w.$<HTMLImageElement>(".ga-welcome > img.ga-welcome-img")!;
+    const img = w.$<HTMLImageElement>(".ga-welcome > .ga-hello > img.ga-welcome-img")!;
     expect(img.getAttribute("src")).toBe(picture);
     expect(img.getAttribute("alt")).toBe("");
-    expect([img.width, img.height]).toEqual([96, 96]);
-    expect(img.nextElementSibling!.tagName).toBe("H2");
+    expect([img.width, img.height]).toEqual([56, 56]);
+    expect(img.nextElementSibling!.matches(".ga-hello-text")).toBe(true);
+    expect(img.nextElementSibling!.firstElementChild!.tagName).toBe("H2");
   });
 
   it("unset, or at an address it may not show: the start screen as before", async () => {
@@ -298,7 +299,8 @@ describe("the picture above the greeting (welcomeImageUrl)", () => {
       const w = mount(theme);
       await opened(w);
       expect(w.$(".ga-welcome-img")).toBeNull();
-      expect(w.$(".ga-welcome")!.firstElementChild!.tagName).toBe("H2");
+      expect(w.$(".ga-welcome > .ga-hello")!.firstElementChild!.matches(".ga-hello-text")).toBe(true);
+      expect(w.$(".ga-hello-text")!.firstElementChild!.tagName).toBe("H2");
     }
   });
 
@@ -345,14 +347,16 @@ describe("an SVG made to take the site's colour (its styles read --maia-colore o
     return decodeURIComponent(src.slice(src.indexOf(",") + 1));
   };
 
-  it("sits straight on a header in the accent (1.0.52), in the header's text colour, with no disc behind it", () => {
+  it("stands on a round disc in the panel's colour in the header (1.0.54), so it keeps the accent on a header in the accent", () => {
     const css = STYLES.replace(/\/\*[\s\S]*?\*\//g, "");
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => [sel!.trim(), body!] as const);
     for (const [sel, body] of rules.filter(([sel]) => sel.includes(".ga-in-accent"))) expect(`${sel}{${body}}`).not.toMatch(/(^|[{;])\s*(background|padding)\s*:/);
-    expect(rules).toContainEqual([":host([data-ga-header=solid]) .ga-avatar-own .ga-look-img", "--ga-mark-colour:var(--ga-header-fg)"]);
+    expect(rules.find(([sel]) => sel === ":host([data-ga-header=solid]) .ga-avatar.ga-avatar-img")?.[1]).toContain("background:var(--ga-bg)");
+    expect(rules.find(([sel]) => sel === ".ga-avatar.ga-avatar-img")?.[1]).toMatch(/border-radius:var\(--ga-avatar-radius\)/);
+    expect(css).not.toContain("--ga-mark-colour:var(--ga-header-fg)");
   });
 
-  it("is drawn in the header's text colour in a header in the accent, and in the accent beside answers", async () => {
+  it("takes --ga-mark-colour set on the header's picture (a host page's own), and the accent beside answers", async () => {
     headerMarkNow = "#ffffff";
     const header = onApi("mark.svg");
     files.set(header, { type: SVG, body: mark() });
