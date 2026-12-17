@@ -825,7 +825,7 @@ export class RunExecutor {
       }
       let memory: ModelText[] | undefined;
       if (memoryRows && !blocked) {
-        const mem = memorySession(sql, { tenantId: job.tenantId, subjectId: job.subject.id, conversationId: job.conversationId, redact: a.redact_pii, rows: await memoryRows });
+        const mem = memorySession(sql, { tenantId: job.tenantId, subjectId: job.subject.id, conversationId: job.conversationId, redact: a.redact_pii, rows: await memoryRows, title: t.memoryStep });
         memory = mem.facts;
         for (const t of mem.tools) if (!tools.has(t.def.name)) tools.set(t.def.name, t);
       }

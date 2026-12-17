@@ -34,6 +34,7 @@ export default {
     pageStep: "ページを確認中",
     handoffStep: "担当者に連絡中",
     playbookStep: "手順を確認中",
+    memoryStep: "記憶を更新しました",
     officialStep: "公式サイトを確認しています",
     officialNotOnSite: "この情報はサイトに掲載されていません。サイト {source}（{link}）から引用しました。",
     lawStep: "法令を読んでいます",

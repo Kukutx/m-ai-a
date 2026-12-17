@@ -32,6 +32,7 @@ export default {
     pageStep: "正在阅读页面",
     handoffStep: "正在联系工作人员",
     playbookStep: "正在查看操作指南",
+    memoryStep: "已更新记忆",
     officialStep: "正在查阅官方网站",
     officialNotOnSite: "网站上没有这条信息，以下内容来自网站 {source}（{link}）。",
     lawStep: "正在查阅法律条文",

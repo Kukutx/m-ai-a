@@ -34,6 +34,7 @@ export default {
     pageStep: "Leximi i faqes",
     handoffStep: "Kontakt me një operator",
     playbookStep: "Konsultim i procedurës",
+    memoryStep: "Kujtesa u përditësua",
     officialStep: "Po kontrollohen faqet zyrtare",
     officialNotOnSite: "Ky informacion nuk gjendet në faqe: e kam marrë nga faqja {source} ({link}).",
     lawStep: "Po lexohet ligji",

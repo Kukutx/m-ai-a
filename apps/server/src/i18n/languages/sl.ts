@@ -34,6 +34,7 @@ export default {
     pageStep: "Branje strani",
     handoffStep: "Vzpostavljanje stika z operaterjem",
     playbookStep: "Pregled postopka",
+    memoryStep: "Spomin je posodobljen",
     officialStep: "Preverjanje uradnih spletnih mest",
     officialNotOnSite: "Te informacije ni na spletnem mestu: vzeta je s spletnega mesta {source} ({link}).",
     lawStep: "Branje predpisa",

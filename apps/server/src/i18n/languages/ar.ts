@@ -34,6 +34,7 @@ export default {
     pageStep: "قراءة الصفحة",
     handoffStep: "التواصل مع موظف",
     playbookStep: "الاطلاع على الإجراء",
+    memoryStep: "تم تحديث الذاكرة",
     officialStep: "جارٍ الاطلاع على المواقع الرسمية",
     officialNotOnSite: "هذه المعلومة غير موجودة على الموقع: أخذتها من الموقع {source} ({link}).",
     lawStep: "جارٍ قراءة نص القانون",

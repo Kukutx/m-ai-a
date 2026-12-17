@@ -41,13 +41,15 @@ export interface Messages {
   teamName: string;
   /**
    * The steps shown while an answer is prepared, sent as each tool's title (tool.started) in the answer's language: the
-   * search of the sources, a whole page read, a person contacted, a playbook read. The widget shows its own texts for
-   * these (its stepSearch…), in its language; other clients and the transcripts get these.
+   * search of the sources, a whole page read, a person contacted, a playbook read, a fact remembered or forgotten (the
+   * widget's own memoryUpdated text). The widget shows its own texts for these (its stepSearch…), in its language;
+   * other clients and the transcripts get these.
    */
   searchStep: string;
   pageStep: string;
   handoffStep: string;
   playbookStep: string;
+  memoryStep: string;
   /** The step shown while the official-sites search runs (1.0.50; the widget shows its own stepOfficial since 1.0.55). */
   officialStep: string;
   /**

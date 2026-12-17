@@ -740,9 +740,10 @@ describe("how the model sees and cites them", () => {
       expect(note, l).toContain(`and {link} ${OFFICIAL_LINK}. ${OFFICIAL_CITE} `);
       expect(note, l).not.toContain("the page's address as a Markdown link");
     }
-    expect(OFFICIAL_LINK).toBe(
-      "a Markdown link to that page whose text is the page's name, as its title attribute gives it (in the language of your answer), never its address: e.g. [Electronic identity card](https://…)",
-    );
+    // Told to write the name in the answer's language, with an example, an Italian answer named an English page in
+    // Italian, and another copied the example: the passage's title, word for word, and no example to copy.
+    expect(OFFICIAL_LINK).toBe("a Markdown link to that page whose text is the passage's title attribute, word for word: never its address, nor a name of your own or a translation");
+    expect(officialNote("it")).not.toMatch(/e\.g\. \[[A-Z]/);
     expect(OFFICIAL_CITE).toMatch(/^That sentence does not replace the citations: cite the passages you use with their index numbers \(e\.g\. \[12\]\), as for any source, /);
     expect(OFFICIAL_CITE).toContain("every paragraph or list with facts from them carries the number of the passage they come from");
     const rule = buildSystemPrompt({ assistantName: "Comune", instructions: "", groundedOnly: true, tools: { search: true, handoff: false, actions: false, official: true } });

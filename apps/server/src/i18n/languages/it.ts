@@ -34,6 +34,7 @@ export default {
     pageStep: "Lettura della pagina",
     handoffStep: "Contatto con un operatore",
     playbookStep: "Consultazione della procedura",
+    memoryStep: "Memoria aggiornata",
     officialStep: "Consultazione dei siti istituzionali",
     officialNotOnSite: "Questa informazione non è presente nel sito: l'ho presa dal sito {source} ({link}).",
     lawStep: "Lettura della norma",

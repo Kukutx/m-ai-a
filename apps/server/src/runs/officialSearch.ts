@@ -213,10 +213,13 @@ export async function takeOfficialSearch(sql: Tx, tenantId: string, assistantId:
 
 /**
  * {link} in the clause: the page under its own name. Told only «the page's address as a Markdown link», models wrote
- * the address as the link's text ([https://…](https://…)).
+ * the address as the link's text ([https://…](https://…)). Told to write the name in the answer's language, with an
+ * example, an Italian answer linked an English page as «Rilascio e rinnovo in Italia» (a name the page does not have)
+ * and another copied the example («Electronic identity card»): the text is the title the passage carries (the
+ * website's name when the page has none), word for word.
  */
 export const OFFICIAL_LINK =
-  "a Markdown link to that page whose text is the page's name, as its title attribute gives it (in the language of your answer), never its address: e.g. [Electronic identity card](https://…)";
+  "a Markdown link to that page whose text is the passage's title attribute, word for word: never its address, nor a name of your own or a translation";
 
 /**
  * The clause names the website; the facts still carry their passages' numbers. Without this, answers whose facts all
