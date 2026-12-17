@@ -167,7 +167,7 @@ function mcpForm(x) {
             };
             if (f.headers.value.trim()) body.headers = parseJson(f.headers.value, f.headers);
             // An edit goes with the revision the form started from (see savedMeanwhile).
-            const saved = x ? await savedMeanwhile("PATCH", `/mcp-servers/${x.id}`, body, (rev ??= { revision: x.revision }), {}, msg) : await api("POST", "/mcp-servers", body);
+            const saved = x ? await savedMeanwhile("PATCH", `/mcp-servers/${x.id}`, body, (rev ??= { revision: x.revision }), { ask: tx("Someone else saved this MCP server meanwhile. To see their changes, close this window and open the MCP server again. If you save now, your version replaces theirs."), notSaved: tx("Not saved. To see their changes, close this window and open the MCP server again.") }, msg) : await api("POST", "/mcp-servers", body);
             if (!saved) return;
             if (saved.lastError) {
               // Saved: from now on this form changes that server, and the list behind shows it.

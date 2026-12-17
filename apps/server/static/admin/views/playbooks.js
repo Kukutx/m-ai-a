@@ -89,7 +89,7 @@ function playbookForm(x) {
           const body = { name: f.name.value.trim(), title: f.title.value.trim(), description: f.description.value.trim(), instructions: f.instructions.value.trim(), enabled: f.enabled.checked };
           try {
             // An edit goes with the revision the form started from (see savedMeanwhile).
-            if (x ? !(await savedMeanwhile("PATCH", `/playbooks/${x.id}`, body, rev, {}, msg)) : !(await api("POST", "/playbooks", body))) return;
+            if (x ? !(await savedMeanwhile("PATCH", `/playbooks/${x.id}`, body, rev, { ask: tx("Someone else saved this playbook meanwhile. To see their changes, close this window and open the playbook again. If you save now, your version replaces theirs."), notSaved: tx("Not saved. To see their changes, close this window and open the playbook again.") }, msg)) : !(await api("POST", "/playbooks", body))) return;
             saved();
             dlg.close();
             route();

@@ -7,7 +7,7 @@ import { LANG, LANGS, tx } from "../lib/i18n.js";
 import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
 import { onIdentityChange } from "../lib/session.js";
-import { announce, api, busy, busySubmit, confirmAction, errorNotice, field, h, icon, modal, notice, present, safely, savedMeanwhile } from "../lib/ui.js";
+import { announce, api, busy, busySubmit, confirmAction, errorNotice, field, guardUnsaved, h, icon, modal, notice, present, safely, savedMeanwhile } from "../lib/ui.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
 export const VARIABLES = () => [["{operator}", tx("your name, as visitors see it")]];
@@ -207,8 +207,9 @@ function replyForm(r, onSaved) {
           try {
             // An edit goes with the revision the form started from (see savedMeanwhile).
             if (r) {
-              if (!(await savedMeanwhile("PATCH", `/saved-replies/${encodeURIComponent(r.id)}`, data, rev, {}, out))) return;
+              if (!(await savedMeanwhile("PATCH", `/saved-replies/${encodeURIComponent(r.id)}`, data, rev, { ask: tx("Someone else saved this quick reply meanwhile. To see their changes, close this window and open the quick reply again. If you save now, your version replaces theirs."), notSaved: tx("Not saved. To see their changes, close this window and open the quick reply again.") }, out))) return;
             } else await api("POST", "/saved-replies", { ...data, personal: personal.checked });
+            saved();
             forget();
             onSaved();
           } catch (err) {
@@ -228,6 +229,8 @@ function replyForm(r, onSaved) {
     out,
     h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: r ? tx("Save") : tx("Add") })),
   );
+  // Closed with changes typed and not saved, the dialog asks first, as the other forms do.
+  const saved = guardUnsaved(form);
   return form;
 }
 

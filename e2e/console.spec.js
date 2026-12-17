@@ -441,9 +441,9 @@ test("a widget form saved after someone else saved the widget asks first, as the
     await mine.locator('[name="texts.it.subtitle"]').fill("Assistenza");
     await mine.getByRole("button", { name: "Save" }).click();
     const ask = page.locator("dialog[open]").last();
-    await expect(ask).toContainText("Someone else saved this widget meanwhile: reload to see their changes.");
+    await expect(ask).toContainText("Someone else saved this widget meanwhile. To see their changes, close this window and open the widget again.");
     await ask.getByRole("button", { name: "Cancel" }).click();
-    await expect(mine.getByText("Not saved. To see the other changes, close this window and open the widget again.")).toBeVisible();
+    await expect(mine.getByText("Not saved. To see their changes, close this window and open the widget again.")).toBeVisible();
     expect(await saved()).toEqual({ subtitle: "Aiuto", privacyUrl: corrected });
     // As the message says: closed and opened again from the same page, the form shows the correction, and keeps it.
     await mine.getByRole("button", { name: "Close" }).click();
@@ -500,7 +500,7 @@ test("the assistant form opens with what someone else saved after the page loade
     await again.locator('[name="name"]').fill(`${first.name} renamed`);
     await again.getByRole("button", { name: "Save" }).click();
     await page.locator("dialog[open]").last().getByRole("button", { name: "Cancel" }).click();
-    await expect(again.getByText("Not saved. To see the other changes, close this window and open the assistant again.")).toBeVisible();
+    await expect(again.getByText("Not saved. To see their changes, close this window and open the assistant again.")).toBeVisible();
     expect((await adminApi(page, "GET", `/assistants/${first.id}`)).name).toBe(first.name);
     await again.getByRole("button", { name: "Close" }).click();
     await page.locator("dialog[open]").last().getByRole("button", { name: "Leave without saving" }).click();

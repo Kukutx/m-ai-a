@@ -717,7 +717,7 @@ function sourceEdit(s) {
             const body = { name: f.name.value.trim(), description: f.description.value.trim() || null, access: csv(f.access.value) };
             if (crawled) Object.assign(body, { url: f.url.value.trim(), maxPages: Number(f.maxPages.value), syncIntervalHours: Number(f.sync.value) || null });
             if (apiBox) body[s.type === "suggestions" ? "feed" : "config"] = apiBox.value();
-            if (!(await savedMeanwhile("PATCH", `/sources/${s.id}`, body, rev, {}, msg))) return;
+            if (!(await savedMeanwhile("PATCH", `/sources/${s.id}`, body, rev, { ask: tx("Someone else saved this knowledge source meanwhile. To see their changes, close this window and open the knowledge source again. If you save now, your version replaces theirs."), notSaved: tx("Not saved. To see their changes, close this window and open the knowledge source again.") }, msg))) return;
             dlg.close();
             route();
           } catch (err) {

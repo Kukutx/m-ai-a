@@ -1357,8 +1357,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
         try {
           const r = w
             ? await savedMeanwhile("PATCH", `/widgets/${w.id}`, body, base, {
-                ask: tx("Someone else saved this widget meanwhile: reload to see their changes. If you save now, your version replaces theirs."),
-                notSaved: tx("Not saved. To see the other changes, close this window and open the widget again."),
+                ask: tx("Someone else saved this widget meanwhile. To see their changes, close this window and open the widget again. If you save now, your version replaces theirs."),
+                notSaved: tx("Not saved. To see their changes, close this window and open the widget again."),
               }, msg)
             : await api("POST", "/widgets", body);
           if (!r) return;

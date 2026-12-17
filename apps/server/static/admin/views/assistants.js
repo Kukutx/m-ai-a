@@ -1,6 +1,6 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, currentPage, errorNotice, errorText, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, safely, savedMeanwhile, showError } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, currentPage, errorNotice, errorText, field, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, safely, savedMeanwhile, showError } from "../lib/ui.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -297,11 +297,13 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     const c = h("input", { type: "checkbox", name: "sourceIds", value: s.id, checked: a?.sourceIds.includes(s.id) });
     return h("label", { class: "check parts" }, c, h("span", { class: "check-name", text: s.name }), h("span", { class: "badge", text: s.access.join(", ") }));
   });
+  /** Assigned items the form has no box for that the server said no longer exist: left out of the next save. */
+  const gone = new Set();
   /** The ids ticked, and the assigned ones the form has no box for (attached since its lists were read): kept. */
   const picked = (checks, assigned = []) => {
     const boxes = checks.map((l) => l.querySelector("input"));
     const shown = new Set(boxes.map((c) => c.value));
-    return [...boxes.filter((c) => c.checked).map((c) => c.value), ...assigned.filter((id) => !shown.has(id))];
+    return [...boxes.filter((c) => c.checked).map((c) => c.value), ...assigned.filter((id) => !shown.has(id) && !gone.has(id))];
   };
   const msg = h("div");
   // A text left as the form showed it goes back as stored (a built-in or template text is stored in English,
@@ -656,8 +658,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           try {
             const out = a
               ? await savedMeanwhile("PATCH", `/assistants/${a.id}`, body, base, {
-                  ask: tx("Someone else saved this assistant meanwhile: reload to see their changes. If you save now, your version replaces theirs."),
-                  notSaved: tx("Not saved. To see the other changes, close this window and open the assistant again."),
+                  ask: tx("Someone else saved this assistant meanwhile. To see their changes, close this window and open the assistant again. If you save now, your version replaces theirs."),
+                  notSaved: tx("Not saved. To see their changes, close this window and open the assistant again."),
                 }, msg)
               : await api("POST", "/assistants", body);
             if (!out) return;
@@ -676,6 +678,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
               rerun.then(() => showReadinessIfOpen({ assistantId: out.id, page })).catch(showError);
             }
           } catch (err) {
+            for (const id of goneUnseen(err, form)) gone.add(id);
             msg.replaceChildren(errorNotice(err, form));
             // A refused value: its category is shown, and its language's tab when it is a text of another language.
             const bad = form.querySelector('[aria-invalid="true"]');
@@ -1027,10 +1030,8 @@ async function versionHistory(a, refs) {
   }
   const current = list.items[0]?.version;
   const heads = [tx("Version"), tx("Saved"), tx("Changed"), ""];
-  const msg = h("div");
   body.replaceChildren(
     h("p", { class: "muted small", text: tx("Every save is kept. Compare any version with the live one, check it with a quality test (Quality tests → Run → Version), or restore it as a new version.") }),
-    msg,
     h(
       "table",
       { class: "stacked" },
@@ -1038,8 +1039,10 @@ async function versionHistory(a, refs) {
       h(
         "tbody",
         {},
-        list.items.map((v) =>
-          h(
+        list.items.map((v) => {
+          // Said by the row's Restore button: a restore not made, and why.
+          const note = h("div", { style: "flex-basis:100%" });
+          return h(
             "tr",
             {},
             h("td", { "data-label": heads[0] }, h("strong", { text: `v${v.version}` }), v.version === current ? [" ", h("span", { class: "badge ok", text: tx("Live") })] : null),
@@ -1052,7 +1055,7 @@ async function versionHistory(a, refs) {
             ),
             h(
               "td",
-              { class: "row" },
+              { class: "row", style: "flex-wrap:wrap" },
               v.version === current ? null : h("button", { class: "btn", type: "button", text: tx("Compare"), onclick: safely(() => compareVersion(a, v.version, current, refs)) }),
               v.version === current || !canWrite
                 ? null
@@ -1066,10 +1069,10 @@ async function versionHistory(a, refs) {
                         try {
                           // Restored over the live version this history shows: one saved since is asked about first.
                           const out = await savedMeanwhile("POST", `/assistants/${a.id}/versions/${v.version}/restore`, {}, { revision: current }, {
-                            ask: tx("Someone else saved this assistant after this history was read: reload to see their changes. If you restore now, v{0} replaces their version.", v.version),
-                            notSaved: tx("Not restored. To see the other changes, close this window and open the history again."),
+                            ask: tx("Someone else saved this assistant after this history was opened. To see their changes, close the history and open it again. If you restore now, v{0} replaces their version.", v.version),
+                            notSaved: tx("Not restored. To see their changes, close the history and open it again."),
                             act: tx("Restore anyway"),
-                          }, msg);
+                          }, note);
                           if (!out) return;
                           dlg.close();
                           route();
@@ -1078,9 +1081,10 @@ async function versionHistory(a, refs) {
                         }
                       }),
                   }),
+              note,
             ),
-          ),
-        ),
+          );
+        }),
       ),
     ),
   );

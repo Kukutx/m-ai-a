@@ -38,9 +38,11 @@ test("a widget saved in another tab meanwhile: the server's refusal asks first, 
     allowConsoleError(page, /status of 409 .*\/v1\/admin\/widgets\/wgt_\w+$/);
     await mine.getByLabel("Name", { exact: true }).fill("Saved in this tab");
     await mine.getByRole("button", { name: "Save" }).click();
-    await expect(asked(page)).toContainText("Someone else saved this widget meanwhile: reload to see their changes.");
+    await expect(asked(page)).toContainText("Someone else saved this widget meanwhile. To see their changes, close this window and open the widget again.");
     await asked(page).getByRole("button", { name: "Cancel" }).click();
-    await expect(mine.getByText("Not saved. To see the other changes, close this window and open the widget again.")).toBeVisible();
+    // A notice, not an error: the person chose not to save.
+    await expect(mine.getByRole("status").filter({ hasText: "Not saved." })).toHaveText("Not saved. To see their changes, close this window and open the widget again.");
+    await expect(mine.getByRole("alert")).toHaveCount(0);
     await expect(mine.getByLabel("Name", { exact: true })).toHaveValue("Saved in this tab");
     expect(await name()).toBe("Saved in the other tab");
     // Saved anyway, on purpose: this tab's version replaces the other's.
@@ -95,7 +97,7 @@ test("an assistant saved in another tab meanwhile: asked first, and a list this 
     allowConsoleError(page, /status of 409 .*\/v1\/admin\/assistants\/ast_\w+$/);
     await mine.locator('[name="name"]').fill("Revision assistant renamed");
     await mine.getByRole("button", { name: "Save" }).click();
-    await expect(asked(page)).toContainText("Someone else saved this assistant meanwhile: reload to see their changes.");
+    await expect(asked(page)).toContainText("Someone else saved this assistant meanwhile. To see their changes, close this window and open the assistant again.");
     await asked(page).getByRole("button", { name: "Save anyway" }).click();
     await expect(mine).toBeHidden();
     await expect.poll(async () => (await saved()).name).toBe("Revision assistant renamed");
@@ -157,9 +159,10 @@ test("a version restored from a history read before someone else saved: asked fi
     allowConsoleError(page, /status of 409 .*\/v1\/admin\/assistants\/ast_\w+\/versions\/\d+\/restore$/);
     await restore.click();
     await asked(page).getByRole("button", { name: "Restore", exact: true }).click();
-    await expect(asked(page)).toContainText("Someone else saved this assistant after this history was read: reload to see their changes.");
+    await expect(asked(page)).toContainText("Someone else saved this assistant after this history was opened. To see their changes, close the history and open it again.");
     await asked(page).getByRole("button", { name: "Cancel" }).click();
-    await expect(history.getByText("Not restored. To see the other changes, close this window and open the history again.")).toBeVisible();
+    // Said by the row's Restore button, not at the top of a long history.
+    await expect(history.getByRole("row").filter({ has: page.getByRole("button", { name: "Restore", exact: true }) }).getByRole("status")).toHaveText("Not restored. To see their changes, close the history and open it again.");
     expect(await instructions()).toBe("Saved meanwhile.");
     // Restored anyway, on purpose.
     await restore.click();
@@ -170,4 +173,391 @@ test("a version restored from a history read before someone else saved: asked fi
   } finally {
     await api(request, "DELETE", `/assistants/${assistant.id}`);
   }
+});
+
+test("two items deleted while the assistant form was open: each box names its own, the notice names both", async ({ page, request }) => {
+  const assistant = await api(request, "POST", "/assistants", { name: "Two missing e2e", followUps: false, queryRewrite: false });
+  const first = await api(request, "POST", "/sources", { name: "Deleted first", type: "manual" });
+  const second = await api(request, "POST", "/sources", { name: "Deleted second", type: "manual" });
+  const one = (name) => `The knowledge source “${name}” no longer exists: untick it, then save again.`;
+  try {
+    await signIn(page);
+    await openPage(page, "assistants");
+    await page.locator("tr", { hasText: "Two missing e2e" }).first().getByRole("button", { name: "Edit" }).click();
+    const form = page.getByRole("dialog", { name: "Edit Two missing e2e" });
+    await openCategory(page, "Knowledge");
+    const boxes = ["Deleted first", "Deleted second"].map((name) => form.getByRole("checkbox", { name: new RegExp(name) }));
+    for (const box of boxes) await box.check();
+    await api(request, "DELETE", `/sources/${first.id}`);
+    await api(request, "DELETE", `/sources/${second.id}`);
+    allowConsoleError(page, /status of 400 .*\/v1\/admin\/assistants\/ast_\w+$/);
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(boxes[0]).toHaveAccessibleDescription(one("Deleted first"));
+    await expect(boxes[1]).toHaveAccessibleDescription(one("Deleted second"));
+    await expect(form.getByRole("alert")).toContainText(/These knowledge sources no longer exist: Deleted (first|second) and Deleted (first|second)\. Untick them, then save again\./);
+    // One unticked: the other still names only itself.
+    await boxes[0].uncheck();
+    await expect(boxes[1]).toHaveAccessibleDescription(one("Deleted second"));
+    await boxes[1].uncheck();
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form).toBeHidden();
+  } finally {
+    await api(request, "DELETE", `/assistants/${assistant.id}`);
+  }
+});
+
+test("«Correct this answer» over an answer someone else saved: asked on every save until saved anyway, and told where theirs is", async ({ page, request }) => {
+  const stamp = Date.now().toString(36);
+  const source = await api(request, "POST", "/sources", { name: `Verified e2e ${stamp}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+  const question = `How do I renew a parking permit ${stamp}?`;
+  const answers = () => api(request, "GET", `/sources/${source.id}/answers`);
+  try {
+    await api(request, "PUT", `/sources/${source.id}/answers`, { question, answer: "The first answer." });
+    const { id } = (await answers()).find((a) => a.question === question);
+    const saved = async () => (await answers()).find((a) => a.id === id).answer;
+    await signIn(page);
+    await openPage(page, "knowledge");
+    // The dialog the Inbox, Conversations and Insights open.
+    await page.evaluate((q) => import("/admin/views/answers.js").then((m) => m.verifyAnswerDialog({ question: q })), question);
+    const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
+    await dialog.getByLabel("Save in").selectOption({ label: source.name });
+    await dialog.locator('textarea[name="answer"]').fill("The answer written here.");
+    // A colleague saves the answer between this dialog's read and its save.
+    let held = false;
+    await page.route(`**/v1/admin/sources/${source.id}/answers`, async (route) => {
+      if (held || route.request().method() !== "PUT") return route.fallback();
+      held = true;
+      await api(request, "PUT", `/sources/${source.id}/answers`, { id, question, answer: "The colleague's answer." });
+      await route.continue();
+    });
+    allowConsoleError(page, /status of 409 .*\/v1\/admin\/sources\/src_\w+\/answers$/);
+    const where = `Their answer is in Knowledge, in the source “${source.name}”, under Verified answers.`;
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(asked(page)).toContainText(`Someone else saved this verified answer meanwhile. ${where}`);
+    await asked(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog.getByRole("status").filter({ hasText: "Not saved." })).toHaveText(`Not saved. ${where}`);
+    // Saved again: asked again, as this dialog never read the colleague's answer, which stays.
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(asked(page)).toContainText("Someone else saved this verified answer meanwhile.");
+    await asked(page).getByRole("button", { name: "Cancel" }).click();
+    expect(await saved()).toBe("The colleague's answer.");
+    // Saved anyway, on purpose.
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await asked(page).getByRole("button", { name: "Save anyway" }).click();
+    await expect(dialog).toBeHidden();
+    expect(await saved()).toBe("The answer written here.");
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await api(request, "DELETE", `/sources/${source.id}`);
+  }
+});
+
+test("a quick reply saved in another tab meanwhile: asked first; after Cancel, closing asks before what was typed is lost", async ({ page, request }) => {
+  const title = `Reply e2e ${Date.now().toString(36)}`;
+  const reply = await api(request, "POST", "/saved-replies", { title, body: "As first saved.", personal: false });
+  const body = async () => (await api(request, "GET", "/saved-replies")).find((r) => r.id === reply.id).body;
+  try {
+    await signIn(page);
+    await page.goto("/admin/#/replies");
+    await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+    const edit = page.getByRole("button", { name: `Edit: ${title}` });
+    const form = page.getByRole("dialog", { name: "Edit quick reply" });
+    // Opened and closed unchanged: nothing asked.
+    await edit.click();
+    await form.getByRole("button", { name: "Close" }).first().click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    // Saved in another tab meanwhile: asked first; Cancel keeps the other save and what was typed.
+    await edit.click();
+    await api(request, "PATCH", `/saved-replies/${reply.id}`, { body: "Saved in another tab." });
+    await form.locator("textarea").fill("Typed in this tab.");
+    allowConsoleError(page, /status of 409 .*\/v1\/admin\/saved-replies\/[\w-]+$/);
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(asked(page)).toContainText("Someone else saved this quick reply meanwhile. To see their changes, close this window and open the quick reply again.");
+    await asked(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(form.getByRole("status").filter({ hasText: "Not saved." })).toHaveText("Not saved. To see their changes, close this window and open the quick reply again.");
+    expect(await body()).toBe("Saved in another tab.");
+    // As the notice says, closed: the console asks first, as its other forms do.
+    await form.getByRole("button", { name: "Close" }).first().click();
+    await page.locator("dialog[open]").last().getByRole("button", { name: "Leave without saving" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  } finally {
+    await api(request, "DELETE", `/saved-replies/${reply.id}`);
+  }
+});
+
+// Every other form wired to the revision: opened, saved by someone else meanwhile through the API, saved here: asked
+// first, and on Cancel the other save stays.
+const tag = () => Date.now().toString(36).slice(-6);
+for (const form of [
+  {
+    item: "channel",
+    async make(request) {
+      const [first] = await api(request, "GET", "/assistants");
+      const name = `Channel e2e ${tag()}`;
+      const { widget } = await api(request, "POST", "/widgets", { kind: "channel", name, assistantId: first.id, defaultLocale: "en" });
+      await api(request, "PUT", `/widgets/${widget.id}/channel`, { provider: "whatsapp", settings: { phoneNumberId: "100000000000001" }, secrets: { accessToken: "e2e-token-not-real" } });
+      return { id: widget.id, name, path: `/widgets/${widget.id}`, view: "channels", button: "Set up", gone: () => api(request, "DELETE", `/widgets/${widget.id}`) };
+    },
+    field: (dlg) => dlg.locator('input[name="privacyUrl"]'),
+    theirs: { theme: { privacyUrl: "https://www.example.org/theirs" } },
+    stored: (x) => x.theme.privacyUrl,
+    want: "https://www.example.org/theirs",
+    typed: "https://www.example.org/mine",
+    status: /status of 409 .*\/v1\/admin\/widgets\/wgt_\w+$/,
+  },
+  {
+    item: "knowledge source",
+    async make(request) {
+      const s = await api(request, "POST", "/sources", { name: `Source e2e ${tag()}`, type: "manual" });
+      return { id: s.id, name: s.name, path: `/sources/${s.id}`, view: "knowledge", button: "Edit", gone: () => api(request, "DELETE", `/sources/${s.id}`) };
+    },
+    field: (dlg) => dlg.locator('textarea[name="description"]'),
+    theirs: { description: "Saved in another tab." },
+    stored: (x) => x.description,
+    want: "Saved in another tab.",
+    typed: "Typed in this tab.",
+    status: /status of 409 .*\/v1\/admin\/sources\/src_\w+$/,
+  },
+  {
+    item: "MCP server",
+    async make(request) {
+      const x = await api(request, "POST", "/mcp-servers", { name: `rev${tag()}`, title: `MCP e2e ${tag()}`, url: "http://127.0.0.1:9/mcp" });
+      return { id: x.id, name: x.title, path: `/mcp-servers/${x.id}`, view: "mcp", button: "Edit", gone: () => api(request, "DELETE", `/mcp-servers/${x.id}`) };
+    },
+    field: (dlg) => dlg.locator('input[name="title"]'),
+    theirs: { title: "Saved in another tab" },
+    stored: (x) => x.title,
+    want: "Saved in another tab",
+    typed: "Typed in this tab",
+    status: /status of 409 .*\/v1\/admin\/mcp-servers\/[\w-]+$/,
+  },
+  {
+    item: "action",
+    async make(request) {
+      const x = await api(request, "POST", "/actions", { name: `rev_${tag()}`, title: `Action e2e ${tag()}`, description: "Looks something up for the e2e test.", method: "GET", url: "https://api.example.org/lookup" });
+      return { id: x.id, name: x.title, path: `/actions/${x.id}`, view: "actions", button: "Edit", gone: () => api(request, "DELETE", `/actions/${x.id}`) };
+    },
+    field: (dlg) => dlg.locator('input[name="title"]'),
+    theirs: { title: "Saved in another tab" },
+    stored: (x) => x.title,
+    want: "Saved in another tab",
+    typed: "Typed in this tab",
+    status: /status of 409 .*\/v1\/admin\/actions\/[\w-]+$/,
+  },
+  {
+    item: "playbook",
+    async make(request) {
+      const x = await api(request, "POST", "/playbooks", { name: `rev-${tag()}`, title: `Playbook e2e ${tag()}`, description: "When the e2e test needs it.", instructions: "1. Do this." });
+      return { id: x.id, name: x.title, path: `/playbooks/${x.id}`, view: "playbooks", button: "Edit", gone: () => api(request, "DELETE", `/playbooks/${x.id}`) };
+    },
+    field: (dlg) => dlg.getByLabel("Title", { exact: true }),
+    theirs: { title: "Saved in another tab" },
+    stored: (x) => x.title,
+    want: "Saved in another tab",
+    typed: "Typed in this tab",
+    status: /status of 409 .*\/v1\/admin\/playbooks\/[\w-]+$/,
+  },
+]) {
+  test(`the ${form.item} form, saved in another tab meanwhile: asked first, and Cancel keeps the other save`, async ({ page, request }) => {
+    const x = await form.make(request);
+    try {
+      await signIn(page);
+      await openPage(page, x.view);
+      await page.locator("tr", { hasText: x.name }).first().getByRole("button", { name: x.button }).click();
+      const dlg = page.locator("dialog[open]").last();
+      await expect(form.field(dlg)).toBeVisible();
+      await api(request, "PATCH", x.path, form.theirs);
+      await form.field(dlg).fill(form.typed);
+      allowConsoleError(page, form.status);
+      await dlg.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(asked(page)).toContainText(`Someone else saved this ${form.item} meanwhile.`);
+      await asked(page).getByRole("button", { name: "Cancel" }).click();
+      await expect(dlg.getByRole("status").filter({ hasText: "Not saved." })).toBeVisible();
+      await expect(form.field(dlg)).toHaveValue(form.typed);
+      expect(form.stored(await api(request, "GET", x.path))).toBe(form.want);
+    } finally {
+      await x.gone();
+    }
+  });
+}
+
+test("the answers editor stays open after a save, and its next save asks nothing; one saved meanwhile is asked about", async ({ page, request }) => {
+  const source = await api(request, "POST", "/sources", { name: `Answers e2e ${tag()}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+  const question = "How do I renew a permit?";
+  await api(request, "PUT", `/sources/${source.id}/answers`, { question, answer: "The first answer." });
+  const answer = async () => (await api(request, "GET", `/sources/${source.id}/answers`)).find((a) => a.question === question);
+  try {
+    await signIn(page);
+    await openPage(page, "knowledge");
+    await page.locator("tr", { hasText: source.name }).first().getByRole("button", { name: "Answers" }).click();
+    const dlg = page.getByRole("dialog", { name: new RegExp(`${source.name} · verified answers`) });
+    await dlg.locator("tr", { hasText: question }).getByRole("button", { name: "Edit" }).click();
+    // Typed further while its save runs: the editor stays on the answer, and its next save goes with the revision of
+    // the first, asking nothing.
+    let release;
+    const held = new Promise((r) => (release = r));
+    let hold = true;
+    await page.route(`**/v1/admin/sources/${source.id}/answers`, async (route) => {
+      if (route.request().method() !== "PUT" || !hold) return route.fallback();
+      hold = false;
+      await held;
+      await route.continue();
+    });
+    await dlg.locator('[name="answer"]').fill("Saved once here.");
+    await dlg.getByRole("button", { name: "Save answer" }).click();
+    await dlg.locator('[name="answer"]').fill("Saved twice here.");
+    release();
+    await expect(dlg.getByText("Saved.", { exact: true })).toBeVisible();
+    expect((await answer()).answer).toBe("Saved once here.");
+    await expect(dlg.locator('[name="answer"]')).toHaveValue("Saved twice here.");
+    await dlg.getByRole("button", { name: "Save answer" }).click();
+    await expect.poll(async () => (await answer()).answer).toBe("Saved twice here.");
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
+    await dlg.locator("tr", { hasText: question }).getByRole("button", { name: "Edit" }).click();
+    // Saved by someone else meanwhile: asked first; Cancel keeps their answer.
+    await api(request, "PUT", `/sources/${source.id}/answers`, { id: (await answer()).id, question, answer: "Saved in another tab." });
+    allowConsoleError(page, /status of 409 .*\/v1\/admin\/sources\/src_\w+\/answers$/);
+    await dlg.locator('[name="answer"]').fill("Typed in this tab.");
+    await dlg.getByRole("button", { name: "Save answer" }).click();
+    await expect(asked(page)).toContainText("Someone else saved this verified answer meanwhile.");
+    await asked(page).getByRole("button", { name: "Cancel" }).click();
+    expect((await answer()).answer).toBe("Saved in another tab.");
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await api(request, "DELETE", `/sources/${source.id}`);
+  }
+});
+
+test("the assistant form sends a list whose items changed at the same count, and leaves out one only reordered", async ({ page, request }) => {
+  const [one, two] = [await api(request, "POST", "/sources", { name: `List one ${tag()}`, type: "manual" }), await api(request, "POST", "/sources", { name: `List two ${tag()}`, type: "manual" })];
+  // Stored in the other order than the form's boxes show them.
+  const assistant = await api(request, "POST", "/assistants", { name: `Lists e2e ${tag()}`, followUps: false, queryRewrite: false, sourceIds: [two.id, one.id] });
+  const open = async () => {
+    await page.goto("/admin/");
+    await openPage(page, "assistants");
+    await page.locator("tr", { hasText: assistant.name }).first().getByRole("button", { name: "Edit" }).click();
+    return page.getByRole("dialog", { name: /^Edit Lists e2e/ });
+  };
+  const sent = () => page.waitForRequest((r) => r.method() === "PATCH" && r.url().endsWith(`/assistants/${assistant.id}`)).then((r) => r.postDataJSON());
+  try {
+    await signIn(page);
+    // The same items in another order: not sent, so a source attached meanwhile would stay.
+    let dlg = await open();
+    await dlg.locator('[name="name"]').fill(`${assistant.name} renamed`);
+    let body = sent();
+    await dlg.getByRole("button", { name: "Save" }).click();
+    expect("sourceIds" in (await body)).toBe(false);
+    await expect(dlg).toBeHidden();
+    // One source swapped for another (the same count): sent, and saved.
+    const third = await api(request, "POST", "/sources", { name: `List three ${tag()}`, type: "manual" });
+    dlg = await open();
+    await openCategory(page, "Knowledge");
+    await dlg.getByRole("checkbox", { name: new RegExp(one.name) }).uncheck();
+    await dlg.getByRole("checkbox", { name: new RegExp(third.name) }).check();
+    body = sent();
+    await dlg.getByRole("button", { name: "Save" }).click();
+    expect((await body).sourceIds?.slice().sort()).toEqual([two.id, third.id].sort());
+    await expect.poll(async () => (await api(request, "GET", `/assistants/${assistant.id}`)).sourceIds.slice().sort()).toEqual([two.id, third.id].sort());
+    await api(request, "DELETE", `/sources/${third.id}`);
+  } finally {
+    await api(request, "DELETE", `/assistants/${assistant.id}`);
+    for (const s of [one, two]) await api(request, "DELETE", `/sources/${s.id}`);
+  }
+});
+
+test("a deleted item the form has no box for: said in words, no other box marked, and the next save goes without it", async ({ page, request }) => {
+  const kept = await api(request, "POST", "/sources", { name: `Kept ${tag()}`, type: "manual" });
+  const gone = await api(request, "POST", "/sources", { name: `Gone ${tag()}`, type: "manual" });
+  const assistant = await api(request, "POST", "/assistants", { name: `Unseen e2e ${tag()}`, followUps: false, queryRewrite: false });
+  await api(request, "DELETE", `/sources/${gone.id}`);
+  try {
+    await signIn(page);
+    await openPage(page, "assistants");
+    // The assistant as read names the deleted source, which the form's list no longer shows (deleted between the reads).
+    await page.route(`**/v1/admin/assistants/${assistant.id}`, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), sourceIds: [gone.id] } });
+    });
+    await page.locator("tr", { hasText: assistant.name }).first().getByRole("button", { name: "Edit" }).click();
+    const dlg = page.getByRole("dialog", { name: new RegExp(`^Edit ${assistant.name}`) });
+    await openCategory(page, "Knowledge");
+    const box = dlg.getByRole("checkbox", { name: new RegExp(kept.name) });
+    await box.check();
+    allowConsoleError(page, /status of 400 .*\/v1\/admin\/assistants\/ast_\w+$/);
+    await dlg.getByRole("button", { name: "Save" }).click();
+    const alert = dlg.getByRole("alert");
+    await expect(alert).toContainText("Knowledge sources: something was deleted while this window was open. Save again to go on without it; to see the list as it is now, close this window and open it again.");
+    await expect(alert).not.toContainText(gone.id);
+    await expect(dlg.locator('[aria-invalid="true"]')).toHaveCount(0);
+    // Saved again: without the deleted source.
+    await dlg.getByRole("button", { name: "Save" }).click();
+    await expect(dlg).toBeHidden();
+    expect((await api(request, "GET", `/assistants/${assistant.id}`)).sourceIds).toEqual([kept.id]);
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await api(request, "DELETE", `/assistants/${assistant.id}`);
+    await api(request, "DELETE", `/sources/${kept.id}`);
+  }
+});
+
+// A phone with larger text (390 px wide at 125 %): the form's footer is sticky and can take half the dialog.
+test.describe("on a phone with larger text", () => {
+  test.use({ viewport: { width: 312, height: 675 } });
+
+  /** How far a box, with its message, reaches under its form's footer (0 or less: clear of it). */
+  const underFoot = (box) =>
+    box.evaluate((el) => {
+      const said = document.getElementById(el.dataset.errorId ?? "");
+      const bottom = Math.max(el.getBoundingClientRect().bottom, said?.getBoundingClientRect().bottom ?? 0);
+      return bottom - el.closest("form").querySelector(".sf-foot").getBoundingClientRect().top;
+    });
+
+  test("a box named by an error, and its message, are not under the footer, when it gets the focus or is moved to", async ({ page, request }) => {
+    const assistant = await api(request, "POST", "/assistants", { name: "Phone missing e2e", followUps: false, queryRewrite: false });
+    const sources = [];
+    for (const name of ["Phone deleted first", "Phone deleted second"]) sources.push(await api(request, "POST", "/sources", { name, type: "manual" }));
+    try {
+      await signIn(page);
+      // The side menu is folded away on a phone.
+      await page.goto("/admin/#/assistants");
+      await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+      await page.locator("tr", { hasText: "Phone missing e2e" }).first().getByRole("button", { name: "Edit" }).click();
+      const form = page.getByRole("dialog", { name: "Edit Phone missing e2e" });
+      await openCategory(page, "Knowledge");
+      const boxes = sources.map((s) => form.getByRole("checkbox", { name: new RegExp(s.name) }));
+      for (const box of boxes) await box.check();
+      for (const s of sources) await api(request, "DELETE", `/sources/${s.id}`);
+      allowConsoleError(page, /status of 400 .*\/v1\/admin\/assistants\/ast_\w+$/);
+      await form.getByRole("button", { name: "Save" }).click();
+      await expect(boxes[0]).toBeFocused();
+      await expect.poll(() => underFoot(boxes[0])).toBeLessThanOrEqual(0);
+      await boxes[1].focus();
+      await expect.poll(() => underFoot(boxes[1])).toBeLessThanOrEqual(0);
+    } finally {
+      await api(request, "DELETE", `/assistants/${assistant.id}`);
+    }
+  });
+
+  test("«Not saved» after Cancel is shown whole, by Save", async ({ page, request }) => {
+    const title = `Phone reply e2e ${tag()}`;
+    const reply = await api(request, "POST", "/saved-replies", { title, body: "As first saved.", personal: false });
+    try {
+      await signIn(page);
+      await page.goto("/admin/#/replies");
+      await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+      await page.getByRole("button", { name: `Edit: ${title}` }).click();
+      const form = page.getByRole("dialog", { name: "Edit quick reply" });
+      await api(request, "PATCH", `/saved-replies/${reply.id}`, { body: "Saved in another tab." });
+      await form.locator("textarea").fill("Typed in this tab.");
+      allowConsoleError(page, /status of 409 .*\/v1\/admin\/saved-replies\/[\w-]+$/);
+      await form.getByRole("button", { name: "Save" }).click();
+      await asked(page).getByRole("button", { name: "Cancel" }).click();
+      await expect(form.getByRole("status").filter({ hasText: "Not saved." })).toBeInViewport({ ratio: 1 });
+      // Its focus ring may be cut by a pixel at the dialog's edge.
+      await expect(form.getByRole("button", { name: "Save" })).toBeInViewport({ ratio: 0.9 });
+    } finally {
+      await api(request, "DELETE", `/saved-replies/${reply.id}`);
+    }
+  });
 });

@@ -105,7 +105,7 @@ function actionForm(x) {
             };
             if (f.headers.value.trim()) body.headers = parseJson(f.headers.value, f.headers);
             // An edit goes with the revision the form started from (see savedMeanwhile).
-            if (x ? !(await savedMeanwhile("PATCH", `/actions/${x.id}`, body, rev, {}, msg)) : !(await api("POST", "/actions", body))) return;
+            if (x ? !(await savedMeanwhile("PATCH", `/actions/${x.id}`, body, rev, { ask: tx("Someone else saved this action meanwhile. To see their changes, close this window and open the action again. If you save now, your version replaces theirs."), notSaved: tx("Not saved. To see their changes, close this window and open the action again.") }, msg)) : !(await api("POST", "/actions", body))) return;
             dlg.close();
             route();
           } catch (err) {

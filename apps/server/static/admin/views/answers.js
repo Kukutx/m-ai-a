@@ -200,7 +200,7 @@ export async function answersDialog(s) {
           const opened = session;
           const sent = { question: f.question.value, answer: f.answer.value };
           try {
-            const saved = target ? await savedMeanwhile("PUT", `/sources/${s.id}/answers`, { id: target.id, ...sent }, base, {}, msg) : await api("PUT", `/sources/${s.id}/answers`, sent);
+            const saved = target ? await savedMeanwhile("PUT", `/sources/${s.id}/answers`, { id: target.id, ...sent }, base, { ask: tx("Someone else saved this verified answer meanwhile. To see their changes, close this window and open the verified answers again. If you save now, your version replaces theirs."), notSaved: tx("Not saved. To see their changes, close this window and open the verified answers again.") }, msg) : await api("PUT", `/sources/${s.id}/answers`, sent);
             if (!saved) return;
             // Clear the editor only if it still holds what was saved: another answer may be open now, or this one edited further.
             if (session === opened && f.question.value === sent.question && f.answer.value === sent.answer) edit(null);
@@ -285,6 +285,11 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
    */
   let savedAnswer = null;
   let made = false;
+  /**
+   * Per answer, the revision this dialog first read it at: each try reads the answer again (to merge its question lines),
+   * but only a save that went through, or Save anyway, moves this on, so a save made meanwhile is asked about every time.
+   */
+  const seen = new Map();
   const syncUse = () => {
     for (const { a, box } of useIn) {
       const reads = pick.value && a.sourceIds.includes(pick.value);
@@ -327,9 +332,15 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             // A question copied from a visitor is masked by the server: roles that only read configuration see answers.
             // Added to an answer the source has: its first line stays, and so does its mark.
             const mark = fromVisitor && (own || !existing) ? { questionFromVisitor: visitorsWords(question) } : {};
-            // Saved over the answer as read just above: one saved since is asked about first (see savedMeanwhile).
+            // Saved over the answer as this dialog first read it: one saved since is asked about first (see savedMeanwhile).
             const sent = { ...(existing ? { id: existing.id } : {}), question: merged, answer, ...(fromVisitor ? { fromVisitor } : {}), ...mark };
-            const saved = await savedMeanwhile("PUT", `/sources/${sourceId}/answers`, sent, existing ? { revision: existing.revision } : null, {}, msg);
+            if (existing && !seen.has(existing.id)) seen.set(existing.id, { revision: existing.revision });
+            // Where the other answer is: the source this dialog saves in.
+            const where = pick.selectedOptions[0]?.textContent ?? "";
+            const saved = await savedMeanwhile("PUT", `/sources/${sourceId}/answers`, sent, existing ? seen.get(existing.id) : null, {
+              ask: tx("Someone else saved this verified answer meanwhile. Their answer is in Knowledge, in the source “{0}”, under Verified answers. If you save now, your answer replaces theirs.", where),
+              notSaved: tx("Not saved. Their answer is in Knowledge, in the source “{0}”, under Verified answers.", where),
+            }, msg);
             if (!saved) return;
             if (!again) made = !existing;
             savedAnswer = saved;

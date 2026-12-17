@@ -625,7 +625,7 @@ function connectionForm(w, c, assistants, adapters) {
     const { settings, secrets } = values();
     const theme = { ...w.theme, privacyUrl: privacy.value.trim() || null, privacyAck: { ...(w.theme?.privacyAck ?? {}), enabled: ack.checked } };
     const features = { ...w.features, sources: sources.checked, contactForm: leave.checked };
-    const next = await savedMeanwhile("PATCH", `/widgets/${w.id}`, { assistantId: assistant.value, dailyTokenBudget: budget.value ? Number(budget.value) : null, theme, features }, base, {}, msg);
+    const next = await savedMeanwhile("PATCH", `/widgets/${w.id}`, { assistantId: assistant.value, dailyTokenBudget: budget.value ? Number(budget.value) : null, theme, features }, base, { ask: tx("Someone else saved this channel meanwhile. To see their changes, close this window and open the channel again. If you save now, your version replaces theirs."), notSaved: tx("Not saved. To see their changes, close this window and open the channel again.") }, msg);
     if (!next) return null;
     w = next;
     changed = true;
