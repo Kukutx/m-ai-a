@@ -6,7 +6,7 @@
  *   data-ga-scheme        light | dark
  *   data-ga-header        plain | solid          header in the brand colour
  *   data-ga-suggestions   cards | list           suggested questions as cards or as rows
- *   data-ga-messages      bubble | boxed         answers as plain text, or in a soft box
+ *   data-ga-messages      bubble | boxed         answers in bubbles, or in full-width soft boxes
  *   data-ga-feedback      icons | text           answer feedback as icons or as text buttons
  *   data-ga-meta          none | name-time       author and time over each message
  *   data-ga-meta-show     hover | always         that line on hover, focus or a tap, or always in view
