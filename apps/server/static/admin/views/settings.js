@@ -124,11 +124,21 @@ function keysCard(keys) {
   const rows = h("tbody");
   const draw = (list) => rows.replaceChildren(...list.map(keyRow));
   const reload = async () => draw(await api("GET", "/keys"));
+  // The key this console is signed in with: marked by its name (the server does not revoke it: sign in another way to
+  // revoke it), so its row's actions keep a button's width.
+  const inUse = (k) => me?.type === "api_key" && me.id === k.id;
   const keyRow = (k) =>
     h(
       "tr",
       {},
-      h("td", {}, h("strong", { dir: "auto", text: k.name }), h("div", { class: "small mono muted", text: `${k.prefix}…` })),
+      h(
+        "td",
+        {},
+        h("strong", { dir: "auto", text: k.name }),
+        // «In use», and the whole sentence for screen readers and on hover.
+        inUse(k) ? h("span", { class: "badge ok", style: "margin-inline-start:6px", title: tx("This is the key you are signed in with.") }, h("span", { "aria-hidden": "true", text: tx("In use") }), h("span", { class: "visually-hidden", text: tx("This is the key you are signed in with.") })) : null,
+        h("div", { class: "small mono muted", text: `${k.prefix}…` }),
+      ),
       h(
         "td",
         {},
@@ -142,9 +152,8 @@ function keysCard(keys) {
             "td",
             { class: "row" },
             renameKey(k, reload),
-            // The server does not revoke the key in use: sign in another way to revoke it.
-            me?.type === "api_key" && me.id === k.id
-              ? h("span", { class: "small muted", text: tx("This is the key you are signed in with.") })
+            inUse(k)
+              ? null
               : h("button", {
                   class: "btn danger",
                   type: "button",

@@ -45,8 +45,11 @@ const audit = (root) =>
         out.push(`«?» outside its place: ${where} (in ${slot.className || slot.tagName})`);
         continue;
       }
+      // Where the text itself ends: a help line keeps room for its «?» at its end (padding), which the «?» sits in.
       const before = q.previousElementSibling ?? null;
-      const text = before ? [...before.getClientRects()].at(-1) : null;
+      const range = document.createRange();
+      if (before) range.selectNodeContents(before);
+      const text = before ? [...range.getClientRects()].at(-1) : null;
       const r = q.getBoundingClientRect();
       if (text && (r.left - text.right > 12 || r.left < text.right - 2 || r.bottom < text.top || r.top > text.bottom)) out.push(`«?» away from its text: ${where} (${Math.round(r.left - text.right)} px)`);
     }
@@ -63,17 +66,30 @@ const audit = (root) =>
     return out;
   });
 
-/** «Advanced settings» of a form: there, closed. */
+/** «Advanced settings» of a form: there, one, closed. */
 async function expectFolded(root) {
-  const fold = root.locator("details.fm-more");
-  await expect(fold, "a section «Advanced settings»").toHaveCount(1);
+  const fold = root.locator("details.fm-more:visible");
+  await expect(fold, "one section «Advanced settings»").toHaveCount(1);
   await expect(fold).not.toHaveAttribute("open", "");
 }
 
 /** Opens every «Advanced settings» in `root`, so its rows are measured too. */
 const unfold = async (root) => {
-  for (const fold of await root.locator("details.fm-more").all()) if ((await fold.getAttribute("open")) === null) await fold.locator("summary").click();
+  for (const fold of await root.locator("details.fm-more:visible").all()) if ((await fold.getAttribute("open")) === null) await fold.locator("summary").click();
 };
+
+/** Closes every «Advanced settings» in `root` again, as a form shows them. */
+const refold = async (root) => {
+  for (const fold of await root.locator("details.fm-more[open]:visible").all()) await fold.locator("summary").click();
+};
+
+/** Closes the dialog on screen, leaving what was typed. */
+async function closeDialog(page) {
+  await page.locator("dialog[open]").last().getByRole("button", { name: "Close" }).first().click();
+  const leave = page.getByRole("button", { name: "Leave without saving" });
+  if (await leave.isVisible().catch(() => false)) await leave.click();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+}
 
 /** The pattern holds in `root` as it opens and with «Advanced settings» open; `folded`: it has that section, closed. */
 async function holds(root, what, { folded = false } = {}) {
@@ -290,6 +306,89 @@ test.describe("the form pattern", () => {
         const made = (list.items ?? list).find((c) => (c.widget?.name ?? c.name) === channel);
         const id = made?.widget?.id ?? made?.widgetId ?? made?.id;
         if (id) await page.request.delete(`/v1/admin/widgets/${id}`, { headers: auth() });
+      }
+    });
+  }
+
+  for (const width of WIDTHS) {
+    test(`Knowledge's dialogs and the verified answers' at ${width} px`, async ({ page }) => {
+      test.setTimeout(150_000);
+      await page.setViewportSize({ width, height: width > 2000 ? 1440 : 768 });
+      const axe = width === 1366;
+      const stamp = `${width}-${Date.now()}`;
+      const made = { sources: [], assistant: null };
+      const source = async (data) => {
+        const res = await page.request.post("/v1/admin/sources", { headers: auth(), data: { access: ["public"], maxPages: 1, url: null, ...data } });
+        expect(res.ok(), await res.text()).toBe(true);
+        const { id } = await res.json();
+        made.sources.push(id);
+        return data.name;
+      };
+      try {
+        const files = await source({ name: `Forms files ${stamp}`, type: "manual" });
+        const site = await source({ name: `Forms site ${stamp}`, type: "website", url: "https://forms-site.invalid/", maxPages: 200 });
+        const feed = await source({ name: `Forms API ${stamp}`, type: "api", url: "https://forms-api.invalid/news", config: { itemsPath: "data.items", fields: { title: "title", body: "body" }, bodyFormat: "text", pagination: { type: "none" } } });
+        const answers = await source({ name: `Forms answers ${stamp}`, type: "answers" });
+        // An assistant that reads the answers already: its tick box in «Used by» cannot change, and says why.
+        made.assistant = (await (await page.request.post("/v1/admin/assistants", { headers: auth(), data: { name: `Forms assistant ${stamp}` } })).json()).id;
+        await page.request.post(`/v1/admin/assistants/${made.assistant}/sources`, { headers: auth(), data: { sourceId: made.sources[3] } });
+        await signIn(page);
+
+        // Add knowledge: the type first; a site's pages and sync, an API's or a feed's fields folded, one section per form.
+        await goTo(page, "knowledge");
+        await shownPage(page).getByRole("button", { name: "Add knowledge" }).click();
+        const add = page.locator("dialog[open]");
+        await expect(add.locator("form > *").first().locator("select[name=type]")).toHaveCount(1);
+        for (const [type, what] of [["website", "a site"], ["api", "an API"], ["suggestions", "a feed"], ["manual", "files"]]) {
+          await add.locator('select[name="type"]').selectOption(type);
+          await holds(add, `Add knowledge, ${what}`, { folded: type !== "manual" });
+          if (type !== "manual") await expect(add.getByLabel(type === "website" ? "Max pages" : "Max items")).toBeVisible();
+          else await expect(add.locator("details.fm-more:visible")).toHaveCount(0);
+          await refold(add);
+        }
+        if (axe) await expectAccessible(page, { include: "dialog[open]" });
+        await closeDialog(page);
+
+        // Edit: a source of files, a site, an API; Upload files; Documents; a source's verified answers.
+        const rowButton = async (name, button) => {
+          await goTo(page, "knowledge");
+          await shownPage(page).locator("tr", { hasText: name }).getByRole("button", { name: button, exact: true }).click();
+          return page.locator("dialog[open]");
+        };
+        await holds(await rowButton(files, "Edit"), "Edit a source of files");
+        await closeDialog(page);
+        await holds(await rowButton(site, "Edit"), "Edit a site", { folded: true });
+        await closeDialog(page);
+        await holds(await rowButton(feed, "Edit"), "Edit an API source", { folded: true });
+        if (axe) await expectAccessible(page, { include: "dialog[open]" });
+        await closeDialog(page);
+        await holds(await rowButton(files, "Upload files"), "Upload files");
+        await closeDialog(page);
+        const docs = await rowButton(files, "Documents");
+        const push = docs.locator("form").filter({ has: page.locator('textarea[name="content"]') });
+        await expect(push).toHaveCount(1);
+        await holds(push, "Add or replace a document");
+        await closeDialog(page);
+        const list = await rowButton(answers, "Answers");
+        const editor = list.locator("form").filter({ has: page.locator('textarea[name="answer"]') });
+        await expect(editor).toHaveCount(1);
+        await holds(editor, "Add an answer");
+        await closeDialog(page);
+
+        // Save as verified answer, as the Inbox, Conversations and Insights open it.
+        await page.evaluate(() => import("/admin/views/answers.js").then((m) => m.verifyAnswerDialog({ question: "Do you ship to Canada?", answer: "Yes, in 5 days." })));
+        const verify = page.getByRole("dialog", { name: "Save as verified answer" });
+        await verify.getByLabel("Save in").selectOption({ label: answers });
+        const reads = verify.getByRole("checkbox", { name: `Forms assistant ${stamp}`, exact: true });
+        await expect(reads).toBeDisabled();
+        await expect(reads).toBeChecked();
+        await expect(reads).toHaveAccessibleDescription("Already reads this source.");
+        await holds(verify, "Save as verified answer");
+        if (axe) await expectAccessible(page, { include: "dialog[open]" });
+        await closeDialog(page);
+      } finally {
+        if (made.assistant) await page.request.delete(`/v1/admin/assistants/${made.assistant}`, { headers: auth() });
+        for (const id of made.sources) await page.request.delete(`/v1/admin/sources/${id}`, { headers: auth() });
       }
     });
   }
