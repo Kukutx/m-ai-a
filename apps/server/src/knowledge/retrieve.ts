@@ -461,9 +461,12 @@ export async function retrieve(
       JOIN knowledge_sources s ON s.id = va.source_id AND s.tenant_id = va.tenant_id
       WHERE va.tenant_id = ${p.tenantId} AND va.document_id = ANY(${verifiedIds}) AND s.access && ${p.access}`;
     const full = new Map(rows.map((r) => [r.document_id, indexedText(questionLines(r.question), r.answer)]));
-    ranked = ranked.map((c) => {
-      const text = c.verified ? full.get(c.document_id) : undefined;
-      return text ? { ...c, content: text, heading: c.title } : c;
+    // One without its row here is left out: its source was taken from the caller after its passages were read (the
+    // access change updates the chunks in the same transaction, after the first read), or the answer deleted meanwhile.
+    ranked = ranked.flatMap((c) => {
+      if (!c.verified) return [c];
+      const text = full.get(c.document_id);
+      return text ? [{ ...c, content: text, heading: c.title }] : [];
     });
   }
   const perDoc = new Map<string, number>();

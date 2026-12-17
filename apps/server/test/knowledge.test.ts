@@ -343,6 +343,21 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
     await admin("PUT", `/sources/${crawled.id}/documents`, { title: "x", content: "y" }, 400);
   });
 
+  it("gives no verified answer whose source the caller could no longer read when its text was read", async () => {
+    // Search reads passages, then the verified answers' full text in a second statement, only while the caller may
+    // read the source. Between the two an admin can take the source from the caller (its chunks follow in the same
+    // transaction): the state below is what the two statements then see. The chunk was given anyway (F07).
+    const src = await admin("POST", "/sources", { name: "Answers soon for staff", type: "answers" }, 201);
+    await admin("PUT", `/sources/${src.id}/answers`, { question: "Where is the staff entrance?", answer: "The staff entrance is at the back of the town hall." }, 200);
+    const ask = () => retrieve(sql, { embeddings: null }, s.log, { tenantId, sourceIds: [src.id], access: ["public"], query: "where is the staff entrance" });
+    expect((await ask()).filter((x) => x.verified)).toHaveLength(1);
+    await sql`UPDATE knowledge_sources SET access = ${["staff"]} WHERE id = ${src.id}`;
+    expect(await ask()).toEqual([]);
+    await sql`UPDATE knowledge_sources SET access = ${["public"]} WHERE id = ${src.id}`;
+    expect((await ask()).filter((x) => x.verified)).toHaveLength(1);
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
+  });
+
   it("keeps verified answers editable, marks them in search and lets the model follow them", async () => {
     const src = await admin("POST", "/sources", { name: "Checked answers", type: "answers" }, 201);
     expect(src).toMatchObject({ url: null, syncIntervalHours: null });
