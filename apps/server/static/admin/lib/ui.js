@@ -350,7 +350,22 @@ const FIELD_LABELS = () => ({
   "config.headers": tx("Headers (JSON, stored encrypted)"),
   "feed.headers": tx("Headers (JSON, stored encrypted)"),
   clientSecret: tx("Client secret"),
+  sourceIds: tx("Knowledge sources"),
+  actionIds: tx("Actions"),
+  mcpServerIds: tx("MCP servers"),
+  playbookIds: tx("Playbooks"),
 });
+/** How many items a list names that no longer exist (`details[].missing`), and their names as one text. */
+const gone = (d) => (Array.isArray(d.missing) ? d.missing.length : 0);
+const goneNames = (d) => new Intl.ListFormat(LANG, { type: "conjunction" }).format(d.names ?? d.missing ?? []);
+/** Items a list names that were deleted meanwhile (1.0.52): per reason, the text for one item and for several. */
+const GONE = {
+  unknown_source: [(n) => tx("The source “{0}” was deleted. Untick it and save again.", n), (n) => tx("These sources were deleted: {0}. Untick them and save again.", n)],
+  unknown_action: [(n) => tx("The action “{0}” was deleted. Untick it and save again.", n), (n) => tx("These actions were deleted: {0}. Untick them and save again.", n)],
+  unknown_mcp_server: [(n) => tx("The MCP server “{0}” was deleted. Untick it and save again.", n), (n) => tx("These MCP servers were deleted: {0}. Untick them and save again.", n)],
+  unknown_playbook: [(n) => tx("The playbook “{0}” was deleted. Untick it and save again.", n), (n) => tx("These playbooks were deleted: {0}. Untick them and save again.", n)],
+};
+const goneText = (reason) => (f, d) => GONE[reason][gone(d) === 1 ? 0 : 1](goneNames(d));
 /** Refinements with a stable reason (`details[].reason`). */
 const REASONS = {
   origin_format: (f) => tx("{0}: write each website as an address such as https://www.example.com.", f),
@@ -364,6 +379,11 @@ const REASONS = {
   logo_size: (f) => tx("{0}: the image is too large.", f),
   logo_invalid: (f) => tx("{0}: the image is damaged or incomplete.", f),
   unknown_feed: (f) => tx("{0}: this feed no longer exists. Choose another, or None.", f),
+  // Items a list names that were deleted meanwhile, by their names in the form (see errorParts), else their ids.
+  unknown_source: goneText("unknown_source"),
+  unknown_action: goneText("unknown_action"),
+  unknown_mcp_server: goneText("unknown_mcp_server"),
+  unknown_playbook: goneText("unknown_playbook"),
   sort_needs_waiting: () => tx("The oldest-first order is only for requests that are waiting."),
   text_unstorable: (f) => tx("{0}: contains characters that cannot be saved.", f),
   text_not_visible: (f) => tx("{0}: contains invisible characters, or nothing visible.", f),
@@ -390,6 +410,10 @@ const REASONS = {
   name_is_email: (f) => tx("{0}: visitors would see this e-mail address: write a name.", f),
   range_too_long: (f, d) => tx("This period is too long for these figures: at most {0} days. Choose a longer step (a day or a month) or a shorter period.", fmtNumber(d.maximum)),
 };
+
+/** The box of one item of a list in the form (checkboxes named by the list's API path, valued by the item's id). */
+const listBoxes = (form, path) => (form && path ? [...form.querySelectorAll(`input[type="checkbox"][name="${CSS.escape(path)}"]`)] : []);
+const listBox = (form, path, id) => listBoxes(form, path).find((c) => c.value === id) ?? null;
 
 /** The form control for an API path ("theme.links.2.url"), by its name; the nearest named parent otherwise. */
 function findField(form, path) {
@@ -476,7 +500,17 @@ function errorParts(err, form) {
       const path = x.path ?? "";
       // The caller may name the value itself (x.label), such as one item of a list it sent.
       const label = x.label ?? pathLabel(path, form);
-      const known = x.code ? issueText(x, label) : null;
+      // Items of a list that no longer exist: named as their boxes in the form name them. One the form has no box for
+      // (deleted before the form read its lists) is not named by its id: the form leaves it out of the next save.
+      const all = Array.isArray(x.missing) ? x.missing.map(String) : null;
+      const gone = Boolean(all && GONE[x.reason] && listBoxes(form, path).length);
+      const missing = gone ? all.filter((id) => listBox(form, path, id)) : all;
+      const names = missing?.map((id) => listBox(form, path, id)?.closest("label")?.querySelector(".check-name")?.textContent || id);
+      const unseen = gone && missing.length < all.length
+        ? tx("{0}: an item of this list was deleted meanwhile. Save again to go on without it, or close this window and open it again.", label ?? tx("A value"))
+        : null;
+      const named = missing?.length ? issueText({ ...x, missing, names }, label) : null;
+      const known = unseen ? [named, unseen].filter(Boolean).join("\n") : x.code ? issueText(names ? { ...x, names } : x, label) : null;
       if (!known) unknown.push(`${x.path || "body"}: ${x.message}`);
       // One message per field: the first one this console can say in words.
       const same = fields.find((f) => f.path === path);
@@ -484,7 +518,9 @@ function errorParts(err, form) {
         if (known && same.generic) Object.assign(same, { text: known, generic: false });
         continue;
       }
-      fields.push({ path, text: known ?? tx("{0}: this value is not valid.", label ?? tx("A value")), generic: !known });
+      // Each deleted item's box names that item alone; the notice names them all.
+      const each = gone ? names.map((n) => GONE[x.reason][0](n)) : null;
+      fields.push({ path, text: known ?? tx("{0}: this value is not valid.", label ?? tx("A value")), generic: !known, missing, each, gone });
     }
     return { text: [...new Set(fields.map((x) => x.text))].join("\n"), fields, technical: unknown.join("\n") || null };
   }
@@ -507,6 +543,12 @@ function errorParts(err, form) {
     fields: [],
     technical: [err.code, raw].filter(Boolean).join("\n") || null,
   };
+}
+
+/** The ids of deleted items (a 400's `unknown_*` refinements) that `form` has no box for: a save should leave them out. */
+export function goneUnseen(err, form) {
+  if (!(err instanceof ApiError) || err.code !== "bad_request" || !Array.isArray(err.details)) return [];
+  return err.details.flatMap((x) => (GONE[x.reason] && Array.isArray(x.missing) && listBoxes(form, x.path).length ? x.missing.map(String).filter((id) => !listBox(form, x.path, id)) : []));
 }
 
 /** An error as one plain sentence (or a few lines) in the console's language. */
@@ -532,12 +574,12 @@ export function errorNotice(err, form) {
 }
 
 let fieldMessages = 0;
-/** Marks one control as wrong, with the reason next to it; typing in it clears the mark. */
-export function markField(el, text) {
+/** Marks one control as wrong, with the reason next to it (after `at`: a box's label); typing in it clears the mark. */
+export function markField(el, text, at = el) {
   unmarkField(el);
   const id = `field-error-${++fieldMessages}`;
   const msg = h("span", { class: "hint bad", id, "data-field-error": "", text });
-  el.after(msg);
+  at.after(msg);
   el.setAttribute("aria-invalid", "true");
   el.dataset.errorId = id;
   el.setAttribute("aria-describedby", [el.getAttribute("aria-describedby"), id].filter(Boolean).join(" "));
@@ -558,11 +600,16 @@ export function unmarkField(el) {
 function markFields(form, fields) {
   for (const el of form.querySelectorAll("[data-error-id]")) unmarkField(el);
   let first = null;
-  for (const { path, text } of fields) {
-    const el = findField(form, path);
-    if (!el || el.dataset.errorId) continue;
-    markField(el, text);
-    first ??= el;
+  for (const { path, text, missing, each, gone } of fields) {
+    // Items of a list that no longer exist: each one's box, its own message under its label; else the list's first box.
+    const boxes = (missing ?? []).map((id, i) => [listBox(form, path, id), each?.[i] ?? text]).filter(([el]) => el);
+    // Deleted items with no box: no other item's box is marked in their place.
+    if (gone && !boxes.length) continue;
+    for (const [el, says] of boxes.length ? boxes : [[findField(form, path), text]]) {
+      if (!el || el.dataset.errorId) continue;
+      markField(el, says, missing && el.type === "checkbox" ? (el.closest("label") ?? el) : el);
+      first ??= el;
+    }
   }
   if (first) reveal(first);
 }
@@ -571,7 +618,33 @@ function markFields(form, fields) {
 function reveal(el) {
   for (let d = el.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
   el.focus();
+  // Once the caller has put the error notice in place (a footer grows with it): the control clear of the footer.
+  nextFrame(() => clearOfFooter(el));
 }
+
+/** After the next layout (at once where there is none, as in tests without a browser). */
+const nextFrame = (fn) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(fn) : setTimeout(fn, 0));
+
+/**
+ * Scrolls a dialog's body so that a control, with its message, is not under the form's sticky footer (on a phone the
+ * footer holds the notice and can take half the dialog).
+ */
+export function clearOfFooter(el) {
+  const foot = el.isConnected ? el.closest("form")?.querySelector(".sf-foot") : null;
+  if (!foot || getComputedStyle(foot).position !== "sticky" || foot.contains(el)) return;
+  let scroller = foot.parentElement;
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  if (!scroller) return;
+  const said = document.getElementById(el.dataset.errorId ?? "");
+  const bottom = Math.max((el.closest("label") ?? el).getBoundingClientRect().bottom, said?.getBoundingClientRect().bottom ?? 0);
+  const free = foot.getBoundingClientRect().top - 8;
+  // Never so far that the control's own top leaves the view (a tall text box).
+  const room = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
+  if (bottom > free && room > 0) scroller.scrollBy({ top: Math.min(bottom - free, room) });
+}
+
+// Any control that gets the focus (Tab, a label clicked) is not left under a form's sticky footer either.
+document.addEventListener("focusin", (e) => nextFrame(() => e.target instanceof Element && clearOfFooter(e.target)));
 
 // A field the browser finds invalid inside a closed fold: the browser cannot point at it, so Save seemed to do nothing.
 // The fold opens and the browser's message shows on the field, in every form.
@@ -873,15 +946,36 @@ export function confirmAction(message, actionLabel, { danger = true, details = n
 export const ask = (template, ...values) => askParts(template, values);
 
 /**
- * Before a form saves over an item someone else may have saved since the form opened: reads it again (`path`) and,
- * unless `same(item)`, asks first (texts.ask, **Save anyway**). Resolves the item read, the form's new starting
- * point, or null when the person does not save: then `msg` says how to see the other changes (texts.notSaved).
+ * Saves a form's edit of an item read at `base.revision` (1.0.52): the revision goes with it, and the server refuses the
+ * save (409 `changed`, under the lock the save takes, nothing saved) when someone else saved the item since. Then the
+ * person is asked first (texts.ask, naming the item, and texts.act or **Save anyway**), with what they typed still in the
+ * form: saving anyway sends it again with the revision the refusal names; not saving resolves null, and `msg` says how to
+ * see the other changes (texts.notSaved), as a notice, not an error. Without a base (a new item) nothing is checked.
+ * texts.ask is a text with its question, or ask(tx(template), …values) when values fill it (see confirmAction).
+ * Resolves what the server answered; its revision becomes the form's base, as does the one taken in by saving anyway,
+ * so the form asks once for the same save.
  */
-export async function savedMeanwhile(path, same, texts, msg) {
-  const now = await api("GET", path);
-  if (same(now) || (await confirmAction(texts.ask, tx("Save anyway")))) return now;
-  msg.replaceChildren(notice(texts.notSaved, true));
-  return null;
+export async function savedMeanwhile(method, path, body, base, texts, msg) {
+  for (;;) {
+    const sent = base?.revision === undefined ? body : { ...body, revision: base.revision };
+    try {
+      const saved = await api(method, path, sent);
+      if (base && Number.isInteger(saved?.revision)) base.revision = saved.revision;
+      return saved;
+    } catch (err) {
+      const now = err instanceof ApiError && err.status === 409 && err.details?.reason === "changed" ? err.details.revision : undefined;
+      if (!base || !Number.isInteger(now)) throw err;
+      if (!(await confirmAction(texts.ask, texts.act ?? tx("Save anyway")))) {
+        const said = h("div", { class: "notice warn", role: "status", text: texts.notSaved });
+        msg.replaceChildren(said);
+        // Seen whole, with the form's Save below it, where a dialog scrolls (a phone).
+        msg.closest("form")?.querySelector('[type="submit"]')?.scrollIntoView({ block: "nearest" });
+        said.scrollIntoView({ block: "nearest" });
+        return null;
+      }
+      base.revision = now;
+    }
+  }
 }
 
 /**

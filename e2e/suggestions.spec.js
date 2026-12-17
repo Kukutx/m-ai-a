@@ -171,6 +171,8 @@ test("the assistant form keeps a feed someone else chose after the page loaded, 
     await open(feedId);
     expect((await request.delete(`/v1/admin/sources/${feedId}`, { headers })).status()).toBeLessThan(300);
     feedId = null;
+    // Deleting it saves the assistant too: the server refuses the form's save (409) and the console asks first.
+    allowConsoleError(page, /status of 409 .*\/v1\/admin\/assistants\/ast_\w+$/);
     allowConsoleError(page, /status of 400 .*\/v1\/admin\/assistants\/ast_\w+$/);
     await form.locator('[name="greeting"]').fill("Hello at last");
     await form.getByRole("button", { name: "Save" }).click();
