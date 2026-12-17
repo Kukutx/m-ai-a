@@ -106,7 +106,7 @@ export async function settings(main) {
   const saved = guardUnsaved(dataForm);
 
   main.append(
-    h("div", { class: "card" }, h("h2", { text: tx("Data and usage") }), dataForm),
+    h("div", { class: "card set-data" }, h("h2", { text: tx("Data and usage") }), dataForm),
     brandCard(st.brand),
     appearanceCard(theme, signInPage),
     vendorCard(vendor),
@@ -156,7 +156,7 @@ function keysCard(keys) {
     );
   draw(keys);
   const add = h("button", { class: "btn primary", type: "button", text: tx("New key"), onclick: () => newKeyDialog(reload) });
-  return h("div", { class: "card" }, h("h2", { text: tx("API keys") }), h("div", { class: "row", style: "margin-bottom:12px" }, add), h("table", {}, headRow(tx("Name"), tx("Scope"), tx("Last used"), ""), rows));
+  return h("div", { class: "card set-keys" }, h("h2", { text: tx("API keys") }), h("div", { class: "row", style: "margin-bottom:12px" }, add), h("table", {}, headRow(tx("Name"), tx("Scope"), tx("Last used"), ""), rows));
 }
 
 /** A new API key, in a dialog: its form, then its secret, shown once, until the dialog is closed. */
@@ -253,7 +253,7 @@ function eraseCard() {
     out,
     h("div", { class: "row" }, h("button", { class: "btn danger", type: "submit", text: tx("Erase") })),
   );
-  return h("div", { class: "card" }, h("h2", { text: tx("Erase a visitor's data") }), form);
+  return h("div", { class: "card set-erase" }, h("h2", { text: tx("Erase a visitor's data") }), form);
 }
 
 /** Rename button of an API key; the name shows at the bottom of the menu while signed in with that key. */

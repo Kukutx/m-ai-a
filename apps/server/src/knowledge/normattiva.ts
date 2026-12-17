@@ -639,19 +639,25 @@ const KIND_WORDS: [NormattivaKind, string][] = [
   ["legge.costituzionale", String.raw`legge\s+costituzionale`],
   ["legge", String.raw`legge|l\.`],
 ];
-/** Acts usually named by their name. */
+/** Acts usually named by their name (an apostrophe may be typographic). */
 const NAMED_ACTS: [RegExp, string][] = [
   [/\bcodice\s+della\s+strada\b|\bc\.\s?d\.\s?s\.?(?=\W)/i, actKeyOf("decreto.legislativo", 285, 1992)],
-  [/\bTUEL\b|\btesto\s+unico\s+(?:delle\s+leggi\s+sull'ordinamento\s+)?degli\s+enti\s+locali\b/i, actKeyOf("decreto.legislativo", 267, 2000)],
-  [/\bcodice\s+dell'amministrazione\s+digitale\b|\bCAD\b/i, actKeyOf("decreto.legislativo", 82, 2005)],
-  [/\bcodice\s+(?:in\s+materia\s+di\s+protezione\s+dei\s+dati\s+personali|della\s+privacy)\b/i, actKeyOf("decreto.legislativo", 196, 2003)],
-  [/\btesto\s+unico\s+(?:sull'|dell')immigrazione\b/i, actKeyOf("decreto.legislativo", 286, 1998)],
+  [/\bTUEL\b|\btesto\s+unico\s+(?:delle\s+leggi\s+sull['’]ordinamento\s+)?(?:degli|sugli)\s+enti\s+locali\b/i, actKeyOf("decreto.legislativo", 267, 2000)],
+  [/\bcodice\s+dell['’]amministrazione\s+digitale\b|\bCAD\b/i, actKeyOf("decreto.legislativo", 82, 2005)],
+  [/\bcodice\s+(?:in\s+materia\s+di\s+protezione\s+dei\s+dati\s+personali|(?:della\s+)?privacy)\b/i, actKeyOf("decreto.legislativo", 196, 2003)],
+  [/\btesto\s+unico\s+(?:sull['’]|dell['’])?immigrazione\b/i, actKeyOf("decreto.legislativo", 286, 1998)],
   [/\bcodice\s+civile\b|\bc\.\s?c\.(?=\W)/i, actKeyOf("regio.decreto", 262, 1942)],
   [/\bcodice\s+penale\b|\bc\.\s?p\.(?=\W)/i, actKeyOf("regio.decreto", 1398, 1930)],
-  [/\btesto\s+unico\s+(?:in\s+materia\s+di\s+)?documentazione\s+amministrativa\b/i, actKeyOf("dpr", 445, 2000)],
+  [/\btesto\s+unico\s+(?:(?:in\s+materia\s+di|sulla|della)\s+)?documentazione\s+amministrativa\b/i, actKeyOf("dpr", 445, 2000)],
   [/\bcodice\s+dei\s+contratti\s+pubblici\b/i, actKeyOf("decreto.legislativo", 36, 2023)],
-  [/\btesto\s+unico\s+(?:dell')?edilizia\b/i, actKeyOf("dpr", 380, 2001)],
+  [/\btesto\s+unico\s+(?:dell['’])?edilizia\b/i, actKeyOf("dpr", 380, 2001)],
+  [/\blegge\s+(?:generale\s+)?sul\s+procedimento\s+amministrativo\b/i, actKeyOf("legge", 241, 1990)],
+  [/\b(?:nuovo\s+)?regolamento\s+anagrafico\b/i, actKeyOf("dpr", 223, 1989)],
+  [/\bdecreto\s+(?:legislativo\s+)?(?:sulla\s+)?trasparenza\b/i, actKeyOf("decreto.legislativo", 33, 2013)],
 ];
+
+/** Words after an act's common name that make it another act (a local, regional or other-subject one). */
+const OTHER_ACT_AFTER_NAME = /^\s*(?:comunale|provinciale|regionale|dell['’]AIRE|sul\s+lavoro|delle\s+condizioni|della\s+Regione|delle\s+Regioni|della\s+Provincia)\b/i;
 
 const ART = String.raw`\b(?:art(?:icol[oi])?\.?)\s*(\d{1,4}(?:[\s-]?(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|decies))?)\b`;
 const COMMA = String.raw`(?:,?\s*(?:comma|co\.|c\.)\s*(\d{1,4}(?:[\s-]?(?:bis|ter|quater|quinquies|sexies))?))?`;
@@ -674,7 +680,9 @@ export function italianLawReferences(text: string): LawReference[] {
   }
   for (const [re, key] of NAMED_ACTS)
     for (const m of text.matchAll(new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`)))
-      if (!acts.some((a) => m.index < a.end && m.index + m[0].length > a.start)) acts.push({ key, start: m.index, end: m.index + m[0].length });
+      // «regolamento anagrafico comunale», «decreto trasparenza sul lavoro»: another act of a similar name, not known here.
+      if (!OTHER_ACT_AFTER_NAME.test(text.slice(m.index + m[0].length)) && !acts.some((a) => m.index < a.end && m.index + m[0].length > a.start))
+        acts.push({ key, start: m.index, end: m.index + m[0].length });
   acts.sort((a, b) => a.start - b.start);
   const out: LawReference[] = [];
   const used = new Set<number>();
@@ -682,14 +690,14 @@ export function italianLawReferences(text: string): LawReference[] {
     const start = m.index;
     const end = start + m[0].length;
     // The act it belongs to: right after («art. 46 del D.P.R. 445/2000») or right before («D.P.R. 445/2000, art. 46»).
-    const after = acts.find((a) => a.start >= end && /^[\s,]*(?:(?:comma|c\.)\s*\d+[a-z-]*\s*,?\s*)?(?:del|della|dello|dell'|d\.|,)?\s*(?:\S+\s+){0,2}$/i.test(text.slice(end, a.start)) && a.start - end <= 40);
+    const after = acts.find((a) => a.start >= end && /^[\s,]*(?:(?:comma|c\.)\s*\d+[a-z-]*\s*,?\s*)?(?:del|della|dello|dell['’]|d\.|,)?\s*(?:\S+\s+){0,2}$/i.test(text.slice(end, a.start)) && a.start - end <= 40);
     const before = [...acts].reverse().find((a) => a.end <= start && start - a.end <= 6 && /^[\s,(]*$/.test(text.slice(a.end, start)));
     const act = after ?? before ?? null;
     if (act) used.add(acts.indexOf(act));
     // «Il comma 9 dell'art. 3»: the comma written before the article.
-    const back = m[2] ? null : /(?:comm[ai]|co\.)\s+(\d{1,4}(?:[\s-]?(?:bis|ter|quater|quinquies|sexies))?)\s*,?\s*(?:dell'|dello\s|del\s|della\s)\s*$/i.exec(text.slice(Math.max(0, start - 40), start));
+    const back = m[2] ? null : /(?:comm[ai]|co\.)\s+(\d{1,4}(?:[\s-]?(?:bis|ter|quater|quinquies|sexies))?)\s*,?\s*(?:dell['’]|dello\s|del\s|della\s)\s*$/i.exec(text.slice(Math.max(0, start - 40), start));
     // «art. 3 dello Statuto del contribuente», «art. 7 del regolamento»: an act this reader does not know.
-    const unknownAct = !act && /^\s*(?:,?\s*(?:comma|c\.)\s*\d+[a-z-]*\s*,?)?\s*(?:(?:dello|della|delle|degli|dei|del)\s+|dell')(?!(?:stess|medesim|citat|predett|suddett|present)\w*)\S/i.test(text.slice(end, end + 40));
+    const unknownAct = !act && /^\s*(?:,?\s*(?:comma|c\.)\s*\d+[a-z-]*\s*,?)?\s*(?:(?:dello|della|delle|degli|dei|del)\s+|dell['’])(?!(?:stess|medesim|citat|predett|suddett|present)\w*)\S/i.test(text.slice(end, end + 40));
     const from = back ? start - back[0].length : start;
     out.push({ actKey: act?.key ?? null, article: articleKey(m[1]!), comma: m[2] ? articleKey(m[2]) : back ? articleKey(back[1]!) : null, ...(unknownAct ? { unknownAct } : {}), start: Math.min(from, act?.start ?? from), end: Math.max(end, act?.end ?? end) });
   }

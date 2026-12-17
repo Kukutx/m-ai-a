@@ -761,6 +761,8 @@ test.describe("on a phone with larger text", () => {
       await form.locator("textarea").fill("Typed in this tab.");
       allowConsoleError(page, /status of 409 .*\/v1\/admin\/saved-replies\/[\w-]+$/);
       await form.getByRole("button", { name: "Save" }).click();
+      // The question first: until it opens, the last dialog is the form, which has a Cancel of its own.
+      await expect(asked(page)).toContainText("Someone else saved this quick reply meanwhile.");
       await asked(page).getByRole("button", { name: "Cancel" }).click();
       await expect(form.getByRole("status").filter({ hasText: "Not saved." })).toBeInViewport({ ratio: 1 });
       // Its focus ring may be cut by a pixel at the dialog's edge.

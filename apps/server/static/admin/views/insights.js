@@ -42,7 +42,7 @@ export async function insights(main) {
       "div",
       { class: "row", style: "margin-bottom:12px" },
       ...[7, 30, 90].map((d) => h("button", { class: `btn${d === days ? " primary" : ""}`, text: tx("{0} days", d), onclick: () => go({ days: d }) })),
-      ...sourceSelects(src, f, go),
+      ...sourceSelects(src, f, go, { channels: true }),
     ),
     h(
       "div",
@@ -57,7 +57,7 @@ export async function insights(main) {
     ),
     // Topic analyses cover every site's questions: not for people limited to some sites, who are told why.
     me?.widgetScope
-      ? h("p", { class: "muted", text: tx("The topics of the questions cover every site: people with access to every site see them.") })
+      ? h("p", { class: "muted", text: tx("The topics of the questions cover every channel: people with access to every channel see them.") })
       : await topicsCard(days),
     ins.resolution?.engaged
       ? h("p", {
@@ -89,8 +89,8 @@ function withheldCard(ins) {
   return h(
     "div",
     { class: "card" },
-    h("h2", { text: tx("What visitors wrote") }),
-    h("p", { class: "muted", text: tx("Knowledge gaps, top questions and rated answers quote what visitors wrote, so they are shown only to roles that can read conversations. The figures on this page include them.") }),
+    h("h2", { text: tx("What people wrote") }),
+    h("p", { class: "muted", text: tx("Knowledge gaps, top questions and rated answers quote what people wrote, so they are shown only to roles that can read conversations. The figures on this page include them.") }),
     ins.searches?.count ? h("p", { class: "small", style: "margin-bottom:0", text: tx("Searches without results: {0} of {1}.", fmtNumber(ins.searches.withoutResults), fmtNumber(ins.searches.count)) }) : null,
   );
 }
@@ -201,7 +201,7 @@ async function addSuggestionDialog(question) {
     showList();
   };
   const showMark = () => {
-    mark.textContent = text.value.trim() === asked ? tx("A visitor's words: rewrite them as the team would ask.") : "";
+    mark.textContent = text.value.trim() === asked ? tx("A person's words: rewrite them as the team would ask.") : "";
   };
   pick.addEventListener("change", fill);
   lang.addEventListener("change", showList);
@@ -228,7 +228,7 @@ async function addSuggestionDialog(question) {
     langField,
     field(tx("Suggested question"), text, mark),
     current,
-    h("p", { class: "muted small", text: tx("Personal data such as e-mail addresses and phone numbers is masked when saved. Visitors see it on the chat's start screen, in this language.") }),
+    h("p", { class: "muted small", text: tx("Personal data such as e-mail addresses and phone numbers is masked when saved. People see it on the start screen of the website chat, in this language.") }),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
   );
