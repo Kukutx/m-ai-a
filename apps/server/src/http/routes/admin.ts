@@ -164,7 +164,7 @@ function refuseAnswerLanguages(widget: Parameters<typeof answerLanguagesProblem>
 }
 
 /** Whether the caller sees a source's whole address: an api or suggestions source's may carry a key (seesWholeAddress). */
-const wholeAddress = (c: Context<AppEnv>, type: SourceRow["type"]) => !readsWithHeaders(type) || seesWholeAddress(c.get("actor").role);
+const wholeAddress = (c: Context<AppEnv>, type: SourceRow["type"]) => !readsWithHeaders(type) || seesWholeAddress(c.get("actor"));
 
 const AttachSource = z.object({ sourceId: z.string().min(1).max(64), changeNote: z.string().trim().max(300).optional() });
 const CreatedWidget = z.object({ widget: Widget, identitySecret: z.string(), embedSnippet: z.string() });
@@ -187,7 +187,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   const A = "Admin";
 
   /** Who saves a source, for the rules in knowledge/sources.ts. */
-  const writer = (c: Context<AppEnv>): SourceWriter => ({ tenantId: tid(c), role: c.get("actor").role, secretsKey: s.secretsKey });
+  const writer = (c: Context<AppEnv>): SourceWriter => ({ tenantId: tid(c), actor: c.get("actor"), secretsKey: s.secretsKey });
 
   const newSecret = () => `ga_whs_${randomToken(32)}`;
   const snippet = (widgetId: string) =>
@@ -1085,7 +1085,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       const rows = await adminListConversations(sql, tid(c), query.limit + 1, query.cursor ?? null, {
         handoff: query.handoff, assigneeId, sort: query.sort, stale: query.stale, staleHours: hours,
         widgetId: query.widgetId, assistantId: query.assistantId, q: query.q, scope: actor.widgetScope ?? null,
-        contact: can(actor.role, "conversations:reply"),
+        contact: can(actor, "conversations:reply"),
       });
       const items = rows.slice(0, query.limit);
       return c.json({ items, nextCursor: rows.length > query.limit ? (items.at(-1)?.id ?? null) : null });

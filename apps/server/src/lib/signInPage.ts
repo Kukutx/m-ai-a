@@ -75,7 +75,7 @@ export async function writeSignInPage(sql: Tx, patch: SignInPagePatch, by: { nam
  */
 export async function signInPageFor(sql: Tx, s: StoredSignInPage, tenantId: string): Promise<SignInPage> {
   if (!s.updatedAt || savedByOperator(s) || s.updatedByTenant === tenantId) return s.page;
-  const [r] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM (SELECT 1 FROM tenants LIMIT 2) t`;
+  const [r] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM (SELECT 1 FROM tenants WHERE kind = 'customer' LIMIT 2) t`;
   return r!.n <= 1 ? s.page : { ...s.page, logo: null, logoName: null };
 }
 

@@ -311,10 +311,15 @@ const EnvSchema = z.object({
   /** Directory holding the built widget files. */
   WIDGET_DIST_DIR: z.string().optional(),
   /**
-   * Enables the platform API (`/v1/platform/*`: create, suspend and delete
-   * tenants) for this bearer token. Unset = the platform API does not exist.
+   * The shared bearer token of the platform API (`/v1/platform/*`), for scripts. Unset with PLATFORM_API unset: the
+   * platform API does not exist.
    */
   PLATFORM_ADMIN_TOKEN: z.string().min(32, "PLATFORM_ADMIN_TOKEN must be at least 32 characters").optional(),
+  /**
+   * The platform API (1.0.55): `on` or `off`. Unset: on exactly when PLATFORM_ADMIN_TOKEN is set, as before. On, the
+   * provider's operators use it with their console sessions, automation with platform keys, scripts with the token.
+   */
+  PLATFORM_API: z.enum(["on", "off"]).optional(),
   /** If set, GET /metrics requires `Authorization: Bearer <METRICS_TOKEN>`. */
   METRICS_TOKEN: z.string().min(16).optional(),
   /** Serve the built-in admin console at /admin and the demo page at /demo. */

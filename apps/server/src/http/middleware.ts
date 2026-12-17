@@ -4,7 +4,8 @@ import { ErrorCode } from "@m-ai-a/protocol";
 import { hashAdminKey, hasKeyPrefix, ADMIN_KEY_PREFIX } from "../auth/adminKey.js";
 import { CONSOLE_SESSION_PREFIX, findSessionUser } from "../auth/console.js";
 import { isOriginAllowed } from "../auth/origin.js";
-import { scopable } from "../auth/permissions.js";
+import { keyActor, personActor } from "../auth/permissions.js";
+import { adminBearerFor } from "../platform/hooks.js";
 import { findAdminKey, getWidgetById, type WidgetRow } from "../db/store.js";
 import { ApiError, badRequest, forbidden, signInRequired, unauthorized } from "../lib/errors.js";
 import { randomUlid } from "../lib/ids.js";
@@ -13,6 +14,7 @@ import type { Sql } from "../db/pool.js";
 import { isIP } from "node:net";
 import { isPrivateAddress } from "../knowledge/safeFetch.js";
 import { cookieAdminAuth, sessionCookie } from "./consoleSession.js";
+import { handlerRoute, trackHandler } from "./handlerRoute.js";
 import { signIns } from "./routes/signIn.js";
 
 const isLoopback = (ip: string) => /^(127\.|::1$)/.test(ip);
@@ -39,6 +41,7 @@ export function requestContext(s: Services): MiddlewareHandler<AppEnv> {
     // Fresh random bits, outside the sequence of the ids of rows; logs still sort it by time.
     const requestId = incoming && /^[\w.-]{1,64}$/.test(incoming) ? incoming : randomUlid();
     c.set("requestId", requestId);
+    trackHandler(c);
     const address = clientAddress(clientIp(c, s.cfg.TRUST_PROXY ? s.cfg.TRUST_PROXY_HOPS : 0));
     c.set("clientAddress", address);
     // Per-IP limits use the address's group: one IPv6 subscriber holds a whole /64.
@@ -69,7 +72,7 @@ export function requestContext(s: Services): MiddlewareHandler<AppEnv> {
             recordError(span, err);
             throw err;
           } finally {
-            const route = c.req.routePath || "unmatched";
+            const route = handlerRoute(c) || "unmatched";
             span.updateName(`${c.req.method} ${route}`);
             span.setAttribute("http.route", route);
             span.setAttribute("http.response.status_code", c.res.status);
@@ -83,7 +86,7 @@ export function requestContext(s: Services): MiddlewareHandler<AppEnv> {
     );
     c.header("x-request-id", requestId);
     const ms = Math.round(performance.now() - started);
-    const routePath = c.req.routePath || "unmatched";
+    const routePath = handlerRoute(c) || "unmatched";
     metrics.http.inc({ method: c.req.method, route: routePath, status: String(c.res.status) });
     if (routePath !== "/healthz" && routePath !== "/metrics") {
       s.log.info({ requestId, method: c.req.method, route: routePath, status: c.res.status, ms }, "request");
@@ -263,8 +266,17 @@ export function adminAuth(s: Services): MiddlewareHandler<AppEnv> {
       const user = await findSessionUser(s.sql, token);
       if (!user) throw unauthorized("your console session has expired; sign in again");
       c.set("tenantId", user.tenant_id);
-      c.set("actor", { type: "user", id: user.id, name: user.name, email: user.email, role: user.role, tenantId: user.tenant_id, widgetScope: scopable(user.role) ? (user.widget_scope ?? null) : null });
+      // The row is the person's whole row (u.*), their platform role included.
+      c.set("actor", personActor(user));
       c.set("consoleToken", token);
+      return next();
+    }
+    // A bearer of a kind registered by other work (support sessions): its own lookup decides the caller.
+    const registered = token ? adminBearerFor(token) : null;
+    if (token && registered) {
+      const actor = await registered(s, token, c);
+      c.set("tenantId", actor.tenantId);
+      c.set("actor", actor);
       return next();
     }
     if (!token) {
@@ -280,7 +292,7 @@ export function adminAuth(s: Services): MiddlewareHandler<AppEnv> {
     c.set("tenantId", row.tenant_id);
     c.set("apiKey", row);
     // Admin keys are for automation and break-glass access: they hold every permission.
-    c.set("actor", { type: "api_key", id: row.id, name: row.name, email: null, role: "owner", tenantId: row.tenant_id });
+    c.set("actor", keyActor(row));
     await next();
   };
 }

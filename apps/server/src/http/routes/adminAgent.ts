@@ -45,6 +45,7 @@ import { endKeySessions } from "../../auth/cookieSession.js";
 import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, proposalMark, threadOfSubject, type KeyRow } from "../../db/store.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
+import { platformApiOn } from "../../platform/organization.js";
 import { setLocalPasswords } from "../../auth/localPasswords.js";
 import { ApiError, badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
 import { isSupportedSchema } from "../../lib/jsonSchema.js";
@@ -128,7 +129,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
   };
 
   route(app, { method: "get", path: "/v1/admin/actions", tag: A, summary: "List actions (tools)", description: WHOLE_ADDRESS_NOTE, auth: "admin", response: { status: 200, schema: z.array(Action) } },
-    async (c) => c.json((await listActions(sql, tid(c))).map((a) => toAction(a, s.secretsKey, seesWholeAddress(c.get("actor").role)))));
+    async (c) => c.json((await listActions(sql, tid(c))).map((a) => toAction(a, s.secretsKey, seesWholeAddress(c.get("actor"))))));
 
   route(app, {
       method: "post", path: "/v1/admin/actions", tag: A, summary: "Create an action",
@@ -152,7 +153,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c) => {
       const a = await getAction(sql, tid(c), param(c, "id"));
       if (!a) throw notFound("action");
-      return c.json(toAction(a, s.secretsKey, seesWholeAddress(c.get("actor").role)));
+      return c.json(toAction(a, s.secretsKey, seesWholeAddress(c.get("actor"))));
     });
 
   route(app, {
@@ -201,7 +202,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
 
   // ------------------------------------------------------------------ webhooks
   route(app, { method: "get", path: "/v1/admin/webhooks", tag: A, summary: "List webhooks", description: WHOLE_ADDRESS_NOTE, auth: "admin", response: { status: 200, schema: z.array(Webhook) } },
-    async (c) => c.json((await listWebhooks(sql, tid(c))).map((w) => toWebhook(w, s.secretsKey, seesWholeAddress(c.get("actor").role)))));
+    async (c) => c.json((await listWebhooks(sql, tid(c))).map((w) => toWebhook(w, s.secretsKey, seesWholeAddress(c.get("actor"))))));
 
   route(app, {
       method: "post", path: "/v1/admin/webhooks", tag: A, summary: "Create a webhook",
@@ -306,7 +307,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
    * rename or revoke one (the same ceiling as for console users).
    */
   const keyCeiling = (c: Context<AppEnv>, scopes: readonly string[]) => {
-    if (scopes.includes("admin")) requireOwner(c.get("actor").role, "keys.admin");
+    if (scopes.includes("admin")) requireOwner(c.get("actor"), "keys.admin");
   };
   const keyScopes = async (c: Context<AppEnv>): Promise<string[]> => {
     const [k] = await sql<{ scopes: string[] }[]>`SELECT scopes FROM admin_keys WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} AND revoked_at IS NULL`;
@@ -389,13 +390,13 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         if (body.retentionDays !== undefined) {
           // Compared under the row lock, so a value changed meanwhile by an owner is not written back.
           const [t] = await tx<{ retention_days: number | null }[]>`SELECT retention_days FROM tenants WHERE id = ${tid(c)} FOR NO KEY UPDATE`;
-          if ((t?.retention_days ?? null) !== body.retentionDays) requireOwner(c.get("actor").role, "settings.retention");
+          if ((t?.retention_days ?? null) !== body.retentionDays) requireOwner(c.get("actor"), "settings.retention");
         }
         if (body.localPasswords !== undefined) {
           // The organization's row first (as every change of passwords and single sign-on takes them).
           const [t] = await tx<{ local_passwords: boolean }[]>`SELECT local_passwords FROM tenants WHERE id = ${tid(c)} FOR NO KEY UPDATE`;
           if (t && t.local_passwords !== body.localPasswords) {
-            requireOwner(c.get("actor").role, "settings.local-passwords");
+            requireOwner(c.get("actor"), "settings.local-passwords");
             // Who can sign in changes: confirmed again on a session in the browser's cookie.
             await c.get("confirm")?.("settings.local-passwords", tx);
             await setLocalPasswords(tx, tid(c), body.localPasswords, body.keepPasswords === true);
@@ -415,13 +416,13 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
   // Who supplies and runs the installation: one set for all tenants. With the platform API on, tenants are its
   // customers, so only the platform operator changes them (PATCH /v1/platform/vendor); so too once the installation
   // has a second tenant, whose admins must not change what the first one's documents say.
-  const platformApi = !!s.cfg.PLATFORM_ADMIN_TOKEN;
+  const platformApi = platformApiOn(s.cfg);
   route(app, {
       method: "get", path: "/v1/admin/settings/vendor", tag: A, summary: "Vendor settings of the installation",
       description:
         "Who supplies and runs this installation, for the documents a data-protection officer or a tender asks for: legal name, address, " +
         "privacy and security contacts, support period, hosting provider and country. Empty (null) until set. The same for every tenant. " +
-        "`editable` is false when the platform API is on (`PLATFORM_ADMIN_TOKEN`) or the installation has more than one tenant: then the " +
+        "`editable` is false when the platform API is on (`PLATFORM_API`, or `PLATFORM_ADMIN_TOKEN` set) or the installation has more than one tenant: then the " +
         "operator sets them. `updatedBy` is null when a person of another tenant saved them.",
       auth: "admin", response: { status: 200, schema: VendorSettingsView },
     },
@@ -645,7 +646,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
    */
   const topicReportFor = (c: Context<AppEnv>, r: Parameters<typeof toTopicReport>[0]): TopicReport => {
     const report = toTopicReport(r);
-    if (canReadQuotes(c.get("actor").role, c.get("actor").widgetScope)) return report;
+    if (canReadQuotes(c.get("actor"))) return report;
     const topics = report.topics.map((t) => ({ ...t, examples: [], ...(t.namedBy === "model" ? {} : { name: "", suggestion: null }) }));
     return { ...report, topics, error: null, quotesWithheld: true };
   };
@@ -751,7 +752,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         narrowed ? sql` AND ${col} IN (SELECT id FROM conversations WHERE tenant_id = ${tenantId}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)})` : sql``;
       // Visitors' own words only for roles that may read conversations: the other lists are not even read. The lists
       // are limited to the person's sites like the counts, so people limited to some sites may read them too.
-      const quotes = canReadQuotes(c.get("actor").role);
+      const quotes = canReadQuotes(c.get("actor"));
       const none = async (): Promise<never[]> => [];
       // A few at a time: the console shares the connection pool with visitors.
       const [counts, top, gaps, down, tools, guards, resolution, searchCounts, searchGaps] = await fewAtATime(REPORT_QUERY_WIDTH, [
