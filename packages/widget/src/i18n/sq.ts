@@ -56,6 +56,7 @@ export default {
   stepSearch: "Kërkim në informacionet e faqes",
   stepHandoff: "Kontakt me një operator",
   stepPlaybook: "Konsultim i procedurës",
+  stepPage: "Leximi i faqes",
   memoryTitle: "Çfarë mbaj mend",
   memoryHint: "Informacione që më keni dhënë dhe që i mbaj mend në bisedat e mëvonshme. Fshini ato që nuk dëshironi t'i mbaj mend.",
   memoryEmpty: "Ende nuk mbaj mend asgjë.",

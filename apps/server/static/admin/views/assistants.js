@@ -363,13 +363,13 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         builtIn: BUILT_IN(),
         counts: () => handoffOn() && !!f.handoffUrl.value.trim() && !!f.handoffUrlLabel.value.trim(),
       }),
-      teamName: line("teamName", tx("Team name shown to visitors"), 80, typed(f.handoffAgentName), { builtIn: BUILT_IN(), counts: () => handoffOn() && !!f.handoffAgentName.value.trim() }),
+      teamName: line("teamName", tx("Team name people see"), 80, typed(f.handoffAgentName), { builtIn: BUILT_IN(), counts: () => handoffOn() && !!f.handoffAgentName.value.trim() }),
       refusalMessage: line("refusalMessage", tx("Refusal message"), 1000, () => ownText("refusal", f.refusalMessage), { builtIn: BUILT_IN() }),
     };
     // The handoff message's versions stay where the API keeps them (handoff.messages).
     const messageInput = h("input", { value: a?.handoff?.messages?.[code] ?? "", maxlength: 1000 });
     const message = versionField(code, {
-      label: tx("Message shown to the visitor"),
+      label: tx("Message shown to the person"),
       control: messageInput,
       path: `handoff.messages.${code}`,
       value: () => messageInput.value.trim() || undefined,
@@ -539,8 +539,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             tx("Suggested questions: also show"),
             null,
             field(tx("Feed of suggested questions"), f.feedSource, tx("Its questions come after the ones typed here."), tx("Add a feed under Knowledge, as Suggested questions (feed).")),
-            h("label", { class: "check" }, f.verifiedAnswersSuggested, tx("The verified answers visitors use most (cited for at least 3 visitors in the last 30 days), as the team wrote their question")),
-            helpLine(tx("Only answers in sources everyone may read."), tx("Answers saved before version 1.0.43 are not marked as a visitor's words: before turning this on, check that the first question line of each reads as your team would ask it."), "muted small check-hint", "verified-answers-hint"),
+            h("label", { class: "check" }, f.verifiedAnswersSuggested, tx("The verified answers people use most (cited for at least 3 people in the last 30 days), as the team wrote their question")),
+            helpLine(tx("Only answers in sources everyone may read."), tx("Answers saved before version 1.0.43 are not marked as a person's words: before turning this on, check that the first question line of each reads as your team would ask it."), "muted small check-hint", "verified-answers-hint"),
             h("p", { class: "muted small row-hint", style: "margin:0", text: tx("These show only when the sources answer them, up to 6 suggested questions in all.") }),
           ),
           a ? suggestionsSeen(a) : null,
@@ -584,21 +584,21 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       {
         key: "handoff",
         label: tx("Human handoff"),
-        intro: tx("When and how a visitor reaches a person of the team."),
+        intro: tx("When and how people reach a person of the team."),
         content: [
           group(
             null,
             null,
             h("label", { class: "check" }, f.handoffEnabled, tx("Offer “Talk to a person”: requests appear in the Inbox, and reach the handoff.requested webhook if you use one")),
-            field(tx("Message shown to the visitor"), f.handoffMessage, tx("Left as suggested, each visitor reads it in their own language.")),
+            field(tx("Message shown to the person"), f.handoffMessage, tx("Left as suggested, each person reads it in their own language.")),
             two(
               field(tx("“Talk to a person” button text"), f.handoffLabel),
-              field(tx("Team name shown to visitors"), f.handoffAgentName, tx("When the person answering has no name of their own. Empty: “Support team”, in the visitor's language.")),
+              field(tx("Team name people see"), f.handoffAgentName, tx("When the person answering has no name of their own. Empty: “Support team”, in the person's language.")),
             ),
             h(
               "div",
               {},
-              h("label", { class: "check" }, f.handoffConfirm, tx("Ask for confirmation before passing the visitor to a person")),
+              h("label", { class: "check" }, f.handoffConfirm, tx("Ask for confirmation before handing over to a person")),
               h("p", { id: "handoff-confirm-hint", class: "muted small check-hint", text: tx("A card with Yes and No: nothing reaches the team before Yes.") }),
             ),
           ),
@@ -612,7 +612,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             // The office's contacts together: the link also goes with the message after a request, named by its text.
             two(
               field(tx("Contact link address (optional)"), f.handoffUrl),
-              field(tx("Contact link text (optional)"), f.handoffUrlLabel, tx("For example, the name of the office's form. Empty: “Contact page”, in the visitor's language.")),
+              field(tx("Contact link text (optional)"), f.handoffUrlLabel, tx("For example, the name of the office's form. Empty: “Contact page”, in the person's language.")),
             ),
             two(field(tx("Office phone (optional)"), f.handoffPhone), field(tx("Office e-mail (optional)"), f.handoffEmail)),
           ),
@@ -630,7 +630,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             h("label", { class: "check" }, f.moderation, tx("Refuse harmful requests (violence, weapons, self-harm, sexual content, hate, illegal activity)")),
             h("label", { class: "check" }, f.promptInjection, tx("Refuse attempts to override the instructions or reveal the prompt")),
             h("label", { class: "check" }, f.checkAnswers, tx("Replace answers that contain a blocked term")),
-            field(tx("Refusal message"), f.refusalMessage, tx("Left as suggested, each visitor reads it in their own language.")),
+            field(tx("Refusal message"), f.refusalMessage, tx("Left as suggested, each person reads it in their own language.")),
           ),
         ],
       },
@@ -752,7 +752,7 @@ const SUGGESTION_ORIGINS = {
   typed: tx("Typed"),
   "top-question": tx("Visitors' questions (Insights)"),
   feed: tx("Feed"),
-  answers: tx("Verified answers visitors use most"),
+  answers: tx("Verified answers people use most"),
 };
 
 /** The lists of "What visitors see now"; `show` draws them again after Hide or Show again. */
@@ -924,13 +924,13 @@ const shownValue = (v) => (v === null || v === undefined || v === "" ? "—" : S
 const yesNo = (v) => (v ? tx("Yes") : tx("No"));
 const listValue = (v) => (Array.isArray(v) && v.length ? v.join("\n") : "—");
 /** A built-in visitor text in the console's language, marked as such; any other text as it is written. */
-const builtIn = (text) => ({ text, note: tx("Built-in text: each visitor reads it in their own language.") });
+const builtIn = (text) => ({ text, note: tx("Built-in text: each person reads it in their own language.") });
 const visitorValue = (kind) => (v) => (isStandardText(kind, v) ? builtIn(standardShown()[kind]) : shownValue(v));
 /** A version's texts, one line each, in the order of the form; fields this console does not know by their key. */
 function versionShown(v) {
   const labels = {
     name: tx("Name"), greeting: tx("Greeting"), suggestions: tx("Suggested questions"), placeholder: tx("Input placeholder"), disclaimer: tx("Disclaimer"),
-    handoffLabel: tx("“Talk to a person” button text"), handoffUrlLabel: tx("Contact link text"), teamName: tx("Team name shown to visitors"), refusalMessage: tx("Refusal message"), supportMessage: tx("Message when someone may be at risk of self-harm"),
+    handoffLabel: tx("“Talk to a person” button text"), handoffUrlLabel: tx("Contact link text"), teamName: tx("Team name people see"), refusalMessage: tx("Refusal message"), supportMessage: tx("Message when someone may be at risk of self-harm"),
   };
   const order = Object.keys(labels);
   const at = (k) => (order.includes(k) ? order.indexOf(k) : order.length);
@@ -944,12 +944,12 @@ const LENGTHS = () => ({ short: tx("Short"), medium: tx("Medium"), detailed: tx(
 const CONFIG_PARTS = () => ({
   handoff: {
     enabled: [tx("Offer “Talk to a person”"), yesNo],
-    message: [tx("Message shown to the visitor"), visitorValue("handoff")],
+    message: [tx("Message shown to the person"), visitorValue("handoff")],
     url: [tx("Contact link address"), shownValue],
     urlLabel: [tx("Contact link text"), (v) => (v ? String(v) : builtIn(tx("Contact page")))],
     label: [tx("“Talk to a person” button text"), shownValue],
-    agentName: [tx("Team name shown to visitors"), (v) => (v ? String(v) : builtIn(tx("Support team")))],
-    confirm: [tx("Ask for confirmation before passing the visitor to a person"), yesNo],
+    agentName: [tx("Team name people see"), (v) => (v ? String(v) : builtIn(tx("Support team")))],
+    confirm: [tx("Ask for confirmation before handing over to a person"), yesNo],
     waitMinutes: [tx("Maximum wait (minutes)"), shownValue],
     afterWait: [tx("After the wait"), (v) => (v === "contacts" ? tx("Show the office's contacts") : shownValue(v))],
     phone: [tx("Office phone"), shownValue],

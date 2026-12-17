@@ -56,6 +56,7 @@ export default {
   stepSearch: "Căutare în informațiile site-ului",
   stepHandoff: "Contactarea unui operator",
   stepPlaybook: "Consultarea procedurii",
+  stepPage: "Citirea paginii",
   memoryTitle: "Ce rețin",
   memoryHint: "Informații pe care mi le-ați dat și pe care le rețin în conversațiile următoare. Ștergeți-le pe cele pe care nu doriți să le rețin.",
   memoryEmpty: "Nu rețin încă nimic.",

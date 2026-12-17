@@ -1,7 +1,10 @@
 import type { ClientToolDef, HandoffResult, RunEvent } from "@m-ai-a/protocol";
 import { callAction, type ActionRow } from "../actions/actions.js";
+import type { Sql } from "../db/pool.js";
 import { piiPlaceholderIn } from "../lib/pii.js";
 import type { ToolDef } from "../models/types.js";
+import { digestOf } from "./inputs.js";
+import { SOURCE_PAGE_TOOL } from "./pageTools.js";
 
 /** Result content handed back to the model. */
 export interface ToolOutput {
@@ -16,8 +19,20 @@ export interface RunTool {
   kind: "builtin" | "action" | "client" | "mcp";
   /** Ask the visitor before running. */
   confirm: boolean;
+  /** Where it comes from and at which revision, for an action or an MCP server: saved again, it is another version. */
+  source?: string;
+  /**
+   * For an action or an MCP tool: still attached to the assistant, on, and as it was (the same revision; for an MCP tool,
+   * still approved as it was). A confirmation does not carry over to another version.
+   */
+  stillCurrent?: () => Promise<boolean>;
   /** Server-side implementation (absent for client tools). */
   run?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<ToolOutput>;
+}
+
+/** The version a question to the visitor is bound to: the tool's source and revision, and what the model was told it does. */
+export function toolVersion(tool: Pick<RunTool, "kind" | "source" | "def">): string {
+  return `${tool.source ?? tool.kind}#${digestOf(tool.def)}`;
 }
 
 /**
@@ -41,6 +56,19 @@ export function maskedArgumentRefusal(tool: Pick<RunTool, "kind">, input: Record
 
 export const SEARCH_TOOL = "search_knowledge";
 export const HANDOFF_TOOL = "handoff_to_human";
+
+/** Built-in tools that look in the assistant's own sources: calling one counts as searching for the "unanswered" rule. */
+const LOOKING_TOOLS: ReadonlySet<string> = new Set([SEARCH_TOOL, SOURCE_PAGE_TOOL]);
+
+/**
+ * What the tools an answer called say about it, for the "unanswered" rule (insights/unanswered.ts): it searched (the
+ * search, or a page opened), or it had material beside the sources (any other tool but the handoff). So a "not found"
+ * after opening a page is still a question without an answer. Names are the built-in tools' own; a tool of an
+ * integration that took a built-in's name is passed under another name (see the executor).
+ */
+export function toolFacts(names: readonly string[]): { searched: boolean; otherMaterial: boolean } {
+  return { searched: names.some((n) => LOOKING_TOOLS.has(n)), otherMaterial: names.some((n) => !LOOKING_TOOLS.has(n) && n !== HANDOFF_TOOL) };
+}
 
 const DAY = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
 
@@ -168,13 +196,26 @@ export function handoffEventData(r: HandoffResult): Extract<RunEvent, { type: "h
   };
 }
 
-/** Server-side HTTP action as a tool. */
-export function actionTool(a: ActionRow, o: Parameters<typeof callAction>[2]): RunTool {
+/** Server-side HTTP action as a tool. With `current`, a confirmed call checks first that the action was not changed meanwhile. */
+export function actionTool(a: ActionRow, o: Parameters<typeof callAction>[2], current?: { sql: Sql; assistantId: string }): RunTool {
+  const revision = a.revision ?? 0;
+  const sql = current?.sql;
   return {
     def: { name: a.name, description: a.description, parameters: a.parameters },
     title: a.title,
     kind: "action",
     confirm: a.confirm,
+    source: `action/${a.id}@${revision}`,
+    ...(sql
+      ? {
+          stillCurrent: async () =>
+            (
+              await sql`
+                SELECT 1 FROM actions WHERE id = ${a.id} AND tenant_id = ${a.tenant_id} AND enabled AND revision = ${revision}
+                  AND EXISTS (SELECT 1 FROM assistants WHERE id = ${current!.assistantId} AND ${a.id} = ANY(action_ids))`
+            ).length > 0,
+        }
+      : {}),
     run: async (input) => {
       const r = await callAction(a, input, o);
       return { content: r.output || (r.isError ? "error" : "(no content)"), isError: r.isError };

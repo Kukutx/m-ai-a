@@ -32,6 +32,9 @@ export default {
     teamName: "Support team",
     officialStep: "Checking official websites",
     officialNotOnSite: "This information is not on the site: I took it from the website {source} ({link}).",
+    lawStep: "Reading the law",
+    lawNotRead: "I could not read the text in force of the law that part of this answer relied on, so I have left that part out.",
+    lawNotReadLink: "You can read the article here: {link}",
     quotesModeNotice: "Right now I answer by quoting the site's pages, without summarising them.",
     handoffCard: {
       question: "Do you want to talk to a person?",

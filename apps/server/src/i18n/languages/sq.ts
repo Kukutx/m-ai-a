@@ -32,6 +32,9 @@ export default {
     takeoverGreeting: "Mirëdita, jam {operator}. Si mund t'ju ndihmoj?",
     officialStep: "Po kontrollohen faqet zyrtare",
     officialNotOnSite: "Ky informacion nuk gjendet në faqe: e kam marrë nga faqja {source} ({link}).",
+    lawStep: "Po lexohet ligji",
+    lawNotRead: "Nuk arrita të lexoja tekstin në fuqi të ligjit mbi të cilin mbështetej një pjesë e përgjigjes, prandaj e hoqa.",
+    lawNotReadLink: "Nenin mund ta lexoni këtu: {link}",
     quotesModeNotice: "Për momentin përgjigjem duke cituar faqet e sajtit, pa i përmbledhur.",
     handoffCard: {
       question: "Dëshironi të flisni me një operator?",

@@ -56,6 +56,7 @@ export default {
   stepSearch: "Pesquisando na base de conhecimento",
   stepHandoff: "Contatando a equipe",
   stepPlaybook: "Consultando o guia",
+  stepPage: "Lendo a página",
   memoryTitle: "O que eu lembro",
   memoryHint: "Coisas que você me contou e que lembro entre conversas. Exclua o que não quiser que eu lembre.",
   memoryEmpty: "Ainda não lembro de nada.",

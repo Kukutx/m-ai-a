@@ -56,6 +56,7 @@ export default {
   stepSearch: "Searching the knowledge base",
   stepHandoff: "Contacting the team",
   stepPlaybook: "Reading the guide",
+  stepPage: "Reading the page",
   memoryTitle: "What I remember",
   memoryHint: "Things you told me that I keep across conversations. Delete anything you don't want me to remember.",
   memoryEmpty: "Nothing remembered yet.",

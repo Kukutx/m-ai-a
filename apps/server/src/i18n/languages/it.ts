@@ -32,6 +32,9 @@ export default {
     teamName: "Operatore",
     officialStep: "Consultazione dei siti istituzionali",
     officialNotOnSite: "Questa informazione non è presente nel sito: l'ho presa dal sito {source} ({link}).",
+    lawStep: "Lettura della norma",
+    lawNotRead: "Non ho trovato il testo in vigore della norma su cui si basava una parte della risposta, quindi l'ho tolta.",
+    lawNotReadLink: "Puoi leggere l'articolo qui: {link}",
     quotesModeNotice: "In questo momento rispondo riportando le pagine del sito, senza riassumerle.",
     handoffCard: {
       question: "Vuoi parlare con un operatore?",

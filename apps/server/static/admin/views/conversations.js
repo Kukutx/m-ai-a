@@ -9,12 +9,14 @@ import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/si
 
 /** Visitor kinds and answer states as the API names them. */
 const SUBJECT_KINDS = { user: tx("signed in"), anonymous: tx("anonymous") };
+/** Who wrote a question, on any channel: a person on a channel by name or number, else signed in or anonymous (no id). */
+export const asker = (c) => (c.channel ? personLabel(c.channel) : c.subjectKind === "user" ? tx("Signed-in person") : tx("Anonymous person"));
 const MESSAGE_STATUS = { streaming: tx("in progress"), failed: tx("error"), cancelled: tx("stopped") };
 /** An answer's (or a run's) state; one stopped by a pause of the widget (its run's code) says so, apart from one the visitor stopped. */
 const answerState = (status, t) => (status === "cancelled" && t?.error?.code === "widget_paused" ? tx("stopped by the pause") : (MESSAGE_STATUS[status] ?? status));
 
 /** How the latest request for a person ended without one (1.0.47), in words; null otherwise. */
-export const endedText = (c) => ({ expired: tx("Nobody joined in time"), cancelled: tx("Cancelled by the visitor") })[c.handoffEnded] ?? null;
+export const endedText = (c) => ({ expired: tx("Nobody joined in time"), cancelled: tx("Cancelled by the person") })[c.handoffEnded] ?? null;
 /** The badge of a request: a warning, but for one the visitor cancelled (their own choice, nothing to catch up on). */
 export const endedBadge = (c) => (c.handoffEnded === "cancelled" ? "badge" : "badge warn");
 
@@ -58,7 +60,7 @@ export async function conversations(main) {
     for (const [k, v] of Object.entries({ site: f.site, assistant: f.assistant, q: f.q, ...change })) if (v) p.set(k, v);
     location.hash = `#/conversations${p.size ? `?${p}` : ""}`;
   };
-  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and visitors"), "aria-label": tx("Search titles and visitors") });
+  const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people"), "aria-label": tx("Search titles and people") });
   let typing;
   search.addEventListener("input", () => {
     clearTimeout(typing);
@@ -98,7 +100,7 @@ export async function conversations(main) {
           ? h("div", { class: "small muted ellipsis", dir: "auto", text: personText(c.channel) })
           : h("div", { class: "small muted ellipsis", title: c.subjectId, dir: "ltr" }, `${SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind} · `, h("span", { class: "mono", text: c.subjectId })),
       ),
-      h("td", { "data-label": tx("Site") }, fromText(src, c) ? h("span", { class: "row", style: "gap:6px;flex-wrap:nowrap" }, siteDot(c.widgetId), h("span", { class: "small", dir: "auto", text: fromText(src, c) })) : null),
+      h("td", { "data-label": tx("Channel") }, fromText(src, c) ? h("span", { class: "row", style: "gap:6px;flex-wrap:nowrap" }, siteDot(c.widgetId), h("span", { class: "small", dir: "auto", text: fromText(src, c) })) : null),
       h("td", { "data-label": tx("Messages"), text: fmtNumber(c.messageCount) }),
       h("td", { class: "small", "data-label": tx("Last activity"), text: fmtDate(c.updatedAt) }),
       h(
@@ -144,7 +146,7 @@ export async function conversations(main) {
       "div",
       { class: "row toolbar", style: "margin-bottom:12px" },
       search,
-      ...sourceSelects(src, f, go),
+      ...sourceSelects(src, f, go, { channels: true }),
       period,
       f.query ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "" }) }) : null,
       status,
@@ -171,7 +173,7 @@ export async function conversations(main) {
     h(
       "div",
       { class: "card" },
-      h("table", { class: "stacked" }, headRow([tx("Conversation"), tx("Site"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
+      h("table", { class: "stacked" }, headRow([tx("Conversation"), tx("Channel"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
       more,
     ),
   );
@@ -199,13 +201,13 @@ async function transcript(c) {
         h(
           "div",
           { class: "who" },
-          m.role === "user" ? (c.channel ? personLabel(c.channel) : tx("Visitor")) : m.author ? m.author.name : tx("Assistant"),
+          m.role === "user" ? asker(c) : m.author ? m.author.name : tx("Assistant"),
           m.feedback ? [" ", h("span", { class: `badge ${m.feedback === "up" ? "ok" : "bad"}`, text: m.feedback === "up" ? tx("helpful") : tx("not helpful") })] : null,
           state ? [" ", h("span", { class: "badge warn", text: answerState(state, t) })] : null,
           traceButton(t),
           correctButton(page.items, i, c.assistantId, t),
         ),
-        messageBody(m, t, !!c.channel),
+        messageBody(m, t),
         attachmentThumbs(c.id, m),
         m.citations.length ? h("div", { class: "small muted", text: tx("Sources: {0}", m.citations.map((x) => `[${x.index}] ${x.title}`).join(" · ")) }) : null,
         m.role !== "user" && chan?.byMessage.has(m.id) ? deliveryLine(chan.byMessage.get(m.id), { stopped, sent: true }) : null,
@@ -232,15 +234,14 @@ async function transcript(c) {
 }
 
 /**
- * A message's text. An answer without text whose run handed the conversation to a person (the visitor saw only the
- * handoff message) says so, instead of an empty bubble; an offer of a person (1.0.47) says what the visitor was asked,
+ * A message's text. An answer without text whose run handed the conversation to a person (the person saw only the
+ * handoff message) says so, instead of an empty bubble; an offer of a person (1.0.47) says what the person was asked,
  * after the assistant's words if it wrote any.
  */
-export function messageBody(m, trace, channel = false) {
+export function messageBody(m, trace) {
   if (handedOver(m, trace)) return h("div", { class: "body muted", text: tx("Handed off to a person.") });
   if (offeredPerson(m)) {
-    // On a channel (1.0.52) whoever writes is a person on WhatsApp or Telegram, not a website's visitor.
-    const asked = h("div", { class: "muted", text: channel ? tx("Asked them whether they want to talk to someone on the team.") : tx("Asked the visitor whether they want to talk to a person.") });
+    const asked = h("div", { class: "muted", text: tx("Asked the person whether they want to talk to someone on the team.") });
     return h("div", { class: "body", dir: "auto" }, m.content.trim() ? h("div", { text: maskedText(m.content) }) : null, asked);
   }
   return h("div", { class: "body", dir: "auto", text: maskedText(m.content) });
@@ -367,7 +368,7 @@ function traceDialog(t) {
       t.error?.code === "widget_paused"
         ? notice(tx("Stopped because the widget was paused: after the pause no AI model was asked and no tool was run."))
         : t.status === "cancelled" && (!t.error || t.error.code === "cancelled")
-          ? notice(tx("Stopped by the visitor, or because a person on the team took over the conversation."))
+          ? notice(tx("Stopped by the person, or because someone on the team took over the conversation."))
           : t.error
             ? notice(`${t.error.code}: ${t.error.message ?? ""}`, true)
             : "",
@@ -377,8 +378,8 @@ function traceDialog(t) {
       t.handoffProposed
         ? notice(
             t.handoffAway
-              ? tx("Told the visitor that nobody from the team was available and offered to leave the request: nothing reached the team unless they left it.")
-              : tx("Asked the visitor whether they want to talk to a person: nothing reached the team before their Yes."),
+              ? tx("Told the person that nobody from the team was available and offered to leave the request: nothing reached the team unless they left it.")
+              : tx("Asked the person whether they want to talk to someone on the team: nothing reached the team before their Yes."),
           )
         : "",
       section(
@@ -407,7 +408,7 @@ function traceDialog(t) {
                     "tr",
                     {},
                     h("td", {}, x.title ?? x.name, h("div", { class: "muted small mono", text: x.name })),
-                    h("td", { class: "small", text: { server: tx("ran on the server"), confirmation: tx("asked the visitor"), client: tx("ran in the page") }[x.kind] }),
+                    h("td", { class: "small", text: { server: tx("ran on the server"), confirmation: tx("asked the person"), client: tx("ran in the page") }[x.kind] }),
                     h("td", { class: "small", text: `+${ms(x.startedMs)}` }),
                     h("td", { class: "small", text: ms(x.durationMs) }),
                     h("td", {}, x.isError === null ? h("span", { class: "badge warn", text: tx("no result") }) : h("span", { class: `badge ${x.isError ? "bad" : "ok"}`, text: x.isError ? tx("failed") : tx("ok") })),
@@ -453,7 +454,7 @@ async function download(path, filename) {
 /** The last 30 days as a spreadsheet: one row per message, masked personal data in words. */
 async function exportCsv() {
   const text = await fetchExport("/conversations/export?days=30", (r) => r.text());
-  const rows = [[tx("Conversation"), tx("Visitor"), tx("When"), tx("Written by"), tx("Message"), tx("Rating"), tx("Comment")]];
+  const rows = [[tx("Conversation"), tx("Person ID"), tx("When"), tx("Written by"), tx("Message"), tx("Rating"), tx("Comment")]];
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     const c = JSON.parse(line);
@@ -461,7 +462,7 @@ async function exportCsv() {
     for (const m of c.messages ?? []) {
       const rating = m.feedback === "up" ? tx("helpful") : m.feedback === "down" ? tx("not helpful") : "";
       // A person of the team by name (as in the conversation), the assistant otherwise.
-      const by = m.role === "user" ? tx("Visitor") : m.author?.name ? tx("{0} (team)", m.author.name) : tx("Assistant");
+      const by = m.role === "user" ? asker(c) : m.author?.name ? tx("{0} (team)", m.author.name) : tx("Assistant");
       rows.push([title, c.subjectId, fmtDate(m.createdAt), by, maskedText(m.content), rating, m.feedbackComment ?? ""]);
     }
   }
