@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
-import { expect, seed, test } from "./helpers.js";
+import { allowConsoleError, expect, seed, test } from "./helpers.js";
 import { handoffWidget, openChat } from "./handoff-widget.js";
 
 // A visitor's files as the person handling the chat gets them: a Word file that carries macros is refused in the chat,
@@ -85,6 +85,8 @@ test("a Word file with macros is refused saying why; a name Windows refuses stay
     const { panel, id, files } = await withPerson(page, w);
 
     // The refusal says what the file holds and what to send instead, not that Word files are not taken.
+    // The browser logs the refused upload's 400 itself.
+    allowConsoleError(page, /status of 400 .*\/attachments\?name=domanda\.docx/);
     await files.setInputFiles({ name: "domanda.docx", mimeType: DOCX, buffer: macroDocx });
     const refusal = panel.locator(".ga-tray-error");
     await expect(refusal).toHaveText("domanda.docx: Questo file Word contiene macro o altre parti che possono avviare programmi, quindi non si può allegare. Salvalo in PDF e riprova.");

@@ -77,7 +77,8 @@ export async function readFileText(
   if (kind === "docx") {
     const word = await checkWordFile(bytes, o.signal);
     if (word?.problem === "active") o.log?.warn({ found: word.found, bytes: bytes.length }, "a visitor's Word file was refused: it carries active content");
-    else if (word?.problem === "damaged") o.log?.info({ bytes: bytes.length }, "a visitor's Word file was refused: it cannot be checked whole");
+    // A visitor who cancels stops the check halfway: that is not a damaged file.
+    else if (word?.problem === "damaged" && !o.signal?.aborted) o.log?.info({ bytes: bytes.length }, "a visitor's Word file was refused: it cannot be checked whole");
     if (word) throw wordRefusal(word);
   } else {
     const wrong = contentProblem(kind!, bytes, o.contentType);
