@@ -2996,5 +2996,7 @@
 "Buttons (optional)": "Pulsanti (facoltativo)",
 "optional": "facoltativo",
 "Daily token budget (optional)": "Limite giornaliero di token (facoltativo)",
-"Special day {0}: note for the team (optional)": "Giorno particolare {0}: nota per il team (facoltativa)"
+"Special day {0}: note for the team (optional)": "Giorno particolare {0}: nota per il team (facoltativa)",
+"Headers": "Intestazioni",
+"Context window": "Finestra di contesto"
 }

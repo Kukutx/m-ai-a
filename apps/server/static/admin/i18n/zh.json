@@ -2996,5 +2996,7 @@
 "Buttons (optional)": "按钮（可选）",
 "optional": "可选",
 "Daily token budget (optional)": "每日令牌上限（可选）",
-"Special day {0}: note for the team (optional)": "特殊日期 {0}：给团队的备注（可选）"
+"Special day {0}: note for the team (optional)": "特殊日期 {0}：给团队的备注（可选）",
+"Headers": "请求头",
+"Context window": "上下文窗口"
 }

@@ -129,6 +129,9 @@ test("Knowledge: how many pages or items and how often are the first row of «Ad
       const first = fold.locator(".fm-more-body > :first-child");
       await expect(first.locator('[name="maxPages"]'), what).toHaveCount(1);
       await expect(first.locator('[name="syncIntervalHours"]'), what).toHaveCount(1);
+      // Required, so never an empty box: a new source starts with the default, an edited one keeps its own.
+      await expect(first.locator('[name="maxPages"]'), what).toHaveJSProperty("required", true);
+      await expect(first.locator('[name="maxPages"]'), what).not.toHaveValue("");
     };
     await shownPage(page).getByRole("button", { name: "Add knowledge" }).click();
     const add = page.locator("dialog[open]");
@@ -157,6 +160,7 @@ test("Knowledge: how many pages or items and how often are the first row of «Ad
       await shownPage(page).locator("tr", { hasText: label }).getByRole("button", { name: "Edit", exact: true }).click();
       const dialog = page.locator("dialog[open]");
       await firstRow(dialog, `Edit ${what}`);
+      await expect(dialog.locator('[name="maxPages"]'), `Edit ${what}`).toHaveValue("1");
       await fields(dialog, `Edit ${what}`);
       await closeDialog(page);
     }
@@ -260,6 +264,19 @@ test("Channels: short options with what they are in the hint, and the test messa
     expect((await form.locator(".fm-label").allTextContents()).filter((t) => /\*\s*$/.test(t.trim()))).toEqual([]);
     await expect(form.getByLabel("Access token", { exact: true })).toHaveAttribute("aria-required", "true");
     expect.soft(await audit(form, { only: "fields" })).toEqual([]);
+    // Nothing saved yet: Save asks for each required setting on its field, with the focus there, and saves nothing.
+    const phoneId = form.locator('input[name="settings.phoneNumberId"]');
+    const token = form.locator('input[name="secrets.accessToken"]');
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(phoneId).toBeFocused();
+    expect(await phoneId.evaluate((el) => el.validity.valueMissing && el.validationMessage.length > 0)).toBe(true);
+    await phoneId.fill("123456789012345");
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(token).toBeFocused();
+    expect(await token.evaluate((el) => el.validity.valueMissing)).toBe(true);
+    // The browser stopped the form before it was sent: the dialog stays, as typed.
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
+    await expect(phoneId).toHaveValue("123456789012345");
   } finally {
     await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
   }

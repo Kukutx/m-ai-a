@@ -604,6 +604,9 @@ export function settingRows(adapter, c, write) {
     // Required by the adapter, or by these settings (the server lists what is missing).
     // One flat list: a list inside it would be printed as text (a link as its address).
     const needed = f.required || c?.missing?.includes(f.name);
+    // A required secret not saved yet is asked for by the browser on saving, on the field, as every required box; a saved
+    // one's empty box keeps it.
+    if (f.kind === "secret" && f.required && !f.onlyWith) input.required = !c?.secrets?.[f.name];
     const shown = settingField(label, input, savedMark ? [savedMark, ...[hint].flat()] : hint, needed, needed ? label : optionalText(f, label));
     if (f.onlyWith) only.push([shown, f.onlyWith]);
     return [shown, moved];
@@ -628,6 +631,8 @@ export function settingRows(adapter, c, write) {
     for (const [name, [input, mark]] of savedMarks) {
       const saved = !!conn?.secrets?.[name];
       mark.hidden = !saved;
+      // Saved: its empty box keeps it, so it is no longer asked for.
+      if (saved) input.required = false;
       input.setAttribute("placeholder", saved ? "••••••••" : "");
     }
   };
