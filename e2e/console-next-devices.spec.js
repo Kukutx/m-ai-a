@@ -2,7 +2,8 @@
 // projects tablet, tablet-landscape, tablet-text, foldable and phone-text in playwright.config.js, on Chromium as CI
 // runs. Signed in once, each page is opened from the menu, as a person does (a new page load signs out: the sign-in
 // stays in memory): the menu opens there (a drawer below the side menu's breakpoint) and leads to the page, nothing is
-// wider than the screen, no control is beyond its edges, and on a touch screen each control is big enough for a finger.
+// wider than the screen, no control is beyond its edges, and on a touch screen each control is big enough for a finger;
+// no table has to be scrolled sideways, and the page's title is not squeezed beside its actions.
 import { clearSignInLimits, consolePages, expect, seed, test as base } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -21,7 +22,10 @@ const test = base.extend({
 const key = () => seed(preview.state).adminKey;
 const origin = `http://localhost:${preview.port}`;
 
-/** A visitor asks what the knowledge does not cover: a conversation to list, and a knowledge gap with its row's actions. */
+/**
+ * A visitor asks what the knowledge does not cover: a conversation to list, and a knowledge gap with its row's actions.
+ * The question holds an address, one long word: it wraps in its card on Insights, never widening the page.
+ */
 test.beforeAll(async ({ playwright }) => {
   const api = await playwright.request.newContext({ baseURL: origin, extraHTTPHeaders: { origin } });
   try {
@@ -34,7 +38,7 @@ test.beforeAll(async ({ playwright }) => {
     };
     const { token } = await post("/v1/sessions", { widgetId: seed(preview.state).widgetId, anonymousId: `e2e-devices-${Date.now()}` });
     const conversation = await post("/v1/conversations", {}, token);
-    const { run } = await post(`/v1/conversations/${conversation.id}/runs`, { content: "Qual è l'orario dell'ufficio anagrafe per il rinnovo della carta d'identità elettronica?" }, token);
+    const { run } = await post(`/v1/conversations/${conversation.id}/runs`, { content: "Il modulo https://www.comune.example.it/servizi/anagrafe/modulistica/richiesta-carta-identita-elettronica.pdf non si apre: dove lo trovo?" }, token);
     await expect
       .poll(async () => (await (await api.get(`/v1/runs/${run.id}`, { headers: { authorization: `Bearer ${token}` } })).json()).status, { timeout: 20_000 })
       .not.toMatch(/^(queued|running)$/);
@@ -89,7 +93,8 @@ async function openFromMenu(page, id, drawer) {
  * - links and disclosures drawn as a line of text, with no box of their own (WCAG 2.5.8's exception for targets
  *   held to the line of the text around them).
  * Everything else, a control with a box of its own (the menu's entries, tabs, segments, a menu's items, rows), is at
- * least 44 px there. Hidden for screen readers only (sr-only, clipped to nothing) is not on the screen.
+ * least 44 px there. Hidden for screen readers only (sr-only, clipped to nothing) is not on the screen. Also: the
+ * tables that have to be scrolled sideways in their box, and whether the page's title is squeezed beside its actions.
  */
 async function layout(page) {
   return page.evaluate(() => {
@@ -123,7 +128,16 @@ async function layout(page) {
       if (!row && (field || button) && w >= 24 && h >= 24) continue;
       small.push(`${name(el)} ${Math.round(w)}×${Math.round(h)}`);
     }
-    return { width: innerWidth, sideways: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth, offScreen, small };
+    // A table never has to be scrolled sideways in its box: where it has no room, its rows are cards.
+    const scrolled = [...document.querySelectorAll("[data-slot=table-container]")]
+      .filter((el) => el.checkVisibility() && el.scrollWidth > el.clientWidth + 1)
+      .map((el) => `table "${el.querySelector("table")?.getAttribute("aria-label") ?? ""}" is ${el.scrollWidth} px in its ${el.clientWidth} px box`);
+    // The page's title keeps 20rem beside the actions, or its row's whole width when they go under it.
+    const h1 = document.querySelector("h1");
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const room = Math.min(20 * rem, h1?.parentElement?.parentElement?.clientWidth ?? 0);
+    const title = h1 && h1.getBoundingClientRect().width < room - 1 ? Math.round(h1.getBoundingClientRect().width) : null;
+    return { width: innerWidth, sideways: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth, offScreen, small, scrolled, title };
   });
 }
 
@@ -146,6 +160,8 @@ test("each page from the menu fits the screen, with its controls on it and big e
     if (seen.width !== width || seen.sideways > 0) found.push(`${id}: the page is ${seen.width + Math.max(0, seen.sideways)} px wide on a ${width} px screen`);
     for (const c of seen.offScreen) found.push(`${id}: ${c} is off the screen`);
     for (const c of seen.small) found.push(`${id}: ${c} is too small for a finger`);
+    for (const c of seen.scrolled) found.push(`${id}: ${c}`);
+    if (seen.title !== null) found.push(`${id}: the title is squeezed to ${seen.title} px beside the actions`);
   }
   expect(found, `${info.project.name}, ${width} px`).toEqual([]);
 });
