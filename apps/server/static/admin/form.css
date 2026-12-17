@@ -14,6 +14,8 @@
 .fm-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));column-gap:var(--space-4);row-gap:0;align-items:start;margin-bottom:calc(-1 * var(--space-4))}
 .fm-row>*{grid-row:span 6;display:grid;grid-template-rows:subgrid;row-gap:0;align-content:start;min-width:0;margin:0 0 var(--space-4)}
 .fm-row>*>*+*{margin-top:6px}
+/* A field for a short value: as wide as the value needs (GOV.UK's fixed-width inputs). */
+.fm-row.fm-narrow{max-width:24rem}
 /* A short field leading a long one (a method before its address): the first takes the width it needs. */
 .fm-row.fm-lead{grid-template-columns:minmax(0,max-content) minmax(0,1fr)}
 @media (max-width:760px){.fm-row.fm-lead{grid-template-columns:minmax(0,1fr)}}
