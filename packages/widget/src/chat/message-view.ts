@@ -336,6 +336,8 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   // :first-child rule; placed by CSS.
   const pic = vm.author ? null : answerIcon(d, icon);
   wrap.classList.toggle("ga-with-icon", !!pic);
+  // A person's reply (1.0.54): its bubble in a tint of the theme colour.
+  wrap.classList.toggle("ga-msg-person", !!vm.author);
   if (pic) wrap.appendChild(pic);
 }
 
