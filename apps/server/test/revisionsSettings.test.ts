@@ -22,6 +22,8 @@ import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
+/** Where the console is served: set-password links point there, and the sign-in routes take requests from it. */
+const SITE = "https://assistant.example.org";
 type Tx = import("postgres").TransactionSql<{}>;
 type Body = Record<string, unknown> & { revision?: number };
 type Read = Record<string, unknown> & { revision: number };
@@ -248,6 +250,8 @@ describe.skipIf(!DB)("revision check of settings, webhooks, model connections an
       SERVE_CONSOLE: "false",
       // The model connections point at this machine; nothing is called.
       OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true",
+      PUBLIC_BASE_URL: SITE,
+      TRUST_PROXY: "true",
     });
     const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
     models.register(new EchoModel(), ["standard"]);
@@ -412,14 +416,22 @@ describe.skipIf(!DB)("revision check of settings, webhooks, model connections an
   });
 
   describe("person", () => {
-    it("signing in does not raise it", async () => {
+    it("a password set through a link, and the sign-in it gives, do not raise it", async () => {
       const k = kind("person");
       const id = await k.create();
       const r = (await k.read(id)).revision;
-      await redeemLoginCode(sql, await createLoginCode(sql, id), 1, { ip: null, userAgent: null });
+      const link = await admin("POST", `/users/${id}/password-link`, { purpose: "invite", send: false });
+      const token = decodeURIComponent(/token=([^&]+)/.exec(link.url as string)![1]!);
+      const used = await app.request("/auth/password-link", {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: SITE, "x-forwarded-for": "203.0.113.10", "user-agent": "vitest" },
+        body: JSON.stringify({ token, password: "a long passphrase about the town library" }),
+      });
+      expect(used.status, await used.clone().text()).toBe(200);
+      expect((await used.json()).next).toBe("done");
       const now = await k.read(id);
+      expect(now).toMatchObject({ password: true, revision: r });
       expect(now.lastLoginAt).not.toBeNull();
-      expect(now.revision).toBe(r);
       await json(k.save(id, "Saved after the sign-in", r, people.ada!), 200);
     });
   });

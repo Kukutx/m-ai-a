@@ -30,8 +30,9 @@ export async function getModelOrder(sql: Sql, tenantId: string, alias: string): 
 
 /**
  * Saves the order in one statement. `input.revision`: the order's as the caller read it (0: none saved); an order is
- * created only from 0 and replaced only from its own revision, checked on the row as the statement locks it, so of two
- * saves sent from the same revision one is saved and the other refused (409 `changed`). Left out: no check.
+ * created only from 0 and replaced only from its own revision, checked on the row as the statement locks it (the insert
+ * is tried for an existing order too, to reach that check), so of two saves sent from the same revision one is saved
+ * and the other refused (409 `changed`). Left out: no check.
  */
 export async function saveModelOrder(sql: Sql, tenantId: string, alias: string, input: ModelOrderInput): Promise<ModelOrder> {
   const order = [...new Set(input.order)];
@@ -39,7 +40,8 @@ export async function saveModelOrder(sql: Sql, tenantId: string, alias: string, 
   const sent = input.revision ?? null;
   const [row] = await sql<ModelOrderRow[]>`
     INSERT INTO model_orders (tenant_id, alias, deployment_ids, unused_ids, revision)
-    SELECT ${tenantId}, ${alias}, ${order}, ${unused}, 1 WHERE coalesce(${sent}::int, 0) = 0
+    SELECT ${tenantId}, ${alias}, ${order}, ${unused}, 1
+    WHERE coalesce(${sent}::int, 0) = 0 OR EXISTS (SELECT 1 FROM model_orders WHERE tenant_id = ${tenantId} AND alias = ${alias})
     ON CONFLICT (tenant_id, alias) DO UPDATE SET deployment_ids = EXCLUDED.deployment_ids, unused_ids = EXCLUDED.unused_ids,
       revision = model_orders.revision + 1, updated_at = now()
     WHERE ${sent}::int IS NULL OR model_orders.revision = ${sent}::int

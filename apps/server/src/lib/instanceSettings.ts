@@ -66,15 +66,16 @@ export async function writeInstanceSetting(
 ): Promise<(StoredSetting & { changed: boolean }) | null> {
   const json = sql.json(change as never);
   const sent = revision ?? null;
-  // A row is created only from "never saved" (0); an existing one is written only from its own revision. The update's
-  // condition is evaluated on the row as the statement locks it, so a save committed meanwhile is never written over.
+  // A row is created only from "never saved" (0); an existing one is written only from its own revision. The insert is
+  // tried for an existing row too, to reach the update, whose condition is evaluated on the row as the statement locks
+  // it: a save committed meanwhile is never written over.
   const [r] = await sql<(Partial<Row> & { allowed: boolean })[]>`
     WITH allowed AS (SELECT ${by.tenantId}::text IS NULL OR (SELECT count(*) FROM (SELECT 1 FROM tenants LIMIT 2) t) <= 1 AS ok),
     w AS (
       INSERT INTO instance_settings (key, value, updated_at, updated_by, updated_by_tenant, revision)
       SELECT ${key}, jsonb_strip_nulls(${json}::jsonb), now(), ${by.name}, ${by.tenantId}, 1
-      WHERE (SELECT ok FROM allowed) AND coalesce(${sent}::int, 0) = 0
-        AND (jsonb_strip_nulls(${json}::jsonb) <> '{}'::jsonb OR EXISTS (SELECT 1 FROM instance_settings WHERE key = ${key}))
+      WHERE (SELECT ok FROM allowed)
+        AND ((coalesce(${sent}::int, 0) = 0 AND jsonb_strip_nulls(${json}::jsonb) <> '{}'::jsonb) OR EXISTS (SELECT 1 FROM instance_settings WHERE key = ${key}))
       ON CONFLICT (key) DO UPDATE SET value = jsonb_strip_nulls(instance_settings.value || ${json}::jsonb),
         updated_at = now(), updated_by = EXCLUDED.updated_by, updated_by_tenant = EXCLUDED.updated_by_tenant,
         revision = instance_settings.revision + 1
