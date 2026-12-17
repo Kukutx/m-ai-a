@@ -4,7 +4,8 @@
 // widget with the same API calls as the separate pages, then shows the embed code.
 import { LANG, LANGS, tx } from "../lib/i18n.js";
 import { installation, installationLanguage, newAssistantTexts } from "../lib/languages.js";
-import { api, busySubmit, copyButton, errorNotice, field, guardUnsaved, h, modal, notice } from "../lib/ui.js";
+import { api, busySubmit, copyButton, errorNotice, guardUnsaved, h, modal, notice } from "../lib/ui.js";
+import { field } from "../lib/form.js";
 import { route } from "../lib/nav.js";
 import { readinessBox } from "../lib/readiness.js";
 
@@ -122,7 +123,8 @@ export async function quickStart(signal) {
       h("legend", { text: tx("2. Your website") }),
       field(tx("Address"), f.website, tx("Optional: the assistant reads the site's pages."), tx("Up to 200 pages, updated every week, and the chat is allowed on the site. Empty: add knowledge later.")),
     ),
-    h("fieldset", { class: "qs" }, h("legend", { text: tx("3. Name") }), field(tx("Name"), f.name, tx("The chat's title."))),
+    // The step says «Name»: the field says what the name is, not «Name» again.
+    h("fieldset", { class: "qs" }, h("legend", { text: tx("3. Name") }), field(tx("The chat's title"), f.name)),
     msg,
     h("div", { class: "row end" }, submit),
   );

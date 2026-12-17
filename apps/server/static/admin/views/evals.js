@@ -1,8 +1,9 @@
 // ------------------------------------------------------------------ evaluations
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
+import { advanced, field, row } from "../lib/form.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 
 const pctOf = (x) => (x === null || x === undefined ? "—" : `${Math.round(x * 100)}%`);
@@ -79,9 +80,8 @@ function suiteForm(suite, assistantsList, done = () => route()) {
           }
         }),
     },
-    field(tx("Name"), f.name),
+    row(field(tx("Name"), f.name), field(tx("Assistant"), f.assistantId)),
     field(tx("Description"), f.description),
-    field(tx("Assistant"), f.assistantId),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: suite ? tx("Save") : tx("Create") })),
   );
@@ -92,7 +92,7 @@ function suiteForm(suite, assistantsList, done = () => route()) {
 function caseForm(suiteId, c, done) {
   const f = {
     question: h("textarea", { name: "question", value: c?.question ?? "", rows: 2, required: true, maxlength: 4000 }),
-    expectedAnswer: h("textarea", { name: "expectedAnswer", value: c?.expectedAnswer ?? "", rows: 3, maxlength: 8000, placeholder: tx("Optional. An AI model compares the answer with it and gives a score from 1 to 5.") }),
+    expectedAnswer: h("textarea", { name: "expectedAnswer", value: c?.expectedAnswer ?? "", rows: 3, maxlength: 8000 }),
     mustInclude: h("textarea", { name: "mustInclude", value: (c?.mustInclude ?? []).join("\n"), rows: 2, placeholder: tx("One phrase per line") }),
     mustNotInclude: h("textarea", { name: "mustNotInclude", value: (c?.mustNotInclude ?? []).join("\n"), rows: 2, placeholder: tx("One phrase per line") }),
     expectedSources: h("textarea", { name: "expectedSources", value: (c?.expectedSources ?? []).join("\n"), rows: 2, placeholder: tx("URL, document id or part of a title, one per line") }),
@@ -137,11 +137,18 @@ function caseForm(suiteId, c, done) {
         }),
     },
     field(tx("Question"), f.question),
-    field(tx("Reference answer"), f.expectedAnswer),
-    h("div", { class: "two" }, field(tx("Must include"), f.mustInclude), field(tx("Must not include"), f.mustNotInclude)),
-    h("div", { class: "two" }, field(tx("Must cite"), f.expectedSources), field(tx("Expected behavior"), f.expectedOutcome, tx("Refuse: blocked by a guardrail or refused by the model (a polite “I can only help with…” counts as an answer). Hand off: passed to a person."))),
-    field(tx("Earlier conversation"), f.history, tx("Lines starting with User: or Assistant: (a line without one continues the turn above).")),
-    h("div", { class: "two" }, field(tx("Visitor access groups"), f.access, tx("Besides public; for restricted knowledge.")), field(tx("Tags"), f.tags)),
+    // What the reference answer is for is a hint, not a placeholder that goes once typing starts.
+    field(tx("Reference answer"), f.expectedAnswer, tx("Optional. An AI model compares the answer with it and gives a score from 1 to 5.")),
+    row(field(tx("Must include"), f.mustInclude), field(tx("Must not include"), f.mustNotInclude)),
+    row(
+      field(tx("Must cite"), f.expectedSources),
+      field(tx("Expected behavior"), f.expectedOutcome, null, tx("Refuse: blocked by a guardrail or refused by the model (a polite “I can only help with…” counts as an answer). Hand off: passed to a person.")),
+    ),
+    // Follow-up questions, restricted knowledge and tags: for some questions only.
+    advanced(
+      field(tx("Earlier conversation"), f.history, tx("Lines starting with User: or Assistant: (a line without one continues the turn above).")),
+      row(field(tx("Visitor access groups"), f.access, tx("Besides public; for restricted knowledge.")), field(tx("Tags"), f.tags)),
+    ),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: c ? tx("Save") : tx("Add") })),
   );

@@ -1,8 +1,9 @@
 // ------------------------------------------------------------------ webhooks
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, field, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
+import { check, field } from "../lib/form.js";
 import { secretBox } from "./widgets.js";
 
 const DELIVERY_STATUS = { queued: tx("queued"), running: tx("sending"), succeeded: tx("delivered"), failed: tx("not delivered") };
@@ -190,7 +191,7 @@ function webhookForm(w) {
     field(tx("Endpoint URL"), url),
     field(tx("Description"), description),
     events,
-    h("label", { class: "check" }, enabled, tx("Webhook enabled")),
+    check(enabled, tx("Webhook enabled")),
     msg,
     write ? formActions(h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") })) : null,
   );
