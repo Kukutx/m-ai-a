@@ -1,12 +1,12 @@
 SET LOCAL lock_timeout = '5s';
 
--- 1.0.54: one metering ledger. Every consumption is one append-only row of usage_events: whose (tenant, assistant,
+-- 1.0.55: one metering ledger. Every consumption is one append-only row of usage_events: whose (tenant, assistant,
 -- widget, run), what consumed it (source), the unit and the quantity, and on which deployment. Numbers and ids only:
 -- no text, no conversation, no visitor. Model calls write input, output, cache_read and cache_write apart; searches of
 -- official websites and readings of law texts write `search`; embeddings `embed` (tokens); the reranker `rerank`
 -- (documents ranked). The usage ledger (052) becomes its rollup per tenant, widget and UTC day, kept in the same
 -- statement as each insert; the runs table no longer feeds its tokens, only its count of answers. model_usage (048) is
--- carried into the events. Prices are not stored: they are applied when the figures are read.
+-- carried into the events and dropped. Prices are not stored: they are applied when the figures are read.
 -- Not additive: after a rollback the ledger no longer counts the tokens of new answers (the runs triggers no longer
 -- do). A rollback is not supported; the ledger's figures up to this version are carried across below.
 
@@ -54,6 +54,16 @@ ALTER TABLE usage_ledger ADD COLUMN IF NOT EXISTS cache_write_tokens bigint NOT 
 ALTER TABLE usage_ledger ADD COLUMN IF NOT EXISTS searches bigint NOT NULL DEFAULT 0;
 ALTER TABLE usage_ledger ADD COLUMN IF NOT EXISTS embed_tokens bigint NOT NULL DEFAULT 0;
 ALTER TABLE usage_ledger ADD COLUMN IF NOT EXISTS reranks bigint NOT NULL DEFAULT 0;
+
+-- As 048 made it, for this file run once more after it was dropped (below): then empty, and nothing is carried.
+CREATE TABLE IF NOT EXISTS model_usage (
+  tenant_id     text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  hour          timestamptz NOT NULL,
+  deployment_id text NOT NULL,
+  input_tokens  bigint NOT NULL DEFAULT 0,
+  output_tokens bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (tenant_id, hour, deployment_id)
+);
 
 -- Nothing writes runs, the ledger or model_usage while the figures are carried across.
 LOCK TABLE runs, usage_ledger, model_usage IN SHARE ROW EXCLUSIVE MODE;
@@ -125,6 +135,9 @@ FROM usage_events
 WHERE (SELECT first FROM usage_carry_once)
 GROUP BY 1, 2, 3
 ON CONFLICT (tenant_id, widget_id, day) DO UPDATE SET input_tokens = EXCLUDED.input_tokens, output_tokens = EXCLUDED.output_tokens;
+
+-- Its figures are events now; nothing reads or writes it.
+DROP TABLE model_usage;
 
 -- From now on: every insert of events adds them to the ledger in the same statement, in a fixed order of rows (no
 -- deadlock between two writers).

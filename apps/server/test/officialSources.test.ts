@@ -533,7 +533,7 @@ describe("Anthropic's web search", () => {
     const usage: unknown[] = [];
     expect(await chat.webSearch(request("IT"), (u) => usage.push(u))).toEqual([{ url: CIE_URL, title: "CIE", age: null }]);
     expect(sent[0]!.tools).toEqual([{ type: "web_search_20250305", name: "web_search", max_uses: 1, allowed_domains: ["interno.gov.it", "normattiva.it"], user_location: { type: "approximate", country: "IT" } }]);
-    // Every token read is input, the cache's said apart (1.0.54); the search the API made counts as one.
+    // Every token read is input, the cache's said apart (1.0.55); the search the API made counts as one.
     expect(usage).toEqual([{ inputTokens: 1000, outputTokens: 30, cacheReadTokens: 100, searches: 1 }]);
   });
 

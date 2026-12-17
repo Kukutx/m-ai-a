@@ -1,4 +1,7 @@
-/** Usage export: buckets in a time zone (clock changes included), the groupings, the cost, the range limits and the CSV. */
+/**
+ * Usage export: buckets in a time zone (clock changes included), the groupings, the use of every unit from the usage
+ * events, the cost, the range limits and the CSV.
+ */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Role, UsageExport, UsageExportRow } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../src/auth/adminKey.js";
@@ -11,6 +14,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { usageCsv } from "../src/insights/usageExport.js";
 import { newId } from "../src/lib/ids.js";
+import { recordUsage, withUsageScope, type UsageEvent } from "../src/lib/usageEvents.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { OpenAICompatibleChat } from "../src/models/openaiCompatible.js";
@@ -35,6 +39,11 @@ const row = (o: Partial<UsageExportRow>): UsageExportRow => ({
   failedRuns: 0,
   inputTokens: 10,
   outputTokens: 5,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  searches: 0,
+  embedTokens: 0,
+  reranks: 0,
   estimatedCost: 0.0125,
   costPartial: false,
   ...o,
@@ -54,8 +63,12 @@ describe("usage CSV", () => {
     const csv = usageCsv(exportOf([row({ groupName: 'Ufficio "Anagrafe", sede\ncentrale' }), row({ groupName: '=HYPERLINK("https://example.com","x")' }), row({ groupName: "+39 06 1234" }), row({ groupName: "-1+2" }), row({ groupName: "@SUM(A1)" }), row({ groupName: "\tcmd" }), row({ groupName: "\rcmd" })]), "comma");
     expect(csv.startsWith("﻿")).toBe(true);
     const lines = csv.slice(1).split("\r\n");
-    expect(lines[0]).toBe("bucket,bucket_start,bucket_end,assistant_id,assistant_name,conversations,handoffs,resolved_by_assistant,runs,failed_runs,input_tokens,output_tokens,estimated_cost,cost_partial");
-    expect(lines[1]).toBe('"2026-10-25","2026-10-25T00:00:00+02:00","2026-10-26T00:00:00+01:00","ast_1","Ufficio ""Anagrafe"", sede\ncentrale",1,0,1,2,0,10,5,0.0125,false');
+    // The columns of 1.0.55 come after the earlier ones, which keep their places.
+    expect(lines[0]).toBe(
+      "bucket,bucket_start,bucket_end,assistant_id,assistant_name,conversations,handoffs,resolved_by_assistant,runs,failed_runs,input_tokens,output_tokens,estimated_cost,cost_partial," +
+        "cache_read_tokens,cache_write_tokens,searches,embedding_tokens,reranked_documents",
+    );
+    expect(lines[1]).toBe('"2026-10-25","2026-10-25T00:00:00+02:00","2026-10-26T00:00:00+01:00","ast_1","Ufficio ""Anagrafe"", sede\ncentrale",1,0,1,2,0,10,5,0.0125,false,0,0,0,0,0');
     expect(lines[2]).toContain(`"'=HYPERLINK(""https://example.com"",""x"")"`);
     expect(lines[3]).toContain(`"'+39 06 1234"`);
     expect(lines[4]).toContain(`"'-1+2"`);
@@ -66,10 +79,11 @@ describe("usage CSV", () => {
   });
 
   it("separates with semicolons and writes decimal commas for such spreadsheets; empty cells for what does not apply", () => {
-    const csv = usageCsv(exportOf([row({ groupId: null, groupName: null, conversations: null, handoffs: null, resolved: null, estimatedCost: null, costPartial: true })], "connection"), "semicolon");
+    const unpriced = row({ groupId: null, groupName: null, conversations: null, handoffs: null, resolved: null, estimatedCost: null, costPartial: true, cacheReadTokens: 7, searches: 2 });
+    const csv = usageCsv(exportOf([unpriced], "connection"), "semicolon");
     const [head, line] = csv.slice(1).split("\r\n");
     expect(head).toContain(";connection_id;connection_name;");
-    expect(line).toBe('"2026-10-25";"2026-10-25T00:00:00+02:00";"2026-10-26T00:00:00+01:00";;;;;;2;0;10;5;;true');
+    expect(line).toBe('"2026-10-25";"2026-10-25T00:00:00+02:00";"2026-10-26T00:00:00+01:00";;;;;;2;0;10;5;;true;7;0;2;0;0');
     expect(usageCsv(exportOf([row({})]), "semicolon")).toContain(";0,0125;false");
   });
 });
@@ -107,17 +121,33 @@ describe.skipIf(!DB)("usage export (postgres)", () => {
       VALUES (${id}, ${tenants[t]}, ${ids[assistant]!}, ${ids[widget]!}, 'anon:test', 'anonymous', ${at}, ${at}, ${handed ? at : null})`;
     return id;
   };
-  const run = (
+  /** A run stored as it ended, and its use as the meter wrote it: the answer on its model, each helper call on its own. */
+  const run = async (
     t: "a" | "b",
     conversationId: string,
     widget: string,
     at: string,
     o: { dep: string | null; status?: string; code?: string; inp?: number; out?: number; sources?: number | null; helpers?: { deployment: string; inputTokens: number; outputTokens: number }[] },
-  ) => sql`
+  ) => {
+    const id = newId("run");
+    await sql`
     INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, error_code, model_alias, assistant_version, deployment_id,
       input_tokens, output_tokens, source_count, timings, created_at, finished_at)
-    VALUES (${newId("run")}, ${tenants[t]}, ${conversationId}, ${ids[widget]!}, 'msg_none', ${o.status ?? "completed"}, ${o.code ?? null}, 'standard', 1, ${o.dep},
+    VALUES (${id}, ${tenants[t]}, ${conversationId}, ${ids[widget]!}, 'msg_none', ${o.status ?? "completed"}, ${o.code ?? null}, 'standard', 1, ${o.dep},
       ${o.inp ?? 0}, ${o.out ?? 0}, ${o.sources === undefined ? 2 : o.sources}, ${sql.json({ failovers: [], extractive: "none", helpers: o.helpers ?? [] } as never)}, ${at}, ${at})`;
+    const [c] = await sql<{ assistant_id: string }[]>`SELECT assistant_id FROM conversations WHERE id = ${conversationId}`;
+    const base = { tenantId: tenants[t], assistantId: c!.assistant_id, widgetId: ids[widget]!, runId: id, at: new Date(at) };
+    const helpers = o.helpers ?? [];
+    const events: UsageEvent[] = [
+      { ...base, source: "answer", deploymentId: o.dep, unit: "input", quantity: (o.inp ?? 0) - helpers.reduce((n, h) => n + h.inputTokens, 0) },
+      { ...base, source: "answer", deploymentId: o.dep, unit: "output", quantity: (o.out ?? 0) - helpers.reduce((n, h) => n + h.outputTokens, 0) },
+      ...helpers.flatMap((h): UsageEvent[] => [
+        { ...base, source: "helper", deploymentId: h.deployment, unit: "input", quantity: h.inputTokens },
+        { ...base, source: "helper", deploymentId: h.deployment, unit: "output", quantity: h.outputTokens },
+      ]),
+    ];
+    await recordUsage(sql, events);
+  };
 
   beforeAll(async () => {
     sql = createSql(DB!, 5);
@@ -188,8 +218,7 @@ describe.skipIf(!DB)("usage export (postgres)", () => {
     const o1 = newId("cnv");
     await sql`INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind, created_at, updated_at)
       VALUES (${o1}, ${tenants.b}, ${ids.OA!}, ${ids.OW!}, 'anon:o', 'anonymous', '2026-10-25T10:00:00Z', '2026-10-25T10:00:00Z')`;
-    await sql`INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, model_alias, assistant_version, deployment_id, input_tokens, output_tokens, created_at)
-      VALUES (${newId("run")}, ${tenants.b}, ${o1}, ${ids.OW!}, 'msg_none', 'failed', 'standard', 1, 'cloud', 999, 999, '2026-10-25T10:01:00Z')`;
+    await run("b", o1, "OW", "2026-10-25T10:01:00Z", { dep: "cloud", status: "failed", inp: 999, out: 999 });
   });
 
   afterAll(async () => {
@@ -322,13 +351,49 @@ describe.skipIf(!DB)("usage export (postgres)", () => {
   });
 
   it("counts model calls outside runs only within the range", async () => {
-    await sql`INSERT INTO model_usage (tenant_id, hour, deployment_id, input_tokens, output_tokens)
-      VALUES (${tenants.a}, '2026-08-10T10:00:00Z', 'cloud', 7, 3), (${tenants.a}, '2026-08-12T10:00:00Z', 'cloud', 11, 5), (${tenants.a}, '2026-08-14T10:00:00Z', 'cloud', 13, 7)`;
+    const other = (at: string, inp: number, out: number): UsageEvent[] => [
+      { tenantId: tenants.a, source: "topic_report", deploymentId: "cloud", unit: "input", quantity: inp, at: new Date(at) },
+      { tenantId: tenants.a, source: "topic_report", deploymentId: "cloud", unit: "output", quantity: out, at: new Date(at) },
+    ];
+    await recordUsage(sql, [...other("2026-08-10T10:00:00Z", 7, 3), ...other("2026-08-12T10:00:00Z", 11, 5), ...other("2026-08-14T10:00:00Z", 13, 7)]);
     try {
       const e = await exp("from=2026-08-11&to=2026-08-13&bucket=day");
       expect(e.items.map((r) => [r.bucket, r.inputTokens, r.outputTokens])).toEqual([["2026-08-12", 11, 5]]);
     } finally {
-      await sql`DELETE FROM model_usage WHERE tenant_id = ${tenants.a} AND hour < '2026-09-01'`;
+      await sql`DELETE FROM usage_events WHERE tenant_id = ${tenants.a} AND created_at < '2026-09-01'`;
+    }
+  });
+
+  it("counts every unit, the prompt cache's tokens in input and at its price, searches, embeddings and ranking unpriced", async () => {
+    const at = new Date("2026-07-15T10:00:00Z");
+    const base = { tenantId: tenants.a, assistantId: ids.A!, widgetId: ids.WA!, runId: "run_units", at } as const;
+    await recordUsage(sql, [
+      { ...base, source: "answer", deploymentId: ids.priced!, unit: "input", quantity: 100 },
+      { ...base, source: "answer", deploymentId: ids.priced!, unit: "cache_read", quantity: 600 },
+      { ...base, source: "answer", deploymentId: ids.priced!, unit: "cache_write", quantity: 300 },
+      { ...base, source: "answer", deploymentId: ids.priced!, unit: "output", quantity: 50 },
+      { ...base, source: "official_search", deploymentId: "cloud", unit: "search", quantity: 2 },
+      { ...base, source: "retrieval", deploymentId: "emb", unit: "embed", quantity: 12 },
+      { ...base, source: "retrieval", deploymentId: "rr", unit: "rerank", quantity: 20 },
+      // Indexing: no site's.
+      { tenantId: tenants.a, source: "ingest", deploymentId: "emb", unit: "embed", quantity: 700, at },
+    ]);
+    try {
+      const [day] = (await exp("from=2026-07-15&to=2026-07-16&bucket=day")).items;
+      expect(day).toMatchObject({ inputTokens: 1000, outputTokens: 50, cacheReadTokens: 600, cacheWriteTokens: 300, searches: 2, embedTokens: 712, reranks: 20 });
+      // 1000 read at 2 and 50 written at 10 per million; no price for the search, embedding and ranking services: not partial.
+      expect([day!.estimatedCost, day!.costPartial]).toEqual([0.0025, false]);
+      const byConnection = Object.fromEntries((await exp("from=2026-07-15&to=2026-07-16&by=connection")).items.map((r) => [r.groupId, r]));
+      expect(byConnection.emb).toMatchObject({ embedTokens: 712, inputTokens: 0, estimatedCost: 0, costPartial: false });
+      expect(byConnection.rr).toMatchObject({ reranks: 20, costPartial: false });
+      expect(byConnection[ids.priced!]).toMatchObject({ inputTokens: 1000, cacheReadTokens: 600, estimatedCost: 0.0025 });
+      // By site: the indexing has no site.
+      expect((await exp("from=2026-07-15&to=2026-07-16&by=widget")).items.map((r) => [r.groupId, r.embedTokens])).toEqual([
+        [null, 700],
+        [ids.WA, 12],
+      ]);
+    } finally {
+      await sql`DELETE FROM usage_events WHERE tenant_id = ${tenants.a} AND created_at >= '2026-07-15' AND created_at < '2026-07-16'`;
     }
   });
 
@@ -356,35 +421,38 @@ describe.skipIf(!DB)("usage export (postgres)", () => {
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const lines = new TextDecoder().decode(bytes).split("\r\n");
     expect(lines[0]!.split(",").slice(3, 5)).toEqual(["assistant_id", "assistant_name"]);
-    expect(lines[1]).toBe(`"2026-10-24","2026-10-24T00:00:00+02:00","2026-10-25T00:00:00+02:00","${ids.A}","'=SUM(1,2) ""Anagrafe"", sede\ncentrale",1,0,1,1,0,1000,500,0.007,false`);
+    expect(lines[1]).toBe(`"2026-10-24","2026-10-24T00:00:00+02:00","2026-10-25T00:00:00+02:00","${ids.A}","'=SUM(1,2) ""Anagrafe"", sede\ncentrale",1,0,1,1,0,1000,500,0.007,false,0,0,0,0,0`);
+    expect(lines.at(-1)).toBe("");
     const semi = await (await request(keys.a, "/usage/export?from=2026-10-24&to=2026-10-25&tz=Europe/Rome&format=csv&separator=semicolon")).text();
-    expect(semi.split("\r\n")[1]).toBe(`"2026-10-24";"2026-10-24T00:00:00+02:00";"2026-10-25T00:00:00+02:00";"${tenants.a}";"Comune di Esempio";1;0;1;1;0;1000;500;0,007;false`);
+    expect(semi.split("\r\n")[1]).toBe(`"2026-10-24";"2026-10-24T00:00:00+02:00";"2026-10-25T00:00:00+02:00";"${tenants.a}";"Comune di Esempio";1;0;1;1;0;1000;500;0,007;false;0;0;0;0;0`);
   });
 
-  it("counts model calls outside runs (topic reports, drafts, tests) once, and not those of a run again", async () => {
+  it("counts every model call once: outside runs (topic reports, drafts, tests) and a run's helper calls on its assistant", async () => {
     const before = new Date(Date.now() - 3_600_000).toISOString();
     const tenantModels = s.models.forTenant(tenants.a);
+    const used = async (t: string) =>
+      (await sql<{ i: number | null }[]>`SELECT sum(quantity)::int AS i FROM usage_events WHERE tenant_id = ${t} AND unit = 'input' AND created_at >= ${before}`)[0]!.i;
     expect(await tenantModels.complete("fast", { system: "s", prompt: "a topic report" })).toBe("ok");
-    // Inside a run its tokens go with the run, not here.
-    await withRunTimings(newTimings(), () => tenantModels.complete("fast", { system: "s", prompt: "a run's helper" }));
-    await vi.waitFor(async () => {
-      const [u] = await sql<{ input: number; output: number }[]>`SELECT sum(input_tokens)::int AS input, sum(output_tokens)::int AS output FROM model_usage WHERE tenant_id = ${tenants.a}`;
-      expect(u).toEqual({ input: 40, output: 10 });
-    });
-    // A second call outside runs adds to the same hour.
+    // Inside a run: the run's, once.
+    const inRun = { tenantId: tenants.a, assistantId: ids.A!, widgetId: ids.WA!, runId: "run_helper" };
+    await withUsageScope(inRun, () => withRunTimings(newTimings(), () => tenantModels.complete("fast", { system: "s", prompt: "a run's helper" })));
+    await vi.waitFor(async () => expect(await used(tenants.a)).toBe(80));
     await tenantModels.complete("fast", { system: "s", prompt: "a draft" });
-    await vi.waitFor(async () => expect((await sql`SELECT input_tokens::int AS i FROM model_usage WHERE tenant_id = ${tenants.a}`)[0]).toEqual({ i: 80 }));
+    await vi.waitFor(async () => expect(await used(tenants.a)).toBe(120));
     // Another organisation's call is its own, and never in this one's export.
     await s.models.forTenant(tenants.b).complete("fast", { system: "s", prompt: "another tenant's report" });
-    await vi.waitFor(async () => expect((await sql`SELECT input_tokens::int AS i FROM model_usage WHERE tenant_id = ${tenants.b}`)[0]).toEqual({ i: 40 }));
+    await vi.waitFor(async () => expect(await used(tenants.b)).toBe(40));
 
-    const q = `from=${encodeURIComponent(before)}&bucket=hour`;
+    const q = `from=${encodeURIComponent(before)}&bucket=month`;
     const byModel = (await exp(`${q}&by=connection`)).items;
     expect(byModel).toHaveLength(1);
-    expect(byModel[0]).toMatchObject({ groupId: "helper-model", runs: 0, inputTokens: 80, outputTokens: 20, estimatedCost: 0, costPartial: true });
-    // Not tied to an assistant: a row without a group; the organisation's total includes it.
-    expect((await exp(`${q}&by=assistant`)).items.map((r) => [r.groupId, r.inputTokens, r.conversations])).toEqual([[null, 80, 0]]);
-    expect((await exp(`${q}&by=organisation`)).items.map((r) => [r.groupId, r.inputTokens, r.outputTokens])).toEqual([[tenants.a, 80, 20]]);
+    expect(byModel[0]).toMatchObject({ groupId: "helper-model", runs: 0, inputTokens: 120, outputTokens: 30, estimatedCost: 0, costPartial: true });
+    // Not tied to an assistant: a row without a group; the run's helper call on its assistant; the organisation's total has all.
+    expect((await exp(`${q}&by=assistant`)).items.map((r) => [r.groupId, r.inputTokens, r.conversations])).toEqual([
+      [null, 80, 0],
+      [ids.A, 40, 0],
+    ]);
+    expect((await exp(`${q}&by=organisation`)).items.map((r) => [r.groupId, r.inputTokens, r.outputTokens])).toEqual([[tenants.a, 120, 30]]);
   });
 
   it("is statistics: a viewer may export, an agent may not", async () => {

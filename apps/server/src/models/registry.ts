@@ -439,6 +439,9 @@ export interface ModelUsage extends TokenUsage {
   rerankDocuments?: number;
 }
 
+/** On a metered search model: the model it meters (a tenant's view meters that one as the tenant's). */
+const METERED = Symbol("metered");
+
 /** A helper call (complete()): one prompt, a short text back. */
 export interface HelperCall {
   system: string;
@@ -596,18 +599,31 @@ export class ModelRegistry {
    */
   forTenant(tenantId: string): ModelRegistry {
     const root = this.root;
+    // The search models as the registry has them now, metered as this tenant's (one it was given as they are).
+    const own = <T extends object>(made: (raw: T) => T) => {
+      let seen: { base: T | null; mine: T | null } | null = null;
+      return (base: T | null): T | null => {
+        if (seen?.base !== base) {
+          const raw = base && (base as { [METERED]?: T })[METERED];
+          seen = { base, mine: raw ? made(raw) : base };
+        }
+        return seen.mine;
+      };
+    };
+    const embeddings = own<EmbeddingModel>((raw) => root.meteredEmbeddings(raw, tenantId));
+    const reranker = own<Reranker>((raw) => root.meteredReranker(raw, tenantId));
     return Object.create(root, {
       tenantId: { value: tenantId },
-      // The search models, metered as this tenant's.
-      embeddings: { value: root.rawEmbeddings && root.meteredEmbeddings(root.rawEmbeddings, tenantId) },
-      reranker: { value: root.rawReranker && root.meteredReranker(root.rawReranker, tenantId) },
+      embeddings: { get: () => embeddings(root.embeddings), enumerable: true },
+      reranker: { get: () => reranker(root.reranker), enumerable: true },
     }) as ModelRegistry;
   }
 
   /** The embedding model, telling the usage listener the tokens of each request it answered. */
   private meteredEmbeddings(m: EmbeddingModel, tenantId: string | null): EmbeddingModel {
     const root = this.root;
-    return {
+    const metered: EmbeddingModel & { [METERED]: EmbeddingModel } = {
+      [METERED]: m,
       id: m.id,
       model: m.model,
       baseUrl: m.baseUrl,
@@ -620,12 +636,14 @@ export class ModelRegistry {
           onUsage?.(tokens);
         }),
     };
+    return metered;
   }
 
   /** The reranker, telling the usage listener the documents each request ranked. */
   private meteredReranker(m: Reranker, tenantId: string | null): Reranker {
     const root = this.root;
-    return {
+    const metered: Reranker & { [METERED]: Reranker } = {
+      [METERED]: m,
       id: m.id,
       model: m.model,
       baseUrl: m.baseUrl,
@@ -637,6 +655,7 @@ export class ModelRegistry {
           onUsage?.(n);
         }),
     };
+    return metered;
   }
 
   /**

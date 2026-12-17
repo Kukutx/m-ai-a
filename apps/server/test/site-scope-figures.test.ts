@@ -125,7 +125,6 @@ describe.skipIf(!DB)("figures of a person limited to some sites (postgres)", () 
     await sql`UPDATE widgets SET paused_at = now(), paused_by = 'test' WHERE id = ${siteB}`;
     // A model call outside answers (a topic report): no site's.
     const hour = new Date(Math.floor(Date.now() / 3600_000) * 3600_000);
-    await sql`INSERT INTO model_usage ${sql({ tenant_id: tenantId, hour, deployment_id: "report", input_tokens: 70_000, output_tokens: 7000 })}`;
     await spend(sql, { tenantId, source: "topic_report", deploymentId: "report", input: 70_000, output: 7000, at: hour });
   });
 
@@ -158,7 +157,7 @@ describe.skipIf(!DB)("figures of a person limited to some sites (postgres)", () 
     const mine = await get(limited, "/usage?days=7");
     const all = await get(whole, "/usage?days=7");
     expect([mine.runs, mine.failedRuns, mine.inputTokens, mine.outputTokens, mine.feedbackUp, mine.feedbackDown]).toEqual([1, 0, 100, 10, 1, 0]);
-    // The whole organization's tokens also count the model calls outside answers (1.0.54), which are no site's.
+    // The whole organization's tokens also count the model calls outside answers (1.0.55), which are no site's.
     expect([all.runs, all.failedRuns, all.inputTokens, all.outputTokens, all.feedbackUp, all.feedbackDown]).toEqual([4, 1, 79_100, 7910, 1, 1]);
   });
 

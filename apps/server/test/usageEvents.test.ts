@@ -1,5 +1,5 @@
 /**
- * The metering ledger (1.0.54, migration 075): one append-only row per consumption in usage_events, the usage ledger
+ * The metering ledger (1.0.55, migration 075): one append-only row per consumption in usage_events, the usage ledger
  * its rollup in the same statement, and the figures up to 1.0.54 carried across. Needs TEST_DATABASE_URL (the schema
  * is dropped and recreated); skipped otherwise.
  */
@@ -42,7 +42,7 @@ import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 
-/** Read-only, before upgrading to 1.0.54: runs whose helper calls say more tokens than the run itself (075 cuts them). */
+/** Read-only, before upgrading to 1.0.55: runs whose helper calls say more tokens than the run itself (075 cuts them). */
 const HELPERS_OVER_RUNS = `
   SELECT count(*)::int AS runs, coalesce(sum(greatest(s.hin - coalesce(r.input_tokens, 0), 0)), 0)::int AS input_over,
     coalesce(sum(greatest(s.hout - coalesce(r.output_tokens, 0), 0)), 0)::int AS output_over
@@ -205,7 +205,7 @@ describe("metering the search models: embeddings and the reranker", () => {
       ["ten_e", "retrieval", "embed", calls[4]!.u.embedTokens!, "emb", null],
     ]);
     expect(calls[4]!.u.embedTokens).toBeGreaterThan(0);
-    // No input or output tokens: nothing in model_usage, no token budget.
+    // No input or output tokens: nothing for the token budget.
     expect(calls.every((c) => c.u.inputTokens === 0 && c.u.outputTokens === 0)).toBe(true);
   });
 
@@ -689,6 +689,9 @@ describe.skipIf(!DB)("metering through the server: a stub model with known usage
     ]);
     expect(await usageTotals(sql, tenantId, new Date(Date.now() - 3600_000), { widgetId: w.id })).toEqual({ ...emptyTotals(), input: 200, output: 100, cache_read: 1200, cache_write: 600 });
     expect(await tokensUsedToday(sql, tenantId, w.id)).toBe(2 * 1050);
+    // /usage: every token read as input, the cache's also apart.
+    const summary = await admin("GET", "/usage?days=1");
+    expect(summary).toMatchObject({ runs: 2, inputTokens: 2000, outputTokens: 100, cacheReadTokens: 1200, cacheWriteTokens: 600, searches: 0, embedTokens: 0, reranks: 0 });
     // The run keeps its own figure: every token read.
     const [r] = await sql<{ input_tokens: number; output_tokens: number }[]>`SELECT input_tokens, output_tokens FROM runs WHERE id = ${runs[0]!}`;
     expect(r).toEqual({ input_tokens: 1000, output_tokens: 50 });

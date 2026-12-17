@@ -1,5 +1,5 @@
 /**
- * Use written as the usage meter writes it (1.0.54): for tests that store runs or other work directly in the
+ * Use written as the usage meter writes it (1.0.55): for tests that store runs or other work directly in the
  * database, whose tokens the ledger counts only as usage events.
  */
 import type { Sql } from "../../src/db/pool.js";

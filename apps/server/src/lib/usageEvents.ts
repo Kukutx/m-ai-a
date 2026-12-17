@@ -24,7 +24,7 @@ export const TOKEN_UNITS: readonly UsageUnit[] = ["input", "output", "cache_read
  * What consumed it. In an answer: `answer` (the model call that answers), `helper` (rewriting, safety check,
  * suggestions, summary), `official_search`, `law_read`, `retrieval` (the question's embedding, the reranker). Outside
  * answers: `ingest` (embedding sources), `topic_report`, `reply_draft`, `eval`, `preview`, `mcp`, `handoff_summary`,
- * `suggestion_check`, and `other` for figures carried from before 1.0.54 or a call nothing named. The column is open:
+ * `suggestion_check`, and `other` for figures carried from before 1.0.55 or a call nothing named. The column is open:
  * a new source needs no migration.
  */
 export const USAGE_SOURCES = [

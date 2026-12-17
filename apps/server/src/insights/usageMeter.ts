@@ -3,15 +3,12 @@
  * and every request to its embedding model and reranker becomes usage events (lib/usageEvents.ts), with the cache's
  * tokens apart from input. Whose use it is comes from the call (its tenant's view of the registry) and from the scope
  * it runs in (withUsageScope: a run, a job, a request once signed in).
- * Model calls outside runs are still added up per hour in model_usage too, for the usage export until it reads the
- * events.
  */
 import type { Sql } from "../db/pool.js";
 import type { Logger } from "../lib/log.js";
 import { identified, recordUsage, scopeTenant, trackUsageWrite, usageScope, withUsageScope, type UsageEvent, type UsageScope, type UsageSource, type UsageUnit } from "../lib/usageEvents.js";
 import type { ModelUsage } from "../models/registry.js";
 import type { EmbeddingModel } from "../models/types.js";
-import { inRun } from "../runs/timings.js";
 
 const whole = (n: number | undefined) => (Number.isFinite(n) && n! > 0 ? Math.round(n!) : 0);
 
@@ -71,19 +68,9 @@ export function meterUsage(sql: Sql, log: Pick<Logger, "warn" | "error">, given:
   trackUsageWrite(write);
 }
 
+/** The registry's usage listener: each call's events, written at once (not awaited by the call). */
 export function usageMeter(sql: Sql, log: Pick<Logger, "warn" | "error">): (u: ModelUsage) => void {
-  return (u) => {
-    meterUsage(sql, log, usageEventsOf(u, usageScope()));
-    if (inRun() || !u.tenantId || u.inputTokens + u.outputTokens <= 0) return;
-    // Not awaited: the call that used the tokens does not wait for the count.
-    sql`
-      INSERT INTO model_usage (tenant_id, hour, deployment_id, input_tokens, output_tokens)
-      VALUES (${u.tenantId}, date_trunc('hour', now(), 'UTC'), ${u.deployment}, ${u.inputTokens}, ${u.outputTokens})
-      ON CONFLICT (tenant_id, hour, deployment_id) DO UPDATE
-        SET input_tokens = model_usage.input_tokens + EXCLUDED.input_tokens, output_tokens = model_usage.output_tokens + EXCLUDED.output_tokens`.catch(
-      (err: unknown) => log.warn({ err, deployment: u.deployment }, "model usage outside a run not recorded"),
-    );
-  };
+  return (u) => meterUsage(sql, log, usageEventsOf(u, usageScope()));
 }
 
 /**
