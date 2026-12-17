@@ -639,18 +639,21 @@ const KIND_WORDS: [NormattivaKind, string][] = [
   ["legge.costituzionale", String.raw`legge\s+costituzionale`],
   ["legge", String.raw`legge|l\.`],
 ];
-/** Acts usually named by their name. */
+/** Acts usually named by their name (an apostrophe may be typographic). */
 const NAMED_ACTS: [RegExp, string][] = [
   [/\bcodice\s+della\s+strada\b|\bc\.\s?d\.\s?s\.?(?=\W)/i, actKeyOf("decreto.legislativo", 285, 1992)],
-  [/\bTUEL\b|\btesto\s+unico\s+(?:delle\s+leggi\s+sull'ordinamento\s+)?degli\s+enti\s+locali\b/i, actKeyOf("decreto.legislativo", 267, 2000)],
-  [/\bcodice\s+dell'amministrazione\s+digitale\b|\bCAD\b/i, actKeyOf("decreto.legislativo", 82, 2005)],
-  [/\bcodice\s+(?:in\s+materia\s+di\s+protezione\s+dei\s+dati\s+personali|della\s+privacy)\b/i, actKeyOf("decreto.legislativo", 196, 2003)],
-  [/\btesto\s+unico\s+(?:sull'|dell')immigrazione\b/i, actKeyOf("decreto.legislativo", 286, 1998)],
+  [/\bTUEL\b|\btesto\s+unico\s+(?:delle\s+leggi\s+sull['’]ordinamento\s+)?(?:degli|sugli)\s+enti\s+locali\b/i, actKeyOf("decreto.legislativo", 267, 2000)],
+  [/\bcodice\s+dell['’]amministrazione\s+digitale\b|\bCAD\b/i, actKeyOf("decreto.legislativo", 82, 2005)],
+  [/\bcodice\s+(?:in\s+materia\s+di\s+protezione\s+dei\s+dati\s+personali|(?:della\s+)?privacy)\b/i, actKeyOf("decreto.legislativo", 196, 2003)],
+  [/\btesto\s+unico\s+(?:sull['’]|dell['’])?immigrazione\b/i, actKeyOf("decreto.legislativo", 286, 1998)],
   [/\bcodice\s+civile\b|\bc\.\s?c\.(?=\W)/i, actKeyOf("regio.decreto", 262, 1942)],
   [/\bcodice\s+penale\b|\bc\.\s?p\.(?=\W)/i, actKeyOf("regio.decreto", 1398, 1930)],
-  [/\btesto\s+unico\s+(?:in\s+materia\s+di\s+)?documentazione\s+amministrativa\b/i, actKeyOf("dpr", 445, 2000)],
+  [/\btesto\s+unico\s+(?:(?:in\s+materia\s+di|sulla|della)\s+)?documentazione\s+amministrativa\b/i, actKeyOf("dpr", 445, 2000)],
   [/\bcodice\s+dei\s+contratti\s+pubblici\b/i, actKeyOf("decreto.legislativo", 36, 2023)],
-  [/\btesto\s+unico\s+(?:dell')?edilizia\b/i, actKeyOf("dpr", 380, 2001)],
+  [/\btesto\s+unico\s+(?:dell['’])?edilizia\b/i, actKeyOf("dpr", 380, 2001)],
+  [/\blegge\s+(?:generale\s+)?sul\s+procedimento\s+amministrativo\b/i, actKeyOf("legge", 241, 1990)],
+  [/\b(?:nuovo\s+)?regolamento\s+anagrafico\b/i, actKeyOf("dpr", 223, 1989)],
+  [/\bdecreto\s+(?:legislativo\s+)?(?:sulla\s+)?trasparenza\b/i, actKeyOf("decreto.legislativo", 33, 2013)],
 ];
 
 const ART = String.raw`\b(?:art(?:icol[oi])?\.?)\s*(\d{1,4}(?:[\s-]?(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|decies))?)\b`;

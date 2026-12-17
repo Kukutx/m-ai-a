@@ -298,6 +298,22 @@ describe("references to acts in a text", () => {
     expect(italianLawReferences("l'art. 3 dello Statuto del contribuente")[0]).toMatchObject({ actKey: null, article: "3", unknownAct: true });
     expect(italianLawReferences("l'art. 3 della stessa legge")[0]!.unknownAct).toBeUndefined();
   });
+
+  // The acts of the starting list as people name them, typographic apostrophes included.
+  it.each([
+    ["dell'articolo 22 della legge sul procedimento amministrativo", "legge:241:1990~22"],
+    ["l'art. 13 del regolamento anagrafico", "dpr:223:1989~13"],
+    ["l'art. 5 del decreto trasparenza", "decreto.legislativo:33:2013~5"],
+    ["l'art. 5 del decreto legislativo sulla trasparenza", "decreto.legislativo:33:2013~5"],
+    ["l'art. 15 del codice privacy", "decreto.legislativo:196:2003~15"],
+    ["l'art. 46 del testo unico sulla documentazione amministrativa", "dpr:445:2000~46"],
+    ["l'art. 50 del testo unico sugli enti locali", "decreto.legislativo:267:2000~50"],
+    ["l'art. 5 del testo unico immigrazione", "decreto.legislativo:286:1998~5"],
+    ["l'art. 64 del codice dell’amministrazione digitale", "decreto.legislativo:82:2005~64"],
+    ["l'art. 202 del codice della strada", "decreto.legislativo:285:1992~202"],
+  ])("knows the act in «%s»", (text, key) => {
+    expect(italianLawReferences(text).map((r) => `${r.actKey}~${r.article}`)).toEqual([key]);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -393,6 +409,20 @@ describe("the check of an answer that relies on law texts", () => {
   it("leaves an answer with nothing to take out exactly as it was", () => {
     const text = "Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it. Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [2].";
     expect(check(text)).toEqual({ text, dropped: [] });
+  });
+
+  it("keeps a sentence on a read article that names its act by its common name", () => {
+    const sources = [
+      law(1, "dpr:223:1989", "13", ["1"], "1. Le dichiarazioni anagrafiche da rendersi dai responsabili riguardano il trasferimento di residenza."),
+      law(2, "legge:241:1990", "22", ["1"], "1. Ai fini del presente capo si intende per diritto di accesso il diritto degli interessati di prendere visione dei documenti."),
+      law(3, "decreto.legislativo:33:2013", "5", ["1"], "1. Chiunque ha diritto di accedere ai dati e ai documenti detenuti dalle pubbliche amministrazioni."),
+    ];
+    const text = [
+      "Il cambio di residenza va dichiarato secondo l'art. 13 del regolamento anagrafico (D.P.R. 223/1989) [1].",
+      "Il diritto di accesso è definito dall'art. 22 della legge sul procedimento amministrativo [2].",
+      "Chiunque può chiedere i documenti secondo l'art. 5 del decreto trasparenza [3].",
+    ].join(" ");
+    expect(check(text, sources)).toEqual({ text, dropped: [] });
   });
 });
 
