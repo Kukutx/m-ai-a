@@ -31,7 +31,7 @@ import { useQueryKey, useSession } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
-import { SourceFilters, fromText, useSources } from "../../sites";
+import { FilterField, SourceFilters, fromText, useSources } from "../../sites";
 import { dateTime, maskedText, sentences } from "../../words";
 import { ACTIVITY_PERIODS, SUBJECT_KINDS, activitySince, endedText, loadedText } from "./conversationText";
 import { Transcript } from "./Transcript";
@@ -94,7 +94,7 @@ export function ConversationsPage() {
   const id = React.useId();
   const [reading, setReading] = React.useState<AdminConversation | null>(null);
   const [deleting, setDeleting] = React.useState<AdminConversation | null>(null);
-  // What the last delete did, said beside the filters (and to screen readers) until the list is filtered again.
+  // What the last delete did, said under the filters (and to screen readers) until the list is filtered again.
   const [deleted, setDeleted] = React.useState(false);
   React.useEffect(() => setDeleted(false), [filters.site, filters.assistant, filters.q, days]);
 
@@ -178,36 +178,78 @@ export function ConversationsPage() {
         actions={can("conversations:export") ? <ExportDialog /> : null}
       />
       <div className="flex flex-col gap-4">
-        {/* On a narrow page (a phone), as the classic console's and the Inbox: the search, and «Filters» beside it
-            holding the site, the assistant and the period (with how many are on); wider, all in one line. The width is
-            the page's own (a container query), so the side menu and the text size count. */}
+        {/* By the page's own width (a container query, so the side menu and the text size count). Narrow (a phone):
+            the search, and beside it a filter button with how many are on, which folds out the site, the assistant and
+            the period, each with its name (GitHub's and Gmail's on a phone; the classic console's «Filters (n)»).
+            Middle (a tablet): the search across the first row, the filters sharing the second in equal parts, so both
+            rows end at the same edge. Wide: all in one row, the search taking the room left (GitHub's issue list).
+            Under them, what is shown and «Clear filters» while any is on, as GitHub's issue list says it above the
+            list. */}
         <div className="@container/filters flex flex-wrap items-center gap-x-3 gap-y-2">
           <SearchField value={filters.q} onSearch={(q) => go({ q }, true)} />
           <Button
             type="button"
-            variant="outline"
-            className="@lg/filters:hidden"
+            // Open, it is filled, as a toggle that is on (Material's outlined icon button when selected).
+            variant={folded ? "default" : "outline"}
+            size="icon"
+            className="size-9 @lg/filters:hidden"
+            aria-label={on ? t("Filters ({0})", f.num(on)) : t("Filters")}
             aria-expanded={folded}
             aria-controls={`${id}-filters`}
             onClick={() => setFolded((open) => !open)}
           >
             <ListFilter aria-hidden="true" />
-            {on ? t("Filters ({0})", f.num(on)) : t("Filters")}
+            {/* How many are on, at the corner, as a counter on an icon (the name says it). */}
+            {on ? (
+              <span aria-hidden="true" className="absolute -end-2 -top-2">
+                <Badge variant="count">{f.num(on)}</Badge>
+              </span>
+            ) : null}
           </Button>
-          <div id={`${id}-filters`} className={`${folded ? "flex" : "hidden"} w-full flex-col gap-2 @lg/filters:flex @lg/filters:w-auto @lg/filters:flex-row @lg/filters:flex-wrap @lg/filters:items-center @lg/filters:gap-x-3`}>
-            <SourceFilters sources={sources} site={filters.site} assistant={filters.assistant} onChange={(change) => go(change)} />
-            <NativeSelect aria-label={t("Last activity")} value={String(days)} onChange={(e) => setDays(Number(e.target.value))} className="w-full sm:w-auto">
-              {ACTIVITY_PERIODS.map(([d, label]) => (
-                <NativeSelectOption key={d} value={String(d)}>
-                  {t(label)}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+          <div
+            id={`${id}-filters`}
+            className={`${folded ? "flex" : "hidden"} w-full flex-col gap-3 @lg/filters:flex @lg/filters:flex-row @lg/filters:flex-wrap @lg/filters:items-center @lg/filters:gap-x-3 @lg/filters:gap-y-2 @4xl/filters:w-auto`}
+          >
+            <SourceFilters sources={sources} site={filters.site} assistant={filters.assistant} onChange={(change) => go(change)} folds />
+            <FilterField label={t("Last activity")}>
+              {(field) => (
+                <NativeSelect
+                  id={field}
+                  value={String(days)}
+                  onChange={(e) => setDays(Number(e.target.value))}
+                  className="w-full @lg/filters:w-auto @lg/filters:min-w-40 @lg/filters:basis-0 @lg/filters:grow @4xl/filters:max-w-56 @4xl/filters:basis-auto @4xl/filters:grow-0"
+                >
+                  {ACTIVITY_PERIODS.map(([d, label]) => (
+                    <NativeSelectOption key={d} value={String(d)}>
+                      {t(label)}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              )}
+            </FilterField>
+          </div>
+          {/* Its own line under the filters; with nothing to say and no filter on, it takes no room. */}
+          <div className="hidden basis-full flex-wrap items-center gap-x-3 gap-y-1 has-[>:not(:empty)]:flex">
+            <p className="flex items-center gap-2 text-sm text-muted-foreground empty:hidden" role="status">
+              {list.isPlaceholderData ? (
+                <>
+                  <Spinner aria-hidden="true" />
+                  {t("Loading…")}
+                </>
+              ) : (
+                sentences(
+                  lang,
+                  deleted && t("Conversation deleted."),
+                  Boolean(days && list.data) && loadedText({ t, lang }, f, shown.length, loaded.length),
+                  Boolean(days && list.data) && list.hasNextPage && t("Use Load more to search older ones."),
+                ) || null
+              )}
+            </p>
             {filtered || days ? (
               <Button
                 type="button"
-                variant="ghost"
-                className="self-start @lg/filters:self-auto"
+                variant="link"
+                size="inline"
                 onClick={() => {
                   setDays(0);
                   go({ site: undefined, assistant: undefined, q: undefined });
@@ -217,22 +259,6 @@ export function ConversationsPage() {
               </Button>
             ) : null}
           </div>
-          {/* Beside the filters, as the classic console's: empty, it takes no room (nor a gap beside «Filters»). */}
-          <p className="flex items-center gap-2 text-sm text-muted-foreground empty:hidden" role="status">
-            {list.isPlaceholderData ? (
-              <>
-                <Spinner aria-hidden="true" />
-                {t("Loading…")}
-              </>
-            ) : (
-              sentences(
-                lang,
-                deleted && t("Conversation deleted."),
-                Boolean(days && list.data) && loadedText({ t, lang }, f, shown.length, loaded.length),
-                Boolean(days && list.data) && list.hasNextPage && t("Use Load more to search older ones."),
-              ) || null
-            )}
-          </p>
         </div>
 
         {list.isPending ? (
@@ -302,8 +328,8 @@ function SearchField({ value, onSearch }: { value: string; onSearch: (q: string)
     if (q.trim() !== value) onSearch(q.trim());
   };
   return (
-    // At least 14rem, so its placeholder is whole: with a large text «Filters» goes under it rather than cut it.
-    <InputGroup icon={<Search />} className="min-w-0 flex-1 basis-56 @lg/filters:w-72 @lg/filters:flex-none @lg/filters:basis-auto">
+    // At least 14rem, so its placeholder is whole with a large text, the filter button beside it; it takes the room left.
+    <InputGroup icon={<Search />} className="min-w-0 grow basis-56">
       <Input
         type="search"
         value={text}
