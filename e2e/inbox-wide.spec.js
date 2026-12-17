@@ -1650,3 +1650,38 @@ test("after «Invia» on a request taken over, the focus is back in the reply bo
     await drop(ids);
   }
 });
+
+test("a request that comes in while «In attesa» is open lights up its row, and «1 nuova richiesta ↓» leads to it when it lands out of sight; on a phone at 20 px and on a laptop", async ({ page }) => {
+  test.setTimeout(120_000);
+  const w = made.widgets[7];
+  const ids = [];
+  for (let n = 0; n < 12; n++) ids.push(await oneRequest(w, (400 + n) * MIN, `In coda ${n + 1}`));
+  try {
+    await phoneAt(page, 20);
+    for (const size of [
+      { width: 390, height: 844 },
+      { width: 1366, height: 768 },
+    ]) {
+      const what = `${size.width} × ${size.height}`;
+      if (size.width > 900) await textAt(page, 16);
+      await page.setViewportSize(size);
+      const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}`);
+      await expect(shown.locator(".ib-item"), what).toHaveCount(12);
+      // Just come in: it has waited least, so it goes at the end, below what is in sight.
+      const cid = await oneRequest(w, 0, `Appena arrivata ${size.width}`);
+      ids.push(cid);
+      const pill = shown.locator(".ib-newpill");
+      await expect(pill, what).toHaveText("1 nuova richiesta ↓", { timeout: 15_000 });
+      await expect(pill, what).toBeInViewport();
+      const row = shown.locator(".ib-item", { has: page.locator(`.ib-open[href$="c=${cid}"]`) });
+      await expect(row, what).toHaveClass(/\bib-new\b/);
+      await expect(row, what).not.toBeInViewport();
+      await pill.click();
+      await expect(row, what).toBeInViewport();
+      await expect(row.locator(".ib-open"), what).toBeFocused();
+      await expect(pill, what).toBeHidden();
+    }
+  } finally {
+    await drop(ids);
+  }
+});

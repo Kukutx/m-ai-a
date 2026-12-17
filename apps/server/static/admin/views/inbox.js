@@ -671,6 +671,38 @@ export async function inbox(main) {
         ),
       )
     : null;
+  // Requests that came in since the last refresh (tick): their rows lit up a moment, and a way to them when they land out
+  // of sight (in «Waiting», at the end: the longest waiting first).
+  const newPill = h("button", { class: "btn ib-newpill", type: "button", hidden: true });
+  let newRow = null;
+  const inSight = (el) => {
+    const b = el.getBoundingClientRect();
+    const box = list.getBoundingClientRect();
+    return b.top < Math.min(box.bottom, innerHeight) && b.bottom > Math.max(box.top, 0);
+  };
+  newPill.addEventListener("click", () => {
+    newRow?.scrollIntoView({ block: "nearest" });
+    newRow?.querySelector(".ib-open")?.focus({ preventScroll: true });
+    newPill.hidden = true;
+  });
+  const seen = () => {
+    if (!list.isConnected) return removeEventListener("scroll", seen);
+    if (!newPill.hidden && newRow && inSight(newRow)) newPill.hidden = true;
+  };
+  list.addEventListener("scroll", seen, { passive: true });
+  addEventListener("scroll", seen, { passive: true });
+  const showNew = (ids) => {
+    const rows = [...list.querySelectorAll(".ib-item")].filter((el) => ids.some((cid) => el.querySelector(".ib-open")?.href.endsWith(`c=${cid}`)));
+    for (const r of rows) {
+      r.classList.remove("ib-new");
+      void r.offsetWidth;
+      r.classList.add("ib-new");
+    }
+    const out = rows.filter((r) => !inSight(r));
+    newRow = out[0] ?? null;
+    newPill.hidden = !out.length;
+    if (out.length) newPill.textContent = plural(out.length, tx("{0} new request ↓", fmtNumber(out.length)), tx("{0} new requests ↓", fmtNumber(out.length)));
+  };
   const listPane = h(
     "section",
     { class: "ib-listpane", "aria-label": view.heading ?? view.label },
@@ -689,6 +721,7 @@ export async function inbox(main) {
     ),
     list,
     more,
+    newPill,
   );
 
   // ------------------------------------------------------------ conversation (right)
@@ -826,10 +859,12 @@ export async function inbox(main) {
       }
       if (!list.isConnected) return;
       const known = new Set(items.map((c) => c.id));
-      const added = fresh.filter((c) => !known.has(c.id)).length;
+      const newIds = fresh.filter((c) => !known.has(c.id)).map((c) => c.id);
+      const added = newIds.length;
       items = fresh;
       cursor = next;
       drawList();
+      if (added) showNew(newIds);
       drawOldest();
       // The counts beside the views, in place.
       const now = await api("GET", `/conversations/counts${filterQuery() ? `?${filterQuery()}` : ""}`).catch(() => null);
