@@ -166,7 +166,7 @@ test("the overview's lines for a channel open the channel, one channel not ready
     await signIn(page);
     const form = page.locator("dialog[open]");
     const close = async () => {
-      await form.locator(".top button", { hasText: "Close" }).click();
+      await form.locator(".top").getByRole("button", { name: "Close" }).click();
       await expect(form).toHaveCount(0);
     };
     const line = async (text) => {
