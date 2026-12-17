@@ -347,7 +347,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
           <TextField
             form={form}
             path={f("pagination.nextPath")}
-            label={t("Next page URL in the response")}
+            label={t("Next page field")}
             required
             spellCheck={false}
             placeholder="links.next"
@@ -380,7 +380,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
         <TextField
           form={form}
           path={f("pagination.cursorPath")}
-          label={t("Cursor in the response")}
+          label={t("Cursor field")}
           required
           spellCheck={false}
           placeholder="meta.next_cursor"
@@ -495,7 +495,7 @@ export function FeedAdvanced({ form, value: fd, onChange, refused }: Pick<Props<
         <TextField
           form={form}
           path={f("language")}
-          label={t("Language of items without one (optional)")}
+          label={t("Default language (optional)")}
           maxLength={3}
           spellCheck={false}
           value={fd.fallback}
@@ -513,7 +513,7 @@ export function FeedAdvanced({ form, value: fd, onChange, refused }: Pick<Props<
         <TextField
           form={form}
           path={f("pagination.nextPath")}
-          label={t("Next page URL in the response (optional)")}
+          label={t("Next page field (optional)")}
           spellCheck={false}
           placeholder="next"
           value={fd.nextPath}
