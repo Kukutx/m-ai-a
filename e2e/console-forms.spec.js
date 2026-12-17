@@ -36,6 +36,23 @@ const audit = (root) =>
         if (tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 1) out.push(`controls not level: ${names} (${tops.map((t) => Math.round(t)).join(", ")})`);
       }
     }
+    // A short field is one column of a row of two: it ends where the first of two fields side by side ends.
+    const sideBySide = [...el.querySelectorAll(".fm-row:not(.fm-narrow)")].filter(shown).map((r) => [...r.children].filter(shown)).filter((k) => k.length > 1 && Math.abs(k[0].getBoundingClientRect().top - k[1].getBoundingClientRect().top) <= 2);
+    for (const short of el.querySelectorAll(".fm-row.fm-narrow")) {
+      const kid = [...short.children].find(shown);
+      if (!kid) continue;
+      const r = kid.getBoundingClientRect();
+      const pair = sideBySide.find((k) => Math.abs(k[0].getBoundingClientRect().left - r.left) <= 1);
+      if (pair && Math.abs(pair[0].getBoundingClientRect().right - r.right) > 1) out.push(`short field not one column: ${labelOf(kid.querySelector(CONTROL) ?? kid)} ends at ${Math.round(r.right)}, a column at ${Math.round(pair[0].getBoundingClientRect().right)}`);
+    }
+    // A tick box's hint starts where its text starts.
+    for (const box of el.querySelectorAll(".fm-check")) {
+      const text = box.querySelector(".fm-check-text");
+      const hint = [...box.querySelectorAll(":scope > .hint")].find(shown);
+      if (!shown(text) || !hint) continue;
+      const dx = Math.round(hint.getBoundingClientRect().left - text.getBoundingClientRect().left);
+      if (Math.abs(dx) > 1) out.push(`tick box hint not under its text: ${labelOf(text)} (${dx} px)`);
+    }
     // «?»: right after the label, the tick box's text, the note's or the line's text; never at the far edge or on a row of its own.
     for (const q of el.querySelectorAll(".hint-more")) {
       if (!shown(q)) continue;
@@ -221,6 +238,8 @@ test.describe("the form pattern", () => {
     await expect(name).toHaveValue("Answers");
     await expect(input).toHaveValue("0.12");
     await expect(output).toHaveValue("10");
+    // The currency stays in the field with a price of the person's: it is the model's list currency.
+    await expect(dialog.locator(".fm-unit:visible")).toHaveText(["USD", "USD"]);
     // A model the console does not know: its id as the name would be, no price of the console's, no currency.
     await model.selectOption({ label: "Other…" });
     await dialog.getByRole("textbox", { name: "Model name" }).fill("claude-test-model");
@@ -244,6 +263,44 @@ test.describe("the form pattern", () => {
     await dialog.getByRole("checkbox", { name: "Approved for confidential data", exact: true }).check();
     await expect(privateBox).toBeEnabled();
     await expect(dialog.locator(".fm-reason")).toBeHidden();
+
+    // «Used for»: one type to a line, its name alone and what it is for under it; the approval Private depends on
+    // before the list; another type a field of its own, after it.
+    const types = dialog.getByRole("group", { name: "Used for" });
+    await expect(types.getByRole("checkbox", { name: "Standard", exact: true })).toHaveAccessibleDescription("For answers");
+    const boxes = await Promise.all((await types.getByRole("checkbox").all()).map((b) => b.boundingBox()));
+    expect(new Set(boxes.map((b) => Math.round(b.x))).size, "the types one under the other").toBe(1);
+    for (let i = 1; i < boxes.length; i++) expect(boxes[i].y).toBeGreaterThan(boxes[i - 1].y + boxes[i - 1].height);
+    const first = await types.locator(".fm-check-text").first().boundingBox();
+    expect((await types.locator(".check-hint").first().boundingBox()).y, "what a type is for, under its name").toBeGreaterThanOrEqual(first.y + first.height - 1);
+    const approval = await dialog.getByRole("checkbox", { name: "Approved for confidential data", exact: true }).boundingBox();
+    expect(approval.y, "the approval before the types").toBeLessThan((await types.boundingBox()).y);
+    await expect(types.getByRole("textbox")).toHaveCount(0);
+    await expect(dialog.getByRole("textbox", { name: "Another type (optional)" })).toBeVisible();
+  });
+
+  test("a saved model without prices gets its list price, with its currency, as a new one", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms no price", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-e2e-not-a-real-key-0123456789", aliases: ["forms-price"] },
+      })
+    ).json();
+    try {
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms no price" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      await unfold(dialog);
+      await expect(dialog.getByLabel("Input", { exact: true })).toHaveValue("0.1");
+      await expect(dialog.getByLabel("Output", { exact: true })).toHaveValue("0.5");
+      await expect(dialog.locator(".fm-unit:visible")).toHaveText(["USD", "USD"]);
+      // Filled in as the dialog is drawn: closing it asks nothing.
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await expect(dialog).toHaveCount(0);
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
   });
 
   test("a field left wrong under Advanced settings opens it", async ({ page }) => {
