@@ -143,3 +143,35 @@ describe("readiness: the confirmation's title", () => {
     expect(await screen.findByRole("dialog", { name: "Conferma «Un modello di IA risponde»" })).toBeTruthy();
   });
 });
+
+describe("Insights: the dialogs' words", () => {
+  const assistants = [
+    { id: "a1", name: "Front desk", mainLanguage: "it", suggestions: [], texts: {} },
+    { id: "a2", name: "Registry office", mainLanguage: "it", suggestions: [], texts: { en: { suggestions: [] } } },
+  ];
+
+  it("says where a suggested question goes first, and speaks of the language chosen only when there is a choice", async () => {
+    api.mockResolvedValue(assistants);
+    show(<AddSuggestionDialog question="Can I renew my identity card online?" assistant="a1" onClose={() => {}} />, "/console/insights", "it");
+    const dialog = await screen.findByRole("dialog", { name: "Aggiungi alle domande suggerite" });
+    await within(dialog).findByRole("combobox", { name: "Assistente" });
+    const description = () => dialog.querySelector('[data-slot="dialog-description"]')!.textContent;
+    expect(description()).toBe(
+      "La domanda compare nella schermata iniziale della chat. I dati personali, come indirizzi e-mail e numeri di telefono, vengono mascherati al salvataggio.",
+    );
+    expect(within(dialog).getByText("Ancora nessuna domanda suggerita.")).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/questa lingua/);
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "Assistente" }), { target: { value: "a2" } });
+    await within(dialog).findByRole("combobox", { name: "Lingua" });
+    expect(description()).toBe(
+      "La domanda compare nella schermata iniziale della chat, nella lingua scelta. I dati personali, come indirizzi e-mail e numeri di telefono, vengono mascherati al salvataggio.",
+    );
+    expect(within(dialog).getByText("Ancora nessuna domanda suggerita in questa lingua.")).toBeTruthy();
+  });
+
+  it("names the phrases a test case checks as the answer's", async () => {
+    api.mockResolvedValue({ items: [{ id: "s1", name: "Frequent questions", assistantId: "a1" }] });
+    show(<AddToTestSetDialog question="When is the office open?" onClose={() => {}} />, "/console/insights", "it");
+    expect(await screen.findByRole("textbox", { name: "La risposta deve contenere (facoltativo)" })).toBeTruthy();
+  });
+});

@@ -155,13 +155,14 @@ export function AddToTestSetDialog({ question, assistant, onAdded, onClose }: { 
                 />
               )}
             </FormField>
-            {/* Optional, said in the label as the console's other optional fields; the hint says how to write it. */}
-            <FormField id={`${id}-must`} label={t("Must include (optional)")} hint={t("One phrase per line")}>
+            {/* Optional, said in the label as the console's other optional fields; the hint says how to write it. The
+                label names what must include them: the answer, not the question above it. */}
+            <FormField id={`${id}-must`} label={t("The answer must include (optional)")} hint={t("One phrase per line")}>
               {(p) => <Textarea {...p} rows={2} dir="auto" value={must} onChange={(e) => setMust(e.target.value)} />}
             </FormField>
             {/* The server names a case's fields under cases.0. */}
             <div aria-live="polite" className="empty:hidden">
-              {failed ? <ErrorNotice error={failed} labels={{ "cases.0.question": t("Question"), "cases.0.mustInclude": t("Must include") }} /> : null}
+              {failed ? <ErrorNotice error={failed} labels={{ "cases.0.question": t("Question"), "cases.0.mustInclude": t("The answer must include") }} /> : null}
             </div>
           </form>
         )}
@@ -220,7 +221,12 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("Add to suggested questions")}</DialogTitle>
-          <DialogDescription>{t("Personal data such as e-mail addresses and phone numbers is masked when saved. Visitors see it on the chat's start screen, in this language.")}</DialogDescription>
+          {/* Where the question goes first, then what saving does to it; the language only when there is one to choose. */}
+          <DialogDescription>
+            {versions.length
+              ? t("The question shows on the chat's start screen, in the language chosen. Personal data such as e-mail addresses and phone numbers is masked when saved.")
+              : t("The question shows on the chat's start screen. Personal data such as e-mail addresses and phone numbers is masked when saved.")}
+          </DialogDescription>
         </DialogHeader>
         {assistants.isPending ? (
           <Skeleton className="h-40 w-full" />
@@ -298,7 +304,7 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
               )}
             </FormField>
             <p id={`${id}-current`} dir="auto" className="text-sm text-muted-foreground">
-              {current.length ? t("Already suggested: {0}", current.join(" · ")) : t("No suggested questions in this language yet.")}
+              {current.length ? t("Already suggested: {0}", current.join(" · ")) : versions.length ? t("No suggested questions in this language yet.") : t("No suggested questions yet.")}
             </p>
             <div aria-live="polite" className="empty:hidden">
               {failed ? <ErrorNotice error={failed} labels={{ text: t("Suggested question") }} /> : null}

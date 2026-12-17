@@ -70,7 +70,7 @@ describe("Insights: adding a question to a test set", () => {
     expect(set.value).toBe("s2");
     expect(offPattern(dialog)).toEqual([]);
     // Optional, said in the label; the hint says how to write it, once.
-    const must = within(dialog).getByRole("textbox", { name: "Must include (optional)" });
+    const must = within(dialog).getByRole("textbox", { name: "The answer must include (optional)" });
     expect(described(must)).toEqual(["One phrase per line"]);
   });
 
