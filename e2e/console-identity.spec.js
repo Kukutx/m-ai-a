@@ -64,8 +64,10 @@ async function keySignIn(page, key) {
 async function onlyB(page, tenantId) {
   await expect(count(page)).toHaveText("2");
   await expect(page).toHaveTitle(/^\(2\) /);
-  const shared = await page.evaluate((t) => localStorage.getItem(`m-ai-a-admin-waiting:${t}`), tenantId);
-  expect(shared).not.toContain("cnv_a_waiting");
+  // What the tabs share is kept per organization and person: B's, and none holds A's request.
+  const shared = await page.evaluate((t) => Object.keys(localStorage).filter((k) => k.startsWith(`m-ai-a-admin-waiting:${t}:`)).map((k) => localStorage.getItem(k)), tenantId);
+  expect(shared.length).toBeGreaterThan(0);
+  expect(shared.join("")).not.toContain("cnv_a_waiting");
 }
 
 test.beforeEach(async ({ page }) => {
@@ -129,6 +131,41 @@ test("the quick replies kept for whoever signed out do not show for whoever sign
     expect(forB).toContain("No quick replies yet.");
   } finally {
     await request.delete(`/v1/admin/saved-replies/${(await reply.json()).id}`, { headers: { authorization: `Bearer ${a}` } });
+  }
+});
+
+test("the Inbox of whoever signed out does not open for whoever signs in next: not its filters, nor where «← Inbox» goes back to", async ({ page, request }) => {
+  const a = seed().adminKey;
+  const b = await otherOrganization();
+  // Two channels, so the Inbox has its Filters.
+  const head = { authorization: `Bearer ${a}` };
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: head })).json();
+  const res = await request.post("/v1/admin/widgets", { headers: head, data: { name: `Second channel ${Date.now()}`, assistantId: assistant.id, allowedOrigins: [], defaultLocale: "en" } });
+  expect(res.status(), await res.text()).toBe(201);
+  const { widget } = await res.json();
+  const inbox = page.locator("section.page:not(.pending)").filter({ has: page.locator(".ib") });
+  const back = page.locator("section.page:not(.pending) .rp-back");
+  try {
+    await page.goto("/admin/");
+    await keySignIn(page, a);
+    const theirs = `#/inbox?tab=resolved&site=${widget.id}`;
+    await page.goto(`/admin/${theirs}`);
+    await inbox.locator(".ib-filters-btn").click();
+    await expect(inbox.locator(".ib-filters")).toBeVisible();
+    await page.goto("/admin/#/replies");
+    await expect(back).toHaveAttribute("href", theirs);
+
+    await page.locator("details.account summary").click();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.locator(".login")).toBeVisible();
+    await keySignIn(page, b.key);
+    await page.goto("/admin/#/replies");
+    await expect(back).toHaveAttribute("href", "#/inbox");
+    await page.goto("/admin/#/inbox?tab=resolved");
+    // Closed, as for anyone new (their organization may have nothing to filter: said by the attribute).
+    await expect(inbox.locator(".ib-filters")).toHaveAttribute("hidden", "");
+  } finally {
+    await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: head });
   }
 });
 
