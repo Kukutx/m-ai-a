@@ -120,6 +120,8 @@ describe.skipIf(!DB)("the visitor's identity (postgres)", () => {
     expect(first.subject.id).toMatch(TAG);
     expect(first.subject.id).not.toContain(BROWSER_ID);
     const conv = await json(req("POST", "/v1/conversations", { token: first.token, body: {} }), 201);
+    // A question, so the spreadsheet export (one row per message) has a row.
+    await json(req("POST", `/v1/conversations/${conv.id}/runs`, { token: first.token, body: { content: "Quando apre l'anagrafe?" } }), 202);
 
     // The same browser, later: its conversation again.
     const again = await session({ anonymousId: BROWSER_ID });
