@@ -22,7 +22,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { LANGUAGE_FILES } from "../src/i18n/languages/index.js";
 import { answerLanguage, defaultLanguage, LANGUAGES, messages, ownVersion, setDefaultLanguage, visitorLanguage } from "../src/i18n/messages.js";
-import { publicTexts, type MainAssistantTexts } from "../src/i18n/versions.js";
+import { publicTexts, shownNotice, type MainAssistantTexts } from "../src/i18n/versions.js";
 import { createLogger } from "../src/lib/log.js";
 import { ackNotice, ackText, languagePrivacyUrls, privacyAckOf } from "../src/lib/privacyAck.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -96,6 +96,18 @@ describe("the public config's texts per language", () => {
 
   it("names a widget language the server has no file for by the runtime's name", () => {
     expect(texts({ locale: "ru" }).languages).toEqual({ ru: { name: "Русский", quotesNotice: expect.any(String) } });
+  });
+
+  it("leaves out an AI notice the product wrote in another language, so the widget shows its own (1.0.54)", () => {
+    const en = LANGUAGE_FILES.en.seed.disclaimer;
+    expect(shownNotice(en, "it")).toBeNull();
+    expect(shownNotice(` ${LANGUAGE_FILES.en.newAssistant.disclaimer} `, "it-IT")).toBeNull();
+    expect(shownNotice(en, "en")).toBe(en);
+    expect(shownNotice(en, "en-GB")).toBe(en);
+    expect(shownNotice(LANGUAGE_FILES.it.newAssistant.disclaimer, "it")).toBe(LANGUAGE_FILES.it.newAssistant.disclaimer);
+    // The team's own words stay as written, in any language.
+    expect(shownNotice("Answers by AI: check them on the official site.", "it")).toBe("Answers by AI: check them on the official site.");
+    expect(shownNotice(null, "it")).toBeNull();
   });
 });
 
