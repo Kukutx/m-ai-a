@@ -29,9 +29,33 @@ const withoutAuto = (s: string) => {
   for (const x of ["ga-launcher-label", "ga-teaser-text"]) if (s.includes(`class="${x}"`)) expect(s).toContain(`class="${x}" dir="auto"`);
   return s.replaceAll(' dir="auto"', "");
 };
+/**
+ * And (1.0.54) the button's lift under the pointer only where a pointer hovers (a mouse): the same rule inside
+ * `@media (hover:hover)`, so a tap leaves none behind. Both sides are compared with the rule unwrapped.
+ */
+const HOVER = /@media \(hover: ?hover\)\s*\{\s*(\.ga-launcher:hover\s*\{[^}]*\})\s*\}/;
+const withoutHoverMedia = (s: string) => {
+  expect(s).toMatch(HOVER);
+  return s.replace(HOVER, "$1");
+};
+/** And (1.0.54) the institutional preset's shape: 16px corners (4px before), and pills round (its own 4px before). */
+const withoutShape154 = (s: string) =>
+  s.includes('"Titillium Web"')
+    ? s
+        .replace("--ga-radius: var(--ea-radius, 16px); ", "--ga-radius: var(--ea-radius, 4px); ")
+        // The square button's own pill corner, last now that the preset no longer sets one.
+        .replace(
+          "--ga-launcher-radius: var(--ea-launcher-radius, 4px); --ga-launcher-pill-radius: var(--ea-launcher-pill-radius, 4px); ",
+          "--ga-launcher-radius: var(--ea-launcher-radius, 4px); ",
+        )
+        .replace(
+          "--ga-launcher-border: var(--ea-launcher-border, 2px solid #fff); --ga-launcher-shadow",
+          "--ga-launcher-border: var(--ea-launcher-border, 2px solid #fff); --ga-launcher-pill-radius: var(--ea-launcher-pill-radius, 4px); --ga-launcher-shadow",
+        )
+    : s;
 const sameAs146 = (now: string, old: string) => {
   for (const x of SCALED) expect(now).toContain(x);
-  expect(withoutSizes(withoutAuto(now))).toBe(withoutSizes(old));
+  expect(withoutSizes(withoutAuto(withoutShape154(withoutHoverMedia(now))))).toBe(withoutSizes(old));
 };
 const realTimeout = globalThis.setTimeout.bind(globalThis);
 /** Lets the config request, the styles' file and the promises after them run (real time, also with fake timers). */
