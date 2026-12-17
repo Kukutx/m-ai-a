@@ -491,6 +491,56 @@ whole batch. The changelog says when a release does this (1.0.41: migrations
 indexes by hand first with `CREATE INDEX CONCURRENTLY`, or upgrade in a short
 maintenance window.
 
+### Rows linked across organizations
+
+From 1.0.55 the database itself refuses a row that points to a row of another
+organization through one of the 35 links between two tables of one
+organization that migration 073 keys: a message whose conversation, a
+conversation whose widget, a passage whose document belongs to another
+organization, and so on. A database that already holds such a row, which only
+a defect could have written, stops the upgrade at start-up with nothing
+changed. Before upgrading to 1.0.55 or later, list those rows with
+[`deploy/check-tenant-links.sql`](../deploy/check-tenant-links.sql), from the
+release you upgrade to. It only reads, runs on any version and takes seconds.
+It needs PostgreSQL built with libxml, as the official images and the
+distributions' packages are:
+
+```sh
+curl -fsSL -o /tmp/check-tenant-links.sql https://raw.githubusercontent.com/Kukutx/m-ai-a/v1.0.55/deploy/check-tenant-links.sql
+psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f /tmp/check-tenant-links.sql
+# Docker Compose, in /opt/m-ai-a:
+sudo docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U postgres -d "$POSTGRES_DB"' < /tmp/check-tenant-links.sql
+```
+
+With another SQL client, run the file as it is in the server's database. The
+last line of the table is the result (psql then prints `ROLLBACK`, which only
+ends the check's read-only transaction): `ready: no row to fix in the 35 links
+073 keys` means the upgrade can go ahead; `not an m-ai-a database` means it ran
+in another database. Each other line is a row: the link
+(`messages.conversation_id -> conversations`), the row's key, its
+organization, what it points to and that row's organization.
+
+- A row of the first part stops the upgrade. Most likely it was written with
+  the wrong organization: if it belongs to the organization of what it points
+  to (its other links, its dates, the console of both say so), set its
+  `tenant_id` to that organization, and that of the rows of the tables the line
+  names that point to it, which the next run of the check lists otherwise.
+  Else point the column to a row of the row's own organization, or empty it
+  where the line offers that. Delete the row only as a last resort: the line
+  names the tables whose rows go with it.
+- A line `To look at` is an id with no key (a run's widget, an assistant's
+  sources, a console user's sites…) that names another organization's row. It
+  does not stop the upgrade; correct it the same way when it is wrong.
+
+Back up first ([backups](#backups-and-restore)), fix the rows in one
+transaction, and run the check again until it says `ready`.
+
+Run the check before a rolling update (Helm, or several servers): on a
+database with a row to fix, each new server stops at start-up, is started
+again by its orchestrator, and at each start takes the write locks of 073
+again (writes pause for up to the migration's time, about 2 s with 1M
+messages), until the rows are fixed or the update is rolled back.
+
 Rolling back the image is safe after an additive migration; the database is
 not rolled back. Going back below 1.0.45 needs one step first: ten minutes after it starts,
 1.0.45 moves the stored secrets to a key that earlier versions cannot read. Move

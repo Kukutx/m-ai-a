@@ -164,10 +164,17 @@ export function databaseProblem(err: unknown, t: DatabaseTarget, major: number |
     return say(`The database${db} does not exist on the PostgreSQL server at ${where}: create it (${create}) or correct its name in DATABASE_URL.`);
   }
   if (code === "57P03") return say(`PostgreSQL at ${where} is starting up or shutting down: start this server again once the database is ready.`);
-  // A migration's lock_timeout: another connection kept a table it changes; the whole run was rolled back.
-  if (code === "55P03") {
+  // A migration's lock_timeout, or a deadlock with a transaction of a server still running (PostgreSQL ends one of the
+  // two): another connection kept a table it changes; the whole run was rolled back.
+  if (code === "55P03" || code === "40P01") {
     return say(
       "A database migration waited too long for a table another connection was using (a long transaction, for example of a server still running the previous version): nothing was changed. Start this server again (Docker Compose restarts it by itself); if it keeps happening, end that transaction or stop the older servers first.",
+    );
+  }
+  // Migration 073's keys refuse a row that points to another organization's row (only a defect could have written it).
+  if (code === "23503" && /violates foreign key constraint "[a-z_]+_tenant_fkey"/.test(text)) {
+    return say(
+      "The database holds rows that point to a row of another organization, which this version refuses: nothing was changed. List them with deploy/check-tenant-links.sql (read-only), fix them, then start this server again (docs/operations.md, \"Rows linked across organizations\").",
     );
   }
   if (code === "53300") return say("PostgreSQL has no free connections (max_connections): lower DATABASE_POOL_MAX on the servers using this database, or raise max_connections.");

@@ -47,6 +47,15 @@ describe("start-up database errors", () => {
       [pgError("57P03", "the database system is starting up"), /starting up or shutting down/, null],
       [pgError("53300", "sorry, too many clients already"), /no free connections .*DATABASE_POOL_MAX/, null],
       [pgError("55P03", "canceling statement due to lock timeout", { severity: "ERROR" }), /^A database migration waited too long for a table .*nothing was changed\. Start this server again/, null],
+      [pgError("40P01", "deadlock detected", { severity: "ERROR" }), /^A database migration waited too long for a table .*nothing was changed\. Start this server again/, null],
+      [
+        pgError("23503", 'insert or update on table "messages" violates foreign key constraint "messages_conversation_id_tenant_fkey"', {
+          severity: "ERROR",
+          detail: 'Key (tenant_id, conversation_id)=(ten_a, conv_b) is not present in table "conversations".',
+        }),
+        /^The database holds rows that point to a row of another organization, which this version refuses: nothing was changed\. List them with deploy\/check-tenant-links\.sql/,
+        null,
+      ],
       [pgError("42883", "function gen_random_uuid() does not exist"), /^Preparing the database failed on PostgreSQL 12, probably because it is older than this server supports \(15 or later\)/, 12],
     ];
     for (const [err, message, major] of cases) {
@@ -68,6 +77,8 @@ describe("start-up database errors", () => {
     // Anything else is left as it is (the error and its stack are printed as before), also on an old
     // server, unless it is a feature that server lacks.
     expect(databaseProblem(pgError("42P07", 'relation "x" already exists'), t, 16)).toBeNull();
+    // Another key's refusal is not one of 073's.
+    expect(databaseProblem(pgError("23503", 'insert or update on table "runs" violates foreign key constraint "runs_conversation_id_fkey"'), t, 16)).toBeNull();
     expect(databaseProblem(pgError("25006", "cannot execute CREATE TABLE in a read-only transaction"), t, 13)).toBeNull();
     expect(databaseProblem(pgError("42883", "function f() does not exist"), t, 16)).toBeNull();
     expect(databaseProblem(netError("ENOENT", "ENOENT: no such file or directory, scandir 'migrations'", { syscall: "scandir" }), t)).toBeNull();
