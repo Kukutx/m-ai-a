@@ -103,7 +103,10 @@ export async function webhooks(main) {
                             if (!(await confirmAction(tx("Rotate the signing secret? The receiving side must check deliveries with the new one."), tx("Rotate secret")))) return;
                             const r = await api("POST", `/webhooks/${w.id}/rotate-secret`);
                             route();
-                            modal(tx("New signing secret"), signingSecretBox(r.secret));
+                            const secret = signingSecretBox(r.secret);
+                            modal(tx("New signing secret"), secret);
+                            // Copy is the only thing to do here.
+                            secret.querySelector("button").focus();
                           }),
                         })
                       : null,
@@ -169,8 +172,14 @@ function webhookForm(w) {
           try {
             const r = await api(w ? "PATCH" : "POST", w ? `/webhooks/${w.id}` : "/webhooks", body);
             if (w) return dlg.close(), route();
+            // Saved: from here only the secret not copied asks before the dialog closes.
+            saved();
             const secret = signingSecretBox(r.secret);
-            form.replaceChildren(h("p", { text: tx("Webhook created.") }), secret, h("button", { class: "btn", type: "button", text: tx("Done"), onclick: () => (dlg.close(), route()) }));
+            form.replaceChildren(
+              h("p", { text: tx("Webhook created.") }),
+              secret,
+              h("div", { class: "row end form-actions" }, h("button", { class: "btn primary", type: "button", text: tx("Done"), onclick: () => (dlg.close(), route()) })),
+            );
             // Create is gone with the form: the focus goes to the next step, Copy.
             secret.querySelector("button").focus();
           } catch (err) {
@@ -185,8 +194,8 @@ function webhookForm(w) {
     msg,
     write ? formActions(h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") })) : null,
   );
-  if (write) guardUnsaved(form);
-  else readOnly(form);
+  const saved = write ? guardUnsaved(form) : null;
+  if (!write) readOnly(form);
   const dlg = modal(w ? (write ? tx("Edit webhook") : tx("Webhook")) : tx("New webhook"), form);
 }
 

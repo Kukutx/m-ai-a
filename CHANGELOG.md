@@ -11,6 +11,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 ### Fixes
 
 - **Answers cite the passage that says it.** A model sometimes numbered the sources itself (1, 2, 3 in the order it used them) instead of using the numbers they were given, most often after a tool had added passages (a search of the site or of the official websites), whose numbers go on after the first ones. The answer then showed the wrong page under a fact: for a lost identity card, the steps taken from the official CIE website were shown as coming from whichever passage had number 1, an unrelated article of law. The answer instructions now say that a source's number is its `index`, used as given, also in a tool's results, and never one of the model's own, with examples that do not start at 1. Nothing to set; the prompt's cache is rebuilt once, at each assistant's first answer after the update.
+- **A new webhook asks only about its signing secret.** After **Create**, closing the dialog (Escape, ×, Back) asked *Leave without saving your changes?* first, though the webhook was saved; now only the signing secret, if not copied, is asked about. **Done** sits at the bottom right, as in the other dialogs.
 
 ## 1.0.52
 

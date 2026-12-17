@@ -69,6 +69,60 @@ test("asks before deleting, in the console's own dialog", async ({ page }) => {
   await expect(page.locator("main")).not.toContainText("hooks.example.com");
 });
 
+test("a secret shown once has the focus on its Copy, and closing it uncopied asks only about the secret", async ({ page }) => {
+  await signIn(page);
+  const [first] = await adminApi(page, "GET", "/assistants");
+  await adminApi(page, "POST", "/widgets", { assistantId: first.id, name: "Rotate e2e" });
+  const widgetId = (await adminApi(page, "GET", "/widgets")).find((w) => w.name === "Rotate e2e").id;
+  let webhookId;
+  try {
+    // A new webhook: saved, so no question about unsaved changes, only about its signing secret.
+    await openPage(page, "webhooks");
+    await page.getByRole("button", { name: "New webhook" }).click();
+    const form = page.getByRole("dialog", { name: "New webhook" });
+    await form.getByRole("textbox", { name: "Endpoint URL" }).fill("https://hooks.example.com/secret-e2e");
+    await form.getByRole("button", { name: "Create" }).click();
+    await expect(form.getByText("Webhook created.")).toBeVisible();
+    webhookId = (await adminApi(page, "GET", "/webhooks")).find((w) => w.url === "https://hooks.example.com/secret-e2e").id;
+    await expect(form.getByRole("button", { name: "Copy" })).toBeFocused();
+    await expect(form.locator(".form-actions").getByRole("button", { name: "Done" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    const ask = page.getByRole("dialog", { name: "Close without copying the signing secret?" });
+    await expect(ask).toBeVisible();
+    await expect(page.locator("dialog[open]")).toHaveCount(2);
+    await ask.getByRole("button", { name: "Cancel" }).click();
+    await form.getByRole("button", { name: "Close" }).first().click();
+    await page.getByRole("dialog", { name: "Close without copying the signing secret?" }).getByRole("button", { name: "Close anyway" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    // Its signing secret saved with another server key: Rotate secret makes a new one, and Copy has the focus.
+    await storeUnreadableSecret("webhooks", "secret", webhookId);
+    await openPage(page, "overview");
+    await openPage(page, "webhooks");
+    await page.locator("tr", { hasText: "secret-e2e" }).getByRole("button", { name: "Rotate secret" }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Rotate secret" }).click();
+    const signing = page.getByRole("dialog", { name: "New signing secret" });
+    await expect(signing.getByRole("button", { name: "Copy" })).toBeFocused();
+    await signing.getByRole("button", { name: "Close" }).first().click();
+    await page.getByRole("dialog", { name: "Close without copying the signing secret?" }).getByRole("button", { name: "Close anyway" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+
+    // A rotated identity secret: Copy is the only thing to do; closing before it asks, in short.
+    await openPage(page, "widgets");
+    await page.locator("tr", { hasText: "Rotate e2e" }).getByRole("button", { name: "Rotate secret" }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Rotate secret" }).click();
+    const rotated = page.getByRole("dialog", { name: "New identity secret" });
+    await expect(rotated.getByRole("button", { name: "Copy" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    const askRotated = page.getByRole("dialog", { name: "Close without copying the identity secret?" });
+    await expect(askRotated).toHaveAccessibleDescription("It is not shown again.");
+    await askRotated.getByRole("button", { name: "Close anyway" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  } finally {
+    if (webhookId) await adminApi(page, "DELETE", `/webhooks/${webhookId}`);
+    await adminApi(page, "DELETE", `/widgets/${widgetId}`);
+  }
+});
+
 test("tries an unsaved assistant change in the preview", async ({ page }) => {
   await signIn(page);
   await openPage(page, "assistants");
