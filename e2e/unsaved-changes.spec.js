@@ -134,8 +134,8 @@ test("a form in a dialog (a model to connect) closes without a question when not
 });
 
 test("a form in a dialog saved, then another page at once: nothing asks, though the closed dialog is still in the page", async ({ page }) => {
-  // The dialog leaves the page at its close event, which the browser fires a moment after it closes (seconds on a busy
-  // page). Here that event is held until the test lets it go, so the next page is opened in that moment.
+  // The dialog leaves the page at its close event, which the browser fires a moment after it closes. Here that event is
+  // held until the test lets it go, so the next page is opened in that moment.
   await page.addInitScript(() => {
     const held = [];
     window.addEventListener(

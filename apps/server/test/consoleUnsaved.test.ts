@@ -180,11 +180,8 @@ describe("unsaved changes: values against what was drawn or saved", () => {
   });
 
   it("a form in a dialog that closed counts no more, also before the dialog leaves the page", async () => {
-    const { name } = drawForm();
-    const dlg = document.createElement("dialog");
-    dlg.setAttribute("open", "");
-    dlg.append(name.form!);
-    document.body.append(dlg);
+    const { form, name } = drawForm();
+    const dlg = ui.modal("Add knowledge", form);
     name.value = "Sportello unico";
     send(name);
     expect(ui.hasUnsaved()).toBe(true);
@@ -194,15 +191,15 @@ describe("unsaved changes: values against what was drawn or saved", () => {
     const left = ui.mayLeave();
     expect(document.querySelectorAll("dialog")).toHaveLength(1);
     expect(await left).toBe(true);
+    dlg.dispatchEvent(new Event("close"));
+    expect(document.querySelectorAll("dialog")).toHaveLength(0);
   });
 
   it("a secret shown once is asked about while its dialog is open, and no more once it closed", async () => {
-    const dlg = document.createElement("dialog");
-    dlg.setAttribute("open", "");
-    dlg.append(ui.h("div", { "data-uncopied": "Close without copying the key? It is not shown again." }));
-    document.body.append(dlg);
+    const dlg = ui.modal("Signing secret", ui.h("div", { "data-uncopied": "Close without copying the key? It is not shown again." }));
     const kept = ui.mayLeave();
     const ask = [...document.querySelectorAll("dialog")].at(-1)!;
+    expect(ask).not.toBe(dlg);
     expect(ask.textContent).toContain("Close without copying the key?");
     [...ask.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click();
     expect(await kept).toBe(false);
@@ -211,6 +208,26 @@ describe("unsaved changes: values against what was drawn or saved", () => {
     const left = ui.mayLeave();
     expect([...document.querySelectorAll("dialog")].filter((d) => d !== dlg && d.open)).toHaveLength(0);
     expect(await left).toBe(true);
+  });
+
+  it("a dialog not of modal() that closed and stays may be shown again: its changed form and its secret still count", async () => {
+    const { form, name } = drawForm();
+    const dlg = document.createElement("dialog");
+    dlg.setAttribute("open", "");
+    dlg.append(form, ui.h("div", { "data-uncopied": "Close without copying the key? It is not shown again." }));
+    document.body.append(dlg);
+    name.value = "Sportello unico";
+    send(name);
+    dlg.removeAttribute("open");
+    expect(ui.hasUnsaved()).toBe(true);
+    const left = ui.mayLeave();
+    const asked = () => [...document.querySelectorAll("dialog")].filter((d) => d !== dlg && d.open).at(-1)!;
+    expect(asked().textContent).toContain("Leave without saving your changes?");
+    [...asked().querySelectorAll("button")].find((b) => b.textContent === "Leave without saving")!.click();
+    await turn();
+    expect(asked().textContent).toContain("Close without copying the key?");
+    [...asked().querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click();
+    expect(await left).toBe(false);
   });
 
   it("guarding a form twice keeps one state and both saved() work", () => {

@@ -785,10 +785,11 @@ export function guardUnsaved(form) {
   };
 }
 /**
- * Whether `el` is in a dialog that closed: saved, or let go after the question. Every dialog is modal()'s, which removes
- * it only at its close event, a moment later (seconds on a busy page); until then what is in it would still be asked about.
+ * Whether `el` is in a dialog of modal() that closed: saved, or let go after the question. modal() removes its dialogs
+ * at their close event, a moment later; until then what is in them would still be asked about. Any other dialog closed
+ * and kept may be shown again with what was typed, so it still counts.
  */
-const inClosedDialog = (el) => !!el.closest("dialog:not([open])");
+const inClosedDialog = (el) => !!el.closest("dialog[data-modal]:not([open])");
 function dirtyForms(within = document) {
   for (const f of guarded) if (!f.isConnected) guarded.delete(f);
   return [...guarded].filter((f) => f.dataset.dirty && within.contains(f) && !inClosedDialog(f));
@@ -845,10 +846,11 @@ export function modal(title, content, { wide = false, full = false } = {}) {
   const close = async () => {
     if (await mayLeave(dlg)) dlg.close();
   };
-  // Only the body scrolls: the title and Close stay in view in long dialogs.
+  // Only the body scrolls: the title and Close stay in view in long dialogs. data-modal: it leaves the page at its close,
+  // so what is in it stops counting as unsaved once it closed (inClosedDialog).
   const dlg = h(
     "dialog",
-    { "aria-label": title },
+    { "aria-label": title, "data-modal": true },
     h("div", { class: "top" }, h("h2", { text: title }), h("button", { class: "btn icon-btn dlg-close", type: "button", onclick: close, "aria-label": tx("Close"), title: tx("Close") }, icon("close"))),
     h("div", { class: "dlg-body" }, content),
   );
