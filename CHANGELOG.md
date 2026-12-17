@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.54 (Unreleased)
+
+### Fixes
+
+- **Classic console: a quick reply's Delete and arrows work again, and an item deleted meanwhile is said plainly.** Since 1.0.51 **Delete** and the arrows of a quick reply did nothing: the page's guard against double clicks took their own click for a second one. The arrows now order the list as saved now (a reply someone else deleted no longer makes them fail), the focus stays with the reply moved, and each move and delete is said to screen readers. When **Edit** (or an MCP server's **Tools**, or a widget's **Embed**) finds that someone else deleted the item since the page was read, a plain notice names it (*The playbook “Fees” was deleted meanwhile.*) instead of a red error, and the list is drawn again without it once the notice is closed; a real failure (a server error, no connection) is still shown as one. For a person limited to some sites, a widget or channel no longer one of theirs answers the same as a deleted one, so the notice says either may be the case. **Delete** on an item someone else already deleted takes it off the list, without an error. An MCP server's **Tools** and **Edit** clicked while the server is slow open one dialog, the one asked first, and **Tools** and **New channel** open nothing once another dialog opened or the page was left. In Chinese, the sentences under a question follow each other without a space, and the lists of items deleted meanwhile give each name in quotes in every language.
+
 ## 1.0.53
 
 ### Changed

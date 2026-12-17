@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ settings
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, notice, safely, helpLine, formActions, ask } from "../lib/ui.js";
+import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, notice, safely, helpLine, formActions, ask } from "../lib/ui.js";
 import { render } from "../lib/nav.js";
 import { isOwner, me } from "../lib/auth.js";
 import { secretBox } from "./widgets.js";
@@ -147,7 +147,7 @@ function keysCard(keys) {
                   text: tx("Revoke"),
                   onclick: safely(async () => {
                     if (!(await confirmAction(ask(tx("Revoke \"{0}\"?"), k.name), tx("Revoke")))) return;
-                    await api("DELETE", `/keys/${k.id}`);
+                    await deleteItem(`/keys/${k.id}`);
                     await reload();
                     announce(tx("Key revoked."));
                   }),
