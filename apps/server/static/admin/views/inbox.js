@@ -951,6 +951,61 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     const s = scroller();
     s.scrollTop = s.scrollHeight;
   };
+  // A page still being prepared is hidden, the one before it still on screen: nothing is scrolled from it (scroller()
+  // would find the page before's). It is placed once it shows (the open rule, under draw()).
+  const live = () => !thread.closest(".page.pending");
+  // On a phone the room for the messages starts under the row that stays in sight (inbox.css), where it stays once the
+  // page scrolls; on a wider screen at the thread's top.
+  const viewTop = (s) => {
+    if (s === thread) return thread.getBoundingClientRect().top;
+    const row = thread.parentElement.querySelector(".ib-head-top");
+    return row ? parseFloat(getComputedStyle(row).top) + row.getBoundingClientRect().height : 0;
+  };
+  /**
+   * Where the newest message is in sight: at the end of the conversation, or, when it is taller than the room between the
+   * row in sight and the reply box, where it starts just under the row. A wider screen: the thread's end.
+   */
+  const newestAt = (s) => {
+    const max = s.scrollHeight - s.clientHeight;
+    const last = [...thread.querySelectorAll(".ib-msg")].at(-1);
+    if (s === thread || !last) return max;
+    const gap = parseFloat(getComputedStyle(thread).rowGap) || 0;
+    return Math.max(0, Math.min(max, Math.round(s.scrollTop + last.getBoundingClientRect().top - viewTop(s) - gap)));
+  };
+  const toNewest = () => {
+    const s = scroller();
+    if (s === thread) return toThreadEnd();
+    s.scrollTop = newestAt(s);
+  };
+  const atNewest = () => {
+    const s = scroller();
+    return s === thread ? atThreadEnd() : Math.abs(s.scrollTop - newestAt(s)) < 2;
+  };
+  /**
+   * What the reader is at, noted as they scroll, so a phone turned or a window made wider or narrower (across 900 px too)
+   * keeps it: the newest message, the top of the request, or the message they were reading, where it was.
+   */
+  let anchor = { newest: true };
+  const noteAnchor = () => {
+    if (!live() || !pane.isConnected) return;
+    const s = scroller();
+    if (atNewest()) return (anchor = { newest: true });
+    if (s.scrollTop < 2) return (anchor = { top: true });
+    // The first message that starts in the room, else the one that fills it (a long one, partly above).
+    const top = viewTop(s);
+    const bottom = s === thread ? thread.getBoundingClientRect().bottom : (form?.getBoundingClientRect().top ?? innerHeight);
+    const msgs = [...thread.querySelectorAll(".ib-msg[data-id]")];
+    const msg =
+      msgs.find((m) => m.getBoundingClientRect().top >= top - 1 && m.getBoundingClientRect().top < bottom) ?? msgs.find((m) => m.getBoundingClientRect().bottom > top);
+    anchor = msg ? { id: msg.dataset.id, offset: msg.getBoundingClientRect().top - top } : { newest: true };
+  };
+  const toAnchor = () => {
+    const s = scroller();
+    if (anchor.newest) return toNewest();
+    if (anchor.top) return (s.scrollTop = 0);
+    const msg = thread.querySelector(`.ib-msg[data-id="${CSS.escape(anchor.id)}"]`);
+    if (msg) s.scrollTop += msg.getBoundingClientRect().top - viewTop(s) - anchor.offset;
+  };
   const hintText = () => {
     // A closed reply window is said once, in the line above the reply field.
     if (provider && chan?.window && !windowOpen(chan.window)) return tx("Ctrl+Enter to send");
@@ -1037,8 +1092,10 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     : {};
   const drawChannel = () => {
     if (!chan) return;
-    // Whether the thread shows its end, read before anything above or below it changes its height.
-    const atEnd = atThreadEnd();
+    // Whether the newest message is in sight, read before anything above or below it changes its height (on a phone
+    // where the open rule put it, not within some pixels of the end, so a request opened at the start of a long newest
+    // message does not jump).
+    const atEnd = live() && atNewest();
     // A text's line with the focus (after «Try again» or «Withdraw reply») keeps it when drawn again; a new state is read out.
     const had = document.activeElement?.matches?.("[data-out]") && thread.contains(document.activeElement) ? document.activeElement : null;
     const focused = had ? { id: had.dataset.out.split(" ")[0], said: had.classList.contains("delivery") ? had.textContent : tx("Sent") } : null;
@@ -1089,7 +1146,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       }
     }
     swapIn(bar, windowBar(provider, chan.window, counts));
-    if (atEnd) toThreadEnd();
+    if (atEnd) toNewest();
     if (focused) focusState(focused.id, focused.said);
     for (const out of lost) if (out !== acting && out !== focused?.id) focusState(out);
   };
@@ -1105,6 +1162,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const draw = async () => {
     const msgs = await api("GET", `/conversations/${id}/messages?limit=200`);
     const changed = msgs.items.length !== lastCount;
+    const first = lastCount === -1;
     let giveBack = null;
     if (changed) {
       lastCount = msgs.items.length;
@@ -1140,7 +1198,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       });
       thread.replaceChildren(...out);
       eventsKey = null;
-      toThreadEnd();
+      // A new message: the newest in sight. The first drawing is placed once the page shows (the open rule), except a
+      // thread that scrolls by itself (a wider screen), placed at once as before.
+      if (first ? scroller() === thread : live()) toNewest();
       chanUntil = Date.now() + 15_000;
     }
     if (provider) {
@@ -1240,48 +1300,70 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     ),
     state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null,
   );
+  // The buttons for the request's state; the first is its main action (on a phone the only one beside the title).
+  const takeButton = () => h("button", { class: "btn primary", type: "button", text: tx("Take over"), onclick: (e) => busy(e.currentTarget, () => act(async () => ((await takeOver()) === false ? false : wantFocus("reply")), "mine")) });
+  const resolveButton = () => h("button", { class: "btn", type: "button", text: tx("Resolve"), title: tx("The request is closed."), onclick: (e) => busy(e.currentTarget, () => act(() => api("POST", `/conversations/${id}/release`, { resolve: true }), "resolved")) });
+  const handBackButton = () =>
+    h("button", {
+      class: "btn",
+      type: "button",
+      text: tx("Hand back to assistant"),
+      title: tx("The assistant answers again and the request goes back to Waiting, for a colleague to pick up."),
+      onclick: (e) => busy(e.currentTarget, () => act(() => api("POST", `/conversations/${id}/release`, { resolve: false }), "waiting")),
+    });
+  // Taken over, the conversation stays open (in Mine) with the focus in the reply box, as after a reply. Handled by a
+  // person, the main action closes it; waiting, it is taking it over (a request resolved can only be taken over again).
+  const [mainButton, ...others] = !canReply ? [] : human ? [resolveButton(), handBackButton()] : [takeButton(), ...(state?.handoffResolvedAt ? [] : [resolveButton()])];
+  // In the order a laptop shows them: Take over, Resolve; Hand back, Resolve.
+  const allButtons = human ? [...others, mainButton] : [mainButton, ...others];
+  const buttons = canReply ? h("div", { class: "ib-buttons" }, ...allButtons) : null;
+  mainButton?.classList.add("ib-main");
+  // Under the buttons, who the person will meet before taking over: the name of My account, changed in a dialog
+  // without leaving («· Change» never apart from the name).
+  const actionsBox = canReply ? h("div", { class: "ib-actions" }, buttons, !human && me?.type === "user" ? nameLine() : null) : null;
+  // On a phone: the other buttons and the name, under the row that stays in sight (placeHead).
+  const rest = h("div", { class: "ib-head-rest" });
   const header = h(
     "div",
     { class: "ib-head" },
-    h("a", { class: "btn ghost ib-back", href: "#", onclick: (e) => (e.preventDefault(), ctx.back()), text: `← ${tx("Requests")}` }),
+    // On a phone a row that stays under the bar while the conversation scrolls (inbox.css): the way back, the title on
+    // one line and the main action. The way back as its arrow alone where the title would have too little room.
     h(
       "div",
       { class: "ib-head-top" },
+      h("a", { class: "btn ghost ib-back", href: "#", "aria-label": tx("Requests"), onclick: (e) => (e.preventDefault(), ctx.back()) }, icon("back"), h("span", { class: "ib-back-text", text: tx("Requests") })),
       heading,
-      canReply
-      ? h(
-          "div",
-          { class: "ib-actions" },
-          h(
-            "div",
-            { class: "ib-buttons" },
-            // Taken over, the conversation stays open (in Mine) with the focus in the reply box, as after a reply.
-            human ? null : h("button", { class: "btn primary", type: "button", text: tx("Take over"), onclick: (e) => busy(e.currentTarget, () => act(async () => ((await takeOver()) === false ? false : wantFocus("reply")), "mine")) }),
-            human
-              ? h("button", {
-                  class: "btn",
-                  type: "button",
-                  text: tx("Hand back to assistant"),
-                  title: tx("The assistant answers again and the request goes back to Waiting, for a colleague to pick up."),
-                  onclick: (e) => busy(e.currentTarget, () => act(() => api("POST", `/conversations/${id}/release`, { resolve: false }), "waiting")),
-                })
-              : null,
-            state?.handoffResolvedAt && !human
-              ? null
-              : h("button", { class: "btn", type: "button", text: tx("Resolve"), title: tx("The request is closed."), onclick: (e) => busy(e.currentTarget, () => act(() => api("POST", `/conversations/${id}/release`, { resolve: true }), "resolved")) }),
-          ),
-          // Under the buttons, who the person will meet before taking over: the name of My account, changed in a
-          // dialog without leaving («· Change» never apart from the name).
-          !human && me?.type === "user" ? nameLine() : null,
-        )
-      : null,
+      actionsBox,
     ),
+    rest,
     // Who asks, where from, the wait and the reason, the contact left: here, or in «Details» beside the conversation
     // when the pane is wide enough for both (inbox.css).
     h("div", { class: "ib-head-info" }, lines, whyAll, state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null),
     // Who may not reply still sees whether a reply would reach the person.
     provider && !canReply ? bar : null,
   );
+  // A phone keeps only the main action beside the title; the others and the name go under it, with the lines that
+  // scroll. A wider screen has them all beside the title, as before. Placed again when the width crosses 900 px.
+  const narrow = matchMedia("(max-width:900px)");
+  let placed = null;
+  const placeHead = () => {
+    const phone = narrow.matches;
+    if (!buttons || phone === placed) return;
+    placed = phone;
+    const had = document.activeElement;
+    const name = header.querySelector(".ib-as");
+    if (phone) {
+      buttons.replaceChildren(mainButton);
+      rest.replaceChildren(...present(others.length ? h("div", { class: "ib-buttons" }, ...others) : null, name));
+    } else {
+      buttons.replaceChildren(...allButtons);
+      if (name) actionsBox.append(name);
+      rest.replaceChildren();
+    }
+    // Moved with the focus in it (a rotation, say): the focus stays where it was.
+    if (had && had !== document.activeElement && header.contains(had)) had.focus({ preventScroll: true });
+  };
+  placeHead();
   const input = h("textarea", { class: "ib-input", placeholder: !human ? tx("Replying takes the conversation over from the assistant…") : provider ? tx("Reply {0}…  Type / for quick replies", onChannel(provider)) : tx("Write a reply…  Type / for quick replies"), rows: 3, "aria-label": tx("Reply") });
   const draftNote = h("div", { class: "ib-note", "aria-live": "polite" });
   // Bumped on every edit and send, so a draft that arrives after the person changed the reply is dropped.
@@ -1434,31 +1516,45 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // «Show all» only when the person, where from or the reason is cut (or all are shown whole after a click), measured
   // again when the width changes.
   const cut = (el) => !!el && el.scrollWidth > el.clientWidth + 1;
-  const measureWhy = () => (whyAll.hidden = !lines.classList.contains("open") && ![person, fromPart, waitPart, reasonPart].some(cut));
+  const measureWhy = () => {
+    const open = lines.classList.contains("open");
+    // The reason on a line of its own (a phone): the wait ends its line, without the «·» that would dangle there.
+    waitPart?.classList.toggle("alone", !open && !!reasonPart && reasonPart.offsetTop > waitPart.offsetTop);
+    whyAll.hidden = !open && ![person, fromPart, waitPart, reasonPart].some(cut);
+  };
   typeof ResizeObserver === "function" ? new ResizeObserver(measureWhy).observe(lines) : requestAnimationFrame(measureWhy);
   await draw();
-  // A page still being prepared opens at its top: its newest message is brought into view once it shows. On a phone the
-  // page scrolls with the thread: it opens at its top, the way back and the title whole under the bar, when the newest
-  // message starts above the reply box there or when the end would still leave part of the header in sight (cut by the
-  // bar); only a longer conversation opens at its end, the header then wholly scrolled away.
-  const toNewest = () => {
-    const s = scroller();
-    if (s !== document.scrollingElement) return toThreadEnd();
-    s.scrollTop = 0;
-    const last = thread.lastElementChild?.getBoundingClientRect();
-    const above = form?.getBoundingClientRect().top ?? innerHeight;
-    const starts = !last || last.top + Math.min(last.height, 4 * parseFloat(getComputedStyle(thread).fontSize)) <= above;
-    if (!starts && s.scrollHeight - s.clientHeight >= header.getBoundingClientRect().bottom) toThreadEnd();
-  };
-  const preparing = thread.closest(".pending");
-  if (preparing) {
+  // The open rule: a request opens at its newest message, at its start when it is taller than the room between the row
+  // in sight and the reply box (a wider screen: the thread's end). Once the page shows, drawn whole: from the list,
+  // another page, a link or a reload alike, and after a slow load too, whose page shows early and moves when done.
+  const page = pane.closest(".page");
+  const ready = () => !!page && !page.classList.contains("pending") && !page.hasAttribute("aria-busy");
+  if (ready()) toNewest();
+  else if (page) {
     const shown = new MutationObserver(() => {
-      if (preparing.classList.contains("pending")) return;
+      if (!ready()) return;
       shown.disconnect();
       toNewest();
     });
-    shown.observe(preparing, { attributes: true, attributeFilter: ["class"] });
+    shown.observe(page, { attributes: true, attributeFilter: ["class", "aria-busy"] });
   }
+  // At the newest message, it stays in sight when the thread grows under it (a text's delivery, a picture, the fonts).
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => live() && ready() && anchor.newest && toNewest()).observe(thread);
+  // What the reader is at stays when a phone turns or a window is made wider or narrower; across 900 px the header's
+  // buttons are placed again (placeHead).
+  const onScroll = () => (pane.isConnected ? noteAnchor() : stopWatching());
+  const onResize = () => {
+    if (!pane.isConnected) return stopWatching();
+    placeHead();
+    if (live() && ready()) toAnchor();
+  };
+  const stopWatching = () => {
+    removeEventListener("scroll", onScroll);
+    removeEventListener("resize", onResize);
+  };
+  thread.addEventListener("scroll", noteAnchor, { passive: true });
+  addEventListener("scroll", onScroll, { passive: true });
+  addEventListener("resize", onResize);
   // Live updates of the open conversation.
-  const timer = setInterval(() => (pane.isConnected ? draw().catch(() => {}) : clearInterval(timer)), 2500);
+  const timer = setInterval(() => (pane.isConnected ? draw().catch(() => {}) : (clearInterval(timer), stopWatching())), 2500);
 }

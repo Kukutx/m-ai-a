@@ -86,12 +86,13 @@ test.afterAll(async ({ request }) => {
 });
 
 /**
- * Goes to an address of the Inbox and gives its page once drawn and on screen: not the page it replaces, which stays
- * until then (measured too early, it is the old one).
+ * Goes to an address of the Inbox and gives its page once drawn whole and on screen: not the page it replaces, which
+ * stays until then (measured too early, it is the old one).
  */
 async function inboxAt(page, hash) {
   await page.goto(`/admin/${hash}`);
-  const shown = page.locator(`section.page:not(.pending)[data-route="${hash}"]`);
+  // Drawn whole: a page that loads slowly shows early, its «Loading…» above the Inbox until it is done.
+  const shown = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="${hash}"]`);
   await expect(shown.locator(".ib")).toBeVisible();
   return shown;
 }
@@ -408,11 +409,15 @@ test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 a
         info: Math.round(r(".ib-head-info").height),
         thread: Math.round(r(".ib-thread").height),
         send: r('.ib-tools [type="submit"]').bottom <= innerHeight,
+        // The wait and the reason on one line, the «·» between them.
+        dot: getComputedStyle(pane.querySelector(".ib-head-wait"), "::after").visibility,
+        // The Inbox fills the window: the page does not scroll.
+        scrolls: document.scrollingElement.scrollHeight > innerHeight,
       };
     });
     // As before 1.0.53 on this laptop: the title's row, then a line for who and one for why, nothing more (the pixels
     // depend on the fonts of the system: 194 and 233 px here on Windows against 195 and 234 before).
-    expect(m, `${px} px`).toMatchObject({ besideTitle: true, nameUnderButtons: true, metaLines: 1, whyLines: 1, send: true });
+    expect(m, `${px} px`).toMatchObject({ besideTitle: true, nameUnderButtons: true, metaLines: 1, whyLines: 1, send: true, dot: "visible", scrolls: false });
     expect(m.rowSpare, `${px} px: the title's row ends with the title or the buttons`).toBeLessThanOrEqual(2);
     expect(m.head, `${px} px: nothing but the row and the two lines`).toBeLessThanOrEqual(m.row + m.info + 32);
     expect(m.thread, `${px} px`).toBeGreaterThanOrEqual(px === 16 ? 240 : 150);
@@ -818,17 +823,19 @@ test("on a phone at 20 px the reason takes its own line under the wait, most of 
         range.setStart(el.firstChild, 0);
         range.setEnd(el.firstChild, el.firstChild.data.indexOf(" "));
         const word = range.getBoundingClientRect();
-        const s = getComputedStyle(head);
+        const s = getComputedStyle(head.querySelector(".ib-head-info"));
         return {
           dir: getComputedStyle(el).direction,
           cut: el.scrollWidth > el.clientWidth + 1,
           under: box.top >= wait.bottom - 1,
+          // No «·» left at the end of the wait's line.
+          dot: getComputedStyle(head.querySelector(".ib-head-wait"), "::after").visibility,
           firstInSight: word.width > 0 && word.left >= box.left - 1 && word.right <= box.right + 1,
           // Of the header's width for text (inside its padding).
-          share: box.width / (head.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)),
+          share: box.width / (head.querySelector(".ib-head-info").clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)),
         };
       });
-      expect(r, reasons[i]).toMatchObject({ dir: i ? "ltr" : "rtl", cut: true, under: true, firstInSight: true });
+      expect(r, reasons[i]).toMatchObject({ dir: i ? "ltr" : "rtl", cut: true, under: true, firstInSight: true, dot: "hidden" });
       expect(r.share, reasons[i]).toBeGreaterThanOrEqual(0.6);
       await expect(shown.locator(".ib-head-all")).toBeVisible();
     }
@@ -837,62 +844,269 @@ test("on a phone at 20 px the reason takes its own line under the wait, most of 
   }
 });
 
-test("on a phone a request opened from the list shows the way back whole under the bar, or opens at its newest message with the header wholly scrolled away, never cut by the bar", async ({ page }) => {
-  await phoneAt20(page);
-  const q = "Una domanda sulla carta d'identità di mio figlio che vive all'estero, con i documenti da portare";
-  const a = "Ho passato la richiesta a una persona dell'ufficio: ti risponderà qui appena possibile.";
-  // Two to fourteen messages, two with a very long newest one, and two with a long question before a short answer: the
-  // page a little or much taller than the screen.
-  const threads = [[q, a], [q, a, q], [q, a, q, a], [q, a, q, a, q], Array.from({ length: 14 }, (_, i) => (i % 2 ? a : q)), [q, Array(30).fill(a).join(" ")], [[q, q, q, q].join(" "), "Sì, certo."]];
-  const ids = [];
-  for (const [n, texts] of threads.entries()) {
-    const cid = await oneRequest(made.widgets[0], (208 + n) * MIN, `Carta d'identità ${n + 1}`);
-    ids.push(cid);
-    await withTestDatabase(async (sql) => {
-      for (const [i, content] of texts.entries()) {
-        await sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: cid, role: i % 2 ? "assistant" : "user", content, status: "complete", created_at: new Date(Date.now() - 200 * MIN + i * 1000) })}`;
-      }
-    });
-  }
-  const fromList = async (cid) => {
-    const list = await inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[0].id}`);
-    await list.locator(`.ib-open[href*="c=${cid}"]`).click();
-    const shown = page.locator(`section.page:not(.pending)[data-route*="c=${cid}"]`);
-    await expect(shown.locator(".ib-thread .ib-msg").last()).toBeAttached();
-    return shown.evaluate((section) => {
-      const bar = document.querySelector(".mobilebar").getBoundingClientRect().bottom;
-      const back = section.querySelector(".ib-back").getBoundingClientRect();
-      const head = section.querySelector(".ib-head").getBoundingClientRect();
-      const last = [...section.querySelectorAll(".ib-thread .ib-msg")].at(-1).getBoundingClientRect();
-      const form = section.querySelector(".ib-composer").getBoundingClientRect();
-      return {
-        taller: document.scrollingElement.scrollHeight > innerHeight,
-        scrolled: scrollY > 0,
-        backWhole: back.top >= bar - 0.5 && back.bottom <= innerHeight,
-        headGone: head.bottom <= bar + 0.5,
-        newestStarts: last.top < form.top - 20,
-        newestWhole: last.bottom <= form.top + 1,
-      };
-    });
-  };
-  try {
-    const seen = [];
-    for (const [n, cid] of ids.entries()) {
-      const r = await fromList(cid);
-      seen.push(r);
-      // At its top with the way back whole, or at its newest message with the header wholly gone: never between.
-      if (r.scrolled) expect(r, `${threads[n].length} messages`).toMatchObject({ headGone: true, newestWhole: true });
-      else expect(r, `${threads[n].length} messages`).toMatchObject({ backWhole: true });
+/** Two to fourteen messages, ending in a short answer, a long question, a very long answer: the page a little or much taller than the screen. */
+const Q = "Una domanda sulla carta d'identità di mio figlio che vive all'estero, con i documenti da portare";
+const A = "Ho passato la richiesta a una persona dell'ufficio: ti risponderà qui appena possibile.";
+async function withMessages(cid, texts) {
+  await withTestDatabase(async (sql) => {
+    for (const [i, content] of texts.entries()) {
+      await sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: cid, role: i % 2 ? "assistant" : "user", content, status: "complete", created_at: new Date(Date.now() - 200 * MIN + i * 1000) })}`;
     }
-    // Three messages: at the top, the page taller than the screen (so the end would have cut the header).
-    expect(seen[1]).toMatchObject({ taller: true, scrolled: false });
-    // Fourteen: at the newest message.
-    expect(seen[4]).toMatchObject({ scrolled: true });
-    // A very long newest message: at the top, where it starts.
-    expect(seen[5]).toMatchObject({ scrolled: false, newestStarts: true });
-    // A short answer below the reply box on a page only a little taller: at the top too, as its end would cut the header.
-    expect(seen[6]).toMatchObject({ taller: true, scrolled: false, newestStarts: false });
+  });
+  return cid;
+}
+
+/**
+ * A phone of 390 × 844 with the console's text at `px`, as with a larger default font size (set again at each reload);
+ * signed in as an Owner (a person, with a name the people who write see), or with the admin key.
+ */
+async function phoneAt(page, px, { key = false } = {}) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const px = sessionStorage.getItem("e2e-root-px");
+    if (px) document.addEventListener("DOMContentLoaded", () => (document.documentElement.style.fontSize = `${px}px`));
+  });
+  await (key ? signIn(page, { lang: "it" }) : signInAs(page, "owner", { lang: "it" }));
+  await textAt(page, px);
+}
+async function textAt(page, px) {
+  await page.evaluate((v) => sessionStorage.setItem("e2e-root-px", String(v)), px);
+  await page.reload();
+  await expect(page.locator("section.page:not(.pending)")).toBeAttached();
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(`${px}px`);
+}
+
+/**
+ * An open request on a phone: the row under the bar (whole, the way back, the title on one line and the main action in
+ * it), the newest message (its start between the row and the reply box; whole, or starting just under the row when it is
+ * taller than the room) and where the focus is.
+ */
+const phoneView = (section) => {
+  const bar = document.querySelector(".mobilebar").getBoundingClientRect().bottom;
+  const row = section.querySelector(".ib-head-top");
+  const r = row.getBoundingClientRect();
+  const h2 = row.querySelector("h2");
+  const inRow = (el) => {
+    const b = el?.getBoundingClientRect();
+    return !!b && b.width > 0 && b.top >= r.top - 0.5 && b.bottom <= r.bottom + 0.5 && b.left >= r.left - 0.5 && b.right <= r.right + 0.5;
+  };
+  const last = [...section.querySelectorAll(".ib-thread .ib-msg")].at(-1).getBoundingClientRect();
+  const form = section.querySelector(".ib-composer").getBoundingClientRect();
+  const gap = parseFloat(getComputedStyle(section.querySelector(".ib-thread")).rowGap);
+  const room = form.top - (bar + r.height) - gap;
+  return {
+    rowWhole: r.top >= bar - 0.5 && r.bottom < form.top,
+    rowParts: inRow(row.querySelector(".ib-back")) && inRow(h2) && inRow(row.querySelector(".ib-main")),
+    oneLine: h2.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(h2).fontSize),
+    newestStarts: last.top >= r.bottom - 0.5 && last.top <= form.top - 2 * gap,
+    newestWhole: last.top >= r.bottom - 0.5 && last.bottom <= form.top + 0.5,
+    justUnder: Math.abs(last.top - (r.bottom + gap)) <= 1.5,
+    taller: last.height > room,
+    y: Math.round(scrollY),
+    titleFocused: document.activeElement === h2,
+  };
+};
+/** The newest message in sight as the open rule places it: whole, or from its start just under the row when taller. */
+const expectNewest = (v, what) => {
+  expect(v, what).toMatchObject({ rowWhole: true, rowParts: true, oneLine: true, newestStarts: true });
+  if (v.taller) expect(v.justUnder, `${what}: taller than the room, starts just under the row`).toBe(true);
+  else expect(v.newestWhole, `${what}: whole`).toBe(true);
+};
+
+test("on a phone a request opens at its newest message under a row that stays in sight, at 16 and 20 px: whole, or from its start when taller than the room; the title has the focus and Tab reaches the action in place", async ({ page }) => {
+  test.setTimeout(180_000);
+  const threads = {
+    two: [Q, A],
+    three: [Q, A, Q],
+    fourteen: Array.from({ length: 14 }, (_, i) => (i % 2 ? A : Q)),
+    "a very long answer": [Q, Array(30).fill(A).join(" ")],
+    "a long question, a short answer": [[Q, Q, Q, Q].join(" "), "Sì, certo."],
+    "a question of six lines": [Q, A, Q, A, [Q, Q].join(" ")],
+  };
+  const ids = {};
+  let n = 0;
+  for (const [k, texts] of Object.entries(threads)) ids[k] = await withMessages(await oneRequest(made.widgets[0], (208 + n++) * MIN, `Carta d'identità di un minore residente all'estero (${k})`, { handoff_reason: "Rinnovo della carta d'identità di un minore" }), texts);
+  try {
+    await phoneAt(page, 20);
+    for (const px of [20, 16]) {
+      if (px !== 20) await textAt(page, px);
+      for (const [k, cid] of Object.entries(ids)) {
+        const list = await inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[0].id}`);
+        await list.locator(`.ib-open[href*="c=${cid}"]`).click();
+        const shown = page.locator(`section.page:not(.pending):not([aria-busy])[data-route*="c=${cid}"]`);
+        await expect(shown.locator(".ib-head-top h2")).toBeFocused();
+        const v = await shown.evaluate(phoneView);
+        expectNewest(v, `${px} px, ${k}`);
+        if (k === "a very long answer" || k === "a question of six lines") expect(v.taller || v.newestWhole, `${px} px, ${k}`).toBe(true);
+        if (k === "a very long answer") expect(v.taller, `${px} px: the very long answer is taller than the room`).toBe(true);
+        if (k === "fourteen") {
+          // Tab from the title goes to the main action, beside it: the page does not move.
+          await page.keyboard.press("Tab");
+          await expect(shown.locator(".ib-head-top .ib-main")).toBeFocused();
+          await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Prendi in carico");
+          expect(await page.evaluate(() => Math.round(scrollY)), `${px} px: Tab moved the page`).toBe(v.y);
+        }
+      }
+    }
+    // The other buttons and the name under the row, scrolling with who asks and why.
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${ids.two}`);
+    await expect(shown.locator(".ib-head-top .ib-buttons .btn")).toHaveCount(1);
+    await expect(shown.locator(".ib-head-rest .btn")).toHaveText(["Segna come risolta"]);
+    await expect(shown.locator(".ib-head-rest .ib-as")).toBeVisible();
   } finally {
-    await drop(ids);
+    await drop(Object.values(ids));
+  }
+});
+
+test("on a phone, opened from another page while the request loads slowly, it opens at its newest message too; on a laptop at 20 px «Invia» is in sight", async ({ page }) => {
+  const cid = await withMessages(await oneRequest(made.widgets[0], 230 * MIN, "Carta d'identità lenta", { handoff_reason: "Rinnovo della carta d'identità di un minore" }), [Q, A, Q, A, [Q, Q].join(" ")]);
+  try {
+    await phoneAt(page, 20);
+    const slowly = async () => {
+      await page.goto("/admin/#/overview");
+      await expect(page.locator("section.page:not(.pending):not([aria-busy])[data-route='#/overview']")).toBeAttached();
+      // The request's own reads take 700 ms: the page shows early, with «Loading…» above it, and moves when done.
+      await page.route(/\/v1\/admin\/conversations\//, async (route) => {
+        await new Promise((r) => setTimeout(r, 700));
+        await route.continue();
+      });
+      await page.goto(`/admin/#/inbox?tab=waiting&c=${cid}`);
+      await expect(page.locator(".loading")).toBeVisible();
+      const shown = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=waiting&c=${cid}"]`);
+      await expect(shown.locator(".ib-thread .ib-msg").last()).toBeAttached({ timeout: 15_000 });
+      await page.unroute(/\/v1\/admin\/conversations\//);
+      return shown;
+    };
+    expectNewest(await (await slowly()).evaluate(phoneView), "slowly from the Overview");
+    // A reload of the request: the same.
+    await page.reload();
+    const again = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=waiting&c=${cid}"]`);
+    await expect(again.locator(".ib-thread .ib-msg").last()).toBeAttached();
+    expectNewest(await again.evaluate(phoneView), "reloaded");
+    // A laptop at 20 px: the reply box and «Invia» in sight, the page not scrolled, once the slow load is done.
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const shown = await slowly();
+    const m = await shown.evaluate((section) => ({
+      send: section.querySelector('.ib-tools [type="submit"]').getBoundingClientRect().bottom <= innerHeight,
+      scrolls: document.scrollingElement.scrollHeight > innerHeight,
+    }));
+    expect(m).toEqual({ send: true, scrolls: false });
+  } finally {
+    await drop([cid]);
+  }
+});
+
+test("a phone turned, or a window made wider or narrower across 900 px, keeps what the reader was at: the newest message, or the message they were reading", async ({ page }) => {
+  const cid = await withMessages(await oneRequest(made.widgets[0], 240 * MIN, "Carta d'identità da girare", { handoff_reason: "Rinnovo della carta d'identità di un minore" }), Array.from({ length: 14 }, (_, i) => (i % 2 ? A : Q)));
+  try {
+    await phoneAt(page, 20);
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${cid}`);
+    expectNewest(await shown.evaluate(phoneView), "opened");
+    for (const [w, h] of [[844, 390], [390, 844]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await expect.poll(() => shown.evaluate((s) => [...s.querySelectorAll(".ib-thread .ib-msg")].at(-1).getBoundingClientRect().bottom <= s.querySelector(".ib-composer").getBoundingClientRect().top + 0.5), `${w} × ${h}`).toBe(true);
+      expectNewest(await shown.evaluate(phoneView), `turned to ${w} × ${h}`);
+    }
+    // The fourth message just under the row, as a reader leaves it.
+    const fourth = shown.locator(".ib-thread .ib-msg").nth(3);
+    const under = () =>
+      fourth.evaluate((m) => {
+        const pane = m.closest(".ib-pane");
+        const thread = m.closest(".ib-thread");
+        const own = getComputedStyle(thread).overflowY !== "visible";
+        const top = own ? thread.getBoundingClientRect().top : pane.querySelector(".ib-head-top").getBoundingClientRect().bottom;
+        return Math.round(m.getBoundingClientRect().top - top);
+      });
+    await fourth.evaluate((m) => {
+      const row = m.closest(".ib-pane").querySelector(".ib-head-top");
+      scrollBy(0, m.getBoundingClientRect().top - row.getBoundingClientRect().bottom - 30);
+    });
+    const at = await under();
+    expect(Math.abs(at - 30)).toBeLessThanOrEqual(1);
+    for (const [w, h] of [[844, 390], [1024, 768], [390, 844]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await expect.poll(under, `${w} × ${h}: the message read stays where it was`).toBeGreaterThanOrEqual(at - 2);
+      expect(await under(), `${w} × ${h}`).toBeLessThanOrEqual(at + 2);
+    }
+    // Back on a phone: the row keeps only the main action; wider, the buttons are together beside the title.
+    await expect(shown.locator(".ib-head-top .ib-buttons .btn")).toHaveCount(1);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(shown.locator(".ib-head-top .ib-buttons .btn")).toHaveText(["Prendi in carico", "Segna come risolta"]);
+    await expect(shown.locator(".ib-head-rest")).toBeEmpty();
+  } finally {
+    await drop([cid]);
+  }
+});
+
+test("on a phone a channel conversation's refresh does not move the page after it opened at its newest reply's start, a few pixels short of the end", async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const api = async (method, path, data) => {
+    const res = await request.fetch(`/v1/admin${path}`, { method, headers: headers(), data });
+    expect(res.ok(), `${method} ${path}: ${res.status()}`).toBe(true);
+    return res.json();
+  };
+  const until = async (what, read) => {
+    for (let i = 0; i < 100; i++) {
+      const v = await read();
+      if (v) return v;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    throw new Error(`still no ${what}`);
+  };
+  const widgetId = (await api("POST", "/widgets", { kind: "channel", assistantId: made.assistant.id, name: `Zz canale phone ${Date.now().toString(36)}`, defaultLocale: "it", theme: { privacyUrl: "https://www.example.com/privacy" } })).widget.id;
+  try {
+    await api("PUT", `/widgets/${widgetId}/channel`, { provider: "simulator", settings: {} });
+    await api("POST", `/widgets/${widgetId}/resume`);
+    const from = "+390000000914";
+    await api("POST", `/widgets/${widgetId}/channel/simulate`, { from, text: "Vorrei parlare con una persona" });
+    const cid = await until("conversation", async () => (await api("GET", `/channels/threads?address=${encodeURIComponent(from)}`)).items.find((t) => t.widgetId === widgetId)?.conversationId);
+    const reply = async (lines) => {
+      const content = Array.from({ length: lines }, (_, i) => `Riga ${i + 1} della risposta`).join("\n");
+      await api("POST", `/conversations/${cid}/reply`, { content });
+      await until("the reply sent", async () => (await api("GET", `/conversations/${cid}/channel?limit=200`)).items.some((o) => o.text?.includes(`Riga ${lines} della`) && o.state === "sent"));
+    };
+    await reply(40);
+    // The person's message first, the team's reply the newest.
+    await until("the person's message", async () => (await api("GET", `/conversations/${cid}/messages?limit=200`)).items.some((m) => m.role === "user"));
+    await withTestDatabase((sql) => sql`UPDATE messages SET created_at = (SELECT min(created_at) FROM messages WHERE conversation_id = ${cid}) - interval '1 minute' WHERE conversation_id = ${cid} AND role = 'user'`);
+    // The channel state is read at each refresh while a text is kept: one kept, so every refresh draws the channel.
+    await withTestDatabase((sql) => sql`UPDATE channel_outbound SET state = 'kept' WHERE conversation_id = ${cid} AND source LIKE 'joined:%'`);
+    let reads = 0;
+    page.on("request", (r) => r.url().includes(`/v1/admin/conversations/${cid}/channel`) && reads++);
+    await phoneAt(page, 20, { key: true });
+    const shown = await inboxAt(page, `#/inbox?tab=mine&c=${cid}`);
+    await expect(shown.locator(".ib-thread .ib-msg").last().locator(".delivery")).toBeAttached();
+    // Measured: a newest reply that ends 10 to 30 px past the room, where a refresh used to take the page to the end
+    // (within 40 px of it). Another reply, of as many lines as that takes, becomes the newest.
+    const msgs = shown.locator(".ib-thread .ib-msg");
+    const past = (lines) =>
+      shown.evaluate((s, n) => {
+        const body = [...s.querySelectorAll(".ib-thread .ib-msg")].at(-1).querySelector(".body");
+        return { end: document.scrollingElement.scrollHeight - innerHeight - Math.round(scrollY), line: body.getBoundingClientRect().height / n };
+      }, lines);
+    let lines = 40;
+    let p = await past(lines);
+    for (let i = 0; i < 3 && !(p.end >= 10 && p.end <= 30); i++) {
+      const count = await msgs.count();
+      lines = Math.max(2, lines + Math.round((20 - p.end) / p.line));
+      await reply(lines);
+      await expect(msgs).toHaveCount(count + 1);
+      await expect(msgs.last().locator(".delivery")).toBeAttached();
+      await page.waitForTimeout(300);
+      p = await past(lines);
+    }
+    expect(p.end, "the newest reply ends a little past the room").toBeGreaterThanOrEqual(10);
+    expect(p.end).toBeLessThanOrEqual(30);
+    const v = await shown.evaluate(phoneView);
+    expectNewest(v, "a channel conversation");
+    // At the newest reply's start, just under the row: the end would put its first lines under the row.
+    expect(v.justUnder, "opened at the newest reply's start").toBe(true);
+    const from0 = reads;
+    await expect.poll(() => reads - from0, { timeout: 15_000 }).toBeGreaterThanOrEqual(3);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => Math.round(scrollY)), "the refresh moved the page").toBe(v.y);
+  } finally {
+    await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE widget_id = ${widgetId}`);
+    await request.delete(`/v1/admin/widgets/${widgetId}`, { headers: headers() });
   }
 });

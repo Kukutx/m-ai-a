@@ -3,9 +3,14 @@
 .page.ib-page{max-width:none}
 .ib-page .page-head{margin-bottom:12px}
 main:has(>.page.ib-page){padding-bottom:16px}
+/* The Inbox fills the window under the page's title, whatever the text size makes the title's height: the page is a
+   column of the window's height less main's padding (admin.css), the Inbox takes what the title leaves. */
+.page.ib-page{display:flex;flex-direction:column;height:calc(100vh - 44px);height:calc(100dvh - 44px)}
+@media (max-width:1100px){.page.ib-page{height:calc(100vh - 40px);height:calc(100dvh - 40px)}}
+.ib-page>.content{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 /* 1.0.53: on a wide screen the views and the list grow a little, up to a width that still reads in one glance; the
    conversation takes the rest, its messages and reply box in a column of readable width (see .ib-pane). */
-.ib{display:grid;grid-template-columns:clamp(208px,12vw,248px) clamp(340px,calc(20vw + 40px),440px) minmax(0,1fr);height:calc(100vh - 118px);height:calc(100dvh - 118px);min-height:520px;
+.ib{display:grid;grid-template-columns:clamp(208px,12vw,248px) clamp(340px,calc(20vw + 40px),440px) minmax(0,1fr);flex:1 1 auto;min-height:520px;
   border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow);overflow:hidden}
 
 /* ------------------------------------------------------------ views */
@@ -127,7 +132,9 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-none>.icon{width:36px;height:36px;stroke-width:1.25;opacity:.55}
 .ib-none p{margin:0}
 .ib-head{display:grid;gap:3px;padding:12px var(--ib-pad,18px);border-bottom:1px solid var(--border);min-width:0}
-.ib-back{display:none;justify-self:start}
+.ib-back{display:none}
+/* On a phone: the other buttons and the name, under the row that stays in sight (views/inbox.js placeHead). */
+.ib-head-rest:empty{display:none}
 /* The title and the buttons share a row while the title keeps 12em (1.0.53): the buttons stand side by side when there
    is room, one above the other when there is less, and go under the title only when even that does not fit (a large
    zoom), never over it. */
@@ -151,6 +158,9 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-head-why>.ib-head-wait{flex:none;max-width:100%}
 .ib-head-why>.ib-head-reason{flex:1 1 10em;max-width:max-content}
 .ib-head-wait:not(:last-child)::after{content:"\00a0\00b7"}
+/* The reason on a line of its own: no «·» left at the end of the wait's line (hidden, not removed, so its width stays
+   and the line cannot wrap back and forth). */
+.ib-head-wait.alone::after{visibility:hidden}
 .ib-head-lines.open .ib-head-meta{display:block;white-space:normal;overflow-wrap:anywhere}
 .ib-head-lines.open .ib-head-meta>span{overflow:visible}
 .ib-head-lines.open .ib-head-why{display:block;white-space:normal;overflow-wrap:anywhere}
@@ -311,11 +321,26 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-list{overflow:visible}
   .ib.has-open .ib-rail,.ib.has-open .ib-listpane{display:none}
   .ib:not(.has-open) .ib-pane{display:none}
-  .ib-back{display:inline-flex;padding:4px 8px;margin:-4px 0 0 -8px}
-  .ib-head-top{flex-wrap:wrap}
-  .ib-actions{flex:1 1 100%;align-items:flex-start}
-  .ib-buttons{justify-content:flex-start}
-  .ib-actions .btn{flex:0 1 auto;min-width:0;white-space:normal;text-align:center}
+  .page.ib-page{display:block;height:auto}
+  /* A request open on a phone (1.0.53): one row stays under the console's bar while the conversation scrolls, as in
+     mature inboxes: the way back, the title on one line, the main action. The other buttons, the name, who asks and
+     why scroll with the messages (views/inbox.js placeHead); the newest message opens in sight under the row. */
+  .ib-head{display:contents}
+  .ib-head-top{position:sticky;top:var(--mobilebar-h,49px);z-index:3;flex-wrap:nowrap;align-items:center;gap:6px;margin:0;padding:6px 10px 6px 4px;
+    background:var(--panel);border-bottom:1px solid var(--border)}
+  /* Its corners follow the pane's while at the top; held under the bar, it runs straight across. Clipped, not
+     scrolled: the page still scrolls, so the row stays in sight. */
+  .ib-pane{overflow:clip}
+  .ib-back{display:inline-flex;flex:none;gap:2px;margin:0;padding:4px 8px 4px 4px}
+  .ib-back>.icon{width:20px;height:20px}
+  .ib-head-top h2{flex:1 1 0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+  .ib-head-top>.ib-actions{flex:none}
+  .ib-head-rest{display:grid;justify-items:start;gap:6px;padding:10px 12px 0}
+  .ib-head-rest .ib-buttons{justify-content:flex-start}
+  .ib-head-rest .btn{white-space:normal;text-align:center}
+  .ib-head-info{padding:8px 12px 10px}
+  .ib-head>.chan-bar-slot{padding:0 12px 10px}
+  .ib-thread{border-top:1px solid var(--border)}
   .ib-thread{max-height:none;overflow:visible}
   .ib-msg{max-width:92%}
   /* A conversation open on a phone: the chat gets the screen, the reply box stays at hand. */
@@ -323,9 +348,10 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-composer{position:sticky;bottom:0;z-index:2;background:var(--panel);border-radius:0 0 var(--radius) var(--radius);padding:8px 10px;gap:6px}
   .ib-input{min-height:0;height:62px;padding:8px 10px}
   .ib-as{text-align:start}
-  .ib-head{padding:10px 12px}
   .ib-actions .btn{padding:6px 12px}
 }
+/* The way back as its arrow alone on a phone, so the title keeps its room; its name stays for screen readers. */
+@container ib-pane (max-width:36rem){.ib-back-text{display:none}.ib-back{padding:4px 6px}}
 @media (max-width:640px){
   .rp-item{grid-template-columns:minmax(0,1fr);padding:12px 0}
   .rp-tools{grid-column:1;grid-row:auto;flex-wrap:wrap;gap:4px}
