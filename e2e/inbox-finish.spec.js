@@ -175,14 +175,15 @@ test("a request that comes in lights up its row; out of sight, «1 nuova richies
       const box = r.closest(".ib-list").getBoundingClientRect();
       return b.top >= box.top - 1 && b.bottom <= box.bottom + 1;
     })).toBe(true);
-    // With the end of the list in sight, the next one lights up and no pill shows.
-    const next = await request(w, 0, "Arrivata in vista");
+    // At the top of the list, one that waited longest lands first, in sight: it lights up and no pill shows.
+    await shown.locator(".ib-list").evaluate((l) => (l.scrollTop = 0));
+    const next = await request(w, 90 * MIN, "Arrivata in vista");
     ids.push(next);
     const seen = shown.locator(".ib-list .ib-item").filter({ hasText: "Arrivata in vista" });
     await expect(seen).toHaveClass(/ib-new/, { timeout: 15_000 });
+    await expect(shown.locator(".ib-list .ib-item").first()).toContainText("Arrivata in vista");
     await expect(pill).toBeHidden();
-    // A pill shown, then the row scrolled to by hand: the pill goes.
-    await shown.locator(".ib-list").evaluate((l) => (l.scrollTop = 0));
+    // One that lands out of sight, at the end, then scrolled to by hand: the pill goes.
     const third = await request(w, 0, "Arrivata di nuovo");
     ids.push(third);
     await expect(pill).toBeVisible({ timeout: 15_000 });
