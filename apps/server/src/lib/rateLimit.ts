@@ -72,6 +72,19 @@ export class RateLimiter {
     throw new ApiError(ErrorCode.RateLimited, "too many requests, slow down", { limit, windowSeconds }, retryAfter);
   }
 
+  /** Whether the last `windowSeconds` already hold `limit` requests under `key` (as `hit` counts them); counts nothing. */
+  async full(key: string, limit: number, windowSeconds: number): Promise<boolean> {
+    const now = this.clock();
+    const span = windowSeconds * 1000;
+    const start = this.windowOf(windowSeconds, now);
+    const previous = new Date(start.getTime() - span);
+    const weight = 1 - (now - start.getTime()) / span;
+    const [r] = await this.sql<{ n: number }[]>`
+      SELECT coalesce(sum(CASE WHEN window_start = ${start} THEN count ELSE count * ${weight}::float8 END), 0)::float8 AS n
+      FROM rate_limits WHERE key = ${this.storedKey(key)} AND window_start IN (${previous}, ${start})`;
+    return r!.n + 1 > limit;
+  }
+
   /**
    * Seconds until one more request fits, if none comes meanwhile: while this window's count leaves
    * room, until enough of the previous window has slid out; else into the next window, until

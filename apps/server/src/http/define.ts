@@ -261,7 +261,7 @@ export function openApiDocument(baseUrl: string, version: string): Record<string
       ...(r.description || r.auth === "admin" || r.auth === "platform"
         ? { description: [r.description, r.auth === "admin" ? requiredPermissionText(r.method, r.path, r.owner) : null, r.auth === "platform" ? platformPermissionText(r.permission) : null, r.confirm ? confirmText(r.confirm, r.auth) : null].filter(Boolean).join("\n\n") }
         : {}),
-      ...(r.auth === "admin" ? { "x-permission": routePermission(r.method, r.path) } : r.auth === "platform" ? { "x-permission": r.permission ?? null } : {}),
+      ...(r.auth === "admin" ? { "x-permission": routePermission(r.method, r.path) } : r.auth === "platform" ? { "x-platform-permission": r.permission ?? null } : {}),
       ...(r.owner ? { "x-owner-only": true } : {}),
       ...(r.confirm ? { "x-confirm": r.confirm } : {}),
       operationId: `${r.method}${r.path.replace(/\/v1/, "").replace(/[{}]/g, "").replace(/[/-](\w)/g, (_, ch: string) => ch.toUpperCase())}`,
