@@ -67,6 +67,12 @@ export interface AnswerResult {
   /** The model that wrote the answer, as it was when it answered (registry.ts RoutedChunk.model); null: none. */
   model: FirstModel | null;
   latencyMs: number;
+  /**
+   * What Insights read to count a question without an answer (insights/unanswered.ts): of the passages, those a short
+   * follow-up got only from the topic before; whether the model searched again; whether it had more than the passages
+   * to draw on (a playbook, the official websites).
+   */
+  facts?: { earlier: number; searched: boolean; otherMaterial: boolean };
 }
 
 /** A period a search asks about (both days included, YYYY-MM-DD). */
@@ -251,6 +257,8 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const lastUser = [...history].reverse().find((t) => t.role === "user")?.content;
   /** The text the search used: answers that only quote passages judge them against it. */
   let searched: string = question;
+  /** Passages a short follow-up got only from the topic before it (turnPassages). */
+  let earlierOnly = 0;
   const [blocked, sources] = await Promise.all([
     checkQuestion({ ...deps, models: helpers }, { alias: aux, question, previous: lastUser, guardrails: g, terms, signal, language, own: { assistant: a, visitor: spoken } }),
     (async () => {
@@ -260,6 +268,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       // history as a run reads it.
       const turn = await turnPassages((x) => find(x), (x) => find(x, [], { embeddings: null }), { query: q, question, history: trimHistory(history), log: deps.log });
       searched = quotesQueryOf(turn, q, question);
+      earlierOnly = turn.earlierOnly;
       return turn.sources;
     })(),
   ]);
@@ -320,6 +329,8 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   let answerTerm: string | null = null;
   /** The passages an answer that only quotes cites, when it says (a copy may stand in for a passage). */
   let cited: SourcePassage[] | null = null;
+  /** The tools the model called, for the facts Insights read. */
+  const called = new Set<string>();
   for (let step = 0; step < MAX_STEPS && !answerTerm; step++) {
     const lastStep = step === MAX_STEPS - 1;
     let stepText = "";
@@ -360,6 +371,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     transcript.push({ role: "assistant", content: stepText, toolCalls: calls, ...(raw ? { raw } : {}) });
     const results: ToolResult[] = [];
     for (const call of calls) {
+      called.add(call.name);
       let content: string;
       if (call.name === SEARCH_TOOL) {
         const asked = periodOf(call.input);
@@ -385,5 +397,10 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   // A refusal cites nothing, even when the model numbered sources in it.
   // As a widget answer is stored: loose numbers as markers, without markers that name no citation.
   const { text: answer, citations } = citedAnswer(text, cited ?? sources, !refused);
-  return result({ answer: answer.trim(), citations, cited: citedPassages(text, cited ?? sources, !refused), sources, handoff, refused, deploymentId, model });
+  const facts = {
+    earlier: Math.min(earlierOnly, sources.length),
+    searched: called.has(SEARCH_TOOL),
+    otherMaterial: [...called].some((n) => n !== SEARCH_TOOL && n !== HANDOFF_TOOL),
+  };
+  return result({ answer: answer.trim(), citations, cited: citedPassages(text, cited ?? sources, !refused), sources, handoff, refused, deploymentId, model, facts });
 }

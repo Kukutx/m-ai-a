@@ -18,6 +18,7 @@ import { badRequest } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { metrics } from "../lib/metrics.js";
 import { iso, isoOrNull } from "../lib/time.js";
+import { unansweredAnswer } from "../insights/unanswered.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { getVersion, rowAtVersion } from "../assistants/versions.js";
 import { auxAlias, helperModels } from "../runs/assist.js";
@@ -364,15 +365,27 @@ export function lexicalRecall(answer: string, reference: string): number {
 
 /**
  * Whether the assistant answered: not refused, not handed over and, for an assistant with knowledge to search
- * (`knowledge`), not a question without an answer as Insights count one (its search found nothing and it cites
- * nothing). What a case with no checks is scored by.
+ * (`knowledge`), not a question without an answer as Insights count one (insights/unanswered.ts: its search found
+ * nothing and it cites nothing, or, answering only from its sources (`grounded`), it searched again and still cites
+ * none). What a case with no checks is scored by.
  */
 export function answered(
-  r: Pick<AnswerResult, "answer" | "sources" | "citations" | "guardrail" | "refused" | "handoff"> & Partial<Pick<AnswerResult, "cited">>,
+  r: Pick<AnswerResult, "answer" | "sources" | "citations" | "guardrail" | "refused" | "handoff"> & Partial<Pick<AnswerResult, "cited" | "facts">>,
   knowledge: boolean,
+  grounded = false,
 ): boolean {
   if (!r.answer.trim() || outcomeOf(r) !== "answer") return false;
-  return !knowledge || r.sources.length > 0 || (r.cited ?? r.citations).length > 0;
+  if (!knowledge) return true;
+  return !unansweredAnswer({
+    passages: r.sources.length,
+    earlier: r.facts?.earlier ?? 0,
+    cited: (r.cited ?? r.citations).length,
+    guardrail: !!r.guardrail,
+    refused: r.refused,
+    grounded,
+    searched: r.facts?.searched ?? false,
+    otherMaterial: r.facts?.otherMaterial ?? false,
+  });
 }
 
 export function deterministicChecks(c: CaseRow, r: Pick<AnswerResult, "answer" | "citations" | "guardrail" | "refused" | "handoff"> & Partial<Pick<AnswerResult, "cited">>): Check[] {
@@ -451,24 +464,28 @@ const SCORE_LINE = /^[\s>*_#-]*score[\s*_:=#]{0,8}([1-5])(?:\s*\/\s*5(?!\d))?(?!
 const REASON = /\breason\W*?[:=][\s*_]*(.+)/i;
 
 /**
- * The judge's score, from its final score line; in a reply without one, the last score it names. `end`: where the score
- * line (or the score) ends, for the reason after it. Null when the reply names no score.
+ * The judge's score: the one its score lines give; in a reply without one, the one it names. Null when the reply names no
+ * score, or names different ones: the prompt asks for one score line, and a reply that gives two may be quoting a score
+ * from the texts it grades (no guess is made). `end`: where the first score line (or score) ends, for the reason after it.
  */
 export function judgeScore(reply: string): { score: number; end: number } | null {
-  let found: { score: number; end: number } | null = null;
+  const found: { score: number; end: number }[] = [];
   let at = 0;
   for (const line of reply.split("\n")) {
     const m = SCORE_LINE.exec(line);
-    if (m) found = { score: Number(m[1]), end: at + m[0].length };
+    if (m) found.push({ score: Number(m[1]), end: at + m[0].length });
     at += line.length + 1;
   }
-  if (found) return found;
-  for (const m of reply.matchAll(SCORE)) found = { score: Number(m[1]), end: m.index + m[0].length };
-  return found;
+  if (!found.length) for (const m of reply.matchAll(SCORE)) found.push({ score: Number(m[1]), end: m.index + m[0].length });
+  if (!found.length || found.some((f) => f.score !== found[0]!.score)) return null;
+  return found[0]!;
 }
 
-/** The judge prompt's own tags written inside a text it quotes become plain text (`</answer>` as `&lt;/answer>`). */
-const PROMPT_TAG = /<(?=\s*\/?\s*(?:question|reference|answer)\b)/gi;
+/**
+ * The judge prompt's own tags written inside a text it quotes become plain text (`</answer>` as `&lt;/answer>`), also
+ * with invisible characters (a zero-width space, a soft hyphen) or spaces inside, or in full-width form (`＜／answer＞`).
+ */
+const PROMPT_TAG = /[<＜](?=[\s\p{Cf}]*[/／]?[\s\p{Cf}]*(?:question|reference|answer)\b)/giu;
 export const quotedForJudge = (text: string): string => text.replace(PROMPT_TAG, "&lt;");
 
 /** Why a judge model gave no score: its call failed or ran out of time, or its reply had none. */
@@ -645,7 +662,7 @@ export async function runEvalJob(deps: EvalDeps, job: JobRow): Promise<void> {
               : lexicalCheck(r.answer, c.expected_answer),
           );
         }
-        const { passed, score } = summarize(checks, error, r ? answered(r, assistant.source_ids.length > 0) : false);
+        const { passed, score } = summarize(checks, error, r ? answered(r, assistant.source_ids.length > 0, assistant.grounded_only) : false);
         metrics.evals.inc({ result: error ? "error" : passed ? "passed" : "failed" });
         const citations = (r?.citations ?? []).map((x) => ({ index: x.index, title: x.title, url: x.url, documentId: x.documentId }));
         await sql`
