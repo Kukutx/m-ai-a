@@ -106,9 +106,11 @@ describe("the form pattern's fields", () => {
   it("say «(facoltativo/a)» in the label when not required", () => {
     const missing = all.filter((f) => !f.required && !f.exempt && (!f.labels.length || f.labels.some((l) => !/\(optional\)/.test(l))));
     expect(missing.map((f) => `${f.where}: ${f.labels.join(" / ") || "(label not a literal text)"}`)).toEqual([]);
-    // And in Italian.
-    const keys = all.flatMap((f) => f.labels).filter((l) => /\(optional\)/.test(l));
-    expect(keys.filter((k) => !/\(facoltativ[oaie]\)/.test(italian.get(k) ?? ""))).toEqual([]);
+  });
+
+  it("say it the same in both languages: «(optional)» in English is «(facoltativo/a/i/e)» in Italian, and the reverse", () => {
+    const differ = [...italian].filter(([en, it]) => /\(optional\)/i.test(en) !== /\(facoltativ[oaie]\)/i.test(it)).map(([en, it]) => `${en} → ${it}`);
+    expect(differ).toEqual([]);
   });
 
   it("mark a required field with `required`, never with «*» or «(required)» in the label", () => {

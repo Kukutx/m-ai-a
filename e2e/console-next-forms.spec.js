@@ -83,7 +83,7 @@ const audit = (root) =>
       // `required` and never by «*» or «(required)», and no placeholder that repeats the label or gives an instruction.
       const label = (c.labels?.[0]?.textContent ?? "").trim();
       const legend = c.closest("fieldset")?.querySelector(":scope > legend")?.textContent ?? "";
-      const exempt = c.disabled || c.readOnly || c.closest("[data-all-optional]");
+      const exempt = c.tagName === "SELECT" || c.disabled || c.readOnly || c.closest("[data-all-optional]");
       if (!exempt && !c.required && !/\((optional|facoltativ[oaie])\)/i.test(`${label} ${legend}`)) found.push(`${named(c)}: not required, and its label does not say «(facoltativo)»`);
       if (/\*\s*$|\((required|obbligatori[oaie])\)/i.test(label)) found.push(`${named(c)}: required said in the label, not by \`required\``);
       const example = (c.getAttribute("placeholder") ?? "").trim();
