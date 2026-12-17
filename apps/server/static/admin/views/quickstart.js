@@ -36,6 +36,17 @@ export const isStandardText = (kind, stored) =>
 /** A stored visitor text as the console shows it: a built-in one in the console's language. */
 export const shownText = (kind, stored) => (isStandardText(kind, stored) ? standardShown()[kind] : stored);
 
+/**
+ * A numbered step of one field: its label in the look of a step's heading (fieldset.qs legend), with the number before
+ * it, which the control's name leaves out (the label's own words name it, as in the other dialogs).
+ */
+function step(n, label) {
+  label.querySelector(".fm-label").style.cssText = "font-weight:600;font-size:var(--text-sm)";
+  // Inside the label's text, so its «?» still follows the last word (form.css).
+  label.fmParts.name.prepend(h("span", { "aria-hidden": "true", text: `${n}. ` }));
+  return h("div", { class: "qs-step", style: "margin-bottom:16px" }, label);
+}
+
 /** "https://www.example.com/help/" -> its origin and a short name, or null when it is not a web address. */
 function site(value) {
   const v = value.trim();
@@ -117,13 +128,10 @@ export async function quickStart(signal) {
     },
     h("p", { class: "muted", text: tx("Three steps. You can change everything later.") }),
     h("fieldset", { class: "qs" }, h("legend", { text: tx("1. What will it help with?") }), h("div", { class: "choices" }, radios)),
-    h(
-      "fieldset",
-      { class: "qs" },
-      h("legend", { text: tx("2. Your website") }),
-      field(tx("Address"), f.website, tx("Optional: the assistant reads the site's pages."), tx("Up to 200 pages, updated every week, and the chat is allowed on the site. Empty: add knowledge later.")),
-    ),
-    h("fieldset", { class: "qs" }, h("legend", { text: tx("3. Name") }), field(tx("Name"), f.name, tx("The chat's title."))),
+    // A step with one field asks its question in the field's label, not in a heading over a label that repeats it
+    // (GOV.UK's question pages); the optional one says so in its label.
+    step(2, field(tx("Address of your website (optional)"), f.website, tx("The assistant reads the site's pages."), tx("Up to 200 pages, updated every week, and the chat is allowed on the site. Empty: add knowledge later."))),
+    step(3, field(tx("Name of the assistant"), f.name, tx("The chat's title."))),
     msg,
     h("div", { class: "row end" }, submit),
   );

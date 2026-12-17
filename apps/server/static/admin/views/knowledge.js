@@ -1,7 +1,7 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask } from "../lib/ui.js";
-import { advanced, field, row, setHint } from "../lib/form.js";
+import { advanced, field, narrow, row, setHint } from "../lib/form.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { answersDialog } from "./answers.js";
@@ -17,6 +17,51 @@ export async function knowledge(main) {
     const now = await readItem(`/sources/${s.id}`, tx("The source “{0}” was deleted meanwhile.", s.name));
     if (!signal.aborted) sourceEdit(now);
   }, forms);
+  // A row's actions: all of them as buttons from a laptop's width (1366 px) up; on a narrower screen (a tablet, a phone),
+  // where the list's columns share less width, the main one (the documents, or the answers) and the rest under «⋯», as
+  // GitHub's and Linear's lists, instead of a stack of buttons four high.
+  const rowActions = (s) => {
+    const sync = !isPushed(s) && canEdit() && s.status !== "queued" && s.status !== "running";
+    const syncing = !isPushed(s) && canEdit() && !sync;
+    const editable = canEdit() && !(readsWithHeaders(s) && !canEditApi());
+    const runSync = safely(async () => {
+      await api("POST", `/sources/${s.id}/sync`);
+      route();
+    });
+    const remove = safely(async () => {
+      if (!(await confirmAction(ask(tx("Delete \"{0}\" and all its documents?"), s.name), tx("Delete")))) return;
+      await deleteItem(`/sources/${s.id}`);
+      route();
+    });
+    const main =
+      s.type === "answers"
+        ? { label: tx("Answers"), run: () => answersDialog(s) }
+        : s.type === "suggestions"
+          ? null
+          : { label: tx("Documents"), run: () => documentsDialog(s) };
+    const upload = s.type === "manual" && canEdit() ? { label: tx("Upload files"), run: () => uploadDialog(s) } : null;
+    const editItem = editable ? { label: tx("Edit"), run: (e) => edit(s)(e) } : null;
+    const button = (it) => h("button", { class: "btn", type: "button", onclick: it.run, text: it.label });
+    // Delete behind «⋯», asking first, as on Widgets and Conversations.
+    const del = canEdit() ? { label: tx("Delete"), danger: true, run: (trigger) => remove({ currentTarget: trigger }) } : null;
+    if (!NARROW?.matches)
+      return [
+        main ? button(main) : null,
+        upload ? button(upload) : null,
+        editItem ? button(editItem) : null,
+        !isPushed(s) && canEdit() ? h("button", { class: "btn", type: "button", text: tx("Sync"), disabled: syncing, onclick: runSync }) : null,
+        del ? rowMenu(tx("More actions for {0}", s.name), [del]) : null,
+      ];
+    // A feed has no documents: its first action is the main one.
+    const first = main ?? editItem;
+    const menuItems = [
+      main && editItem ? { label: editItem.label, run: (trigger) => edit(s)({ currentTarget: trigger }) } : null,
+      upload,
+      sync ? { label: tx("Sync"), run: (trigger) => runSync({ currentTarget: trigger }) } : null,
+      del,
+    ];
+    return [first ? button(first) : null, rowMenu(tx("More actions for {0}", s.name), menuItems)];
+  };
   const badge = (src) => {
     const s = src.status;
     // Synced, but it kept what it did not reach: amber, as Overview says (the line under it says why and what to do).
@@ -60,43 +105,7 @@ export async function knowledge(main) {
                     s.type === "suggestions" ? h("div", { class: "muted small", text: tx("suggested questions") }) : null,
                   ),
                   h("td", { class: "small", "data-label": tx("Last update"), text: fmtDate(s.lastIngestedAt) }),
-                  h(
-                    "td",
-                    { class: "row" },
-                    s.type === "answers"
-                      ? h("button", { class: "btn", type: "button", onclick: () => answersDialog(s), text: tx("Answers") })
-                      : s.type === "suggestions"
-                        ? null
-                        : h("button", { class: "btn", type: "button", onclick: () => documentsDialog(s), text: tx("Documents") }),
-                    s.type === "manual" && canEdit() ? h("button", { class: "btn", type: "button", onclick: () => uploadDialog(s), text: tx("Upload files") }) : null,
-                    !canEdit() || (readsWithHeaders(s) && !canEditApi()) ? null : h("button", { class: "btn", type: "button", onclick: edit(s), text: tx("Edit") }),
-                    !isPushed(s) && canEdit()
-                      ? h("button", {
-                          class: "btn",
-                          type: "button",
-                          text: tx("Sync"),
-                          disabled: s.status === "queued" || s.status === "running",
-                          onclick: safely(async () => {
-                            await api("POST", `/sources/${s.id}/sync`);
-                            route();
-                          }),
-                        })
-                      : null,
-                    // Delete behind «⋯», asking first, as on Widgets and Conversations: the row's frequent actions keep one line.
-                    canEdit()
-                      ? rowMenu(tx("More actions for {0}", s.name), [
-                          {
-                            label: tx("Delete"),
-                            danger: true,
-                            run: safely(async () => {
-                              if (!(await confirmAction(ask(tx("Delete \"{0}\" and all its documents?"), s.name), tx("Delete")))) return;
-                              await deleteItem(`/sources/${s.id}`);
-                              route();
-                            }),
-                          },
-                        ])
-                      : null,
-                  ),
+                  h("td", { class: "row" }, rowActions(s)),
                 ),
               ),
             ),
@@ -509,9 +518,11 @@ function topicsTable(r) {
 async function searchTester() {
   const assistants = await api("GET", "/assistants").catch(() => []);
   if (!assistants.length) return null;
-  const pick = h("select", { "aria-label": tx("Assistant") }, ...assistants.map((a) => h("option", { value: a.id, text: a.name })));
-  const q = h("input", { type: "search", placeholder: tx("A question visitors ask"), "aria-label": tx("Query"), style: "flex:1;min-width:220px" });
-  const groups = h("input", { placeholder: tx("Groups (optional)"), "aria-label": tx("Access groups"), style: "min-width:220px" });
+  // Each control with its label above it (GOV.UK: a placeholder is no label; it goes when one types), the optional one
+  // said in its label; the question's example stays as its placeholder.
+  const pick = h("select", { name: "assistant" }, ...assistants.map((a) => h("option", { value: a.id, text: a.name })));
+  const q = h("input", { type: "search", name: "q", required: true, placeholder: tx("e.g. What are the opening hours?") });
+  const groups = h("input", { name: "access", placeholder: "staff" });
   const out = h("div", { style: "margin-top:12px", "aria-live": "polite" });
   const run = (e) =>
     busySubmit(e, async () => {
@@ -551,10 +562,23 @@ async function searchTester() {
     { class: "card", style: "margin-top:16px" },
     h("h2", { text: tx("Test search") }),
     h("p", { class: "muted small", text: tx("The passages the assistant would read for this question.") }),
-    h("form", { class: "row ks-form", onsubmit: run }, pick, q, groups, h("button", { class: "btn primary", type: "submit", text: tx("Search") })),
+    h(
+      "form",
+      { class: "ks-form", onsubmit: run },
+      row(field(tx("Assistant"), pick), field(tx("Question"), q)),
+      narrow(field(tx("Access groups (optional)"), groups, tx("Search as a visitor of these groups, separated by commas. Empty: a visitor of none."))),
+      h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Search") })),
+    ),
     out,
   );
 }
+
+/** Below a laptop's width a list row keeps its main action and puts the others under «⋯» (rowActions). */
+const NARROW = globalThis.matchMedia?.("(max-width: 1365px)");
+// Crossing it while the page shows draws the list again.
+NARROW?.addEventListener?.("change", () => {
+  if (location.hash.startsWith("#/knowledge")) route();
+});
 
 /** Sources filled from the console or the API, never crawled. */
 const isPushed = (s) => s.type === "manual" || s.type === "answers";
@@ -565,6 +589,19 @@ const canEditApi = () => allowed("config:write");
 /** Sources the server reads with stored request headers: API sources and feeds of suggested questions (same roles). */
 const readsWithHeaders = (s) => s.type === "api" || s.type === "suggestions";
 const SOURCE_STATUS = { idle: tx("ready"), queued: tx("queued"), running: tx("updating"), succeeded: tx("up to date"), failed: tx("update failed") };
+/**
+ * The types by name alone, for the list to pick one from: short enough not to be cut on a phone (GOV.UK's select
+ * guidance); the type's hint under the list says what it is.
+ */
+const TYPE_NAMES = () => ({
+  website: tx("Website"),
+  sitemap: tx("Sitemap or llms.txt"),
+  url: tx("Single page"),
+  api: tx("API (JSON)"),
+  suggestions: tx("Suggested questions"),
+  manual: tx("Uploaded documents"),
+  answers: tx("Verified answers"),
+});
 const SOURCE_TYPES = {
   website: tx("Website (follow links)"),
   sitemap: tx("Sitemap or llms.txt"),
@@ -587,7 +624,7 @@ function sourceForm(done) {
     type: h(
       "select",
       { name: "type" },
-      Object.entries(SOURCE_TYPES).map(([value, text]) => {
+      Object.entries(TYPE_NAMES()).map(([value, text]) => {
         const barred = readsWithHeaders({ type: value }) && !canEditApi();
         return h("option", { value, text: barred ? tx("{0} (Owner and Admin only)", text) : text, disabled: barred });
       }),
@@ -615,16 +652,20 @@ function sourceForm(done) {
   const urlField = field(tx("URL"), f.url, urlHint, tx("Links are followed on the same site and under the same folder, respecting robots.txt. Sitemap: a sitemap.xml or llms.txt file."));
   const pagesField = field(tx("Max pages"), f.maxPages);
   const syncField = field(tx("Keep in sync"), f.sync);
-  // How many pages and how often: filled in, and folded with the settings few people change (an API's or a feed's
-  // own, when it has them: one «Advanced settings» per form).
+  // How many pages or items and how often: filled in, and folded. For every type in the same place, the first row of
+  // the form's one «Advanced settings», at its end; an API's or a feed's own folded settings follow them there.
   const sizing = row(pagesField, syncField);
-  const more = advanced(sizing);
   const apiBox = apiSettings(null, () => f.url.value.trim());
   const feedBox = feedSettings(null, () => f.url.value.trim());
+  const more = advanced(sizing, apiBox.more, feedBox.more);
   const access = accessChooser(["public"], tx("Who can read it"));
   const accessField = access.el;
   const descriptionField = field(tx("Description"), f.description, DESCRIPTION_HINT());
+  // What each type is, under the list (its name there is short).
   const PUSHED_HINTS = {
+    website: tx("Reads the site's pages by following its links from the start page."),
+    sitemap: tx("Reads the pages a sitemap.xml or an llms.txt file lists."),
+    url: tx("Reads one page."),
     manual: tx("Upload files or push documents through the API after adding the source."),
     answers: tx("Questions with the answer your team checked. Assistants follow them over other sources."),
     api: tx("The address of a JSON API (GET). Each item of the list it returns becomes a document; items removed from the API are removed here at the next sync."),
@@ -660,8 +701,7 @@ function sourceForm(done) {
     f.sync.value = String(sync);
     apiBox.show(isApi);
     feedBox.show(isFeed);
-    (isApi ? apiBox.more : isFeed ? feedBox.more : more.lastChild).append(sizing);
-    more.hidden = pushed || isApi || isFeed;
+    more.hidden = pushed;
     setHint(typeField, PUSHED_HINTS[f.type.value] ?? null);
   };
   f.type.addEventListener("change", showType);
@@ -703,6 +743,8 @@ function sourceForm(done) {
     apiBox.el,
     feedBox.el,
     more,
+    apiBox.test,
+    feedBox.test,
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
   );
@@ -742,7 +784,6 @@ function sourceEdit(s) {
   const apiBox = s.type === "api" ? apiSettings(s, () => f.url.value.trim()) : s.type === "suggestions" ? feedSettings(s, () => f.url.value.trim()) : null;
   apiBox?.show(true);
   const sizing = crawled ? row(field(apiBox ? tx("Max items") : tx("Max pages"), f.maxPages), field(tx("Keep in sync"), f.sync)) : null;
-  if (apiBox && sizing) apiBox.more.append(sizing);
   const form = h(
     "form",
     {
@@ -767,8 +808,10 @@ function sourceEdit(s) {
     s.type === "suggestions" ? null : field(tx("Description"), f.description, DESCRIPTION_HINT()),
     access ? h("div", {}, access.el, h("p", { class: "muted small", style: "margin:4px 0 0", text: tx("A change applies to every stored document at once.") })) : null,
     apiBox?.el,
-    // How many pages and how often: folded, in the API's or the feed's own section when it has one.
-    crawled && !apiBox ? advanced(sizing) : null,
+    // How many pages or items and how often: the first row of «Advanced settings», for every type (as when adding);
+    // an API's or a feed's own folded settings follow, and its test comes last, when all is filled in.
+    crawled ? advanced(sizing, apiBox?.more) : null,
+    apiBox?.test,
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
@@ -899,7 +942,7 @@ function apiSettings(s, currentUrl) {
   const testBtn = h("button", {
     class: "btn",
     type: "button",
-    text: tx("Test"),
+    text: tx("Test the API"),
     onclick: (e) =>
       busy(e.currentTarget, async () => {
         out.replaceChildren(h("p", { class: "muted", text: tx("Reading the API…") }));
@@ -928,7 +971,37 @@ function apiSettings(s, currentUrl) {
       }),
   });
 
-  let fold;
+  // Dates, events, templates and pages: filled in where the product knows them, and folded in the form's «Advanced
+  // settings», after how many items and how often (sourceForm).
+  const more = h(
+    "div",
+    { class: "ks-more", style: "display:contents" },
+    row(field(tx("ID field (optional)"), f.id, tx("A stable key of each item. Without it, title and date identify the item.")), field(tx("URL field (optional)"), f.url)),
+    row(field(tx("Publication date field (optional)"), f.published), field(tx("Last update field (optional)"), f.modified)),
+    row(
+      field(
+        tx("Event date field (optional)"),
+        f.eventDate,
+        tx("For events: the field with the event's date, or its first and last day (2026-12-19, 19 dicembre 2026, Sat, Dec 19 2026 - Sun, Dec 20 2026). The assistant can then list and count the events of a period."),
+      ),
+      field(tx("Event end field (optional)"), f.eventEnd, tx("When the API gives the event's last day in a field of its own.")),
+    ),
+    field(tx("Events page (optional)"), f.eventsUrl, tx("The site's page that lists all events: the assistant gives it when a period has more events than it lists.")),
+    field(
+      tx("Date order"),
+      f.dateOrder,
+      tx("How a date with the year last is read, e.g. 05/01/2026. ISO dates (2026-01-05) and Unix times are read either way. A date inside other text (Thu, 01/15/2026 - 11:40) is read when it is the only one there."),
+    ),
+    row(field(tx("Content format"), f.bodyFormat), field(tx("URL template (optional)"), f.urlTemplate, tx("For items without their own address."))),
+    field(tx("Document template (optional)"), f.template, tx("The document text, with {{field}} placeholders (dotted paths allowed); {{field|url}} reads a field as a link, without HTML. Empty: the title, then the content fields.")),
+    field(tx("Pagination"), f.pagination),
+    paramField,
+    sizeFields,
+    cursorField,
+    nextField,
+  );
+  // The test after everything it reads (the folded settings too), before the form's buttons.
+  const test = h("div", { class: "ks-test", style: "display:grid;gap:var(--space-3)" }, h("div", { class: "row" }, testBtn), out);
   const el = h(
     "fieldset",
     { class: "box" },
@@ -937,43 +1010,19 @@ function apiSettings(s, currentUrl) {
     field(tx("Headers (JSON, stored encrypted)"), f.headers, headersHint(c, tx("For example an API key or bearer token. Never shown again after saving."))),
     field(tx("Items path"), f.itemsPath, tx("Empty: the response is the list itself.")),
     row(field(tx("Title field (required)"), f.title), field(tx("Content fields (required)"), f.body, tx("One or more, comma-separated, joined in this order."))),
-    // Dates, events, templates and pages: filled in where the product knows them, and folded.
-    (fold = advanced(
-      row(field(tx("ID field (optional)"), f.id, tx("A stable key of each item. Without it, title and date identify the item.")), field(tx("URL field (optional)"), f.url)),
-      row(field(tx("Publication date field (optional)"), f.published), field(tx("Last update field (optional)"), f.modified)),
-      row(
-        field(
-          tx("Event date field (optional)"),
-          f.eventDate,
-          tx("For events: the field with the event's date, or its first and last day (2026-12-19, 19 dicembre 2026, Sat, Dec 19 2026 - Sun, Dec 20 2026). The assistant can then list and count the events of a period."),
-        ),
-        field(tx("Event end field (optional)"), f.eventEnd, tx("When the API gives the event's last day in a field of its own.")),
-      ),
-      field(tx("Events page (optional)"), f.eventsUrl, tx("The site's page that lists all events: the assistant gives it when a period has more events than it lists.")),
-      field(
-        tx("Date order"),
-        f.dateOrder,
-        tx("How a date with the year last is read, e.g. 05/01/2026. ISO dates (2026-01-05) and Unix times are read either way. A date inside other text (Thu, 01/15/2026 - 11:40) is read when it is the only one there."),
-      ),
-      row(field(tx("Content format"), f.bodyFormat), field(tx("URL template (optional)"), f.urlTemplate, tx("For items without their own address."))),
-      field(tx("Document template (optional)"), f.template, tx("The document text, with {{field}} placeholders (dotted paths allowed); {{field|url}} reads a field as a link, without HTML. Empty: the title, then the content fields.")),
-      field(tx("Pagination"), f.pagination),
-      paramField,
-      sizeFields,
-      cursorField,
-      nextField,
-    )),
-    h("div", { class: "row" }, testBtn),
-    out,
   );
   return {
     el,
     value,
-    /** Its «Advanced settings»: the source's own (how many items, how often) join it, so a form has one. */
-    more: fold.lastChild,
+    /** Its folded settings, for the form's «Advanced settings» after how many items and how often. */
+    more,
+    /** Its test, for the form to put after «Advanced settings». */
+    test,
     /** Shown (and its required fields enforced) only for API sources. */
     show(on) {
       el.hidden = !on;
+      more.hidden = !on;
+      test.hidden = !on;
       f.title.required = on;
       f.body.required = on;
       f.cursorPath.required = on && f.pagination.value === "cursor";
@@ -1027,7 +1076,7 @@ function feedSettings(s, currentUrl) {
   const testBtn = h("button", {
     class: "btn",
     type: "button",
-    text: tx("Test"),
+    text: tx("Test the feed"),
     onclick: (e) =>
       busy(e.currentTarget, async () => {
         out.replaceChildren(h("p", { class: "muted", text: tx("Reading the feed…") }));
@@ -1064,7 +1113,15 @@ function feedSettings(s, currentUrl) {
         }
       }),
   });
-  let fold;
+  // Filled in for a content_feed feed: folded in the form's «Advanced settings», after how many items and how often.
+  const more = h(
+    "div",
+    { class: "ks-more", style: "display:contents" },
+    row(field(tx("Language field"), f.language), field(tx("Language of items without one"), f.fallback, tx("Empty: the installation's language."))),
+    row(field(tx("Rank field"), f.rank, tx("Lower first. Empty: the order of the list.")), field(tx("Page field (optional)"), f.url, tx("The page people chose for it."))),
+    row(field(tx("ID field (optional)"), f.id), field(tx("Next page URL in the response"), f.nextPath, tx("Empty: one request."))),
+  );
+  const test = h("div", { class: "ks-test", style: "display:grid;gap:var(--space-3)" }, h("div", { class: "row" }, testBtn), out);
   const el = h(
     "fieldset",
     { class: "box" },
@@ -1072,23 +1129,19 @@ function feedSettings(s, currentUrl) {
     h("p", { class: "muted small", style: "margin:0", text: tx("At most 100 items are read, by rank. An item shows only while the assistant's sources answer it. A feed that fails or answers an empty list keeps its last items for 7 days.") }),
     field(tx("Headers (JSON, stored encrypted)"), f.headers, headersHint(c, tx("For example an access key. Never shown again after saving."))),
     row(field(tx("Items path"), f.itemsPath, tx("Empty: the response is the list itself.")), field(tx("Text field"), f.text, tx("The phrase visitors see."))),
-    // Filled in for a content_feed feed: folded.
-    (fold = advanced(
-      row(field(tx("Language field"), f.language), field(tx("Language of items without one"), f.fallback, tx("Empty: the installation's language."))),
-      row(field(tx("Rank field"), f.rank, tx("Lower first. Empty: the order of the list.")), field(tx("Page field (optional)"), f.url, tx("The page people chose for it."))),
-      row(field(tx("ID field (optional)"), f.id), field(tx("Next page URL in the response"), f.nextPath, tx("Empty: one request."))),
-    )),
-    h("div", { class: "row" }, testBtn),
-    out,
   );
   return {
     el,
     value,
-    /** Its «Advanced settings»: the source's own (how many items, how often) join it, so a form has one. */
-    more: fold.lastChild,
+    /** Its folded settings, for the form's «Advanced settings» after how many items and how often. */
+    more,
+    /** Its test, for the form to put after «Advanced settings». */
+    test,
     /** Shown (and its required field enforced) only for feeds. */
     show(on) {
       el.hidden = !on;
+      more.hidden = !on;
+      test.hidden = !on;
       f.text.required = on;
     },
   };

@@ -1,0 +1,275 @@
+// The #257 review's fixes in Operator hours, Knowledge, Channels, Quick setup and Conversations (1.0.55): real labels
+// instead of placeholders; times in the 24-hour clock whatever the browser's language, and the time zone picked from a
+// list; how many pages or items and how often in the same place for every kind of source; options short enough not to
+// be cut on a phone; one question per step; «(optional)» only in a label; no native ▸ disclosure; a list row's main
+// action and «⋯» on a narrower screen; a channel's name in two lines at most. Operator hours are answered here
+// (page.route): nothing changes the server's schedule, which other specs use.
+import { expect, openPage, seed, signIn, test } from "./helpers.js";
+
+const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
+const shownPage = (page) => page.locator("section.page:not(.pending)");
+
+/** A source made through the API, deleted at the end (`made`). */
+async function source(page, made, data) {
+  const res = await page.request.post("/v1/admin/sources", { headers: auth(), data: { access: ["public"], maxPages: 1, url: null, ...data } });
+  expect(res.ok(), await res.text()).toBe(true);
+  const { id } = await res.json();
+  made.push(id);
+  return id;
+}
+
+/** Operator hours as the page reads them, answered here; `put` gets each body the page saves. */
+async function stubHours(page, hours, put = () => {}) {
+  await page.route("**/v1/admin/operator-hours", async (route) => {
+    if (route.request().method() === "PUT") {
+      const body = route.request().postDataJSON();
+      put(body);
+      return route.fulfill({ json: { hours: body.hours, status: null } });
+    }
+    return route.fulfill({ json: { hours, status: null } });
+  });
+}
+
+const WEEK = { mon: [{ from: "08:50", to: "13:00" }, { from: "14:00", to: "24:00" }], tue: [{ from: "09:00", to: "17:00" }], wed: [], thu: [], fri: [], sat: [], sun: [] };
+
+test("Operator hours: times in the 24-hour clock with midnight as 24:00, and the time zone from a list", async ({ page }) => {
+  const saved = [];
+  await stubHours(page, { timeZone: "Europe/Rome", weekly: WEEK, exceptions: [], outsideHours: "contact", message: null }, (b) => saved.push(b));
+  await signIn(page);
+  await openPage(page, "hours");
+  const monday = shownPage(page).locator(".hours-day").first();
+  // A list of times, not a time field that follows the browser's language (09:00 AM in an English one).
+  const times = monday.getByRole("combobox");
+  await expect(times).toHaveCount(4);
+  const shown = await times.evaluateAll((els) => els.map((el) => el.selectedOptions[0]?.textContent));
+  expect(shown).toEqual(["08:50", "13:00", "14:00", "24:00"]);
+  const options = await times.nth(1).locator("option").allTextContents();
+  for (const t of options) expect(t).toMatch(/^([01]\d|2[0-4]):[0-5]\d$/);
+  expect(options.at(-1)).toBe("24:00");
+  expect(options).toContain("17:45");
+  // A saved time between quarters stays in the start's list at its place.
+  const starts = await times.nth(0).locator("option").allTextContents();
+  expect(starts.indexOf("08:50")).toBe(starts.indexOf("08:45") + 1);
+  // The time zone: a list of the zones the browser knows, with their offset, the saved one chosen; its hint does not
+  // repeat the name.
+  const zone = shownPage(page).getByLabel("Time zone");
+  await expect(zone).toHaveJSProperty("tagName", "SELECT");
+  await expect(zone).toHaveValue("Europe/Rome");
+  expect(await zone.locator("option").count()).toBeGreaterThan(300);
+  await expect(zone.locator("option:checked")).toHaveText(/^Europe\/Rome \(UTC\+0[12]:00\)$/);
+  await expect(zone).not.toHaveAccessibleDescription(/Europe\/Rome/);
+  await zone.selectOption("America/New_York");
+  // Midnight goes back as the server's 24:00, the time between quarters as it was.
+  await times.nth(2).selectOption("15:00");
+  await shownPage(page).getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0].hours.timeZone).toBe("America/New_York");
+  expect(saved[0].hours.weekly.mon).toEqual([{ from: "08:50", to: "13:00" }, { from: "15:00", to: "24:00" }]);
+});
+
+test("Operator hours: a new schedule starts at 09:00–17:00, a new range asks for its times", async ({ page }) => {
+  await stubHours(page, null);
+  await signIn(page);
+  await openPage(page, "hours");
+  await shownPage(page).getByRole("radio", { name: /On a weekly schedule/ }).check();
+  const monday = shownPage(page).locator(".hours-day").first();
+  await expect(monday.getByRole("combobox").nth(0).locator("option:checked")).toHaveText("09:00");
+  await expect(monday.getByRole("combobox").nth(1).locator("option:checked")).toHaveText("17:00");
+  // The message outside hours: optional in its label, its hint without «Optional».
+  const message = shownPage(page).getByLabel("Message outside hours (optional)");
+  await expect(message).toBeVisible();
+  await expect(message).toHaveAccessibleDescription("Empty: a built-in text in the visitor's language.");
+  await expect(shownPage(page)).toContainText("end the day at 24:00");
+});
+
+test("Knowledge: Test search has labels, and an optional field is said so in its label", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "knowledge");
+  const card = shownPage(page).locator(".card", { has: page.getByRole("heading", { name: "Test search" }) });
+  await expect(card.getByLabel("Assistant", { exact: true })).toBeVisible();
+  await expect(card.getByLabel("Question", { exact: true })).toBeVisible();
+  await expect(card.getByLabel("Access groups (optional)", { exact: true })).toBeVisible();
+  // Every control named by a label on screen, not by a placeholder or an aria-label alone.
+  const unlabelled = await card.locator("input, select").evaluateAll((els) =>
+    els.filter((el) => !el.labels?.length && !(el.getAttribute("aria-labelledby") && document.getElementById(el.getAttribute("aria-labelledby").split(" ")[0])?.offsetParent)).map((el) => el.outerHTML.slice(0, 80)),
+  );
+  expect(unlabelled).toEqual([]);
+  const optional = await card.locator("[placeholder]").evaluateAll((els) => els.map((el) => el.placeholder).filter((p) => /optional/i.test(p)));
+  expect(optional).toEqual([]);
+});
+
+test("Knowledge: how many pages or items and how often are the first row of «Advanced settings» for every type", async ({ page }) => {
+  const made = [];
+  try {
+    const api = await source(page, made, { name: `Forms-c API ${Date.now()}`, type: "api", url: "https://forms-c.invalid/news", syncIntervalHours: null, config: { itemsPath: "data.items", fields: { title: "title", body: "body" }, bodyFormat: "text", pagination: { type: "none" } } });
+    const site = await source(page, made, { name: `Forms-c site ${Date.now()}`, type: "website", url: "https://forms-c.invalid/", syncIntervalHours: null });
+    await signIn(page);
+    await openPage(page, "knowledge");
+    /** The form's own «Advanced settings» holds both, in its first row. */
+    const firstRow = async (dialog, what) => {
+      const fold = dialog.locator("form > details.fm-more");
+      await expect(fold, what).toHaveCount(1);
+      await expect(fold, what).toBeVisible();
+      const first = fold.locator(".fm-more-body > :first-child");
+      await expect(first.locator('[name="maxPages"]'), what).toHaveCount(1);
+      await expect(first.locator('[name="syncIntervalHours"]'), what).toHaveCount(1);
+    };
+    await shownPage(page).getByRole("button", { name: "Add knowledge" }).click();
+    const add = page.locator("dialog[open]");
+    for (const type of ["website", "sitemap", "url", "api", "suggestions"]) {
+      await add.locator('select[name="type"]').selectOption(type);
+      await firstRow(add, `Add knowledge, ${type}`);
+    }
+    // An API's test after all it reads, the folded fields included.
+    await add.locator('select[name="type"]').selectOption("api");
+    const order = await add.locator("form").evaluate((form) => {
+      const kids = [...form.children].filter((el) => el.getClientRects().length);
+      return { fold: kids.findIndex((el) => el.matches("details.fm-more")), test: kids.findIndex((el) => el.querySelector("button")?.textContent === "Test the API") };
+    });
+    expect(order.test).toBeGreaterThan(order.fold);
+    await add.getByRole("button", { name: "Close" }).first().click();
+    for (const [name, what] of [[site, "a site"], [api, "an API source"]]) {
+      const label = (await (await page.request.get(`/v1/admin/sources/${name}`, { headers: auth() })).json()).name;
+      await shownPage(page).locator("tr", { hasText: label }).getByRole("button", { name: "Edit", exact: true }).or(shownPage(page).locator("tr", { hasText: label }).getByRole("button", { name: /^More actions/ })).first().click();
+      const item = page.getByRole("menuitem", { name: "Edit", exact: true });
+      if (await item.isVisible().catch(() => false)) await item.click();
+      const dialog = page.locator("dialog[open]");
+      await firstRow(dialog, `Edit ${what}`);
+      await dialog.getByRole("button", { name: "Close" }).first().click();
+      await expect(dialog).toHaveCount(0);
+    }
+  } finally {
+    for (const id of made) await page.request.delete(`/v1/admin/sources/${id}`, { headers: auth() });
+  }
+});
+
+test("Knowledge: a row keeps its main action and «⋯» on a narrower screen, and its error details use the console's disclosure", async ({ page }) => {
+  const made = [];
+  try {
+    const name = `Forms-c files ${Date.now()}`;
+    await source(page, made, { name, type: "manual" });
+    // A site that cannot be read: its row shows «Technical details».
+    const broken = `Forms-c broken ${Date.now()}`;
+    const id = await source(page, made, { name: broken, type: "website", url: "https://forms-c-broken.invalid/", syncIntervalHours: null });
+    await expect.poll(async () => (await (await page.request.get(`/v1/admin/sources/${id}`, { headers: auth() })).json()).status, { timeout: 30_000 }).toBe("failed");
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await signIn(page);
+    await openPage(page, "knowledge");
+    const row = shownPage(page).locator("tr", { hasText: name });
+    const actions = row.locator("td.row");
+    await expect(actions.locator(".btn:not(.row-more)")).toHaveText(["Documents"]);
+    await actions.getByRole("button", { name: /^More actions/ }).click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Edit", "Upload files", "Delete"]);
+    await page.keyboard.press("Escape");
+    // One line of buttons.
+    const tops = await actions.locator(".btn").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
+    // No native ▸ details: the chevron disclosure.
+    const brokenRow = shownPage(page).locator("tr", { hasText: broken });
+    await expect(brokenRow.locator("details")).toHaveCount(1);
+    await expect(brokenRow.locator("details.fm-more")).toHaveCount(1);
+    // On a wide screen every action is a button again.
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await expect(row.locator("td.row .btn:not(.row-more)")).toHaveText(["Documents", "Upload files", "Edit"]);
+  } finally {
+    for (const id of made) await page.request.delete(`/v1/admin/sources/${id}`, { headers: auth() });
+  }
+});
+
+test("Channels: short options with what they are in the hint, and the test message behind a button", async ({ page, request }) => {
+  const name = `Forms-c channel ${Date.now()}`;
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "en" } })).json();
+  try {
+    expect((await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider: "whatsapp", settings: {} } })).status()).toBe(200);
+    // A phone with larger text: no option of a list is wider than its box.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await signIn(page);
+    await openPage(page, "channels");
+    const cut = (root) =>
+      root.locator("select").evaluateAll((els) =>
+        els
+          .filter((el) => el.getClientRects().length)
+          .flatMap((el) => {
+            const cs = getComputedStyle(el);
+            const ctx = document.createElement("canvas").getContext("2d");
+            ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+            // The room for the text: the box less its padding and the arrow.
+            const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 20;
+            return [...el.options].filter((o) => ctx.measureText(o.textContent).width > room).map((o) => `${el.name}: ${o.textContent}`);
+          }),
+      );
+    await shownPage(page).getByRole("button", { name: "New channel" }).click();
+    const create = page.locator("dialog[open]");
+    expect(await cut(create)).toEqual([]);
+    await create.locator('select[name="provider"]').selectOption("whatsapp");
+    await expect(create.getByLabel("Channel")).toHaveAccessibleDescription(/Meta Cloud API/);
+    await create.getByRole("button", { name: "Close" }).first().click();
+    await expect(create).toHaveCount(0);
+    await page.locator("tr", { hasText: name }).getByRole("button", { name: "Set up" }).click();
+    const form = page.locator("dialog[open]");
+    await form.locator("details.fm-more > summary").first().click();
+    expect(await cut(form)).toEqual([]);
+    // No native ▸ disclosure; the test message's recipient shows when asked.
+    await expect(form.locator("details:not(.fm-more)")).toHaveCount(0);
+    const send = form.getByRole("button", { name: "Send a test message" });
+    await expect(send).toHaveAttribute("aria-expanded", "false");
+    await expect(form.locator('input[name="testTo"]')).toBeHidden();
+    await send.click();
+    await expect(send).toHaveAttribute("aria-expanded", "true");
+    await expect(form.locator('input[name="testTo"]')).toBeFocused();
+  } finally {
+    await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
+  }
+});
+
+test("Quick setup: each step asks its question once, the optional one in its label", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "assistants");
+  await page.getByRole("button", { name: "Quick setup" }).click();
+  const dialog = page.locator("dialog[open]");
+  await expect(dialog.getByLabel("Address of your website (optional)", { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("Name of the assistant", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("2. Address of your website (optional)")).toBeVisible();
+  // No heading over a label that says the same thing again.
+  const repeats = await dialog.locator("fieldset").evaluateAll((sets) =>
+    sets.flatMap((set) => {
+      const legend = (set.querySelector(":scope > legend")?.textContent ?? "").replace(/^\d+\.\s*/, "").trim().toLowerCase();
+      return [...set.querySelectorAll("label .fm-label")].map((l) => l.textContent.trim().toLowerCase()).filter((t) => legend && t.includes(legend.split(" ").at(-1)));
+    }),
+  );
+  expect(repeats).toEqual([]);
+  const hints = await dialog.locator(".hint").allTextContents();
+  expect(hints.filter((t) => /^optional/i.test(t.trim()))).toEqual([]);
+});
+
+test("Conversations: a long channel name takes two lines at most and shows whole on hover", async ({ page, request, baseURL }) => {
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const long = `Sito istituzionale del Comune di Esempio, sportello unico per le attività produttive ${Date.now()}`;
+  const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { name: long, assistantId: assistant.id, allowedOrigins: [baseURL] } })).json();
+  try {
+    await signIn(page);
+    await page.evaluate(async (widgetId) => {
+      const post = (path, body, token) =>
+        fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }).then((r) => r.json());
+      const { token } = await post("/v1/sessions", { widgetId, anonymousId: `e2e-forms-c-${Date.now()}` });
+      const conv = await post("/v1/conversations", {}, token);
+      const { run } = await post(`/v1/conversations/${conv.id}/runs`, { content: "Orari dello sportello?" }, token);
+      for (let i = 0; i < 100; i++) {
+        const { status } = await fetch(`/v1/runs/${run.id}`, { headers: { authorization: `Bearer ${token}` } }).then((x) => x.json());
+        if (status !== "queued" && status !== "running") return;
+        await new Promise((ok) => setTimeout(ok, 100));
+      }
+    }, widget.id);
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await openPage(page, "conversations");
+    const name = shownPage(page).locator("td span[title]", { hasText: "Sito istituzionale" }).first();
+    await expect(name).toHaveAttribute("title", long);
+    const lines = await name.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+    expect(lines).toBeLessThanOrEqual(2);
+  } finally {
+    await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
+  }
+});

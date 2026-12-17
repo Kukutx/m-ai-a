@@ -105,7 +105,8 @@ export async function conversations(main) {
           ? h("div", { class: "small muted ellipsis", dir: "auto", text: personText(c.channel) })
           : h("div", { class: "small muted ellipsis", title: c.subjectId, dir: "ltr" }, SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind, h("span", { class: "cv-id" }, " · ", h("span", { class: "mono", text: c.subjectId }))),
       ),
-      h("td", { "data-label": tx("Channel") }, fromText(src, c) ? h("span", { class: "row", style: "gap:6px;flex-wrap:nowrap" }, siteDot(c.widgetId), h("span", { class: "small", dir: "auto", text: fromText(src, c) })) : null),
+      // The channel's name in two lines at most, whole on hover (a narrow column would stack it word by word).
+      h("td", { "data-label": tx("Channel") }, fromText(src, c) ? h("span", { class: "row", style: "gap:6px;flex-wrap:nowrap" }, siteDot(c.widgetId), h("span", { class: "small clamp", style: "-webkit-line-clamp:2;min-width:0;overflow-wrap:anywhere", dir: "auto", title: fromText(src, c), text: fromText(src, c) })) : null),
       h("td", { "data-label": tx("Messages"), text: fmtNumber(c.messageCount) }),
       h("td", { class: "small", "data-label": tx("Last activity"), text: fmtDate(c.updatedAt) }),
       h(

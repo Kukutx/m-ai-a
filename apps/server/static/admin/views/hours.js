@@ -60,10 +60,65 @@ export function outsideHoursBanner(view, now = new Date()) {
   return h("p", { class: "notice warn", role: "status" }, text, " ", h("a", { href: "#/hours", text: tx("Operator hours") }));
 }
 
-/** An end at midnight: the server's "24:00", "00:00" in a time field (which stops at 23:59). */
+/** An end at midnight: the server's "24:00", "00:00" in the form's state (its list shows it as 24:00, timeSelect). */
 const shownEnd = (to) => (to === "24:00" ? "00:00" : to);
 const savedEnd = (to) => (to === "00:00" ? "24:00" : to);
 const copyRanges = (ranges) => ranges.map((r) => ({ from: r.from, to: r.to }));
+
+/** The day's times in quarter hours, 00:00 to 23:45. */
+const QUARTERS = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`);
+
+/**
+ * A start or an end of a range, picked from the day's quarter hours in the 24-hour clock, whatever the browser's
+ * language (a time field follows the browser's and shows 09:00 AM in an English one), as working hours are set in
+ * Google Calendar and Zendesk. An end runs from 00:15 to 24:00, midnight, which the form's state keeps as "00:00"
+ * (stateOf); a saved time between quarters (08:50) is kept in the list at its place.
+ */
+export function timeSelect(value, end, attrs) {
+  const minutes = (t) => (end && t === "00:00" ? 1440 : Number(t.slice(0, 2)) * 60 + Number(t.slice(3)));
+  const times = end ? [...QUARTERS.slice(1), "00:00"] : QUARTERS;
+  const list = value && !times.includes(value) ? [...times, value].sort((a, b) => minutes(a) - minutes(b)) : times;
+  const el = h(
+    "select",
+    { ...attrs, style: "width:auto" },
+    // A new range without a time yet: nothing chosen, and the form asks for it on saving.
+    value ? null : h("option", { value: "", text: "--:--" }),
+    list.map((t) => h("option", { value: t, text: end && t === "00:00" ? "24:00" : t })),
+  );
+  el.value = value ?? "";
+  return el;
+}
+
+/** A time zone's offset from UTC now, as "UTC+01:00" (UTC±00:00 for none). */
+function offsetOf(zone, at) {
+  try {
+    const name = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(at).find((p) => p.type === "timeZoneName")?.value ?? "";
+    return name === "GMT" ? "UTC±00:00" : name.replace(/^GMT/, "UTC");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The time zones the browser knows (IANA names), each with its offset now, the saved one kept even when the browser
+ * does not list it: a list to pick from (GitHub's and Google Calendar's time zone settings), searchable by typing its
+ * first letters, instead of a name to type.
+ */
+export function zoneSelect(value, attrs) {
+  const known = Intl.supportedValuesOf?.("timeZone") ?? [];
+  const zones = value && !known.includes(value) ? [...known, value].sort() : known;
+  const now = new Date();
+  const el = h(
+    "select",
+    attrs,
+    zones.map((z) => {
+      const offset = offsetOf(z, now);
+      return h("option", { value: z, text: offset ? `${z} (${offset})` : z });
+    }),
+  );
+  el.value = value;
+  return el;
+}
 
 /** The form's state from a saved schedule, or a starting one: Monday to Friday 9:00–17:00 in the browser's time zone. */
 export function stateOf(hours) {
@@ -113,8 +168,8 @@ function draw(main, view, savedNotice = false) {
     const redraw = (focusLast = false) => {
       box.replaceChildren(
         ...present(ranges.map((r, i) => {
-          const from = h("input", { type: "time", name: `${name}.${i}.from`, value: r.from, required: true, "aria-label": tx("{0}, range {1}: from", label, i + 1), "data-label": tx("{0}, range {1}: from", label, i + 1) });
-          const to = h("input", { type: "time", name: `${name}.${i}.to`, value: r.to, required: true, "aria-label": tx("{0}, range {1}: to", label, i + 1), "data-label": tx("{0}, range {1}: to", label, i + 1) });
+          const from = timeSelect(r.from, false, { name: `${name}.${i}.from`, required: true, "aria-label": tx("{0}, range {1}: from", label, i + 1), "data-label": tx("{0}, range {1}: from", label, i + 1) });
+          const to = timeSelect(r.to, true, { name: `${name}.${i}.to`, required: true, "aria-label": tx("{0}, range {1}: to", label, i + 1), "data-label": tx("{0}, range {1}: to", label, i + 1) });
           from.addEventListener("input", () => (r.from = from.value));
           to.addEventListener("input", () => (r.to = to.value));
           return h(
@@ -133,7 +188,7 @@ function draw(main, view, savedNotice = false) {
                     ranges.splice(i, 1);
                     redraw();
                     changed();
-                    box.querySelector("input, button")?.focus();
+                    box.querySelector("select, button")?.focus();
                   },
                 })
               : null,
@@ -156,7 +211,7 @@ function draw(main, view, savedNotice = false) {
           : null,
         ),
       );
-      if (focusLast) box.querySelectorAll("input[type=time]")[ranges.length * 2 - 2]?.focus();
+      if (focusLast) box.querySelectorAll("select")[ranges.length * 2 - 2]?.focus();
     };
     redraw();
     return { el: box, redraw };
@@ -191,7 +246,7 @@ function draw(main, view, savedNotice = false) {
           }),
         )
       : null,
-    h("p", { class: "muted small", style: "margin:0", text: tx("24-hour clock. An end at 00:00 is midnight: to stay open past midnight, end the day at 00:00 and start the next day at 00:00.") }),
+    h("p", { class: "muted small", style: "margin:0", text: tx("To stay open past midnight, end the day at 24:00 and start the next day at 00:00.") }),
   );
 
   // Special days (holidays, days with other hours).
@@ -265,10 +320,11 @@ function draw(main, view, savedNotice = false) {
   // Outside hours.
   const message = h("textarea", { name: "hours.message", rows: 3, maxlength: 1000, dir: "auto", value: s.message });
   message.addEventListener("input", () => (s.message = message.value));
+  // Optional, said in its label (GOV.UK); the hint says what an empty one gives.
   const messageField = field(
-    tx("Message outside hours"),
+    tx("Message outside hours (optional)"),
     message,
-    tx("Optional. Empty: a built-in text in the visitor's language."),
+    tx("Empty: a built-in text in the visitor's language."),
     tx("The built-in text says that nobody is available now and when the team is back. The contacts of the assistant's handoff settings follow the message."),
   );
   const outsideOption = (value, label, hint) => {
@@ -294,13 +350,13 @@ function draw(main, view, savedNotice = false) {
   );
 
   // Time zone.
-  const zone = h("input", { name: "hours.timeZone", value: s.timeZone, maxlength: 64, required: true, list: "hours-timezones" });
+  const zone = zoneSelect(s.timeZone, { name: "hours.timeZone", required: true });
   zone.addEventListener("input", () => (s.timeZone = zone.value));
-  // A time zone's name is short: its field is as wide as the name needs.
-  const zoneField = narrow(field(tx("Time zone"), zone, tx("Where the hours are, e.g. Europe/Rome. Changes of summer time are followed.")));
-  const zones = h("datalist", { id: "hours-timezones" }, (Intl.supportedValuesOf?.("timeZone") ?? []).map((z) => h("option", { value: z })));
+  // A time zone's name is short: its field is as wide as the name needs. The list shows the zone chosen: the hint
+  // says only what the name does not.
+  const zoneField = narrow(field(tx("Time zone"), zone, tx("Changes of summer time are followed.")));
 
-  const schedule = h("div", { class: "hours-schedule" }, zoneField, zones, days, exceptions, outside);
+  const schedule = h("div", { class: "hours-schedule" }, zoneField, days, exceptions, outside);
   const modeOption = (always, label, hint) => {
     const input = h("input", { type: "radio", name: "hours-mode", value: always ? "always" : "schedule", checked: s.always === always });
     input.addEventListener("change", () => {
