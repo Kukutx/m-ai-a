@@ -139,6 +139,12 @@ test("tries an unsaved assistant change in the preview", async ({ page }) => {
   await expect(dialog.locator(".pv-log .bubble")).toHaveCount(0);
 });
 
+/**
+ * A test server's port: the one the environment gives (m2 hands each *_PORT a port of the job's own block, so a server
+ * here never lands in another job's), or any free one.
+ */
+const testPort = (value) => Number(value ?? 0);
+
 /** GET or PATCH through the admin API with the signed-in session's key, from the page. */
 const adminApi = (page, method, path, body) =>
   page.evaluate(
@@ -1137,7 +1143,7 @@ test("accepts a shorter API list after showing what it removes", async ({ page, 
   let list = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, name: `Delibera ${i + 1}`, text: `Testo della delibera numero ${i + 1}, pubblicata all'albo.` }));
   let delay = 0;
   const testApi = createServer((_, res) => setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: list })), delay));
-  await new Promise((resolve) => testApi.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => testApi.listen(testPort(process.env.CONSOLE_API_SHRINK_TEST_PORT), "127.0.0.1", resolve));
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const name = `Albo API ${Date.now()}`;
   const read = async (id) => (await request.get(`/v1/admin/sources/${id}`, { headers })).json();
@@ -1285,7 +1291,7 @@ test("counts a refused API list in the singular and the plural, in the console's
   const lists = {};
   const decisions = (n, from = 1) => Array.from({ length: n }, (_, i) => ({ id: from + i, name: `Delibera ${from + i}`, text: `Testo della delibera numero ${from + i}, pubblicata all'albo.` }));
   const testApi = createServer((req, res) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: lists[req.url.slice(1)] ?? [] })));
-  await new Promise((resolve) => testApi.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => testApi.listen(testPort(process.env.CONSOLE_API_COUNTS_TEST_PORT), "127.0.0.1", resolve));
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const read = async (id) => (await request.get(`/v1/admin/sources/${id}`, { headers })).json();
   const synced = async (id) => {
@@ -1404,7 +1410,7 @@ test("words a sitemap's shorter list and a read stopped at the page limit in the
     if (req.url === "/servizi/anagrafe") return html("Anagrafe", "<p>Carta d'identità, residenza e certificati: orari e documenti.</p>");
     res.writeHead(404).end();
   });
-  await new Promise((resolve) => site.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => site.listen(testPort(process.env.CONSOLE_SITE_TEST_PORT), "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${site.address().port}`;
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const read = async (id) => (await request.get(`/v1/admin/sources/${id}`, { headers })).json();
