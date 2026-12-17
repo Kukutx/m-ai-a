@@ -85,6 +85,9 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
   });
   const [hiddenLater, setHiddenLater] = React.useState<PiiKind[]>([]);
   const hidden = [...new Set([...(shown.data?.masked ?? []), ...hiddenLater])];
+  /** More details than the server compares: every one was hidden, whoever wrote it. */
+  const [everyLater, setEveryLater] = React.useState(false);
+  const everyDetail = Boolean(shown.data?.everyDetail) || everyLater;
   /** The conversation was too long to read in full: what was not read is not hidden either. */
   const [partialLater, setPartialLater] = React.useState(false);
   const partial = Boolean(shown.data?.partial) || partialLater;
@@ -205,6 +208,7 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
             setQuestion(maskedText(t, check.texts[0]));
             setAnswer(maskedText(t, check.texts[1]));
             setHiddenLater((was) => [...new Set([...was, ...check.masked])]);
+            if (check.everyDetail) setEveryLater(true);
           }
           setSaving(false);
           setNoteToFocus(check.masked.length ? "hidden" : grown ? "partial" : "unchecked");
@@ -350,8 +354,9 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
               {hidden.length ? (
                 <p ref={hiddenNote} tabIndex={-1} role="status" className="flex items-start gap-2 text-sm outline-none">
                   <EyeOff aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                  {/* A tax code or a card number is hidden whoever wrote it (a picture the assistant read, say): no reason given. */}
-                  {hidden.some((k) => k === "taxId" || k === "card")
+                  {/* A tax code or a card number is hidden whoever wrote it (a picture the assistant read, say), and so is every
+                      detail of texts that hold many: no reason given. */}
+                  {everyDetail || hidden.some((k) => k === "taxId" || k === "card")
                     ? t("Hidden: {0}. It stays hidden when saved.", listOf(lang, hidden.map((k) => maskedText(t, MARKER[k]))))
                     : t("Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.", listOf(lang, hidden.map((k) => maskedText(t, MARKER[k]))))}
                 </p>

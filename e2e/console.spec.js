@@ -1209,6 +1209,29 @@ test("Insights' answers rated not helpful get «Correct this answer» by a conve
   await expect(dialog.getByText(NOT_CHECKED)).toBeHidden();
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toHaveCount(0);
+  // Texts with more details than the server compares (`everyDetail`): every one hidden, whoever wrote it, so no reason
+  // given; also when it is found at Save, which then stops and saves nothing.
+  for (const atOpen of [true, false]) {
+    let calls = 0;
+    await page.route("**/without-visitor-data", async (route) => {
+      const res = await route.fetch();
+      const real = await res.json();
+      const every = atOpen || ++calls > 1;
+      await route.fulfill({ response: res, json: every ? { ...real, texts: real.texts.map(() => "[email]"), masked: ["email"], everyDetail: true } : real });
+    });
+    await row(`Nothing found ${tag}`).getByRole("button", { name: "Correct this answer" }).click();
+    if (!atOpen) {
+      await dialog.getByRole("textbox", { name: /^Answer/ }).fill("From 9 to 12.");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    }
+    await expect(dialog.getByText("Hidden: [e-mail hidden]. It stays hidden when saved."), String(atOpen)).toBeVisible();
+    await expect(dialog.getByText(/wrote it about themselves/)).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    // The typed answer is unsaved: closing asks first.
+    if (!atOpen) await page.locator("dialog[open]").last().getByRole("button", { name: "Leave without saving" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.unroute("**/without-visitor-data");
+  }
 });
 
 test("creates a knowledge source and finds it in the list", async ({ page }) => {

@@ -269,6 +269,8 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   // What the visitor wrote about themselves, hidden before the fields are shown.
   if (shown) [question, answer] = shown.texts.map(maskedText);
   const hidden = new Set(shown?.masked ?? []);
+  // More details than the server compares: every one was hidden, whoever wrote it.
+  let everyDetail = Boolean(shown?.everyDetail);
   const answerSources = sources.filter((s) => s.type === "answers");
   const pick = h(
     "select",
@@ -292,8 +294,9 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   const showHidden = () => {
     hiddenNote.hidden = !hidden.size;
     const names = new Intl.ListFormat(LANG, { type: "conjunction" }).format([...hidden].map((k) => maskedText(MARKER[k])));
-    // A tax code or a card number is hidden whoever wrote it (a picture the assistant read, say): no reason given.
-    hiddenNote.textContent = hidden.has("taxId") || hidden.has("card")
+    // A tax code or a card number is hidden whoever wrote it (a picture the assistant read, say), and so is every detail
+    // of texts that hold many: no reason given.
+    hiddenNote.textContent = everyDetail || hidden.has("taxId") || hidden.has("card")
       ? tx("Hidden: {0}. It stays hidden when saved.", names)
       : tx("Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.", names);
   };
@@ -395,6 +398,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
                 if (check.masked.length) {
                   [f.question.value, f.answer.value] = check.texts.map(maskedText);
                   for (const k of check.masked) hidden.add(k);
+                  if (check.everyDetail) everyDetail = true;
                   showHidden();
                   showMark();
                 }

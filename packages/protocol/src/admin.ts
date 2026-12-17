@@ -4227,13 +4227,15 @@ export type PiiKind = z.infer<typeof PiiKind>;
 /**
  * The texts, in order, with what the visitor wrote about themselves masked ("[email]", "[phone]"…), and the kinds masked.
  * `partial`: the conversation was too long to read in full (its last files were not read). `unchecked`: what the
- * assistant read that cannot be compared: `images` the visitor sent, results of `actions` and MCP tools.
+ * assistant read that cannot be compared: `images` the visitor sent, results of `actions` and MCP tools. `everyDetail`:
+ * the texts held more than 20 details, and every one was masked, whoever wrote it.
  */
 export const VisitorDataMasked = z.object({
   texts: z.array(z.string()),
   masked: z.array(PiiKind),
   partial: z.boolean(),
   unchecked: z.array(z.enum(["images", "actions"])),
+  everyDetail: z.boolean(),
 });
 export type VisitorDataMasked = z.infer<typeof VisitorDataMasked>;
 export const EvalCasePatch = z.object(EvalCaseFields).partial();

@@ -204,6 +204,18 @@ describe("saving a verified answer from another page", () => {
     show(<VerifyAnswerDialog question="My tax code?" answer="It is RSSMRA80A00H501U." conversationId="conv_1" onClose={() => {}} />);
     expect(await screen.findByText("Hidden: [e-mail hidden] and [tax ID hidden]. It stays hidden when saved.")).toBeTruthy();
     expect(screen.queryByText(/wrote it about themselves/)).toBeNull();
+    // Texts with more details than are compared: every one hidden, whoever wrote it; also when found at Save.
+    for (const atOpen of [true, false]) {
+      cleanup();
+      const puts: Record<string, unknown>[] = [];
+      let calls = 0;
+      serve({ puts, hide: (texts) => (atOpen || ++calls > 1 ? { texts: texts.map(() => "[email], [phone]"), masked: ["email", "phone"], everyDetail: true } : { texts, masked: [] }) });
+      show(<VerifyAnswerDialog question="Numbers?" answer="Many numbers." conversationId="conv_1" onClose={() => {}} />);
+      await screen.findByLabelText("Question");
+      if (!atOpen) save();
+      expect(await screen.findByText("Hidden: [e-mail hidden] and [phone number hidden]. It stays hidden when saved."), String(atOpen)).toBeTruthy();
+      expect(puts).toEqual([]);
+    }
   });
 
   it("says what a save that failed halfway saved and what not; saving again finishes it without repeating a step", async () => {
@@ -304,7 +316,7 @@ function serve(o: {
   answers?: () => unknown[];
   assistants?: { id: string; name: string; sourceIds: string[] }[];
   sets?: { id: string; name: string }[];
-  hide?: (texts: string[]) => { texts: string[]; masked: string[]; partial?: boolean; unchecked?: string[] };
+  hide?: (texts: string[]) => { texts: string[]; masked: string[]; partial?: boolean; unchecked?: string[]; everyDetail?: boolean };
   use?: (id: string) => unknown;
   cases?: unknown[];
   refusePut?: boolean;
@@ -321,7 +333,7 @@ function serve(o: {
       saved = { id: "ans_new", sourceId: "src_1", revision: 1, documentId: "doc_1", ...saved, ...opts.body, ...(opts.body!.id ? {} : { id: saved?.id ?? "ans_new" }) };
       return saved;
     }
-    if (path === "/v1/admin/conversations/conv_1/without-visitor-data") return { partial: false, unchecked: [], ...o.hide!(opts.body!.texts as string[]) };
+    if (path === "/v1/admin/conversations/conv_1/without-visitor-data") return { partial: false, unchecked: [], everyDetail: false, ...o.hide!(opts.body!.texts as string[]) };
     const use = /^\/v1\/admin\/assistants\/([^/]+)\/sources$/.exec(path);
     if (use && opts.method === "POST") return o.use!(use[1]!);
     if (path === "/v1/admin/evals/set_1/cases" && opts.method === "POST") return void o.cases!.push(...(opts.body!.cases as unknown[]));

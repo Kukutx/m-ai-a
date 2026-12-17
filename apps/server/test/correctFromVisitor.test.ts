@@ -191,10 +191,11 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
       const r = await call(tokens.editor!, "POST", `/conversations/${known}/without-visitor-data`, { texts });
       expect(r).toEqual(await call(tokens.editor!, "POST", `/conversations/${unknown}/without-visitor-data`, { texts }));
       expect(r.texts.join()).not.toMatch(/\d{4}/);
+      expect(r.everyDetail).toBe(true);
     }
     // Fewer, and the visitor's are told apart (written where the masking takes them for references, too).
     const few = { texts: ["pratica 0000004320, pratica 0000004321", "+39 000 000 4321"] };
-    expect((await call(tokens.editor!, "POST", `/conversations/${known}/without-visitor-data`, few)).texts).toEqual(["pratica 0000004320, pratica [phone]", "[phone]"]);
+    expect(await call(tokens.editor!, "POST", `/conversations/${known}/without-visitor-data`, few)).toMatchObject({ texts: ["pratica 0000004320, pratica [phone]", "[phone]"], everyDetail: false });
     // The question and the answer count together.
     const split = { texts: [Array.from({ length: 11 }, (_, i) => `pratica 000000${4315 + i}`).join(", "), "pratica 0000004300, ".repeat(10)] };
     expect(await call(tokens.editor!, "POST", `/conversations/${known}/without-visitor-data`, split)).toEqual(
@@ -470,7 +471,7 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     const big = `${"Modulo. ".repeat(3000)} far.in.file@example.net`;
     const conv = await signedIn({ subject: `user:${newId("sub")}`, files: ["First: near.in.file@example.net", big] });
     const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: ["near.in.file@example.net, far.in.file@example.net"] });
-    expect(r).toEqual({ texts: ["[email], [email]"], masked: ["email"], partial: false, unchecked: [] });
+    expect(r).toEqual({ texts: ["[email], [email]"], masked: ["email"], partial: false, unchecked: [], everyDetail: false });
   });
 
   it("reads what the assistant knows of the visitor before their files, and says when a long conversation was not read in full", async () => {
@@ -499,7 +500,7 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
       await sql`INSERT INTO attachments ${sql({ id: newId("att"), tenant_id: tenantId, conversation_id: conv, media_type: "text/plain", name: null, size: 1, data: Buffer.from("x"), text, created_at: new Date(Date.now() - 60_000 + i * 1000) })}`;
     }
     const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: ["Nothing to hide."] });
-    expect(r).toEqual({ texts: ["Nothing to hide."], masked: [], partial: true, unchecked: [] });
+    expect(r).toEqual({ texts: ["Nothing to hide."], masked: [], partial: true, unchecked: [], everyDetail: false });
   });
 
   it("masks a tax code or a card number read from a picture, and says the assistant read pictures or results of actions", async () => {
@@ -508,7 +509,7 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     await sql`INSERT INTO attachments ${sql({ id: newId("att"), tenant_id: tenantId, conversation_id: pictured, media_type: "image/png", name: "tessera.png", size: 1, data: Buffer.from("x"), text: null })}`;
     const reply = "Il suo codice fiscale è RSSMRA80A00H501U; la carta 4111 1111 1111 1111.";
     const r = await call(tokens.editor!, "POST", `/conversations/${pictured}/without-visitor-data`, { texts: ["Il mio codice fiscale?", reply] });
-    expect(r).toEqual({ texts: ["Il mio codice fiscale?", "Il suo codice fiscale è [tax id]; la carta [card]."], masked: ["taxId", "card"], partial: false, unchecked: ["images"] });
+    expect(r).toEqual({ texts: ["Il mio codice fiscale?", "Il suo codice fiscale è [tax id]; la carta [card]."], masked: ["taxId", "card"], partial: false, unchecked: ["images"], everyDetail: false });
     const source = (await admin("POST", "/sources", { name: "Answers from pictures", type: "answers" }, 201)).id;
     const saved = await call(tokens.editor!, "PUT", `/sources/${source}/answers`, { question: "Il mio codice fiscale?", answer: reply, conversationId: pictured });
     expect(saved.answer).toBe("Il suo codice fiscale è [tax id]; la carta [card].");
@@ -592,7 +593,7 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     const texts = ["We write to first.cached@example.net and second.cached@example.net."];
     for (let i = 0; i < 2; i++) {
       expect(await admin("POST", `/conversations/${conv}/without-visitor-data`, { texts })).toEqual({
-        texts: ["We write to [email] and second.cached@example.net."], masked: ["email"], partial: false, unchecked: ["images"],
+        texts: ["We write to [email] and second.cached@example.net."], masked: ["email"], partial: false, unchecked: ["images"], everyDetail: false,
       });
     }
     expect(detailsCache.size).toBe(1);

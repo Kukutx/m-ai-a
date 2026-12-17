@@ -534,7 +534,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "what is remembered about them) masked as `[email]`, `[phone]`…, also when written with other spaces, dashes, full-width or invisible characters or the " +
         "digits of another script, and the kinds masked; a tax code or a card number is masked whoever wrote it. The organisation's own public contacts stay, " +
         `such as an office's phone number from the knowledge. With more than ${MAX_COMPARED} details in the texts, every one is masked, and every other number ` +
-        "of six or more digits that is not a date. `partial`: the conversation was too long to read in full; `unchecked`: the assistant also read pictures or " +
+        "of six or more digits that is not a date (`everyDetail`). `partial`: the conversation was too long to read in full; `unchecked`: the assistant also read pictures or " +
         "results of actions and MCP tools, which cannot be compared. Saving with `conversationId` masks the same way. Needs `knowledge:write`, as saving the " +
         `answer does; up to ${VISITOR_DATA_CHECKS_PER_MINUTE} a minute per person, counted with the verified answers and test cases saved with a ` +
         "`conversationId`, then 429 `rate_limited` with `Retry-After`.",

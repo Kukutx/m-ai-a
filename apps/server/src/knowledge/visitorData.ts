@@ -241,13 +241,14 @@ function everyDetailMasked(text: string): { text: string; masked: PiiKind[]; cou
 
 /**
  * The texts of one check, each without the visitor's details (withoutVisitorData), and the kinds masked; when they hold
- * more than MAX_COMPARED details in all, each with every detail masked (everyDetailMasked): what is masked then is the
- * same whoever the visitor is.
+ * more than MAX_COMPARED details in all, each with every detail masked (everyDetailMasked, `everyDetail`): what is
+ * masked then is the same whoever the visitor is.
  */
-export function withoutVisitorDataIn(texts: readonly string[], d: VisitorDetails): { texts: string[]; masked: PiiKind[] } {
+export function withoutVisitorDataIn(texts: readonly string[], d: VisitorDetails): { texts: string[]; masked: PiiKind[]; everyDetail: boolean } {
   const all = texts.map(everyDetailMasked);
-  const out = all.reduce((n, x) => n + x.count, 0) > MAX_COMPARED ? all : texts.map((t) => withoutVisitorData(t, d));
-  return { texts: out.map((o) => o.text), masked: [...new Set(out.flatMap((o) => o.masked))] };
+  const everyDetail = all.reduce((n, x) => n + x.count, 0) > MAX_COMPARED;
+  const out = everyDetail ? all : texts.map((t) => withoutVisitorData(t, d));
+  return { texts: out.map((o) => o.text), masked: [...new Set(out.flatMap((o) => o.masked))], everyDetail };
 }
 
 /**
