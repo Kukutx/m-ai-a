@@ -159,7 +159,7 @@ describe("Insights: the dialogs' words", () => {
     expect(description()).toBe("La domanda compare nella schermata iniziale della chat.");
     // What saving masks, under the field where it is read while writing; «email» whole, never broken at a hyphen.
     const hint = dialog.querySelector(`[id="${within(dialog).getByRole("textbox", { name: "Domanda suggerita" }).id}-hint"]`);
-    expect(hint?.textContent).toMatch(/^I dati personali, come indirizzi email e numeri di telefono, vengono mascherati al salvataggio\. /);
+    expect(hint?.textContent).toMatch(/^Email e numeri di telefono vengono mascherati al salvataggio\. /);
     expect(within(dialog).getByText("Ancora nessuna domanda suggerita.")).toBeTruthy();
     expect(dialog.textContent).not.toMatch(/questa lingua/);
     fireEvent.change(within(dialog).getByRole("combobox", { name: "Assistente" }), { target: { value: "a2" } });

@@ -287,7 +287,7 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
               // comes and goes (the live region stays, empty, once the text is the team's).
               hint={
                 <>
-                  {t("Personal data such as email addresses and phone numbers is masked when saved.")}{" "}
+                  {t("Email addresses and phone numbers are masked when saved.")}{" "}
                   <span role="status">{visitors ? t("A visitor's words: rewrite them as the team would ask.") : null}</span>
                 </>
               }

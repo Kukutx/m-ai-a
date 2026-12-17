@@ -100,10 +100,10 @@ describe("Insights: adding a question to the suggested ones", () => {
     // Under the field, read while writing: what saving masks, and the visitor's words while the text is theirs. The
     // description above says only where the question goes.
     const field = within(dialog).getByRole("textbox", { name: "Suggested question" });
-    expect(described(field)).toContain("Personal data such as email addresses and phone numbers is masked when saved. A visitor's words: rewrite them as the team would ask.");
+    expect(described(field)).toContain("Email addresses and phone numbers are masked when saved. A visitor's words: rewrite them as the team would ask.");
     expect(dialog.querySelector('[data-slot="dialog-description"]')!.textContent).toBe("The question shows on the chat's start screen, in the language chosen.");
     fireEvent.change(field, { target: { value: "Can I renew my identity card on the website?" } });
-    expect(described(field)).toContain("Personal data such as email addresses and phone numbers is masked when saved. ");
+    expect(described(field)).toContain("Email addresses and phone numbers are masked when saved. ");
   });
 
   it("gives the assistant the whole row when it has no other language", async () => {
