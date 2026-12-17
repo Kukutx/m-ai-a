@@ -5,7 +5,8 @@
  * A confirmation's question and the rest of its message: the first sentence that asks («Eliminare il widget "X"?»,
  * «删除聊天组件“X”？») becomes the title, the sentences around it the line under it. No question: no title.
  * A full stop ends a sentence only before a space (so «1.0.43» or «example.com» stay whole); Chinese and Japanese
- * punctuation ends one as it is.
+ * punctuation ends one as it is. The sentences before and after the question join with a space, except after Chinese
+ * and Japanese punctuation, where sentences follow each other without one (docs/console-texts.md, rule 13).
  */
 export function splitQuestion(message) {
   const text = String(message ?? "");
@@ -16,7 +17,8 @@ export function splitQuestion(message) {
   let start = 0;
   for (const e of text.slice(0, q.index).matchAll(ends)) start = e.index + e[0].length;
   const end = q.index + q[0].length;
-  const rest = `${text.slice(0, start)} ${text.slice(end)}`.replace(/\s+/g, " ").trim();
+  const before = text.slice(0, start).trim();
+  const rest = `${before}${/[。！？；：]$/u.test(before) ? "" : " "}${text.slice(end).trim()}`.replace(/\s+/g, " ").trim();
   return { title: text.slice(start, end).trim(), rest };
 }
 
@@ -84,6 +86,12 @@ export function groupsProblem(groups, kept = []) {
   const reserved = list.find((t) => (t === EVERYONE || t === SIGNED_IN) && !kept.includes(t));
   return reserved ? { reason: "reserved", name: reserved } : null;
 }
+
+/**
+ * Names as one list in a sentence, each in quotes, so long names do not run together: `quote` puts one in the
+ * language's quotes (the console's tx("“{0}”")): «A» e «B», “A” and “B”, “A”和“B”.
+ */
+export const nameList = (names, lang, quote) => new Intl.ListFormat(lang, { type: "conjunction" }).format((names ?? []).map((n) => quote(String(n))));
 
 /**
  * A confirmation's question and the rest, from its translated template and the values that fill it: split as written,
