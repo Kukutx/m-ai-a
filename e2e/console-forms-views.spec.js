@@ -79,7 +79,8 @@ async function everyCategory(dialog, what) {
     await tab.click();
     await expect(tab).toHaveAttribute("aria-selected", "true");
     const name = `${what} › ${(await tab.innerText()).split("\n")[0].trim()}`;
-    const panel = dialog.getByRole("tabpanel");
+    // The category on screen (its texts have tab panels of their own, per language).
+    const panel = dialog.locator(".sf-panel:visible");
     const folds = panel.locator("details.fm-more");
     const n = await folds.count();
     expect.soft(n, `${name}: one «Advanced settings» at most`).toBeLessThanOrEqual(1);

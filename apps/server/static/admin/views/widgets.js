@@ -65,7 +65,8 @@ export async function widgets(main) {
                   h("td", { class: "small", "data-label": tx("Allowed websites") }, w.allowedOrigins.length ? address(w.allowedOrigins.join(", ")) : h("span", { class: "badge bad", text: tx("none (blocked everywhere)") })),
                   h(
                     "td",
-                    { class: "row" },
+                    // One line of actions (admin.css td.row.one-line), the other columns wrapping first.
+                    { class: "row one-line" },
                     h("button", { class: "btn", type: "button", onclick: opener((e, signal) => showSnippet(w, signal), forms), text: tx("Embed") }),
                     h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(w, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
                     canWrite ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w)) : null,
@@ -128,7 +129,13 @@ function widgetId(w) {
   const copy = copyButton(w.id);
   copy.classList.add("small");
   copy.setAttribute("aria-label", tx("Copy the ID of {0}", w.name));
-  return h("div", { class: "muted small", style: "display:flex;align-items:center;gap:6px;min-width:0" }, h("span", { class: "mono ellipsis", title: w.id, text: w.id }), copy);
+  // The id gives the column no width of its own (width 0, then the room left beside Copy): the name decides it.
+  return h(
+    "div",
+    { class: "muted small", style: "display:flex;align-items:center;gap:6px;min-width:0" },
+    h("span", { class: "mono ellipsis", title: w.id, text: w.id, style: "flex:1 1 0;width:0;max-width:none" }),
+    copy,
+  );
 }
 
 /**

@@ -126,7 +126,7 @@ test("a link opens the widget on a category; every hint shows whole, its details
   await expect(storage).toHaveAccessibleDescription("Only in the open tab: for shared computers.");
   const details = dialog.getByText("The conversation is forgotten when the visitor closes the tab", { exact: false });
   await expect(details).toBeHidden();
-  await dialog.locator("label", { has: storage }).locator(".label-line").getByRole("button", { name: "Read more" }).click();
+  await storage.locator("xpath=ancestor::label[1]").locator(".label-line").getByRole("button", { name: "Read more" }).click();
   await expect(details).toBeVisible();
   // Elsewhere the same: no hint cut to one line; the «?» after a label opens the details.
   await category(dialog, "Button and hint").click();
