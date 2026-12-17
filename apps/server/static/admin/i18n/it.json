@@ -2889,6 +2889,8 @@
 "After this time without activity, the chat opens with a new conversation.": "Dopo questo tempo senza attività, la chat si apre con una nuova conversazione.",
 "Enter at least one group name.": "Inserisci almeno il nome di un gruppo.",
 "\"{0}\" is not a group name: choose one of the options above.": "«{0}» non è il nome di un gruppo: scegli una delle opzioni sopra.",
-"Close without copying? It is not shown again.": "Chiudere senza copiare? Non sarà più visibile.",
-"Close anyway": "Chiudi comunque"
+"Close anyway": "Chiudi comunque",
+"Close without copying the key? It is not shown again.": "Chiudere senza copiare la chiave? Non verrà più mostrata.",
+"Close without copying the signing secret? It is not shown again.": "Chiudere senza copiare il segreto di firma? Non verrà più mostrato.",
+"Close without copying the identity secret? Only sites that tell the assistant who is signed in need it; Rotate secret in Widgets makes a new one.": "Chiudere senza copiare il segreto di identità? Serve solo ai siti che dicono all'assistente chi ha effettuato l'accesso; «Rigenera il segreto» in Widget ne crea uno nuovo."
 }

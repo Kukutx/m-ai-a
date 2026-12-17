@@ -188,20 +188,24 @@ function newKeyDialog(reload) {
             const r = await api("POST", "/keys", { name: name.value.trim(), scopes: [scope.value], access: mcp ? access.tags() : ["public"] });
             saved();
             // The form gives way to the secret: it is never shown again once the dialog closes.
+            const secret = secretBox(r.key, {
+              title: tx("API key (shown once)"),
+              close: tx("Close without copying the key? It is not shown again."),
+              text: mcp
+                ? tx("Copy it now into the MCP settings of your AI tool. Whoever has it can read the knowledge this key may read.")
+                : tx("Copy it now and keep it somewhere safe, such as a password manager. Whoever has it can change everything in this console."),
+            });
             form.replaceWith(
               h(
                 "div",
                 {},
                 h("p", { text: tx("Key \"{0}\" created.", r.apiKey?.name ?? name.value.trim()) }),
-                secretBox(r.key, {
-                  title: tx("API key (shown once)"),
-                  text: mcp
-                    ? tx("Copy it now into the MCP settings of your AI tool. Whoever has it can read the knowledge this key may read.")
-                    : tx("Copy it now and keep it somewhere safe, such as a password manager. Whoever has it can change everything in this console."),
-                }),
+                secret,
                 h("div", { class: "row end form-actions" }, h("button", { class: "btn primary", type: "button", text: tx("Done"), onclick: () => dlg.close() })),
               ),
             );
+            // Create is gone with the form: the focus goes to the next step, Copy.
+            secret.querySelector("button").focus();
             await reload();
             announce(tx("Key created. Copy it now: it is shown only once."));
           } catch (err) {

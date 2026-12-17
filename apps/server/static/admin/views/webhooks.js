@@ -133,6 +133,7 @@ export async function webhooks(main) {
 const signingSecretBox = (secret) =>
   secretBox(secret, {
     title: tx("Signing secret (shown once)"),
+    close: tx("Close without copying the signing secret? It is not shown again."),
     text: tx("Your endpoint uses it to check that each delivery really comes from this server (Standard Webhooks signature). Store it with the endpoint's settings, never in browser code."),
   });
 
@@ -168,11 +169,10 @@ function webhookForm(w) {
           try {
             const r = await api(w ? "PATCH" : "POST", w ? `/webhooks/${w.id}` : "/webhooks", body);
             if (w) return dlg.close(), route();
-            form.replaceChildren(
-              h("p", { text: tx("Webhook created.") }),
-              signingSecretBox(r.secret),
-              h("button", { class: "btn", type: "button", text: tx("Done"), onclick: () => (dlg.close(), route()) }),
-            );
+            const secret = signingSecretBox(r.secret);
+            form.replaceChildren(h("p", { text: tx("Webhook created.") }), secret, h("button", { class: "btn", type: "button", text: tx("Done"), onclick: () => (dlg.close(), route()) }));
+            // Create is gone with the form: the focus goes to the next step, Copy.
+            secret.querySelector("button").focus();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }

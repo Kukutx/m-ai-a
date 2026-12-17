@@ -2889,6 +2889,8 @@
 "After this time without activity, the chat opens with a new conversation.": "超过这段时间没有活动，聊天会以新对话打开。",
 "Enter at least one group name.": "请至少输入一个群组名称。",
 "\"{0}\" is not a group name: choose one of the options above.": "“{0}”不是群组名称：请选择上面的选项。",
-"Close without copying? It is not shown again.": "不复制就关闭吗？关闭后将无法再次查看。",
-"Close anyway": "仍然关闭"
+"Close anyway": "仍然关闭",
+"Close without copying the key? It is not shown again.": "不复制密钥就关闭吗？它不会再显示。",
+"Close without copying the signing secret? It is not shown again.": "不复制签名密钥就关闭吗？它不会再显示。",
+"Close without copying the identity secret? Only sites that tell the assistant who is signed in need it; Rotate secret in Widgets makes a new one.": "不复制身份密钥就关闭吗？只有要告诉助手当前登录者的网站才需要它；之后可在“聊天组件”中用“轮换密钥”生成新的。"
 }

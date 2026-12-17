@@ -727,16 +727,22 @@ export function markUnsaved(el) {
     f.dataset.dirty = "1";
   }
 }
-/** Resolves true when nothing unsaved would be lost, or the person agrees to lose it. */
+/**
+ * A secret shown once and not copied yet (widgets.js secretBox): it carries the question that names what is lost, in
+ * `data-uncopied`, until its Copy works. Leaving it is asked like leaving unsaved changes.
+ */
+const uncopiedSecret = (within = document) => within.querySelector("[data-uncopied]");
+/** Resolves true when nothing unsaved and no secret shown once would be lost, or the person agrees to lose them. */
 export async function mayLeave(within = document) {
   const dirty = dirtyForms(within);
-  if (!dirty.length) return true;
-  const ok = await confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving"));
-  if (ok) for (const f of dirty) settle(f);
-  return ok;
+  if (dirty.length && !(await confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving")))) return false;
+  const secret = uncopiedSecret(within);
+  if (secret && !(await confirmAction(secret.dataset.uncopied, tx("Close anyway"), { danger: false }))) return false;
+  for (const f of dirty) settle(f);
+  return true;
 }
 window.addEventListener("beforeunload", (e) => {
-  if (!hasUnsaved()) return;
+  if (!hasUnsaved() && !uncopiedSecret()) return;
   e.preventDefault();
   e.returnValue = "";
 });
@@ -759,7 +765,7 @@ export function modal(title, content, { wide = false, full = false } = {}) {
   const opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : lastFocus;
   // Asks first when a form in it has unsaved changes (see guardUnsaved), or a secret shown once was not copied.
   const close = async () => {
-    if ((await mayLeave(dlg)) && (await secretKept(dlg))) dlg.close();
+    if (await mayLeave(dlg)) dlg.close();
   };
   // Only the body scrolls: the title and Close stay in view in long dialogs.
   const dlg = h(
@@ -776,9 +782,9 @@ export function modal(title, content, { wide = false, full = false } = {}) {
     e.preventDefault();
     close();
   });
-  // A dialog belongs to its page: leaving it (Back, a link) closes it. With unsaved changes the shell
-  // asks first (admin.js) and closes it if the person leaves.
-  const leave = () => hasUnsaved(dlg) || dlg.close();
+  // A dialog belongs to its page: leaving it (Back, a link) closes it. With unsaved changes or a secret not copied
+  // the shell asks first (admin.js, mayLeave) and closes it if the person leaves.
+  const leave = () => hasUnsaved(dlg) || uncopiedSecret(dlg) || dlg.close();
   window.addEventListener("hashchange", leave);
   dlg.addEventListener("close", () => {
     window.removeEventListener("hashchange", leave);
@@ -795,11 +801,6 @@ export function modal(title, content, { wide = false, full = false } = {}) {
   for (const attempt of opening) attempt.abort("dialog");
   return dlg;
 }
-
-/** A secret shown once (a new key, a signing secret) not copied yet: it marks itself `data-uncopied` until its Copy. */
-const uncopiedSecret = (dlg) => dlg.querySelector("[data-uncopied]");
-/** True when the dialog may close: no secret left uncopied, or the person closes anyway. */
-const secretKept = async (dlg) => !uncopiedSecret(dlg) || (await confirmAction(tx("Close without copying? It is not shown again."), tx("Close anyway"), { danger: false }));
 
 /** Fields a person can type in or change, as opposed to buttons and read-only text. */
 const EDITABLE = "input:not([type=hidden],[type=button],[type=submit],[type=reset],[type=image],[readonly],:disabled), textarea:not([readonly],:disabled), select:not(:disabled)";
@@ -1151,7 +1152,9 @@ export const csv = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
  */
 export function copyButton(text) {
   const b = h("button", { class: "btn", type: "button", text: tx("Copy") });
+  // A "copied" event says the text really went to the clipboard (not when the person is left to press Ctrl+C).
   const done = () => {
+    b.dispatchEvent(new CustomEvent("copied"));
     b.textContent = tx("Copied");
     announce(tx("Copied"));
     setTimeout(() => (b.textContent = tx("Copy")), 1200);

@@ -345,13 +345,21 @@ function pauseBox(w, changed, addTexts = null) {
 
 /**
  * A secret shown once, with what it is for and a Copy button. By default a widget's identity secret;
- * other secrets (API keys, webhook signing secrets) pass their own title and text.
+ * other secrets (API keys, webhook signing secrets) pass their own title and text, and `close`: the question asked
+ * when its dialog closes (or the page is left) before it was copied, naming what is lost.
  */
-export function secretBox(secret, { title = tx("Identity secret (shown once)"), text = tx("Store it in your backend only. It signs the user tokens that tell the assistant who is signed in. Never put it in browser code.") } = {}) {
-  // Until it is copied, its dialog asks before closing (lib/ui.js modal).
+export function secretBox(
+  secret,
+  {
+    title = tx("Identity secret (shown once)"),
+    text = tx("Store it in your backend only. It signs the user tokens that tell the assistant who is signed in. Never put it in browser code."),
+    close = tx("Close without copying the identity secret? Only sites that tell the assistant who is signed in need it; Rotate secret in Widgets makes a new one."),
+  } = {},
+) {
+  // Until it is copied, leaving it asks `close` (lib/ui.js mayLeave).
   const copy = copyButton(secret);
-  const box = h("div", { class: "secret", "data-uncopied": true }, h("strong", { text: title }), h("p", { class: "small muted", text }), h("pre", { text: secret }), copy);
-  copy.addEventListener("click", () => box.removeAttribute("data-uncopied"));
+  const box = h("div", { class: "secret", "data-uncopied": close }, h("strong", { text: title }), h("p", { class: "small muted", text }), h("pre", { text: secret }), copy);
+  copy.addEventListener("copied", () => box.removeAttribute("data-uncopied"));
   return box;
 }
 

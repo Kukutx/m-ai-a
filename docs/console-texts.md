@@ -100,7 +100,8 @@ MCP server); «Invita» adds a person; «Elimina» deletes a thing, «Rimuovi» 
   «Annulla» and the primary button, bottom-right. `confirmAction(message, actionLabel, { details })` takes the
   message's question as the title and the rest as the line under it; with values, pass `ask(tx("template"), …values)`,
   so a value's own «?» or «. » (a page title, «Uff. Tributi») stays inside the title. A secret shown once
-  (`secretBox`) asks before its dialog closes until it is copied.
+  (`secretBox`) asks before its dialog closes, or the page is left, until it is copied; the question names what is
+  lost and, where it can be made again, how.
 - Words from values, `lib/words.js` (no page needed, tested in `consoleWords.test.ts`): `splitQuestion`,
   `utcMidnightClock` (when a daily count starts again, on the reader's clock), `msToSeconds` / `secondsToMs`,
   `accessChoice` / `accessTags` behind `accessChooser` (`lib/ui.js`; an API key's choices, which always include

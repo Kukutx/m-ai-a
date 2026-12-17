@@ -104,6 +104,8 @@ test("a source's readers: chosen, refused when unclear, saved unchanged, switche
 });
 
 test("a new key reads everyone's knowledge and what its choice adds, and its secret is not closed away unasked", async ({ page, request }) => {
+  // Copy works as in a browser that lets the page write to the clipboard.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const stamp = Date.now();
   const names = [`Signed-in key ${stamp}`, `Admin key ${stamp}`];
   try {
@@ -120,16 +122,37 @@ test("a new key reads everyone's knowledge and what its choice adds, and its sec
     // The server matches a key's tags as given: everyone's knowledge is among them.
     expect((await created).access).toEqual(["public", "users"]);
     await expect(dialog.getByText("API key (shown once)")).toBeVisible();
+    // Create is gone with the form: the focus is on the next step.
+    await expect(dialog.getByRole("button", { name: "Copy" })).toBeFocused();
 
-    // Escape before copying asks first; Cancel keeps the key in view.
+    // Escape before copying asks first, naming what is lost; Cancel keeps the key in view.
     await page.keyboard.press("Escape");
-    const ask = page.getByRole("dialog", { name: "Close without copying?" });
+    const ask = page.getByRole("dialog", { name: "Close without copying the key?" });
     await expect(ask).toHaveAccessibleDescription("It is not shown again.");
     await ask.getByRole("button", { name: "Cancel" }).click();
     await expect(ask).toHaveCount(0);
     await expect(dialog.getByText("API key (shown once)")).toBeVisible();
+    // A copy the browser refused (the person is told to press Ctrl+C) does not count as copied.
+    await page.evaluate(() => {
+      window.__copy = [navigator.clipboard.writeText, document.execCommand];
+      navigator.clipboard.writeText = () => Promise.reject(new Error("refused"));
+      document.execCommand = () => false;
+    });
+    await dialog.getByRole("button", { name: "Copy" }).click();
+    await expect(dialog.getByText(/the text is selected, press Ctrl\+C/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: "Cancel" }).click();
+    await page.evaluate(() => ([navigator.clipboard.writeText, document.execCommand] = window.__copy));
+    // Back asks too, and staying keeps the page and the key.
+    await page.goBack();
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: "Cancel" }).click();
+    await expect(page).toHaveURL(/#\/settings/);
+    await expect(dialog.getByText("API key (shown once)")).toBeVisible();
     // Copied: it closes at once.
     await dialog.getByRole("button", { name: "Copy" }).click();
+    await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     const keys = await (await request.get("/v1/admin/keys", { headers: headers() })).json();
