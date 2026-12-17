@@ -17,10 +17,10 @@ const adminKey = () => seed().adminKey;
 export async function storeUnreadableSecret(table, column, id) {
   const server = join(import.meta.dirname, "..", "apps", "server");
   const postgres = (await import(pathToFileURL(createRequire(join(server, "package.json")).resolve("postgres")).href)).default;
-  const { deriveKey, encrypt } = await import(pathToFileURL(join(server, "dist", "lib", "crypto.js")).href);
+  const { deriveKey, seal } = await import(pathToFileURL(join(server, "dist", "lib", "crypto.js")).href);
   const sql = postgres(process.env.E2E_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/m_ai_a_e2e", { max: 1, onnotice: () => {} });
   try {
-    const sealed = encrypt(deriveKey("another-server-key-only-for-e2e-0123456789", "widget-secret-encryption"), "saved elsewhere");
+    const sealed = seal(deriveKey("another-server-key-only-for-e2e-0123456789", "widget-secret-encryption"), { slot: `${table}.${column}`, id }, "saved elsewhere");
     await sql`UPDATE ${sql(table)} SET ${sql(column)} = ${sealed}, updated_at = now() WHERE id = ${id}`;
   } finally {
     await sql.end();

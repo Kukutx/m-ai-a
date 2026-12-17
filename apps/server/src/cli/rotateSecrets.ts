@@ -1,32 +1,34 @@
 /**
- * Re-encrypt stored secrets with the current SECRET_KEY (and the salt of 1.0.45).
+ * Re-encrypt stored secrets with the current SECRET_KEY, each bound to its place.
  *
  *   SECRET_KEY=<new> SECRET_KEY_PREVIOUS=<old> node dist/cli/rotateSecrets.js [--dry-run]
  *
- * Going back to a version before 1.0.45: once no 1.0.45 server runs, move the stored secrets back
- * under the salt those versions read (a 1.0.45 server started again moves them forward):
+ * Going back to an earlier version: once no server of this version runs, write the stored secrets in the format
+ * earlier versions read (a server of this version started again moves them forward):
  *
- *   node dist/cli/rotateSecrets.js --before-1.0.45
+ *   node dist/cli/rotateSecrets.js --unbind            (1.0.45 and later)
+ *   node dist/cli/rotateSecrets.js --before-1.0.45     (earlier versions: also under the salt they read)
  */
 import { parseArgs } from "node:util";
 import { loadConfigOrExit } from "../config.js";
 import { createSql } from "../db/pool.js";
 import { deriveKey, keyring } from "../lib/crypto.js";
-import { moveSecretsSalt, rotateSecrets } from "../ops/rotateSecrets.js";
+import { rotateSecrets, unbindStoredSecrets } from "../ops/rotateSecrets.js";
 import { commandName } from "./command.js";
 
 const cmd = commandName("rotate-secrets");
 const usage = [
   `${cmd}                  re-encrypt the stored secrets with SECRET_KEY`,
   `${cmd} --dry-run        only count what would be re-encrypted`,
-  `${cmd} --before-1.0.45  move them back for a version before 1.0.45 (no 1.0.45 server running)`,
+  `${cmd} --unbind         write them as versions before this one read them (no server of this version running)`,
+  `${cmd} --before-1.0.45  the same for a version before 1.0.45`,
 ].join("\n");
 // The options are read before anything else: a mistyped one, or a look at the usage, changes nothing.
-let options: { "dry-run"?: boolean; "before-1.0.45"?: boolean; help?: boolean };
+let options: { "dry-run"?: boolean; unbind?: boolean; "before-1.0.45"?: boolean; help?: boolean };
 try {
   ({ values: options } = parseArgs({
     args: process.argv.slice(2),
-    options: { "dry-run": { type: "boolean" }, "before-1.0.45": { type: "boolean" }, help: { type: "boolean", short: "h" } },
+    options: { "dry-run": { type: "boolean" }, unbind: { type: "boolean" }, "before-1.0.45": { type: "boolean" }, help: { type: "boolean", short: "h" } },
   }));
 } catch (err) {
   console.error(`${(err as Error).message}. Nothing was changed.\n${usage}`);
@@ -37,9 +39,10 @@ if (options.help) {
   process.exit(0);
 }
 const dryRun = options["dry-run"] === true;
-const back = options["before-1.0.45"] === true;
+const beforeSalt = options["before-1.0.45"] === true;
+const back = beforeSalt || options.unbind === true;
 if (dryRun && back) {
-  console.error("--before-1.0.45 has no dry run");
+  console.error(`--${beforeSalt ? "before-1.0.45" : "unbind"} has no dry run`);
   process.exit(2);
 }
 const cfg = loadConfigOrExit();
@@ -50,8 +53,9 @@ const key = keyring(
 );
 try {
   if (back) {
-    for (const m of await moveSecretsSalt(sql, key, "old")) console.log(`${m.table}.${m.column}: ${m.moved} moved back`);
-    console.log("Done. Versions before 1.0.45 read the stored secrets again: start one now.");
+    const moves = await unbindStoredSecrets(sql, key, { oldSalt: beforeSalt });
+    for (const m of moves) console.log(`${m.table}.${m.column}: ${m.moved} moved back${m.unreadable ? `, ${m.unreadable} UNREADABLE with the configured keys` : ""}`);
+    console.log(`Done. ${beforeSalt ? "Versions before 1.0.45" : "Earlier versions"} read the stored secrets again: start one now.`);
   } else {
     const report = await rotateSecrets(sql, key, { dryRun });
     for (const r of report) {

@@ -2,6 +2,12 @@ import postgres from "postgres";
 
 export type Sql = postgres.Sql<{}>;
 
+/**
+ * The name this version's connections carry. Servers before it are told apart by theirs while they share the database:
+ * "postgres.js" before 1.0.45, "m-ai-a" up to the version that bound stored secrets (ops/rotateSecrets.ts, olderServers).
+ */
+export const APP_NAME = "m-ai-a/2";
+
 /** Time limits of a pool; 0 or unset: none. */
 export interface PoolLimits {
   /** How long one statement may run on the server (PostgreSQL's statement_timeout), in ms. */
@@ -26,8 +32,7 @@ export function createSql(url: string, max: number, limits: PoolLimits = {}): Sq
     // Type parameters on the client as v3 did (Date as timestamptz, arrays by element).
     infer: true,
     connection: {
-      // Servers before 1.0.45 kept the driver's default name, "postgres.js": see ops/rotateSecrets.ts, olderServers.
-      application_name: process.env.PGAPPNAME || "m-ai-a",
+      application_name: process.env.PGAPPNAME || APP_NAME,
       // Sent when the connection opens, so it holds on every connection, also one opened again. None when 0.
       ...(statementMs > 0 ? { statement_timeout: statementMs } : {}),
     },

@@ -16,7 +16,7 @@ import { initTelemetry } from "./lib/telemetry.js";
 import { deliverWebhook } from "./webhooks/webhooks.js";
 import { failEvalRun, runEvalJob } from "./evals/evals.js";
 import { analyzeTopicsJob, failTopicReport, scheduleDigests } from "./insights/topics.js";
-import { logUnreadableSecrets, SALT_MOVE_AFTER_MS, secretSaltMover } from "./ops/rotateSecrets.js";
+import { checkStoredSecrets, SECRETS_STEP_MS, storedSecretsStep } from "./ops/rotateSecrets.js";
 import { checkSuggestionsJob } from "./suggestions/check.js";
 import { scheduleSuggestionChecks } from "./suggestions/queue.js";
 import { expireWaits } from "./runs/handoffWaits.js";
@@ -67,8 +67,10 @@ const worker = cfg.RUN_WORKER
 worker?.start();
 // Channels (messaging services): their worker asks the questions and sends answers and replies, in order, with retries.
 if (cfg.RUN_WORKER) s.channels?.start();
-// Secrets saved under another SECRET_KEY (a backup restored here, say): one warning each, at start.
-void logUnreadableSecrets(sql, s.secretsKey, log).catch((err: unknown) => log.warn({ err }, "stored secrets could not be checked"));
+// Stored secrets: the format they are in (and those still under the old salt), then one warning for each that does not
+// open here (saved under another SECRET_KEY: a backup restored here, say).
+void checkStoredSecrets(sql, s.secretsKey, log).catch((err: unknown) => log.warn({ err }, "stored secrets could not be checked"));
+const secretsStep = storedSecretsStep(sql, s.secretsKey, log);
 /**
  * A periodic task that runs on one instance at a time: with several replicas, the one that
  * takes the task's advisory lock runs it and the others skip that round. `db` is the task's own
@@ -126,8 +128,8 @@ const timers = [
   setInterval(() => void scheduleDigests(sql).catch((err) => log.warn({ err }, "digest scheduler failed")), 15 * 60_000),
   maintenance("session-purge", 3600_000, (db) => purgeSessions(db, cfg.CONSOLE_IDLE_MINUTES)),
   maintenance("suggestion-checks", 3600_000, (db) => scheduleSuggestionChecks(db)),
-  // Stored secrets of servers before 1.0.45 move to the new salt once none of those can be running.
-  maintenance("secret-salt", SALT_MOVE_AFTER_MS, secretSaltMover(sql, s.secretsKey, log)),
+  // Stored secrets of earlier versions move to the bound format once none of those can be running (every instance looks).
+  setInterval(() => void secretsStep().catch((err) => log.warn({ err }, "stored secrets step failed")), SECRETS_STEP_MS),
 ];
 
 if (!cfg.METRICS_TOKEN && cfg.NODE_ENV === "production") {

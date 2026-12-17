@@ -9,7 +9,7 @@ import { chunkText } from "../src/knowledge/chunk.js";
 import { extractPage, pageTitle, parseSitemap } from "../src/knowledge/html.js";
 import { isPrivateAddress, safeFetch } from "../src/knowledge/safeFetch.js";
 import { queryTokens, searchTokens, stem, termMatches, toTsQuery } from "../src/knowledge/tokenize.js";
-import { decrypt, deriveKey, encrypt } from "../src/lib/crypto.js";
+import { deriveKey, seal, unseal } from "../src/lib/crypto.js";
 import { answerLanguage, detectLanguage, languageOf, messages, statedLanguage } from "../src/i18n/messages.js";
 import { ExtractiveChat } from "../src/models/extractive.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -256,12 +256,13 @@ describe("origin allowlist", () => {
 describe("crypto", () => {
   it("round-trips and detects tampering", () => {
     const key = deriveKey("s".repeat(32), "test");
-    const ct = encrypt(key, "secret value");
-    expect(decrypt(key, ct)).toBe("secret value");
+    const at = { slot: "webhooks.secret", id: "whk_1" };
+    const ct = seal(key, at, "secret value");
+    expect(unseal(key, at, ct)).toBe("secret value");
     const parts = ct.split(".");
-    parts[3] = Buffer.from("tampered").toString("base64url");
-    expect(() => decrypt(key, parts.join("."))).toThrow();
-    expect(() => decrypt(deriveKey("t".repeat(32), "test"), ct)).toThrow();
+    parts[4] = Buffer.from("tampered").toString("base64url");
+    expect(() => unseal(key, at, parts.join("."))).toThrow();
+    expect(() => unseal(deriveKey("t".repeat(32), "test"), at, ct)).toThrow();
   });
 });
 

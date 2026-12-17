@@ -12,9 +12,10 @@ import { ownerSignedIn } from "../src/auth/localPasswords.js";
 import { PasswordHasher } from "../src/auth/password.js";
 import { newTotpSecret } from "../src/auth/totp.js";
 import { createTenant } from "../src/db/store.js";
-import { moveSecretsSalt, rotateSecrets } from "../src/ops/rotateSecrets.js";
+import { bindStoredSecrets, rotateSecrets } from "../src/ops/rotateSecrets.js";
 import { backgroundIdle } from "../src/lib/background.js";
-import { encrypt, sha256 } from "../src/lib/crypto.js";
+import { sealUnbound, sha256 } from "../src/lib/crypto.js";
+import { sealSecret } from "../src/lib/storedSecrets.js";
 import { consoleApp, lockWaiters, type ConsoleApp } from "./fixtures/consoleApp.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -59,7 +60,7 @@ describe.skipIf(!DB)("console accounts across organizations and at the same mome
   const account = async (tenant: string, email: string, role: "owner" | "admin" | "editor", pw: string) => {
     const u = await createUser(t.sql, tenant, { email, name: null, role });
     const secret = newTotpSecret();
-    await t.sql`UPDATE console_users SET password_hash = ${await t.passwords.hash(pw)}, totp_secret_enc = ${encrypt(t.s.secretsKey, secret)} WHERE id = ${u!.id}`;
+    await t.sql`UPDATE console_users SET password_hash = ${await t.passwords.hash(pw)}, totp_secret_enc = ${sealSecret(t.s.secretsKey, { kind: "console_user", id: u!.id }, secret)} WHERE id = ${u!.id}`;
     return { id: u!.id, secret };
   };
   const pendingFor = async (email: string, pw: string, tenant?: string) => {
@@ -381,7 +382,7 @@ describe.skipIf(!DB)("console accounts across organizations and at the same mome
     expect(step.body.next).toBe("setup");
     const setup = (await t.auth("/auth/setup/totp", { pending: step.body.pending }, { ip: ip() })).body;
     // Another tab's authenticator is confirmed first; this tab's code must not replace it and its recovery codes.
-    const first = encrypt(t.s.secretsKey, newTotpSecret());
+    const first = sealSecret(t.s.secretsKey, { kind: "console_user", id: admin.id }, newTotpSecret());
     const r = await whileHeld(
       (tx) => tx`UPDATE console_users SET totp_secret_enc = ${first}, totp_confirmed_at = now() WHERE id = ${admin.id}`,
       () => t.auth("/auth/setup/totp/confirm", { pending: step.body.pending, code: codeOf(setup.secret) }, { ip: ip() }),
@@ -454,7 +455,7 @@ describe.skipIf(!DB)("console accounts across organizations and at the same mome
     await withPassword(viewer.id, PW);
     const before = await sessionsOf(viewer.id);
     // An authenticator app confirmed from another tab: the sign-in that checked the password must now ask for its code.
-    const secret = encrypt(t.s.secretsKey, newTotpSecret());
+    const secret = sealSecret(t.s.secretsKey, { kind: "console_user", id: viewer.id }, newTotpSecret());
     const r = await signInDuring((tx) => tx`UPDATE console_users SET totp_secret_enc = ${secret} WHERE id = ${viewer.id}`, viewer.email, PW);
     expect(r.status, r.body?.next ?? r.body?.error?.details?.reason).toBe(200);
     expect(r.body.next).toBe("second-factor");
@@ -748,7 +749,7 @@ describe.skipIf(!DB)("console accounts across organizations and at the same mome
     expect(r.body.next).toBe("setup");
     const pending = r.body.pending as string;
     // What a step sees when another tab's setup commits between its two reads: the sign-in still there, the factor in.
-    await t.sql`UPDATE console_users SET totp_secret_enc = ${encrypt(t.s.secretsKey, newTotpSecret())} WHERE id = ${admin.id}`;
+    await t.sql`UPDATE console_users SET totp_secret_enc = ${sealSecret(t.s.secretsKey, { kind: "console_user", id: admin.id }, newTotpSecret())} WHERE id = ${admin.id}`;
     const ended = (x: { status: number; body: any }) => [x.status, x.body?.error?.details?.reason];
     expect(ended(await t.auth("/auth/setup/totp", { pending }, { ip: ip() }))).toEqual([410, "factor_added"]);
     expect(await t.sql`SELECT 1 FROM console_pending_sign_ins WHERE token_hash = ${sha256(pending)}`).toHaveLength(0);
@@ -806,17 +807,18 @@ describe.skipIf(!DB)("console accounts across organizations and at the same mome
     expect((await t.auth("/auth/session", { code })).status).toBe(401);
   });
 
-  // Both take every row of console_users that holds a secret: the rotation, and the move to the new salt a server does once.
+  // Both take every row of console_users that holds a secret: the rotation, and the move to the bound format a server does once.
   it.each([
     ["rotates the secrets", () => rotateSecrets(t.sql, t.s.secretsKey)],
-    ["moves the secrets to the new salt", () => moveSecretsSalt(t.sql, t.s.secretsKey, "new")],
+    ["moves the secrets to the bound format", () => bindStoredSecrets(t.sql, t.s.secretsKey)],
   ])("%s while an organization's people are taken in id order, one after the other, without a deadlock", async (_, takeAll) => {
     const [lo, hi] = [
       await createUser(t.sql, t.tenantId, { email: "rotate.a@acme.example", name: null, role: "editor" }),
       await createUser(t.sql, t.tenantId, { email: "rotate.b@acme.example", name: null, role: "editor" }),
     ].sort((a, b) => (a!.id < b!.id ? -1 : 1));
     // The lower id written last: a table scan meets the higher one first (checked, as it depends on where rows land).
-    for (const u of [hi, lo]) await t.sql`UPDATE console_users SET totp_secret_enc = ${encrypt(t.s.secretsKey, newTotpSecret())} WHERE id = ${u!.id}`;
+    // In the format of earlier versions: both operations take them.
+    for (const u of [hi, lo]) await t.sql`UPDATE console_users SET totp_secret_enc = ${sealUnbound(t.s.secretsKey, newTotpSecret())} WHERE id = ${u!.id}`;
     const scanned = async () => (await t.sql<{ id: string }[]>`SELECT id FROM console_users WHERE totp_secret_enc IS NOT NULL`).map((r) => r.id);
     for (let i = 0; i < 5 && (await scanned())[0] !== hi!.id; i++) await t.sql`UPDATE console_users SET updated_at = now() WHERE id = ${lo!.id}`;
     expect(await scanned()).toEqual([hi!.id, lo!.id]);

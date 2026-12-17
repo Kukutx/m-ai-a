@@ -360,8 +360,8 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["deploy/helm/m-ai-a/templates/_helpers.tpl", "{{- $old := \"embed-assistant\" -}}", "chart name before 1.0.45: an upgrade without nameOverride stops (alias until 1.0.48)"],
   ["apps/server/src/lib/crypto.ts", "const SALT = \"m-ai-a\";", "HKDF salt of every key derived from SECRET_KEY"],
   ["apps/server/src/lib/crypto.ts", "const OLD_SALT = \"embed-assistant\";", "HKDF salt before 1.0.45, decrypt and verify only (alias until 1.0.48)"],
-  ["apps/server/src/db/pool.ts", "application_name: process.env.PGAPPNAME || \"m-ai-a\"", "connection name; servers before 1.0.45 connect as postgres.js"],
-  ["apps/server/src/ops/rotateSecrets.ts", "const OLDER_SERVER_APP_NAME = \"postgres.js\";", "connection name of servers before 1.0.45"],
+  ["apps/server/src/db/pool.ts", "export const APP_NAME = \"m-ai-a/2\";", "connection name; earlier servers connect as m-ai-a, before 1.0.45 as postgres.js"],
+  ["apps/server/src/ops/rotateSecrets.ts", "const OLDER_SERVER_APP_NAMES = [\"postgres.js\", \"m-ai-a\"];", "connection names of earlier servers"],
 ];
 
 describe("installed Helm releases", () => {

@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { clearOidcCaches } from "../src/auth/oidc.js";
 import { loadConfig } from "../src/config.js";
-import { encrypt } from "../src/lib/crypto.js";
+import { sealSecret } from "../src/lib/storedSecrets.js";
 import { secretMoves } from "../src/lib/storedSecrets.js";
 import { placeholderInHost } from "../src/actions/actions.js";
 import { readApiPages } from "../src/knowledge/connectors/jsonApi.js";
@@ -211,7 +211,7 @@ describe.skipIf(!DB)("saved secrets stay with their origin (postgres)", () => {
     let locked!: () => void;
     const lockTaken = new Promise<void>((r) => (locked = r));
     const other = sql.begin(async (tx) => {
-      await tx`UPDATE model_connections SET base_url = ${`${A}/v1`}, api_key_enc = ${encrypt(s.secretsKey, KEY1)}, updated_at = now() WHERE id = ${conn.id}`;
+      await tx`UPDATE model_connections SET base_url = ${`${A}/v1`}, api_key_enc = ${sealSecret(s.secretsKey, { kind: "model_connection", id: conn.id }, KEY1)}, updated_at = now() WHERE id = ${conn.id}`;
       locked();
       await held;
     });

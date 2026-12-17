@@ -8,7 +8,8 @@ import { Secret, TOTP } from "otpauth";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
-import { deriveKey, encrypt, keyring, sha256 } from "../src/lib/crypto.js";
+import { deriveKey, keyring, sha256 } from "../src/lib/crypto.js";
+import { sealSecret } from "../src/lib/storedSecrets.js";
 import { backgroundIdle } from "../src/lib/background.js";
 import { rotateSecrets } from "../src/ops/rotateSecrets.js";
 import { signIns } from "../src/http/routes/signIn.js";
@@ -105,7 +106,7 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
         expect((await audits(u.id, "auth.second-factor-added")).map((a) => a.changes)).toEqual([{ kind: "totp" }]);
         // The secret is stored encrypted, never as it was shown.
         const [row] = await t.sql<{ totp_secret_enc: string }[]>`SELECT totp_secret_enc FROM console_users WHERE id = ${u.id}`;
-        expect(row!.totp_secret_enc.startsWith("v1.")).toBe(true);
+        expect(row!.totp_secret_enc.startsWith("v2.")).toBe(true);
         expect(row!.totp_secret_enc).not.toContain(setup.body.secret.replace(/\s/g, ""));
       }
     });
@@ -391,7 +392,7 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
 
     it("says when the authenticator cannot be read on this server, and a recovery code still works", async () => {
       const u = await withTotp();
-      const other = encrypt(deriveKey("another-server-key-only-for-tests-0123456789", "widget-secret-encryption"), "JBSWY3DPEHPK3PXP");
+      const other = sealSecret(deriveKey("another-server-key-only-for-tests-0123456789", "widget-secret-encryption"), { kind: "console_user", id: u.id }, "JBSWY3DPEHPK3PXP");
       await t.sql`UPDATE console_users SET totp_secret_enc = ${other} WHERE id = ${u.id}`;
       const p = (await signIn(u.email)).body.pending;
       const r = await code(p, codeOf(u.secret));

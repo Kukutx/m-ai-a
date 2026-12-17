@@ -10,7 +10,7 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
 import { canManageRole, routePermission } from "../src/auth/permissions.js";
 import { loadConfig } from "../src/config.js";
-import { encrypt } from "../src/lib/crypto.js";
+import { sealSecret } from "../src/lib/storedSecrets.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
@@ -506,7 +506,7 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
       const domains = ["comune.example", "uffici.example"];
       await sql`
         INSERT INTO sso_configs (tenant_id, enabled, issuer, client_id, client_secret_enc, allowed_domains, auto_provision_role)
-        VALUES (${tenantId}, true, 'https://login.example.com', 'console', ${encrypt(s.secretsKey, "client-secret-1")}, ${domains}, 'editor')`;
+        VALUES (${tenantId}, true, 'https://login.example.com', 'console', ${sealSecret(s.secretsKey, { kind: "sso", id: tenantId }, "client-secret-1")}, ${domains}, 'editor')`;
       const saved = { enabled: true, issuer: "https://login.example.com", clientId: "console", allowedDomains: domains, autoProvisionRole: "editor" };
       const save = (role: string, change: object) => as(role)("PUT", "/sso", { ...saved, ...change });
       try {

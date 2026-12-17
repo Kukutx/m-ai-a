@@ -1,32 +1,33 @@
 /**
- * Re-encrypt every stored secret with the current SECRET_KEY. Run it after
- * moving the old key to SECRET_KEY_PREVIOUS; once it reports nothing left
- * under an old key, SECRET_KEY_PREVIOUS can be removed.
+ * Stored secrets: re-encrypting them with the current SECRET_KEY (rotation), moving every value once to the
+ * format bound to its place, the way back for an older version, and the secrets no configured key reads.
+ *
+ * Rotation: run it after moving the old key to SECRET_KEY_PREVIOUS; once it reports nothing left under an
+ * old key, SECRET_KEY_PREVIOUS can be removed.
  */
 import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
-import { decrypt, encrypt, isCurrent, isOldSalt, oldSaltKey } from "../lib/crypto.js";
-import { isUnreadable, warnUnreadable } from "../lib/storedSecrets.js";
+import { isCurrent, isOldSalt, isUnbound, oldSaltKey, readUnbound, refuseUnbound, seal, sealUnbound, SecretOpenError, unboundReadable, unseal, type SecretPlace, type SecretProblem } from "../lib/crypto.js";
+import { withMaintenanceLock } from "../lib/maintenance.js";
+import { ENCRYPTED_COLUMNS, warnUnreadable, type SecretKind } from "../lib/storedSecrets.js";
 
-/**
- * Every encrypted column: table, primary key, column; what holds it (`kind`), the column that names it and,
- * when that is empty, an address column whose host names it instead (a webhook's full address may hold a token).
- */
-export const ENCRYPTED_COLUMNS = [
-  { table: "widgets", id: "id", column: "identity_secret", kind: "widget", name: "name" },
-  { table: "actions", id: "id", column: "headers", kind: "action", name: "title" },
-  { table: "webhooks", id: "id", column: "secret", kind: "webhook", name: "description", host: "url" },
-  { table: "mcp_servers", id: "id", column: "headers", kind: "mcp_server", name: "title" },
-  { table: "sso_configs", id: "tenant_id", column: "client_secret_enc", kind: "sso", name: "issuer" },
-  { table: "model_connections", id: "id", column: "api_key_enc", kind: "model_connection", name: "name" },
-  { table: "knowledge_sources", id: "id", column: "secret_headers_enc", kind: "source", name: "name" },
-  { table: "channel_connections", id: "widget_id", column: "secrets_enc", kind: "channel_connection", name: "provider" },
-  // Named by id: the Overview is open to roles that do not see the team. A secret being set up is not
-  // listed: under another key the person starts the setup again.
-  { table: "console_users", id: "id", column: "totp_secret_enc", kind: "console_user", name: "id" },
-] as const;
+export type { SecretKind };
 
-export type SecretKind = (typeof ENCRYPTED_COLUMNS)[number]["kind"];
+type Column = (typeof ENCRYPTED_COLUMNS)[number];
+const placeIn = (c: Column, id: string): SecretPlace => ({ slot: c.slot, id });
+/** The columns whose unreadable values are listed (not an authenticator being set up). */
+const LISTED = ENCRYPTED_COLUMNS.filter((c) => !("listed" in c) || c.listed !== false);
+
+/** Why the value does not open at its place, or null when it does. */
+function problemAt(key: Buffer, c: Column, id: string, value: string): SecretProblem | null {
+  try {
+    unseal(key, placeIn(c, id), value);
+    return null;
+  } catch (err) {
+    if (err instanceof SecretOpenError) return err.problem;
+    throw err;
+  }
+}
 
 /** A stored secret no configured key reads: saved under another SECRET_KEY. */
 export interface UnreadableSecret {
@@ -45,29 +46,86 @@ const hostOf = (address: string | null) => {
   }
 };
 
-async function scan(sql: Sql, key: Buffer, tenantId?: string): Promise<(UnreadableSecret & { value: string })[]> {
-  const parts = ENCRYPTED_COLUMNS.map(
+async function scan(sql: Sql, key: Buffer, tenantId?: string): Promise<(UnreadableSecret & { value: string; problem: SecretProblem })[]> {
+  const parts = LISTED.map(
     (c) => sql`
-      SELECT ${c.kind}::text AS kind, ${sql(c.id)}::text AS id, tenant_id, ${sql(c.name)}::text AS name,
+      SELECT ${c.table}::text AS tbl, ${c.column}::text AS col, ${sql(c.id)}::text AS id, tenant_id, ${sql(c.name)}::text AS name,
         ${"host" in c ? sql`${sql(c.host)}::text` : sql`NULL::text`} AS address, ${sql(c.column)} AS value
       FROM ${sql(c.table)} WHERE ${sql(c.column)} IS NOT NULL ${tenantId ? sql`AND tenant_id = ${tenantId}` : sql``}`,
   );
-  const rows = await sql<{ kind: SecretKind; id: string; tenant_id: string; name: string | null; address: string | null; value: string }[]>`${parts.reduce((a, b) => sql`${a} UNION ALL ${b}`)}`;
-  return rows
-    .filter((r) => isUnreadable(key, r.value))
-    .map((r) => ({ kind: r.kind, id: r.id, tenantId: r.tenant_id, name: r.name?.trim() || hostOf(r.address), value: r.value }));
+  const rows = await sql<{ tbl: string; col: string; id: string; tenant_id: string; name: string | null; address: string | null; value: string }[]>`${parts.reduce((a, b) => sql`${a} UNION ALL ${b}`)}`;
+  const out: (UnreadableSecret & { value: string; problem: SecretProblem })[] = [];
+  for (const r of rows) {
+    const c = LISTED.find((x) => x.table === r.tbl && x.column === r.col)!;
+    const problem = problemAt(key, c, r.id, r.value);
+    if (problem) out.push({ kind: c.kind, id: r.id, tenantId: r.tenant_id, name: r.name?.trim() || hostOf(r.address), value: r.value, problem });
+  }
+  return out;
 }
 
-/** The stored secrets of a tenant (or of every tenant) that no configured key reads. */
+/** The stored secrets of a tenant (or of every tenant) that do not open with a configured key at their place. */
 export async function unreadableSecrets(sql: Sql, key: Buffer, tenantId?: string): Promise<UnreadableSecret[]> {
   return (await scan(sql, key, tenantId)).map((x) => ({ kind: x.kind, id: x.id, tenantId: x.tenantId, name: x.name }));
 }
 
-/** Logs every stored secret no configured key reads, once each (at start, after a restore under another key). */
+/** Logs every stored secret that does not open here, once each (at start, after a restore under another key). */
 export async function logUnreadableSecrets(sql: Sql, key: Buffer, log: Pick<Logger, "warn">): Promise<number> {
   const found = await scan(sql, key);
-  for (const x of found) warnUnreadable(x.value, { kind: x.kind, id: x.id, tenantId: x.tenantId, name: x.name }, log);
+  for (const x of found) warnUnreadable(x.value, { kind: x.kind, id: x.id, tenantId: x.tenantId, name: x.name }, log, x.problem);
   return found.length;
+}
+
+// ---------------------------------------------------------------------------
+// Rewriting stored values
+// ---------------------------------------------------------------------------
+
+/** Rows per transaction when stored values are rewritten. */
+const BATCH = 200;
+
+/**
+ * Goes through a column's stored values in id order, a transaction per batch of rows locked in that order (as other
+ * changes of many rows do: no deadlock with them), and writes what `next` returns for a value (undefined: unchanged).
+ * A stop part way keeps the batches done, and a run again goes on from what is left. `unbound`: only values in the
+ * format before binding. Returns how many values it read and changed.
+ */
+async function rewriteColumn(
+  sql: Sql,
+  c: Column,
+  next: (id: string, value: string) => string | undefined,
+  opts: { unbound?: boolean; dryRun?: boolean } = {},
+): Promise<{ total: number; changed: number }> {
+  let total = 0;
+  let changed = 0;
+  let after: string | null = null;
+  for (;;) {
+    const from: string | null = after;
+    const batch = await sql.begin(async (tx) => {
+      const rows = await tx<{ id: string; value: string }[]>`
+        SELECT ${tx(c.id)}::text AS id, ${tx(c.column)} AS value FROM ${tx(c.table)}
+        WHERE ${tx(c.column)} IS NOT NULL ${opts.unbound ? tx`AND ${tx(c.column)} LIKE 'v1.%'` : tx``} ${from === null ? tx`` : tx`AND ${tx(c.id)} > ${from}`}
+        ORDER BY ${tx(c.id)} LIMIT ${BATCH} ${opts.dryRun ? tx`` : tx`FOR UPDATE`}`;
+      for (const r of rows) {
+        const value = next(r.id, r.value);
+        if (value === undefined) continue;
+        changed++;
+        if (!opts.dryRun) await tx`UPDATE ${tx(c.table)} SET ${tx(c.column)} = ${value} WHERE ${tx(c.id)} = ${r.id}`;
+      }
+      return rows;
+    });
+    total += batch.length;
+    if (batch.length < BATCH) return { total, changed };
+    after = batch.at(-1)!.id;
+  }
+}
+
+/** The text of a stored value at its place in any format, for moving it; null when no configured key opens it there. */
+function openToMove(key: Buffer, c: Column, id: string, value: string): string | null {
+  try {
+    return unseal(key, placeIn(c, id), value, { unbound: "allow" });
+  } catch (err) {
+    if (err instanceof SecretOpenError) return null;
+    throw err;
+  }
 }
 
 export interface RotationReport {
@@ -79,121 +137,220 @@ export interface RotationReport {
   unreadable: number;
 }
 
+/**
+ * Re-encrypts every stored secret that is not bound and under the current SECRET_KEY: a value of an older key, of
+ * the old salt or of the format before binding is written again with the current key, bound to its place.
+ */
 export async function rotateSecrets(sql: Sql, key: Buffer, opts: { dryRun?: boolean } = {}): Promise<RotationReport[]> {
   const out: RotationReport[] = [];
   for (const c of ENCRYPTED_COLUMNS) {
-    const report: RotationReport = { table: c.table, column: c.column, total: 0, rotated: 0, unreadable: 0 };
-    await sql.begin(async (tx) => {
-      // In id order, as other changes that take many rows of a table do (an organization's people): no deadlock with them.
-      const rows = await tx<{ id: string; value: string }[]>`
-        SELECT ${tx(c.id)} AS id, ${tx(c.column)} AS value FROM ${tx(c.table)} WHERE ${tx(c.column)} IS NOT NULL ORDER BY ${tx(c.id)} FOR UPDATE`;
-      report.total = rows.length;
-      for (const r of rows) {
-        if (isCurrent(key, r.value)) continue;
-        let plain: string;
-        try {
-          plain = decrypt(key, r.value);
-        } catch {
-          report.unreadable++;
-          continue;
+    let unreadable = 0;
+    const { total, changed } = await rewriteColumn(
+      sql,
+      c,
+      (id, value) => {
+        if (isCurrent(key, value)) return undefined;
+        const plain = openToMove(key, c, id, value);
+        if (plain === null) {
+          unreadable++;
+          return undefined;
         }
-        report.rotated++;
-        if (!opts.dryRun) await tx`UPDATE ${tx(c.table)} SET ${tx(c.column)} = ${encrypt(key, plain)} WHERE ${tx(c.id)} = ${r.id}`;
-      }
-    });
-    out.push(report);
+        return seal(key, placeIn(c, id), plain);
+      },
+      opts,
+    );
+    out.push({ table: c.table, column: c.column, total, rotated: changed, unreadable });
   }
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// The move to the format bound to each value's place, and back
+// ---------------------------------------------------------------------------
+
 /**
- * Stored secrets written by servers before 1.0.45 (the old HKDF salt) are moved to the new salt by
- * every server, 10 minutes after it starts and every 10 minutes until none is left, once no server
- * before 1.0.45 can still read the database:
- * - such a server cannot read a moved value, so nothing moves while one is connected (a rolling
- *   update, or a rollout that is stuck): they name their connections "postgres.js", 1.0.45 "m-ai-a";
- * - the 10 minutes outlast upgrade.sh's automatic rollback (3 minutes at most) and Helm's --atomic
- *   (5 minutes by default), so a failed upgrade goes back with nothing moved.
- * Going back to a version before 1.0.45 later: `rotateSecrets.js --before-1.0.45` first (moveSecretsSalt "old").
- * Removed with the old salt (1.0.48 at the earliest).
+ * Stored secrets written by versions before this one (format v1: not bound to their place) move to the bound
+ * format once, by every server, 10 minutes after it starts and every minute after that until none is left, once
+ * no server of an earlier version can still read the database:
+ * - such a server cannot read a moved value, so nothing moves while one is connected (a rolling update, or a
+ *   rollout that is stuck): servers before 1.0.45 name their connections "postgres.js", later ones before this
+ *   version "m-ai-a", this version APP_NAME (db/pool.ts);
+ * - the 10 minutes outlast upgrade.sh's automatic rollback (3 minutes at most) and Helm's --atomic (5 minutes by
+ *   default), so a failed upgrade goes back with nothing moved.
+ * Once every value that a configured key reads is bound, the database records it (instance_settings
+ * 'stored-secrets') and the servers read the earlier format no more. Going back to an earlier version:
+ * `rotateSecrets.js --unbind` first (unbindStoredSecrets).
  */
-export const SALT_MOVE_AFTER_MS = 10 * 60_000;
+export const SECRETS_MOVE_AFTER_MS = 10 * 60_000;
+/** How often each server looks whether the move is due or done. */
+export const SECRETS_STEP_MS = 60_000;
 
-/** The default connection name of the driver of servers before 1.0.45. */
-const OLDER_SERVER_APP_NAME = "postgres.js";
+/** The connection names of servers before this version: before 1.0.45 the driver's default, then "m-ai-a". */
+const OLDER_SERVER_APP_NAMES = ["postgres.js", "m-ai-a"];
 
-/** Connections to this database of servers before 1.0.45. */
+/** Connections to this database of servers before this version. */
 export async function olderServers(sql: Sql): Promise<number> {
   const [row] = await sql<{ n: number }[]>`
     SELECT count(*)::int AS n FROM pg_stat_activity
-    WHERE datname = current_database() AND application_name = ${OLDER_SERVER_APP_NAME} AND pid <> pg_backend_pid()`;
+    WHERE datname = current_database() AND application_name = ANY(${OLDER_SERVER_APP_NAMES}) AND pid <> pg_backend_pid()`;
   return row?.n ?? 0;
 }
 
-export interface SaltMove {
+/** The instance_settings key that records the move. */
+const MOVED_KEY = "stored-secrets";
+
+/** Whether this database's stored secrets have all been moved to the bound format. */
+export async function storedSecretsBound(sql: Sql): Promise<boolean> {
+  const [row] = await sql<{ bound: boolean }[]>`SELECT (value ? 'boundAt') AS bound FROM instance_settings WHERE key = ${MOVED_KEY}`;
+  return row?.bound === true;
+}
+
+export interface SecretMove {
   table: string;
   column: string;
   moved: number;
+  /** Values no configured key opens (left as they are). */
+  unreadable: number;
 }
 
 /**
- * Re-encrypt, in one transaction, every stored secret of the current SECRET_KEY: `to: "new"` moves
- * values under the old salt to the new one; `to: "old"` moves them back for a server before 1.0.45.
- * Values under another key, or that no key reads, are left as they are. Safe to run again.
+ * Re-encrypts every stored secret in the format before binding with the current key, bound to its place, in
+ * batches of their own transactions (a stop part way keeps what moved; a run again goes on). Values no configured
+ * key reads stay as they are. Then, when no value a configured key reads is left in that format, records that the
+ * database's stored secrets are bound. Returns what moved, and whether it recorded the move.
  */
-export async function moveSecretsSalt(sql: Sql, key: Buffer, to: "new" | "old"): Promise<SaltMove[]> {
-  const old = oldSaltKey(key);
-  if (!old) throw new Error("this key has no old-salt key: derive it with deriveKey");
-  const pick = to === "new" ? (v: string) => isOldSalt(key, v) : (v: string) => isCurrent(key, v);
-  const target = to === "new" ? key : old;
-  return sql.begin(async (tx) => {
-    const out: SaltMove[] = [];
+export async function bindStoredSecrets(sql: Sql, key: Buffer): Promise<{ moves: SecretMove[]; bound: boolean }> {
+  const moves: SecretMove[] = [];
+  for (const c of ENCRYPTED_COLUMNS) {
+    let unreadable = 0;
+    const { changed } = await rewriteColumn(
+      sql,
+      c,
+      (id, value) => {
+        const plain = openToMove(key, c, id, value);
+        if (plain === null) {
+          unreadable++;
+          return undefined;
+        }
+        return seal(key, placeIn(c, id), plain);
+      },
+      { unbound: true },
+    );
+    moves.push({ table: c.table, column: c.column, moved: changed, unreadable });
+  }
+  if ((await unboundLeft(sql, key)).readable) return { moves, bound: false };
+  await sql`
+    INSERT INTO instance_settings (key, value, updated_at) VALUES (${MOVED_KEY}, jsonb_build_object('boundAt', now()), now())
+    ON CONFLICT (key) DO UPDATE SET value = instance_settings.value || jsonb_build_object('boundAt', now()), updated_at = now()`;
+  return { moves, bound: true };
+}
+
+/** Stored values still in the format before binding: how many a configured key reads, and of those how many use the key of servers before 1.0.45. */
+export async function unboundLeft(sql: Sql, key: Buffer): Promise<{ readable: number; oldSalt: number; unreadable: number }> {
+  const left = { readable: 0, oldSalt: 0, unreadable: 0 };
+  for (const c of ENCRYPTED_COLUMNS) {
+    const rows = await sql<{ id: string; value: string }[]>`
+      SELECT ${sql(c.id)}::text AS id, ${sql(c.column)} AS value FROM ${sql(c.table)} WHERE ${sql(c.column)} LIKE 'v1.%'`;
+    for (const r of rows) {
+      if (openToMove(key, c, r.id, r.value) === null) left.unreadable++;
+      else {
+        left.readable++;
+        if (isOldSalt(key, r.value)) left.oldSalt++;
+      }
+    }
+  }
+  return left;
+}
+
+/**
+ * The way back to a version before this one: in one transaction, every stored secret a configured key opens is
+ * written again in the format before binding with the current key (`oldSalt`: under the salt of servers before
+ * 1.0.45, for going back to one of those), and the record of the move is removed. Run it with no server of this
+ * version running: a running one reads the earlier format no more. Values that do not open stay as they are.
+ */
+export async function unbindStoredSecrets(sql: Sql, key: Buffer, opts: { oldSalt?: boolean } = {}): Promise<SecretMove[]> {
+  const target = opts.oldSalt ? oldSaltKey(key) : key;
+  if (!target) throw new Error("this key has no old-salt key: derive it with deriveKey");
+  const moves = await sql.begin(async (tx) => {
+    const out: SecretMove[] = [];
     for (const c of ENCRYPTED_COLUMNS) {
-      // In id order, as in rotateSecrets: no deadlock with a change that takes an organization's people.
+      // In id order, as in rewriteColumn: no deadlock with a change that takes many rows.
       const rows = await tx<{ id: string; value: string }[]>`
-        SELECT ${tx(c.id)} AS id, ${tx(c.column)} AS value FROM ${tx(c.table)} WHERE ${tx(c.column)} IS NOT NULL ORDER BY ${tx(c.id)} FOR UPDATE`;
+        SELECT ${tx(c.id)}::text AS id, ${tx(c.column)} AS value FROM ${tx(c.table)} WHERE ${tx(c.column)} IS NOT NULL ORDER BY ${tx(c.id)} FOR UPDATE`;
       let moved = 0;
+      let unreadable = 0;
       for (const r of rows) {
-        if (!pick(r.value)) continue;
-        await tx`UPDATE ${tx(c.table)} SET ${tx(c.column)} = ${encrypt(target, decrypt(key, r.value))} WHERE ${tx(c.id)} = ${r.id}`;
+        // Already readable by the target version: unbound, and under the old salt when that is the target.
+        if (isUnbound(r.value) && (!opts.oldSalt || isOldSalt(key, r.value))) continue;
+        const plain = openToMove(key, c, r.id, r.value);
+        if (plain === null) {
+          unreadable++;
+          continue;
+        }
+        await tx`UPDATE ${tx(c.table)} SET ${tx(c.column)} = ${sealUnbound(target, plain)} WHERE ${tx(c.id)} = ${r.id}`;
         moved++;
       }
-      out.push({ table: c.table, column: c.column, moved });
+      out.push({ table: c.table, column: c.column, moved, unreadable });
     }
+    await tx`DELETE FROM instance_settings WHERE key = ${MOVED_KEY}`;
     return out;
   });
-}
-
-/** Whether a stored secret is still under the old salt (read without locks). */
-async function anyOldSalt(sql: Sql, key: Buffer): Promise<boolean> {
-  for (const c of ENCRYPTED_COLUMNS) {
-    const rows = await sql<{ value: string }[]>`SELECT ${sql(c.column)} AS value FROM ${sql(c.table)} WHERE ${sql(c.column)} IS NOT NULL`;
-    if (rows.some((r) => isOldSalt(key, r.value))) return true;
-  }
-  return false;
+  readUnbound(key);
+  return moves;
 }
 
 /**
- * The periodic step (see SALT_MOVE_AFTER_MS): moves the stored secrets once it is safe, says once
- * why it waits, and does nothing more once none is left under the old salt.
+ * At start, on every server: a database whose stored secrets are all bound is read only in the bound format from
+ * now on. Otherwise the values still in the earlier format are reported, those of servers before 1.0.45 apart:
+ * they stay readable, the key of the old salt included, until they move (storedSecretsStep). Then every stored
+ * secret that does not open is logged (logUnreadableSecrets).
  */
-export function secretSaltMover(sql: Sql, key: Buffer, log: Pick<Logger, "info" | "warn">): () => Promise<void> {
-  let settled = false;
+export async function checkStoredSecrets(sql: Sql, key: Buffer, log: Pick<Logger, "info" | "warn">): Promise<void> {
+  if (await storedSecretsBound(sql)) refuseUnbound(key);
+  else {
+    const left = await unboundLeft(sql, key);
+    if (left.readable) {
+      log.info(
+        { stored: left.readable, ...(left.oldSalt ? { oldSalt: left.oldSalt } : {}) },
+        left.oldSalt
+          ? "stored secrets of an earlier version, some under the key of servers before 1.0.45: both stay readable until they move to the current format, 10 minutes after start once no earlier server uses the database"
+          : "stored secrets of an earlier version: they stay readable until they move to the current format, 10 minutes after start once no earlier server uses the database",
+      );
+    }
+  }
+  await logUnreadableSecrets(sql, key, log);
+}
+
+/**
+ * The periodic step (see SECRETS_MOVE_AFTER_MS), on every server: reads the earlier format no more once the
+ * database records the move; else, once the move is due and no earlier server is connected, moves the values (one
+ * server at a time), says once why it waits, and does nothing more once the move is recorded.
+ */
+export function storedSecretsStep(sql: Sql, key: Buffer, log: Pick<Logger, "info" | "warn">, opts: { moveAfterMs?: number } = {}): () => Promise<void> {
+  const due = Date.now() + (opts.moveAfterMs ?? SECRETS_MOVE_AFTER_MS);
   let told = false;
   return async () => {
-    if (settled) return;
-    if (!(await anyOldSalt(sql, key))) {
-      settled = true;
+    if (!unboundReadable(key)) return;
+    if (await storedSecretsBound(sql)) {
+      refuseUnbound(key);
       return;
     }
+    if (Date.now() < due) return;
     const older = await olderServers(sql);
     if (older) {
-      if (!told) log.info({ connections: older }, "stored secrets keep the old key while a server before 1.0.45 uses the database");
+      if (!told) log.info({ connections: older }, "stored secrets keep the format of earlier versions while a server of an earlier version uses the database");
       told = true;
       return;
     }
-    const moved = (await moveSecretsSalt(sql, key, "new")).reduce((n, m) => n + m.moved, 0);
-    log.warn({ moved }, "stored secrets moved to the new key, which versions before 1.0.45 cannot read: to go back to one, stop this server, then run node dist/cli/rotateSecrets.js --before-1.0.45 with this version (upgrade.sh does both)");
-    settled = true;
+    const done = await withMaintenanceLock(sql, "stored-secrets", (db) => bindStoredSecrets(db, key));
+    if (!done) return;
+    const moved = done.moves.reduce((n, m) => n + m.moved, 0);
+    if (moved) {
+      log.warn(
+        { moved },
+        "stored secrets moved to the current format, which earlier versions cannot read: to go back to one, stop this server, then run node dist/cli/rotateSecrets.js --unbind with this version (upgrade.sh does both)",
+      );
+    }
+    if (done.bound) refuseUnbound(key);
   };
 }

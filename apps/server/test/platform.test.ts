@@ -7,7 +7,8 @@ import { migrate } from "../src/db/migrate.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { createLogger } from "../src/lib/log.js";
-import { decrypt, deriveKey, encrypt, isCurrent, keyring } from "../src/lib/crypto.js";
+import { deriveKey, isCurrent, keyring, seal, unseal } from "../src/lib/crypto.js";
+import { readSecret } from "../src/lib/storedSecrets.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { rotateSecrets } from "../src/ops/rotateSecrets.js";
 import { createServices } from "../src/services.js";
@@ -21,14 +22,15 @@ describe("key rings", () => {
   it("decrypts with previous keys and encrypts with the current one", () => {
     const a = deriveKey(OLD, "x");
     const b = deriveKey(NEW, "x");
-    const old = encrypt(a, "secret value");
-    expect(() => decrypt(b, old)).toThrow();
+    const at = { slot: "webhooks.secret", id: "whk_1" };
+    const old = seal(a, at, "secret value");
+    expect(() => unseal(b, at, old)).toThrow();
     const ring = keyring(b, [a]);
-    expect(decrypt(ring, old)).toBe("secret value");
+    expect(unseal(ring, at, old)).toBe("secret value");
     expect(isCurrent(ring, old)).toBe(false);
-    const fresh = encrypt(ring, "secret value");
+    const fresh = seal(ring, at, "secret value");
     expect(isCurrent(ring, fresh)).toBe(true);
-    expect(() => decrypt(a, fresh)).toThrow();
+    expect(() => unseal(a, at, fresh)).toThrow();
     // Still a plain Buffer for everything else.
     expect(Buffer.isBuffer(ring)).toBe(true);
     expect(ring.equals(b)).toBe(true);
@@ -172,7 +174,8 @@ describe.skipIf(!DB)("platform API and secret rotation (postgres)", () => {
       ["widgets", true, 0], ["actions", true, 0], ["webhooks", true, 0], ["mcp_servers", false, 0], ["sso_configs", false, 0], ["model_connections", true, 0], ["knowledge_sources", true, 0],
       // Channel connections' tokens and secrets (none in this test; channels.test.ts rotates one).
       ["channel_connections", false, 0],
-      // Authenticator secrets of console users (none in this test).
+      // Authenticator secrets of console users, confirmed and being set up (none in this test).
+      ["console_users", false, 0],
       ["console_users", false, 0],
     ]);
     expect((await rotateSecrets(sql, during.s.secretsKey)).every((r) => r.rotated === 0)).toBe(true);
@@ -181,13 +184,14 @@ describe.skipIf(!DB)("platform API and secret rotation (postgres)", () => {
     const after = build({ SECRET_KEY: NEW });
     await after.call("GET", `/v1/conversations`, { token: oldSession, status: 401 });
     await after.call("POST", "/v1/sessions", { body: { widgetId: created.widget.id, userToken }, status: 201 });
-    const [hook] = await sql<{ secret: string }[]>`SELECT secret FROM webhooks WHERE tenant_id = ${t.tenant.id}`;
-    expect(decrypt(after.s.secretsKey, hook!.secret)).toMatch(/^whsec_/);
-    const [action] = await sql<{ headers: string }[]>`SELECT headers FROM actions WHERE tenant_id = ${t.tenant.id}`;
-    expect(JSON.parse(decrypt(after.s.secretsKey, action!.headers))).toEqual({ authorization: "Bearer upstream-secret" });
-    const [model] = await sql<{ api_key_enc: string }[]>`SELECT api_key_enc FROM model_connections WHERE tenant_id = ${t.tenant.id}`;
-    expect(decrypt(after.s.secretsKey, model!.api_key_enc)).toBe("sk-ant-rotate-0123456789");
-    const [source] = await sql<{ secret_headers_enc: string }[]>`SELECT secret_headers_enc FROM knowledge_sources WHERE tenant_id = ${t.tenant.id}`;
-    expect(JSON.parse(decrypt(after.s.secretsKey, source!.secret_headers_enc))).toEqual({ "X-Api-Key": "api-source-secret" });
+    const read = (kind: "webhook" | "action" | "model_connection" | "source", r: { id: string; value: string }) => readSecret(after.s.secretsKey, r.value, { kind, id: r.id }, undefined);
+    const [hook] = await sql<{ id: string; value: string }[]>`SELECT id, secret AS value FROM webhooks WHERE tenant_id = ${t.tenant.id}`;
+    expect(read("webhook", hook!)).toMatch(/^whsec_/);
+    const [action] = await sql<{ id: string; value: string }[]>`SELECT id, headers AS value FROM actions WHERE tenant_id = ${t.tenant.id}`;
+    expect(JSON.parse(read("action", action!)!)).toEqual({ authorization: "Bearer upstream-secret" });
+    const [model] = await sql<{ id: string; value: string }[]>`SELECT id, api_key_enc AS value FROM model_connections WHERE tenant_id = ${t.tenant.id}`;
+    expect(read("model_connection", model!)).toBe("sk-ant-rotate-0123456789");
+    const [source] = await sql<{ id: string; value: string }[]>`SELECT id, secret_headers_enc AS value FROM knowledge_sources WHERE tenant_id = ${t.tenant.id}`;
+    expect(JSON.parse(read("source", source!)!)).toEqual({ "X-Api-Key": "api-source-secret" });
   });
 });

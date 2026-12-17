@@ -15,7 +15,7 @@ import { judgeAlias } from "../src/evals/evals.js";
 import { capacityAlerts, capacityThresholds } from "../src/insights/capacity.js";
 import { analysisPlan, collectQuestions, digestPayload, groupWithModel, type QuestionStat, topicOf } from "../src/insights/topics.js";
 import { blockedBy, FetchBlockedError, guardedFetch, refusedBeforeLookup } from "../src/knowledge/safeFetch.js";
-import { encrypt } from "../src/lib/crypto.js";
+import { sealSecret } from "../src/lib/storedSecrets.js";
 import { createLogger } from "../src/lib/log.js";
 import { buildChatModel, ConnectionSync, connectionLocation, privateProblem } from "../src/models/connections.js";
 import { dataLocation, isLocalModelUrl, privacyClass } from "../src/models/location.js";
@@ -514,8 +514,8 @@ describe("the private alias", () => {
     await save({ name: "GPU office", aliases: ["support", "fast"], vision: true });
     await save({ base_url: "http://gpu2.example:8000/v1" });
     await save({ model: "m2" });
-    await save({ api_key_enc: encrypt(key, "sk-one") });
-    await save({ api_key_enc: encrypt(key, "sk-two") });
+    await save({ api_key_enc: sealSecret(key, { kind: "model_connection", id: row.id }, "sk-one") });
+    await save({ api_key_enc: sealSecret(key, { kind: "model_connection", id: row.id }, "sk-two") });
     const targets = spy.mock.calls.map(([, list]) => list[0]?.target);
     expect(targets).toHaveLength(6);
     // Renamed: the same target, so its failures still count (see the test above). Each other change: a new one.
