@@ -86,7 +86,8 @@ describe("operator hours", () => {
   it("previews a change before Save, then saves it with the revision it read", async () => {
     const s = server(office);
     show();
-    expect(await preview().findByText("Open now")).toBeTruthy();
+    await screen.findByRole("complementary");
+    expect(preview().getByText("Open now")).toBeTruthy();
     expect(preview().getByText("Someone from the team answers until 17:00.")).toBeTruthy();
     expect(preview().getByText("As saved.")).toBeTruthy();
 
