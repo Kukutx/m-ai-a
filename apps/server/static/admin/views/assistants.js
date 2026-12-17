@@ -1,6 +1,6 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, field, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask } from "../lib/ui.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
@@ -23,7 +23,8 @@ import {
   versionValue,
 } from "../lib/languages.js";
 import { showsAssistantTexts } from "../lib/versionRules.js";
-import { fold, group, sectionFoot, sections } from "../lib/sections.js";
+import { group, sectionFoot, sections } from "../lib/sections.js";
+import { advanced, check as tick, field, narrow, row } from "../lib/form.js";
 
 /**
  * What an assistant's form offers: sources, model aliases, actions, MCP servers and playbooks; and the widgets, whose
@@ -165,7 +166,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     // Empty: the server's team name in each visitor's language, shown here in the console's.
     handoffAgentName: h("input", { value: a?.handoff?.agentName ?? "", maxlength: 80, placeholder: tx("Support team"), dir: "auto" }),
     // Asking first, the limit on a wait and the office's contacts after it (1.0.47).
-    handoffConfirm: h("input", { type: "checkbox", checked: a?.handoff?.confirm ?? true, "aria-describedby": "handoff-confirm-hint" }),
+    handoffConfirm: h("input", { type: "checkbox", checked: a?.handoff?.confirm ?? true }),
     handoffWaitMinutes: h("input", { type: "number", min: 1, max: 60, step: 1, required: true, value: String(a?.handoff?.waitMinutes ?? 3) }),
     handoffPhone: h("input", { type: "tel", value: a?.handoff?.phone ?? "", maxlength: 40, placeholder: "+39 06 1234 5678", dir: "ltr" }),
     handoffEmail: h("input", { type: "email", value: a?.handoff?.email ?? "", maxlength: 320, placeholder: "info@example.com", dir: "ltr" }),
@@ -175,7 +176,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     promptInjection: h("input", { type: "checkbox", checked: a?.guardrails?.promptInjection ?? false }),
     checkAnswers: h("input", { type: "checkbox", checked: a?.guardrails?.checkAnswers ?? true }),
     refusalMessage: h("input", { value: shownText("refusal", a?.guardrails?.refusalMessage ?? STANDARD_TEXTS.refusal), maxlength: 1000, dir: "auto" }),
-    changeNote: h("input", { maxlength: 300, placeholder: tx("What changed and why") }),
+    // Optional, said in its placeholder: the label stays one line in the save bar on a phone.
+    changeNote: h("input", { maxlength: 300, placeholder: tx("Optional: what changed and why") }),
     tone: h("select", {}, [["neutral", tx("Neutral")], ["friendly", tx("Friendly")], ["formal", tx("Formal")]].map(([v, t]) => h("option", { value: v, text: t }))),
     length: h("select", {}, [["short", tx("Short")], ["medium", tx("Medium")], ["detailed", tx("Detailed")]].map(([v, t]) => h("option", { value: v, text: t }))),
     timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: tx("visitor's time zone"), list: "ga-timezones" }),
@@ -183,7 +185,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     // Suggested questions besides the typed ones: a feed (a source of type suggestions), the verified answers used most.
     // One chosen since the lists were read has no name here: shown by its id, and kept unless changed.
     feedSource: choice([["", tx("None")], ...sources.filter((s) => s.type === "suggestions").map((s) => [s.id, s.name])], a?.suggestionSources?.feedSourceId ?? ""),
-    verifiedAnswersSuggested: h("input", { type: "checkbox", checked: a?.suggestionSources?.verifiedAnswers ?? false, "aria-describedby": "verified-answers-hint" }),
+    verifiedAnswersSuggested: h("input", { type: "checkbox", checked: a?.suggestionSources?.verifiedAnswers ?? false }),
   };
   f.tone.value = a?.style?.tone ?? "neutral";
   f.length.value = a?.style?.length ?? "medium";
@@ -201,7 +203,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   for (const [k, path] of Object.entries(PATHS)) f[k].name = path;
   // New assistants can start from a template for a common use; it only fills the fields below.
   const templatePick = a ? null : h("select", {}, h("option", { value: "", text: tx("Blank assistant") }));
-  const templateHint = h("span", { class: "hint", text: tx("Fills instructions, texts and settings for a common use. You can change everything afterwards.") });
+  // The field's hint (lib/form.js field), changed with the template chosen.
+  const templateHint = h("span", { text: tx("Fills instructions, texts and settings for a common use. You can change everything afterwards.") });
   if (templatePick) {
     // "Blank assistant" puts back what the form started with.
     const blank = {
@@ -386,8 +389,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         fields.name.el,
         fields.greeting.el,
         fields.suggestions.el,
-        h("div", { class: "two" }, fields.placeholder.el, fields.disclaimer.el),
-        h("fieldset", { class: "box" }, h("legend", { text: tx("Human handoff") }), message.el, h("div", { class: "two" }, fields.handoffLabel.el, fields.teamName.el)),
+        row(fields.placeholder.el, fields.disclaimer.el),
+        h("fieldset", { class: "box" }, h("legend", { text: tx("Human handoff") }), message.el, row(fields.handoffLabel.el, fields.teamName.el)),
         fields.refusalMessage.el,
       ],
       missing: () => all.filter((x) => x.missing()).length,
@@ -401,10 +404,10 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   const bar = languageBar({
     legend: tx("Texts for visitors"),
     main: [
-      h("div", { class: "two" }, field(tx("Language of the main texts"), f.mainLanguage, tx("The language of these texts. Not set: each widget's language."))),
+      narrow(field(tx("Language of the main texts"), f.mainLanguage, tx("The language of these texts. Not set: each widget's language."))),
       field(tx("Greeting"), f.greeting),
       field(tx("Suggested questions"), f.suggestions, tx("One per line, up to 6.")),
-      h("div", { class: "two" }, field(tx("Input placeholder"), f.placeholder), field(tx("Disclaimer"), f.disclaimer)),
+      row(field(tx("Input placeholder"), f.placeholder), field(tx("Disclaimer"), f.disclaimer)),
     ],
     codes: [...new Set([...Object.keys(a?.texts ?? {}), ...Object.keys(a?.handoff?.messages ?? {})])],
     mainLanguage: () => f.mainLanguage.value || null,
@@ -498,143 +501,160 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         return { ...(a ? { assistantId: a.id } : {}), draft: { ...draft, name: draft.name || tx("New assistant") } };
       })
     : null;
-  const two = (...kids) => h("div", { class: "two" }, ...kids);
-  const cats = sections({
-    start: section,
-    items: [
-      {
-        key: "general",
-        label: tx("General"),
-        content: [
+  // The categories follow the console's form pattern (lib/form.js, docs/console-form-pattern.md): what most assistants
+  // set first, the settings most never change under «Advanced settings» at a category's end, closed; one short line under
+  // a field and the details behind the «?» after its label, so each category's hints stay whole (`fullHelp`).
+  // A line above a choice that applies to everything listed before it.
+  const separated = (el) => (el.classList.add("sf-sep"), el);
+  // A floor set for answers without a model shows where it is: its fold starts open then.
+  const unfolded = (el, open) => ((el.open = open), el);
+  const items = [
+    {
+      key: "general",
+      label: tx("General"),
+      content: [
+        group(
+          null,
+          null,
+          templatePick ? field(tx("Start from"), templatePick, templateHint) : null,
+          row(field(tx("Name"), f.name, tx("The chat's title.")), field(tx("Model type"), f.modelAlias, null, tx("With Private, search and small tasks also use only models on your network or approved for confidential data."))),
+          field(tx("Instructions"), f.instructions, null, tx("Safety rules and citing the sources always apply.")),
+        ),
+      ],
+    },
+    {
+      key: "texts",
+      label: tx("Texts for visitors"),
+      intro: tx("Greeting, suggested questions and the other texts visitors read, in each language."),
+      content: [
+        bar.el,
+        group(
+          tx("Suggested questions: also show"),
+          tx("These show only when the sources answer them, up to 6 suggested questions in all."),
+          field(tx("Feed of suggested questions"), f.feedSource, tx("Its questions come after the ones typed here."), tx("Add a feed under Knowledge, as Suggested questions (feed).")),
+          tick(
+            f.verifiedAnswersSuggested,
+            tx("The verified answers people use most"),
+            tx("Cited for at least 3 people in the last 30 days, from sources everyone may read, as the team wrote their question."),
+            tx("Answers saved before version 1.0.43 are not marked as a person's words: before turning this on, check that the first question line of each reads as your team would ask it."),
+          ),
+        ),
+        a ? suggestionsSeen(a) : null,
+      ],
+    },
+    {
+      key: "knowledge",
+      label: tx("Knowledge"),
+      intro: tx("What the assistant answers from."),
+      content: [
+        group(
+          tx("Knowledge sources"),
+          null,
+          sourceChecks.length ? sourceChecks : h("span", { class: "muted", text: tx("No sources yet.") }),
+          separated(tick(f.groundedOnly, tx("Answer only from knowledge sources (recommended for support)"))),
+        ),
+        group(tx("Playbooks"), null, playbookChecks.length ? playbookChecks : h("span", { class: "muted", text: tx("No playbooks yet. Write them under Playbooks.") })),
+        unfolded(advanced(
           group(
             null,
             null,
-            templatePick ? h("label", {}, tx("Start from"), templatePick, templateHint) : null,
-            field(tx("Name"), f.name, tx("The chat's title.")),
-            field(tx("Instructions"), f.instructions, null, tx("Safety rules and citing the sources always apply.")),
-            two(field(tx("Model type"), f.modelAlias, null, tx("With Private, search and small tasks also use only models on your network or approved for confidential data."))),
+            narrow(
+              field(
+                tx("Answers without an AI model"),
+                f.quotesMinRelevance,
+                tx("How closely a passage must match the question to be quoted."),
+                tx("Without a model the assistant quotes a passage only when it covers enough of the question's words: a word in its title or heading counts fully, a word only in its text half, and at least one must be in the title or heading (Lenient: a quarter; Strict: half). If the server allows it, a passage very close in meaning is quoted too, for example for questions in other languages. Otherwise it says nothing was found."),
+              ),
+            ),
+            tick(f.queryRewrite, tx("Understand follow-up questions in context"), tx("Rewrites a follow-up question with what came before, before the search.")),
+            tick(f.agenticSearch, tx("Let the model run extra knowledge searches")),
           ),
-        ],
-      },
-      {
-        key: "texts",
-        label: tx("Texts for visitors"),
-        intro: tx("Greeting, suggested questions and the other texts visitors read, in each language."),
-        content: [
-          bar.el,
-          group(
-            tx("Suggested questions: also show"),
-            null,
-            field(tx("Feed of suggested questions"), f.feedSource, tx("Its questions come after the ones typed here."), tx("Add a feed under Knowledge, as Suggested questions (feed).")),
-            h("label", { class: "check" }, f.verifiedAnswersSuggested, tx("The verified answers people use most (cited for at least 3 people in the last 30 days), as the team wrote their question")),
-            helpLine(tx("Only answers in sources everyone may read."), tx("Answers saved before version 1.0.43 are not marked as a person's words: before turning this on, check that the first question line of each reads as your team would ask it."), "muted small check-hint", "verified-answers-hint"),
-            h("p", { class: "muted small row-hint", style: "margin:0", text: tx("These show only when the sources answer them, up to 6 suggested questions in all.") }),
-          ),
-          a ? suggestionsSeen(a) : null,
-        ],
-      },
-      {
-        key: "knowledge",
-        label: tx("Knowledge"),
-        intro: tx("What the assistant answers from."),
-        content: [
-          group(tx("Knowledge sources"), null, sourceChecks.length ? sourceChecks : h("span", { class: "muted", text: tx("No sources yet.") }), h("label", { class: "check sf-sep" }, f.groundedOnly, tx("Answer only from knowledge sources (recommended for support)"))),
-          fold(
-            tx("Answers without an AI model"),
-            a?.style?.quotesMinRelevance != null,
-            field(tx("Answers without an AI model"), f.quotesMinRelevance, tx("How closely a passage must match the question to be quoted."), tx("Without a model the assistant quotes a passage only when it covers enough of the question's words: a word in its title or heading counts fully, a word only in its text half, and at least one must be in the title or heading (Lenient: a quarter; Strict: half). If the server allows it, a passage very close in meaning is quoted too, for example for questions in other languages. Otherwise it says nothing was found.")),
-          ),
-          group(tx("Playbooks"), null, playbookChecks.length ? playbookChecks : h("span", { class: "muted", text: tx("No playbooks yet. Write them under Playbooks.") })),
-        ],
-      },
-      {
-        key: "answers",
-        label: tx("Answers"),
-        intro: tx("How the assistant writes and what it does around its answers."),
-        content: [
+        ), a?.style?.quotesMinRelevance != null),
+      ],
+    },
+    {
+      key: "answers",
+      label: tx("Answers"),
+      intro: tx("How the assistant writes and what it does around its answers."),
+      content: [
+        group(
+          null,
+          null,
+          row(field(tx("Tone"), f.tone), field(tx("Answer length"), f.length)),
+          tick(f.followUps, tx("Suggest follow-up questions after answers")),
+          tick(f.redactPii, tx("Mask personal data"), tx("E-mails, phone numbers, tax codes, VAT numbers, card numbers and IBANs.")),
+          tick(f.memory, tx("Remember signed-in users across conversations"), tx("They can see and erase it in the widget.")),
+        ),
+        advanced(
           group(
             null,
             null,
-            two(field(tx("Tone"), f.tone), field(tx("Answer length"), f.length)),
-            field(tx("Time zone"), f.timeZone, tx("For example Europe/Rome. Empty: the visitor's time zone.")),
+            // Empty: the visitor's time zone, as its placeholder says.
+            narrow(field(tx("Time zone"), f.timeZone, tx("For example Europe/Rome."))),
             h("datalist", { id: "ga-timezones" }, (Intl.supportedValuesOf?.("timeZone") ?? []).map((z) => h("option", { value: z }))),
           ),
-          group(
-            tx("Behavior"),
-            null,
-            h("label", { class: "check" }, f.followUps, tx("Suggest follow-up questions after answers")),
-            h("label", { class: "check" }, f.redactPii, tx("Mask personal data: e-mails, phone numbers, tax codes, VAT numbers, card numbers and IBANs")),
-            h("label", { class: "check" }, f.memory, tx("Remember signed-in users across conversations (they can see and erase it in the widget)")),
+        ),
+      ],
+    },
+    {
+      key: "handoff",
+      label: tx("Human handoff"),
+      intro: tx("When and how people reach a person of the team."),
+      content: [
+        group(
+          null,
+          null,
+          tick(f.handoffEnabled, tx("Offer “Talk to a person”"), tx("Requests appear in the Inbox, and reach the handoff.requested webhook if you use one.")),
+          field(tx("Message shown to the person"), f.handoffMessage, tx("Left as suggested, each person reads it in their own language.")),
+          // Empty: «Support team» in the person's language, as the placeholder shows.
+          row(field(tx("Button label"), f.handoffLabel), field(tx("Team name people see"), f.handoffAgentName, tx("When the person answering has no name of their own."))),
+          tick(f.handoffConfirm, tx("Ask for confirmation before handing over to a person"), tx("A card with Yes and No: nothing reaches the team before Yes.")),
+        ),
+        group(
+          tx("When nobody answers"),
+          null,
+          row(
+            field(tx("Maximum wait (minutes)"), f.handoffWaitMinutes, tx("From 1 to 60. Then the request ends and the person reads that the team is busy.")),
+            field(tx("After the wait"), h("span", { class: "static-value", text: tx("Show the office's contacts") }), tx("The contact link, phone and e-mail below, as buttons.")),
           ),
-        ],
-      },
-      {
-        key: "handoff",
-        label: tx("Human handoff"),
-        intro: tx("When and how people reach a person of the team."),
-        content: [
-          group(
-            null,
-            null,
-            h("label", { class: "check" }, f.handoffEnabled, tx("Offer “Talk to a person”: requests appear in the Inbox, and reach the handoff.requested webhook if you use one")),
-            field(tx("Message shown to the person"), f.handoffMessage, tx("Left as suggested, each person reads it in their own language.")),
-            two(
-              field(tx("Button label"), f.handoffLabel),
-              field(tx("Team name people see"), f.handoffAgentName, tx("When the person answering has no name of their own. Empty: “Support team”, in the person's language.")),
-            ),
-            h(
-              "div",
-              {},
-              h("label", { class: "check" }, f.handoffConfirm, tx("Ask for confirmation before handing over to a person")),
-              h("p", { id: "handoff-confirm-hint", class: "muted small check-hint", text: tx("A card with Yes and No: nothing reaches the team before Yes.") }),
-            ),
-          ),
-          group(
-            tx("When nobody answers"),
-            null,
-            two(
-              field(tx("Maximum wait (minutes)"), f.handoffWaitMinutes, tx("From 1 to 60. Then the request ends and the person reads that the team is busy.")),
-              field(tx("After the wait"), h("span", { class: "static-value", text: tx("Show the office's contacts") }), tx("The contact link, phone and e-mail below, as buttons.")),
-            ),
-            // The office's contacts together: the link also goes with the message after a request.
-            field(tx("Contact link (optional)"), f.handoffUrl),
-            two(field(tx("Office phone (optional)"), f.handoffPhone), field(tx("Office e-mail (optional)"), f.handoffEmail)),
-          ),
-        ],
-      },
-      {
-        key: "safety",
-        label: tx("Guardrails"),
-        intro: tx("What the assistant refuses, and the message it gives instead."),
-        content: [
-          group(
-            null,
-            null,
-            two(field(tx("Blocked terms"), f.blockedTerms, tx("Questions containing one are refused without calling the model.")), field(tx("Blocked topics"), f.blockedTopics, tx("Checked by a classifier on the fast model."))),
-            h("label", { class: "check" }, f.moderation, tx("Refuse harmful requests (violence, weapons, self-harm, sexual content, hate, illegal activity)")),
-            h("label", { class: "check" }, f.promptInjection, tx("Refuse attempts to override the instructions or reveal the prompt")),
-            h("label", { class: "check" }, f.checkAnswers, tx("Replace answers that contain a blocked term")),
-            field(tx("Refusal message"), f.refusalMessage, tx("Left as suggested, each person reads it in their own language.")),
-          ),
-        ],
-      },
-      {
-        key: "advanced",
-        label: tx("Advanced settings"),
-        intro: tx("Search tuning, actions, MCP servers and tools from the page."),
-        content: [
-          group(
-            tx("Knowledge search"),
-            null,
-            h("label", { class: "check" }, f.queryRewrite, tx("Understand follow-up questions in context (query rewriting)")),
-            h("label", { class: "check" }, f.agenticSearch, tx("Let the model run extra knowledge searches")),
-          ),
-          group(tx("Actions (tools)"), null, actionChecks.length ? actionChecks : h("span", { class: "muted", text: tx("No actions yet. Create them under Actions.") })),
-          group(tx("MCP servers"), null, mcpChecks.length ? mcpChecks : h("span", { class: "muted", text: tx("None connected. Add them under MCP servers.") })),
-          group(tx("Page tools"), null, h("label", { class: "check" }, f.clientTools, tx("Accept tools registered by the host page"))),
-        ],
-      },
-    ],
+          // The office's contacts together: the link also goes with the message after a request.
+          field(tx("Contact link (optional)"), f.handoffUrl),
+          row(field(tx("Office phone (optional)"), f.handoffPhone), field(tx("Office e-mail (optional)"), f.handoffEmail)),
+        ),
+      ],
+    },
+    {
+      key: "safety",
+      label: tx("Guardrails"),
+      intro: tx("What the assistant refuses, and the message it gives instead."),
+      content: [
+        group(
+          null,
+          null,
+          row(field(tx("Blocked terms"), f.blockedTerms, tx("Questions containing one are refused without calling the model.")), field(tx("Blocked topics"), f.blockedTopics, tx("Checked by a classifier on the fast model."))),
+          tick(f.moderation, tx("Refuse harmful requests"), tx("Violence, weapons, self-harm, sexual content, hate, illegal activity.")),
+          tick(f.promptInjection, tx("Refuse attempts to override the instructions or reveal the prompt")),
+          tick(f.checkAnswers, tx("Replace answers that contain a blocked term")),
+          field(tx("Refusal message"), f.refusalMessage, tx("Left as suggested, each person reads it in their own language.")),
+        ),
+      ],
+    },
+    {
+      // Actions, MCP servers and the page's tools: what the assistant can do besides answering (the tools of mature
+      // assistant consoles). Not «Advanced settings»: that is the folded end of a category.
+      key: "tools",
+      label: tx("Tools"),
+      intro: tx("Actions, MCP servers and tools from the page."),
+      content: [
+        group(tx("Actions"), null, actionChecks.length ? actionChecks : h("span", { class: "muted", text: tx("No actions yet. Create them under Actions.") })),
+        group(tx("MCP servers"), null, mcpChecks.length ? mcpChecks : h("span", { class: "muted", text: tx("None connected. Add them under MCP servers.") })),
+        group(tx("Page tools"), null, tick(f.clientTools, tx("Accept tools registered by the host page"))),
+      ],
+    },
+  ];
+  const cats = sections({
+    start: section,
+    items: items.map((item) => ({ ...item, fullHelp: true })),
     aside: pane,
     asideLabel: tx("Try it"),
   });
@@ -695,7 +715,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       notes,
       msg,
       canWrite ? h("button", { class: "btn primary", type: "submit", text: a ? tx("Save") : tx("Create") }) : null,
-      field(tx("Change note (optional)"), f.changeNote),
+      field(tx("Change note"), f.changeNote),
     ),
   );
   // Tab names, counts and the notes follow the form.
@@ -804,11 +824,15 @@ function previewPane(config) {
     keepInView();
     return el;
   };
-  // Where the log grows with the page (a phone), the question field is kept above the editor's save bar as the turns come
-  // in (the dialog's scroll padding, admin.css); where it is visible already, nothing moves.
+  // Where the log grows with the page (a phone), the question field and its buttons are kept above the editor's save bar
+  // as the turns come in (the dialog's scroll padding, admin.css): the buttons come last, so bringing them into view
+  // brings the whole composer. Where it is visible already, nothing moves.
+  const buttons = h("div", { class: "row" }, askButton, reset);
   const keepInView = () => {
-    if (document.activeElement === input) input.scrollIntoView({ block: "nearest" });
+    if (document.activeElement === input) buttons.scrollIntoView({ block: "nearest" });
   };
+  // Tapping the field brings the field into view, as the browser does: its buttons too.
+  input.addEventListener("focus", () => requestAnimationFrame(keepInView));
   reset.onclick = () => {
     generation += 1;
     history = [];
@@ -871,7 +895,7 @@ function previewPane(config) {
     h("p", { class: "hint", text: tx("A test: nothing is saved and no action runs.") }),
     log,
     input,
-    h("div", { class: "row" }, askButton, reset),
+    buttons,
   );
 }
 
