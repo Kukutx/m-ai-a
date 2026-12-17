@@ -784,9 +784,15 @@ export function guardUnsaved(form) {
     settle(form);
   };
 }
+/**
+ * Whether `el` is in a dialog of modal() that closed: saved, or let go after the question. modal() removes its dialogs
+ * at their close event, a moment later; until then what is in them would still be asked about. Any other dialog closed
+ * and kept may be shown again with what was typed, so it still counts.
+ */
+const inClosedDialog = (el) => !!el.closest("dialog[data-modal]:not([open])");
 function dirtyForms(within = document) {
   for (const f of guarded) if (!f.isConnected) guarded.delete(f);
-  return [...guarded].filter((f) => f.dataset.dirty && within.contains(f));
+  return [...guarded].filter((f) => f.dataset.dirty && within.contains(f) && !inClosedDialog(f));
 }
 /** Whether a guarded form in `within` (default: anywhere) has changes not saved yet. */
 export const hasUnsaved = (within) => dirtyForms(within).length > 0;
@@ -804,7 +810,7 @@ export function markUnsaved(el) {
  * A secret shown once and not copied yet (widgets.js secretBox): it carries the question that names what is lost, in
  * `data-uncopied`, until its Copy works. Leaving it is asked like leaving unsaved changes.
  */
-const uncopiedSecret = (within = document) => within.querySelector("[data-uncopied]");
+const uncopiedSecret = (within = document) => [...within.querySelectorAll("[data-uncopied]")].find((el) => !inClosedDialog(el));
 /** Resolves true when nothing unsaved and no secret shown once would be lost, or the person agrees to lose them. */
 export async function mayLeave(within = document) {
   const dirty = dirtyForms(within);
@@ -840,10 +846,11 @@ export function modal(title, content, { wide = false, full = false } = {}) {
   const close = async () => {
     if (await mayLeave(dlg)) dlg.close();
   };
-  // Only the body scrolls: the title and Close stay in view in long dialogs.
+  // Only the body scrolls: the title and Close stay in view in long dialogs. data-modal: it leaves the page at its close,
+  // so what is in it stops counting as unsaved once it closed (inClosedDialog).
   const dlg = h(
     "dialog",
-    { "aria-label": title },
+    { "aria-label": title, "data-modal": true },
     h("div", { class: "top" }, h("h2", { text: title }), h("button", { class: "btn icon-btn dlg-close", type: "button", onclick: close, "aria-label": tx("Close"), title: tx("Close") }, icon("close"))),
     h("div", { class: "dlg-body" }, content),
   );
