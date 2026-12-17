@@ -61,6 +61,8 @@ export function vendorCard(view) {
   const form = h(
     "form",
     {
+      // Settings: a field stays empty until it is known, as the line above them says; none is marked optional.
+      "data-all-optional": "",
       onsubmit: (e) =>
         busySubmit(e, async () => {
           const value = (el) => el.value.trim() || null;

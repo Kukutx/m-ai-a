@@ -302,6 +302,8 @@ function greetingCard(g) {
     "form",
     {
       class: "form",
+      // Settings: an empty text is the default one, which its placeholder shows; none is marked optional.
+      "data-all-optional": "",
       onsubmit: (e) =>
         busySubmit(e, async () => {
           out.replaceChildren();

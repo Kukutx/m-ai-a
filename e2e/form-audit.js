@@ -4,9 +4,10 @@
 
 /**
  * What breaks the pattern in `root` (a dialog or a form), in words; an empty list when nothing does.
- * `only: "fields"` checks only what each field says: «(optional)» on a field that may be left empty, no placeholder
+ * `only: "fields"` checks only what each field says: «(optional)» on a field that may be left empty, no «*» or
+ * «(required)» in a label (required is said by the control: required, aria-required), no placeholder
  * that repeats its label, no hint that repeats its placeholder (no layout: rows, short fields, tick boxes, «?»).
- * «(optional)» is read in the console's languages: (optional), (facoltativo/a), （可选）.
+ * «(optional)» is read in the console's languages: (optional), (facoltativo/a/i/e), （可选）.
  */
 export const audit = (root, { only = null } = {}) =>
   root.evaluate((el, only) => {
@@ -74,10 +75,13 @@ export const audit = (root, { only = null } = {}) =>
     // box, a choice, a list (its empty choice has a name of its own: Automatic, Not set) and a field that cannot be
     // changed are no such field; nor is one in a part whose line says that all of its fields may be left empty
     // (data-all-optional).
-    const OPTIONAL = /\s*[(（](optional|facoltativ[oa]|可选)[)）]/i;
+    const OPTIONAL = /\s*[(（](optional|facoltativ[oaie]|可选)[)）]/i;
+    // A required field says it on its control (required, aria-required), never in its label: no «*», «(required)».
+    const REQUIRED = /\*|[(（]\s*(required|obbligatori[oaie]|必填)\s*[)）]/i;
     const nameOf = (c) =>
       ((c.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? "").join(" ") || c.labels?.[0]?.textContent || c.getAttribute("aria-label") || "").trim();
     for (const c of el.querySelectorAll("input, select, textarea")) {
+      if (shown(c) && c.type !== "hidden" && REQUIRED.test(nameOf(c))) out.push(`required said in its label: ${nameOf(c).slice(0, 50)}`);
       if (!shown(c) || c.disabled || c.readOnly || ["checkbox", "radio", "hidden", "file", "search", "submit", "button", "color", "range"].includes(c.type)) continue;
       const name = nameOf(c);
       // A placeholder does not say again the field's name.

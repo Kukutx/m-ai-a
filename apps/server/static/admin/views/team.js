@@ -427,7 +427,7 @@ function ssoCard(sso, { passwords }) {
   const storedHint = () => (owner ? tx("Stored. Leave empty to keep it.") : tx("Stored"));
   // Saved with another server key (SECRET_KEY): it counts as missing until it is entered again.
   const secretField = field(
-    tx("Client secret"),
+    tx("Client secret (optional)"),
     clientSecret,
     sso.clientSecretUnreadable
       ? h("span", { class: "bad", text: owner ? tx("Client secret not readable: enter it again.") : tx("Client secret not readable: an Owner must enter it again.") })
@@ -480,7 +480,7 @@ function ssoCard(sso, { passwords }) {
     },
     field(tx("Issuer URL"), issuer),
     row(field(tx("Client id"), clientId), secretField),
-    field(tx("Allowed e-mail domains"), domains, tx("Comma-separated. Empty: any domain.")),
+    field(tx("Allowed e-mail domains (optional)"), domains, tx("Comma-separated. Empty: any domain.")),
     field(tx("Create accounts on first sign-in"), auto),
     check(enabled, tx("Single sign-on enabled"), kept ? tx("Passwords are off, so the provider cannot be changed, switched off or removed: turn passwords on first.") : null),
     msg,

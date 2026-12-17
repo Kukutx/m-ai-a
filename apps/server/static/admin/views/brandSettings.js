@@ -159,6 +159,8 @@ export function brandCard(saved) {
       "form",
       {
         class: "brand-form",
+        // Settings: an empty field is the product's own, which its placeholder shows; none is marked optional.
+        "data-all-optional": "",
         onsubmit: (e) =>
           busySubmit(e, async () => {
             if (code.value.trim() && !parseHex(code.value)) {

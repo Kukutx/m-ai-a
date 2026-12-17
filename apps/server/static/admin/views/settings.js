@@ -68,6 +68,8 @@ export async function settings(main) {
   const dataForm = h(
     "form",
     {
+      // Settings: an empty field is the server's default, which its placeholder shows; none is marked optional.
+      "data-all-optional": "",
       onsubmit: (e) =>
         busySubmit(e, async () => {
           try {
@@ -176,7 +178,7 @@ function keysCard(keys) {
 
 /** A new API key, in a dialog: its form, then its secret, shown once, until the dialog is closed. */
 function newKeyDialog(reload) {
-  const name = h("input", { name: "name", placeholder: tx("Key name"), required: true, maxlength: 100 });
+  const name = h("input", { name: "name", required: true, maxlength: 100 });
   const scope = h("select", { name: "scopes" }, Object.entries(SCOPES()).filter(([v]) => !ownerOnly([v])).map(([v, t]) => h("option", { value: v, text: t })));
   // What the key reads, as a person signed in with these groups would (everyone's knowledge always).
   const access = accessChooser(

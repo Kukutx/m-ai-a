@@ -142,6 +142,8 @@ function signInPageForm(view) {
   const form = h(
     "form",
     {
+      // Settings: an empty field is the product's own, as the line above them says; none is marked optional.
+      "data-all-optional": "",
       onsubmit: (e) =>
         busySubmit(e, async () => {
           try {
