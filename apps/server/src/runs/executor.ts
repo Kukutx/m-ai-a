@@ -3,7 +3,7 @@ import type { Logger } from "pino";
 import type { ClientToolDef, PageContext } from "@m-ai-a/protocol";
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
-import { finishMessage, guardrailsOf, handoffOf, insertMessage, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
+import { finishMessage, guardrailsOf, handoffOf, insertMessage, lawSourcesOf, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
 import { readSecret } from "../lib/storedSecrets.js";
 import { newId } from "../lib/ids.js";
@@ -22,6 +22,8 @@ import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.j
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
 import { requestHandoff } from "./handoff.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
+import { LAW_TOOL, lawProviderFor, lawReading, lawToolDef } from "./lawArticles.js";
+import { LawHold, lawChecked, lawUnitPasses } from "./lawCheck.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { asksForPerson, onlyAsksForPerson } from "./personRequest.js";
 import { answerTimeZone, buildSystemPrompt, buildUserTurn, citedAnswer, filesCharBudget, streamedMarks, toCitation, trimHistory, withAnswerLanguage, withoutCitationMarks } from "./prompt.js";
@@ -761,6 +763,38 @@ export class RunExecutor {
           run: async (input) => ({ content: await searchOfficial(String(input.query ?? "")), isError: false }),
         });
       }
+      // National law texts (1.0.54): the article's text in force, read when the sources do not answer; the answer is checked.
+      const law = lawSourcesOf(a);
+      const lawProvider = !blocked && law.enabled && models.hasLanguageModel(a.model_alias) ? lawProviderFor(law.provider) : null;
+      // What the visitor sees waits from the first sentence the check at the end could take out (set below, with `cited`).
+      let lawHold: LawHold | null = null;
+      if (lawProvider && !tools.has(LAW_TOOL)) {
+        const readLaw = lawReading(
+          { sql, provider: lawProvider, log: this.log },
+          {
+            tenantId: job.tenantId,
+            assistantId: a.id,
+            conversationId: job.conversationId,
+            settings: law,
+            sources,
+            signal,
+            answerIn,
+            language,
+            now,
+            onFresh: async () => {
+              await send("retrieval.completed", { sources: sources.map(toCitation) });
+              await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+            },
+          },
+        );
+        tools.set(LAW_TOOL, {
+          def: lawToolDef(lawProvider, law.articles),
+          title: t.lawStep,
+          kind: "builtin",
+          confirm: false,
+          run: async (input) => ({ content: await readLaw(input), isError: false }),
+        });
+      }
       let memory: ModelText[] | undefined;
       if (memoryRows && !blocked) {
         const mem = memorySession(sql, { tenantId: job.tenantId, subjectId: job.subject.id, conversationId: job.conversationId, redact: a.redact_pii, rows: await memoryRows });
@@ -786,7 +820,7 @@ export class RunExecutor {
         instructions: a.instructions,
         groundedOnly: a.grounded_only,
         tools: tools.size
-          ? { search: tools.has(SEARCH_TOOL), handoff: tools.has(HANDOFF_TOOL), actions: [...tools.values()].some((t) => t.kind !== "builtin"), official: tools.has(OFFICIAL_TOOL) }
+          ? { search: tools.has(SEARCH_TOOL), handoff: tools.has(HANDOFF_TOOL), actions: [...tools.values()].some((t) => t.kind !== "builtin"), official: tools.has(OFFICIAL_TOOL), law: tools.has(LAW_TOOL) }
           : undefined,
         handoffConfirm: confirm,
         memory: memory !== undefined,
@@ -836,7 +870,8 @@ export class RunExecutor {
       const push = async (t: string) => {
         firstTokenMs ??= Date.now() - started;
         text += t;
-        pending += t;
+        // A sentence that names a law (or anything after a law text was read) waits for the check at the end.
+        pending += lawHold ? lawHold.take(t) : t;
         // The first piece goes out at once (lastFlush = 0); text that waits is sent by a timer if no more comes.
         const waited = Date.now() - lastFlush;
         const every = firstFlush && Date.now() - firstFlush >= FLUSH_FAST_FOR_MS ? FLUSH_LATER_MS : FLUSH_MS;
@@ -851,6 +886,7 @@ export class RunExecutor {
       let quotedHandoff = false;
       /** The passages an answer that only quotes cites, when it says (a copy may stand in for a passage). */
       let cited: SourcePassage[] | null = null;
+      if (lawProvider) lawHold = new LawHold((unit) => lawUnitPasses(unit, { sources: cited ?? sources, provider: lawProvider }));
       const watch = new AnswerWatch(terms);
       let answerTerm: string | null = null;
       /** Where the text after the last tool call starts: what the model wrote before calling a tool is not the answer. */
@@ -942,9 +978,17 @@ export class RunExecutor {
         await sql`UPDATE runs SET guardrail = 'answer_term', guardrail_detail = ${answerTerm} WHERE id = ${job.runId}`;
         metrics.guardrails.inc({ result: "blocked", rule: "answer_term" });
       } else if (refused && !text.trim()) await push(t.refusal);
+      // Law texts: what was held back goes out only as the check leaves it (message.completed carries the final text).
+      if (lawHold) pending += lawHold.rest();
       // Stopped by a blocked term: nothing more of the text goes out.
       await flush(!answerTerm);
       const guardrail = blocked ? { kind: blocked.kind, detail: blocked.detail } : answerTerm ? { kind: "answer_term" as const, detail: answerTerm } : null;
+      // An act or article the run did not read, or a number its law passages do not state, does not stay in the answer.
+      if (lawProvider && !guardrail && !refused && !builtin && text.trim()) {
+        const checked = lawChecked(text, { sources: cited ?? sources, provider: lawProvider, language });
+        if (checked.dropped.length) this.log.info({ run: job.runId, dropped: checked.dropped.length }, "law check took parts out of the answer");
+        text = checked.text;
+      }
 
       // Refusals cite nothing, even when the model numbered sources in them. Stored, sent and shown with loose numbers
       // as markers and without markers that name no citation (message.completed replaces the streamed text).

@@ -1,0 +1,279 @@
+/**
+ * The law-article reader as a tool of an answer (1.0.54): when the organisation's sources do not answer a question
+ * governed by a national law, the model reads the article's text in force from the country's database of laws
+ * (knowledge/lawTexts.ts) and answers from it, with that article's own link. Shared by widget runs (executor.ts) and
+ * single answers (answer.ts: previews, quality tests), so both answer alike. The answer is then checked (lawCheck.ts):
+ * a law the run did not read is not left in it.
+ */
+import type { LawArticleRef, LawSources } from "@m-ai-a/protocol";
+import type { Sql } from "../db/pool.js";
+import { dayIn, type LawArticleRequest, type LawProvider, type LawRead } from "../knowledge/lawTexts.js";
+import { normattivaProvider } from "../knowledge/normattiva.js";
+import type { Logger } from "../lib/log.js";
+import type { SourcePassage, ToolDef } from "../models/types.js";
+import { messages } from "../i18n/messages.js";
+import { sourcesBlock, withAnswerLanguage, type PromptClock } from "./prompt.js";
+
+type Tx = Sql | import("postgres").TransactionSql<{}>;
+
+export const LAW_TOOL = "read_law_article";
+
+/** Articles in one call. */
+const PER_CALL = 3;
+
+/** The tool, with the provider's kinds of acts and the organisation's list of articles for common questions. */
+export function lawToolDef(provider: LawProvider, articles: readonly LawArticleRef[]): ToolDef {
+  const listed = articles.length
+    ? " Articles this organization has chosen for common questions (use them first when one fits; give its ref): " + articles.map((a) => `«${a.topic}»: ${a.ref}`).join("; ") + "."
+    : "";
+  return {
+    name: LAW_TOOL,
+    description:
+      `Read the text in force today of articles of national laws (country ${provider.country}) from ${provider.site}, the official database of laws, and get numbered passages to cite, each with the article's own link. ` +
+      "Use it when the sources (and search_knowledge, when you have it) do not answer a question governed by a national law: rights, duties, deadlines, requirements, procedures that a law sets. " +
+      "Name the act exactly (its kind, number and year) and the article, as you know them for that subject; for a long article (e.g. a budget law's article 1) give the commi you need. " +
+      "Never use it for this organization's own facts. Only the act and the article are sent: never personal data." +
+      listed,
+    parameters: {
+      type: "object",
+      properties: {
+        articles: {
+          type: "array",
+          minItems: 1,
+          maxItems: PER_CALL,
+          items: {
+            type: "object",
+            properties: {
+              ref: { type: "string", maxLength: 200, description: "The ref of one of the chosen articles; or name the act below." },
+              act_kind: { type: "string", enum: provider.kinds.map((k) => k.id), description: provider.kinds.map((k) => `${k.id}: ${k.written}`).join("; ") },
+              act_number: { type: "string", maxLength: 12, description: "The act's number, e.g. 241." },
+              act_year: { type: "integer", minimum: 1800, maximum: 2100, description: "The act's year, e.g. 1990." },
+              article: { type: "string", maxLength: 16, description: "The article, e.g. 3 or 204-bis." },
+              annex: { type: "integer", minimum: 1, maximum: 20, description: "Only for an article in an annex of the act (e.g. a code approved by a decree)." },
+              commi: { type: "array", maxItems: 12, items: { type: "string", maxLength: 16 }, description: "Only these commi of a long article, e.g. [\"738\", \"741\"]." },
+            },
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["articles"],
+      additionalProperties: false,
+    },
+  };
+}
+
+/** What the model asked for, as a request; a string saying what is wrong when it cannot be one. */
+export function lawRequestOf(provider: LawProvider, input: unknown, listed: readonly LawArticleRef[]): LawArticleRequest | string {
+  const x = (input ?? {}) as Record<string, unknown>;
+  const commi = Array.isArray(x.commi) ? x.commi.slice(0, 12).map((c) => String(c).trim()).filter(Boolean) : [];
+  const ref = typeof x.ref === "string" ? x.ref.trim() : "";
+  if (ref) {
+    const known = listed.find((a) => a.ref.toLowerCase() === ref.toLowerCase()) ? provider.parseRef(ref) : null;
+    if (known) return { ...known, commi };
+    if (!x.act_kind) return `"${ref}" is not one of the chosen articles: name the act (kind, number, year) and the article instead.`;
+  }
+  const kind = String(x.act_kind ?? "");
+  const number = String(x.act_number ?? "").trim();
+  const year = Number(x.act_year);
+  const article = String(x.article ?? "").trim();
+  if (!kind || !number || !Number.isInteger(year) || !article) return "Name the act's kind, number and year and the article.";
+  const annex = Number.isInteger(x.annex) ? Number(x.annex) : null;
+  return { act: { kind, number, year }, article, annex, commi };
+}
+
+/** Takes `n` of the conversation's law reads; false when it would go past `max`. Atomic across runs. */
+export async function takeConversationReads(sql: Tx, tenantId: string, conversationId: string, n: number, max: number): Promise<boolean> {
+  const rows = await sql`
+    UPDATE conversations SET law_reads = coalesce(law_reads, 0) + ${n}
+    WHERE tenant_id = ${tenantId} AND id = ${conversationId} AND coalesce(law_reads, 0) + ${n} <= ${max}
+    RETURNING id`;
+  return rows.length > 0;
+}
+
+async function returnConversationReads(sql: Tx, tenantId: string, conversationId: string, n: number): Promise<void> {
+  await sql`UPDATE conversations SET law_reads = greatest(coalesce(law_reads, 0) - ${n}, 0) WHERE tenant_id = ${tenantId} AND id = ${conversationId}`;
+}
+
+/** Takes `n` of the assistant's law reads of the day (UTC); false when it would go past `perDay`. Atomic across runs. */
+export async function takeDayReads(sql: Tx, tenantId: string, assistantId: string, n: number, perDay: number): Promise<boolean> {
+  if (n > perDay) return false;
+  const rows = await sql`
+    INSERT INTO law_reads (tenant_id, assistant_id, day, reads)
+    VALUES (${tenantId}, ${assistantId}, (now() AT TIME ZONE 'UTC')::date, ${n})
+    ON CONFLICT (tenant_id, assistant_id, day) DO UPDATE SET reads = law_reads.reads + ${n}
+      WHERE law_reads.reads + ${n} <= ${perDay}
+    RETURNING reads`;
+  return rows.length > 0;
+}
+
+/** The fixed parts of what the model is told with law passages, in the answer's language where the visitor reads it. */
+export function lawNote(language: string | null | undefined, provider: Pick<LawProvider, "site" | "authority">): string {
+  return (
+    `These passages are the text in force of national laws, read from ${provider.site}. ` +
+    `Before what you take from them, say once, in these words: «${messages(language).officialNotOnSite}», with {source} ${provider.site} and {link} the article's link (its url) as a Markdown link; ` +
+    "name the act, the article and its heading as the passage's title gives them, with the date its line gives (in force since, or the date the text was taken), and cite the passage as usual. " +
+    `Say once, briefly, that the official text is the one ${provider.authority}. ` +
+    "Answer only from the commi given: no number, deadline or amount that they do not state. Never cite an act or an article that you have not read with this tool or found in the sources. " +
+    "When this organization's own sources say something different, give both and say which is whose."
+  );
+}
+
+/** What the model reads for one article. */
+function said(r: LawRead, req: LawArticleRequest, passage: SourcePassage | null): string {
+  const what = `${req.act.kind} ${req.act.number}/${req.act.year}, art. ${req.article}${req.annex ? ` (annex ${req.annex})` : ""}`;
+  if (!r.ok) {
+    switch (r.outcome) {
+      case "not_found":
+        return `${what}: not found (${r.detail}). Do not cite it. If you named this act from memory, it may be the wrong one: do not say what it provides.`;
+      case "ambiguous":
+        return `${what}: more than one act matches (${r.candidates.join("; ")}). Name the act more exactly, or say you could not identify it.`;
+      case "repealed":
+        return `${what}: repealed (${r.detail}). Say that it is repealed${r.link ? ` (link: ${r.link})` : ""} and do not describe it as in force.`;
+      case "not_in_force":
+        return `${what}: not yet in force (${r.detail}). Say so${r.link ? ` (link: ${r.link})` : ""}; do not describe it as in force today.`;
+      case "unavailable":
+        return `${what}: the text could not be read now (${r.detail}). This says nothing about whether it exists or is in force. Do not answer it from memory or from other websites: say that the text could not be read now and point to the competent office.`;
+      default:
+        return `${what}: not read (${r.detail}).`;
+    }
+  }
+  const lines = [`[${passage?.index}] ${r.actTitle}, art. ${r.article}${r.heading ? ` (${r.heading})` : ""}: ${r.via === "local" ? `text in force as downloaded on ${r.readOn}` : `text in force${r.inForceFrom ? ` since ${r.inForceFrom}` : ""}, read on ${r.readOn}`}; link: ${r.link}`];
+  if (r.missing.length) lines.push(`Commi not read: ${r.missing.join(", ")}. Do not answer them from the other commi: say they could not be read and give the link.`);
+  if (r.repealed.length) lines.push(`Commi repealed: ${r.repealed.join(", ")}. If the question is about them, say they are repealed.`);
+  if (r.more) lines.push(`The article has ${r.more.total} commi; given here: ${r.commi.map((c) => c.num).join(", ")}. If the answer is in another comma, read it by number (commi).`);
+  if (r.kind === "amending") lines.push("This article only amends other acts: the rule in force is in the act it amends. Do not present it as the rule itself.");
+  return lines.join("\n");
+}
+
+export interface LawReadingDeps {
+  sql: Tx;
+  provider: LawProvider;
+  log: Logger;
+}
+
+export interface LawReadingRun {
+  tenantId: string;
+  assistantId: string;
+  /** Null for a single answer with no conversation (preview, quality test): only this answer's reads count. */
+  conversationId: string | null;
+  settings: LawSources;
+  /** The answer's passages: new ones are added with the next numbers. */
+  sources: SourcePassage[];
+  signal: AbortSignal;
+  answerIn?: string | undefined;
+  language: string;
+  now?: PromptClock | undefined;
+  max?: number;
+  onFresh?: (fresh: SourcePassage[]) => Promise<void>;
+}
+
+/** The passage an article read becomes: its commi, numbered, with its link and the act's title. */
+export function lawPassage(r: LawRead & { ok: true }, index: number, site: string): SourcePassage {
+  const body = r.commi.length
+    ? r.commi.map((c) => `${c.num}. ${c.text}${c.notes?.length ? `\n(Note, not the rule: ${c.notes.join(" ").slice(0, 1200)})` : ""}`).join("\n")
+    : (r.text ?? "");
+  return {
+    index,
+    documentId: `law:${r.link}`,
+    title: `${r.actTitle}, art. ${r.article}${r.heading ? ` (${r.heading})` : ""}`,
+    url: r.link,
+    heading: r.actSubject || null,
+    content: body,
+    ...(r.inForceFrom ? { modified: r.inForceFrom } : {}),
+    official: site,
+    law: { provider: r.provider, actKey: r.actKey, article: r.article, commi: r.commi.map((c) => c.num), whole: !r.more && !r.commi.length ? true : !r.more && r.missing.length === 0 },
+  };
+}
+
+/**
+ * The tool's implementation for one answer. Limits are checked before anything is read: the conversation's (its
+ * earlier answers and this one), then the assistant's day. A failure of the database of laws is said as such: the model
+ * is told not to answer from memory.
+ */
+export function lawReading(deps: LawReadingDeps, run: LawReadingRun): (input: unknown) => Promise<string> {
+  let thisAnswer = 0;
+  const max = run.max ?? 30;
+  const say = (text: string) => withAnswerLanguage(text, run.answerIn);
+  return async (input: unknown) => {
+    const items = Array.isArray((input as { articles?: unknown })?.articles) ? ((input as { articles: unknown[] }).articles).slice(0, PER_CALL) : [input];
+    const asked = items.map((x) => lawRequestOf(deps.provider, x, run.settings.articles));
+    const requests = asked.filter((x): x is LawArticleRequest => typeof x !== "string");
+    const wrong = asked.filter((x): x is string => typeof x === "string");
+    if (!requests.length) return say(wrong.join("\n") || "Name the act and the article.");
+    if (!run.settings.enabled) return say("Not read: law texts are not available for this assistant.");
+    if (run.sources.length >= max) return say("Not read: no more sources fit in this answer. Answer from the sources you have.");
+    const n = requests.length;
+    const conversationFull = run.conversationId
+      ? !(await takeConversationReads(deps.sql, run.tenantId, run.conversationId, n, run.settings.perConversation))
+      : thisAnswer + n > run.settings.perConversation;
+    const limited = "Answer from the sources you have; if they do not answer, say that the law's text could not be read now and point to the competent office.";
+    if (conversationFull) return say(`Not read: this conversation has used its readings of law texts. ${limited}`);
+    if (!(await takeDayReads(deps.sql, run.tenantId, run.assistantId, n, run.settings.perDay))) {
+      if (run.conversationId) await returnConversationReads(deps.sql, run.tenantId, run.conversationId, n);
+      return say(`Not read: today's readings of law texts for this assistant are used up. ${limited}`);
+    }
+    thisAnswer += n;
+    const today = dayIn(deps.provider.timeZone);
+    const out: string[] = [...wrong];
+    const fresh: SourcePassage[] = [];
+    for (const req of requests) {
+      let r: LawRead;
+      try {
+        r = await deps.provider.read(req, { signal: run.signal, today });
+      } catch (err) {
+        if (run.signal.aborted) throw err;
+        deps.log.warn({ err: (err as Error)?.message ?? String(err), assistantId: run.assistantId }, "law article read failed");
+        r = { ok: false, outcome: "unavailable", detail: "the database of laws could not be read" };
+      }
+      let passage: SourcePassage | null = null;
+      if (r.ok && (r.commi.length || r.text)) {
+        const seen = run.sources.find((s) => s.law && s.url === r.link && s.content === lawPassage(r, 0, deps.provider.site).content);
+        passage = seen ?? lawPassage(r, run.sources.length + fresh.length + 1, deps.provider.site);
+        if (!seen && run.sources.length + fresh.length < max) fresh.push(passage);
+      }
+      out.push(said(r, req, passage));
+    }
+    if (fresh.length) {
+      run.sources.push(...fresh);
+      await run.onFresh?.(fresh);
+    }
+    const block = fresh.length ? `${sourcesBlock(fresh, run.now)}\n${lawNote(run.language, deps.provider)}\n` : "";
+    return say(`${block}${out.join("\n")}`);
+  };
+}
+
+/** The settings with what the tool needs, or null when the assistant does not read law texts. */
+export const lawSettingsOn = (s: LawSources | null | undefined): s is LawSources => !!s?.enabled;
+
+/** Topics of the chosen articles as the system prompt may name them (short). */
+export const chosenTopics = (articles: readonly LawArticleRef[]) => articles.map((a) => a.topic).slice(0, 40);
+
+export { dayIn };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Providers, one per process
+
+const providers = new Map<string, LawProvider>();
+let providerOptions: { localDir?: string | null | undefined; log?: Logger | undefined } = {};
+
+/** Set at start-up: where a local copy of law texts is (LAW_TEXTS_DIR) and the logger. */
+export function configureLawProviders(o: { localDir?: string | null | undefined; log?: Logger | undefined }): void {
+  providerOptions = o;
+  providers.clear();
+}
+
+/** The provider named in an assistant's settings. */
+export function lawProviderFor(id: LawSources["provider"]): LawProvider {
+  let p = providers.get(id);
+  if (!p) {
+    p = normattivaProvider({ localDir: providerOptions.localDir, log: providerOptions.log });
+    providers.set(id, p);
+  }
+  return p;
+}
+
+/** Tests: answer with this provider instead (null restores the real one). */
+export function useLawProvider(id: LawSources["provider"], provider: LawProvider | null): void {
+  if (provider) providers.set(id, provider);
+  else providers.delete(id);
+}
