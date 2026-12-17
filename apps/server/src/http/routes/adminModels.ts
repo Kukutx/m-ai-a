@@ -33,9 +33,10 @@ import {
   toModelConnection,
   updateConnection,
   type ConnectionDeps,
+  type ModelConnectionRow,
 } from "../../models/connections.js";
 import { deleteModelOrder, listModelOrders, saveModelOrder } from "../../models/order.js";
-import { defaultRegion } from "../../models/region.js";
+import { defaultRegion, euSettingUntrue } from "../../models/region.js";
 import { hostingCountry } from "../../lib/vendor.js";
 import { param, route } from "../define.js";
 import { seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
@@ -54,6 +55,23 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
     badRequest("a model outside your network can serve the private alias only when it is trusted with private data", [
       { path: "aliases", message: "remove private, or mark the model as trusted with private data", code: "custom", reason: "private_external" },
     ]);
+  // `eu` set by hand where AWS Bedrock may process the data outside the EU (its Region, or an inference profile such as `global.`) would be untrue.
+  const regionProblem = (t: { provider: string; baseUrl: string | null; model: string; region: string | null }) =>
+    t.region === "eu" && euSettingUntrue(t)
+      ? badRequest("AWS Bedrock may process the data outside the EU with this address and model", [
+          {
+            path: "region",
+            message: "use an AWS Region in the EU in the address (such as eu-south-1) with the model's eu. inference profile, or choose another region than In the EU",
+            code: "custom",
+            reason: "region_outside_eu",
+          },
+        ])
+      : null;
+  const addressProblem = (t: Parameters<typeof targetProblem>[0]) => {
+    const problem = targetProblem(t);
+    if (!problem) return null;
+    return problem.reason ? badRequest(problem.message, [{ path: "baseUrl", message: problem.message, code: "custom", reason: problem.reason }]) : badRequest(problem.message);
+  };
 
   route(app, {
       method: "get", path: "/v1/admin/model-connections", tag: A, summary: "List the AI models connected in the console",
@@ -99,13 +117,19 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         "Addresses on a private network need OUTBOUND_ALLOW_PRIVATE_NETWORKS=true on the server (without it every connection counts as outside). A model outside your network, and Claude always, can serve " +
         "the `private` alias only with `trustedPrivate: true` (a provider your data-protection officer accepted); otherwise 400 with " +
         "`reason: \"private_external\"`. `region` (`eu`, `non_eu`, `unknown`) corrects where it processes the data when the default for its address is wrong; null keeps the default. " +
+        "`eu` is refused (400, `reason: \"region_outside_eu\"` at `region`) where AWS Bedrock's address and model are outside the EU by default: an AWS Region outside the EU, " +
+        "or an inference profile that may route outside it (`global.`, `us.`…, or `eu.` from London or Zurich). " +
+        "Claude with no `baseUrl` is Anthropic's API: an AWS Bedrock model id (`eu.anthropic.…`, `anthropic.…`) or Bedrock API key without its address is a 400 with `reason: \"bedrock_address_required\"` at `baseUrl`, " +
+        "and an AWS Bedrock address not ending in `/anthropic` one with `reason: \"bedrock_address_path\"`. " +
         "Other replicas load the change within 15 seconds.",
       auth: "admin", body: ModelConnectionInput, response: { status: 201, schema: ModelConnection },
     },
     async (c, { body }) => {
-      const problem = targetProblem(body);
-      if (problem) throw badRequest(problem);
+      const problem = addressProblem(body);
+      if (problem) throw problem;
       if (privateProblem(body, deps.allowPrivate)) throw outsidePrivate();
+      const untrue = regionProblem({ ...body, region: body.region ?? null });
+      if (untrue) throw untrue;
       try {
         const row = await createConnection(deps, tid(c), body);
         await s.connections.refresh();
@@ -121,30 +145,40 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Leave out `apiKey` to keep the stored key; `null` removes it. The stored key is kept only with its provider and origin: a change of `provider`, or of `baseUrl` to another origin, " +
         "without `apiKey` is a 400 with `details[].reason: \"secret_origin_changed\"` at `apiKey` (1.0.45). The same `private_external` rule as on create applies to the result when the change sets `provider`, `baseUrl`, `aliases` or `trustedPrivate`. " +
-        "A `region` set holds for its address and model: a change of `baseUrl` or `model` goes back to the default for the new address, unless it sets another `region` too; `region: null` goes back to the default.",
+        "A `region` set holds for its address and model: a change of `baseUrl` or `model` goes back to the default for the new address, unless it sets another `region` too; `region: null` goes back to the default. " +
+        "The `region_outside_eu` rule of create applies to the result (with the stored region when the change does not set one) when the change sets `provider`, `baseUrl`, `model` or `region`; " +
+        "the address rules of create (`bedrock_address_required`, `bedrock_address_path`) apply to the result always.",
       auth: "admin", body: ModelConnectionPatch, response: { status: 200, schema: ModelConnection },
     },
     async (c, { body }) => {
       const current = await getConnection(sql, tid(c), param(c, "id"));
       if (!current) throw notFound("model connection");
-      const problem = targetProblem({
-        provider: body.provider ?? current.provider,
-        baseUrl: body.baseUrl !== undefined ? body.baseUrl : current.base_url,
-        apiKey: body.apiKey !== undefined ? body.apiKey : current.api_key_enc ? "stored" : null,
-      });
-      if (problem) throw badRequest(problem);
-      const next = {
-        provider: body.provider ?? current.provider,
-        baseUrl: body.baseUrl !== undefined ? body.baseUrl : current.base_url,
-        aliases: body.aliases ?? current.aliases,
-        trustedPrivate: body.trustedPrivate ?? current.trusted_private,
+      // On the row as updateConnection locks it, so that a save meanwhile is seen.
+      const check = (row: ModelConnectionRow) => {
+        const next = {
+          provider: body.provider ?? row.provider,
+          baseUrl: body.baseUrl !== undefined ? body.baseUrl : row.base_url,
+          model: body.model ?? row.model,
+          aliases: body.aliases ?? row.aliases,
+          trustedPrivate: body.trustedPrivate ?? row.trusted_private,
+        };
+        const problem = addressProblem({ ...next, apiKey: body.apiKey !== undefined ? body.apiKey : row.api_key_enc ? "stored" : null });
+        if (problem) throw problem;
+        // Checked when the change is about where it runs or what it serves; a row saved before this rule
+        // can still be renamed or turned off (it never gets private data meanwhile: the registry drops it).
+        const placement = body.provider !== undefined || body.baseUrl !== undefined || body.aliases !== undefined || body.trustedPrivate !== undefined;
+        if (placement && privateProblem(next, deps.allowPrivate)) throw outsidePrivate();
+        if (body.provider !== undefined || body.baseUrl !== undefined || body.model !== undefined || body.region !== undefined) {
+          // The region updateConnection will keep: a new address or model goes back to the default, unless the change sets another region.
+          const moved = (body.baseUrl !== undefined && body.baseUrl !== row.base_url) || (body.model !== undefined && body.model !== row.model);
+          const asked = body.region !== undefined ? body.region : (row.region ?? null);
+          const region = moved && asked === (row.region ?? null) ? null : asked;
+          const untrue = regionProblem({ ...next, region });
+          if (untrue) throw untrue;
+        }
       };
-      // Checked when the change is about where it runs or what it serves; a row saved before this rule
-      // can still be renamed or turned off (it never gets private data meanwhile: the registry drops it).
-      const placement = body.provider !== undefined || body.baseUrl !== undefined || body.aliases !== undefined || body.trustedPrivate !== undefined;
-      if (placement && privateProblem(next, deps.allowPrivate)) throw outsidePrivate();
       try {
-        const row = await updateConnection(deps, tid(c), current.id, body);
+        const row = await updateConnection(deps, tid(c), current.id, body, check);
         if (!row) throw notFound("model connection");
         await s.connections.refresh();
         return c.json(toModelConnection(row, deps.allowPrivate, deps.key, s.cfg.MODEL_EXPIRY_WARNING_DAYS, "UTC", await hostingCountry(sql)));
@@ -178,6 +212,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/model-connections/models", tag: A, summary: "List the models a server offers",
       description:
         "Calls the server's model list (`GET {baseUrl}/models`; for Anthropic `GET /v1/models`) so the console can offer the names to pick from. " +
+        "Claude on AWS Bedrock has none: a 400 with `details.reason: \"no_model_list\"` (type the inference profile id). " +
         "A saved connection's key (`connectionId` without `apiKey`) is used only with its saved provider and origin, otherwise a 400 with `details[].reason: \"secret_origin_changed\"` (1.0.45).",
       auth: "admin", body: ModelConnectionProbe, response: { status: 200, schema: ModelList },
     },
