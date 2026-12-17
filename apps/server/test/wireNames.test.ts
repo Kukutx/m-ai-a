@@ -1,11 +1,10 @@
 // Names on the wire: sites, their backends, MCP clients, monitoring and installed servers use them, and they are
-// not updated with this server. Since 1.0.45 they carry the new names (m-ai-a, short name ga); each old name
-// (embed-assistant, ea) that something outside may still send or read stays as an alias until 1.0.48 at the
-// earliest, and is tested here next to its new name (scripts/rename/INVENTORY.md, the alias table; the rename
-// script never edits this file). Every expected value is written out on purpose: never derive it from the code.
-// Aliases tested where they work, against Postgres: old keys, sessions and the sign-in cookie (sso.test.ts), both
-// locks (locks.test.ts), both notify channels (streaming.test.ts), the database name (startup.test.ts), old metric
-// names (api.test.ts), the old type declarations address (smoke.test.ts).
+// not updated with this server. Since 1.0.45 they carry the new names (m-ai-a, short name ga); the old ones
+// (embed-assistant, ea) were read as aliases until 1.0.53 and are no longer read since 1.0.54 (CHANGELOG), except
+// where a test or row below says why. Every expected value is written out on purpose: never derive it from the code.
+// Refusals tested where they work: old keys, sessions and the sign-in state (sso.test.ts), a database of 1.0.44
+// (startup.test.ts), old metric names (api.test.ts), the old type declarations address (smoke.test.ts), an install
+// made before 1.0.45 (upgradeScript.test.ts).
 // The widget's names (page API, data-* attributes, CSS tokens, classes, storage keys) are in packages/widget/test/wireNames.test.ts.
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
