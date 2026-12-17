@@ -50,7 +50,7 @@ Everyone who uses the console has one role. You see only the pages your role all
 
 **Team and sign-in**, **Audit log** and **Settings** are for **Owner** and **Admin** only.
 
-Everyone signs in with a personal account: with e-mail and password (owners and admins also use two-step verification, with an authenticator app or a passkey), or with **single sign-on** through your organization's identity provider once it is set up (see the [admin guide](admin-guide.md#team-and-sign-in)). **Admin keys** are long codes that start with `ga_admin_` (`ea_admin_` for keys made before version 1.0.45) and have every right: keep them for the first sign-in after installation, for automation and for emergencies, and do not share them.
+Everyone signs in with a personal account: with e-mail and password (owners and admins also use two-step verification, with an authenticator app or a passkey), or with **single sign-on** through your organization's identity provider once it is set up (see the [admin guide](admin-guide.md#team-and-sign-in)). **Admin keys** are long codes that start with `ga_admin_` and have every right: keep them for the first sign-in after installation, for automation and for emergencies, and do not share them.
 
 ## Signing in to the console
 

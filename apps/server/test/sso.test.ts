@@ -265,18 +265,28 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     expect((await call(again, "GET", "/me")).status).toBe(401);
   });
 
-  it("accepts what was made before the rename: ea_oidc sign-ins, ea_cs_ sessions, ea_admin_ keys (aliases until 1.0.48)", async () => {
+  it("accepts a sign-in started under the old cookie (alias until 1.0.48)", async () => {
     const r = await signIn({ sub: "u1", email: "ed@acme.test", email_verified: true }, { oldCookie: true });
     expect(r.error, r.error).toBeUndefined();
     expect(r.code).toBeTruthy();
+  });
+
+  it("refuses sessions and keys stored under the prefixes before 1.0.45, even when their hash is known", async () => {
+    await signIn({ sub: "u1", email: "ed@acme.test", email_verified: true });
     const [user] = await sql<{ id: string }[]>`SELECT id FROM console_users WHERE email = 'ed@acme.test'`;
-    const oldSession = `ea_cs_${"s".repeat(43)}`; // alias until 1.0.48
+    const oldSession = `ea_cs_${"s".repeat(43)}`;
     await sql`INSERT INTO console_sessions (token_hash, user_id, expires_at) VALUES (${sha256(oldSession)}, ${user!.id}, now() + interval '1 hour')`;
-    expect((await call(oldSession, "GET", "/me")).body).toMatchObject({ type: "user", email: "ed@acme.test" });
-    const oldKey = `ea_admin_${"k".repeat(43)}`; // alias until 1.0.48
+    expect((await call(oldSession, "GET", "/me")).status).toBe(401);
+    const oldKey = `ea_admin_${"k".repeat(43)}`;
     await insertAdminKey(sql, tenantId, "made before the rename", sha256(oldKey), oldKey.slice(0, 15));
-    expect((await call(oldKey, "GET", "/me")).status).toBe(200);
-    // Only the two prefixes: another shape is not a key.
+    expect((await call(oldKey, "GET", "/me")).status).toBe(401);
+    // The same shapes under today's prefixes are accepted.
+    const session = `ga_cs_${"s".repeat(43)}`;
+    await sql`INSERT INTO console_sessions (token_hash, user_id, expires_at) VALUES (${sha256(session)}, ${user!.id}, now() + interval '1 hour')`;
+    expect((await call(session, "GET", "/me")).body).toMatchObject({ type: "user", email: "ed@acme.test" });
+    const key = `ga_admin_${"k".repeat(43)}`;
+    await insertAdminKey(sql, tenantId, "made after the rename", sha256(key), key.slice(0, 15));
+    expect((await call(key, "GET", "/me")).status).toBe(200);
     expect((await call(`xa_admin_${"k".repeat(43)}`, "GET", "/me")).status).toBe(401);
   });
 

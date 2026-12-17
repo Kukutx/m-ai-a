@@ -162,10 +162,9 @@ describe("keys and secrets", () => {
     expect(maskSecrets("echo ga_admin_abcdef123456 and ga_mcp_abcdef123456")).toBe("echo [hidden] and [hidden]");
   });
 
-  it("made before the rename (ea_admin_, ea_mcp_, ea_cs_) are still accepted and masked (alias until 1.0.48)", () => {
-    expect([isApiKey("ea_admin_abc"), isApiKey("ea_mcp_abc"), isApiKey("ga_mcp_abc"), isApiKey("xa_admin_abc")]).toEqual([true, true, true, false]);
-    expect([hasKeyPrefix("ea_cs_abc", CONSOLE_SESSION_PREFIX), hasKeyPrefix("ga_cs_abc", CONSOLE_SESSION_PREFIX), hasKeyPrefix("ea_admin_abc", CONSOLE_SESSION_PREFIX)]).toEqual([true, true, false]);
-    expect(maskSecrets("echo ea_admin_abcdef123456 and ea_mcp_abcdef123456")).toBe("echo [hidden] and [hidden]");
+  it("with the prefixes before 1.0.45 (ea_admin_, ea_mcp_, ea_cs_) are refused: the alias ended", () => {
+    expect([isApiKey("ga_admin_abc"), isApiKey("ga_mcp_abc"), isApiKey("ea_admin_abc"), isApiKey("ea_mcp_abc"), isApiKey("xa_admin_abc")]).toEqual([true, true, false, false, false]);
+    expect([hasKeyPrefix("ga_cs_abc", CONSOLE_SESSION_PREFIX), hasKeyPrefix("ea_cs_abc", CONSOLE_SESSION_PREFIX), hasKeyPrefix("ga_admin_abc", CONSOLE_SESSION_PREFIX)]).toEqual([true, false, false]);
   });
 
   it("derive the same keys from SECRET_KEY, so stored secrets stay readable", () => {
@@ -265,7 +264,7 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["examples/php/m_ai_a.php", "function ga_widget(array $cfg, string $src, ?string $nonce = null): void", "PHP helper"],
   ["examples/php/m_ai_a.php", "function ea_widget(array $cfg, string $src, ?string $nonce = null): void", "PHP helper under the name before 1.0.45 (alias)"],
   ["examples/php/m_ai_a.php", "ga_widget($cfg, $src, $nonce);", "the old PHP helper calls the new one"],
-  ["apps/server/static/admin/lib/auth.js", 'key?.startsWith("ga_cs_") || key?.startsWith("ea_cs_")', "the console's sign-out ends a session made before 1.0.45 (alias)"],
+  ["apps/server/static/admin/lib/auth.js", 'key?.startsWith("ga_cs_")', "the console's sign-out ends a console session"],
   ["apps/server/static/admin/theme.js", '"embed-assistant-admin-"', "console keys in the browser before 1.0.45, moved to m-ai-a-admin- (alias)"],
   ["apps/server/static/admin/lib/ui.js", '"m-ai-a-admin-key"', "console sign-in in the browser"],
   ["apps/server/static/admin/lib/ui.js", '"m-ai-a-admin-theme"', "console theme in the browser"],

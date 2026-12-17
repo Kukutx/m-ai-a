@@ -203,7 +203,7 @@ export async function signOut() {
   changeIdentity();
   // On the browser's console session: the server ends it and clears the cookie.
   if (!key && cookieSession()) await api("POST", "/logout").catch(() => {});
-  else if (key?.startsWith("ga_cs_") || key?.startsWith("ea_cs_")) await api("POST", "/logout").catch(() => {}); // alias until 1.0.48
+  else if (key?.startsWith("ga_cs_")) await api("POST", "/logout").catch(() => {});
   toSignInPage();
 }
 
