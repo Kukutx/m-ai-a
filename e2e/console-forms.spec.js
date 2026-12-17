@@ -4,7 +4,7 @@
 // after the text it explains; no hint that repeats its control's placeholder. And the model dialog's defaults: the
 // recommended model chosen, the name following the model until edited, the list price with its currency.
 // No model is called: the server's model list and the connection test are answered here (page.route).
-import { expect, expectAccessible, openPage, seed, signIn, test } from "./helpers.js";
+import { expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const WIDTHS = [1366, 2576];
@@ -70,11 +70,43 @@ async function expectFolded(root) {
   await expect(fold).not.toHaveAttribute("open", "");
 }
 
-/** Opens «Advanced settings» in `root`, so its rows are measured too. */
+/** Opens every «Advanced settings» in `root`, so its rows are measured too. */
 const unfold = async (root) => {
-  const fold = root.locator("details.fm-more");
-  if ((await fold.count()) && (await fold.getAttribute("open")) === null) await fold.locator("summary").click();
+  for (const fold of await root.locator("details.fm-more").all()) if ((await fold.getAttribute("open")) === null) await fold.locator("summary").click();
 };
+
+/** The pattern holds in `root` as it opens and with «Advanced settings» open; `folded`: it has that section, closed. */
+async function holds(root, what, { folded = false } = {}) {
+  if (folded) await expectFolded(root);
+  expect.soft(await audit(root), `${what}, as it opens`).toEqual([]);
+  if (!(await root.locator("details.fm-more").count())) return;
+  await unfold(root);
+  expect.soft(await audit(root), `${what}, with Advanced settings open`).toEqual([]);
+}
+
+/** A page of the console, those not in the menu too (quick replies, my account, one test set). */
+async function goTo(page, view) {
+  const id = view.split("/")[0];
+  if (view === id && (await page.locator(`.nav [data-view="${id}"]`).count())) return openPage(page, id);
+  await page.goto(`/admin/#/${view}`);
+  await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", new RegExp(`^#/${view}(?:[/?]|$)`));
+  await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+}
+
+/** The page on screen, its forms included. */
+const shownPage = (page) => page.locator("section.page:not(.pending)");
+
+/** Opens a dialog with the button `name` on `view`, checks it and closes it. */
+async function dialogHolds(page, view, name, opts = {}) {
+  await goTo(page, view);
+  await shownPage(page).getByRole("button", { name, exact: true }).first().click();
+  const dialog = page.locator("dialog[open]");
+  await expect(dialog).toHaveCount(1);
+  await holds(dialog, `${view}: ${name}`, opts);
+  if (opts.axe) await expectAccessible(page, { include: "dialog[open]" });
+  await dialog.getByRole("button", { name: "Close" }).first().click();
+  await expect(dialog).toHaveCount(0);
+}
 
 /** Answers the server's model list and the connection test here: no provider is called. */
 async function stubModels(page, models = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-4-8"]) {
@@ -198,5 +230,77 @@ test.describe("the form pattern", () => {
     await dialog.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(dialog.locator("details.fm-more")).toHaveAttribute("open", "");
     await expect(dialog.getByLabel("Name", { exact: true })).toBeFocused();
+  });
+  for (const width of WIDTHS) {
+    test(`every other dialog and form of the console at ${width} px`, async ({ page }) => {
+      test.setTimeout(180_000);
+      await page.setViewportSize({ width, height: width > 2000 ? 1440 : 768 });
+      const axe = width === 1366;
+      const [assistant] = await (await page.request.get("/v1/admin/assistants", { headers: auth() })).json();
+      const suite = await (await page.request.post("/v1/admin/evals", { headers: auth(), data: { name: `Forms ${width}`, assistantId: assistant.id } })).json();
+      const channel = `Forms channel ${width} ${Date.now()}`;
+      try {
+        await signIn(page);
+        // Dialogs, each as it opens and with «Advanced settings» open where it has one.
+        await dialogHolds(page, "actions", "New action", { folded: true, axe });
+        await dialogHolds(page, "mcp", "Connect MCP server", { folded: true, axe });
+        await dialogHolds(page, "playbooks", "New playbook", { axe });
+        await dialogHolds(page, "webhooks", "New webhook", { axe });
+        await dialogHolds(page, "evals", "New test set", { axe });
+        await dialogHolds(page, `evals/${suite.id}`, "Add question", { folded: true, axe });
+        await dialogHolds(page, "team", "Invite", { axe });
+        await dialogHolds(page, "settings", "New key", { axe });
+        await dialogHolds(page, "replies", "New quick reply", { axe });
+        await dialogHolds(page, "assistants", "Quick setup", { axe });
+        // Add to a test set, as Insights and Conversations open it.
+        await page.evaluate(() => import("/admin/views/evals.js").then((m) => m.addToSuite("Do you ship to Canada?")));
+        await holds(page.locator("dialog[open]"), "Add to a test set");
+        await page.locator("dialog[open]").getByRole("button", { name: "Close" }).first().click();
+
+        // A new channel, then its connection form (Telegram: its address of the provider is an advanced setting).
+        await goTo(page, "channels");
+        await shownPage(page).getByRole("button", { name: "New channel" }).click();
+        const create = page.locator("dialog[open]");
+        await holds(create, "New channel");
+        await create.locator('input[name="name"]').fill(channel);
+        await create.locator('select[name="provider"]').selectOption("telegram");
+        await create.getByRole("button", { name: "Create" }).click();
+        const connection = page.locator("dialog[open]");
+        await expect(connection.locator(".top h2")).toHaveText(`Edit ${channel}`);
+        await holds(connection, "a channel's connection", { folded: true });
+        if (axe) await expectAccessible(page, { include: "dialog[open]" });
+        await connection.getByRole("button", { name: "Close" }).first().click();
+        await expect(connection).toHaveCount(0);
+
+        // Forms on a page: Settings (with the vendor, the console's name and look), Team, Hours, Quick replies.
+        await goTo(page, "settings");
+        await holds(shownPage(page), "Settings", { folded: true });
+        for (const view of ["team", "hours", "replies"]) {
+          await goTo(page, view);
+          await holds(shownPage(page), view);
+        }
+      } finally {
+        await page.request.delete(`/v1/admin/evals/${suite.id}`, { headers: auth() });
+        const list = await (await page.request.get("/v1/admin/channels", { headers: auth() })).json();
+        const made = (list.items ?? list).find((c) => (c.widget?.name ?? c.name) === channel);
+        const id = made?.widget?.id ?? made?.widgetId ?? made?.id;
+        if (id) await page.request.delete(`/v1/admin/widgets/${id}`, { headers: auth() });
+      }
+    });
+  }
+
+  test("my account's password form, at 1366 and 2576 px", async ({ page }) => {
+    // A person who signs in with a password sees the form; one made here has none, so the read says it has one.
+    await page.route("**/v1/admin/me/security", async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...(await res.json()), password: true, localPasswords: true } });
+    });
+    await signInAs(page, "owner");
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: width > 2000 ? 1440 : 768 });
+      await goTo(page, "account");
+      await expect(shownPage(page).getByLabel("New password")).toBeVisible();
+      await holds(shownPage(page), `account at ${width}`);
+    }
   });
 });
