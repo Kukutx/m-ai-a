@@ -56,7 +56,7 @@ import { SOURCE_PAGE_TOOL } from "../../runs/pageTools.js";
 import { createTopicReport, getTopicReport, listTopicReports, toTopicReport } from "../../insights/topics.js";
 import { databaseTimeZone, overview } from "../../insights/overview.js";
 import { capacity } from "../../insights/capacity.js";
-import { usageCsv, usageExport } from "../../insights/usageExport.js";
+import { usageCsvLines, usageExport } from "../../insights/usageExport.js";
 import { countedRun, unansweredRun } from "../../insights/unanswered.js";
 import { conversationCsvRows, conversationsCsvHead, type ExportedConversation } from "../../insights/conversationsCsv.js";
 import { CSV_BOM, CSV_EOL } from "../../lib/csv.js";
@@ -703,12 +703,14 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "Per `bucket` (`hour`, `day`, `month` in time zone `tz`, an IANA name as for the overview, default UTC) and per `by` (`organisation`, " +
         "`assistant`, `widget` or `connection`, the model that answered): conversations started, handed to a person and resolved by the assistant " +
         "(the overview's rule; empty per connection), questions (runs) and failed ones (a cancelled run, a widget pause included, is not a failure), " +
-        "input and output tokens, and the cost estimated from the connected models' prices (null without prices; `costPartial` when an outside model " +
-        "without a price answered). `from` (included) and `to` (left out, default now) are days, read as midnight in `tz`, or moments with their offset. " +
+        "input tokens (every token read, the prompt cache's included) and output tokens, the prompt cache's reads and writes, searches, embedding " +
+        "tokens and documents ranked (1.0.55: every use, in answers and outside them, at the time it ended, deleted conversations included), " +
+        "and the cost estimated from the connected models' prices (null without prices; the prompt cache's tokens at the input price; searches, " +
+        "embeddings and ranking unpriced; `costPartial` when an outside model without a price answered). `from` (included) and `to` (left out, default now) are days, read as midnight in `tz`, or moments with their offset. " +
         "At most 31 days with `bucket=hour`, 366 otherwise (400 `range_too_long`); 400 `range_empty` when `to` is not after `from`. Buckets and groups " +
         "without activity are left out. `format=csv` gives a spreadsheet file (UTF-8 with a byte order mark; `separator=semicolon` for spreadsheets " +
         "that expect `;` and decimal commas); text cells that start like a formula get a leading apostrophe. " +
-        "For a person limited to some sites (1.0.51), those sites' runs and conversations only, without model calls outside runs.",
+        "For a person limited to some sites (1.0.51), those sites' runs, conversations and use only, without use that belongs to no site.",
       auth: "admin", query: UsageExportQuery,
       response: { status: 200, schema: UsageExport, also: [{ contentType: "text/csv" }] },
     },
@@ -717,7 +719,17 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       const data = await usageExport({ sql, models: s.models, cfg: s.cfg }, tid(c), { from: query.from, to: query.to, bucket: query.bucket, by: query.by, tz, sites: c.get("actor").widgetScope ?? null });
       if (query.format === "json") return c.json(data);
       const name = `usage-${data.from.slice(0, 10)}-${data.to.slice(0, 10)}-${query.bucket}-${query.by}.csv`;
-      return c.body(usageCsv(data, query.separator), 200, {
+      // Written line by line as the client reads them (a year of hours per connection is many lines).
+      const lines = usageCsvLines(data, query.separator);
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          const next = lines.next();
+          if (next.done) controller.close();
+          else controller.enqueue(encoder.encode(next.value));
+        },
+      });
+      return c.body(body, 200, {
         "content-type": "text/csv; charset=utf-8; header=present",
         "content-disposition": `attachment; filename="${name}"`,
         "cache-control": "no-store",

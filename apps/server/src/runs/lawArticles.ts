@@ -10,6 +10,7 @@ import type { Sql } from "../db/pool.js";
 import { dayIn, type LawArticleRequest, type LawProvider, type LawRead } from "../knowledge/lawTexts.js";
 import { normattivaProvider } from "../knowledge/normattiva.js";
 import type { Logger } from "../lib/log.js";
+import { meterInScope } from "../lib/usageEvents.js";
 import type { SourcePassage, ToolDef } from "../models/types.js";
 import { messages } from "../i18n/messages.js";
 import { sourcesBlock, withAnswerLanguage, type PromptClock } from "./prompt.js";
@@ -221,6 +222,8 @@ export function lawReading(deps: LawReadingDeps, run: LawReadingRun): (input: un
       return say(`Not read: today's readings of law texts for this assistant are used up. ${limited}`);
     }
     thisAnswer += n;
+    // Metered when taken, as the limits count them: a search each, on the database of laws.
+    meterInScope([{ tenantId: run.tenantId, assistantId: run.assistantId, source: "law_read", unit: "search", quantity: n, deploymentId: deps.provider.id }]);
     const today = dayIn(deps.provider.timeZone);
     const out: string[] = [...wrong];
     const fresh: SourcePassage[] = [];

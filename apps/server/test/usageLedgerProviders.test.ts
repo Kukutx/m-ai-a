@@ -31,6 +31,8 @@ const ANTHROPIC_PORT = Number(process.env.LEDGER_ANTHROPIC_TEST_PORT ?? 8986);
 const OPENAI_PORT = Number(process.env.LEDGER_OPENAI_TEST_PORT ?? 8987);
 const INPUT = 5000;
 const OUTPUT = 300;
+/** Of INPUT, the tokens Anthropic's prompt cache served. */
+const CACHED = 1000;
 const FIRST = "The offices open at 9 ";
 const REST = "and close at 17.";
 
@@ -77,7 +79,7 @@ const anthropicApi = createServer((rq, res) => {
     respond(
       res,
       () => {
-        sse(res, "message_start", { message: { id: "msg_t", type: "message", role: "assistant", content: [], model: "claude-t", stop_reason: null, stop_sequence: null, usage: { input_tokens: INPUT - 1000, cache_read_input_tokens: 1000, output_tokens: 1 } } });
+        sse(res, "message_start", { message: { id: "msg_t", type: "message", role: "assistant", content: [], model: "claude-t", stop_reason: null, stop_sequence: null, usage: { input_tokens: INPUT - CACHED, cache_read_input_tokens: CACHED, output_tokens: 1 } } });
         sse(res, "content_block_start", { index: 0, content_block: { type: "text", text: "" } });
         sse(res, "content_block_delta", { index: 0, delta: { type: "text_delta", text: FIRST } });
         if (api.mode === "many-hold") for (let i = 0; i < 49; i++) sse(res, "content_block_delta", { index: 0, delta: { type: "text_delta", text: "x".repeat(40) } });
@@ -100,7 +102,7 @@ const openaiApi = createServer((rq, res) => {
       () => data(res, { choices: [{ delta: { role: "assistant", content: FIRST } }] }),
       () => {
         data(res, { choices: [{ delta: { content: REST }, finish_reason: "stop" }] });
-        if (api.mode !== "no-usage") data(res, { choices: [], usage: { prompt_tokens: INPUT, completion_tokens: OUTPUT } });
+        if (api.mode !== "no-usage") data(res, { choices: [], usage: { prompt_tokens: INPUT, completion_tokens: OUTPUT, prompt_tokens_details: { cached_tokens: CACHED } } });
         data(res, "[DONE]");
       },
     ),
@@ -163,8 +165,9 @@ describe("adapters: the tokens of a call that ends early", () => {
 
   it("reports nothing early when the call ends normally: the usage chunk, once", async () => {
     api.mode = "full";
-    expect(await read(anthropic, "all")).toMatchObject({ partial: [], usage: [{ inputTokens: INPUT, outputTokens: OUTPUT }], error: undefined });
-    expect(await read(openai, "all")).toMatchObject({ partial: [], usage: [{ inputTokens: INPUT, outputTokens: OUTPUT }], error: undefined });
+    // Every token read is input; those the prompt cache served are also said apart (1.0.55), never added again.
+    expect(await read(anthropic, "all")).toMatchObject({ partial: [], usage: [{ inputTokens: INPUT, outputTokens: OUTPUT, cacheReadTokens: CACHED }], error: undefined });
+    expect(await read(openai, "all")).toMatchObject({ partial: [], usage: [{ inputTokens: INPUT, outputTokens: OUTPUT, cacheReadTokens: CACHED }], error: undefined });
   });
 
   it("estimates nothing for an answer that ends normally without a usage chunk (a server that ignores include_usage)", async () => {
@@ -176,7 +179,7 @@ describe("adapters: the tokens of a call that ends early", () => {
     api.mode = "hold";
     const a = await read(anthropic, "stop-reading");
     expect(a).toMatchObject({ usage: [], error: undefined });
-    expect(a.partial).toEqual([{ inputTokens: INPUT, outputTokens: estimateTokens(FIRST.length) }]);
+    expect(a.partial).toEqual([{ inputTokens: INPUT, outputTokens: estimateTokens(FIRST.length), cacheReadTokens: CACHED }]);
     const o = await read(openai, "stop-reading");
     expect(o).toMatchObject({ usage: [], error: undefined });
     expect(o.partial).toEqual([estimated]);
@@ -186,7 +189,7 @@ describe("adapters: the tokens of a call that ends early", () => {
   it("reports what was billed when the call is stopped (the visitor's Stop, a deletion)", async () => {
     api.mode = "hold";
     for (const [model, expected] of [
-      [anthropic, { inputTokens: INPUT, outputTokens: estimateTokens(FIRST.length) }],
+      [anthropic, { inputTokens: INPUT, outputTokens: estimateTokens(FIRST.length), cacheReadTokens: CACHED }],
       [openai, estimated],
     ] as const) {
       const r = await read(model, "abort");
@@ -222,7 +225,7 @@ describe("adapters: the tokens of a call that ends early", () => {
   });
 });
 
-describe("router: every model call's tokens reach the usage listener once (usage export, model_usage)", () => {
+describe("router: every model call's tokens reach the usage listener once (usage events)", () => {
   afterAll(() => {
     release();
     api.mode = "full";
@@ -231,19 +234,20 @@ describe("router: every model call's tokens reach the usage listener once (usage
   it("tells the listener a call's usage, also when the caller stops reading", async () => {
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
     models.register(new AnthropicChat({ id: "claude-r", model: "claude-r", apiKey: "sk-t", baseUrl: `http://127.0.0.1:${ANTHROPIC_PORT}`, serverFallback: false }), ["real"]);
-    const told: { deployment: string; inputTokens: number; outputTokens: number }[] = [];
-    models.setUsageListener((u) => told.push({ deployment: u.deployment, inputTokens: u.inputTokens, outputTokens: u.outputTokens }));
+    const told: { deployment: string; inputTokens: number; outputTokens: number; cacheReadTokens?: number }[] = [];
+    models.setUsageListener((u) => told.push({ deployment: u.deployment, inputTokens: u.inputTokens, outputTokens: u.outputTokens, cacheReadTokens: u.cacheReadTokens }));
     const ask = async (stop: boolean) => {
       for await (const { chunk } of models.stream("real", request(new AbortController().signal, []))) if (stop && chunk.type === "text") break;
     };
     api.mode = "full";
     await ask(false);
-    expect(told).toEqual([{ deployment: "claude-r", inputTokens: INPUT, outputTokens: OUTPUT }]);
+    // Every token read is input; of them, those the prompt cache served are said apart.
+    expect(told).toEqual([{ deployment: "claude-r", inputTokens: INPUT, outputTokens: OUTPUT, cacheReadTokens: CACHED }]);
     api.mode = "hold";
     await ask(true);
     expect(told).toEqual([
-      { deployment: "claude-r", inputTokens: INPUT, outputTokens: OUTPUT },
-      { deployment: "claude-r", inputTokens: INPUT, outputTokens: estimateTokens(FIRST.length) },
+      { deployment: "claude-r", inputTokens: INPUT, outputTokens: OUTPUT, cacheReadTokens: CACHED },
+      { deployment: "claude-r", inputTokens: INPUT, outputTokens: estimateTokens(FIRST.length), cacheReadTokens: CACHED },
     ]);
     release();
   });
@@ -282,11 +286,12 @@ describe.skipIf(!DB)("usage ledger with the real Anthropic adapter (postgres)", 
     const events = async (run: string) => (await (await call("GET", `/v1/runs/${run}/events`)).text()).split("\n").filter((l) => l.startsWith("event: ")).map((l) => l.slice(7));
     return { call, conversation, ask, events };
   };
+  /** The widget's ledger: input without the cache, the cache's reads apart (1.0.55). */
   const ledger = async (widgetId: string) => {
-    const [r] = await sql<{ inp: string; out: string; runs: number }[]>`
-      SELECT coalesce(sum(input_tokens), 0) AS inp, coalesce(sum(output_tokens), 0) AS out, coalesce(sum(runs), 0)::int AS runs
+    const [r] = await sql<{ inp: string; cached: string; out: string; runs: number }[]>`
+      SELECT coalesce(sum(input_tokens), 0) AS inp, coalesce(sum(cache_read_tokens), 0) AS cached, coalesce(sum(output_tokens), 0) AS out, coalesce(sum(runs), 0)::int AS runs
       FROM usage_ledger WHERE tenant_id = ${tenantId} AND widget_id = ${widgetId}`;
-    return { inputTokens: Number(r!.inp), outputTokens: Number(r!.out), runs: r!.runs };
+    return { inputTokens: Number(r!.inp), cacheReadTokens: Number(r!.cached), outputTokens: Number(r!.out), runs: r!.runs };
   };
   const partOut = estimateTokens(FIRST.length);
   /** The visitor was sent the first words (so the adapter read them). */
@@ -331,7 +336,7 @@ describe.skipIf(!DB)("usage ledger with the real Anthropic adapter (postgres)", 
     const w = await widget();
     const v = await visitor(w.id);
     expect((await v.events(await v.ask(await v.conversation()))).at(-1)).toBe("run.completed");
-    expect(await ledger(w.id)).toEqual({ inputTokens: INPUT, outputTokens: OUTPUT, runs: 1 });
+    expect(await ledger(w.id)).toEqual({ inputTokens: INPUT - CACHED, cacheReadTokens: CACHED, outputTokens: OUTPUT, runs: 1 });
   });
 
   it("counts what was billed when the visitor deletes the conversation after the first words", async () => {
@@ -341,7 +346,7 @@ describe.skipIf(!DB)("usage ledger with the real Anthropic adapter (postgres)", 
     const conv = await v.conversation();
     expect(await shown(await v.ask(conv))).toBe(true);
     expect((await v.call("DELETE", `/v1/conversations/${conv}`)).status).toBe(204);
-    expect(await until(() => ledger(w.id), (l) => l.inputTokens > 0)).toEqual({ inputTokens: INPUT, outputTokens: partOut, runs: 1 });
+    expect(await until(() => ledger(w.id), (l) => l.inputTokens > 0)).toEqual({ inputTokens: INPUT - CACHED, cacheReadTokens: CACHED, outputTokens: partOut, runs: 1 });
     release();
   });
 
@@ -353,7 +358,7 @@ describe.skipIf(!DB)("usage ledger with the real Anthropic adapter (postgres)", 
     expect(await shown(run)).toBe(true);
     await json(v.call("POST", `/v1/runs/${run}/cancel`), 202);
     expect((await v.events(run)).at(-1)).toBe("run.cancelled");
-    expect(await ledger(w.id)).toEqual({ inputTokens: INPUT, outputTokens: partOut, runs: 1 });
+    expect(await ledger(w.id)).toEqual({ inputTokens: INPUT - CACHED, cacheReadTokens: CACHED, outputTokens: partOut, runs: 1 });
     release();
   });
 
@@ -374,7 +379,7 @@ describe.skipIf(!DB)("usage ledger with the real Anthropic adapter (postgres)", 
       if (model) called++;
       else await v.events(run);
       await v.call("DELETE", `/v1/conversations/${conv}`);
-      await until(() => ledger(w.id), (l) => l.runs === i + 1 && l.inputTokens === INPUT * called);
+      await until(() => ledger(w.id), (l) => l.runs === i + 1 && l.inputTokens + l.cacheReadTokens === INPUT * called);
     }
     release();
     expect(modes).toEqual(["model", "model", "quotes", "quotes"]);

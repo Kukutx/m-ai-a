@@ -28,6 +28,8 @@ import { createLogger } from "../lib/log.js";
 import { randomToken } from "../lib/ids.js";
 import { loadModelsFile, ModelRegistry } from "../models/registry.js";
 import { installDemoGallery } from "../templates/gallery.js";
+import { usageMeter } from "../insights/usageMeter.js";
+import { settleUsage, withUsageScope } from "../lib/usageEvents.js";
 import { commandName } from "./command.js";
 import { DEMO_DOCS } from "./demoDocs.js";
 import { demoOrigins, readSeedOptions, SeedUsageError, type SeedTexts } from "./seedSetup.js";
@@ -99,9 +101,14 @@ try {
     await insertAdminKey(sql, tenantId, "seed", k.hash, k.prefix);
 
     const models = new ModelRegistry(loadModelsFile(cfg));
+    // The demo documents' embeddings are the tenant's use, as when a source is indexed.
+    models.setUsageListener(usageMeter(sql, log));
     const deps = { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS };
     const source = await createSource(sql, tenantId, { name: "Getting started (demo)", type: "manual", url: null, access: ["public"], maxPages: 1 });
-    for (const d of DEMO_DOCS) await upsertDocument(deps, source, { externalId: d.slug, title: d.title, url: null, content: d.content });
+    await withUsageScope({ tenantId, source: "ingest" }, async () => {
+      for (const d of DEMO_DOCS) await upsertDocument(deps, source, { externalId: d.slug, title: d.title, url: null, content: d.content });
+      await settleUsage();
+    });
     await setSourceStatus(sql, tenantId, source.id, "succeeded");
 
     const assistant = await createAssistant(sql, tenantId, AssistantInput.parse(assistantInput(opts.texts, [source.id])));
@@ -149,11 +156,12 @@ m-ai-a is ready.
     try {
       const [tenant] = await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY created_at LIMIT 1`;
       const models = new ModelRegistry(loadModelsFile(cfg));
+      models.setUsageListener(usageMeter(sql, log));
       const deps = { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS };
-      const sites = await installDemoGallery(deps, tenant!.id, {
-        allowedOrigins,
-        secretKey: cfg.SECRET_KEY,
-        dailyTokenBudget: 300_000,
+      const sites = await withUsageScope({ tenantId: tenant!.id, source: "ingest" }, async () => {
+        const installed = await installDemoGallery(deps, tenant!.id, { allowedOrigins, secretKey: cfg.SECRET_KEY, dailyTokenBudget: 300_000 });
+        await settleUsage();
+        return installed;
       });
       console.log(`
 Demo gallery (${sites.length} example sites, one per assistant template and language):

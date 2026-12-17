@@ -8,6 +8,8 @@ import { baseLanguage, type Citation, type GuardrailKind } from "@m-ai-a/protoco
 import type { Logger } from "pino";
 import { guardrailsOf, lawSourcesOf, mainLanguageOf, officialSourcesOf, styleOf, type AssistantRow } from "../db/store.js";
 import type { Sql } from "../db/pool.js";
+import { usageScope, withUsageScope, type UsageEvent } from "../lib/usageEvents.js";
+import { meterUsage } from "../insights/usageMeter.js";
 import { coversPassage, eventsInRange, keptApart, parallelSections, retrieve, type PeriodEvents, type SearchModels } from "../knowledge/retrieve.js";
 import { searchPeriod } from "../knowledge/eventDates.js";
 import { queryTokens } from "../knowledge/tokenize.js";
@@ -216,7 +218,17 @@ export async function testLocale(sql: Sql, tenantId: string, a: Pick<AssistantRo
   return baseLanguage(w?.default_locale) ?? null;
 }
 
-export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<AnswerResult> {
+/**
+ * One answer with no conversation: a preview, a quality test, the MCP ask tool. What it uses is the tenant's and the
+ * assistant's, under the work it runs in (a quality test's job, the MCP route), else as a preview.
+ */
+export function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<AnswerResult> {
+  const named = usageScope()?.source;
+  const sink = usageScope()?.sink ?? ((events: UsageEvent[]) => meterUsage(base.sql, base.log, events));
+  return withUsageScope({ tenantId: p.tenantId, assistantId: p.assistant.id, source: named ?? "preview", sink }, () => answering(base, p));
+}
+
+async function answering(base: AnswerDeps, p: AnswerInput): Promise<AnswerResult> {
   // The tenant's console-connected models first, then the server's.
   const deps = { ...base, models: base.models.forTenant(p.tenantId) };
   const started = Date.now();

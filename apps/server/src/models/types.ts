@@ -146,12 +146,29 @@ export interface ChatRequest {
    * stopped reading): the tokens used so far, estimated where the provider did not say. Never with a usage chunk too.
    * The router adds the deployment.
    */
-  onPartialUsage?: (usage: { inputTokens: number; outputTokens: number }, deploymentId?: string) => void;
+  onPartialUsage?: (usage: TokenUsage, deploymentId?: string) => void;
+}
+
+/**
+ * Tokens one model call used. `inputTokens` counts every token the model read, the prompt cache's included (as
+ * OpenTelemetry's gen_ai.usage.input_tokens); `cacheReadTokens` and `cacheWriteTokens` say how many of them the
+ * provider's prompt cache served or stored, when it says so. The usage meter writes the three apart (lib/usageEvents.ts).
+ */
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+}
+
+/** A web search's usage: its tokens, and how many searches the provider made (and bills). */
+export interface WebSearchUsage extends TokenUsage {
+  searches?: number;
 }
 
 export type ChatChunk =
   | { type: "text"; text: string }
-  | { type: "usage"; inputTokens: number; outputTokens: number }
+  | ({ type: "usage" } & TokenUsage)
   | { type: "refusal" }
   | { type: "tool_call"; call: ToolCall }
   /** Provider-specific assistant content to replay on the next step of a tool loop. */
@@ -190,7 +207,7 @@ export interface ChatModel {
    * The provider's own web search, limited to some sites (1.0.50): only providers that have one. Reports the call's
    * tokens through `onUsage` (results the provider loads count as input); throws ModelError like stream().
    */
-  webSearch?(req: WebSearchRequest, onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void): Promise<WebResult[]>;
+  webSearch?(req: WebSearchRequest, onUsage?: (usage: WebSearchUsage) => void): Promise<WebResult[]>;
 }
 
 export interface EmbeddingModel {
@@ -204,8 +221,11 @@ export interface EmbeddingModel {
   readonly region?: Region | undefined;
   /** Texts sent in one request (EMBEDDINGS_BATCH_SIZE); unset: 64. Many texts embedded this many at a time keep what each request made when another fails. */
   readonly batchSize?: number | undefined;
-  /** One vector per text, in their order; throws when a request fails or answers another count. */
-  embed(texts: string[], signal?: AbortSignal): Promise<number[][]>;
+  /**
+   * One vector per text, in their order; throws when a request fails or answers another count. `onUsage` is told the
+   * tokens of each request the API answered (as it says them, else estimated).
+   */
+  embed(texts: string[], signal?: AbortSignal, onUsage?: (tokens: number) => void): Promise<number[][]>;
 }
 
 /** Provider failure. `retryable` errors may fail over to the next deployment if no text was emitted yet. */

@@ -1,8 +1,10 @@
 /**
- * Usage export: conversations, questions, tokens and an estimated cost per hour, day or month (in a time zone) and
- * per organisation, assistant, widget or model connection, as JSON or CSV. Counted in SQL from runs and conversations
- * with the overview's rules, and from model_usage for model calls outside runs; priced like the overview's cost
- * estimate (the console connections' prices).
+ * Usage export: conversations, questions, use and an estimated cost per hour, day or month (in a time zone) and per
+ * organisation, assistant, widget or model connection, as JSON or CSV. Conversations and questions are counted in SQL
+ * from conversations and runs with the overview's rules; use from the usage events (lib/usageEvents.ts: every model
+ * call, search, embedding and ranking, in answers and outside them, deleted conversations included), each at the time
+ * it ended. Priced when read, like the overview's cost estimate: the console connections' prices for input and output,
+ * the input price for the prompt cache's tokens; searches, embeddings and ranking have no price (quantities only).
  */
 import { isCalendarDay, USAGE_EXPORT_MAX_DAYS, type UsageBucket, type UsageExport, type UsageExportRow, type UsageGroup } from "@m-ai-a/protocol";
 import type { Config } from "../config.js";
@@ -10,6 +12,7 @@ import type { Sql } from "../db/pool.js";
 import { CSV_BOM, CSV_EOL, csvNumber, csvText, type CsvSeparator } from "../lib/csv.js";
 import { badRequest } from "../lib/errors.js";
 import { inSites, type Sites } from "../lib/siteFilter.js";
+import type { UsageUnit } from "../lib/usageEvents.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { deploymentKind } from "./capacity.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "./fewAtATime.js";
@@ -29,8 +32,8 @@ export interface UsageExportRequest {
   /** An IANA zone the database knows (checked by the route). */
   tz: string;
   /**
-   * A person limited to some sites (1.0.51): those sites' runs and conversations only, and no model calls outside runs
-   * (they belong to no site).
+   * A person limited to some sites (1.0.51): those sites' runs, conversations and use only, without use that belongs
+   * to no site (model calls outside answers, indexing).
    */
   sites?: Sites;
 }
@@ -56,26 +59,15 @@ export async function usageRange(sql: Sql, q: UsageExportRequest): Promise<{ fro
 interface RunGroup {
   b: Date;
   k: string | null;
-  dep: string | null;
   runs: number;
   failed: number;
-  inp: number;
-  out: number;
-  hinp: number;
-  hout: number;
 }
-interface HelperGroup {
+interface UseGroup {
   b: Date;
   k: string | null;
   dep: string | null;
-  inp: number;
-  out: number;
-}
-interface OtherUsage {
-  b: Date;
-  dep: string;
-  inp: number;
-  out: number;
+  unit: UsageUnit;
+  q: number;
 }
 interface ConversationGroup {
   b: Date;
@@ -112,39 +104,24 @@ export async function usageExport(d: UsageExportDeps, tenantId: string, q: Usage
   // The group of a run: its conversation's assistant, its widget, or the model that answered it.
   const runKey = by === "assistant" ? sql`cv.assistant_id` : by === "widget" ? sql`r.widget_id` : by === "connection" ? sql`r.deployment_id` : sql`NULL::text`;
   const runJoin = by === "assistant" ? sql`JOIN conversations cv ON cv.id = r.conversation_id` : sql``;
+  // The group of a use: whose assistant or site it was (none outside answers, unless an assistant's), or its model.
+  const useKey = by === "assistant" ? sql`e.assistant_id` : by === "widget" ? sql`e.widget_id` : by === "connection" ? sql`e.deployment_id` : sql`NULL::text`;
   const sites = q.sites ?? null;
   const inRange = sql`r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND r.created_at < ${to}${inSites(sql, sites, sql`r.widget_id`)}`;
-  const helperList = sql`CASE WHEN jsonb_typeof(r.timings->'helpers') = 'array' THEN r.timings->'helpers' ELSE '[]'::jsonb END`;
   const convKey = by === "assistant" ? sql`c.assistant_id` : by === "widget" ? sql`c.widget_id` : sql`NULL::text`;
 
-  const [runs, helpers, other, conversations, tenant, assistants, widgets, connections] = await fewAtATime(REPORT_QUERY_WIDTH, [
+  const [runs, use, conversations, tenant, assistants, widgets, connections] = await fewAtATime(REPORT_QUERY_WIDTH, [
     () => sql<RunGroup[]>`
-      SELECT b, k, dep, count(*)::int AS runs, count(*) FILTER (WHERE status = 'failed')::int AS failed,
-        sum(inp)::float8 AS inp, sum(out)::float8 AS out, sum(hinp)::float8 AS hinp, sum(hout)::float8 AS hout
-      FROM (
-        SELECT ${b(sql`r.created_at`)} AS b, ${runKey} AS k, r.deployment_id AS dep, r.status,
-          coalesce(r.input_tokens, 0)::float8 AS inp, coalesce(r.output_tokens, 0)::float8 AS out,
-          coalesce((SELECT sum((h->>'inputTokens')::float8) FROM jsonb_array_elements(${helperList}) h), 0) AS hinp,
-          coalesce((SELECT sum((h->>'outputTokens')::float8) FROM jsonb_array_elements(${helperList}) h), 0) AS hout
-        FROM runs r ${runJoin}
-        WHERE ${inRange}
-      ) x
-      GROUP BY 1, 2, 3`,
-    // Helper calls (rewriting, suggestions, summaries) on the model that served each, for its price.
-    () => sql<HelperGroup[]>`
-      SELECT ${b(sql`r.created_at`)} AS b, ${by === "connection" ? sql`NULL::text` : runKey} AS k, h->>'deployment' AS dep,
-        coalesce(sum((h->>'inputTokens')::float8), 0)::float8 AS inp, coalesce(sum((h->>'outputTokens')::float8), 0)::float8 AS out
-      FROM runs r ${runJoin}, jsonb_array_elements(${helperList}) h
-      WHERE ${inRange} AND jsonb_typeof(r.timings->'helpers') = 'array'
-      GROUP BY 1, 2, 3`,
-    // Model calls outside runs (topic reports, reply drafts, quality tests, previews), counted per UTC hour.
-    () =>
-      sites
-        ? Promise.resolve([] as OtherUsage[])
-        : sql<OtherUsage[]>`
-      SELECT ${b(sql`u.hour`)} AS b, u.deployment_id AS dep, sum(u.input_tokens)::float8 AS inp, sum(u.output_tokens)::float8 AS out
-      FROM model_usage u WHERE u.tenant_id = ${tenantId} AND u.hour >= ${from} AND u.hour < ${to}
+      SELECT ${b(sql`r.created_at`)} AS b, ${runKey} AS k, count(*)::int AS runs, count(*) FILTER (WHERE r.status = 'failed')::int AS failed
+      FROM runs r ${runJoin}
+      WHERE ${inRange}
       GROUP BY 1, 2`,
+    // Every use, on the model or service that served it (for its price).
+    () => sql<UseGroup[]>`
+      SELECT ${b(sql`e.created_at`)} AS b, ${useKey} AS k, e.deployment_id AS dep, e.unit, sum(e.quantity)::float8 AS q
+      FROM usage_events e
+      WHERE e.tenant_id = ${tenantId} AND e.created_at >= ${from} AND e.created_at < ${to}${inSites(sql, sites, sql`e.widget_id`)}
+      GROUP BY 1, 2, 3, 4`,
     // A conversation is not one model's: no conversation figures per connection.
     () =>
       by === "connection"
@@ -199,6 +176,11 @@ export async function usageExport(d: UsageExportDeps, tenantId: string, q: Usage
         failedRuns: 0,
         inputTokens: 0,
         outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        searches: 0,
+        embedTokens: 0,
+        reranks: 0,
         estimatedCost: withCost ? 0 : null,
         costPartial: false,
       };
@@ -206,37 +188,39 @@ export async function usageExport(d: UsageExportDeps, tenantId: string, q: Usage
     }
     return r;
   };
-  /** Tokens on one model: the cost at its price, or a partial cost when an outside model has none. */
-  const charge = (r: UsageExportRow, dep: string | null, inp: number, out: number) => {
-    if (!dep || inp + out <= 0) return;
+  /**
+   * Tokens read (the cache's included) and written on one model: the cost at its price (the prompt cache's tokens at
+   * the input price), or a partial cost when an outside model has none.
+   */
+  const charge = (r: UsageExportRow, dep: string | null, read: number, out: number) => {
+    if (!dep || read + out <= 0) return;
     const p = priced.get(dep);
-    if (p && r.estimatedCost !== null) r.estimatedCost += (inp * p.inp + out * p.out) / 1e6;
+    if (p && r.estimatedCost !== null) r.estimatedCost += (read * p.inp + out * p.out) / 1e6;
     else if (withCost && !p && paid(dep)) r.costPartial = true;
   };
   for (const g of runs) {
-    // Per connection, a run's own tokens go to the model that answered; its helper calls to theirs (below).
     const r = row(g.b, g.k);
     r.runs += g.runs;
     r.failedRuns += g.failed;
-    r.inputTokens += by === "connection" ? g.inp - g.hinp : g.inp;
-    r.outputTokens += by === "connection" ? g.out - g.hout : g.out;
-    charge(r, g.dep, g.inp - g.hinp, g.out - g.hout);
   }
-  for (const h of helpers) {
-    const r = row(h.b, by === "connection" ? h.dep : h.k);
-    if (by === "connection") {
-      r.inputTokens += h.inp;
-      r.outputTokens += h.out;
-    }
-    charge(r, h.dep, h.inp, h.out);
+  // Use not tied to an assistant or a site (model calls outside answers, indexing): a row without a group there.
+  const spent = new Map<string, { r: UsageExportRow; dep: string | null; read: number; out: number }>();
+  for (const u of use) {
+    const r = row(u.b, u.k);
+    if (u.unit === "input" || u.unit === "cache_read" || u.unit === "cache_write") r.inputTokens += u.q;
+    if (u.unit === "output") r.outputTokens += u.q;
+    if (u.unit === "cache_read") r.cacheReadTokens += u.q;
+    if (u.unit === "cache_write") r.cacheWriteTokens += u.q;
+    if (u.unit === "search") r.searches += u.q;
+    if (u.unit === "embed") r.embedTokens += u.q;
+    if (u.unit === "rerank") r.reranks += u.q;
+    if (u.unit === "search" || u.unit === "embed" || u.unit === "rerank") continue;
+    const k = `${u.b.toISOString()}\u0000${u.k ?? ""}\u0000${u.dep ?? ""}`;
+    const m = spent.get(k) ?? spent.set(k, { r, dep: u.dep, read: 0, out: 0 }).get(k)!;
+    if (u.unit === "output") m.out += u.q;
+    else m.read += u.q;
   }
-  // Not tied to an assistant or a widget: their own row (no group) there; per connection, the model's row.
-  for (const o of other) {
-    const r = row(o.b, by === "connection" ? o.dep : null);
-    r.inputTokens += o.inp;
-    r.outputTokens += o.out;
-    charge(r, o.dep, o.inp, o.out);
-  }
+  for (const m of spent.values()) charge(m.r, m.dep, m.read, m.out);
   for (const c of conversations) {
     const r = row(c.b, c.k);
     r.conversations! += c.conversations;
@@ -277,6 +261,11 @@ export async function usageExport(d: UsageExportDeps, tenantId: string, q: Usage
       bucketEnd: withOffset(edge.e, tz).iso,
       inputTokens: Math.round(r.inputTokens),
       outputTokens: Math.round(r.outputTokens),
+      cacheReadTokens: Math.round(r.cacheReadTokens),
+      cacheWriteTokens: Math.round(r.cacheWriteTokens),
+      searches: Math.round(r.searches),
+      embedTokens: Math.round(r.embedTokens),
+      reranks: Math.round(r.reranks),
       estimatedCost: r.estimatedCost === null ? null : round6(r.estimatedCost),
       at,
     };
@@ -296,19 +285,39 @@ export async function usageExport(d: UsageExportDeps, tenantId: string, q: Usage
 const CSV_GROUP: Record<UsageGroup, string> = { organisation: "organisation", assistant: "assistant", widget: "widget", connection: "connection" };
 
 /**
- * The export as CSV for spreadsheets (lib/csv.ts: a byte order mark, quoted text kept from running as a formula, CRLF).
- * `semicolon` separates with ";" and writes decimals with a comma.
+ * The export as CSV for spreadsheets (lib/csv.ts: a byte order mark, quoted text kept from running as a formula, CRLF),
+ * line by line (the route streams them). `semicolon` separates with ";" and writes decimals with a comma. The columns
+ * of 1.0.55 (the prompt cache's tokens, searches, embedding tokens, documents ranked) come after the earlier ones.
  */
-export function usageCsv(e: UsageExport, separator: CsvSeparator): string {
+export function* usageCsvLines(e: UsageExport, separator: CsvSeparator): Generator<string> {
   const sep = separator === "semicolon" ? ";" : ",";
   const text = csvText;
   const num = (v: number | null) => csvNumber(v, separator);
   const g = CSV_GROUP[e.by];
-  const head = ["bucket", "bucket_start", "bucket_end", `${g}_id`, `${g}_name`, "conversations", "handoffs", "resolved_by_assistant", "runs", "failed_runs", "input_tokens", "output_tokens", "estimated_cost", "cost_partial"];
-  const lines = [head.join(sep)];
+  const head = [
+    "bucket",
+    "bucket_start",
+    "bucket_end",
+    `${g}_id`,
+    `${g}_name`,
+    "conversations",
+    "handoffs",
+    "resolved_by_assistant",
+    "runs",
+    "failed_runs",
+    "input_tokens",
+    "output_tokens",
+    "estimated_cost",
+    "cost_partial",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "searches",
+    "embedding_tokens",
+    "reranked_documents",
+  ];
+  yield `${CSV_BOM}${head.join(sep)}${CSV_EOL}`;
   for (const r of e.items) {
-    lines.push(
-      [
+    yield [
         text(r.bucket),
         text(r.bucketStart),
         text(r.bucketEnd),
@@ -323,8 +332,14 @@ export function usageCsv(e: UsageExport, separator: CsvSeparator): string {
         num(r.outputTokens),
         num(r.estimatedCost),
         r.costPartial ? "true" : "false",
-      ].join(sep),
-    );
+        num(r.cacheReadTokens),
+        num(r.cacheWriteTokens),
+        num(r.searches),
+        num(r.embedTokens),
+        num(r.reranks),
+      ].join(sep) + CSV_EOL;
   }
-  return `${CSV_BOM}${lines.join(CSV_EOL)}${CSV_EOL}`;
 }
+
+/** The whole export as one CSV text. */
+export const usageCsv = (e: UsageExport, separator: CsvSeparator): string => [...usageCsvLines(e, separator)].join("");

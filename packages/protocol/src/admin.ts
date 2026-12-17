@@ -2584,16 +2584,31 @@ export const ReleaseRequest = z.object({
   resolve: z.boolean().default(true),
 });
 
+/** Use besides input and output tokens (1.0.55), from the usage events. */
+const UsageUnits = {
+  /** Tokens the provider's prompt cache served, and those it stored. */
+  cacheReadTokens: z.number().int(),
+  cacheWriteTokens: z.number().int(),
+  /** Searches of official websites made by the model's provider, and law texts read. */
+  searches: z.number().int(),
+  /** Tokens turned into vectors: the knowledge indexed and each question searched. */
+  embedTokens: z.number().int(),
+  /** Documents the reranker ranked. */
+  reranks: z.number().int(),
+};
+
 export const UsageSummary = z.object({
   /** Midnight UTC: the period is whole UTC days, today the last (1.0.45). */
   from: Timestamp,
   to: Timestamp,
-  /** Answers and tokens from the usage ledger: answers whose conversation was deleted since still count. */
+  /** Answers and use from the usage ledger: answers whose conversation was deleted since still count. */
   runs: z.number().int(),
   /** Failures, feedback and first-token times: of the answers still stored. */
   failedRuns: z.number().int(),
+  /** Every token the models read, the prompt cache's included (`cacheReadTokens`, `cacheWriteTokens` are part of it). */
   inputTokens: z.number().int(),
   outputTokens: z.number().int(),
+  ...UsageUnits,
   feedbackUp: z.number().int(),
   feedbackDown: z.number().int(),
   p50FirstTokenMs: z.number().nullable(),
@@ -2654,8 +2669,10 @@ export const UsageExportRow = z.object({
   /** Questions (runs) started in the bucket, and those that failed: stopped runs (a cancel, a paused widget) are not failures. */
   runs: z.number().int(),
   failedRuns: z.number().int(),
+  /** Every token the models read, the prompt cache's included (`cacheReadTokens`, `cacheWriteTokens` are part of it). */
   inputTokens: z.number().int(),
   outputTokens: z.number().int(),
+  ...UsageUnits,
   /** At the prices of the connected models (any currency); null when no connected model has a price. */
   estimatedCost: z.number().nullable(),
   /** Some tokens of the row ran on an outside model without a price, so the cost is too low. */

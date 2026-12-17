@@ -102,6 +102,8 @@ interface Part {
 
 interface Usage {
   promptTokenCount?: number;
+  /** Of promptTokenCount, those served from the context cache. */
+  cachedContentTokenCount?: number;
   candidatesTokenCount?: number;
   thoughtsTokenCount?: number;
   toolUsePromptTokenCount?: number;
@@ -296,7 +298,12 @@ export class GeminiChat implements ChatModel {
       reported = true;
       // Thinking is billed as output; a usage report missing from the stream is estimated.
       yield usage
-        ? { type: "usage", inputTokens: (usage.promptTokenCount ?? 0) + (usage.toolUsePromptTokenCount ?? 0), outputTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0) }
+        ? {
+            type: "usage",
+            inputTokens: (usage.promptTokenCount ?? 0) + (usage.toolUsePromptTokenCount ?? 0),
+            outputTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
+            ...(usage.cachedContentTokenCount ? { cacheReadTokens: usage.cachedContentTokenCount } : {}),
+          }
         : { type: "usage", inputTokens: estimateInputTokens(req), outputTokens: estimateTokens(wrote) };
     } finally {
       // Ended early (stopped, failed, cut off, or the caller stopped reading): what was billed still counts.

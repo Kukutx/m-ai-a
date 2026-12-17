@@ -49,7 +49,8 @@ import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
 import { answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage, type FailureCode } from "../i18n/messages.js";
 import { helperTotals, newTimings, timedReranker, timeInto, withRunTimings, type RunTimings } from "./timings.js";
 import { maskSecrets } from "../lib/secrets.js";
-import { addUsageOfDeletedRun } from "../lib/usageLedger.js";
+import { settleUsage, withUsageScope, type UsageEvent } from "../lib/usageEvents.js";
+import { meterUsage } from "../insights/usageMeter.js";
 import { unansweredAnswer } from "../insights/unanswered.js";
 
 export interface RunSubject {
@@ -292,7 +293,15 @@ export class RunExecutor {
       },
       () => {
         const timings = newTimings();
-        return withRunTimings(timings, () => this.execute(job, controller, timings));
+        // Every model call, search and embedding of the run is metered as the run's (lib/usageEvents.ts).
+        const scope = {
+          tenantId: job.tenantId,
+          assistantId: job.assistant.id,
+          widgetId: job.widgetId,
+          runId: job.runId,
+          sink: (events: UsageEvent[]) => meterUsage(this.sql, this.log, events),
+        };
+        return withRunTimings(timings, () => withUsageScope(scope, () => this.execute(job, controller, timings)));
       },
     )
       .catch((err) => this.log.error({ err, run: job.runId }, "run crashed"))
@@ -497,10 +506,6 @@ export class RunExecutor {
     /** The deployment that answered is the built-in extractive mode (as the router reports it: also its stand-in). */
     let builtin = false;
     const usage = { inputTokens: 0, outputTokens: 0 };
-    /** When the run was created (its day in the usage ledger), known once it started. */
-    let createdAt: Date | null = null;
-    /** The run's tokens are in the usage ledger: written onto the run (its triggers count them), or counted after its deletion. */
-    let usageCounted = false;
     let firstTokenMs: number | null = null;
     const toolLog: { name: string; isError: boolean; declined?: true }[] = [];
     const a = job.assistant;
@@ -526,10 +531,9 @@ export class RunExecutor {
       timings.queueMs = Date.now() - queued;
       // Paused while the question waited for a place: it ends here, no model is called.
       await this.endIfPaused(job);
-      const [run] = await sql<{ status: string; created_at: Date }[]>`
+      const [run] = await sql<{ status: string }[]>`
         UPDATE runs SET status = CASE WHEN status = 'queued' THEN 'running' ELSE status END, started_at = now(), heartbeat_at = now()
-        WHERE id = ${job.runId} RETURNING status, created_at`;
-      createdAt = run?.created_at ?? null;
+        WHERE id = ${job.runId} RETURNING status`;
       if (run?.status === "cancelled") controller.abort(new Error("cancelled"));
       else if (run?.status !== "running") controller.abort(new RunTakenOver(run?.status ?? "deleted"));
       signal.throwIfAborted();
@@ -623,6 +627,8 @@ export class RunExecutor {
         answered = true;
         // No model was asked (answerMode null): the client's start screen stays as it is.
         await send("message.completed", { message: answer, answerMode: null });
+        // Its use is in the ledger before the run is stored as ended (the next question's budget reads it).
+        await settleUsage();
         stopHeartbeat();
         this.finishTimings(job, timings, builtin, firstTokenMs, started);
         // Only the summary written for the team, if any, used tokens (none for an offer). A request for a person is no
@@ -633,7 +639,6 @@ export class RunExecutor {
             timings = ${sql.json(timings as never)}, unanswered = false
           WHERE id = ${job.runId} AND tenant_id = ${job.tenantId} AND finished_at IS NULL RETURNING id`;
         if (!done) throw new RunTakenOver("finished");
-        usageCounted = true;
         await this.endCompleted(job, send, { usage: total, answerMode: null });
         this.logEnd(job, "completed", null, null, timings);
         void emitWebhook(sql, job.tenantId, "message.completed", {
@@ -1077,6 +1082,8 @@ export class RunExecutor {
         }
       }
 
+      // Its use is in the ledger before the run is stored as ended (the next question's budget reads it).
+      await settleUsage();
       stopHeartbeat();
       this.finishTimings(job, timings, builtin, firstTokenMs, started);
       // Every model call of the run counts: the answer and its helper calls (budget, usage, cost).
@@ -1088,7 +1095,6 @@ export class RunExecutor {
           timings = ${sql.json(timings as never)}, unanswered = ${unanswered}${noFit ? sql`, source_count = 0` : sql``}
         WHERE id = ${job.runId} AND tenant_id = ${job.tenantId} AND finished_at IS NULL RETURNING id`;
       if (!done) throw new RunTakenOver("finished");
-      usageCounted = true;
       await this.endCompleted(job, send, { usage: total, answerMode });
       this.logEnd(job, "completed", null, deploymentId, timings);
       void emitWebhook(sql, job.tenantId, "message.completed", {
@@ -1122,6 +1128,8 @@ export class RunExecutor {
       metrics.tokens.inc({ direction: "output", deployment: deploymentId ?? "none" }, usage.outputTokens);
       if (firstTokenMs !== null) metrics.ttft.observe(firstTokenMs, { deployment: deploymentId ?? "none" });
     } catch (err) {
+      // Its use is in the ledger before the run is stored as ended (the next question's budget reads it).
+      await settleUsage();
       stopHeartbeat();
       if (flushTimer) clearTimeout(flushTimer);
       this.finishTimings(job, timings, builtin, firstTokenMs, started);
@@ -1151,7 +1159,6 @@ export class RunExecutor {
               timings = ${sql.json(timings as never)}
             WHERE id = ${job.runId} AND finished_at IS NULL RETURNING id`;
           if (ended) {
-            usageCounted = true;
             this.logEnd(job, status, code, deploymentId, timings, cancelled ? undefined : err);
             // The text held back for its numbers goes out first: the widget keeps what is stored.
             if (assistantMsg && !answered) await sendRest?.().catch(() => {});
@@ -1172,8 +1179,6 @@ export class RunExecutor {
       }
       // Another instance ended this run and wrote its last event: nothing more is written.
       if (takenOver) this.logEnd(job, "failed", "taken_over", deploymentId, timings, err);
-      // Deleted with its conversation while it ran: its tokens still count (daily budget, usage).
-      if (!usageCounted && createdAt) await this.countDeletedRun(job, createdAt, withHelpers(usage, timings));
       metrics.runs.inc({ status, deployment: deploymentId ?? "none" });
     } finally {
       if (slot) this.releaseSlot();
@@ -1223,15 +1228,6 @@ export class RunExecutor {
    */
   private async endIfPaused(job: RunJob): Promise<void> {
     if (await widgetPausedNow(this.sql, job.tenantId, job.widgetId)) throw new WidgetPaused();
-  }
-
-  /** Adds a deleted run's tokens to the usage ledger (nothing when the run is still stored: then it was ended elsewhere). */
-  private async countDeletedRun(job: RunJob, createdAt: Date, total: { inputTokens: number; outputTokens: number }): Promise<void> {
-    try {
-      await addUsageOfDeletedRun(this.sql, { runId: job.runId, tenantId: job.tenantId, widgetId: job.widgetId, createdAt, ...total });
-    } catch (err) {
-      this.log.error({ err, run: job.runId }, "failed to count a deleted run's tokens");
-    }
   }
 
   /** Fill in what is known when the run ends: first token, total, and why the extractive mode answered. */

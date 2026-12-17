@@ -18,6 +18,7 @@ import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { type ChatChunk, type ChatModel, type ChatRequest, ModelError } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
+import { spend as meter } from "./fixtures/usage.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const SITE = "https://www.example.org";
@@ -233,6 +234,7 @@ describe.skipIf(!DB)("answerMode in the public config (postgres)", () => {
       await sql`INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind) VALUES (${conv}, ${tenantId}, ${a.id}, ${widgetId}, 'anon:x', 'anonymous')`;
       await sql`INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, model_alias, assistant_version, input_tokens, output_tokens)
                 VALUES (${newId("run")}, ${tenantId}, ${conv}, ${widgetId}, 'msg_x', 'completed', 'standard', 1, 100, 50)`;
+      await meter(sql, { tenantId, widgetId, input: 100, output: 50 });
     };
     await spend(spent.id);
     expect((await config(spent.id)).answerMode).toBe("quotes");
@@ -289,6 +291,7 @@ describe.skipIf(!DB)("answerMode in the public config (postgres)", () => {
     await sql`INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind) VALUES (${conv}, ${tenantId}, ${a.id}, ${spent.id}, 'anon:y', 'anonymous')`;
     await sql`INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, model_alias, assistant_version, input_tokens, output_tokens)
               VALUES (${newId("run")}, ${tenantId}, ${conv}, ${spent.id}, 'msg_y', 'completed', 'standard', 1, 100, 50)`;
+    await meter(sql, { tenantId, widgetId: spent.id, input: 100, output: 50 });
     token = await session(spent.id, "anon-modes-spent-abcdefghijk");
     expect(await completed("Quali sono gli orari dello sportello?")).toEqual(["quotes_budget", "quotes"]);
     expect(await completed("Posso scrivere una parolaccia nella domanda?")).toEqual(["quotes_budget", null]);

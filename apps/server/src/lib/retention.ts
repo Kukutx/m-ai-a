@@ -35,7 +35,12 @@ export async function purgeExpired(sql: Sql, defaultDays: number): Promise<numbe
     DELETE FROM topic_reports x USING tenants t
     WHERE t.id = x.tenant_id AND coalesce(t.retention_days, ${defaultDays}) > 0
       AND x.created_at < now() - make_interval(days => coalesce(t.retention_days, ${defaultDays}))`;
-  // The usage ledger holds only numbers, but follows the same period: its UTC days that ended before it.
+  // The usage ledger and its events hold only numbers and ids, but follow the same period: the UTC days that ended
+  // before it, the same days for both (the ledger stays the sum of the events).
+  await sql`
+    DELETE FROM usage_events x USING tenants t
+    WHERE t.id = x.tenant_id AND coalesce(t.retention_days, ${defaultDays}) > 0
+      AND x.created_at < ((now() - make_interval(days => coalesce(t.retention_days, ${defaultDays}))) AT TIME ZONE 'UTC')::date::timestamp AT TIME ZONE 'UTC'`;
   await sql`
     DELETE FROM usage_ledger x USING tenants t
     WHERE t.id = x.tenant_id AND coalesce(t.retention_days, ${defaultDays}) > 0

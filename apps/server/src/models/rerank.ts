@@ -12,8 +12,8 @@ export interface Reranker {
   readonly privateOverride?: boolean | undefined;
   /** Where it processes the texts as the operator set it (models/region.ts); unset: the default for its address. */
   readonly region?: Region | undefined;
-  /** Indices of `documents`, most relevant first (at most `topN`). */
-  rerank(query: string, documents: string[], topN: number, signal?: AbortSignal): Promise<number[]>;
+  /** Indices of `documents`, most relevant first (at most `topN`). `onUsage` is told the documents ranked, once the API answered. */
+  rerank(query: string, documents: string[], topN: number, signal?: AbortSignal, onUsage?: (documents: number) => void): Promise<number[]>;
 }
 
 /**
@@ -35,7 +35,7 @@ export class HttpReranker implements Reranker {
     this.region = o.region;
   }
 
-  async rerank(query: string, documents: string[], topN: number, signal?: AbortSignal): Promise<number[]> {
+  async rerank(query: string, documents: string[], topN: number, signal?: AbortSignal, onUsage?: (documents: number) => void): Promise<number[]> {
     if (!documents.length) return [];
     const res = await fetch(`${this.o.baseUrl.replace(/\/$/, "")}/rerank`, {
       method: "POST",
@@ -51,6 +51,7 @@ export class HttpReranker implements Reranker {
       const text = await errorText(res);
       throw new ModelError(`rerank ${res.status}: ${text.slice(0, 300)}`, isRetryableStatus(res.status), res.status);
     }
+    onUsage?.(documents.length);
     return parseRerank(JSON.parse(await readText(res, rerankAnswerBytes(query, documents))), documents.length);
   }
 }
