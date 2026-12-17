@@ -841,8 +841,9 @@ test("on a phone a request opened from the list shows the way back whole under t
   await phoneAt20(page);
   const q = "Una domanda sulla carta d'identità di mio figlio che vive all'estero, con i documenti da portare";
   const a = "Ho passato la richiesta a una persona dell'ufficio: ti risponderà qui appena possibile.";
-  // Two to fourteen messages, then two with a very long newest one: the page a little or much taller than the screen.
-  const threads = [[q, a], [q, a, q], [q, a, q, a], [q, a, q, a, q], Array.from({ length: 14 }, (_, i) => (i % 2 ? a : q)), [q, Array(30).fill(a).join(" ")]];
+  // Two to fourteen messages, two with a very long newest one, and two with a long question before a short answer: the
+  // page a little or much taller than the screen.
+  const threads = [[q, a], [q, a, q], [q, a, q, a], [q, a, q, a, q], Array.from({ length: 14 }, (_, i) => (i % 2 ? a : q)), [q, Array(30).fill(a).join(" ")], [[q, q, q].join(" "), "Sì, certo."]];
   const ids = [];
   for (const [n, texts] of threads.entries()) {
     const cid = await oneRequest(made.widgets[0], (208 + n) * MIN, `Carta d'identità ${n + 1}`);
@@ -889,6 +890,8 @@ test("on a phone a request opened from the list shows the way back whole under t
     expect(seen[4]).toMatchObject({ scrolled: true });
     // A very long newest message: at the top, where it starts.
     expect(seen[5]).toMatchObject({ scrolled: false, newestStarts: true });
+    // A short answer below the reply box on a page only a little taller: at the top too, as its end would cut the header.
+    expect(seen[6]).toMatchObject({ taller: true, scrolled: false, newestStarts: false });
   } finally {
     await drop(ids);
   }
