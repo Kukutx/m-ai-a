@@ -1905,6 +1905,26 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     expect(w.$$(".ga-system").map((n) => n.textContent)).not.toContain(IT.handoffReleasedPaused);
   });
 
+  it("'When author and time show' changed meanwhile: the settings read again at a hand-back switch it on the open chat, no reload", async () => {
+    const { follows, route } = unasked();
+    let reads = 0;
+    const w = mount(undefined, {}, (path, method, body, init) =>
+      path.endsWith("/config") ? json(config(++reads === 1 ? {} : { messageMetaShow: "always" })) : route(path, method, body, init),
+    );
+    w.handle.open();
+    await until(() => w.$(".ga-msg-user") && follows.length === 1);
+    expect(w.host.getAttribute("data-ga-meta-show")).toBe("hover");
+    const question = w.$(".ga-msg-user");
+    // A person takes the conversation over and hands it back: the settings are read again then (see readPaused).
+    follows[0]!.push(takeover(8));
+    await until(() => w.$(".ga-subtitle")!.textContent === joined);
+    follows[0]!.push(handBack(9));
+    await until(() => reads === 2);
+    // The line's setting lives on the host alone (what is drawn is the same in both): it follows at once.
+    await until(() => w.host.getAttribute("data-ga-meta-show") === "always");
+    expect(w.$(".ga-msg-user")).toBe(question);
+  });
+
   it("handed back while paused, the input focused: the focus moves to the paused text, which is not read out again (1.0.46)", async () => {
     const { follows, route } = unasked();
     const settings = pausedLater(route, 2);
