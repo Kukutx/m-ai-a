@@ -43,6 +43,11 @@ const withoutShape154 = (s: string) =>
   s.includes('"Titillium Web"')
     ? s
         .replace("--ga-radius: var(--ea-radius, 16px); ", "--ga-radius: var(--ea-radius, 4px); ")
+        // The square button's own pill corner, last now that the preset no longer sets one.
+        .replace(
+          "--ga-launcher-radius: var(--ea-launcher-radius, 4px); --ga-launcher-pill-radius: var(--ea-launcher-pill-radius, 4px); ",
+          "--ga-launcher-radius: var(--ea-launcher-radius, 4px); ",
+        )
         .replace(
           "--ga-launcher-border: var(--ea-launcher-border, 2px solid #fff); --ga-launcher-shadow",
           "--ga-launcher-border: var(--ea-launcher-border, 2px solid #fff); --ga-launcher-pill-radius: var(--ea-launcher-pill-radius, 4px); --ga-launcher-shadow",

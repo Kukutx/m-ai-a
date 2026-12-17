@@ -31,7 +31,7 @@ the setting. All embed attributes: [README](../README.md#embed-it).
 | Preset | Look |
 |---|---|
 | `default` | Neutral, rounded cards, the panel radius set in the console. |
-| `institutional` | Public administration (Bootstrap Italia): header in the brand colour, the modern chat of 1.0.54 (16px radius, answers and greeting in bubbles, suggested questions as pills or cards, quiet section headings; until 1.0.53 4px radii, list rows and answers in a full-width box), feedback as icons (text buttons with `feedbackStyle: text`), author and time under the visitor's messages ("You · 11:39"), headings on the start screen, Titillium Web when the site loads it, else the system font. Reads the brand colour from the site unless an accent is given, and darkens it if white text on it would not reach 4.5:1. z-index 1035. |
+| `institutional` | Public administration (Bootstrap Italia): header in the brand colour, the modern chat of 1.0.54 (16px radius, answers and greeting in bubbles, suggested questions as pills or cards, quiet section headings; until 1.0.53 4px radii, list rows and answers in a full-width box), feedback as icons (text buttons with `feedbackStyle: text`), author and time under the visitor's messages ("You · 11:39"), headings on the start screen, Titillium Web when the site loads it, else the system font. Reads the brand colour from the site unless an accent is given (Bootstrap Italia's `#0066CC` when the site has none, since 1.0.54), and darkens it if white text on it would not reach 4.5:1. z-index 1035. |
 | `minimal` | Small radii, light shadows, lighter type. |
 | `rounded` | Large radii, soft shadow, the visitor's messages in the brand colour. |
 

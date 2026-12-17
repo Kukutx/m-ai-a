@@ -102,7 +102,7 @@ export const STYLES = /* css */ `
 .ga-title{flex:1;min-width:0;display:flex;align-items:center;gap:12px}
 .ga-title-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .ga-title h2{margin:0;font:inherit;font-weight:var(--ga-title-weight);font-size:var(--ga-fs-title);line-height:1.25;letter-spacing:normal;
-  overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+  overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 /* Under the name, in one quiet style: the subtitle (cut if long). */
 .ga-title-sub{display:flex;gap:6px;font-size:var(--ga-fs-xs);line-height:1.3;font-weight:400;color:var(--ga-muted)}
 /* "Name · IA · 11:39" under answers: plain text, no box. */
@@ -118,6 +118,8 @@ export const STYLES = /* css */ `
 .ga-avatar.ga-avatar-img{background:var(--ga-bg);border-radius:var(--ga-avatar-radius);padding:4px;box-shadow:0 0 0 1px var(--ga-border)}
 .ga-avatar.ga-avatar-own{width:40px;height:40px}
 .ga-avatar-own .ga-look-img{width:100%;height:100%}
+/* The name on one line, cut if long; on phones a smaller picture leaves it more room. */
+@media (max-width:640px){.ga-avatar,.ga-avatar.ga-avatar-own{width:34px;height:34px}.ga-title{gap:10px}}
 .ga-look-icon{display:grid;place-items:center}
 .ga-look-img{display:block;object-fit:contain}
 .ga-icon-btn{width:36px;height:36px;border:0;background:transparent;color:var(--ga-muted);border-radius:var(--ga-radius-control);display:grid;place-items:center;cursor:pointer;padding:0;flex:none}
@@ -355,7 +357,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-wait{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;flex:none;margin:6px 12px 0;padding-block:6px;padding-inline:12px 8px;background:var(--ga-surface);color:var(--ga-fg);
   font-size:var(--ga-fs-sm);line-height:1.45;border-radius:var(--ga-radius-md)}
 .ga-wait-dot{flex:none;align-self:flex-start;width:8px;height:8px;margin-top:calc(.725em - 4px);border-radius:50%;background:var(--ga-accent-ui,var(--ga-accent))}
-.ga-wait-body{flex:1 1 12em;min-width:0;display:flex;flex-direction:column}
+.ga-wait-body{flex:1 1 calc(100% - 18px);min-width:0;display:flex;flex-direction:column}
 .ga-wait-more{color:var(--ga-muted);font-size:var(--ga-fs-xs)}
 .ga-wait .ga-link-btn{flex:none;margin-inline-start:auto;min-height:32px}
 
@@ -428,15 +430,11 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 .ga-memory-item{display:flex;align-items:center;gap:6px;justify-content:space-between;padding-block:4px;padding-inline:2px 0;font-size:var(--ga-fs-sm);border-radius:var(--ga-radius-sm)}
 .ga-memory-item:hover{background:var(--ga-surface-2)}
 .ga-memory .ga-empty{padding:4px 0 8px;text-align:start}
-.ga-disclaimer{margin:8px 8px 0;font-size:var(--ga-fs-xs);line-height:1.45;color:var(--ga-faint);text-align:var(--ga-disclaimer-align)}
+.ga-disclaimer{margin:6px -8px 0;font-size:min(calc(var(--ga-fs-xs) * .88),11.75px);line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align)}
 .ga-disclaimer a,.ga-ack-text a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
 .ga-disclaimer a{white-space:nowrap}
-/* On phones at most two lines under the field at the first open (12px, about 0.4em a character: some 130 characters
-   with the privacy link at 390px), the muted colour still 4.5:1 and more in every preset. */
-@media (max-width:640px){.ga-disclaimer{margin-inline:0;font-size:12px;line-height:1.35}}
-/* After the first answer (1.0.54): one short line, the notice cut with an ellipsis before the privacy link, more room to read. */
-.ga-panel:has(.ga-msg-assistant) .ga-disclaimer:not(.ga-notes-open){display:flex;justify-content:center;gap:.3em;white-space:nowrap}
-.ga-panel:has(.ga-msg-assistant) .ga-disclaimer-text{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* The AI notice in full, the privacy link on its last line: two lines under the field at 390px and 400px (1.0.54),
+   at most 11.75px whatever the text size, in the faint colour (4.5:1 and more in every preset). */
 /* The button to the newest content: round, over the bottom of the conversation, in the middle. */
 .ga-latest-wrap{position:relative;z-index:2;height:0;flex:none}
 .ga-to-latest{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);width:36px;height:36px;padding:0;display:grid;place-items:center;border-radius:50%;cursor:pointer;
@@ -613,7 +611,7 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
   .ga-body{padding-top:10px}
   .ga-footer{padding-top:6px}
   .ga-notes-btn{display:grid}
-  .ga-disclaimer:not(.ga-notes-open),.ga-panel:has(.ga-msg-assistant) .ga-disclaimer:not(.ga-notes-open){display:none}
+  .ga-disclaimer:not(.ga-notes-open){display:none}
 }
 /* Windows high-contrast and other forced-colour modes: keep shapes and focus visible. */
 @media (forced-colors: active){.ga-panel,.ga-composer,.ga-suggestion,.ga-followup,.ga-notice,.ga-link-card,.ga-ask,.ga-search,.ga-file,.ga-menu,.ga-msg-user .ga-bubble,.ga-signin-btn,.ga-ack,.ga-to-latest{border:1px solid CanvasText}

@@ -27,6 +27,8 @@ export interface Preset {
   accentFromHost?: boolean;
   /** Darken the accent until its text reaches 4.5:1 (WCAG AA), e.g. for a header in the brand colour. */
   accessibleAccent?: boolean;
+  /** The accent when neither the settings nor the host page give one. */
+  accent?: string;
 }
 
 /** z-index without a preset value: above almost anything a page has. */
@@ -44,11 +46,13 @@ export const DEFAULT_Z_INDEX_OPEN = 2147483646;
 /** Each platform's own interface font, then CJK fonts: the default font, and the fallback of every preset's font. */
 export const SYSTEM_FONT = 'system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue","Noto Sans","PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif';
 
-export const PRESET_BASE: Record<PresetName, Pick<Preset, "accentFromHost" | "accessibleAccent" | "zIndex" | "tokens" | "dark">> = {
+export const PRESET_BASE: Record<PresetName, Pick<Preset, "accentFromHost" | "accessibleAccent" | "accent" | "zIndex" | "tokens" | "dark">> = {
   default: {},
   institutional: {
     accentFromHost: true,
     accessibleAccent: true,
+    // Bootstrap Italia's primary blue on a page without a brand colour of its own (1.0.54; the generic blue before).
+    accent: "#0066cc",
     // Bootstrap Italia: above sticky (1020) and fixed (1030) bars, below offcanvas (1040), modals (1050) and cookie banners.
     zIndex: 1035,
     tokens: {
