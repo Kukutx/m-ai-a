@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ actions
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, opener, parseJson, readOnly, safely, savedMeanwhile, helpLine, formActions, ask } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, helpLine, formActions, ask } from "../lib/ui.js";
 import { msToSeconds, secondsToMs } from "../lib/words.js";
 import { route } from "../lib/nav.js";
 import { actionTest } from "./playbooks.js";
@@ -11,10 +11,11 @@ export async function actions(main) {
   // Changing and testing actions needs config:write; other roles may look at them.
   const write = allowed("config:write");
   // Edit reads the item as saved now, not as this page read it: a save made meanwhile shows in the form, and after
-  // Cancel the advice «close this window and open it again» shows it. A read that fails (deleted meanwhile) says so.
+  // Cancel the advice «close this window and open it again» shows it. Deleted meanwhile, it says so and the list is
+  // drawn again.
   const forms = { opening: false };
   const edit = (x) => opener(async (e, signal) => {
-    const now = await api("GET", `/actions/${x.id}`);
+    const now = await readItem(`/actions/${x.id}`, tx("The action “{0}” was deleted meanwhile.", x.title));
     if (!signal.aborted) actionForm(now);
   }, forms);
   main.append(
@@ -57,7 +58,7 @@ export async function actions(main) {
                           text: tx("Delete"),
                           onclick: safely(async () => {
                             if (!(await confirmAction(ask(tx("Delete action \"{0}\"?"), x.title), tx("Delete")))) return;
-                            await api("DELETE", `/actions/${x.id}`);
+                            await deleteItem(`/actions/${x.id}`);
                             route();
                           }),
                         })

@@ -176,7 +176,7 @@ const SAFEGUARD_NAMES = () => ({
 const names = (list) => (Array.isArray(list) ? list.join(", ") : "");
 
 /** Between two sentences: a space, none after Chinese or Japanese punctuation. */
-const gap = () => (/^(zh|ja)/.test(LANG) ? "" : " ");
+export const gap = () => (/^(zh|ja)/.test(LANG) ? "" : " ");
 /** Sentences one after the other. */
 export const sentences = (...parts) => parts.filter(Boolean).join(gap());
 
