@@ -370,8 +370,8 @@ function KeyStep({ methods, onBack }: { methods: AuthMethods; onBack?: () => voi
         <FieldGroup>
           <Field data-invalid={error ? true : undefined}>
             <FieldLabel htmlFor="signin-key">{t("Admin key")}</FieldLabel>
-            <Input id="signin-key" name="key" type="password" autoComplete="off" spellCheck={false} required autoFocus aria-invalid={error ? true : undefined} />
-            <FieldDescription>{t("The key is sent to the server once and is not kept in this browser.")}</FieldDescription>
+            <Input id="signin-key" name="key" type="password" autoComplete="off" spellCheck={false} required autoFocus aria-invalid={error ? true : undefined} aria-describedby="signin-key-hint" />
+            <FieldDescription id="signin-key-hint">{t("The key is sent to the server once and is not kept in this browser.")}</FieldDescription>
           </Field>
           <FormError message={error} />
           <Button wrap type="submit" className="w-full" disabled={busy}>

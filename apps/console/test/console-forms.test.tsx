@@ -221,6 +221,15 @@ describe("sign-in: each thing said once", () => {
     raf.mockRestore();
   });
 
+  it("reads the admin key's line with its field", async () => {
+    api.mockImplementation((path: string) =>
+      Promise.resolve(path === "/auth/methods" ? { password: { enabled: true, forgotPassword: false }, sso: { enabled: false, tenantRequired: false }, keyFirst: false } : {}),
+    );
+    signIn();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in with the admin key" }));
+    expect(described(await screen.findByLabelText("Admin key"))).toEqual(["The key is sent to the server once and is not kept in this browser."]);
+  });
+
   it("says a recovery code's rule without repeating the step's line about the saved codes", () => {
     render(
       <I18nProvider initial="en" catalogs={CATALOGS}>
