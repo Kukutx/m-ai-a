@@ -790,10 +790,14 @@ describe("forwards", () => {
       expect(refresh(content), content).toBeNull();
     }
     expect(forward(`<meta http-equiv="content-type" content="0; url=/sito/">`)).toBeNull();
-    // One for browsers without scripts only, as a browser with scripts reads it.
+    // One for browsers without scripts only, as a browser with scripts reads it; one in a template, which is no part of
+    // the page: the next one counts.
     expect(forward(`<noscript><meta http-equiv="refresh" content="0; url=/senza-script/"></noscript>`)).toBeNull();
-    // A page read without an address (an upload) has none.
+    expect(forward("", "", `<template><meta http-equiv="refresh" content="0; url=/modello/"></template>`)).toBeNull();
+    expect(forward("", "", `<template><meta http-equiv="refresh" content="0; url=/modello/"></template><meta http-equiv="refresh" content="0; url=/sito/">`)).toBe(`${site}/sito/`);
+    // A page read without an address (an upload) has none, also with a <base> to resolve one against.
     expect(extractPage(`<meta http-equiv="refresh" content="0;url=https://example.com/">`, NO_BASE_URL).forward).toBeNull();
+    expect(extractPage(`<base href="https://example.com/"><meta http-equiv="refresh" content="0;url=/sito/">`, NO_BASE_URL).forward).toBeNull();
   });
 });
 

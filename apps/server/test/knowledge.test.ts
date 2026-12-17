@@ -13,7 +13,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { crawlScope, inScope, normalizeUrl, parseRobots, robotsAllows } from "../src/knowledge/crawl.js";
+import { crawlScope, hopAllowed, inScope, normalizeUrl, parseRobots, robotsAllows } from "../src/knowledge/crawl.js";
 import { detectKind, DocumentReadError, extractDocument, parseLlmsTxt } from "../src/knowledge/extract.js";
 import { embedSourceDescriptions, embedStale, embedStaleChunks, failSourceSync, ingestSource, scheduleDueSyncs, upsertDocument } from "../src/knowledge/ingest.js";
 import { enqueueJob, JobWorker, STOPPED_ERROR } from "../src/knowledge/jobs.js";
@@ -113,6 +113,32 @@ describe("document extraction", () => {
     expect(inScope("https://x.example/blog", scope)).toBe(false);
     expect(inScope("https://y.example/help/faq", scope)).toBe(false);
     expect(inScope("https://x.example/help/logo.png", scope)).toBe(false);
+  });
+
+  it("lets a linked page's redirects pass through the other of http and https on the start page's host, robots.txt judging each address as requested", () => {
+    const robots = parseRobots("User-agent: *\nDisallow: /help/private\nDisallow: /help/*utm_source=\n");
+    const hop = (start: string, href: string) => {
+      const scope = crawlScope(start);
+      const reads = (h: string) => {
+        const n = normalizeUrl(h);
+        return !!n && inScope(n, scope) && robotsAllows(robots, new URL(n).pathname + new URL(n).search);
+      };
+      return hopAllowed(new URL(href), scope, reads, robots);
+    };
+    for (const [start, other] of [["https://x.example/help/", "http://x.example"], ["http://x.example/help/", "https://x.example"]] as const) {
+      const own = new URL(start).origin;
+      expect(hop(start, `${own}/help/a`)).toBe(true);
+      expect(hop(start, `${own}/help/a?utm_medium=x`)).toBe(true);
+      expect(hop(start, `${other}/help/a/`)).toBe(true);
+      // robots.txt judges the address as it is requested, tracking parameters and all; other hosts, ports, folders
+      // and schemes are not the start page's.
+      for (const href of [`${own}/help/private/a`, `${other}/help/private/a`, `${own}/help/a?utm_source=x`, `${other}/help/a?utm_source=x`, "http://www.x.example/help/a", "https://www.x.example/help/a", "http://x.example:8080/help/a", "https://x.example:8443/help/a", `${other}/blog/a`, `${other}/help/logo.png`, "ftp://x.example/help/a"]) {
+        expect(hop(start, href), `${start} ${href}`).toBe(false);
+      }
+    }
+    // A start page on another port has no other scheme to pass through.
+    expect(hop("http://x.example:8080/help/", "https://x.example:8080/help/a")).toBe(false);
+    expect(hop("http://x.example:8080/help/", "http://x.example:8080/help/a")).toBe(true);
   });
 
   it("keeps a listing card's label with the card, not the card before it", () => {
@@ -220,9 +246,10 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
           "/hop/asset": "/hop/logo.png",
         };
         const plain = Array.from({ length: 8 }, (_, i) => `/hop/p${i}`);
-        if (rq.url === "/hop/") return page("Hop start", `<p>Links whose redirects lead in and out of the crawl.</p>${[...Object.keys(away), ...Object.values(away), "/hop/in", "/hop/later", "/hop/flaky", ...plain].map((h) => `<a href="${h}">${h}</a>`).join(" ")}`);
+        if (rq.url === "/hop/") return page("Hop start", `<p>Links whose redirects lead in and out of the crawl.</p>${[...Object.keys(away), ...Object.values(away), "/hop/in", "/hop/within", "/hop/later", "/hop/flaky", ...plain].map((h) => `<a href="${h}">${h}</a>`).join(" ")}`);
         if (away[rq.url]) return moved(away[rq.url]!);
         if (rq.url === "/hop/in") return moved("/hop/inside?utm_source=nav");
+        if (rq.url === "/hop/within") return moved("/hop/inside");
         if (rq.url.split("?")[0] === "/hop/inside") return page("Inside", "<p>Reached through a redirect within the folder.</p>");
         if ((rq.url === "/hop/later" && hopPhase) || (plain.includes(rq.url) && hopPhase === 2)) return moved(`http://localhost:${port}${rq.url}`);
         if (rq.url === "/hop/later") return page("Later page", "<p>A page that later moves to another site.</p>");
@@ -835,25 +862,36 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
     hopRequests.length = 0;
     await ingestSource(s.ingest, tenantId, src.id);
     // Skipped, not failed, and never asked for: the redirects to another host, from http to https, to a document on
-    // another host, out of the folder, to a path robots.txt disallows, to an image; and the same addresses linked.
-    // A redirect within the folder is followed, judged as a link is (robots.txt disallows the address only with its
-    // tracking parameter, which a link drops).
-    expect(await admin("GET", `/sources/${src.id}`)).toMatchObject({ status: "succeeded", lastError: null });
+    // another host, out of the folder, to a path robots.txt disallows, to an image, to an address robots.txt
+    // disallows only with its tracking parameter (as requested; a link drops it); and the same addresses linked.
+    // A redirect within the folder is followed. Pages never read before are skipped without a word.
+    expect(await admin("GET", `/sources/${src.id}`)).toMatchObject({ status: "succeeded", lastError: null, syncNotes: [] });
     expect(await titles(src.id)).toEqual(["Flaky page", "Hop start", "Inside", "Later page", ...plain].sort());
     const host = new URL(base).host;
-    const asked = ["/hop/", "/hop/other-host", "/hop/https", "/hop/document", "/hop/out-of-folder", "/hop/disallowed", "/hop/asset", "/hop/in", "/hop/inside?utm_source=nav", "/hop/later", "/hop/flaky", ...Array.from({ length: 8 }, (_, i) => `/hop/p${i}`)];
+    const asked = ["/hop/", "/hop/other-host", "/hop/https", "/hop/document", "/hop/out-of-folder", "/hop/disallowed", "/hop/asset", "/hop/in", "/hop/within", "/hop/inside", "/hop/later", "/hop/flaky", ...Array.from({ length: 8 }, (_, i) => `/hop/p${i}`)];
     expect(hopRequests.sort()).toEqual(asked.map((p) => `${host}${p}`).sort());
 
-    // A page that now redirects to another site loses its document, also in a read in part (another page fails).
+    // A page that now redirects to another site loses its document, also in a read in part (another page fails), and
+    // the source says so.
     hopPhase = 1;
     await ingestSource(s.ingest, tenantId, src.id);
-    expect(await admin("GET", `/sources/${src.id}`)).toMatchObject({ status: "succeeded", lastError: "1 page(s) failed; removed the 1 document(s) of pages found gone; could not read the pages linked only from the 1 page(s) that could not be read, so nothing else was removed" });
+    expect(await admin("GET", `/sources/${src.id}`)).toMatchObject({
+      status: "succeeded",
+      lastError:
+        "1 page(s) failed; removed the 1 document(s) of pages found gone; could not read the pages linked only from the 1 page(s) that could not be read, so nothing else was removed; 1 page(s) read before now redirect where the crawl reads no link (another site, outside the folder, a path robots.txt disallows), so they were not read",
+      syncNotes: [
+        { code: "gone_removed", params: { count: 1 } },
+        { code: "pages_unread", params: { count: 1 } },
+        { code: "pages_moved_out", params: { count: 1, url: `${base}/hop/later` } },
+      ],
+    });
     const kept = ["Flaky page", "Hop start", "Inside", ...plain].sort();
     expect(await titles(src.id)).toEqual(kept);
     // Most of the pages at once, as many sign-in walls at once: more like a site that moved, and nothing is removed.
     hopPhase = 2;
     await ingestSource(s.ingest, tenantId, src.id);
     expect(await titles(src.id)).toEqual(kept);
+    expect((await admin("GET", `/sources/${src.id}`)).syncNotes).toEqual([{ code: "pages_moved_out", params: { count: 8, url: `${base}/hop/p0` } }]);
     hopPhase = 0;
     await admin("DELETE", `/sources/${src.id}`, undefined, 204);
 

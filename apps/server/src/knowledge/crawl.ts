@@ -106,6 +106,23 @@ export function inScope(url: string, scope: { origin: string; prefix: string }):
   return u.origin === scope.origin && u.pathname.startsWith(scope.prefix) && !ASSET.test(u.pathname);
 }
 
+/**
+ * Whether a website crawl may send one request of a linked page's redirects: robots.txt allows the address as it is
+ * requested, tracking parameters and all, and the crawl reads it as a link (`reads`, which cleans it first); or, on
+ * the way only, it is such an address with the other of http and https, on the start page's host and the default
+ * ports (sites that send http to https, or back, while adding a slash). Where the redirects end is read only if the
+ * crawl reads it as a link.
+ */
+export function hopAllowed(u: URL, scope: { origin: string }, reads: (href: string) => boolean, robots: Robots): boolean {
+  if (!robotsAllows(robots, u.pathname + u.search)) return false;
+  if (reads(u.href)) return true;
+  const own = new URL(scope.origin);
+  if (u.hostname !== own.hostname || u.port || own.port || u.protocol === own.protocol || (u.protocol !== "http:" && u.protocol !== "https:")) return false;
+  const switched = new URL(u.href);
+  switched.protocol = own.protocol;
+  return reads(switched.href);
+}
+
 /** robots.txt answered a server error or 429: the site's rules are unknown. */
 export class RobotsUnreachable extends Error {
   constructor(

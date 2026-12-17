@@ -356,12 +356,15 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
 /** A refresh that waits longer than this, in seconds, moves on later (or reloads the page): it is not a forward. */
 export const FORWARD_DELAY_MAX = 5;
 
-/** The address the page's first `<meta http-equiv="refresh">` forwards to without waiting long (see ExtractedPage). */
+/**
+ * The address the page's first `<meta http-equiv="refresh">` forwards to without waiting long (see ExtractedPage).
+ * One inside a `<template>` is not part of the page, as in a browser.
+ */
 function pageForward(root: HTMLElement, ctx: LinkContext): string | null {
   if (!ctx.page) return null;
   const content = root
     .querySelectorAll("meta[http-equiv]")
-    .find((m) => m.getAttribute("http-equiv")!.trim().toLowerCase() === "refresh")
+    .find((m) => m.getAttribute("http-equiv")!.trim().toLowerCase() === "refresh" && !inTemplate(m))
     ?.getAttribute("content");
   const refresh = content ? parseRefresh(content) : null;
   if (!refresh?.url || refresh.delay > FORWARD_DELAY_MAX) return null;
@@ -376,6 +379,11 @@ function pageForward(root: HTMLElement, ctx: LinkContext): string | null {
   // The page itself (a reload) is no forward.
   if (u.origin === p.origin && u.pathname === p.pathname && u.search === p.search) return null;
   return u.href;
+}
+
+function inTemplate(el: HTMLElement): boolean {
+  for (let p = el.parentNode; p; p = p.parentNode) if (p.tagName === "TEMPLATE") return true;
+  return false;
 }
 
 /**

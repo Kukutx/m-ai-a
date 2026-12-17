@@ -12,7 +12,7 @@ import { newId } from "../lib/ids.js";
 import { ModelError, type EmbeddingModel } from "../models/types.js";
 import { CHUNKER_VERSION, chunkText } from "./chunk.js";
 import { extractDocument, parseLlmsTxt, UnsupportedDocumentError } from "./extract.js";
-import { crawl, crawlScope, fetchRobots, inScope, normalizeUrl, RobotsUnreachable, robotsAllows } from "./crawl.js";
+import { crawl, crawlScope, fetchRobots, hopAllowed, inScope, normalizeUrl, RobotsUnreachable, robotsAllows } from "./crawl.js";
 import { API_READER_VERSION, bodyFieldsLabel, openHeaders, syncApi, type ApiPageRecord } from "./connectors/jsonApi.js";
 import { HTML_LIMITS_TEXT, parseSitemap } from "./html.js";
 import { blockedBy, conditionalHeaders, MAX_REDIRECTS, safeFetch } from "./safeFetch.js";
@@ -873,6 +873,12 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     let cutLinks = 0;
     let cutUrl: string | null = null;
     let cutLinksUrl: string | null = null;
+    /**
+     * website: linked pages that stored a document before and now redirect where the crawl reads no link (see
+     * `linkHops`), with the first of them by address, for the console to name.
+     */
+    let movedOut = 0;
+    let movedOutUrl: string | null = null;
     /** A page was refused for being on a private network (INGEST_ALLOW_PRIVATE_NETWORKS is off). */
     let privateRefused = false;
     /**
@@ -991,29 +997,35 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       const target = normalizeUrl(to);
       const hops = (forwarded.get(url) ?? 0) + 1;
       if (!target || hops > MAX_REDIRECTS) return null;
-      if (!forwarded.has(target)) forwarded.set(target, hops);
+      // Counted by the shortest way there, whichever page answers first.
+      forwarded.set(target, Math.min(hops, forwarded.get(target) ?? hops));
       return target;
     };
     /**
-     * website: whether the crawl reads an address, as it decides for a link (see `reads` below). Every request for a
-     * linked page, redirects included, must be for an address the crawl reads: one a redirect takes elsewhere is
-     * skipped before it is sent. The start page follows its own redirects, as the address typed in. Set once
-     * robots.txt is read.
+     * website: the requests a linked page's redirects may send (`allows`, see hopAllowed: addresses the crawl reads as
+     * links, robots.txt judging each as requested), and where they may end (`ends`: an address the crawl reads as a
+     * link). A redirect that leads elsewhere is skipped before that request is sent; one that ends elsewhere (on the
+     * other of http and https) is not read. The start page follows its own redirects, as the address typed in. Set
+     * once robots.txt is read.
      */
-    let readsAddress: ((href: string) => boolean) | null = null;
+    let linkHops: { allows: (u: URL) => boolean; ends: (href: string) => boolean } | null = null;
     /** Fetch, extract and store one page; returns its links (for website crawls). */
     const visit = async (url: string): Promise<string[]> => {
       lease.check(); // outside the per-page catch: a lost lease ends the run, it is not a page failure
       attempted++;
       try {
         const known = await knownPage(deps.sql, sourceId, url);
-        const reads = url === startUrl ? null : readsAddress;
-        const onRequest = reads
+        const hops = url === startUrl ? null : linkHops;
+        const onRequest = hops
           ? (u: URL) => {
-              if (!reads(u.href)) throw new LeftCrawl(u.href);
+              if (!hops.allows(u)) throw new LeftCrawl(u.href);
             }
           : undefined;
-        const fetchPage = (headers: Record<string, string>) => safeFetch(url, { ...fetchOpts, maxBytes: 20 * 1024 * 1024, accept: CRAWL_ACCEPT, headers, ...(onRequest ? { onRequest } : {}) });
+        const fetchPage = async (headers: Record<string, string>) => {
+          const res = await safeFetch(url, { ...fetchOpts, maxBytes: 20 * 1024 * 1024, accept: CRAWL_ACCEPT, headers, ...(onRequest ? { onRequest } : {}) });
+          if (hops && !hops.ends(res.url)) throw new LeftCrawl(res.url);
+          return res;
+        };
         let res = await fetchPage(conditionalHeaders(known));
         if (res.status === 304) {
           // Validators only vouch for the page they came from: a 304 after a redirect elsewhere, or
@@ -1077,9 +1089,17 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         if (err instanceof SyncLeaseLost) throw err;
         if (err instanceof LeftCrawl) {
           // A linked page that now leads where the crawl reads no link (another site, outside the folder, a path
-          // robots.txt disallows) is skipped, as one that is gone: its old document goes.
-          skipped++;
+          // robots.txt disallows) is skipped, as one that is gone: its old document goes, and the source says so once.
+          // One never read before is a link elsewhere, as a link to another site: not a page of this crawl, so many of
+          // them do not look like a site that moved.
           gone.add(url);
+          const before = await storedIds(deps.sql, sourceId, url).catch(() => null);
+          if (before && !before.length) attempted--;
+          else {
+            skipped++;
+            movedOut++;
+            if (movedOutUrl === null || url < movedOutUrl) movedOutUrl = url;
+          }
           deps.log.info({ url, to: err.to }, "ingest: linked page skipped (it redirects outside the crawl)");
           return [];
         }
@@ -1184,10 +1204,11 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       const allowed = (u: string) => inScope(u, scope) && robotsAllows(robots, new URL(u).pathname + new URL(u).search);
       /** The addresses (normalized) the crawl reads: the start page, and those in its folder that robots.txt allows. */
       const reads = (u: string) => u === startUrl || allowed(u);
-      readsAddress = (href) => {
+      const readsAddress = (href: string) => {
         const n = normalizeUrl(href);
         return !!n && reads(n);
       };
+      linkHops = { allows: (u) => hopAllowed(u, scope, readsAddress, robots), ends: readsAddress };
       /** Pages a sitemap lists that this crawl may read (in the start page's folder, allowed by robots.txt). */
       const inCrawl = (u: string) => {
         const n = normalizeUrl(u);
@@ -1234,6 +1255,11 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
           params: { count: cutLinks + cut, linked: cutLinks, ...(cutLinksUrl ? { url: cutLinksUrl } : {}) },
         });
       } else readBeginning();
+      if (movedOut) {
+        notes.push(`${movedOut} page(s) read before now redirect where the crawl reads no link (another site, outside the folder, a path robots.txt disallows), so they were not read`);
+        partialNotes.push({ code: "pages_moved_out", params: { count: movedOut, ...(movedOutUrl ? { url: movedOutUrl } : {}) } });
+        deps.log.warn({ sourceId, note: "pages_moved_out", count: movedOut, url: movedOutUrl }, "ingest: pages read before now redirect outside the crawl");
+      }
     } else {
       let pages: string[];
       /** sitemap and llms.txt: why the list is incomplete (null when complete). */
@@ -1650,14 +1676,17 @@ interface KnownPage {
   links: string[];
 }
 
-/** A page fetch that failed; `gone` (404, 410, or now behind a sign-in: 401, 403) means its old copy must go. */
-/** A linked page's redirect leads to an address the crawl reads no link to: the request is not sent. */
+/**
+ * A linked page's redirect leads to an address the crawl reads no link to (the request is not sent), or ends on one
+ * (the page is not read).
+ */
 class LeftCrawl extends Error {
   constructor(readonly to: string) {
     super("redirects outside the crawl");
   }
 }
 
+/** A page fetch that failed; `gone` (404, 410, or now behind a sign-in: 401, 403) means its old copy must go. */
 class PageFailure extends Error {
   constructor(
     message: string,
