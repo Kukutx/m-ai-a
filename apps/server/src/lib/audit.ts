@@ -79,6 +79,8 @@ const NAMED: Record<string, string | [string, string]> = {
  */
 const BODY_NOT_RECORDED = new Set([
   "POST /assistants/preview",
+  // Texts from a visitor's conversation, sent to see them masked (1.0.53): the route stores nothing.
+  "POST /conversations/:id/without-visitor-data",
   // A person's own sign-in: passwords and codes.
   "PUT /me/password",
   "POST /me/totp",
@@ -371,6 +373,16 @@ export async function purgeAudit(sql: Sql, days: number): Promise<number> {
   if (days <= 0) return 0;
   const rows = await sql`DELETE FROM audit_log WHERE at < now() - make_interval(days => ${days}) RETURNING 1`;
   return rows.length;
+}
+
+/**
+ * What a route records as its changes in place of its request body (`auditChanges`), redacted and shortened as a
+ * body is. Routes that mask a visitor's personal data before saving record what they saved, never what was sent:
+ * the audit log is kept longer than conversations and is not cleared when a visitor's data is erased.
+ */
+export function auditBody(value: unknown): unknown {
+  const changes = redactForAudit(value);
+  return JSON.stringify(changes ?? null).length > MAX_JSON ? { truncated: true } : changes;
 }
 
 /** Id of a resource created by a request, read from its JSON response. */

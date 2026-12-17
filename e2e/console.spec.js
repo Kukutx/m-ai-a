@@ -1039,6 +1039,8 @@ test("«Correct this answer»: starts from the answer already saved, hides what 
   const dialog = page.locator("dialog[open]", { has: page.getByRole("heading", { name: "Save as verified answer" }) });
   await expect(dialog.getByRole("textbox", { name: /^Question/ })).toHaveValue(shown);
   await expect(dialog.getByText(/^Hidden because the visitor wrote it about themselves: \[e-mail hidden\]\./)).toBeVisible();
+  // What is hidden, by name: names and postal addresses are left to the person.
+  await expect(dialog.getByText(/^Only e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers the visitor wrote are hidden\. Before saving, check names, addresses/)).toBeVisible();
   // The saved answer, not a suggestion that saving would put over it unseen.
   await expect(dialog.getByRole("textbox", { name: /^Answer/ })).toHaveValue("Monday to Friday, 9 to 12.");
   await expect(dialog.getByText("This question already has a verified answer here: the Answer shows it, and saving replaces it.")).toBeVisible();

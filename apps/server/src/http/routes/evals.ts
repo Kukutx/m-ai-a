@@ -38,6 +38,7 @@ import {
 } from "../../evals/evals.js";
 import { enqueueJob } from "../../knowledge/jobs.js";
 import { badRequest, conflictBecause, notFound } from "../../lib/errors.js";
+import { auditBody } from "../../lib/audit.js";
 import { redactPii } from "../../lib/pii.js";
 import { visitorDetails, withoutVisitorData, type VisitorDetails } from "../../knowledge/visitorData.js";
 import { param, route } from "../define.js";
@@ -131,7 +132,9 @@ export function evalRoutes(app: Hono<AppEnv>, s: Services): void {
           history: x.history.map((h) => ({ ...h, content: m(h.content) })),
         });
       }
-      return c.json({ items: (await addCases(sql, suite, cases)).map(toEvalCase) }, 201);
+      // The audit log keeps the cases as saved, masked as they were, not the texts as sent.
+      c.set("auditChanges", auditBody({ cases: cases.map((k, i) => ({ ...k, ...(body.cases[i]!.fromVisitor ? { fromVisitor: true } : {}), ...(body.cases[i]!.conversationId ? { conversationId: body.cases[i]!.conversationId } : {}) })) }));
+      return c.json({ items: (await addCases(sql, suite, cases, body.cases.map((k) => !!k.conversationId))).map(toEvalCase) }, 201);
     });
 
   route(app, { method: "patch", path: "/v1/admin/evals/{id}/cases/{caseId}", tag: T, summary: "Update a case", auth: "admin", body: EvalCasePatch, response: { status: 200, schema: EvalCase } },

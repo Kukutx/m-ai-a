@@ -2824,6 +2824,7 @@
 "Confirm it is you": "确认是你本人",
 "Code from your authenticator app": "身份验证器应用中的验证码",
 "Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.": "已遮盖，因为这是访客关于自己写下的信息：{0}。保存后仍保持遮盖。",
+"Only e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers the visitor wrote are hidden. Before saving, check names, addresses and other personal details yourself.": "只会遮盖访客写下的电子邮件地址、电话号码、税号、IBAN、增值税号和银行卡号。保存前，请自行检查姓名、地址等其他个人信息。",
 "This question already has a verified answer here: the Answer shows it, and saving replaces it.": "这个问题在这里已有核定答案：“答案”中显示的就是它，保存会替换它。",
 "The answer is saved, but it is not yet {0}. Saving again finishes this, without saving anything twice.": "答案已保存，但尚未{0}。再次保存即可完成，不会重复保存任何内容。",
 "used by {0}": "被 {0} 使用",

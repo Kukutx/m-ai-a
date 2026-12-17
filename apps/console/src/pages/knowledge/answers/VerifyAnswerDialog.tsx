@@ -11,8 +11,9 @@
  *
  * When the source already answers the question, the Answer starts from the saved answer, and the dialog says so: a save
  * replaces it, and nobody replaces what they did not see. From a visitor's conversation (`conversationId`), what the
- * visitor wrote about themselves (an e-mail address, a phone number…) is hidden in the question and the answer before
- * anything is saved, and the dialog says what was hidden; the server hides it again on saving.
+ * visitor wrote about themselves (e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers) is hidden in
+ * the question and the answer before anything is saved, and the dialog says what was hidden and that names and postal
+ * addresses are left for the person to check; the server hides it again on saving.
  */
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -325,6 +326,11 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
                 <p ref={hiddenNote} tabIndex={-1} role="status" className="flex items-start gap-2 text-sm outline-none">
                   <EyeOff aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                   {t("Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.", listOf(lang, hidden.map((k) => maskedText(t, MARKER[k]))))}
+                </p>
+              ) : null}
+              {conversationId ? (
+                <p className="text-sm text-muted-foreground">
+                  {t("Only e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers the visitor wrote are hidden. Before saving, check names, addresses and other personal details yourself.")}
                 </p>
               ) : null}
               <AreaField

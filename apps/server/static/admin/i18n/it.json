@@ -2824,6 +2824,7 @@
 "Confirm it is you": "Conferma che sei tu",
 "Code from your authenticator app": "Codice dell'app di autenticazione",
 "Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.": "Oscurato perché il visitatore lo ha scritto su di sé: {0}. Resta oscurato anche una volta salvato.",
+"Only e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers the visitor wrote are hidden. Before saving, check names, addresses and other personal details yourself.": "Vengono oscurati solo indirizzi e-mail, numeri di telefono, codici fiscali, IBAN, partite IVA e numeri di carta scritti dal visitatore. Prima di salvare, controlla tu nomi, indirizzi e altri dati personali.",
 "This question already has a verified answer here: the Answer shows it, and saving replaces it.": "Questa domanda ha già una risposta verificata qui: la Risposta la mostra e salvando la sostituisci.",
 "The answer is saved, but it is not yet {0}. Saving again finishes this, without saving anything twice.": "La risposta è salvata, ma non è ancora {0}. Salvando di nuovo si completa, senza salvare nulla due volte.",
 "used by {0}": "usata da {0}",

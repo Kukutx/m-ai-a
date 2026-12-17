@@ -121,6 +121,7 @@ import { csvFile } from "../../lib/csv.js";
 import { ApiPageError, ApiThrottled, openHeaders, previewApi, TEST_MAX_REQUESTS, testLimits } from "../../knowledge/connectors/jsonApi.js";
 import { ApiError, badRequest, conflictBecause, notFound, refuseOlderRevision } from "../../lib/errors.js";
 import { randomToken } from "../../lib/ids.js";
+import { auditBody } from "../../lib/audit.js";
 import { redactPii } from "../../lib/pii.js";
 import { visitorDetails, withoutVisitorData } from "../../knowledge/visitorData.js";
 import { inSiteConversations, inSites } from "../../lib/siteFilter.js";
@@ -344,6 +345,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
     async (c, { body }) => {
       // Copied from what a visitor wrote: masked, as a verified answer's question copied from Insights.
       const text = redactPii(body.text).trim();
+      c.set("auditChanges", auditBody({ ...body, text }));
       if (text.length > 120) throw badRequest("the question is longer than 120 characters once personal data is masked", { reason: "suggestion_too_long" });
       const a = await sql.begin(async (tx) => {
         const [locked] = await tx<AssistantRow[]>`SELECT * FROM assistants WHERE tenant_id = ${tid(c)} AND id = ${param(c, "id")} FOR NO KEY UPDATE`;
@@ -909,6 +911,8 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         question = withoutVisitorData(question, d).text;
         answer = withoutVisitorData(answer, d).text;
       }
+      // The audit log keeps what was saved, masked as it was, not the texts as sent.
+      c.set("auditChanges", auditBody({ ...body, question, answer }));
       const r = await saveAnswer(s.ingest, src, { ...input, question, answer, ...(fromVisitor ? { fromVisitor } : {}) }, actorName(c));
       if (!r) throw notFound("answer");
       await setSourceStatus(sql, tid(c), src.id, "succeeded");

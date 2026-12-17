@@ -737,6 +737,8 @@ interface Masking {
   view: string;
   /** With it, each detail masked: its placeholder and the text it hid. */
   found?: PiiFound[];
+  /** With it, only the details it accepts are masked; the others stay as written (redactOnly). */
+  only?: (value: string) => boolean;
 }
 /** A detail redactPii masks: its placeholder and the text it hid, as written. */
 export interface PiiFound {
@@ -762,6 +764,13 @@ function mask(t: Masking, re: RegExp, pick: (m: RegExpExecArray, from: number) =
       continue;
     }
     for (const [s, e, p] of found) {
+      if (t.only && !t.only(t.text.slice(s, e))) {
+        // Kept as written; in the view a run no search matches, so no later one finds a detail inside it.
+        text += t.text.slice(last, e);
+        view += t.view.slice(last, s) + KEPT.repeat(e - s);
+        last = e;
+        continue;
+      }
       t.found?.push({ placeholder: p, value: t.text.slice(s, e) });
       text += t.text.slice(last, s) + p;
       view += t.view.slice(last, s) + p;
@@ -867,8 +876,31 @@ export function piiIn(text: string, opts: { phones?: Mode } = {}): PiiFound[] {
   return masked(text, opts, []).found!;
 }
 
-function masked(text: string, opts: { phones?: Mode }, found?: PiiFound[]): Masking {
-  const t: Masking = { text, view: plainView(text), ...(found ? { found } : {}) };
+/**
+ * `text` with only the details `wanted` accepts masked, where redactPii finds them and as it masks them; then each
+ * value of `written` (a detail as someone wrote it, and its placeholder) wherever it stands whole: not inside a
+ * longer word or number, nor inside a detail kept. The text, and each detail masked.
+ */
+export function redactOnly(text: string, wanted: (value: string) => boolean, written: ReadonlyMap<string, string> = new Map()): { text: string; found: PiiFound[] } {
+  const t = masked(text, {}, [], wanted);
+  if (written.size) {
+    // Each value is a wanted detail as written: masked wherever it stands whole. One search for them all, the longest
+    // first, so a value that holds another is masked whole.
+    delete t.only;
+    const byView = new Map<string, string>();
+    for (const [value, placeholder] of written) byView.set(plainView(value).toLowerCase(), placeholder);
+    const values = [...byView.keys()].sort((a, b) => b.length - a.length).map(esc);
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${values.join("|")})(?![\\p{L}\\p{N}])`, "giu");
+    mask(t, re, (m) => [[m.index, m.index + m[0].length, byView.get(m[0].toLowerCase()) ?? (m[0].includes("@") ? P.email : P.phone)]]);
+  }
+  return { text: t.text, found: t.found! };
+}
+
+/** What a detail kept by redactOnly is in the view: a character none of the searches matches. */
+const KEPT = "\u0000";
+
+function masked(text: string, opts: { phones?: Mode }, found?: PiiFound[], only?: (value: string) => boolean): Masking {
+  const t: Masking = { text, view: plainView(text), ...(found ? { found } : {}), ...(only ? { only } : {}) };
   const mode = opts.phones ?? "any";
   mask(t, EMAIL, (m, from) => {
     if (IMAGE_SCALE.test(m[1]!)) return [];

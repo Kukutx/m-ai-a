@@ -68,6 +68,8 @@ describe("saving a verified answer from another page", () => {
     show(<VerifyAnswerDialog question="When is the desk open?" answer="From nine." onClose={onClose} />);
     const typed = "From nine to one, Monday to Friday.";
     fireEvent.change(await screen.findByLabelText("Answer"), { target: { value: typed } });
+    // Not from a conversation: nothing is hidden, and nothing says so.
+    expect(screen.queryByText(/^Only e-mail addresses/)).toBeNull();
     const save = () => fireEvent.submit(document.getElementById("verify-form")!);
 
     save();
@@ -134,6 +136,8 @@ describe("saving a verified answer from another page", () => {
     expect(((await screen.findByLabelText("Question")) as HTMLTextAreaElement).value).toBe("Write to [e-mail hidden]");
     expect((screen.getByLabelText("Answer") as HTMLTextAreaElement).value).toBe("We will write to [e-mail hidden].");
     expect(screen.getByText("Hidden because the visitor wrote it about themselves: [e-mail hidden]. It stays hidden when saved.")).toBeTruthy();
+    // What is hidden, by name: names and postal addresses are left to the person.
+    expect(screen.getByText(/^Only e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers the visitor wrote are hidden\. Before saving, check names, addresses/)).toBeTruthy();
     // Typed after the dialog opened: hidden at Save, shown, not saved yet.
     fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "Call +39 000 000 0000 or the office, +39 000 111 2222." } });
     save();

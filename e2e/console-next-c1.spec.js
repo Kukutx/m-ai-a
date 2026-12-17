@@ -848,6 +848,8 @@ test.describe("Verified answers from Insights and Conversations", () => {
     expect(saved.questionFromVisitor).toBe(true);
   }
   const HIDDEN = /^Hidden because the visitor wrote it about themselves: /;
+  /** What is hidden, by name: names and postal addresses are left to the person. */
+  const CHECK = /^Only e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers the visitor wrote are hidden\. Before saving, check names, addresses/;
   const REPLACES = "This question already has a verified answer here: the Answer shows it, and saving replaces it.";
   /** Insights with these gaps and rated answers, whatever the database holds. */
   async function insightsWith(page, { gaps = [], downvoted = [] }) {
@@ -979,6 +981,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue(correctedAnswer);
     await expect(dialog.getByText(HIDDEN)).toContainText("[e-mail hidden]");
     await expect(dialog.getByText(HIDDEN)).toContainText("[phone number hidden]");
+    await expect(dialog.getByText(CHECK)).toBeVisible();
     // «Used by» ticks the conversation's assistant, and only it, in a source no assistant reads yet.
     await dialog.getByRole("combobox", { name: "Save in" }).selectOption(corrections.id);
     // By its id, not its name: in a full run other specs, running alongside, leave assistants with the same names.

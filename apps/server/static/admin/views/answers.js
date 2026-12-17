@@ -287,6 +287,8 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
     hiddenNote.textContent = tx("Hidden because the visitor wrote it about themselves: {0}. It stays hidden when saved.", new Intl.ListFormat(LANG, { type: "conjunction" }).format([...hidden].map((k) => maskedText(MARKER[k]))));
   };
   showHidden();
+  // Names and postal addresses are not recognised: the person checks them.
+  const checkNote = conversationId ? h("p", { class: "small muted", text: tx("Only e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers the visitor wrote are hidden. Before saving, check names, addresses and other personal details yourself.") }) : null;
   // The source's answers: a question it already answers starts from its saved answer (unless an answer was typed).
   let read = { sourceId: null, list: [] };
   let typed = false;
@@ -425,6 +427,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
       },
       field(tx("Save in"), pick),
       hiddenNote,
+      checkNote,
       field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways visitors ask it."), visitorMark]),
       field(tx("Answer"), f.answer),
       existingNote,

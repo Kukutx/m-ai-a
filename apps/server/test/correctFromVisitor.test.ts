@@ -2,7 +2,9 @@
  * "Correct this answer" from a visitor's conversation (1.0.53): Insights' rated replies carry the facts the rules of a
  * conversation's replies need, and what the visitor wrote about themselves stays out of a verified answer or a test
  * case saved from it (masked on saving, and shown first through without-visitor-data); the office's own contacts stay.
- * Made-up details nobody can have: "+39 000…" numbers (no Italian number starts with 00), a tax code born on day 00.
+ * Made-up details nobody can have: "+39 000…" numbers (no Italian number starts with 00), a tax code born on day 00,
+ * addresses at example domains. The audit log keeps the texts as saved, masked, never as sent (it outlives the
+ * conversation and is not cleared when a visitor's data is erased).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
@@ -23,6 +25,8 @@ const DB = process.env.TEST_DATABASE_URL;
 const ASKED = "When is the registry office open? Write to luca.verdi@example.com or call +39 000 000 0000. Tax code RSSMRA80A00H501U.";
 const REPLY = "We will write to Luca.Verdi@example.com and call 0039 000-000-0000 (RSSMRA80A00H501U). The office: +39 000 111 2222, anagrafe@comune.example [1].";
 const MASKED = "We will write to [email] and call [phone] ([tax id]). The office: +39 000 111 2222, anagrafe@comune.example [1].";
+/** Any of the visitors' made-up details, however written; the office's own (+39 000 111 2222, anagrafe@) are not among them. */
+const VISITOR_DATA = /luca\.verdi|l\.verdi|RSSMRA80A00H501U|000\W{0,2}000\W{0,2}0000|000\W{0,2}999\W{0,2}0000|000\W{0,2}000\W{0,2}[12]{4}|\w+\.(?:sender|page|left|memo)@example\.net/i;
 
 describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (postgres)", () => {
   let sql: Sql;
@@ -170,5 +174,96 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     expect(k.expectedAnswer).toBe(MASKED);
     expect(k.mustInclude).toEqual(["[phone]", "+39 000 111 2222"]);
     expect(JSON.stringify(k)).not.toMatch(/luca\.verdi|000.?000.?0000|RSSMRA80A00H501U/i);
+  });
+
+  it("masks what the visitor wrote in any message, sent in a file, had on the page, left for a person or is remembered", async () => {
+    const conv = newId("conv");
+    const subject = `user:${newId("sub")}`;
+    const at = new Date(Date.now() - 60_000);
+    await sql`INSERT INTO conversations ${sql({
+      id: conv, tenant_id: tenantId, assistant_id: assistantId, widget_id: siteId, subject_id: subject, subject_kind: "user",
+      handoff_contact: sql.json({ email: null, phone: null, message: "Or call me on +39 000 000 2222.", at: at.toISOString() }), created_at: at, updated_at: at,
+    })}`;
+    const first = newId("msg");
+    await sql`INSERT INTO messages ${sql({ id: first, tenant_id: tenantId, conversation_id: conv, role: "user", content: "Hello, when is the office open?", status: "complete", created_at: at })}`;
+    const second = newId("msg");
+    const later = new Date(at.getTime() + 1000);
+    await sql`INSERT INTO messages ${sql({ id: second, tenant_id: tenantId, conversation_id: conv, role: "user", content: "My number is +39 000 000 1111.", status: "complete", created_at: later })}`;
+    await sql`INSERT INTO attachments ${sql({
+      id: newId("att"), tenant_id: tenantId, conversation_id: conv, message_id: second, media_type: "application/pdf", name: "request.pdf", size: 1,
+      data: Buffer.from("x"), text: "Sender: anna.sender@example.net",
+    })}`;
+    await sql`INSERT INTO runs ${sql({
+      id: newId("run"), tenant_id: tenantId, conversation_id: conv, widget_id: siteId, user_message_id: second, status: "completed", model_alias: "standard",
+      assistant_version: 1, input_tokens: 1, output_tokens: 1, finished_at: later, created_at: later,
+      context: sql.json({ url: "https://comune.example/servizi", attributes: { email: "anna.page@example.net", plan: "residente" } }),
+    })}`;
+    await sql`INSERT INTO memories ${sql({ id: newId("mem"), tenant_id: tenantId, subject_id: subject, content: "Prefers e-mail at anna.memo@example.net", conversation_id: null })}`;
+    const texts = [
+      "We will call +39 000 000 1111 and +39 000 000 2222.",
+      "We wrote to anna.sender@example.net, anna.page@example.net and anna.memo@example.net.",
+      "The office: +39 000 111 2222, anagrafe@comune.example.",
+    ];
+    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts });
+    expect(r.texts).toEqual(["We will call [phone] and [phone].", "We wrote to [email], [email] and [email].", texts[2]]);
+  });
+
+  it("does not find a conversation of another organisation: nothing masked by it tells what its visitor wrote", async () => {
+    const other = await createTenant(sql, "Another organisation");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, other, "test", k.hash, k.prefix);
+    const otherAssistant = (await call(k.key, "POST", "/assistants", { name: "Other" }, 201)).id;
+    const otherSiteId = (await call(k.key, "POST", "/widgets", { assistantId: otherAssistant, name: "Other site" }, 201)).widget.id;
+    const conv = newId("conv");
+    await sql`INSERT INTO conversations ${sql({ id: conv, tenant_id: other, assistant_id: otherAssistant, widget_id: otherSiteId, subject_id: `anon:${conv}`, subject_kind: "anonymous" })}`;
+    await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: other, conversation_id: conv, role: "user", content: ASKED, status: "complete" })}`;
+    expect((await call(k.key, "POST", `/conversations/${conv}/without-visitor-data`, { texts: [REPLY] })).texts).toEqual([MASKED]);
+    await admin("POST", `/conversations/${conv}/without-visitor-data`, { texts: [REPLY] }, 404);
+    const source = (await admin("POST", "/sources", { name: "Answers of the other test", type: "answers" }, 201)).id;
+    await admin("PUT", `/sources/${source}/answers`, { question: "Opening hours", answer: REPLY, conversationId: conv }, 404);
+    const suite = (await admin("POST", "/evals", { name: "Other organisation", assistantId }, 201)).id;
+    await admin("POST", `/evals/${suite}/cases`, { cases: [{ question: "Opening hours", expectedAnswer: REPLY, conversationId: conv }] }, 404);
+  });
+
+  it("masks every text of a test case, and saving the same case again does not add it twice", async () => {
+    const suite = (await admin("POST", "/evals", { name: "Saved twice", assistantId }, 201)).id;
+    const one = { question: "When is the office open?", expectedAnswer: REPLY, mustNotInclude: ["luca.verdi@example.com", "RSSMRA80A00H501U"], conversationId: rated.cited!.conv };
+    const first = (await admin("POST", `/evals/${suite}/cases`, { cases: [one] }, 201)).items[0];
+    expect(first.mustNotInclude).toEqual(["[email]", "[tax id]"]);
+    // The answer to the first save was lost and the person saves again: the case is there once.
+    const again = (await admin("POST", `/evals/${suite}/cases`, { cases: [one] }, 201)).items[0];
+    expect(again.id).toBe(first.id);
+    // Typed by the team (not from a conversation), the same case twice is two cases, as before.
+    const typed = { question: "Opening hours", expectedAnswer: "From 9." };
+    await admin("POST", `/evals/${suite}/cases`, { cases: [typed, typed] }, 201);
+    const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM eval_cases WHERE suite_id = ${suite}`;
+    expect(n).toBe(3);
+  });
+
+  it("keeps out of the audit log what the visitor wrote: the texts as saved, masked, and nothing of a preview", async () => {
+    const conv = rated.cited!.conv;
+    await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: [ASKED, REPLY] });
+    const source = (await admin("POST", "/sources", { name: "Audited answers", type: "answers" }, 201)).id;
+    await call(tokens.editor!, "PUT", `/sources/${source}/answers`, { question: ASKED, answer: REPLY, fromVisitor: true, conversationId: conv });
+    // Copied from a visitor's question in Insights, without the conversation: the question is masked as saved.
+    await call(tokens.editor!, "PUT", `/sources/${source}/answers`, { question: ASKED, answer: "From 9 to 12.", fromVisitor: true });
+    const suite = (await admin("POST", "/evals", { name: "Audited cases", assistantId }, 201)).id;
+    await admin("POST", `/evals/${suite}/cases`, {
+      cases: [
+        { question: ASKED, expectedAnswer: REPLY, mustInclude: ["+39 000 000 0000"], mustNotInclude: ["luca.verdi@example.com"], history: [{ role: "user", content: ASKED }], conversationId: conv },
+        { question: ASKED, expectedAnswer: "From 9 to 12.", fromVisitor: true },
+      ],
+    }, 201);
+    await admin("POST", `/assistants/${assistantId}/suggestions`, { text: "Office hours? luca.verdi@example.com, +39 000 000 0000", fromVisitor: true });
+
+    const rows = await sql<{ action: string; changes: string | null }[]>`
+      SELECT action, changes::text AS changes FROM audit_log
+      WHERE action = 'conversations.without-visitor-data' OR changes::text ~ '"(conversationId|fromVisitor)"' ORDER BY id`;
+    const actions = rows.map((r) => r.action);
+    for (const a of ["conversations.without-visitor-data", "answers.upsert", "eval-cases.create", "assistants.suggestions"]) expect(actions).toContain(a);
+    for (const r of rows) expect(r.changes ?? "", r.action).not.toMatch(VISITOR_DATA);
+    // What was saved is still told: the masked texts and where they came from.
+    expect(rows.filter((r) => r.action === "conversations.without-visitor-data").every((r) => r.changes === null)).toBe(true);
+    expect(rows.find((r) => r.action === "answers.upsert" && r.changes?.includes("conversationId"))!.changes).toContain("[email]");
   });
 });
