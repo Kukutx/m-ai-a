@@ -2,7 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { brandSlug } from "../lib/brand.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readOnly, safely, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { outboundProblem } from "./webhooks.js";
 
@@ -21,6 +21,13 @@ export async function mcpServers(main) {
   const list = await api("GET", "/mcp-servers");
   const write = allowed("config:write");
   const endpoint = `${location.origin}/mcp`;
+  // Edit reads the item as saved now, not as this page read it: a save made meanwhile shows in the form, and after
+  // Cancel the advice «close this window and open it again» shows it. A read that fails (deleted meanwhile) says so.
+  const forms = { opening: false };
+  const edit = (x) => opener(async (e, signal) => {
+    const now = await api("GET", `/mcp-servers/${x.id}`);
+    if (!signal.aborted) mcpForm(now);
+  }, forms);
   main.append(
     h("h2", { text: tx("Connected MCP servers") }),
     h("p", { class: "muted", text: tx("External tools your assistants can use: tickets, CRM, bookings.") }),
@@ -81,7 +88,7 @@ export async function mcpServers(main) {
                     "td",
                     { class: "row" },
                     h("button", { class: "btn", type: "button", onclick: opener(() => mcpTools(x)), text: tx("Tools") }),
-                    h("button", { class: "btn", type: "button", onclick: () => mcpForm(x), text: write ? tx("Edit") : tx("View") }),
+                    h("button", { class: "btn", type: "button", onclick: edit(x), text: write ? tx("Edit") : tx("View") }),
                     write
                       ? h("button", {
                           class: "btn",
@@ -145,6 +152,8 @@ function mcpForm(x) {
   const nameRule = tx("Lowercase letters, digits and _, starting with a letter (up to 24), for example helpdesk.");
   explainPattern(f.name, nameRule);
   const msg = h("div");
+  // The revision this form's edits start from: the server's as listed, or as just created here (taken at the first edit).
+  let rev = null;
   const submit = h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Connect") });
   const form = h(
     "form",
@@ -164,7 +173,9 @@ function mcpForm(x) {
               enabled: f.enabled.checked,
             };
             if (f.headers.value.trim()) body.headers = parseJson(f.headers.value, f.headers);
-            const saved = await api(x ? "PATCH" : "POST", x ? `/mcp-servers/${x.id}` : "/mcp-servers", body);
+            // An edit goes with the revision the form started from (see savedMeanwhile).
+            const saved = x ? await savedMeanwhile("PATCH", `/mcp-servers/${x.id}`, body, (rev ??= { revision: x.revision }), { ask: tx("Someone else saved this MCP server meanwhile. Replace their version with yours? To see their changes, close this window and open the MCP server again."), notSaved: tx("Not saved. To see their changes, close this window and open the MCP server again.") }, msg) : await api("POST", "/mcp-servers", body);
+            if (!saved) return;
             if (saved.lastError) {
               // Saved: from now on this form changes that server, and the list behind shows it.
               x = saved;

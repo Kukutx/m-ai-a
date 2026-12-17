@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessChooser, accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, parseJson, present, safely, showHint, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, safely, savedMeanwhile, technicalDetails, accessChooser, showHint, helpLine, formActions, ask } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { answersDialog } from "./answers.js";
@@ -8,6 +8,13 @@ import { outboundProblem } from "./webhooks.js";
 
 export async function knowledge(main) {
   const list = await api("GET", "/sources");
+  // Edit reads the item as saved now, not as this page read it: a save made meanwhile shows in the form, and after
+  // Cancel the advice «close this window and open it again» shows it. A read that fails (deleted meanwhile) says so.
+  const forms = { opening: false };
+  const edit = (s) => opener(async (e, signal) => {
+    const now = await api("GET", `/sources/${s.id}`);
+    if (!signal.aborted) sourceEdit(now);
+  }, forms);
   const badge = (src) => {
     const s = src.status;
     // Synced, but it kept what it did not reach: amber, as Overview says (the line under it says why and what to do).
@@ -60,7 +67,7 @@ export async function knowledge(main) {
                         ? null
                         : h("button", { class: "btn", type: "button", onclick: () => documentsDialog(s), text: tx("Documents") }),
                     s.type === "manual" && canEdit() ? h("button", { class: "btn", type: "button", onclick: () => uploadDialog(s), text: tx("Upload files") }) : null,
-                    !canEdit() || (readsWithHeaders(s) && !canEditApi()) ? null : h("button", { class: "btn", type: "button", onclick: () => sourceEdit(s), text: tx("Edit") }),
+                    !canEdit() || (readsWithHeaders(s) && !canEditApi()) ? null : h("button", { class: "btn", type: "button", onclick: edit(s), text: tx("Edit") }),
                     !isPushed(s) && canEdit()
                       ? h("button", {
                           class: "btn",
@@ -704,6 +711,8 @@ function sourceEdit(s) {
   // A feed's items are public suggestions: no access to choose.
   const access = s.type === "suggestions" ? null : accessChooser(s.access, tx("Who can read it"));
   const msg = h("div");
+  // The revision the page read: a save over a newer one is asked about first (see savedMeanwhile).
+  const rev = { revision: s.revision };
   const crawled = !isPushed(s);
   const apiBox = s.type === "api" ? apiSettings(s, () => f.url.value.trim()) : s.type === "suggestions" ? feedSettings(s, () => f.url.value.trim()) : null;
   apiBox?.show(true);
@@ -717,7 +726,7 @@ function sourceEdit(s) {
             const body = { name: f.name.value.trim(), description: f.description.value.trim() || null, access: access ? access.tags() : s.access };
             if (crawled) Object.assign(body, { url: f.url.value.trim(), maxPages: Number(f.maxPages.value), syncIntervalHours: Number(f.sync.value) || null });
             if (apiBox) body[s.type === "suggestions" ? "feed" : "config"] = apiBox.value();
-            await api("PATCH", `/sources/${s.id}`, body);
+            if (!(await savedMeanwhile("PATCH", `/sources/${s.id}`, body, rev, { ask: tx("Someone else saved this source meanwhile. Replace their version with yours? To see their changes, close this window and open the source again."), notSaved: tx("Not saved. To see their changes, close this window and open the source again.") }, msg))) return;
             dlg.close();
             route();
           } catch (err) {

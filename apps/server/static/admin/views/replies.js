@@ -7,7 +7,7 @@ import { LANG, LANGS, tx } from "../lib/i18n.js";
 import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
 import { onIdentityChange } from "../lib/session.js";
-import { announce, api, ask, busy, busySubmit, confirmAction, errorNotice, field, h, icon, modal, notice, present, safely } from "../lib/ui.js";
+import { announce, api, ApiError, busy, busySubmit, confirmAction, errorNotice, field, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
 export const VARIABLES = () => [["{operator}", tx("your name, as people see it")]];
@@ -208,6 +208,7 @@ function replyForm(r, onSaved) {
   const keyOnly = me?.type !== "user";
   const personal = h("input", { type: "checkbox", checked: r ? r.personal : !teamAllowed, disabled: !teamAllowed || keyOnly || !!r });
   const out = h("div");
+  const rev = r ? { revision: r.revision } : null;
   const form = h(
     "form",
     {
@@ -217,8 +218,11 @@ function replyForm(r, onSaved) {
           out.replaceChildren();
           const data = { title: title.value.trim(), body: body.value.trim(), language: language.value || null };
           try {
-            if (r) await api("PATCH", `/saved-replies/${encodeURIComponent(r.id)}`, data);
-            else await api("POST", "/saved-replies", { ...data, personal: personal.checked });
+            // An edit goes with the revision the form started from (see savedMeanwhile).
+            if (r) {
+              if (!(await savedMeanwhile("PATCH", `/saved-replies/${encodeURIComponent(r.id)}`, data, rev, { ask: tx("Someone else saved this quick reply meanwhile. Replace their version with yours? To see their changes, close this window and open the quick reply again."), notSaved: tx("Not saved. To see their changes, close this window and open the quick reply again.") }, out))) return;
+            } else await api("POST", "/saved-replies", { ...data, personal: personal.checked });
+            saved();
             forget();
             onSaved();
           } catch (err) {
@@ -238,6 +242,8 @@ function replyForm(r, onSaved) {
     out,
     h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: r ? tx("Save") : tx("Add") })),
   );
+  // Closed with changes typed and not saved, the dialog asks first, as the other forms do.
+  const saved = guardUnsaved(form);
   return form;
 }
 
@@ -298,6 +304,15 @@ export async function replies(main) {
   const open = (r) => {
     const dlg = modal(r ? tx("Edit quick reply") : tx("New quick reply"), replyForm(r, () => (dlg.close(), route())));
   };
+  // Edit reads the reply as saved now (from the list: there is no read of one reply), not as this page read it: a save
+  // made meanwhile shows in the form, and after Cancel the advice «close this window and open it again» shows it.
+  const forms = { opening: false };
+  const edit = (r) => opener(async (e, signal) => {
+    const now = (await api("GET", "/saved-replies")).find((x) => x.id === r.id);
+    if (signal.aborted) return;
+    if (!now) throw new ApiError(404, { error: { code: "not_found", message: "quick reply not found" } });
+    open(now);
+  }, forms);
   const move = (group, i, by) => async (e) => {
     const ids = group.map((r) => r.id);
     const [id] = ids.splice(i, 1);
@@ -321,7 +336,7 @@ export async function replies(main) {
             { class: "rp-tools" },
             h("button", { class: "btn ghost", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(group, i, -1)) }),
             h("button", { class: "btn ghost", type: "button", text: "↓", disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(group, i, 1)) }),
-            h("button", { class: "btn ghost", type: "button", text: tx("Edit"), "aria-label": tx("Edit: {0}", r.title), onclick: () => open(r) }),
+            h("button", { class: "btn ghost", type: "button", text: tx("Edit"), "aria-label": tx("Edit: {0}", r.title), onclick: edit(r) }),
             h("button", {
               class: "btn ghost danger",
               type: "button",
