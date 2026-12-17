@@ -1468,8 +1468,8 @@ test("a dialog opened while «Prendi in carico» takes a moment is finished firs
   }
 });
 
-test("on a phone a title cut on its one line is read whole under the row with «Mostra tutto» or a tap on it, the row keeping its one line", async ({ page }) => {
-  const long = "Vorrei sapere quali documenti servono per il rinnovo della carta d'identità elettronica di un minore residente all'estero";
+test("on a phone a title cut past its two lines is read whole under the row with «Mostra tutto» or a tap on it, the row keeping its two lines", async ({ page }) => {
+  const long = "Vorrei sapere quali documenti servono per il rinnovo della carta d'identità elettronica di un minore residente all'estero, iscritto all'AIRE, e se la richiesta si può fare per posta o solo allo sportello";
   const w = made.widgets[4];
   const cid = await withMessages(await oneRequest(w, 310 * MIN, long), [Q, A]);
   try {
@@ -1477,9 +1477,10 @@ test("on a phone a title cut on its one line is read whole under the row with «
     const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
     const title = shown.locator(".ib-head-top h2");
     const whole = shown.locator(".ib-head-whole");
-    const row = () => title.evaluate((t) => ({ cut: t.scrollWidth > t.clientWidth + 1, height: Math.round(t.getBoundingClientRect().height) }));
+    const row = () => title.evaluate((t) => ({ cut: t.scrollHeight > t.clientHeight + 1, lines: Math.round(t.clientHeight / parseFloat(getComputedStyle(t).lineHeight)), height: Math.round(t.getBoundingClientRect().height) }));
     const before = await row();
-    expect(before.cut, "cut on its one line").toBe(true);
+    expect(before.cut, "cut past its two lines").toBe(true);
+    expect(before.lines, "two lines").toBe(2);
     await expect(whole).toBeHidden();
     const all = shown.locator(".ib-head-all");
     await expect(all).toBeVisible();
@@ -1487,7 +1488,7 @@ test("on a phone a title cut on its one line is read whole under the row with «
     await expect(all).toHaveText("Mostra meno");
     await expect(whole).toBeVisible();
     await expect(whole).toHaveText(long);
-    expect(await row(), "the row keeps its one line").toEqual(before);
+    expect(await row(), "the row keeps its two lines").toEqual(before);
     const box = await whole.boundingBox();
     expect(box.x + box.width, "within the screen").toBeLessThanOrEqual(390);
     // A tap on the title: hidden again, and shown again.

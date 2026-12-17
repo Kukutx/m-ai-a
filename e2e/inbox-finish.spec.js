@@ -273,25 +273,32 @@ test("taking a request over and opening another before the answer: the next requ
 });
 
 test("on a phone a request whose only cut part is its title offers «Mostra tutto», and a tap on the title shows it whole", async ({ page }) => {
-  const w = made.widgets[5];
-  const long = "Richiesta per il rinnovo della carta d'identità elettronica di un minore residente all'estero";
-  const cid = await request(w, 5 * MIN, long, [Q, A]);
+  // An assistant and a channel with short names, so where the request comes from fits on its line whatever the fonts.
+  const a = await (await page.request.post("/v1/admin/assistants", { headers: headers(), data: { name: "Sportello", mainLanguage: "it" } })).json();
+  const { widget: w } = await (await page.request.post("/v1/admin/widgets", { headers: headers(), data: { name: "R7", assistantId: a.id, allowedOrigins: [], defaultLocale: "it" } })).json();
+  const long = "Richiesta per il rinnovo della carta d'identità elettronica di un minore residente all'estero, iscritto all'AIRE, con i documenti da portare allo sportello";
+  const cid = await request(w, 5 * MIN, long, [Q, A], { assistant_id: a.id });
   try {
     await signedIn(page, { width: 390, height: 844 }, 20);
     const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
     const heading = shown.locator(".ib-head h2").first();
-    // Who asks, where from and the wait fit; only the title is cut.
-    expect(await heading.evaluate((e) => e.scrollWidth > e.clientWidth + 1)).toBe(true);
+    const height = () => heading.evaluate((e) => Math.round(e.getBoundingClientRect().height));
+    // Who asks, where from and the wait fit; only the title is cut, past its two lines.
+    expect(await heading.evaluate((e) => e.scrollHeight > e.clientHeight + 1)).toBe(true);
     for (const part of [".ib-head-person", ".ib-head-from", ".ib-head-wait"]) {
       expect(await shown.locator(part).first().evaluate((e) => e.scrollWidth > e.clientWidth + 1), part).toBe(false);
     }
+    const before = await height();
     const more = shown.getByRole("button", { name: "Mostra tutto" });
     await expect(more).toBeVisible();
     await heading.click();
     await expect(shown.locator(".ib-head-whole")).toBeVisible();
     await expect(shown.locator(".ib-head-whole")).toHaveText(long);
+    expect(await height(), "the title keeps its two lines").toBe(before);
   } finally {
     await drop([cid]);
+    await page.request.delete(`/v1/admin/widgets/${w.id}`, { headers: headers() });
+    await page.request.delete(`/v1/admin/assistants/${a.id}`, { headers: headers() });
   }
 });
 

@@ -1410,7 +1410,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       e.currentTarget.setAttribute("aria-expanded", String(open));
     },
   });
-  // A title cut on its one line (a phone): shown whole under the row with «Show all», or a tap on it, and hidden again.
+  // A title cut past its two lines (look.css): shown whole under the row with «Show all», or a tap on it, and hidden again.
   // Read out once, from the heading.
   const wholeTitle = h("p", { class: "ib-head-whole", dir: "auto", hidden: true, "aria-hidden": "true", text: titleText(state) });
   heading.addEventListener("click", () => (cut(heading) || !wholeTitle.hidden) && whyAll.click());
@@ -1665,9 +1665,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   pane.append(h("div", { class: "ib-body" }, h("div", { class: "ib-conv" }, ...present(header, thread, form)), details));
   const want = focusNext && Date.now() - focusNext.at < 5000 ? focusNext : null;
   if (want) focusWhenShown(want.to === "reply" && form ? input : heading, () => focusNext === want && (focusNext = null));
-  // «Show all» only when the person, where from or the reason is cut (or all are shown whole after a click), measured
-  // again when the width changes.
-  const cut = (el) => !!el && el.scrollWidth > el.clientWidth + 1;
+  // «Show all» only when the title, the person, where from or the reason is cut (or all are shown whole after a click),
+  // measured again when the width changes. The title is cut past its two lines (look.css), the others on their line.
+  const cut = (el) => !!el && (el.scrollWidth > el.clientWidth + 1 || (el === heading && el.scrollHeight > el.clientHeight + 1));
   const measureWhy = () => {
     const open = lines.classList.contains("open");
     // The reason on a line of its own (a phone): the wait ends its line, without the «·» that would dangle there.
