@@ -22,7 +22,8 @@ const HISTORY_MAX_TURNS = 12;
 /** The system prompt depends only on the assistant config, so it caches well across requests. */
 export function buildSystemPrompt(
   p: Pick<PromptInput, "assistantName" | "instructions" | "groundedOnly"> & {
-    tools?: { search: boolean; handoff: boolean; actions: boolean; official?: boolean } | undefined;
+    /** `page`: the model can open a whole page of the sources (read_source_page, with the search). */
+    tools?: { search: boolean; handoff: boolean; actions: boolean; official?: boolean; law?: boolean; page?: boolean | undefined } | undefined;
     /**
      * The handoff tool only offers a person and the visitor chooses on a card (1.0.47, `handoff.confirm`): the model
      * calls it instead of asking in its own words. Absent or false: the tool hands over, after the model's offer.
@@ -44,11 +45,25 @@ export function buildSystemPrompt(
           ? "If the sources do not answer the question, call search_knowledge with better keywords (up to a few times) before saying you don't know. Its results are numbered sources you can cite. Call it without announcing it first. " +
             "When the user asks which events there are, or how many, on a date or in a period, call it with `from` and `to` worked out from the current date: list only events whose dates fall in that period, and give how many there are from the count it returns, never one of your own or one no result states."
           : "",
+        t.page
+          ? "When a source is only a part of a longer page that may hold the answer (a list or table, fees, documents needed, deadlines, opening hours, steps, requirements), call read_source_page with that source's number before answering, and answer from the whole page. " +
+            "Before you say that a page does not state something, open it. Call it without announcing it first."
+          : "",
         t.official
-          ? "When the sources do not answer a question about a rule, fee, document, deadline or procedure set by a national or regional body, " +
+          ? "When a question is about a procedure, rule, fee, document or deadline set by a national or regional body and the sources answer it only in part or not at all " +
+            (t.search ? "(and search_knowledge does not find the rest either) " : "") +
+            "(typically missing: the documents needed, the cost, the time it takes, the steps, who issues it), call search_official_sources for the missing part before answering or saying you don't know. " +
+            "Keep this organization's own part (booking, offices, local fees and local steps) from its sources. Do not call it when the sources already answer everything the question asks, " +
+            "and never for this organization's own facts (its offices, opening hours, local services, events, people). " +
+            "Its passages carry official_site: for what you take from them, say that it is not on this organization's site and which website it comes from (its official_site), with the page's link, in the words its result gives, and cite it like any source; " +
+            "that sentence is not about what comes from this organization's own sources, so make clear which part comes from where. Never add a national fee and a local one into one sum the organization's own sources do not state."
+          : "",
+        t.law
+          ? "When the sources do not answer a question governed by a national law (a right, a duty, a deadline, a requirement or a procedure that a law sets), " +
             (t.search ? "and search_knowledge found nothing either, " : "") +
-            "call search_official_sources before saying you don't know. Never call it for this organization's own facts (its offices, opening hours, local services, events, people). " +
-            "Its passages carry official_site: say that the information is not on this organization's site and which website it comes from (its official_site), with the page's link, in the words its result gives, and cite it like any source; never add a national fee and a local one into one sum the organization's own sources do not state."
+            "call read_law_article for the article that governs it before saying you don't know, and answer from the text it returns, with that article's link: never only a general link to a database of laws when the article could be read. " +
+            (t.official ? "For what a law itself says, use read_law_article, not search_official_sources. " : "") +
+            "When this organization's own sources answer, they come first; when they and the law differ, say both. Never name an act, an article, a number or a deadline of a law that you have not read with read_law_article or found in the sources: what was not read is taken out of the answer."
           : "",
         t.actions
           ? "Use the other tools when they help the user (look something up, perform a task they asked for). Ask for missing required details instead of guessing them. Never claim an action happened unless a tool result confirms it."

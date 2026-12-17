@@ -56,6 +56,7 @@ export default {
   stepSearch: "Recherche dans la base de connaissances",
   stepHandoff: "Contact avec l'équipe",
   stepPlaybook: "Lecture du guide",
+  stepPage: "Lecture de la page",
   memoryTitle: "Ce dont je me souviens",
   memoryHint: "Ce que vous m'avez dit et que je garde d'une conversation à l'autre. Supprimez ce que vous ne voulez pas que je retienne.",
   memoryEmpty: "Rien en mémoire pour l'instant.",
