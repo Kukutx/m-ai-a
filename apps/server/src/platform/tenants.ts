@@ -104,7 +104,8 @@ export interface TenantChange {
 }
 
 /**
- * Rename, relabel, suspend (with a reason), reactivate, or set the daily token ceiling. Under the row's lock: a
+ * Rename, relabel, suspend (with a reason, ending its answers in progress), reactivate, or set the daily token
+ * ceiling. Under the row's lock: a
  * reactivation is refused while a deletion is scheduled (409 `deletion_scheduled`: cancel it first), and a suspension
  * reason is refused for an organization that stays active (400 `not_suspended`).
  */
@@ -135,6 +136,9 @@ export async function updateTenant(sql: Sql, id: string, p: TenantChange): Promi
         daily_token_ceiling = ${p.dailyTokenCeiling === undefined ? tx`daily_token_ceiling` : p.dailyTokenCeiling},
         updated_at = now()
       WHERE id = ${id}`;
+    // Suspended, it stops answering: its answers in progress end at their executor's next heartbeat, on any instance,
+    // and those queued never start. Its queued jobs wait (JobWorker) until it is reactivated.
+    if (p.status === "suspended") await tx`UPDATE runs SET status = 'cancelled' WHERE tenant_id = ${id} AND status IN ('queued', 'running')`;
     return true;
   });
   return found ? getTenant(sql, id) : null;
