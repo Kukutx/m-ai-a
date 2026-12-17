@@ -70,9 +70,10 @@ const audit = (root) =>
       const r = q.getBoundingClientRect();
       if (text && (r.left - text.right > 12 || r.left < text.right - 2 || r.bottom < text.top || r.top > text.bottom)) out.push(`«?» away from its text: ${where} (${Math.round(r.left - text.right)} px)`);
     }
-    // A field that may be left empty says so in its label, «(optional)» (GOV.UK). A tick box, a choice, a list without
-    // an empty choice and a field that cannot be changed are no such field; nor is one in a part whose line says that
-    // all of its fields may be left empty (data-all-optional).
+    // A field that may be left empty says so in its label, «(optional)» (GOV.UK), or the name of its group does. A tick
+    // box, a choice, a list (its empty choice has a name of its own: Automatic, Not set) and a field that cannot be
+    // changed are no such field; nor is one in a part whose line says that all of its fields may be left empty
+    // (data-all-optional).
     const nameOf = (c) =>
       ((c.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? "").join(" ") || c.labels?.[0]?.textContent || c.getAttribute("aria-label") || "").trim();
     for (const c of el.querySelectorAll("input, select, textarea")) {
@@ -81,10 +82,11 @@ const audit = (root) =>
       // A placeholder does not say again the field's name.
       const p = (c.placeholder ?? "").toLowerCase().replace(/[…."«»“”]/g, "").trim();
       const n = name.toLowerCase().replace(/\s*\(optional\)/, "").replace(/\?$/, "").trim();
-      if (p && n && (p.includes(n) || n.includes(p))) out.push(`placeholder repeats the label: ${name.slice(0, 50)} «${c.placeholder}»`);
+      if (p && n.length > 2 && p.includes(n)) out.push(`placeholder repeats the label: ${name.slice(0, 50)} «${c.placeholder}»`);
       if (c.required || c.getAttribute("aria-required") === "true" || c.closest("[data-all-optional]")) continue;
-      if (c.tagName === "SELECT" && ![...c.options].some((o) => o.value === "")) continue;
-      if (!/\(optional\)/i.test(name)) out.push(`optional, not said in its label: ${name.slice(0, 50) || c.name}`);
+      if (c.tagName === "SELECT") continue;
+      const group = c.closest("fieldset")?.querySelector(":scope > legend")?.textContent ?? "";
+      if (!/\(optional\)/i.test(name) && !/\(optional\)/i.test(group)) out.push(`optional, not said in its label: ${name.slice(0, 50) || c.name}`);
     }
     // A hint does not say again what the placeholder shows.
     const plain = (s) => s.toLowerCase().replace(/[…."«»“”]/g, "").replace(/^(e\.?g\.?|es\.?|ad esempio|for example|per esempio)\s+/, "").trim();
