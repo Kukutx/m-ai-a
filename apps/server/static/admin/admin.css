@@ -72,11 +72,14 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 /* Visitors waiting, on the Inbox item. */
 .nav-count{margin-left:auto;min-width:20px;padding:0 6px;border-radius:var(--radius-pill);background:var(--count);color:var(--count-fg);font-size:.75rem;font-weight:600;line-height:20px;text-align:center}
 .account{position:relative;border-top:1px solid var(--border);padding:var(--space-2)}
-.who{display:flex;align-items:center;gap:10px;min-width:0;padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);cursor:pointer;list-style:none}
-.who::-webkit-details-marker{display:none}
-.who:hover,.account[open] .who{background:var(--hover)}
-.who .icon{margin-left:auto;color:var(--muted);transition:transform .15s}
-.account[open] .who .icon{transform:rotate(180deg)}
+/* The account card's summary. «.who» also names the speaker of a message (.msg, .bubble): that label has none of the
+   card's padding, pointer or hover, so it starts where its message's text starts. */
+.who{display:flex;align-items:center;gap:10px;min-width:0}
+.account>.who{padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);cursor:pointer;list-style:none}
+.account>.who::-webkit-details-marker{display:none}
+.account>.who:hover,.account[open]>.who{background:var(--hover)}
+.account>.who .icon{margin-left:auto;color:var(--muted);transition:transform .15s}
+.account[open]>.who .icon{transform:rotate(180deg)}
 .avatar{width:32px;height:32px;border-radius:50%;background:var(--tint);color:var(--accent);display:grid;place-items:center;font-weight:650;flex:none;text-transform:uppercase}
 .who-text{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;line-height:1.3}
 /* A long e-mail or name stays on one line, cut with an ellipsis; the whole of it is in the title and read out. */
@@ -196,7 +199,7 @@ label.check.parts > code{overflow-wrap:anywhere}
 .msg{padding:10px 0;border-bottom:1px solid var(--border)}
 /* A transcript's line the channel sent by itself (1.0.52): small, centred, between the messages. */
 .msg-event{padding:8px 0;border-bottom:1px solid var(--border)}
-.msg .who{font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
+.msg .who{flex-wrap:wrap;row-gap:4px;font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
 .msg .body{white-space:pre-wrap;overflow-wrap:anywhere}
 dialog{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--fg);width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 48px);padding:var(--space-5);box-shadow:var(--shadow-lg)}
 dialog::backdrop{background:var(--overlay)}
@@ -970,7 +973,7 @@ tbody tr td{transition:background-color .1s}
    with a mouse the console looks as before. The «?» keeps its small circle and gets a larger target around it, and the
    bar above the page keeps its height with the taller menu button. */
 @media (pointer:coarse){
-  .btn,input:not([type=checkbox]):not([type=radio]),select,.nav-item,.sf-tab,.who,label.check{min-height:44px}
+  .btn,input:not([type=checkbox]):not([type=radio]),select,.nav-item,.sf-tab,.account>.who,label.check{min-height:44px}
   .btn.icon-btn{min-width:44px;justify-content:center}
   input[type=checkbox],input[type=radio]{width:20px;height:20px}
   .hint-more{position:relative}

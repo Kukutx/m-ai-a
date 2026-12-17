@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.55 (Unreleased)
+
+### Fixes
+
+- **A message's speaker starts where its text starts.** In a conversation's transcript and in an assistant's test chat, «Assistente», the person's name and «Tu» sat 8 px to the right of the message under them, took the account card's hover colour and pointer, and were 44 px tall on a touch screen; they now line up with the text and are plain labels.
+
 ## 1.0.54 (Unreleased)
 
 ### Before you upgrade
