@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base } from "@playwright/test";
+import { preview } from "./preview.js";
 
 /** What e2e/start-server.mjs seeded: the admin key and the demo widget (of the preview server with "preview"). */
 export const seed = (state) => JSON.parse(readFileSync(join(import.meta.dirname, state ? `.seed-${state}.json` : ".seed.json"), "utf8"));
@@ -58,8 +59,21 @@ export function allowConsoleError(page, pattern) {
   expectedErrors.set(page, [...(expectedErrors.get(page) ?? []), pattern]);
 }
 
+/**
+ * Clears the per-address counts that each page load adds (auth/limits.ts PER_IP methods and probe: 300 in 15 minutes).
+ * The whole run loads its pages from one address, more than 300 in 15 minutes, so each spec file starts with them unused.
+ */
+const clearPageLoadLimits = (database) =>
+  withTestDatabase((sql) => sql`DELETE FROM rate_limits WHERE key LIKE 'auth:methods:%' OR key LIKE 'auth:console-probe:%'`, database);
+const filesStarted = new Set();
+
 export const test = base.extend({
-  page: async ({ page }, use) => {
+  page: async ({ page }, use, testInfo) => {
+    const file = `${testInfo.project.name} ${testInfo.file}`;
+    if (!filesStarted.has(file)) {
+      filesStarted.add(file);
+      await clearPageLoadLimits(testInfo.project.name === "preview" ? preview.database : undefined);
+    }
     const errors = [];
     page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
     page.on("console", (msg) => msg.type() === "error" && errors.push(`console: ${msg.text()} ${msg.location().url}`));
@@ -125,7 +139,7 @@ export async function signIn(page, { lang = "en" } = {}) {
 
 /**
  * Opens the console signed in as a new console user with this role: the user is invited with the admin
- * key, and a session is opened for them in the test database (as single sign-on would).
+ * key, and a session is opened for them in the test database (as single sign-on would). Returns their id.
  */
 export async function signInAs(page, role, { lang = "en" } = {}) {
   const email = `${role}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
@@ -148,6 +162,7 @@ export async function signInAs(page, role, { lang = "en" } = {}) {
   }, [lang, token]);
   await page.goto("/admin/");
   await expect(title(page)).toBeVisible();
+  return id;
 }
 
 /** The heading of the page on screen (the next page is built off screen while it loads). */
