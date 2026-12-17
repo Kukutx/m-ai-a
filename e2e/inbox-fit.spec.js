@@ -106,6 +106,18 @@ for (const [w, h, px] of [
     await expect(answer.getByRole("button", { name: "Dettagli" })).toBeVisible();
     await answer.evaluate((m) => m.scrollIntoView({ block: "center" }));
     expect(await page.evaluate(sideways), "the open request").toEqual({ wider: 0, past: [] });
+    // Nor cut at the conversation's edge: the answer's header, its buttons and its text are within the conversation.
+    const outside = await answer.evaluate((m) => {
+      const t = m.closest(".ib-thread").getBoundingClientRect();
+      return [m, ...m.querySelectorAll("*")]
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && (r.right > t.right + 1 || r.left < t.left - 1);
+        })
+        .map((el) => `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} «${el.textContent.trim().slice(0, 30)}» ${Math.round(el.getBoundingClientRect().left)}–${Math.round(el.getBoundingClientRect().right)} of ${Math.round(t.left)}–${Math.round(t.right)}`)
+        .slice(0, 5);
+    });
+    expect(outside, "the answer within the conversation").toEqual([]);
   });
 }
 
