@@ -420,9 +420,10 @@ test("the same person's save sent on their new session while the page asks who t
   await expect.poll(() => prompts).toEqual(["beforeunload"]);
   saveGo.open();
 
-  // Stay: the save answers, and the page says so (the form closes, nothing is left unsaved).
+  // Stay: the save answers, and the page says so (the form closes, nothing is left unsaved). A closed dialog leaves the
+  // page at its close event, which the browser fires a moment later: until then its form still counts, so this waits.
   await expect(form).toHaveCount(0);
-  expect(await page.evaluate(() => import("/admin/lib/ui.js").then((ui) => ui.hasUnsaved()))).toBe(false);
+  await expect.poll(() => page.evaluate(() => import("/admin/lib/ui.js").then((ui) => ui.hasUnsaved()))).toBe(false);
   expect(await sourcesNamed(draft)).toBe(1);
   // What was kept for the page drawn before is forgotten.
   expect(await page.evaluate((k) => sessionStorage.getItem(k), SHOWN)).toBeNull();
