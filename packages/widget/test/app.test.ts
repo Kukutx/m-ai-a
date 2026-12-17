@@ -3850,9 +3850,9 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
       await until(() => decided(w) && w.$(".ga-welcome .ga-previous"));
       const back = w.$<HTMLButtonElement>(".ga-previous")!;
       expect(back.textContent, welcomeStyle).toBe("Continua la conversazione precedente");
-      // A row of its own: under the greeting on a start as a page, last on a start as a conversation; no list moves.
-      if (welcomeStyle === "hero") expect(back.previousElementSibling?.className).toBe("ga-hello");
-      else expect(back.nextElementSibling).toBeNull();
+      // A row of its own under the greeting, before the lists (in view on a laptop).
+      expect(back.previousElementSibling?.matches(welcomeStyle === "hero" ? ".ga-hello" : ".ga-greet"), welcomeStyle).toBe(true);
+      expect(back.nextElementSibling?.querySelector(".ga-suggestion") ?? back.nextElementSibling?.matches(".ga-suggestions"), welcomeStyle).toBeTruthy();
       expect(w.$(".ga-suggestion")).not.toBeNull();
       expect(shows(w)).toBe(false);
       back.click();
