@@ -12,6 +12,7 @@ import { emitWebhook } from "../webhooks/webhooks.js";
 import { insertAudit, recordAudit, redactForAudit, toAuditEvent, type AuditInput, type AuditRow } from "../lib/audit.js";
 import { activeTraceIds } from "../lib/telemetry.js";
 import type { AppEnv } from "../http/env.js";
+import { handlerRoute } from "../http/handlerRoute.js";
 import { ensurePlatformOrganization, platformOrganizationId } from "./organization.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -50,7 +51,7 @@ function entryOf(c: Context<AppEnv> | null, e: Omit<PlatformLogInput, "tenantId"
     ...actorOf(c, e.systemName),
     action: e.action,
     method: c?.req.method ?? "JOB",
-    route: c ? (c.req.routePath || c.req.path).replace(/:(\w+)/g, "{$1}") : "",
+    route: c ? (handlerRoute(c) || c.req.path).replace(/:(\w+)/g, "{$1}") : "",
     target_type: e.target.type,
     target_id: e.target.id,
     status: e.status,
