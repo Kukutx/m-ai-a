@@ -16,7 +16,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { Spacing } from "../src/knowledge/lawTexts.js";
-import { articleFromAkn, articleFromHtml, italianLawReferences, NORMATTIVA_LIMITS, normattivaProvider, parseArticleUrn, robotsAllow, type NormattivaFetch } from "../src/knowledge/normattiva.js";
+import { articleFromAkn, articleFromHtml, italianLawReferences, linkedArticle, NORMATTIVA_LIMITS, normattivaProvider, parseArticleUrn, robotsAllow, type NormattivaFetch } from "../src/knowledge/normattiva.js";
 import { messages } from "../src/i18n/messages.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -358,7 +358,7 @@ describe("references to acts in a text", () => {
 // ---------------------------------------------------------------------------------------------------------------
 // The check
 
-const site = { references: italianLawReferences, site: "normattiva.it" };
+const site = { references: italianLawReferences, site: "normattiva.it", linkRef: linkedArticle };
 const law = (index: number, actKey: string, article: string, commi: string[], content: string, url = `https://www.normattiva.it/uri-res/N2Ls?x~art${article}`): SourcePassage => ({
   index,
   documentId: `law:${url}`,
@@ -634,6 +634,103 @@ describe("what backs a sentence that names a law", () => {
     const statuto = { ...titled(law(2, "legge:212:2000", "5", ["1"], "1. L'amministrazione finanziaria assume idonee iniziative."), "LEGGE 27 luglio 2000, n. 212, art. 5 (Informazione del contribuente)"), heading: "Disposizioni in materia di statuto dei diritti del contribuente." };
     kept("Secondo l'art. 5 dello Statuto del contribuente l'amministrazione assume iniziative di informazione [2].", [OWN_OFFICE, statuto]);
     gone("Secondo l'art. 5 dell'Accordo Stato-Regioni l'amministrazione assume iniziative di informazione [2].", [OWN_OFFICE, statuto]);
+  });
+});
+
+describe("a reference made by a shape or by a link", () => {
+  const LINK2 = "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241~art2!vig=2026-12-17";
+  const LINK20 = "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241~art20!vig=2026-12-17";
+  const ART2 = law(1, "legge:241:1990", "2", ["2"], "2. Nei casi in cui disposizioni di legge non prevedono un termine diverso, i procedimenti amministrativi devono concludersi entro il termine di trenta giorni.", LINK2);
+  const OK = "Secondo l'art. 2 della legge 241/1990 il procedimento si conclude entro trenta giorni [1].";
+
+  it("takes out an act named only by its number and year when no passage the sentence relies on names it", () => {
+    for (const wrong of [
+      "Secondo il D.M. 37/2008 [1] la certificazione va rilasciata entro trenta giorni.",
+      "Secondo il regolamento (UE) 2016/679 [1] il titolare risponde entro trenta giorni.",
+      "Secondo il decreto ministeriale 22 gennaio 2008, n. 37 [1], hai trenta giorni.",
+      "Secondo la circolare n. 15 del 2016 [1] hai trenta giorni.",
+      "Secondo la legge regionale 12 del 2015 [1] hai trenta giorni.",
+      "Per l'anno 2025/2026 hai trenta giorni [1].",
+      "La domanda scade il 03/2027 [1].",
+    ])
+      gone(wrong, [ART2]);
+    // The article states its number and its year, one by one; the act they make together it does not name.
+    const dated = law(1, "legge:241:1990", "2", ["2"], "2. Dal 1° gennaio 2016 i procedimenti devono concludersi entro il termine di trenta giorni.");
+    gone("Secondo il D.M. 30/2016 [1] hai trenta giorni.", [dated]);
+  });
+
+  it("keeps an act named by its number and year as a passage it relies on names it", () => {
+    // The article it cites names the act as its source, by the same number and year, and says what the sentence says.
+    const art = law(3, "legge:99:2009", "18", ["1"], "1. Gli impianti sono realizzati secondo il decreto ministeriale 22 gennaio 2008, n. 37, entro trenta giorni.");
+    kept("Secondo il D.M. 37/2008 gli impianti si realizzano entro trenta giorni [3].", [OWN_OFFICE, art]);
+    // It says what the article does not: the act's rule, unread.
+    gone("Secondo il D.M. 37/2008 la certificazione è gratuita e la rilascia il Comune [3].", [OWN_OFFICE, art]);
+    // The article names it, but not as its source.
+    const before = law(3, "legge:99:2009", "18", ["1"], "1. Gli impianti realizzati prima del decreto ministeriale 22 gennaio 2008, n. 37, restano validi.");
+    gone("Secondo il D.M. 37/2008 gli impianti realizzati restano validi [3].", [OWN_OFFICE, before]);
+    kept("Gli impianti realizzati prima del D.M. 37/2008 restano validi [3].", [OWN_OFFICE, before]);
+    // Number and year in either order, as acts of the Union are written.
+    const gdpr = law(3, "dlgs:196:2003", "2-ter", ["1"], "1. Il trattamento avviene nel rispetto del regolamento (UE) 2016/679.");
+    kept("Il trattamento avviene nel rispetto del regolamento UE 679/2016 [3].", [OWN_OFFICE, gdpr]);
+    // The organisation's own page that names it; an official website's page only when cited.
+    const office = own(2, "Le domande di contributo seguono la circolare n. 15 del 2016.");
+    const official = { ...own(4, "Le domande di contributo seguono la circolare n. 15 del 2016."), official: "inps.it" };
+    const OK = law(1, "legge:241:1990", "2", ["2"], "2. I procedimenti devono concludersi entro il termine di trenta giorni.");
+    kept("Secondo l'art. 2 della legge 241/1990 hai trenta giorni [1]; le domande seguono la circolare n. 15 del 2016.", [OK, office]);
+    gone("Secondo l'art. 2 della legge 241/1990 hai trenta giorni [1]; le domande seguono la circolare n. 15 del 2016.", [OK, official]);
+    kept("Secondo l'art. 2 della legge 241/1990 hai trenta giorni [1]; le domande seguono la circolare n. 15 del 2016 [4].", [OK, official]);
+  });
+
+  it("takes out a sentence the article its link opens does not back, next to one of law that passes", () => {
+    const sources = [ART2];
+    for (const wrong of [
+      `Hai sessanta giorni per il ricorso ([fonte](${LINK2})).`,
+      `La domanda si intende accolta dopo novanta giorni ([fonte](${LINK20})).`,
+      `La domanda si intende accolta col silenzio ([fonte](${LINK20})).`,
+      `Il termine è di sessanta giorni: ${LINK2}`,
+    ]) {
+      expect(check(`${OK} ${wrong}`, sources).dropped, wrong).toEqual([wrong]);
+      // While it is written: the sentence of law shows, the wrong one waits for the check.
+      const hold = new LawHold((u) => lawUnitVerdict(u, { sources, provider: site }));
+      let shown = "";
+      for (const p of `${OK} ${wrong}`.match(/[\s\S]{1,7}/g)!) shown += hold.take(p);
+      shown += hold.rest();
+      expect(shown.trim(), wrong).toBe(OK);
+      expect(hold.held, wrong).toBe(true);
+    }
+    // A right sentence with the article's address stays, and a pointer to the article read.
+    kept(`Il procedimento si conclude entro trenta giorni: ${LINK2} [1].`, sources);
+    kept(`Puoi leggere l'articolo qui: [normattiva.it](${LINK2})`, sources);
+  });
+
+  it("reads the act and article a link to the site opens", () => {
+    expect(linkedArticle(LINK2)).toEqual({ actKey: "legge:241:1990", article: "2" });
+    expect(linkedArticle("https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241")).toEqual({ actKey: "legge:241:1990", article: null });
+    expect(linkedArticle("https://www.normattiva.it/uri-res/N2Ls?urn%3Anir%3Astato%3Alegge%3A1990-08-07%3B241~art10bis")).toEqual({ actKey: "legge:241:1990", article: "10-bis" });
+    expect(linkedArticle("https://comune.example/p?urn:nir:stato:legge:1990-08-07;241~art2")).toBeNull();
+    expect(linkedArticle("https://www.normattiva.it")).toBeNull();
+  });
+
+  it("takes out the «taken from» line that links an article not read, and never shows it", () => {
+    const sources = [ART2];
+    const line = `Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it ([Legge 241/1990, art. 20](${LINK20})).`;
+    expect(check(`${line} ${OK}`, sources).dropped).toEqual([line]);
+    const hold = new LawHold((u) => lawUnitVerdict(u, { sources, provider: site }));
+    let shown = "";
+    for (const p of `${line} ${OK}`.match(/[\s\S]{1,7}/g)!) shown += hold.take(p);
+    shown += hold.rest();
+    expect(shown).toBe("");
+  });
+
+  it("takes the «taken from» line for one only in the server's words or as the site and its link, and holds it until law passes", () => {
+    const sources = [ART2];
+    const line = `Fonte: [normattiva.it](${LINK2}).`;
+    // When no law is left, it goes with the law it stood for.
+    expect(check(`Secondo l'art. 99 della legge 241/1990 hai trenta giorni. ${line}`, sources).text).not.toContain("Fonte");
+    // With law that passes it stays; while it is written, it waits for that law.
+    expect(check(`${line} ${OK}`, sources).dropped).toEqual([]);
+    const hold = new LawHold((u) => lawUnitVerdict(u, { sources, provider: site }));
+    expect(hold.take(`${line} Hai `)).toBe("");
   });
 });
 

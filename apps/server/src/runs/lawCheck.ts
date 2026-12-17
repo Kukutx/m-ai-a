@@ -93,12 +93,15 @@ function withoutLinks(text: string): string {
 /** The last words of the server's «taken from <site>» line before the site, in every language («l'ho presa dal sito»). */
 const SITE_LEADS = LANGUAGES.map((l) => fold(messages(l).officialNotOnSite.split("{source}")[0]!).trim().split(/\s+/).slice(-3).join(" ")).filter(Boolean);
 const apostrophes = (s: string) => s.replace(/[’‘`]/g, "'");
-/** Whether a part of the answer is the «taken from <site>» line: it names the site and links an article of it or says
- * it in the server's words. A pointer to the site («verifica su [Normattiva](https://www.normattiva.it)») is not. */
+/** Whether a part of the answer is the «taken from <site>» line: it names the site in the server's words, or says nothing
+ * but the site and its links («Fonte: [normattiva.it](…)»). A sentence next to a link («hai sessanta giorni ([fonte](…))»)
+ * or a pointer to the site («puoi leggerlo su [normattiva.it](…)») is not: it is judged as law. */
 function attributionLine(unit: string, site: string): boolean {
   const u = apostrophes(fold(unit));
   if (!u.includes(site)) return false;
-  return [...unit.matchAll(/https?:\/\/[^\s()[\]]+/g)].some((m) => m[0].toLowerCase().includes(site) && /urn:/i.test(m[0])) || SITE_LEADS.some((l) => u.includes(apostrophes(l)));
+  if (SITE_LEADS.some((l) => u.includes(apostrophes(l)))) return true;
+  const rest = u.replace(/\[[^\]]*\]\([^)]*\)/g, " ").replace(/https?:\/\/\S+/g, " ").split(site).join(" ").replace(/[^\p{L}\d]+/gu, " ").trim();
+  return !rest || /^(?:fonte|fonti|source|sources|testo|text)$/.test(rest);
 }
 
 /** Words that link, attribute or point, not what a sentence says: they are left out when it is compared with a passage. */
@@ -148,7 +151,6 @@ function numberText(unit: string, refs: LawReference[]): string {
   const blank = (a: number, b: number) => (t = t.slice(0, a) + " ".repeat(b - a) + t.slice(b));
   for (const r of refs) blank(r.start, r.end);
   return t
-    .replace(REFERENCE_SHAPES, (m) => " ".repeat(m.length))
     .replace(/(?<=\])\([^)]*\)/g, (m) => " ".repeat(m.length))
     .replace(/https?:\/\/\S+/g, (m) => " ".repeat(m.length))
     .replace(/\[\d+\]/g, (m) => " ".repeat(m.length))
@@ -184,7 +186,8 @@ function statedIn(s: SourcePassage, references: LawProvider["references"]): { nu
       if (/^\s*\(Note, not the rule:/.test(line)) continue;
       line = line.replace(/^\s*\d{1,4}(?:[\s-]?[a-z]{2,15})?\.\s/i, (m) => " ".repeat(m.length));
     }
-    const t = numberText(line, references(line));
+    // A shape that is always a reference («44/2011», «22 gennaio 2008, n. 37») states nothing, known act or not.
+    const t = numberText(line.replace(REFERENCE_SHAPES, (m) => " ".repeat(m.length)), references(line));
     for (const n of numbersOf(t)) v.numbers.add(n);
     // «entro un anno» states 1, though «un» alone is no number.
     if (/\bun[oa]?\s+(?:anno|mese|giorno|settimana|ora|volta)\b|\bun['’]ora\b/i.test(t)) v.numbers.add("1");
@@ -244,6 +247,31 @@ function withoutActDates(text: string, dates: Set<string>): string {
     return all.slice(0, all.length - date.length) + " ".repeat(date.length);
   });
 }
+/** A reference shape as compared: its number and year, in either order («37/2008», «22 gennaio 2008, n. 37», «(UE) 2016/679» and «679/2016» alike). */
+function shapeKey(shape: string): string {
+  const dated = /(\d{4})\s*,?\s*n\.\s*(\d+)\s*$/i.exec(shape);
+  const nums = dated ? [dated[2]!, dated[1]!] : [...shape.matchAll(/\d+/g)].map((x) => x[0]).slice(-2);
+  return nums
+    .map(Number)
+    .sort((a, b) => a - b)
+    .join(",");
+}
+const shapeCache = new WeakMap<SourcePassage, Set<string>>();
+/** The reference shapes a page makes, as compared (not in its addresses). */
+function shapesOf(s: SourcePassage): Set<string> {
+  let v = shapeCache.get(s);
+  if (!v) shapeCache.set(s, (v = new Set([...withoutLinks(`${s.title}\n${s.content}`).matchAll(REFERENCE_SHAPES)].map((m) => shapeKey(m[0])))));
+  return v;
+}
+/** The act's name right before a reference shape («D.M.», «decreto ministeriale», «regolamento (UE)», «circolare n.»). */
+const ACT_NAME_BEFORE =
+  /(?:\bd\.\s?m\.|\bd\.\s?p\.\s?c\.\s?m\.|\bdecreto(?:\s+\p{L}+){0,2}|\bregolamento(?:\s+\p{L}+)?(?:\s*\((?:ue|ce)\))?|\bdirettiva(?:\s*\((?:ue|ce)\))?|\bcircolare|\bdelibera(?:zione)?(?:\s+\p{L}+)?|\bordinanza|\bdetermina(?:zione)?|\blegg[ei](?:\s+\p{L}+)?|\bl\.\s?r\.)\s*(?:n\.\s*)?$/iu;
+/** Where a reference shape starts with the act's name before it, for whether a text makes it its source. */
+function shapeSpan(text: string, at: number, length: number): { start: number; end: number } {
+  const m = ACT_NAME_BEFORE.exec(text.slice(Math.max(0, at - 50), at));
+  return { start: m ? at - m[0].length : at, end: at + length };
+}
+
 const ACT_TITLE_DATE = new RegExp(String.raw`\b(\d{1,2})°?\s+(${MONTHS_IT.join("|")})\s+(\d{4})`, "i");
 
 /** Words of an unknown act's name that say nothing of which act it is. */
@@ -259,7 +287,7 @@ export interface LawCheckResult {
 
 interface CheckInput {
   sources: readonly SourcePassage[];
-  provider: Pick<LawProvider, "references" | "site">;
+  provider: Pick<LawProvider, "references" | "site" | "linkRef">;
 }
 
 /** What a sentence is checked against: the law passages read, the organisation's own ones, and their references. */
@@ -286,6 +314,15 @@ function lawContext(o: CheckInput) {
     let v = stems.get(s);
     if (!v) stems.set(s, (v = new Set(contentStems(`${s.title} ${s.content.split("\n").filter((l) => !/^\s*\(Note, not the rule:/.test(l)).join(" ")}`))));
     return v;
+  };
+  /** The acts and articles that links to the site open: a link is a reference, and the words around it are judged. */
+  const linkRefs = (text: string): LawReference[] => {
+    const out: LawReference[] = [];
+    for (const m of text.matchAll(/https?:\/\/[^\s()[\]]+/g)) {
+      const r = o.provider.linkRef(m[0]);
+      if (r) out.push({ ...r, comma: null, start: m.index, end: m.index + m[0].length });
+    }
+    return out;
   };
   /** «decreto 36/2023» without its kind: the one act read with that number and year, when exactly one fits. */
   const resolved = (r: LawReference): LawReference => {
@@ -325,6 +362,25 @@ function lawContext(o: CheckInput) {
       return words.filter((w) => !own.has(w)).length <= Math.max(1, Math.ceil(words.length / 4));
     });
   };
+  /**
+   * Whether what a sentence relies on makes a reference shape it names (an act the reader does not know, «D.M. 37/2008»),
+   * by the same number and year: the organisation's pages, an official website's page it cites, or an article it relies
+   * on that names it as the sentence does: as its source when the sentence makes it its source, with little the article
+   * does not say (as `quotedIn`).
+   */
+  const shapedIn = (shape: string, span: { start: number; end: number }, unit: string, words: string[], anchors: readonly SourcePassage[], cited: Set<number>): boolean => {
+    const k = shapeKey(shape);
+    if (pages.some((p) => (!p.s.official || cited.has(p.s.index)) && shapesOf(p.s).has(k))) return true;
+    const attributed = attributes(unit, span);
+    return anchors.some((s) => {
+      const names = s.content
+        .split("\n")
+        .some((l) => [...l.matchAll(REFERENCE_SHAPES)].some((x) => shapeKey(x[0]) === k && (!attributed || attributes(l, shapeSpan(l, x.index, x[0].length)))));
+      if (!names) return false;
+      const own = stemsOf(s);
+      return words.filter((w) => !own.has(w)).length <= Math.max(1, Math.ceil(words.length / 4));
+    });
+  };
   /** Cited articles read, of the same number, whose title names the act the reader does not know («Statuto del contribuente»). */
   const titledIn = (r: LawReference, cited: SourcePassage[]) => {
     // The name's first two words that say which act it is («statuto», «contribuente»); what follows may be the sentence's.
@@ -337,7 +393,7 @@ function lawContext(o: CheckInput) {
   const judge = (text: string): "law" | "fails" | "plain" => {
     // Addresses are blanked: a link to an article («…~art43!vig=2026-12-17») is not a reference nor a number.
     const bare = withoutLinks(text);
-    const refs = o.provider.references(bare).map(resolved);
+    const refs = [...o.provider.references(bare), ...linkRefs(text)].map(resolved);
     // What it cites: its [n] marks, and the websites' pages whose address it links («[testo del D.P.R.](https://…)»).
     const marks = new Set([...text.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
     for (const s of o.sources) if (!s.law && s.url && text.includes(s.url)) marks.add(s.index);
@@ -376,6 +432,14 @@ function lawContext(o: CheckInput) {
       v.numbers.forEach((n) => stated.add(n));
       v.months.forEach((m) => months.add(m));
     }
+    // A shape that is always a reference («D.M. 37/2008», «(UE) 2016/679», «circolare n. 15 del 2016») names an act
+    // the reader does not: what the sentence relies on must name it too (`shapedIn`); then its numbers are no claims.
+    let shaped = bare;
+    for (const m of bare.matchAll(REFERENCE_SHAPES)) {
+      if (refs.some((r) => m.index < r.end && m.index + m[0].length > r.start)) continue;
+      if (!shapedIn(m[0], shapeSpan(bare, m.index, m[0].length), bare, words, anchors, marks)) return "fails";
+      shaped = shaped.slice(0, m.index) + " ".repeat(m[0].length) + shaped.slice(m.index + m[0].length);
+    }
     const inForce = new Set([...backing].filter((s) => s.law && s.modified).map((s) => s.modified!.slice(0, 10)));
     // The dates of the acts it relies on, as their titles give them: «del 1989», «del 30 maggio 1989» after the act's name.
     const actDates = new Set<string>();
@@ -385,7 +449,7 @@ function lawContext(o: CheckInput) {
       const d = ACT_TITLE_DATE.exec(b.title);
       if (d) actDates.add(`${Number(d[1])} ${d[2]!.toLowerCase()} ${d[3]}`);
     }
-    const claims = numberText(withoutActDates(withoutDates(bare, inForce), actDates), refs);
+    const claims = numberText(withoutActDates(withoutDates(shaped, inForce), actDates), refs);
     if (numbersOf(claims).some((n) => !stated.has(n))) return "fails";
     if ([...claims.matchAll(MONTH_NAMES)].some((m) => !months.has(m[1]!.toLowerCase()))) return "fails";
     return "law";
@@ -411,7 +475,7 @@ export function lawUnitVerdict(unit: string, o: CheckInput): "law" | "plain" | "
   let c = contexts.get(o.sources);
   if (!c || c.n !== o.sources.length || c.provider !== o.provider) contexts.set(o.sources, (c = { n: o.sources.length, provider: o.provider, ctx: lawContext(o) }));
   const v = c.ctx.judge(unit);
-  return v === "plain" && attributionLine(unit, o.provider.site) ? "site" : v;
+  return v !== "fails" && attributionLine(unit, o.provider.site) ? "site" : v;
 }
 
 /**
@@ -422,7 +486,11 @@ export function lawChecked(text: string, o: CheckInput & { language: string | nu
   const { judge, linkFor } = lawContext(o);
   const units = answerUnits(text);
   const drop = new Set<number>();
-  const verdicts = units.map((u) => judge(u.text));
+  // The «taken from <site>» line that passes is no law of its own: it stays only while some law stays.
+  const verdicts = units.map((u) => {
+    const v = judge(u.text);
+    return v !== "fails" && attributionLine(u.text, o.provider.site) ? "site" : v;
+  });
   verdicts.forEach((v, i) => v === "fails" && drop.add(i));
   // A sentence that introduces a list («Secondo l'art. 22 …:») takes the list with it.
   for (const i of [...drop]) {
@@ -432,7 +500,7 @@ export function lawChecked(text: string, o: CheckInput & { language: string | nu
   const failed = drop.size;
   const lawLeft = verdicts.filter((v, i) => v === "law" && !drop.has(i)).length;
   // The «not on the site, taken from <site>» sentence is left only while some of the law is left.
-  if (!lawLeft) units.forEach((u, i) => attributionLine(u.text, o.provider.site) && !drop.has(i) && drop.add(i));
+  if (!lawLeft) verdicts.forEach((v, i) => v === "site" && !drop.has(i) && drop.add(i));
   if (!drop.size) return { text, dropped: [] };
   const dropped = [...drop].sort((a, b) => a - b).map((i) => units[i]!.text);
   let out = "";

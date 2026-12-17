@@ -112,6 +112,8 @@ export interface LawProvider {
   references(text: string): LawReference[];
   /** An act's key from an article reference the configuration holds (`ref`), or null when it cannot be read. */
   parseRef(ref: string): LawArticleRequest | null;
+  /** The act and article a link to the site opens (article null for the whole act), or null when it opens neither. */
+  linkRef(url: string): { actKey: string; article: string | null } | null;
 }
 
 /** Today's date (YYYY-MM-DD) in a time zone; the laws' own country decides the day in force. */
