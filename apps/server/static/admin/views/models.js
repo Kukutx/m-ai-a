@@ -606,8 +606,8 @@ function modelForm(x, names, markings, first, taken = []) {
   const typeLabel = (b) => {
     const parts = aliasName(b.value);
     // The type's name and what it is for flow as one text, so on a phone the description wraps under the name.
-    if (b !== privateBox) return h("label", { class: "check" }, b, h("span", {}, parts));
-    return h("label", { class: "check" }, b, h("span", {}, parts[0], h("span", { class: "small muted fm-why-not" }, parts[1]), " ", privateWhy));
+    if (b !== privateBox) return h("label", { class: "check fm-check-label" }, b, h("span", {}, parts));
+    return h("label", { class: "check fm-check-label" }, b, h("span", {}, parts[0], h("span", { class: "small muted fm-why-not" }, parts[1]), " ", privateWhy));
   };
   const trusted = check(
     f.trusted,

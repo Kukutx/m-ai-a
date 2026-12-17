@@ -14,6 +14,8 @@
 .fm-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));column-gap:var(--space-4);row-gap:0;align-items:start;margin-bottom:calc(-1 * var(--space-4))}
 .fm-row>*{grid-row:span 6;display:grid;grid-template-rows:subgrid;row-gap:0;align-content:start;min-width:0;margin:0 0 var(--space-4)}
 .fm-row>*>*+*{margin-top:6px}
+/* Each part keeps its own height: a list beside a taller text box is not stretched to it. */
+.fm-row>*>*{align-self:start}
 /* A field for a short value: as wide as the value needs (GOV.UK's fixed-width inputs). */
 .fm-row.fm-narrow{max-width:24rem}
 /* A short field leading a long one (a method before its address): the first takes the width it needs. */
@@ -30,6 +32,8 @@ fieldset.fm-group .fm-field{font-weight:400}
 /* A tick box: its text, the «?» right after it, the hint under the text. */
 .fm-check{display:grid;gap:2px;min-width:0}
 .fm-check-label{align-items:center}
+/* The box keeps its size when the text wraps (on a phone a long text would squeeze it). */
+.fm-check-label>input{flex:none}
 .fm-check-label>.hint-more{margin-top:0}
 .fm-check>.hint{font-weight:400;color:var(--muted);font-size:.75rem}
 .fm-check>.hint.bad{color:var(--danger)}
@@ -46,6 +50,8 @@ fieldset.fm-group .fm-field{font-weight:400}
 .fm-more-body{display:grid;gap:var(--space-4);padding-top:var(--space-4);min-width:0}
 /* The section's gap spaces its fields: their own margins would add to it. */
 .fm-more-body>*{margin-block:0}
+/* A row gives back its fields' bottom margin, as outside the section. */
+.fm-more-body>.fm-row{margin-bottom:calc(-1 * var(--space-4))}
 @media (prefers-reduced-motion:reduce){.fm-more>summary::before{transition:none}}
 
 /* A control with its unit at the end (Bootstrap's input group): the unit in the control's own frame. */
