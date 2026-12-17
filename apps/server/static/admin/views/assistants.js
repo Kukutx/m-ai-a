@@ -146,7 +146,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   // The limits are the API's, so a too long text is caught here, next to its field.
   const f = {
     name: h("input", { value: a?.name ?? "", required: true, maxlength: 100, dir: "auto" }),
-    instructions: h("textarea", { value: a?.instructions ?? "", rows: 6, maxlength: 20000, placeholder: tx("Tone, scope, what to do when unsure…") }),
+    instructions: h("textarea", { value: a?.instructions ?? "", rows: 6, maxlength: 20000 }),
     modelAlias: h("select", {}, models.map((m) => h("option", { value: m.alias, text: typeName(m.alias) }))),
     greeting: h("input", { value: a?.greeting ?? starting?.greeting ?? tx("Hi! How can I help you today?"), maxlength: 500, dir: "auto" }),
     suggestions: h("textarea", { value: (a?.suggestions ?? []).join("\n"), rows: 3, dir: "auto" }),
@@ -174,7 +174,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     handoffWaitMinutes: h("input", { type: "number", min: 1, max: 60, step: 1, required: true, value: String(a?.handoff?.waitMinutes ?? 3) }),
     handoffPhone: h("input", { type: "tel", value: a?.handoff?.phone ?? "", maxlength: 40, placeholder: "+39 06 1234 5678", dir: "ltr" }),
     handoffEmail: h("input", { type: "email", value: a?.handoff?.email ?? "", maxlength: 320, placeholder: "info@example.com", dir: "ltr" }),
-    blockedTerms: h("textarea", { value: (a?.guardrails?.blockedTerms ?? []).join("\n"), rows: 3, placeholder: tx("One word or phrase per line") }),
+    blockedTerms: h("textarea", { value: (a?.guardrails?.blockedTerms ?? []).join("\n"), rows: 3 }),
     blockedTopics: h("textarea", { value: (a?.guardrails?.blockedTopics ?? []).join("\n"), rows: 3, placeholder: tx("e.g. medical diagnosis\ncompetitor products") }),
     moderation: h("input", { type: "checkbox", checked: a?.guardrails?.moderation ?? false }),
     promptInjection: h("input", { type: "checkbox", checked: a?.guardrails?.promptInjection ?? false }),
@@ -183,7 +183,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     changeNote: h("input", { maxlength: 300, placeholder: tx("What changed and why") }),
     tone: h("select", {}, [["neutral", tx("Neutral")], ["friendly", tx("Friendly")], ["formal", tx("Formal")]].map(([v, t]) => h("option", { value: v, text: t }))),
     length: h("select", {}, [["short", tx("Short")], ["medium", tx("Medium")], ["detailed", tx("Detailed")]].map(([v, t]) => h("option", { value: v, text: t }))),
-    timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: tx("visitor's time zone"), list: "ga-timezones" }),
+    timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: "Europe/Rome", list: "ga-timezones" }),
     quotesMinRelevance: h("select", {}, quotesFloorOptions(a?.style?.quotesMinRelevance ?? null)),
     // Suggested questions besides the typed ones: a feed (a source of type suggestions), the verified answers used most.
     // One chosen since the lists were read has no name here: shown by its id, and kept unless changed.
@@ -408,9 +408,9 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     legend: tx("Texts for visitors"),
     main: [
       narrow(field(tx("Language of the main texts"), f.mainLanguage, tx("The language of these texts. Not set: each widget's language."))),
-      field(tx("Greeting"), f.greeting),
-      field(tx("Suggested questions"), f.suggestions, tx("One per line, up to 6.")),
-      row(field(tx("Input placeholder"), f.placeholder), field(tx("Disclaimer"), f.disclaimer)),
+      field(tx("Greeting (optional)"), f.greeting),
+      field(tx("Suggested questions (optional)"), f.suggestions, tx("One per line, up to 6.")),
+      row(field(tx("Input placeholder (optional)"), f.placeholder), field(tx("Disclaimer (optional)"), f.disclaimer)),
     ],
     codes: [...new Set([...Object.keys(a?.texts ?? {}), ...Object.keys(a?.handoff?.messages ?? {})])],
     mainLanguage: () => f.mainLanguage.value || null,
@@ -521,7 +521,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           null,
           templatePick ? field(tx("Start from"), templatePick, templateHint) : null,
           row(field(tx("Name"), f.name, tx("The chat's title.")), field(tx("Model type"), f.modelAlias, null, tx("With Private, search and small tasks also use only models on your network or approved for confidential data."))),
-          field(tx("Instructions"), f.instructions, null, tx("Safety rules and citing the sources always apply.")),
+          field(tx("Instructions (optional)"), f.instructions, tx("Tone, scope, what to do when unsure."), tx("Safety rules and citing the sources always apply.")),
         ),
       ],
     },
@@ -595,7 +595,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             null,
             null,
             // Empty: the visitor's time zone, as its placeholder says.
-            narrow(field(tx("Time zone"), f.timeZone, tx("For example Europe/Rome."))),
+            narrow(field(tx("Time zone (optional)"), f.timeZone, tx("Empty: the visitor's time zone."))),
             h("datalist", { id: "ga-timezones" }, (Intl.supportedValuesOf?.("timeZone") ?? []).map((z) => h("option", { value: z }))),
           ),
         ),
@@ -610,9 +610,9 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           null,
           null,
           tick(f.handoffEnabled, tx("Offer “Talk to a person”"), tx("Requests appear in the Inbox, and reach the handoff.requested webhook if you use one.")),
-          field(tx("Message shown to the person"), f.handoffMessage, tx("Left as suggested, each person reads it in their own language.")),
+          field(tx("Message shown to the person (optional)"), f.handoffMessage, tx("Left as suggested, each person reads it in their own language.")),
           // Empty: «Support team» in the person's language, as the placeholder shows.
-          row(field(tx("Button label"), f.handoffLabel), field(tx("Team name people see"), f.handoffAgentName, tx("When the person answering has no name of their own."))),
+          row(field(tx("Button label (optional)"), f.handoffLabel), field(tx("Team name people see (optional)"), f.handoffAgentName, tx("When the person answering has no name of their own."))),
           tick(f.handoffConfirm, tx("Ask for confirmation before handing over to a person"), tx("A card with Yes and No: nothing reaches the team before Yes.")),
         ),
         group(
@@ -636,11 +636,11 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         group(
           null,
           null,
-          row(field(tx("Blocked terms"), f.blockedTerms, tx("Questions containing one are refused without calling the model.")), field(tx("Blocked topics"), f.blockedTopics, tx("Checked by a classifier on the fast model."))),
+          row(field(tx("Blocked terms (optional)"), f.blockedTerms, tx("One per line: questions containing one are refused without calling the model.")), field(tx("Blocked topics (optional)"), f.blockedTopics, tx("Checked by a classifier on the fast model."))),
           tick(f.moderation, tx("Refuse harmful requests"), tx("Violence, weapons, self-harm, sexual content, hate, illegal activity.")),
           tick(f.promptInjection, tx("Refuse attempts to override the instructions or reveal the prompt")),
           tick(f.checkAnswers, tx("Replace answers that contain a blocked term")),
-          field(tx("Refusal message"), f.refusalMessage, tx("Left as suggested, each person reads it in their own language.")),
+          field(tx("Refusal message (optional)"), f.refusalMessage, tx("Left as suggested, each person reads it in their own language.")),
         ),
       ],
     },

@@ -1,68 +1,16 @@
 // The form pattern of the classic console (docs/console-form-pattern.md) on the widget and assistant editors, as in
 // console-forms.spec.js: in every category the basics first and at most one «Advanced settings», closed, at its end; no
 // empty cell in a row of two fields; the controls of one row level (±1 px) on a laptop (1366) and a wide screen (2576);
-// «?» only right after the text it explains; no hint that repeats its control's placeholder. The widget list keeps each
+// «?» only right after the text it explains; no hint that repeats its control's placeholder; a field that may be left
+// empty says «(optional)» in its label or its group's, and no placeholder repeats its label (e2e/form-audit.js). The widget list keeps each
 // row's actions on one line at 1366 px, the id cut with an ellipsis and a button that copies it. On a phone with larger
 // text the change note's label keeps one line, and after an answer the test chat's field and buttons are clear of the
 // save bar. No paid model is called: the e2e server answers the test chat itself.
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { audit } from "./form-audit.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const WIDTHS = [1366, 2576];
-
-/** What breaks the pattern in `root` (a dialog or a form), in words; an empty list when nothing does. */
-const audit = (root) =>
-  root.evaluate((el) => {
-    const out = [];
-    const shown = (n) => !!n && n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden";
-    const labelOf = (n) => (n.closest("label, fieldset, .fm-check")?.querySelector(".fm-label, .label-line, legend, .fm-check-text")?.textContent ?? n.getAttribute("name") ?? n.tagName).trim().slice(0, 50);
-    const CONTROL = "input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea";
-    // Rows of fields: every cell used, the controls level.
-    for (const grid of el.querySelectorAll(".two, .fm-row")) {
-      if (!shown(grid)) continue;
-      const box = grid.getBoundingClientRect();
-      const rows = [];
-      for (const kid of [...grid.children].filter(shown)) {
-        const r = kid.getBoundingClientRect();
-        const line = rows.find((x) => Math.abs(x.top - r.top) <= 2);
-        if (line) line.kids.push(kid);
-        else rows.push({ top: r.top, kids: [kid] });
-      }
-      for (const { kids } of rows) {
-        const rects = kids.map((k) => k.getBoundingClientRect());
-        const span = Math.max(...rects.map((r) => r.right)) - Math.min(...rects.map((r) => r.left));
-        const names = kids.map((k) => labelOf(k.querySelector(CONTROL) ?? k)).join(" | ");
-        if (span < box.width - 2) out.push(`empty cell: ${names} use ${Math.round(span)} of ${Math.round(box.width)} px`);
-        const tops = kids.map((k) => [...k.querySelectorAll(CONTROL)].find(shown)).filter(Boolean).map((c) => c.getBoundingClientRect().top);
-        if (tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 1) out.push(`controls not level: ${names} (${tops.map((t) => Math.round(t)).join(", ")})`);
-      }
-    }
-    // «?»: right after the label, the tick box's text, the note's or the line's text; never at the far edge or on a row of its own.
-    for (const q of el.querySelectorAll(".hint-more")) {
-      if (!shown(q)) continue;
-      const slot = q.parentElement;
-      const where = labelOf(q);
-      if (!slot.matches(".label-line, .fm-check-label, .fm-note-line, .help-block > .hint-line")) {
-        out.push(`«?» outside its place: ${where} (in ${slot.className || slot.tagName})`);
-        continue;
-      }
-      const before = q.previousElementSibling ?? null;
-      const text = before ? [...before.getClientRects()].at(-1) : null;
-      const r = q.getBoundingClientRect();
-      if (text && (r.left - text.right > 12 || r.left < text.right - 2 || r.bottom < text.top || r.top > text.bottom)) out.push(`«?» away from its text: ${where} (${Math.round(r.left - text.right)} px)`);
-    }
-    // A hint does not say again what the placeholder shows.
-    const plain = (s) => s.toLowerCase().replace(/[…."«»“”]/g, "").replace(/^(e\.?g\.?|es\.?|ad esempio|for example|per esempio)\s+/, "").trim();
-    for (const c of el.querySelectorAll("[placeholder]")) {
-      if (!shown(c) || !c.placeholder.trim()) continue;
-      const p = plain(c.placeholder);
-      if (p.length < 3) continue;
-      const ids = (c.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
-      const hints = [...ids.map((id) => document.getElementById(id)), ...(c.closest("label")?.querySelectorAll(":scope > .hint") ?? [])].filter(shown).map((n) => n.textContent.toLowerCase());
-      if (hints.some((t) => t.includes(p))) out.push(`hint repeats the placeholder «${c.placeholder}»: ${labelOf(c)}`);
-    }
-    return out;
-  });
 
 const categories = (dialog) => dialog.getByRole("tablist", { name: "Settings categories" });
 
@@ -146,6 +94,41 @@ test.describe("the form pattern on the widget and assistant editors", () => {
       }
     });
   }
+});
+
+// The fields that show only after a choice: optional ones say so, the ones a value is needed for are required while
+// shown, and not while hidden (the browser could not point at them).
+test("the widget editor's fields shown on a choice: «(optional)» or required while shown", async ({ page }) => {
+  await signIn(page);
+  await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
+  const dialog = page.locator("dialog[open]");
+  const tab = (name) => categories(dialog).getByRole("tab", { name: new RegExp(`^${name}`) }).click();
+  const panel = dialog.locator(".sf-panel:visible");
+  const unfold = async () => {
+    for (const fold of await panel.locator("details.fm-more:not([open])").all()) await fold.locator("summary").click();
+  };
+  await tab("General");
+  await dialog.getByLabel("Who can use the assistant").selectOption("signed-in");
+  expect(await audit(panel, { only: "fields" }), "General, signed in only").toEqual([]);
+  await tab("Appearance");
+  await unfold();
+  const fontNames = dialog.getByLabel("Font names");
+  await expect(fontNames).toBeHidden();
+  expect(await fontNames.evaluate((i) => i.required)).toBe(false);
+  await dialog.getByLabel("Font", { exact: true }).selectOption("custom");
+  expect(await fontNames.evaluate((i) => i.required)).toBe(true);
+  expect(await audit(panel, { only: "fields" }), "Appearance, a font of one's own").toEqual([]);
+  await tab("Texts for visitors");
+  await dialog.getByLabel("Ask visitors to confirm they have read the privacy notice").check();
+  await dialog.getByRole("button", { name: "Add a language", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add link", exact: true }).click();
+  const language = dialog.getByLabel("Language", { exact: true });
+  expect(await language.evaluate((i) => i.required)).toBe(true);
+  for (const name of ["Label", "Address"]) expect(await dialog.getByRole("textbox", { name, exact: true }).evaluate((i) => i.required), name).toBe(true);
+  expect(await audit(panel, { only: "fields" }), "Texts, with a language and a link").toEqual([]);
+  // Switched off, the language row is hidden and no longer required.
+  await dialog.getByLabel("Ask visitors to confirm they have read the privacy notice").uncheck();
+  expect(await language.evaluate((i) => i.required)).toBe(false);
 });
 
 // In English and in Italian, whose labels are longer (the row wrapped there first).

@@ -495,6 +495,13 @@ const localeSelect = (current) => choice([["", tx("Browser language")], ...inter
 
 let hintIds = 0;
 
+/** A group whose fields may all be left empty, as its line says (no «(optional)» on each). */
+function optionalGroup(title, line, ...content) {
+  const el = group(title, line, ...content);
+  el.dataset.allOptional = "";
+  return el;
+}
+
 /**
  * Fields side by side under one name (lib/form.js: a fieldset.fm-group with its legend and a row), with one hint for
  * both, read with each of them.
@@ -531,8 +538,9 @@ function privacyAckEditor(initial) {
   const rows = h("div", { class: "link-rows" });
   const add = h("button", { type: "button", class: "btn", text: tx("Add a language") });
   const row = (lang = "", text = "") => {
-    const code = h("input", { value: lang, maxlength: 35, placeholder: tx("Language, e.g. it"), "aria-label": tx("Language") });
-    const body = h("textarea", { value: text, maxlength: 500, rows: 2, placeholder: tx("I have read the [privacy notice]"), "aria-label": tx("Text") });
+    // A row needs its language while the acknowledgement is on (syncShown); its text may stay empty (the built-in one).
+    const code = h("input", { value: lang, maxlength: 35, placeholder: tx("e.g. it"), "aria-label": tx("Language"), required: enabled.checked });
+    const body = h("textarea", { value: text, maxlength: 500, rows: 2, placeholder: tx("I have read the [privacy notice]"), "aria-label": tx("Text (optional)") });
     // Named after its place in the API, and labelled with its language in error messages.
     const sync = () => {
       const lang = languageOf(code.value);
@@ -592,10 +600,14 @@ function privacyAckEditor(initial) {
     rows,
     h("div", { class: "row" }, add),
     textsHint,
-    narrow(field(tx("Ask again after (days)"), reask, tx("Empty: only when the notice address or the text changes."))),
+    narrow(field(tx("Ask again after (optional)"), unit(reask, tx("days")), tx("Empty: only when the notice address or the text changes."))),
     alsoBefore,
   );
-  const syncShown = () => (details.hidden = !enabled.checked);
+  const syncShown = () => {
+    details.hidden = !enabled.checked;
+    // Hidden, a row's language cannot be pointed at: required only while shown.
+    for (const r of rows.children) r.ackCode.required = enabled.checked;
+  };
   enabled.addEventListener("change", syncShown);
   syncShown();
   return {
@@ -659,8 +671,8 @@ function linksEditor(initial, { language = null, hint = tx("Up to 6, e.g. your h
   };
   const row = (l = {}) => {
     const named = (i) => ({ "aria-labelledby": heads[i].id });
-    const label = h("input", { value: l.label ?? "", maxlength: 60, placeholder: tx("e.g. Contacts"), ...named(0), dir: "auto", lang: language ?? undefined });
-    const url = h("input", { type: "url", value: l.url ?? "", placeholder: "https://…", ...named(1) });
+    const label = h("input", { value: l.label ?? "", maxlength: 60, placeholder: tx("e.g. Contacts"), ...named(0), dir: "auto", lang: language ?? undefined, required: true });
+    const url = h("input", { type: "url", value: l.url ?? "", placeholder: "https://…", ...named(1), required: true });
     const description = h("input", { value: l.description ?? "", maxlength: 140, placeholder: tx("e.g. Phone numbers and e-mail of the offices"), ...named(2), dir: "auto", lang: language ?? undefined });
     const icon = choice(LINK_ICONS(), l.icon ?? "");
     icon.setAttribute("aria-labelledby", heads[3].id);
@@ -993,7 +1005,7 @@ function widgetLook(f, t, assistantsList) {
     /** The rest of the button, rarely changed: its size, its shape, a moving picture. */
     buttonMore: [row(field(tx("Button size"), f.launcherSize), shapeField), movingField],
     /** The button's text and when it shows. */
-    label: [row(field(tx("Button text"), f.launcherLabel, labelHelp), labelModeField)],
+    label: [row(field(tx("Button text (optional)"), f.launcherLabel, labelHelp), labelModeField)],
     /** The chat's own pictures: header, answers, start screen. */
     images: [headerField, messageField, welcomeField],
     /** The live preview of the button and the header; min-width 0 keeps it to its column (nothing in it widens the column). */
@@ -1135,7 +1147,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     accent: h("input", { type: "color", value: t.accentColor ?? "#2563eb" }),
     mode: choice(Object.entries(THEMES()), t.mode ?? "auto"),
     position: choice([["bottom-right", tx("Bottom right")], ["bottom-left", tx("Bottom left")]], t.position ?? "bottom-right"),
-    radius: h("input", { type: "number", min: 0, max: 24, value: String(t.radius ?? 16) }),
+    radius: h("input", { type: "number", min: 0, max: 24, value: String(t.radius ?? 16), required: true }),
     font: choice(
       [
         ["", tx("As in the style")],
@@ -1179,7 +1191,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     icon: choice([...BUILT_IN_ICONS(), ["brand", tx("Organization logo")], ["url", tx("Image at an address")]], iconChoice(t)),
     launcherShape: choice([AS_STYLE(), ["circle", tx("Round")], ["square", tx("Square")]], t.launcherShape ?? ""),
     iconUrl: h("input", { type: "url", value: t.iconUrl ?? "", placeholder: "https://…/logo.svg" }),
-    launcherLabel: h("input", { value: t.launcherLabel ?? "", maxlength: 40, placeholder: tx("none (icon only)") }),
+    launcherLabel: h("input", { value: t.launcherLabel ?? "", maxlength: 40 }),
     launcherStyle: choice(
       [
         ["", tx("Round or pill")],
@@ -1196,22 +1208,22 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     headerIconUrl: h("input", { type: "url", value: t.headerIconUrl ?? "", placeholder: "https://…/mark.svg" }),
     messageIconUrl: h("input", { type: "url", value: t.messageIconUrl ?? "", placeholder: "https://…/mark-64.png" }),
     welcomeImageUrl: h("input", { type: "url", value: t.welcomeImageUrl ?? "", placeholder: "https://…/welcome-320.png" }),
-    teaser: h("input", { value: t.teaser ?? "", maxlength: 140, placeholder: tx("none") }),
-    teaserDelay: h("input", { type: "number", min: 0, max: 120, value: String(t.teaserDelay ?? 8) }),
+    teaser: h("input", { value: t.teaser ?? "", maxlength: 140 }),
+    teaserDelay: h("input", { type: "number", min: 0, max: 120, value: String(t.teaserDelay ?? 8), required: true }),
     teaserMode: choice([["", tx("Once per visit")], ["rotate", tx("With the suggested questions")]], t.teaserMode === "rotate" ? "rotate" : ""),
     // Absent: on for a picture button (1.0.52), off for the others.
     teaserOnHover: h("input", { type: "checkbox", checked: t.teaserOnHover ?? PICTURES.includes(t.launcherStyle) }),
     teaserPlacement: choice([["", tx("Above the button")], ["beside", tx("Beside the button")]], t.teaserPlacement === "beside" ? "beside" : ""),
     teaserClosable: h("input", { type: "checkbox", checked: t.teaserClosable !== false }),
-    zIndex: h("input", { type: "number", min: 0, max: 2147483647, value: t.zIndex ?? "", placeholder: tx("As in the style") }),
-    zIndexOpen: h("input", { type: "number", min: 0, max: 2147483647, value: t.zIndexOpen ?? "", placeholder: tx("As in the style") }),
-    offsetX: h("input", { type: "number", min: 0, max: 400, value: t.offsetX ?? "", placeholder: tx("As in the style") }),
-    offsetY: h("input", { type: "number", min: 0, max: 400, value: t.offsetY ?? "", placeholder: tx("As in the style") }),
-    subtitle: h("input", { value: t.subtitle ?? "", maxlength: 80, placeholder: tx("none") }),
-    intro: h("textarea", { value: t.intro ?? "", maxlength: 300, rows: 2, placeholder: tx("none") }),
+    zIndex: h("input", { type: "number", min: 0, max: 2147483647, value: t.zIndex ?? "" }),
+    zIndexOpen: h("input", { type: "number", min: 0, max: 2147483647, value: t.zIndexOpen ?? "" }),
+    offsetX: h("input", { type: "number", min: 0, max: 400, value: t.offsetX ?? "" }),
+    offsetY: h("input", { type: "number", min: 0, max: 400, value: t.offsetY ?? "" }),
+    subtitle: h("input", { value: t.subtitle ?? "", maxlength: 80 }),
+    intro: h("textarea", { value: t.intro ?? "", maxlength: 300, rows: 2 }),
     suggestionsTitle: h("input", { value: t.suggestionsTitle ?? "", maxlength: 60, placeholder: tx("Frequently asked questions") }),
     linksTitle: h("input", { value: t.linksTitle ?? "", maxlength: 60, placeholder: tx("Online services") }),
-    notice: h("input", { value: t.notice ?? "", maxlength: 200, placeholder: tx("none") }),
+    notice: h("input", { value: t.notice ?? "", maxlength: 200 }),
     noticeUrl: h("input", { type: "url", value: t.noticeUrl ?? "", placeholder: "https://…" }),
     privacyUrl: h("input", { type: "url", value: t.privacyUrl ?? "", placeholder: "https://…" }),
     links: linksEditor(t.links ?? []),
@@ -1231,7 +1243,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     history: h("input", { type: "checkbox", checked: w ? w.features.history : true }),
     storage: choice([["local", tx("In the browser")], ["session", tx("Only in the open tab")]], w?.features.storage ?? "local"),
     keep: h("input", { type: "checkbox", checked: w?.features.keep === true }),
-    keepDays: h("input", { type: "number", min: 1, max: 30, step: 1, value: w?.features.keepDays ?? 7 }),
+    keepDays: h("input", { type: "number", min: 1, max: 30, step: 1, value: w?.features.keepDays ?? 7, required: true }),
     voice: h("input", { type: "checkbox", checked: w ? w.features.voice : false }),
     attachments: h("input", { type: "checkbox", checked: w ? w.features.attachments : false }),
     attachmentsToPerson: h("input", { type: "checkbox", checked: w?.features.attachmentsToPerson === true }),
@@ -1279,8 +1291,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   helpHint();
   // The sign-in page and message matter only when the assistant is for signed-in people.
   const signIn = row(
-    field(tx("Sign-in page address"), f.signInUrl, tx("Empty: the message has no button."), tx("Where visitors who are not signed in can sign in.")),
-    field(tx("Message for visitors who are not signed in"), f.signInMessage, tx("Empty: the built-in text, in the visitor's language.")),
+    field(tx("Sign-in page address (optional)"), f.signInUrl, tx("Empty: the message has no button."), tx("Where visitors who are not signed in can sign in.")),
+    field(tx("Message for visitors who are not signed in (optional)"), f.signInMessage, tx("Empty: the built-in text, in the visitor's language.")),
   );
   const syncAccess = () => (signIn.hidden = f.access.value !== "signed-in");
   f.access.addEventListener("change", syncAccess);
@@ -1289,6 +1301,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const fontStackField = field(tx("Font names"), f.fontStack, tx("Separated by commas: letters, digits, spaces, hyphens and quotes only."));
   const syncFont = () => {
     fontStackField.hidden = f.font.value !== "custom";
+    // Hidden, it cannot be pointed at: required only for a font of one's own.
+    f.fontStack.required = f.font.value === "custom";
     f.fontStack.required = f.font.value === "custom";
   };
   f.font.addEventListener("change", syncFont);
@@ -1333,16 +1347,16 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   }
   // After "Pause and add a notice": the notice is the start screen's too, so it stays once the widget is resumed.
   const noticeStays = h("span", { class: "hint", hidden: true, text: tx("It stays visible after you resume too: remove it when you are done.") });
-  const noticeField = field(tx("Notice"), f.notice, tx("Shown at the top of the start screen, e.g. a service outage or holiday opening hours."));
+  const noticeField = field(tx("Notice (optional)"), f.notice, tx("Shown at the top of the start screen, e.g. a service outage or holiday opening hours."));
   noticeField.append(noticeStays);
   // The visitor texts of the start screen and header in the widget's language, then a tab per other language.
   const texts = widgetTexts(f, w, assistantsList, [
     narrow(field(tx("Default UI language"), f.locale, tx("The chat's language when the site does not set one, and the language of the texts below."))),
-    field(tx("Subtitle"), f.subtitle, tx("A line under the chat title, e.g. the name of your organization.")),
-    field(tx("Second message after the greeting"), f.intro, tx("Short, e.g. what the assistant can help with.")),
+    field(tx("Subtitle (optional)"), f.subtitle, tx("A line under the chat title, e.g. the name of your organization.")),
+    field(tx("Second message after the greeting (optional)"), f.intro, tx("Short, e.g. what the assistant can help with.")),
     // The built-in headings are the placeholders; when they show is said once for both.
     pair(
-      tx("Headings"),
+      tx("Headings (optional)"),
       tx("Shown only when start screen headings are on (Messages)."),
       field(tx("Heading of the suggested questions"), f.suggestionsTitle),
       field(tx("Heading of the links"), f.linksTitle),
@@ -1558,7 +1572,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
           null,
           null,
           row(field(tx("Name"), f.name), field(tx("Assistant"), f.assistantId)),
-          field(tx("Allowed websites"), f.origins, tx("One address per line."), tx("https:// is added when missing. https://*.example.com covers the subdomains. * alone allows every site: for testing only.")),
+          field(tx("Allowed websites (optional)"), f.origins, tx("One address per line."), tx("Empty: the chat shows on no site. https:// is added when missing. https://*.example.com covers the subdomains. * alone allows every site: for testing only.")),
         ),
         group(
           tx("Access"),
@@ -1578,7 +1592,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
             // Empty: the limit in Settings, as its placeholder says.
             narrow(
               field(
-                tx("Daily token budget"),
+                tx("Daily token budget (optional)"),
                 f.budget,
                 null,
                 tx("Once it reaches the limit, the widget answers only with quotes from your knowledge. The count starts again every day at {0}.", utcMidnightClock(LANG)),
@@ -1632,7 +1646,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
       intro: tx("The button that opens the chat, and the hint that invites visitors to ask."),
       content: [
         group(tx("Button"), null, ...look.button, ...look.label),
-        group(tx("Hint"), null, field(tx("Hint message"), f.teaser, tx("Invites visitors to ask, next to the button."), teaserHelp)),
+        group(tx("Hint"), null, field(tx("Hint message (optional)"), f.teaser, tx("Invites visitors to ask, next to the button."), teaserHelp)),
         advanced(
           group(tx("Button"), null, ...look.buttonMore, narrow(field(tx("Position"), f.position))),
           group(
@@ -1661,9 +1675,9 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
               tx("With focus on the widget, Esc dismisses the hint. Turned off, neither the hint nor the text beside a picture shows one; on touch screens the hint keeps it, as a finger can neither hover over it nor press Esc."),
             ),
           ),
-          group(
+          optionalGroup(
             tx("Position on the page"),
-            null,
+            tx("Empty: as in the style."),
             pair(
               tx("Distance from the window's edges"),
               tx("From 0 to 400 px, to keep the button clear of other floating buttons, such as accessibility tools or \"back to top\"."),
@@ -1753,7 +1767,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
               tx("Whoever opens the chat next does not see the previous conversation until they choose to continue it. If the chat stays open while changing page, the conversation continues."),
             ),
             field(
-              tx("New conversation after inactivity"),
+              tx("New conversation after inactivity (optional)"),
               unit(f.resumeAfterMinutes, tx("minutes")),
               tx("Then it starts afresh without asking. 0: never."),
               tx("After this time without activity, the chat opens with a new conversation."),
