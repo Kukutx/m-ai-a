@@ -21,7 +21,7 @@
 .fm-row>*>*{align-self:start}
 /* A field for a short value (GOV.UK's fixed-width inputs): one column of a row of two, so it ends where the first of
    two fields side by side ends; the whole width where they stack. */
-.fm-row.fm-narrow{grid-template-columns:repeat(auto-fill,minmax(max(14rem,calc((100% - var(--space-4)) / 2)),1fr))}
+.fm-row.fm-narrow{grid-template-columns:repeat(auto-fill,minmax(min(100%,max(14rem,calc((100% - var(--space-4)) / 2))),1fr))}
 /* A short field leading a long one (a method before its address): the first takes the width it needs. */
 .fm-row.fm-lead{grid-template-columns:minmax(0,max-content) minmax(0,1fr)}
 @media (max-width:760px){.fm-row.fm-lead{grid-template-columns:minmax(0,1fr)}}
@@ -68,7 +68,7 @@ fieldset.fm-group .fm-field{font-weight:400}
 .fm-more[open]>summary::before{margin-bottom:5px;transform:rotate(45deg)}
 .fm-more>summary:hover{color:var(--accent)}
 .fm-more>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.fm-more-body{display:grid;gap:var(--space-4);padding-top:var(--space-4);min-width:0}
+.fm-more-body{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-4);padding-top:var(--space-4);min-width:0}
 /* The section's gap spaces its fields: their own margins would add to it. */
 .fm-more-body>*{margin-block:0}
 /* A row gives back its fields' bottom margin, as outside the section. */
@@ -92,3 +92,18 @@ fieldset.fm-group .fm-field{font-weight:400}
 
 /* Model types in the model dialog: the reason a type cannot be ticked sits next to it, in the warning colour. */
 .fm-reason{color:var(--warn)}
+
+/* What is typed and what a placeholder shows read as values, not as labels: weight 400, while a label keeps 550 (Stripe,
+   Material, GOV.UK). A control inherits its label's weight otherwise (admin.css: font:inherit). */
+:is(input,select,textarea),:is(input,textarea)::placeholder{font-weight:400}
+
+/* A group of fields is as wide as the space it is in, never its widest unbreakable content (a fieldset's own minimum is
+   its content's: Bootstrap's reboot resets it the same way), so on a phone nothing in it runs past the card. */
+fieldset{min-width:0}
+
+/* From 1600 px a form in a page's card is at most two fields wide (60rem, two columns of a field's width) and starts at
+   the card's left, with its buttons under it: a settings form at GitHub, Stripe or Linear stays one readable column
+   instead of running across a wide screen. The card itself still runs to the right gutter. */
+@media (min-width:1600px){
+  .page .content .card form:not(.row,:has(table,.sf,.hours-schedule)){max-width:60rem}
+}
