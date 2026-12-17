@@ -27,6 +27,7 @@ import { CheckField, FORM_STACK } from "../../../shell/form";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { useTestSets } from "../../../testSets";
 import { AreaField, focusRefused, labelsIn, refusedOf, SelectField } from "../../../shell/formFields";
+import { QUESTION_LINES, QUESTION_LINES_MORE } from "./words";
 
 const FORM = "verify";
 const NEW = "";
@@ -212,7 +213,8 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
                   dir="auto"
                   value={question}
                   onChange={setQuestion}
-                  hint={t("One question per line: the first is shown, the others are more ways visitors ask it.")}
+                  hint={t(QUESTION_LINES)}
+                  more={t(QUESTION_LINES_MORE)}
                   refused={refused}
                 />
                 <p role="status" className="flex items-start gap-2 text-sm font-medium not-empty:mt-3">

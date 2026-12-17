@@ -281,7 +281,7 @@ test.describe("Knowledge, computer", () => {
       await openKnowledge(page);
       const row = sourceRow(page, "E2E answers");
       await row.getByRole("button", { name: "Answers", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "E2E answers · verified answers" });
+      const dialog = page.getByRole("dialog", { name: "E2E answers", exact: true });
       await expect(dialog.getByText("A visitor's words", { exact: true })).toBeVisible();
 
       // Add one.
@@ -289,7 +289,7 @@ test.describe("Knowledge, computer", () => {
       await expect(dialog.getByLabel("Question")).toBeFocused();
       await dialog.getByLabel("Question").fill("When is the e2e office open?\nE2E opening hours");
       await dialog.getByLabel("Answer", { exact: true }).fill("From nine to five.");
-      await dialog.getByRole("button", { name: "Save answer" }).click();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog.getByText("Saved.")).toBeVisible();
       await expect(dialog.getByRole("button", { name: "Edit the answer to When is the e2e office open?" })).toBeFocused();
       await expect(dialog.getByText("Also asked as: E2E opening hours")).toBeVisible();
@@ -301,7 +301,7 @@ test.describe("Knowledge, computer", () => {
       await dialog.getByLabel("Question").fill("How do I correct my tax code?");
       await expect(dialog.getByText(mark, { exact: false })).toHaveCount(0);
       await expectScreenOk(page);
-      await dialog.getByRole("button", { name: "Save answer" }).click();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog.getByText("A visitor's words", { exact: true })).toHaveCount(0);
 
       // Delete one: asked first.
@@ -338,13 +338,13 @@ test.describe("Knowledge, computer", () => {
     try {
       await openKnowledge(page);
       await sourceRow(page, "E2E answer overtaken").getByRole("button", { name: "Answers", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "E2E answer overtaken · verified answers" });
+      const dialog = page.getByRole("dialog", { name: "E2E answer overtaken", exact: true });
       await dialog.getByRole("button", { name: "Edit the answer to When is the e2e desk open?" }).click();
       await dialog.getByLabel("Answer", { exact: true }).fill("From nine to one, Monday to Friday.");
       // Someone else adds a wording through the API meanwhile; the editor still holds the revision it read.
       const other = await admin(request, "PUT", `/sources/${s.id}/answers`, { id: saved.id, question: "When is the e2e desk open?\nE2E desk hours", answer: "Mornings." });
       expect(other.revision).toBe(saved.revision + 1);
-      await dialog.getByRole("button", { name: "Save answer" }).click();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog.getByText("Someone else saved a change meanwhile, so this was not saved.", { exact: false })).toBeVisible();
       await expect(dialog.getByLabel("Answer", { exact: true })).toHaveValue("From nine to one, Monday to Friday.");
       // Reloading takes the other's wording and keeps this person's answer; then the save goes through.
@@ -352,7 +352,7 @@ test.describe("Knowledge, computer", () => {
       await expect(dialog.getByText("Reloaded as saved by the other person, with your changes kept.", { exact: false })).toBeVisible();
       await expect(dialog.getByLabel("Question")).toHaveValue("When is the e2e desk open?\nE2E desk hours");
       await expect(dialog.getByLabel("Answer", { exact: true })).toHaveValue("From nine to one, Monday to Friday.");
-      await dialog.getByRole("button", { name: "Save answer" }).click();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog.getByText("Saved.")).toBeVisible();
       expect(await admin(request, "GET", `/sources/${s.id}/answers`)).toEqual([
         expect.objectContaining({ id: saved.id, question: "When is the e2e desk open?\nE2E desk hours", answer: "From nine to one, Monday to Friday.", revision: other.revision + 1 }),
@@ -381,7 +381,7 @@ test.describe("Knowledge, computer", () => {
       );
       await openKnowledge(page);
       await sourceRow(page, "E2E stops midway").getByRole("button", { name: "Answers", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "E2E stops midway · verified answers" });
+      const dialog = page.getByRole("dialog", { name: "E2E stops midway", exact: true });
       await dialog.locator('input[type="file"]').setInputFiles(file);
       // 1002 rows take some seconds.
       await expect(dialog.getByText("1,000 rows saved, then the import stopped. Import the same file again to finish", { exact: false })).toBeVisible({ timeout: 60_000 });
@@ -493,7 +493,7 @@ test.describe("Knowledge, computer", () => {
       await expect(page.getByRole("button", { name: "Add knowledge" })).toHaveCount(0);
       await expect(sourceRow(page, "Getting started (demo)").getByRole("button", { name: "Sync" })).toHaveCount(0);
       await sourceRow(page, "E2E read only").getByRole("button", { name: "Answers", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "E2E read only · verified answers" });
+      const dialog = page.getByRole("dialog", { name: "E2E read only", exact: true });
       await expect(dialog.getByText("Read-only question?")).toBeVisible();
       await expect(dialog.getByRole("button", { name: "Export CSV" })).toBeEnabled();
       await expect(dialog.getByRole("button", { name: "Add an answer" })).toHaveCount(0);
