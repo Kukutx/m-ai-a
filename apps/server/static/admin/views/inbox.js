@@ -367,7 +367,7 @@ export async function inbox(main) {
         href: `#/inbox?${new URLSearchParams({ tab: view.id, ...(w.id === site ? {} : { site: w.id }), ...(assistant ? { assistant } : {}), ...(q ? { q } : {}) })}`,
         "aria-current": w.id === site ? "true" : "false",
         "data-site": w.id,
-        title: w.id === site ? tx("Show every channel") : tx("Only {0}", w.name),
+        title: w.id === site ? `${w.name} · ${tx("Show every channel")}` : tx("Only {0}", w.name),
       },
       kindMark(w),
       h("span", { class: "ib-view-name", dir: "auto", text: w.name }),
@@ -707,7 +707,11 @@ export async function inbox(main) {
         last.classList.add("ib-off");
         over.unshift(last);
       }
-    } else delete moreSites.dataset.bar;
+    } else if (moreSites.dataset.bar) {
+      // Back in the column: open again while the channel chosen is behind it, as when the page was drawn.
+      delete moreSites.dataset.bar;
+      moreSites.open = chans.open;
+    }
     const byId = new Map(widgets.map((w) => [w.id, w]));
     const next = [...over.map((a) => byId.get(a.dataset.site)).filter(Boolean), ...chans.hidden];
     // Drawn again only when it changes, so a focus inside it stays.
@@ -720,16 +724,23 @@ export async function inbox(main) {
   };
   if (moreSites) {
     typeof ResizeObserver === "function" ? new ResizeObserver(() => fitBar()).observe(rail) : requestAnimationFrame(fitBar);
-    // The list under the bar closes with Escape or a click elsewhere on the page.
-    moreSites.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && moreSites.open && moreSites.dataset.bar) {
-        moreSites.open = false;
-        moreSites.querySelector("summary").focus();
-      }
+    // The list under the bar closes when the focus leaves it (it would hide what the focus went to), with a click
+    // elsewhere, and with Escape from anywhere on the page: the focus goes back to «More channels» only from inside it.
+    const dropped = () => moreSites.open && moreSites.dataset.bar;
+    moreSites.addEventListener("focusout", (e) => {
+      if (dropped() && e.relatedTarget instanceof Node && !moreSites.contains(e.relatedTarget)) moreSites.open = false;
     });
     main.addEventListener("click", (e) => {
-      if (moreSites.open && moreSites.dataset.bar && !moreSites.contains(e.target)) moreSites.open = false;
+      if (dropped() && !moreSites.contains(e.target)) moreSites.open = false;
     });
+    const onEscape = (e) => {
+      if (!moreSites.isConnected) return document.removeEventListener("keydown", onEscape);
+      if (e.key !== "Escape" || e.defaultPrevented || !dropped()) return;
+      const inside = moreSites.contains(document.activeElement);
+      moreSites.open = false;
+      if (inside) moreSites.querySelector("summary").focus();
+    };
+    document.addEventListener("keydown", onEscape);
   }
 
   let conv = null;
@@ -1180,8 +1191,11 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const asker = provider ? personText(state.channel, from) : subjectText(state);
   // A channel's address (a number, a username) when the name shown is not it.
   const address = provider && !asker.includes(personAddress(state.channel)) ? personAddress(state.channel) : null;
-  const why = [waitState(state), state?.handoffReason ? maskedText(state.handoffReason) : null].filter(Boolean).join(" · ");
-  const whyLine = why ? h("div", { class: "ib-head-why", dir: "auto", text: why }) : null;
+  // The wait, then the reason in its own direction (an Arabic reason starts at the right and is cut at its end).
+  const wait = waitState(state);
+  const waitPart = wait ? h("span", { class: "ib-head-wait", text: wait }) : null;
+  const reasonPart = state?.handoffReason ? h("span", { class: "ib-head-reason", dir: "auto", text: maskedText(state.handoffReason) }) : null;
+  const whyLine = waitPart || reasonPart ? h("div", { class: "ib-head-why" }, waitPart, waitPart && reasonPart ? " " : null, reasonPart) : null;
   const person = h("span", { class: "ib-head-person", text: asker });
   // The channel's mark goes with its name, as in the rows, held to its first word when the line wraps.
   const fromPart = from ? h("span", { class: "ib-head-from" }, h("span", { class: "ib-nowrap" }, siteDot(state.widgetId), from.split(" ")[0]), from.includes(" ") ? from.slice(from.indexOf(" ")) : null) : null;
@@ -1421,7 +1435,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // «Show all» only when the person, where from or the reason is cut (or all are shown whole after a click), measured
   // again when the width changes.
   const cut = (el) => !!el && el.scrollWidth > el.clientWidth + 1;
-  const measureWhy = () => (whyAll.hidden = !lines.classList.contains("open") && ![person, fromPart, whyLine].some(cut));
+  const measureWhy = () => (whyAll.hidden = !lines.classList.contains("open") && ![person, fromPart, waitPart, reasonPart].some(cut));
   typeof ResizeObserver === "function" ? new ResizeObserver(measureWhy).observe(lines) : requestAnimationFrame(measureWhy);
   await draw();
   // A page still being prepared opens at its top: its newest message is brought into view once it shows.

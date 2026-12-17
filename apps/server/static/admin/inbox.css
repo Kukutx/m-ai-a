@@ -144,10 +144,15 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-head-meta>.ib-head-person{flex:none;max-width:100%;color:var(--fg)}
 .ib-head-person:not(:last-child)::after{content:"\00a0\00b7";color:var(--muted)}
 .ib-head-from .ib-dot{display:inline-block;margin-inline-end:6px;vertical-align:.05em}
-.ib-head-why{font-size:.78125rem;line-height:1.45;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* The wait whole, then the reason in its own direction, cut at its end. */
+.ib-head-why{display:flex;gap:.3em;font-size:.78125rem;line-height:1.45;color:var(--muted);white-space:nowrap;min-width:0}
+.ib-head-why>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ib-head-why>.ib-head-wait{flex:none;max-width:100%}
+.ib-head-wait:not(:last-child)::after{content:"\00a0\00b7"}
 .ib-head-lines.open .ib-head-meta{display:block;white-space:normal;overflow-wrap:anywhere}
 .ib-head-lines.open .ib-head-meta>span{overflow:visible}
-.ib-head-lines.open .ib-head-why{white-space:normal;overflow-wrap:anywhere}
+.ib-head-lines.open .ib-head-why{display:block;white-space:normal;overflow-wrap:anywhere}
+.ib-head-lines.open .ib-head-why>span{overflow:visible}
 .ib-head-all{font-size:.78125rem;white-space:nowrap}
 .ib-contact{font-size:.78125rem;margin-top:4px;padding:5px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn) 9%,var(--panel));overflow-wrap:anywhere}
 /* The buttons side by side beside the title as long as the title keeps 12em; narrower, they stack, down to the widest
@@ -276,6 +281,8 @@ main:has(>.page.ib-page){padding-bottom:16px}
   /* The channels in two rows at most (fitBar in views/inbox.js); the others in a list that opens under «More channels». */
   .ib-sites>.ib-views{display:contents}
   .ib-site.ib-off{display:none}
+  /* A long name gives way, whole in its tip, so the bar's two rows hold more channels. */
+  .ib-sites>.ib-views>.ib-site{max-width:20rem}
   /* The list hangs under the bar, at its right edge, so it never runs past the Inbox's box. */
   .ib-rail{position:relative}
   .ib-more>summary{white-space:nowrap;font-size:inherit;padding:6px 10px}

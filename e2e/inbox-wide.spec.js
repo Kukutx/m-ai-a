@@ -686,14 +686,30 @@ test("from 901 to 1180 px the channels take two rows of the bar at most, the oth
   expect(bar.inBar.length + behind.length).toBe(all.length);
   const waitingBehind = await more.locator(".ib-views > .ib-site .ib-count").count();
   if (waitingBehind) await expect(more.locator("summary .ib-more-wait")).toHaveText(/· \d+ waiting$/);
-  // A list that opens under it, over the page, and closes with Escape.
-  await more.locator("summary").click();
+  // A list that opens under it, over the page. Escape from inside it closes it and gives the focus back to «More
+  // channels».
+  const summary = more.locator("summary");
+  await summary.click();
   const list = more.locator(".ib-views");
   await expect(list).toBeVisible();
-  const [s, l] = [await more.locator("summary").boundingBox(), await list.boundingBox()];
+  const [s, l] = [await summary.boundingBox(), await list.boundingBox()];
   expect(l.y).toBeGreaterThanOrEqual(s.y + s.height - 1);
+  await list.locator(".ib-site").first().focus();
   await page.keyboard.press("Escape");
   await expect(list).toBeHidden();
+  await expect(summary).toBeFocused();
+  // The focus leaving it closes it: what it covers never takes the focus hidden under it.
+  await summary.click();
+  await list.locator(".ib-site").last().focus();
+  await page.keyboard.press("Tab");
+  await expect(list).toBeHidden();
+  // Open with the focus elsewhere, Escape closes it and leaves the focus where it was.
+  await summary.click();
+  await page.evaluate(() => document.activeElement.blur());
+  await expect(list).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(summary).not.toBeFocused();
   // The messages and the reply box keep their room: Send in sight, the thread not squeezed.
   const room = await shown.locator(".ib-pane").evaluate((pane) => ({
     send: pane.querySelector('.ib-tools [type="submit"]').getBoundingClientRect().bottom <= innerHeight,
@@ -701,4 +717,76 @@ test("from 901 to 1180 px the channels take two rows of the bar at most, the oth
   }));
   expect(room.send).toBe(true);
   expect(room.thread).toBeGreaterThanOrEqual(60);
+});
+
+test("in the bar a long channel name gives way, whole in its tip, so the next channel still fits beside it", async ({ page }) => {
+  // Thirty requests waiting put the channel with the long name first.
+  const long = made.widgets[10];
+  const ids = [];
+  for (let i = 0; i < 30; i++) ids.push(await oneRequest(long, (i + 1) * 1000, `Richiesta ${i + 1}`));
+  try {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await signIn(page);
+    const shown = await inboxAt(page, "#/inbox?tab=waiting");
+    const first = shown.locator(".ib-sites > .ib-views > .ib-site").first();
+    await expect(first).toHaveAttribute("data-site", long.id);
+    await expect(first).toHaveAttribute("title", `Only ${long.name}`);
+    const m = await first.evaluate((a) => {
+      const name = a.querySelector(".ib-view-name");
+      return {
+        width: a.getBoundingClientRect().width,
+        rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+        cut: name.scrollWidth > name.clientWidth + 1,
+        sameRow: Math.abs(a.nextElementSibling.getBoundingClientRect().top - a.getBoundingClientRect().top) < 4,
+      };
+    });
+    expect(m.width).toBeLessThanOrEqual(20 * m.rem + 1);
+    expect(m).toMatchObject({ cut: true, sameRow: true });
+  } finally {
+    await drop(ids);
+  }
+});
+
+test("across 1180 px and back, «More channels» opened for the channel chosen behind it is open again", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page);
+  const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[10].id}`);
+  const more = shown.locator(".ib-sites details.ib-more");
+  await expect(more).toHaveAttribute("open", "");
+  // Half the screen: a bar, its list closed.
+  await page.setViewportSize({ width: 960, height: 1080 });
+  await expect(more).not.toHaveAttribute("open", /.*/);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await expect(more).toHaveAttribute("open", "");
+});
+
+test("the header's reason in its own direction, its first words in sight; «Show all» as soon as anything on the two lines is cut", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signIn(page, { lang: "it" });
+  const reason = "يريد الشخص تجديد بطاقة الهوية لابنه المقيم في الخارج ويسأل عن الموعد في المكتب وعن الوثائق المطلوبة والرسوم وأوقات العمل";
+  const rtl = await oneRequest(made.widgets[0], 20 * MIN, "أريد تجديد بطاقة الهوية", { handoff_reason: reason });
+  // A short title and no reason, on the channel with the long name: only where from is cut.
+  const longFrom = await oneRequest(made.widgets[10], 21 * MIN, "Orari");
+  try {
+    let shown = await inboxAt(page, `#/inbox?tab=waiting&c=${rtl}`);
+    const r = await shown.locator(".ib-head-reason").evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const range = document.createRange();
+      range.setStart(el.firstChild, 0);
+      range.setEnd(el.firstChild, el.firstChild.data.indexOf(" "));
+      const word = range.getBoundingClientRect();
+      return { dir: getComputedStyle(el).direction, cut: el.scrollWidth > el.clientWidth + 1, firstInSight: word.width > 0 && word.left >= box.left - 1 && word.right <= box.right + 1 };
+    });
+    expect(r).toEqual({ dir: "rtl", cut: true, firstInSight: true });
+    await expect(shown.locator(".ib-head-all")).toBeVisible();
+    shown = await inboxAt(page, `#/inbox?tab=waiting&c=${longFrom}`);
+    const cut = await shown.locator(".ib-head-lines").evaluate((lines) => {
+      const over = (el) => el.scrollWidth > el.clientWidth + 1;
+      return { from: over(lines.querySelector(".ib-head-from")), why: [...lines.querySelectorAll(".ib-head-why > span")].some(over) };
+    });
+    expect(cut).toEqual({ from: true, why: false });
+    await expect(shown.locator(".ib-head-all")).toBeVisible();
+  } finally {
+    await drop([rtl, longFrom]);
+  }
 });

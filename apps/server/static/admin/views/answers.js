@@ -262,7 +262,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
     question: h("textarea", { name: "question", value: question, rows: 2, required: true, maxlength: MAX_QUESTION, dir: "auto" }),
     answer: h("textarea", { name: "answer", value: answer, rows: 8, required: true, maxlength: MAX_ANSWER, dir: "auto", placeholder: tx("The answer, as the assistant should give it. Markdown is fine.") }),
   };
-  // A visitor's words stay marked until the first line is rewritten: not offered as a suggested question until then.
+  // A person's words stay marked until the first line is rewritten: not offered as a suggested question until then.
   const asked = firstQuestion(question);
   const visitorsWords = (q) => fromVisitor && firstQuestion(q) === asked;
   const stillAsked = () => visitorsWords(f.question.value);
