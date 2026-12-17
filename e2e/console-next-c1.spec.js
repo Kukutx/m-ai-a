@@ -681,7 +681,7 @@ test.describe("Insights in the new console", () => {
       const suiteDialog = page.getByRole("dialog", { name: "Add to a test set" });
       await suiteDialog.getByRole("combobox", { name: "Test set" }).selectOption({ label: suiteName });
       await expect(suiteDialog.getByRole("textbox", { name: "Question" })).toHaveValue(question);
-      const must = suiteDialog.getByRole("textbox", { name: "Must include" });
+      const must = suiteDialog.getByRole("textbox", { name: "In the answer (optional)", exact: true });
       await must.fill("Sunday\n\nopening hours");
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Keep editing" }).click();

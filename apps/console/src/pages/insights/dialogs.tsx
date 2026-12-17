@@ -112,7 +112,9 @@ export function AddToTestSetDialog({ question, assistant, onAdded, onClose }: { 
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("Add to a test set")}</DialogTitle>
-          <DialogDescription>{t("The question becomes a case of the test set: each run asks it again and checks the answer.")}</DialogDescription>
+          {/* Three lines on a phone at large text, not four: with the field's short label, every field and hint is in
+              sight above the footer as the window opens. */}
+          <DialogDescription>{t("Each run of the test set asks the question again and checks the answer.")}</DialogDescription>
         </DialogHeader>
         {suites.isPending ? (
           <Skeleton className="h-40 w-full" />

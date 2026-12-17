@@ -74,7 +74,7 @@
   "Update": "Aggiorna",
   "Write": "Scrivi",
   "No questions in this period.": "Nessuna domanda in questo periodo.",
-  "The question becomes a case of the test set: each run asks it again and checks the answer.": "La domanda diventa un caso della serie di test: ogni esecuzione la ripropone e controlla la risposta.",
+  "Each run of the test set asks the question again and checks the answer.": "Ogni esecuzione della serie di test ripropone la domanda e controlla la risposta.",
   "The test sets could not be loaded": "Non è stato possibile caricare le serie di test",
   "There is no test set yet.": "Non c'è ancora nessuna serie di test.",
   "Create one in Quality tests": "Creane una in Test di qualità",
