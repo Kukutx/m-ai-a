@@ -115,8 +115,8 @@ export function SignInStep({
         {askTenant ? (
           <Field>
             <FieldLabel variant="strong" htmlFor="signin-tenant">{t("Organization")}</FieldLabel>
-            <Input id="signin-tenant" name="tenant" autoComplete="organization" inputSize="lg" required />
-            <FieldDescription>{t("Your account is in more than one organization: write the one to sign in to.")}</FieldDescription>
+            <Input id="signin-tenant" name="tenant" autoComplete="organization" inputSize="lg" required aria-describedby="signin-tenant-hint" />
+            <FieldDescription id="signin-tenant-hint">{t("Your account is in more than one organization: write the one to sign in to.")}</FieldDescription>
           </Field>
         ) : null}
         <Button wrap type="submit" size="xl" className="w-full" disabled={busy === "password"}>

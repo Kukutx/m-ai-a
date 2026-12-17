@@ -226,6 +226,8 @@ function PasswordStep({
   const { t } = useI18n();
   const { busy, error, setError, run } = useSubmit();
   const [askTenant, setAskTenant] = React.useState(methods.sso.tenantRequired);
+  // The server asked which organization: the field that appears says why, and gets the focus (not the password's).
+  const toTenant = React.useRef(false);
   const [showPassword, setShowPassword] = React.useState(false);
   const passwordOn = methods.password.enabled;
 
@@ -237,15 +239,18 @@ function PasswordStep({
       async () => onAnswer(await api<SignInStep>("/auth/password", { method: "POST", body: { email: String(f.get("email") ?? ""), password: String(f.get("password") ?? ""), ...(tenant ? { tenant } : {}) } })),
       (err) => {
         if (err instanceof ApiError && err.reason === "tenant_required") {
+          // Said once, by the field's own line: no message above the form repeating it.
           setAskTenant(true);
-          setError(t("Your account is in more than one organization: write the one to sign in to."));
+          toTenant.current = true;
           return true;
         }
         return false;
       },
     ).then((ok) => {
       // Back to the field to correct, its text selected, instead of the top of the page.
-      if (!ok) requestAnimationFrame(() => refocus(tenant || !askTenant ? "signin-password" : "signin-tenant"));
+      const tenantNext = toTenant.current || (askTenant && !tenant);
+      toTenant.current = false;
+      if (!ok) requestAnimationFrame(() => refocus(tenantNext ? "signin-tenant" : "signin-password"));
     });
   };
 
@@ -291,8 +296,8 @@ function PasswordStep({
               {askTenant ? (
                 <Field>
                   <FieldLabel htmlFor="signin-tenant">{t("Organization")}</FieldLabel>
-                  <Input id="signin-tenant" name="tenant" autoComplete="organization" required />
-                  <FieldDescription>{t("Your account is in more than one organization: write the one to sign in to.")}</FieldDescription>
+                  <Input id="signin-tenant" name="tenant" autoComplete="organization" required aria-describedby="signin-tenant-hint" />
+                  <FieldDescription id="signin-tenant-hint">{t("Your account is in more than one organization: write the one to sign in to.")}</FieldDescription>
                 </Field>
               ) : null}
               <FormError message={error} />
