@@ -37,7 +37,9 @@ export function waitState(c) {
     const ends = c.handoffExpiresAt ? tx("ends at {0} if nobody joins", new Date(c.handoffExpiresAt).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" })) : null;
     return [tx("waiting for {0}", fmtElapsed(Date.now() - Date.parse(waitedSince(c)))), ends].filter(Boolean).join(" · ");
   }
-  return [endedText(c), waitedText(c)].filter(Boolean).join(" · ");
+  // Taken over (1.0.55): who handles it, before how long the person waited.
+  const by = c.mode === "human" ? (c.assignee?.name ? tx("handled by {0}", c.assignee.name) : tx("handled by someone on the team")) : null;
+  return [by, endedText(c), waitedText(c)].filter(Boolean).join(" · ");
 }
 /** Periods of the "Last activity" filter, in days (1 = since midnight). */
 const PERIODS = () => [["", tx("Any time")], ["1", tx("Today")], ["7", tx("Last 7 days")], ["30", tx("Last 30 days")]];
