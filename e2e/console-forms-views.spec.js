@@ -1,0 +1,198 @@
+// The form pattern of the classic console (docs/console-form-pattern.md) on the widget and assistant editors, as in
+// console-forms.spec.js: in every category the basics first and at most one «Advanced settings», closed, at its end; no
+// empty cell in a row of two fields; the controls of one row level (±1 px) on a laptop (1366) and a wide screen (2576);
+// «?» only right after the text it explains; no hint that repeats its control's placeholder. The widget list keeps each
+// row's actions on one line at 1366 px, the id cut with an ellipsis and a button that copies it. On a phone with larger
+// text the change note's label keeps one line, and after an answer the test chat's field and buttons are clear of the
+// save bar. No paid model is called: the e2e server answers the test chat itself.
+import { expect, openPage, seed, signIn, test } from "./helpers.js";
+
+const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
+const WIDTHS = [1366, 2576];
+
+/** What breaks the pattern in `root` (a dialog or a form), in words; an empty list when nothing does. */
+const audit = (root) =>
+  root.evaluate((el) => {
+    const out = [];
+    const shown = (n) => !!n && n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden";
+    const labelOf = (n) => (n.closest("label, fieldset, .fm-check")?.querySelector(".fm-label, .label-line, legend, .fm-check-text")?.textContent ?? n.getAttribute("name") ?? n.tagName).trim().slice(0, 50);
+    const CONTROL = "input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea";
+    // Rows of fields: every cell used, the controls level.
+    for (const grid of el.querySelectorAll(".two, .fm-row")) {
+      if (!shown(grid)) continue;
+      const box = grid.getBoundingClientRect();
+      const rows = [];
+      for (const kid of [...grid.children].filter(shown)) {
+        const r = kid.getBoundingClientRect();
+        const line = rows.find((x) => Math.abs(x.top - r.top) <= 2);
+        if (line) line.kids.push(kid);
+        else rows.push({ top: r.top, kids: [kid] });
+      }
+      for (const { kids } of rows) {
+        const rects = kids.map((k) => k.getBoundingClientRect());
+        const span = Math.max(...rects.map((r) => r.right)) - Math.min(...rects.map((r) => r.left));
+        const names = kids.map((k) => labelOf(k.querySelector(CONTROL) ?? k)).join(" | ");
+        if (span < box.width - 2) out.push(`empty cell: ${names} use ${Math.round(span)} of ${Math.round(box.width)} px`);
+        const tops = kids.map((k) => [...k.querySelectorAll(CONTROL)].find(shown)).filter(Boolean).map((c) => c.getBoundingClientRect().top);
+        if (tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 1) out.push(`controls not level: ${names} (${tops.map((t) => Math.round(t)).join(", ")})`);
+      }
+    }
+    // «?»: right after the label, the tick box's text, the note's or the line's text; never at the far edge or on a row of its own.
+    for (const q of el.querySelectorAll(".hint-more")) {
+      if (!shown(q)) continue;
+      const slot = q.parentElement;
+      const where = labelOf(q);
+      if (!slot.matches(".label-line, .fm-check-label, .fm-note-line, .help-block > .hint-line")) {
+        out.push(`«?» outside its place: ${where} (in ${slot.className || slot.tagName})`);
+        continue;
+      }
+      const before = q.previousElementSibling ?? null;
+      const text = before ? [...before.getClientRects()].at(-1) : null;
+      const r = q.getBoundingClientRect();
+      if (text && (r.left - text.right > 12 || r.left < text.right - 2 || r.bottom < text.top || r.top > text.bottom)) out.push(`«?» away from its text: ${where} (${Math.round(r.left - text.right)} px)`);
+    }
+    // A hint does not say again what the placeholder shows.
+    const plain = (s) => s.toLowerCase().replace(/[…."«»“”]/g, "").replace(/^(e\.?g\.?|es\.?|ad esempio|for example|per esempio)\s+/, "").trim();
+    for (const c of el.querySelectorAll("[placeholder]")) {
+      if (!shown(c) || !c.placeholder.trim()) continue;
+      const p = plain(c.placeholder);
+      if (p.length < 3) continue;
+      const ids = (c.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+      const hints = [...ids.map((id) => document.getElementById(id)), ...(c.closest("label")?.querySelectorAll(":scope > .hint") ?? [])].filter(shown).map((n) => n.textContent.toLowerCase());
+      if (hints.some((t) => t.includes(p))) out.push(`hint repeats the placeholder «${c.placeholder}»: ${labelOf(c)}`);
+    }
+    return out;
+  });
+
+const categories = (dialog) => dialog.getByRole("tablist", { name: "Settings categories" });
+
+/**
+ * Every category of the editor in `dialog`: at most one «Advanced settings», closed, with nothing after it; the pattern
+ * holds as the category opens and with that section open.
+ */
+async function everyCategory(dialog, what) {
+  const tabs = categories(dialog).getByRole("tab");
+  const count = await tabs.count();
+  expect(count).toBeGreaterThan(1);
+  for (let i = 0; i < count; i++) {
+    const tab = tabs.nth(i);
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    const name = `${what} › ${(await tab.innerText()).split("\n")[0].trim()}`;
+    const panel = dialog.getByRole("tabpanel");
+    const folds = panel.locator("details.fm-more");
+    const n = await folds.count();
+    expect.soft(n, `${name}: one «Advanced settings» at most`).toBeLessThanOrEqual(1);
+    if (n) {
+      await expect.soft(folds.first(), `${name}: «Advanced settings» closed`).not.toHaveAttribute("open", "");
+      // The basics first: no control of the category comes after the folded section.
+      const after = await folds.first().evaluate((fold) =>
+        [...fold.closest("[role=tabpanel]").querySelectorAll("input, select, textarea, button")]
+          .filter((c) => !fold.contains(c) && c.getClientRects().length && fold.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)
+          .map((c) => c.name || c.textContent.trim() || c.tagName),
+      );
+      expect.soft(after, `${name}: nothing after «Advanced settings»`).toEqual([]);
+    }
+    expect.soft(await audit(panel), `${name}, as it opens`).toEqual([]);
+    if (!n) continue;
+    for (const fold of await folds.all()) if ((await fold.getAttribute("open")) === null) await fold.locator("summary").click();
+    expect.soft(await audit(panel), `${name}, with Advanced settings open`).toEqual([]);
+  }
+}
+
+test.describe("the form pattern on the widget and assistant editors", () => {
+  for (const width of WIDTHS) {
+    test(`the widget editor, every category, at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width > 2000 ? 1440 : 768 });
+      await signIn(page);
+      await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
+      const dialog = page.locator("dialog[open]");
+      await expect(categories(dialog)).toBeVisible();
+      await everyCategory(dialog, "widget");
+    });
+
+    test(`the assistant editor, new and edited, every category, at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width > 2000 ? 1440 : 768 });
+      await signIn(page);
+      await openPage(page, "assistants");
+      for (const [open, what] of [
+        [() => page.getByRole("button", { name: "New assistant", exact: true }).first().click(), "new assistant"],
+        [() => page.locator("main tr").getByRole("button", { name: "Edit" }).first().click(), "assistant"],
+      ]) {
+        await open();
+        const dialog = page.locator("dialog[open]");
+        await expect(categories(dialog)).toBeVisible();
+        await everyCategory(dialog, what);
+        await dialog.getByRole("button", { name: "Close" }).first().click();
+        await expect(dialog).toHaveCount(0);
+      }
+    });
+  }
+});
+
+test("the widget list at 1366 px: each row's actions on one line, the id cut with an ellipsis, with its copy button", async ({ page, request }) => {
+  const listed = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const [assistant] = Array.isArray(listed) ? listed : listed.items;
+  const long = (
+    await (
+      await request.post("/v1/admin/widgets", { headers: auth(), data: { assistantId: assistant.id, name: "Portale dei servizi online con un nome lungo per la prova" } })
+    ).json()
+  ).widget;
+  try {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await signIn(page);
+    await openPage(page, "widgets");
+    const rows = page.locator("main tr[data-widget]");
+    await expect(rows).not.toHaveCount(0);
+    for (const row of await rows.all()) {
+      const id = await row.getAttribute("data-widget");
+      // One line of actions: every visible control of the cell shares its top edge.
+      const tops = await row.locator("td.row").evaluate((td) => [...new Set([...td.children].filter((c) => c.getClientRects().length).map((c) => Math.round(c.getBoundingClientRect().top)))]);
+      expect(tops, `${id}: actions on one line`).toHaveLength(1);
+      // The id on one line, whole in its tooltip.
+      const shown = row.locator(".mono.ellipsis");
+      await expect(shown).toHaveAttribute("title", id);
+      expect(await shown.evaluate((el) => el.getClientRects().length), `${id}: id on one line`).toBe(1);
+      expect(await shown.evaluate((el) => getComputedStyle(el).textOverflow)).toBe("ellipsis");
+      const name = await row.locator("strong").first().innerText();
+      await expect(row.getByRole("button", { name: `Copy the ID of ${name}` })).toBeVisible();
+    }
+    // The test page is in the row's «⋯» menu.
+    await page.locator(`main tr[data-widget="${long.id}"]`).getByRole("button", { name: /^More actions for/ }).click();
+    await expect(page.getByRole("menuitem", { name: "Try", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+  } finally {
+    await request.delete(`/v1/admin/widgets/${long.id}`, { headers: auth() });
+  }
+});
+
+// A phone with larger text (390 px wide at 125 %), as in console-revisions.spec.js.
+test.describe("the assistant editor on a phone with larger text", () => {
+  test.use({ viewport: { width: 312, height: 675 } });
+
+  test("the change note's label keeps one line; after an answer the test chat's field and buttons are above the save bar", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/admin/#/assistants");
+    await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+    await page.locator("main tr").getByRole("button", { name: "Edit" }).first().click();
+    const dialog = page.locator("dialog[open]");
+    const note = dialog.getByRole("textbox", { name: "Change note", exact: true });
+    await expect(note).toHaveAttribute("placeholder", "Optional: what changed and why");
+    const label = dialog.locator(".sf-foot .fm-label", { hasText: "Change note" });
+    expect(await label.evaluate((el) => el.getClientRects().length === 1 && el.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
+    const peek = dialog.getByRole("button", { name: "Try it", exact: true });
+    if (await peek.isVisible()) await peek.click();
+    const question = dialog.getByPlaceholder("Ask a question…");
+    await question.fill("How do I add the assistant to my website?");
+    await question.press("Enter");
+    await expect(dialog.locator(".pv-log .bubble.ai").last()).not.toContainText("Thinking…");
+    await expect(question).toBeFocused();
+    // How far the field and its buttons reach under the save bar (0 or less: clear of it).
+    const under = () =>
+      dialog.evaluate((d) => {
+        const bar = d.querySelector(".sf-foot").getBoundingClientRect().top;
+        return Math.max(...[...d.querySelectorAll(".pv textarea, .pv button")].filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect().bottom - bar));
+      });
+    await expect.poll(under).toBeLessThanOrEqual(0);
+  });
+});

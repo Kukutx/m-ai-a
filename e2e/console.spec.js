@@ -843,7 +843,7 @@ test("names the floor for answers without an AI model on its own in the version 
   const floor = page.locator("dialog[open]").getByRole("combobox", { name: "Answers without an AI model" });
   // In Knowledge, folded while it is the server's setting.
   await openCategory(page, "Knowledge");
-  await page.locator("dialog[open] summary", { hasText: "Answers without an AI model" }).click();
+  await page.locator("dialog[open] summary:visible", { hasText: "Advanced settings" }).click();
   await expect(floor).toBeVisible();
   // No floor above 0.5: higher ones refuse nearly every question the sources answer.
   expect(await floor.locator("option").evaluateAll((os) => os.map((o) => [o.value, o.textContent]))).toEqual([
