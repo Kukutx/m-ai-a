@@ -44,7 +44,7 @@ import { generateAdminKey } from "../../auth/adminKey.js";
 import { endKeySessions } from "../../auth/cookieSession.js";
 import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, proposalMark, threadOfSubject, type KeyRow } from "../../db/store.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
-import { canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
+import { can, canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { platformApiOn } from "../../platform/organization.js";
 import { setLocalPasswords } from "../../auth/localPasswords.js";
 import { ApiError, badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
@@ -752,7 +752,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         narrowed ? sql` AND ${col} IN (SELECT id FROM conversations WHERE tenant_id = ${tenantId}${siteIn(sql`widget_id`)}${assistantIs(sql`assistant_id`)})` : sql``;
       // Visitors' own words only for roles that may read conversations: the other lists are not even read. The lists
       // are limited to the person's sites like the counts, so people limited to some sites may read them too.
-      const quotes = canReadQuotes(c.get("actor"));
+      const quotes = can(c.get("actor"), "conversations:read");
       const none = async (): Promise<never[]> => [];
       // A few at a time: the console shares the connection pool with visitors.
       const [counts, top, gaps, down, tools, guards, resolution, searchCounts, searchGaps] = await fewAtATime(REPORT_QUERY_WIDTH, [

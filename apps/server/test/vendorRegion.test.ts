@@ -351,8 +351,10 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
       // The operator's change names the operator to every tenant.
       await call(platformApp, PLATFORM, "PATCH", "/v1/platform/vendor", { hostingProvider: "Operator cloud" });
       expect((await call(app, otherOwner, "GET", "/v1/admin/settings/vendor")).body).toMatchObject({ updatedBy: "platform operator", vendor: { hostingProvider: "Operator cloud" } });
-      const logs = await sql`SELECT tenant_id FROM audit_log WHERE action = 'vendor.update' AND actor_type = 'system' AND changes->>'hostingProvider' = 'Operator cloud'`;
-      expect(logs.map((r) => r.tenant_id).sort()).toEqual([tenantId, other].sort());
+      // In each customer's own log (1.0.55: and once in the platform log).
+      const logs = await sql`SELECT a.tenant_id, t.kind FROM audit_log a JOIN tenants t ON t.id = a.tenant_id WHERE a.action = 'vendor.update' AND a.actor_type = 'system' AND a.changes->>'hostingProvider' = 'Operator cloud'`;
+      expect(logs.filter((r) => r.kind === "customer").map((r) => r.tenant_id).sort()).toEqual([tenantId, other].sort());
+      expect(logs.filter((r) => r.kind === "platform")).toHaveLength(1);
       // A deleted organisation takes the name of its person who saved them last with it.
       await sql`UPDATE instance_settings SET updated_by = 'Altro owner', updated_by_tenant = ${other} WHERE key = 'vendor'`;
       await call(platformApp, PLATFORM, "PATCH", `/v1/platform/tenants/${other}`, { status: "suspended" });

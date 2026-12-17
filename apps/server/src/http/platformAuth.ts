@@ -74,10 +74,14 @@ function codeConfirmation(c: Context<AppEnv>, s: Services, operatorId: string): 
 export function platformAuth(s: Services): MiddlewareHandler<AppEnv> {
   const expected = s.cfg.PLATFORM_ADMIN_TOKEN ? sha256(s.cfg.PLATFORM_ADMIN_TOKEN) : null;
   const on = platformApiOn(s.cfg);
+  const failKey = (c: Context<AppEnv>) => `platform:fail:${c.get("clientIp") ?? "unknown"}`;
   const failed = async (c: Context<AppEnv>, message: string) => {
-    await s.limiter.hit(`platform:fail:${c.get("clientIp") ?? "unknown"}`, PLATFORM_LIMITS.failures.limit, PLATFORM_LIMITS.failures.seconds);
+    await s.limiter.hit(failKey(c), PLATFORM_LIMITS.failures.limit, PLATFORM_LIMITS.failures.seconds);
     return unauthorized(message);
   };
+  // An address that has used up its failed credentials is refused before any credential is checked, the right one included.
+  const tooManyFailures = () =>
+    new ApiError(ErrorCode.RateLimited, "too many failed credentials from this address, try again later", { limit: PLATFORM_LIMITS.failures.limit, windowSeconds: PLATFORM_LIMITS.failures.seconds }, 60);
   const limit = (a: PlatformActor) => s.limiter.hit(`platform:${a.kind}:${a.id ?? "token"}`, PLATFORM_LIMITS.perCaller.limit, PLATFORM_LIMITS.perCaller.seconds);
 
   return async (c, next) => {
@@ -111,6 +115,7 @@ export function platformAuth(s: Services): MiddlewareHandler<AppEnv> {
 
     const token = bearer(c);
     if (!token) throw await failed(c, "missing platform credentials");
+    if (await s.limiter.full(failKey(c), PLATFORM_LIMITS.failures.limit, PLATFORM_LIMITS.failures.seconds)) throw tooManyFailures();
     let op: PlatformActor | null = null;
     if (hasKeyPrefix(token, CONSOLE_SESSION_PREFIX)) {
       const user = await findSessionUser(s.sql, token);
