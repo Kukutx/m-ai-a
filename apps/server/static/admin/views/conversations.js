@@ -6,6 +6,7 @@ import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
+import { answerNode, loadMarkdown } from "../lib/markdown.js";
 
 /** Visitor kinds and answer states as the API names them. */
 const SUBJECT_KINDS = { user: tx("signed in"), anonymous: tx("anonymous") };
@@ -37,7 +38,9 @@ export function waitState(c) {
     const ends = c.handoffExpiresAt ? tx("ends at {0} if nobody joins", new Date(c.handoffExpiresAt).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" })) : null;
     return [tx("waiting for {0}", fmtElapsed(Date.now() - Date.parse(waitedSince(c)))), ends].filter(Boolean).join(" · ");
   }
-  return [endedText(c), waitedText(c)].filter(Boolean).join(" · ");
+  // Taken over (1.0.55): who handles it, before how long the person waited.
+  const by = c.mode === "human" ? (c.assignee?.name ? tx("handled by {0}", c.assignee.name) : tx("handled by someone on the team")) : null;
+  return [by, endedText(c), waitedText(c)].filter(Boolean).join(" · ");
 }
 /** Periods of the "Last activity" filter, in days (1 = since midnight). */
 const PERIODS = () => [["", tx("Any time")], ["1", tx("Today")], ["7", tx("Last 7 days")], ["30", tx("Last 30 days")]];
@@ -185,7 +188,7 @@ async function transcript(c) {
   modal(c.title ? maskedText(c.title) : tx("Conversation"), body, { wide: true });
   try {
     // On a channel (1.0.52), what became of each text sent: a reply withdrawn or not delivered does not read as sent.
-    const [page, traces, chan] = await Promise.all([api("GET", `/conversations/${c.id}/messages?limit=200`), runTraces(c.id, true), c.channel ? channelTexts(c.id) : null]);
+    const [page, traces, chan] = await Promise.all([api("GET", `/conversations/${c.id}/messages?limit=200`), runTraces(c.id, true), c.channel ? channelTexts(c.id) : null, loadMarkdown()]);
     const stopped = !!chan?.thread?.optedOutAt;
     if (!page.items.length) return body.replaceChildren(h("p", { class: "muted", text: tx("This conversation has no messages.") }));
     const wait = waitState(c);
@@ -242,9 +245,10 @@ export function messageBody(m, trace) {
   if (handedOver(m, trace)) return h("div", { class: "body muted", text: tx("Handed off to a person.") });
   if (offeredPerson(m)) {
     const asked = h("div", { class: "muted", text: tx("Asked the person whether they want to talk to someone on the team.") });
-    return h("div", { class: "body", dir: "auto" }, m.content.trim() ? h("div", { text: maskedText(m.content) }) : null, asked);
+    return h("div", { class: "body", dir: "auto" }, m.content.trim() ? answerNode(maskedText(m.content)) : null, asked);
   }
-  return h("div", { class: "body", dir: "auto", text: maskedText(m.content) });
+  // What the person wrote stays as typed; an answer (the assistant's or someone's from the team) reads as in the chat.
+  return m.role === "user" ? h("div", { class: "body", dir: "auto", text: maskedText(m.content) }) : answerNode(maskedText(m.content));
 }
 
 /** The extensions each stored type may keep (attachments/names.ts); the first is the one a name gets otherwise. */
