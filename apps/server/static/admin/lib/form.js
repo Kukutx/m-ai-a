@@ -77,7 +77,8 @@ export function check(input, text, hint, more) {
   if (shown) input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), shown.id].filter(Boolean).join(" "));
   // Named by its text alone: «?» is no part of its name.
   if (help) input.setAttribute("aria-labelledby", id);
-  const label = h("label", { class: "check fm-check-label" }, input, h("span", { class: "fm-check-text", id }, text), help?.button);
+  // The text and its «?» in one line of text, so the «?» follows the last word when the text wraps.
+  const label = h("label", { class: "check fm-check-label" }, input, h("span", { class: "fm-check-body" }, h("span", { class: "fm-check-text", id }, text), help?.button));
   return h("div", { class: "fm-check" }, label, shown, help?.text);
 }
 

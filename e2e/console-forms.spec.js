@@ -16,8 +16,8 @@ const audit = (root) =>
     const shown = (n) => !!n && n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden";
     const labelOf = (n) => (n.closest("label, fieldset, .fm-check")?.querySelector(".fm-label, .label-line, legend, .fm-check-text")?.textContent ?? n.getAttribute("name") ?? n.tagName).trim().slice(0, 50);
     const CONTROL = "input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea";
-    // Rows of fields: every cell used, the controls level.
-    for (const grid of el.querySelectorAll(".two, .fm-row")) {
+    // Rows of fields: every cell used, the controls level (a short field's row leaves its second column empty on purpose).
+    for (const grid of el.querySelectorAll(".two, .fm-row:not(.fm-narrow)")) {
       if (!shown(grid)) continue;
       const box = grid.getBoundingClientRect();
       const rows = [];
@@ -36,22 +36,57 @@ const audit = (root) =>
         if (tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 1) out.push(`controls not level: ${names} (${tops.map((t) => Math.round(t)).join(", ")})`);
       }
     }
+    // A short field is one column of a row of two: it ends where the first of two fields side by side ends.
+    const sideBySide = [...el.querySelectorAll(".fm-row:not(.fm-narrow)")].filter(shown).map((r) => [...r.children].filter(shown)).filter((k) => k.length > 1 && Math.abs(k[0].getBoundingClientRect().top - k[1].getBoundingClientRect().top) <= 2);
+    for (const short of el.querySelectorAll(".fm-row.fm-narrow")) {
+      const kid = [...short.children].find(shown);
+      if (!kid) continue;
+      const r = kid.getBoundingClientRect();
+      const pair = sideBySide.find((k) => Math.abs(k[0].getBoundingClientRect().left - r.left) <= 1);
+      if (pair && Math.abs(pair[0].getBoundingClientRect().right - r.right) > 1) out.push(`short field not one column: ${labelOf(kid.querySelector(CONTROL) ?? kid)} ends at ${Math.round(r.right)}, a column at ${Math.round(pair[0].getBoundingClientRect().right)}`);
+    }
+    // A tick box's hint starts where its text starts.
+    for (const box of el.querySelectorAll(".fm-check")) {
+      const text = box.querySelector(".fm-check-text");
+      const hint = [...box.querySelectorAll(":scope > .hint")].find(shown);
+      if (!shown(text) || !hint) continue;
+      const dx = Math.round(hint.getBoundingClientRect().left - text.getBoundingClientRect().left);
+      if (Math.abs(dx) > 1) out.push(`tick box hint not under its text: ${labelOf(text)} (${dx} px)`);
+    }
     // «?»: right after the label, the tick box's text, the note's or the line's text; never at the far edge or on a row of its own.
     for (const q of el.querySelectorAll(".hint-more")) {
       if (!shown(q)) continue;
       const slot = q.parentElement;
       const where = labelOf(q);
-      if (!slot.matches(".label-line, .fm-check-label, .fm-note-line, .help-block > .hint-line")) {
+      if (!slot.matches(".label-line, .fm-check-body, .fm-note-line, .help-block > .hint-line")) {
         out.push(`«?» outside its place: ${where} (in ${slot.className || slot.tagName})`);
         continue;
       }
-      // Where the text itself ends: a help line keeps room for its «?» at its end (padding), which the «?» sits in.
+      // Where the text itself ends, on its last line: the text keeps room for its «?» at its end (padding), which the «?» sits in.
       const before = q.previousElementSibling ?? null;
       const range = document.createRange();
       if (before) range.selectNodeContents(before);
       const text = before ? [...range.getClientRects()].at(-1) : null;
       const r = q.getBoundingClientRect();
       if (text && (r.left - text.right > 12 || r.left < text.right - 2 || r.bottom < text.top || r.top > text.bottom)) out.push(`«?» away from its text: ${where} (${Math.round(r.left - text.right)} px)`);
+    }
+    // A field that may be left empty says so in its label, «(optional)» (GOV.UK), or the name of its group does. A tick
+    // box, a choice, a list (its empty choice has a name of its own: Automatic, Not set) and a field that cannot be
+    // changed are no such field; nor is one in a part whose line says that all of its fields may be left empty
+    // (data-all-optional).
+    const nameOf = (c) =>
+      ((c.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? "").join(" ") || c.labels?.[0]?.textContent || c.getAttribute("aria-label") || "").trim();
+    for (const c of el.querySelectorAll("input, select, textarea")) {
+      if (!shown(c) || c.disabled || c.readOnly || ["checkbox", "radio", "hidden", "file", "search", "submit", "button"].includes(c.type)) continue;
+      const name = nameOf(c);
+      // A placeholder does not say again the field's name.
+      const p = (c.placeholder ?? "").toLowerCase().replace(/[…."«»“”]/g, "").trim();
+      const n = name.toLowerCase().replace(/\s*\(optional\)/, "").replace(/\?$/, "").trim();
+      if (p && n.length > 2 && p.includes(n)) out.push(`placeholder repeats the label: ${name.slice(0, 50)} «${c.placeholder}»`);
+      if (c.required || c.getAttribute("aria-required") === "true" || c.closest("[data-all-optional]")) continue;
+      if (c.tagName === "SELECT") continue;
+      const group = c.closest("fieldset")?.querySelector(":scope > legend")?.textContent ?? "";
+      if (!/\(optional\)/i.test(name) && !/\(optional\)/i.test(group)) out.push(`optional, not said in its label: ${name.slice(0, 50) || c.name}`);
     }
     // A hint does not say again what the placeholder shows.
     const plain = (s) => s.toLowerCase().replace(/[…."«»“”]/g, "").replace(/^(e\.?g\.?|es\.?|ad esempio|for example|per esempio)\s+/, "").trim();
@@ -166,6 +201,19 @@ test.describe("the form pattern", () => {
           await dialog.getByLabel("Provider").selectOption(provider);
           expect(await audit(dialog), provider).toEqual([]);
         }
+        // A label, a tick box's text and a note that wrap keep their «?» right after the last word: not at the far
+        // edge, not alone on a line.
+        const wrapped = await dialog.evaluate((el) => {
+          const kinds = new Set();
+          for (const q of el.querySelectorAll(".hint-more")) {
+            if (!q.getClientRects().length || !q.previousElementSibling) continue;
+            q.previousElementSibling.append(" with words enough to wrap onto a second line of the dialog, and a few more after them");
+            kinds.add(q.parentElement.classList[0]);
+          }
+          return [...kinds].sort();
+        });
+        expect(wrapped).toEqual(expect.arrayContaining(["fm-check-body", "fm-note-line", "label-line"]));
+        expect(await audit(dialog), "with labels that wrap").toEqual([]);
       } finally {
         await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
       }
@@ -208,6 +256,8 @@ test.describe("the form pattern", () => {
     await expect(name).toHaveValue("Answers");
     await expect(input).toHaveValue("0.12");
     await expect(output).toHaveValue("10");
+    // The currency stays in the field with a price of the person's: it is the model's list currency.
+    await expect(dialog.locator(".fm-unit:visible")).toHaveText(["USD", "USD"]);
     // A model the console does not know: its id as the name would be, no price of the console's, no currency.
     await model.selectOption({ label: "Other…" });
     await dialog.getByRole("textbox", { name: "Model name" }).fill("claude-test-model");
@@ -231,6 +281,51 @@ test.describe("the form pattern", () => {
     await dialog.getByRole("checkbox", { name: "Approved for confidential data", exact: true }).check();
     await expect(privateBox).toBeEnabled();
     await expect(dialog.locator(".fm-reason")).toBeHidden();
+  });
+
+  test("«Used for» in the model dialog: one type to a line, the approval Private needs before it", async ({ page }) => {
+    await signIn(page);
+    await openPage(page, "models");
+    await page.getByRole("button", { name: "Connect a model" }).click();
+    const dialog = page.locator("dialog[open]");
+    await unfold(dialog);
+    // One type to a line, its name alone and what it is for under it; the approval Private depends on before the
+    // list; another type a field of its own, after it.
+    const types = dialog.getByRole("group", { name: "Used for" });
+    await expect(types.getByRole("checkbox", { name: "Standard", exact: true })).toHaveAccessibleDescription("For answers");
+    const boxes = await Promise.all((await types.getByRole("checkbox").all()).map((b) => b.boundingBox()));
+    expect(new Set(boxes.map((b) => Math.round(b.x))).size, "the types one under the other").toBe(1);
+    for (let i = 1; i < boxes.length; i++) expect(boxes[i].y).toBeGreaterThan(boxes[i - 1].y + boxes[i - 1].height);
+    const first = await types.locator(".fm-check-text").first().boundingBox();
+    expect((await types.locator(".check-hint").first().boundingBox()).y, "what a type is for, under its name").toBeGreaterThanOrEqual(first.y + first.height - 1);
+    const approval = await dialog.getByRole("checkbox", { name: "Approved for confidential data", exact: true }).boundingBox();
+    expect(approval.y, "the approval before the types").toBeLessThan((await types.boundingBox()).y);
+    await expect(types.getByRole("textbox")).toHaveCount(0);
+    await expect(dialog.getByRole("textbox", { name: "Another type (optional)" })).toBeVisible();
+  });
+
+  test("a saved model without prices gets its list price, with its currency, as a new one", async ({ page }) => {
+    const saved = await (
+      await page.request.post("/v1/admin/model-connections", {
+        headers: auth(),
+        data: { name: "Forms no price", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-e2e-not-a-real-key-0123456789", aliases: ["forms-price"] },
+      })
+    ).json();
+    try {
+      await signIn(page);
+      await openPage(page, "models");
+      await page.locator("main tr", { hasText: "Forms no price" }).getByRole("button", { name: "Edit" }).click();
+      const dialog = page.locator("dialog[open]");
+      await unfold(dialog);
+      await expect(dialog.getByLabel("Input", { exact: true })).toHaveValue("0.1");
+      await expect(dialog.getByLabel("Output", { exact: true })).toHaveValue("0.5");
+      await expect(dialog.locator(".fm-unit:visible")).toHaveText(["USD", "USD"]);
+      // Filled in as the dialog is drawn: closing it asks nothing.
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await expect(dialog).toHaveCount(0);
+    } finally {
+      await page.request.delete(`/v1/admin/model-connections/${saved.id}`, { headers: auth() });
+    }
   });
 
   test("a field left wrong under Advanced settings opens it", async ({ page }) => {
@@ -294,6 +389,14 @@ test.describe("the form pattern", () => {
         for (const view of ["team", "hours", "replies"]) {
           await goTo(page, view);
           await holds(shownPage(page), view);
+        }
+        // On a wide screen a card lays its fields out in columns: two fields side by side take two of them, each as
+        // wide as the field alone before them (not half the card each).
+        if (width >= 1600) {
+          await goTo(page, "team");
+          const widths = [];
+          for (const name of ["Issuer URL", "Client id"]) widths.push((await shownPage(page).getByLabel(name, { exact: true }).boundingBox()).width);
+          expect(Math.abs(widths[1] - widths[0]), `single sign-on fields ${widths.join(" / ")} px`).toBeLessThanOrEqual(2);
         }
         // The week's hours, their time zone and the message outside them show once hours are chosen.
         await goTo(page, "hours");

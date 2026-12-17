@@ -14,6 +14,15 @@ const ROLES = [
   ["agent", tx("Agent: read and answer conversations")],
   ["viewer", tx("Viewer: statistics only, no conversations")],
 ];
+/** What each role may do, under the role chosen (the list shows the names alone, GOV.UK's select guidance). */
+const ROLE_SCOPE = () => ({
+  owner: tx("Everything, including other owners."),
+  admin: tx("Everything except owner-only actions."),
+  editor: tx("Maintains the knowledge."),
+  analyst: tx("Conversations, exports and insights."),
+  agent: tx("Reads and answers conversations."),
+  viewer: tx("Statistics only, no conversations."),
+});
 const roleSelect = (value, { owner = me?.role === "owner", exclude = [], short = false } = {}) =>
   h(
     "select",
@@ -358,9 +367,11 @@ function inviteDialog(opts) {
 
 function inviteForm({ mail, passwords, sso, firstOwner }) {
   const email = h("input", { name: "email", type: "email", required: true, maxlength: 320, placeholder: tx("name@company.com") });
-  const name = h("input", { name: "name", maxlength: 100, placeholder: tx("Optional") });
+  const name = h("input", { name: "name", maxlength: 100 });
   // No Owner account yet (a new organization): the first person invited is usually its Owner.
-  const role = roleSelect(firstOwner ? "owner" : "editor");
+  const role = roleSelect(firstOwner ? "owner" : "editor", { short: true });
+  const roleField = field(tx("Role"), role, ROLE_SCOPE()[role.value], tx("Only owners can manage owners and full-access API keys, single sign-on and the retention period, and delete an assistant or a widget with its conversations."));
+  role.addEventListener("change", () => setHint(roleField, ROLE_SCOPE()[role.value] ?? null));
   const msg = h("div");
   const form = h(
     "form",
@@ -393,9 +404,9 @@ function inviteForm({ mail, passwords, sso, firstOwner }) {
               : tx("You get a link to send them.")
             : tx("They sign in with single sign-on using this address."),
       ),
-      field(tx("Name"), name),
+      field(tx("Name (optional)"), name),
     ),
-    field(tx("Role"), role, null, tx("Only owners can manage owners and full-access API keys, single sign-on and the retention period, and delete an assistant or a widget with its conversations.")),
+    roleField,
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Invite") })),
   );

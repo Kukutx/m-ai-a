@@ -2,10 +2,13 @@
    a control and «?» right after its label, fields side by side that line up and leave no empty cell. Colours, fonts and
    radii come from the theme's tokens (themes.css), as everywhere in the console. */
 
-/* A label with its «?»: the «?» right after the label's text, whatever the label's length (Stripe's and Bootstrap
-   Italia's help icon), never pushed to the far edge of the field. */
-.fm-label{justify-content:flex-start}
-.fm-label>span{min-width:0}
+/* A label, a tick box's text or a note with its «?»: the «?» right after the last word (Stripe's and Bootstrap Italia's
+   help icon), also when the text wraps, never at the far edge of the field nor alone on a line. The text keeps the
+   «?»'s room at its end (its gap and width), which wraps with the last word, and the «?» moves back into that room,
+   as a help line's does (look.css). */
+.fm-label{display:block;min-width:0}
+:is(.fm-label,.fm-check-body,.fm-note-line):has(>.hint-more:not([hidden]))>span:first-child{padding-inline-end:24px}
+:is(.fm-label,.fm-check-body,.fm-note-line)>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:-3px;margin-block:0;margin-inline:-18px 0}
 
 /* Fields side by side. auto-fit makes as many columns as fit and drops the ones no field uses, so a hidden field
    leaves no empty cell (its neighbour spans the row). Each field takes the rows of the grid as its own (subgrid):
@@ -16,8 +19,9 @@
 .fm-row>*>*+*{margin-top:6px}
 /* Each part keeps its own height: a list beside a taller text box is not stretched to it. */
 .fm-row>*>*{align-self:start}
-/* A field for a short value: as wide as the value needs (GOV.UK's fixed-width inputs). */
-.fm-row.fm-narrow{max-width:24rem}
+/* A field for a short value (GOV.UK's fixed-width inputs): one column of a row of two, so it ends where the first of
+   two fields side by side ends; the whole width where they stack. */
+.fm-row.fm-narrow{grid-template-columns:repeat(auto-fill,minmax(max(14rem,calc((100% - var(--space-4)) / 2)),1fr))}
 /* A short field leading a long one (a method before its address): the first takes the width it needs. */
 .fm-row.fm-lead{grid-template-columns:minmax(0,max-content) minmax(0,1fr)}
 @media (max-width:760px){.fm-row.fm-lead{grid-template-columns:minmax(0,1fr)}}
@@ -26,8 +30,8 @@
    1.0.55). Two fields side by side take two of those columns and a short one takes one, so they sit in the line with
    the others at the others' width, instead of the whole width while a field beside them keeps a field's. */
 @media (min-width:1600px){
-  .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf))>.fm-row{grid-column:auto/span 2}
-  .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf))>.fm-row.fm-narrow{grid-column:auto/span 1;max-width:none}
+  .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf))>.fm-row{grid-column:auto/span 2;column-gap:var(--space-5)}
+  .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf))>.fm-row.fm-narrow{grid-column:auto/span 1;grid-template-columns:minmax(0,1fr)}
 }
 
 /* A group of fields under one name (a price in and out): the name as a field's label, the fields in a row. */
@@ -37,18 +41,23 @@ fieldset.fm-group>.hint{font-weight:400;color:var(--muted);font-size:.75rem}
 /* Fields inside a named group: their own labels are the second level. */
 fieldset.fm-group .fm-field{font-weight:400}
 
-/* A tick box: its text, the «?» right after it, the hint under the text and starting where the text starts. The box
-   has one size (larger on a touch screen, as admin.css makes it) and keeps it when the text wraps. */
-.fm-check{display:grid;gap:2px;min-width:0}
-.fm-check-label{align-items:center}
-.fm-check-label>input{flex:none;margin:0;width:13px;height:13px}
-.fm-check-label>.hint-more{margin-top:0}
-.fm-check>.hint{margin:0 0 0 21px;font-weight:400;color:var(--muted);font-size:.75rem}
+/* A tick box (Primer's and Bootstrap's): the box in its own column, at the text's first line, one size whatever the
+   text's length (larger on a touch screen, as admin.css makes it); the text, its «?», the hint and the details in the
+   second column, so the hint starts exactly where the text starts. The same for a choice among a few (a radio). */
+.fm-check{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;row-gap:2px;min-width:0}
+.fm-check-label,.access-choice>label.check{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;align-items:start;align-content:center;line-height:20px}
+.fm-check-label{grid-template-columns:subgrid}
+.fm-check-label>span{min-width:0}
+:is(.fm-check-label,.access-choice>label.check)>input{margin:calc((20px - 13px) / 2) 0 0;width:13px;height:13px}
+.fm-check>:not(.fm-check-label){grid-column:2;min-width:0}
+.fm-check>.hint{margin:0;font-weight:400;color:var(--muted);font-size:.75rem;line-height:1.4}
 .fm-check>.hint.bad{color:var(--danger)}
-.fm-check>.help-text{margin:4px 0 0 21px}
+.fm-check>.hint.fm-reason{color:var(--warn)}
+.fm-check>.help-text{margin:4px 0 0}
+/* A box that cannot be ticked yet still shows where it is (the browser's own grey nearly hides it). */
+.fm-check-label>input:disabled{outline:1px solid var(--border-strong);outline-offset:0;border-radius:2px}
 @media (pointer:coarse){
-  .fm-check-label>input{width:20px;height:20px}
-  .fm-check>:is(.hint,.help-text){margin-inline-start:28px}
+  :is(.fm-check-label,.access-choice>label.check)>input{width:20px;height:20px;margin-top:0}
 }
 
 /* «Advanced settings»: a line with a chevron that opens the rest (GitHub, Vercel; Bootstrap Italia's collapse). */
@@ -65,6 +74,10 @@ fieldset.fm-group .fm-field{font-weight:400}
 /* A row gives back its fields' bottom margin, as outside the section. */
 .fm-more-body>.fm-row{margin-bottom:calc(-1 * var(--space-4))}
 @media (prefers-reduced-motion:reduce){.fm-more>summary::before{transition:none}}
+/* The same disclosure inside a line of text or a notice (technical details, a test message): no rule above it, the
+   summary in the text's size and the muted colour, so every disclosure of the console has one look. */
+.fm-more.fm-more-inline{border-top:0;padding-top:0}
+.fm-more-inline>summary{font-weight:500;font-size:inherit;color:var(--muted)}
 
 /* A control with its unit at the end (Bootstrap's input group): the unit in the control's own frame. */
 .fm-affix{display:flex;align-items:stretch;min-width:0}
@@ -72,10 +85,9 @@ fieldset.fm-group .fm-field{font-weight:400}
 .fm-affix>.fm-unit{display:inline-flex;align-items:center;flex:none;padding:0 10px;border:var(--control-border) solid var(--border-strong);border-left:0;border-radius:0 var(--radius-control) var(--radius-control) 0;background:var(--code);color:var(--muted);font-weight:500;font-size:.8125rem}
 .fm-affix:has(>.fm-unit:not([hidden]))>input{border-top-right-radius:0;border-bottom-right-radius:0}
 
-/* A line that must be seen in a form (data processed outside the EU): the warning colour, its «?» after the text. */
+/* A line that must be seen in a form (data processed outside the EU): the warning colour, its «?» after the text (above). */
 .fm-note{margin:0;font-size:.8125rem;line-height:1.5}
 .fm-note-line{margin:0}
-.fm-note-line>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:-3px;margin-inline-start:6px}
 .fm-note>.help-text{margin:6px 0 0}
 
 /* Model types in the model dialog: the reason a type cannot be ticked sits next to it, in the warning colour. */

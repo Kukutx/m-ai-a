@@ -156,8 +156,9 @@ function webhookForm(w) {
   const url = h("input", { name: "url", value: w?.url ?? "", required: true, maxlength: 2048, placeholder: "https://hooks.example.com/assistant" });
   const description = h("input", { name: "description", value: w?.description ?? "", maxlength: 300 });
   const enabled = h("input", { name: "enabled", type: "checkbox", checked: w?.enabled ?? true });
+  // Each event's name, and the code its calls carry under it.
   const checks = WEBHOOK_EVENTS().map(([code, label]) =>
-    h("label", { class: "check" }, h("input", { type: "checkbox", value: code, checked: w ? w.events.includes(code) : code === "handoff.requested" }), h("span", {}, label, " ", h("code", { class: "small muted", text: code }))),
+    check(h("input", { type: "checkbox", value: code, checked: w ? w.events.includes(code) : code === "handoff.requested" }), label, h("code", { text: code })),
   );
   const events = h("fieldset", { class: "box", name: "events" }, h("legend", { text: tx("Events") }), checks);
   const msg = h("div");

@@ -13,7 +13,6 @@ const THEME_LABELS = () => ({
   institutional: tx("Institutional: blue, the device's own fonts, flat buttons, small corners"),
 });
 
-const IMAGE_HINT = () => tx("For example /images/logo.png.");
 
 /** "Last saved by … on …", or nothing before the first save. */
 function savedLine() {
@@ -121,7 +120,7 @@ function signInPageForm(view) {
     main: [
       field(tx("Language of these texts"), language, tx("The language you write the texts below in.")),
       row(field(tx("Title"), f.title), field(tx("Sentence under the title"), f.text)),
-      row(field(tx("Service line"), f.serviceText, tx("Under the texts, e.g. whose service this is.")), field(tx("Logo of the service line"), f.serviceLogo, IMAGE_HINT())),
+      row(field(tx("Service line"), f.serviceText, tx("Under the texts, e.g. whose service this is.")), field(tx("Logo of the service line"), f.serviceLogo)),
     ],
     codes: Object.keys(p.texts ?? {}),
     mainLanguage: () => language.value,
@@ -163,13 +162,13 @@ function signInPageForm(view) {
           }
         }),
     },
-    h("p", { class: "muted", text: tx("Texts and pictures beside the sign-in form. Empty: the product's own.") }),
+    h("p", { class: "muted", text: tx("Texts and pictures beside the sign-in form. Empty: the product's own. A picture is an address on this server, for example /images/logo.png.") }),
     bar.el,
-    row(field(tx("Logo above the texts"), f.logo, IMAGE_HINT()), field(tx("Name beside the logo"), f.logoName, tx("Also read out in place of the logo."), tx("Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name."))),
+    row(field(tx("Logo above the texts"), f.logo), field(tx("Name beside the logo"), f.logoName, tx("Also read out in place of the logo."), tx("Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name."))),
     // The page's extras, which most installations leave as they are.
     advanced(
       row(field(tx("Picture beside the form"), f.mascot, tx("Shown on computers and tablets, small on phones, with a greeting.")), field(tx("Page background"), f.background, tx("Light theme only."))),
-      row(field(tx("\"Powered by\" name"), f.poweredByName), field(tx("\"Powered by\" logo"), f.poweredByLogo, IMAGE_HINT())),
+      row(field(tx("\"Powered by\" name"), f.poweredByName), field(tx("\"Powered by\" logo"), f.poweredByLogo)),
     ),
     saved.p,
     msg,
