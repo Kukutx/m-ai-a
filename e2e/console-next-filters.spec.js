@@ -116,20 +116,49 @@ const edgesTaken = (page) =>
     return taken;
   });
 
-/** Whether the search's placeholder is whole: drawn (a span in the input's font) within the input's content box. */
-const placeholderWhole = (search) =>
-  search.evaluate((input) => {
+/**
+ * Whether the search's placeholder is whole, as drawn: its last ink (on a screenshot of the field) where its text,
+ * set in a span in the field's font, ends. Measured on pixels: what a field reserves inside its padding (a search
+ * field's hidden clear button) cannot be read from a script.
+ */
+const placeholderWhole = async (search) => {
+  const png = (await search.screenshot()).toString("base64");
+  const found = await search.evaluate(async (input, png) => {
     const style = getComputedStyle(input);
+    const px = (k) => parseFloat(style[k]);
     const probe = document.createElement("span");
     probe.textContent = input.placeholder;
     Object.assign(probe.style, { font: style.font, letterSpacing: style.letterSpacing, position: "absolute", whiteSpace: "pre", visibility: "hidden" });
     document.body.append(probe);
     const drawn = probe.getBoundingClientRect().width;
     probe.remove();
-    // An input's clientWidth already leaves out its padding in Chromium: the box less its borders and padding.
-    const edges = ["borderLeftWidth", "borderRightWidth", "paddingLeft", "paddingRight"].reduce((sum, k) => sum + parseFloat(style[k]), 0);
-    return drawn <= input.getBoundingClientRect().width - edges;
-  });
+    const img = new Image();
+    img.src = `data:image/png;base64,${png}`;
+    await img.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+    const g = canvas.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const { data } = g.getImageData(0, 0, img.width, img.height);
+    const scale = img.width / input.getBoundingClientRect().width;
+    const at = (x, y) => data.subarray((y * img.width + x) * 4, (y * img.width + x) * 4 + 3);
+    // The field's own colour: inside its end border, at its middle.
+    const ground = at(Math.round(img.width - (px("borderRightWidth") + 2) * scale), Math.round(img.height / 2));
+    const start = px("borderLeftWidth") + px("paddingLeft");
+    let last = 0;
+    for (let x = Math.round(start * scale); x < Math.round(img.width - (px("borderRightWidth") + 1) * scale); x++) {
+      for (let y = Math.round(img.height * 0.25); y < Math.round(img.height * 0.75); y++) {
+        const c = at(x, y);
+        if (Math.abs(c[0] - ground[0]) + Math.abs(c[1] - ground[1]) + Math.abs(c[2] - ground[2]) > 60) {
+          last = x;
+          break;
+        }
+      }
+    }
+    return { drawn, inked: last / scale - start };
+  }, png);
+  // The last glyph's ink ends within its side bearing of the text's end.
+  return { ...found, whole: found.inked >= found.drawn - 3 };
+};
 
 for (const [name, use, large] of [
   ["an iPad upright (768 px)", device(devices["iPad Mini"])],
@@ -223,7 +252,7 @@ test.describe("Conversations on a phone, the text at 125 %", () => {
     expect(button.x).toBeGreaterThan(box.x + box.width);
     await expect(filters).toHaveText("");
     // The search's placeholder whole.
-    expect(await placeholderWhole(search)).toBe(true);
+    expect(await placeholderWhole(search)).toMatchObject({ whole: true });
 
     // Open: on the accent tone, flat (no fill gradient, no shadow: quieter than the main action), each filter with its
     // name above it, across the page.
@@ -272,7 +301,7 @@ test.describe("Conversations on a phone, the text at 125 %", () => {
     const [field2, counted] = await Promise.all([search.boundingBox(), on.boundingBox()]);
     expect(Math.abs(field2.y + field2.height / 2 - (counted.y + counted.height / 2))).toBeLessThanOrEqual(2);
     expect(counted.x).toBeGreaterThan(field2.x + field2.width);
-    expect(await placeholderWhole(search)).toBe(true);
+    expect(await placeholderWhole(search)).toMatchObject({ whole: true });
     await on.click();
     await expect(on).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("combobox", { name: "Ultima attività" })).toBeHidden();
