@@ -7,7 +7,7 @@ import { LANG, LANGS, tx } from "../lib/i18n.js";
 import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
 import { onIdentityChange } from "../lib/session.js";
-import { announce, api, ApiError, busy, busySubmit, confirmAction, errorNotice, field, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile } from "../lib/ui.js";
+import { announce, api, ApiError, busy, busySubmit, confirmAction, errorNotice, field, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
 export const VARIABLES = () => [["{operator}", tx("your name, as visitors see it")]];
@@ -207,7 +207,7 @@ function replyForm(r, onSaved) {
           try {
             // An edit goes with the revision the form started from (see savedMeanwhile).
             if (r) {
-              if (!(await savedMeanwhile("PATCH", `/saved-replies/${encodeURIComponent(r.id)}`, data, rev, { ask: tx("Someone else saved this quick reply meanwhile. To see their changes, close this window and open the quick reply again. If you save now, your version replaces theirs."), notSaved: tx("Not saved. To see their changes, close this window and open the quick reply again.") }, out))) return;
+              if (!(await savedMeanwhile("PATCH", `/saved-replies/${encodeURIComponent(r.id)}`, data, rev, { ask: tx("Someone else saved this quick reply meanwhile. Replace their version with yours? To see their changes, close this window and open the quick reply again."), notSaved: tx("Not saved. To see their changes, close this window and open the quick reply again.") }, out))) return;
             } else await api("POST", "/saved-replies", { ...data, personal: personal.checked });
             saved();
             forget();
@@ -331,7 +331,7 @@ export async function replies(main) {
               "aria-label": tx("Delete: {0}", r.title),
               onclick: safely(async (e) => {
                 const b = e.currentTarget;
-                if (!(await confirmAction(tx("Delete the quick reply «{0}»?", r.title), tx("Delete")))) return;
+                if (!(await confirmAction(ask(tx("Delete the quick reply «{0}»?"), r.title), tx("Delete")))) return;
                 await busy(b, async () => {
                   await api("DELETE", `/saved-replies/${encodeURIComponent(r.id)}`);
                   forget();

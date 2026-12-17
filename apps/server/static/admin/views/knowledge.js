@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, safely, savedMeanwhile, technicalDetails } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, safely, savedMeanwhile, technicalDetails, accessChooser, showHint, helpLine, formActions, ask } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { answersDialog } from "./answers.js";
@@ -86,7 +86,7 @@ export async function knowledge(main) {
                           type: "button",
                           text: tx("Delete"),
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Delete \"{0}\" and all its documents?", s.name), tx("Delete")))) return;
+                            if (!(await confirmAction(ask(tx("Delete \"{0}\" and all its documents?"), s.name), tx("Delete")))) return;
                             await api("DELETE", `/sources/${s.id}`);
                             route();
                           }),
@@ -422,7 +422,7 @@ export async function topicsCard(days) {
     card.replaceChildren(
       // Starting an analysis needs knowledge:write; others see only that one is running.
       h("div", { class: "top" }, h("h2", { text: tx("Topics") }), allowed("knowledge:write") ? start : running ? h("span", { class: "muted small", text: tx("Analyzing…") }) : null),
-      h("p", { class: "muted small", text: tx("Visitor questions grouped by what people need, with how each group went. Groups that go badly come first, with the article to write or fix.") }),
+      helpLine(tx("Questions grouped by topic, the hardest first."), tx("Each group shows how it went, with the article to write or fix.")),
       done ? topicsTable(done) : h("p", { class: "muted", text: running ? tx("The first analysis is running…") : tx("No analysis yet.") }),
       ...(latest?.status === "failed" ? [h("div", { class: "notice error" }, tx("The last analysis failed."), technicalDetails(latest.error))] : []),
     );
@@ -507,7 +507,7 @@ async function searchTester() {
   if (!assistants.length) return null;
   const pick = h("select", { "aria-label": tx("Assistant") }, ...assistants.map((a) => h("option", { value: a.id, text: a.name })));
   const q = h("input", { type: "search", placeholder: tx("A question visitors ask"), "aria-label": tx("Query"), style: "flex:1;min-width:220px" });
-  const groups = h("input", { placeholder: tx("Access groups, comma-separated (optional)"), "aria-label": tx("Access groups"), style: "min-width:220px" });
+  const groups = h("input", { placeholder: tx("Groups (optional)"), "aria-label": tx("Access groups"), style: "min-width:220px" });
   const out = h("div", { style: "margin-top:12px", "aria-live": "polite" });
   const run = (e) =>
     busySubmit(e, async () => {
@@ -546,7 +546,7 @@ async function searchTester() {
     "div",
     { class: "card", style: "margin-top:16px" },
     h("h2", { text: tx("Test search") }),
-    h("p", { class: "muted small", text: tx("The passages an assistant would read for a question (public knowledge plus the access groups you enter). Your website's developers can run the same search through the API.") }),
+    h("p", { class: "muted small", text: tx("The passages the assistant would read for this question.") }),
     h("form", { class: "row", onsubmit: run }, pick, q, groups, h("button", { class: "btn primary", type: "submit", text: tx("Search") })),
     out,
   );
@@ -570,8 +570,7 @@ const SOURCE_TYPES = {
   manual: tx("Manual / API push"),
   answers: tx("Verified answers"),
 };
-const ACCESS_HINT = () => tx("Comma-separated. public = everyone; users = anyone signed in; other tags = people whose sign-in lists them among their groups.");
-const DESCRIPTION_HINT = () => tx("What this source holds, in a few words. Search uses it to tell your sources apart.");
+const DESCRIPTION_HINT = () => tx("In a few words: it helps search pick the right source.");
 /** What a source holds, in the admin's words (empty = none). */
 const descriptionInput = (value) =>
   h("textarea", { name: "description", value: value ?? "", rows: 2, maxlength: 500, dir: "auto", placeholder: tx("e.g. Offices: opening hours, addresses, phone numbers and e-mail addresses") });
@@ -582,13 +581,12 @@ function sourceForm(done) {
     description: descriptionInput(null),
     type: h("select", { name: "type" }, Object.entries(SOURCE_TYPES).map(([value, text]) => h("option", { value, text, disabled: readsWithHeaders({ type: value }) && !canEditApi() }))),
     url: h("input", { name: "url", type: "url", maxlength: 2048, placeholder: "https://example.com/help/" }),
-    access: h("input", { name: "access", value: "public" }),
     maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: "200" }),
     // New sites refresh daily, as the manual recommends; Sync now stays available.
     sync: syncSelect(24),
   };
   const msg = h("div");
-  const urlField = field(tx("URL"), f.url, tx("Website: the start page; links are followed on the same site under its folder, respecting robots.txt. Sitemap: a sitemap.xml or llms.txt."));
+  const urlField = field(tx("URL"), f.url, tx("The site's start page, or a sitemap."), tx("Links are followed on the same site and under the same folder, respecting robots.txt. Sitemap: a sitemap.xml or llms.txt file."));
   const pagesField = field(tx("Max pages"), f.maxPages);
   const syncField = field(tx("Keep in sync"), f.sync);
   const typeHint = h("p", { class: "muted small" });
@@ -605,7 +603,8 @@ function sourceForm(done) {
   if (apiNote) f.type.setAttribute("aria-describedby", apiNote.id);
   const apiBox = apiSettings(null, () => f.url.value.trim());
   const feedBox = feedSettings(null, () => f.url.value.trim());
-  const accessField = field(tx("Access tags"), f.access, ACCESS_HINT());
+  const access = accessChooser(["public"], tx("Who can read it"));
+  const accessField = access.el;
   const descriptionField = field(tx("Description"), f.description, DESCRIPTION_HINT());
   const PUSHED_HINTS = {
     manual: tx("Upload files or push documents through the API after adding the source."),
@@ -624,7 +623,8 @@ function sourceForm(done) {
     descriptionField.hidden = isFeed;
     f.url.required = !pushed;
     f.url.placeholder = isApi ? "https://example.com/api/v1/news" : isFeed ? "https://example.com/api/content-feed/v1/ricerche_popolari" : "https://example.com/help/";
-    urlField.querySelector(".hint").hidden = isApi || isFeed;
+    // The start page and how a site is crawled: only for crawled sites.
+    showHint(urlField, !isApi && !isFeed);
     pagesField.firstChild.textContent = isApi || isFeed ? tx("Max items") : tx("Max pages");
     // At most 100 items of a feed are read: the top of the list.
     f.maxPages.max = isFeed ? 100 : 5000;
@@ -653,7 +653,8 @@ function sourceForm(done) {
               description: f.description.value.trim() || null,
               type: f.type.value,
               url: pushed ? null : f.url.value.trim(),
-              access: csv(f.access.value),
+              // A feed's items are for everyone (the chooser is hidden).
+              access: f.type.value === "suggestions" ? ["public"] : access.tags(),
               maxPages: Number(f.maxPages.value),
               syncIntervalHours: pushed ? null : Number(f.sync.value) || null,
               ...(f.type.value === "api" ? { config: apiBox.value() } : {}),
@@ -678,7 +679,7 @@ function sourceForm(done) {
     h("div", { class: "two" }, accessField, pagesField),
     syncField,
     msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
   );
   guardUnsaved(form);
   const dlg = modal(tx("Add knowledge"), form);
@@ -704,10 +705,11 @@ function sourceEdit(s) {
     name: h("input", { name: "name", value: s.name, required: true, maxlength: 200 }),
     description: descriptionInput(s.description),
     url: h("input", { name: "url", type: "url", maxlength: 2048, value: s.url ?? "" }),
-    access: h("input", { name: "access", value: s.access.join(", ") }),
     maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: String(s.maxPages) }),
     sync: syncSelect(s.syncIntervalHours, s.type === "suggestions"),
   };
+  // A feed's items are public suggestions: no access to choose.
+  const access = s.type === "suggestions" ? null : accessChooser(s.access, tx("Who can read it"));
   const msg = h("div");
   // The revision the page read: a save over a newer one is asked about first (see savedMeanwhile).
   const rev = { revision: s.revision };
@@ -721,10 +723,10 @@ function sourceEdit(s) {
         busySubmit(e, async () => {
           msg.replaceChildren();
           try {
-            const body = { name: f.name.value.trim(), description: f.description.value.trim() || null, access: csv(f.access.value) };
+            const body = { name: f.name.value.trim(), description: f.description.value.trim() || null, access: access ? access.tags() : s.access };
             if (crawled) Object.assign(body, { url: f.url.value.trim(), maxPages: Number(f.maxPages.value), syncIntervalHours: Number(f.sync.value) || null });
             if (apiBox) body[s.type === "suggestions" ? "feed" : "config"] = apiBox.value();
-            if (!(await savedMeanwhile("PATCH", `/sources/${s.id}`, body, rev, { ask: tx("Someone else saved this knowledge source meanwhile. To see their changes, close this window and open the knowledge source again. If you save now, your version replaces theirs."), notSaved: tx("Not saved. To see their changes, close this window and open the knowledge source again.") }, msg))) return;
+            if (!(await savedMeanwhile("PATCH", `/sources/${s.id}`, body, rev, { ask: tx("Someone else saved this source meanwhile. Replace their version with yours? To see their changes, close this window and open the source again."), notSaved: tx("Not saved. To see their changes, close this window and open the source again.") }, msg))) return;
             dlg.close();
             route();
           } catch (err) {
@@ -737,10 +739,10 @@ function sourceEdit(s) {
     s.type === "suggestions" ? null : field(tx("Description"), f.description, DESCRIPTION_HINT()),
     crawled ? field(tx("URL"), f.url) : null,
     apiBox?.el,
-    s.type === "suggestions" ? null : field(tx("Access tags"), f.access, tx("Changing tags applies to all stored documents immediately.")),
+    access ? h("div", {}, access.el, h("p", { class: "muted small", style: "margin:4px 0 0", text: tx("A change applies to every stored document at once.") })) : null,
     crawled ? h("div", { class: "two" }, field(apiBox ? tx("Max items") : tx("Max pages"), f.maxPages), field(tx("Keep in sync"), f.sync)) : null,
     msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
   guardUnsaved(form);
   const dlg = modal(tx("Edit {0}", s.name), form, apiBox ? { wide: true } : undefined);
@@ -1118,7 +1120,7 @@ function uploadDialog(s) {
         }),
     },
     field(tx("Files"), input, tx("PDF, Word (.docx), Markdown, HTML, text, CSV or JSON, up to 20 MB each. A file with the same name replaces the earlier version. Scanned PDFs need OCR first.")),
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Upload") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") })),
     out,
   );
   const dlg = modal(tx("Upload to {0}", s.name), form, { wide: true });
@@ -1174,9 +1176,12 @@ async function documentsDialog(s) {
               text: tx("Delete"),
               onclick: safely(async () => {
                 // An uploaded file is gone for good; a crawled page comes back at the next sync.
-                const question = s.type === "manual"
-                  ? tx("Delete \"{0}\"? The uploaded file cannot be recovered: to have it again, upload it again.", d.title)
-                  : tx("Delete \"{0}\"? Answers stop using it. If it is still at its source, it may come back at a later sync.", d.title);
+                const question = ask(
+                  s.type === "manual"
+                    ? tx("Delete \"{0}\"? The uploaded file cannot be recovered: to have it again, upload it again.")
+                    : tx("Delete \"{0}\"? Answers stop using it. If it is still at its source, it may come back at a later sync."),
+                  d.title,
+                );
                 if (!(await confirmAction(question, tx("Delete")))) return;
                 await api("DELETE", `/sources/${s.id}/documents/${d.id}`);
                 await load(true);

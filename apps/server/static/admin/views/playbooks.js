@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ playbooks
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDuration, fmtNumber, guardUnsaved, h, headRow, modal, notCalledText, opener, parseJson, savedMeanwhile, showError } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDuration, fmtNumber, guardUnsaved, h, headRow, modal, notCalledText, opener, parseJson, savedMeanwhile, showError, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 
 /** How many non-empty lines the steps have, in words. */
@@ -21,7 +21,7 @@ export async function playbooks(main) {
     if (!signal.aborted) playbookForm(now);
   }, forms);
   main.append(
-    h("p", { class: "muted", text: tx("Procedures in plain language: how to handle a refund, reset a password, troubleshoot a device. The assistant sees each playbook's name and description, reads the steps when a request matches, and follows them (asking for details and using the actions they mention). Attach playbooks to assistants in their settings.") }),
+    helpLine(tx("Steps the assistant follows for one kind of request."), tx("The assistant sees each playbook's name and description, reads the steps when a request matches and follows them. Attach playbooks to assistants in their settings."), "muted"),
     canWrite ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", onclick: () => playbookForm(null), text: tx("New playbook") })) : "",
     h(
       "div",
@@ -51,7 +51,7 @@ export async function playbooks(main) {
                           text: tx("Delete"),
                           onclick: (e) =>
                             busy(e.currentTarget, async () => {
-                              if (!(await confirmAction(tx("Delete playbook \"{0}\"? It is removed from every assistant.", x.title), tx("Delete")))) return;
+                              if (!(await confirmAction(ask(tx("Delete playbook \"{0}\"? It is removed from every assistant."), x.title), tx("Delete")))) return;
                               try {
                                 await api("DELETE", `/playbooks/${x.id}`);
                                 route();
@@ -96,7 +96,7 @@ function playbookForm(x) {
           const body = { name: f.name.value.trim(), title: f.title.value.trim(), description: f.description.value.trim(), instructions: f.instructions.value.trim(), enabled: f.enabled.checked };
           try {
             // An edit goes with the revision the form started from (see savedMeanwhile).
-            if (x ? !(await savedMeanwhile("PATCH", `/playbooks/${x.id}`, body, rev, { ask: tx("Someone else saved this playbook meanwhile. To see their changes, close this window and open the playbook again. If you save now, your version replaces theirs."), notSaved: tx("Not saved. To see their changes, close this window and open the playbook again.") }, msg)) : !(await api("POST", "/playbooks", body))) return;
+            if (x ? !(await savedMeanwhile("PATCH", `/playbooks/${x.id}`, body, rev, { ask: tx("Someone else saved this playbook meanwhile. Replace their version with yours? To see their changes, close this window and open the playbook again."), notSaved: tx("Not saved. To see their changes, close this window and open the playbook again.") }, msg)) : !(await api("POST", "/playbooks", body))) return;
             saved();
             dlg.close();
             route();
@@ -106,11 +106,11 @@ function playbookForm(x) {
         }),
     },
     h("div", { class: "two" }, field(tx("Name"), f.name, tx("Lowercase, what the model uses to open it.")), field(tx("Title"), f.title)),
-    field(tx("When to use"), f.description, tx("The model decides from this alone whether the playbook applies. Be specific.")),
-    field(tx("Steps"), f.instructions, tx("Plain language or Markdown. Conditions (if…, otherwise…), what to ask, which actions to call, when to hand off.")),
+    field(tx("When to use"), f.description, tx("The assistant decides from this when to use it: be specific.")),
+    field(tx("Steps"), f.instructions, tx("Conditions, what to ask, which actions to use, when to hand over to a person.")),
     h("label", { class: "check" }, f.enabled, tx("Playbook enabled")),
     msg,
-    allowed("config:write") ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") })) : "",
+    allowed("config:write") ? formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") })) : "",
   );
   const saved = guardUnsaved(form);
   const dlg = modal(x ? x.title : tx("New playbook"), form, { wide: true });

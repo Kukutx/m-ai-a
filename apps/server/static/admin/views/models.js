@@ -2,7 +2,7 @@
 // Models this tenant connects itself (a cloud API key or its own model server), and which model
 // serves each alias. Models from the server's configuration are listed but changed there.
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { address, api, busy, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDuration, guardUnsaved, h, headRow, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, viewerZone } from "../lib/ui.js";
+import { address, api, busy, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDuration, guardUnsaved, h, headRow, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, viewerZone, helpLine, typeName, formActions, ask } from "../lib/ui.js";
 import { allowed } from "../lib/auth.js";
 import { route } from "../lib/nav.js";
 import { fmtDay } from "../lib/readiness.js";
@@ -24,11 +24,11 @@ const presetOf = (x) =>
 
 /** What the usual aliases are for; the names themselves are fixed (assistants refer to them). */
 const ALIAS_INFO = () => ({
-  standard: tx("the usual model for answers; new assistants use it"),
-  fast: tx("a quick, cheaper model for short helper tasks"),
-  private: tx("a model that keeps the data in-house, for example on your own hardware"),
+  standard: tx("For answers"),
+  fast: tx("For small tasks: summaries, suggestions"),
+  private: tx("Only models on your network or approved for confidential data"),
 });
-export const aliasName = (alias) => [h("code", { text: alias }), ALIAS_INFO()[alias] ? h("span", { class: "small muted", text: ` ${ALIAS_INFO()[alias]}` }) : null];
+export const aliasName = (alias) => [ALIAS_INFO()[alias] ? h("span", { text: typeName(alias) }) : h("code", { text: alias }), ALIAS_INFO()[alias] ? h("span", { class: "small muted", text: ` ${ALIAS_INFO()[alias]}` }) : null];
 
 /** Limits of the API (ModelConnectionInput). */
 const MAX_PRICE = 1_000_000;
@@ -55,7 +55,7 @@ export async function models(main) {
   // Which model answers each alias first, as shown: after a change, the assistants whose model changed.
   const first = firstModels(aliases);
   main.append(
-    h("p", { class: "muted", text: tx("Assistants ask for a model by alias (standard, fast…). Connect a cloud model with your API key, or a model server on your own hardware, and choose which aliases it answers. If it cannot be reached, the next model in the list takes over.") }),
+    h("p", { class: "muted", text: tx("The models that write the answers. If one does not answer, the next one takes over.") }),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => modelForm(null, names, markings, first), text: tx("Connect a model") })) : "",
     h(
       "div",
@@ -75,7 +75,7 @@ export async function models(main) {
                   {},
                   h("td", {}, h("strong", { dir: "auto", text: x.name }), h("div", { class: "small muted", text: presetLabel(presetOf(x)) })),
                   h("td", {}, h("code", { text: x.model }), " ", placeBadge(x), regionResetNote(x), x.baseUrl ? h("div", { class: "small muted mono" }, address(x.baseUrl)) : null),
-                  h("td", {}, x.aliases.map((a) => h("span", { class: "badge", title: ALIAS_INFO()[a] ?? "", text: a })), " "),
+                  h("td", {}, x.aliases.map((a) => h("span", { class: "badge", title: ALIAS_INFO()[a] ?? "", text: typeName(a) })), " "),
                   h(
                     "td",
                     { class: "small" },
@@ -104,7 +104,7 @@ export async function models(main) {
                           type: "button",
                           text: tx("Disconnect"),
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Disconnect \"{0}\"? Assistants that use its aliases switch to the next model in the list.", x.name), tx("Disconnect")))) return;
+                            if (!(await confirmAction(ask(tx("Disconnect \"{0}\"? Assistants that use it switch to the next model in the list."), x.name), tx("Disconnect")))) return;
                             await api("DELETE", `/model-connections/${x.id}`);
                             route();
                             offerRunsAfter(first).catch(showError);
@@ -116,17 +116,17 @@ export async function models(main) {
               ),
             ),
           )
-        : h("p", { class: "muted", text: tx("No models connected here yet. The models below come from the server's configuration.") }),
+        : h("p", { class: "muted", text: tx("No models connected here. The ones below come from the server.") }),
     ),
     h(
       "div",
       { class: "card" },
-      h("h2", { text: tx("Which model answers") }),
-      h(
-        "p",
-        { class: "muted small", text: tx("For each alias, the models are tried from the top; if one fails before answering, the next takes over. Without a saved order, the models connected here come first, oldest first, then those of the server's configuration. Use the arrows to change the order, and leave out a model of the server's configuration where it should not answer. A model connected later goes to the end of a saved order. \"Quotes only\" means no language model: answers are passages quoted from your knowledge; it always stays last.") },
+      h("h2", { text: tx("Model order") }),
+      helpLine(
+        tx("The order in which models are tried."),
+        tx("Use the arrows to change the order. Quotes only answers with passages from your knowledge, without a model, and always comes last."),
       ),
-      h("table", {}, headRow(tx("Alias"), tx("In order")), h("tbody", {}, aliases.map((m) => h("tr", {}, h("td", {}, aliasName(m.alias)), aliasChain(m, write, list, first))))),
+      h("table", {}, headRow(tx("Type"), tx("Order")), h("tbody", {}, aliases.map((m) => h("tr", {}, h("td", {}, aliasName(m.alias)), aliasChain(m, write, list, first))))),
     ),
   );
 }
@@ -135,8 +135,8 @@ export async function models(main) {
 const LOCATION = () => ({
   external: { text: tx("external service"), title: tx("The questions and the passages from your knowledge go to this outside service.") },
   trusted: {
-    text: tx("external service, trusted as private"),
-    title: tx("An outside service marked as trusted with private data (a provider your data-protection officer accepted): it may answer the private alias."),
+    text: tx("external service, approved for confidential data"),
+    title: tx("An outside service approved for confidential data by your data protection officer: it may answer for Private."),
   },
   network: { text: tx("on your network"), title: tx("Its address is on your own network: what this model receives stays there, unless that server passes it on.") },
 });
@@ -177,7 +177,7 @@ function searchModels(s) {
           h("code", { text: m.model }),
           " ",
           placeBadge(m),
-          m.used ? null : h("span", { class: "badge warn", title: tx("This alias keeps the data on your network and this search model is outside it, so search goes without it."), text: tx("not used for this alias") }),
+          m.used ? null : h("span", { class: "badge warn", title: tx("Private uses only models on your network or approved for confidential data, so search goes without this one."), text: tx("not used for this type") }),
         )
       : null;
   return h("div", { class: "small" }, h("span", { class: "muted", text: tx("Search models") }), h("ul", { class: "chain" }, ...present(item(s.embeddings, tx("Search by meaning")), item(s.reranker, tx("Reranking")))));
@@ -234,18 +234,18 @@ function aliasChain(m, write, connections, first) {
       const alone = on && answering.length === 1 && answering[0] === d;
       return h(
         "label",
-        { class: "check small", style: "display:inline-flex", title: alone ? tx("At least one model must answer this alias.") : null },
+        { class: "check small", style: "display:inline-flex", title: alone ? tx("At least one model must answer for this type.") : null },
         h("input", {
           type: "checkbox",
           checked: on,
           disabled: alone,
-          "aria-label": tx("Use {0} for this alias", name(d)),
+          "aria-label": tx("Use {0} for this type", name(d)),
           "data-focus": `${d.id}:use`,
           onchange: safely(() =>
             on ? save(ids.filter((id) => id !== d.id), [...unused.map((u) => u.id), d.id], `${d.id}:use`) : save(ids, unused.map((u) => u.id).filter((id) => id !== d.id), `${d.id}:use`),
           ),
         }),
-        tx("Use for this alias"),
+        tx("Use for this type"),
       );
     };
     const arrow = (d, i, to, text, hint) =>
@@ -275,10 +275,10 @@ function aliasChain(m, write, connections, first) {
           last.map((d) => h("li", {}, label(d))),
         ),
         unused.length
-          ? h("div", { class: "small" }, h("span", { class: "muted", text: tx("Not used for this alias") }), h("ul", { class: "chain" }, unused.map((d) => h("li", {}, row(d, [useBox(d, false), moves(d, null)])))))
+          ? h("div", { class: "small" }, h("span", { class: "muted", text: tx("Not used for this type") }), h("ul", { class: "chain" }, unused.map((d) => h("li", {}, row(d, [useBox(d, false), moves(d, null)])))))
           : null,
         info.dropped?.length
-          ? h("div", { class: "small" }, h("span", { class: "muted", text: tx("Not used: outside your network and not trusted with private data") }), h("ul", { class: "chain" }, info.dropped.map((d) => h("li", {}, label(d)))))
+          ? h("div", { class: "small" }, h("span", { class: "muted", text: tx("Not used: outside your network and not approved for confidential data") }), h("ul", { class: "chain" }, info.dropped.map((d) => h("li", {}, label(d)))))
           : null,
         keyless.length
           ? h(
@@ -298,7 +298,7 @@ function aliasChain(m, write, connections, first) {
           ? h("p", { class: "small notice", role: "status", text: tx("The saved order leaves no model that can answer now, so the usual order is used.") })
           : null,
         info.problems?.some((p) => p.code === "private_outside_only")
-          ? h("p", { class: "small notice", role: "status", text: tx("No model on your network is left to answer this alias: its data goes to the outside services trusted with private data.") })
+          ? h("p", { class: "small notice", role: "status", text: tx("No model on your network is left for this type: its data goes to the outside services approved for confidential data.") })
           : null,
         refused.some((p) => p.fix !== "address")
           ? h("p", { class: "small notice", role: "status", text: tx("This server does not call addresses on your network: ask whoever manages the server to set OUTBOUND_ALLOW_PRIVATE_NETWORKS=true. Until then the models marked \"cannot be called\" never answer.") })
@@ -307,7 +307,7 @@ function aliasChain(m, write, connections, first) {
           ? h("p", { class: "small notice", role: "status", text: tx("This server never calls the address of a model marked \"cannot be called\" (for example a cloud metadata service): give it another address.") })
           : null,
         info.problems?.some((p) => p.code === "private_outside_first")
-          ? h("p", { class: "small notice", role: "status", text: tx("By the saved order an outside service trusted with private data answers this alias first. Put a model on your network first, unless your data-protection officer wants otherwise.") })
+          ? h("p", { class: "small notice", role: "status", text: tx("By the saved order an outside service approved for confidential data answers this type first. Put a model on your network first, unless your data protection officer wants otherwise.") })
           : null,
         searchModels(info.search),
         write && info.ordered
@@ -480,12 +480,12 @@ function modelForm(x, names, markings, first) {
     placeTimer = setTimeout(askPlace, 250);
   };
   const privateBox = aliasBoxes.find((b) => b.value === "private");
-  const privateNote = h("p", { class: "small muted", style: "margin:0;flex-basis:100%", text: tx("private: for a service outside your network, only when it is marked as trusted with private data (below).") });
+  const privateNote = h("p", { class: "small muted", style: "margin:0;flex-basis:100%", text: tx("Private: a service outside your network answers only when it is approved for confidential data (below).") });
   const trustedLabel = h(
     "div",
     {},
-    h("label", { class: "check" }, f.trusted, tx("Trusted with private data: a contracted provider your data-protection officer accepted")),
-    h("p", { class: "small muted", style: "margin:0", text: tx("Only for a service outside your network. It lets this model answer the private alias; the change is recorded in the audit log.") }),
+    h("label", { class: "check" }, f.trusted, tx("Approved for confidential data")),
+    helpLine(tx("Only with your data protection officer's approval."), tx("For services outside your network: it lets this model answer for Private. The change is recorded in the audit log."), "small muted"),
   );
   const syncPrivate = () => {
     const out = outside();
@@ -519,7 +519,7 @@ function modelForm(x, names, markings, first) {
           : p.key === "none"
             ? tx("Not needed for this server.")
             : p.key === "required"
-              ? tx("Stored encrypted; it is never shown again.")
+              ? tx("Not shown again after saving.")
               : tx("Only if the server asks for one. Stored encrypted."),
     );
     localNote.textContent = p.local
@@ -591,7 +591,7 @@ function modelForm(x, names, markings, first) {
         busySubmit(e, async () => {
           if (!otherAlias.reportValidity()) return;
           const chosen = [...new Set([...aliasBoxes.filter((b) => b.checked).map((b) => b.value), ...(otherAlias.value.trim() ? [otherAlias.value.trim()] : [])])];
-          if (!chosen.length) return msg.replaceChildren(notice(tx("Choose at least one alias for this model."), true));
+          if (!chosen.length) return msg.replaceChildren(notice(tx("Choose at least one type for this model."), true));
           const body = {
             name: f.name.value.trim(),
             provider: preset.provider,
@@ -622,7 +622,7 @@ function modelForm(x, names, markings, first) {
           }
         }),
     },
-    h("div", { class: "two" }, field(tx("Kind of server"), f.preset), field(tx("Name"), f.name, tx("Shown in this list only."))),
+    h("div", { class: "two" }, field(tx("Kind of server"), f.preset), field(tx("Name"), f.name)),
     urlField,
     localNote,
     h("label", {}, tx("API key"), f.apiKey, keyHint),
@@ -633,24 +633,24 @@ function modelForm(x, names, markings, first) {
     h(
       "fieldset",
       { class: "aliases" },
-      h("legend", { text: tx("Answers for these aliases") }),
+      h("legend", { text: tx("Answers for these types") }),
       aliasBoxes.map((b) => h("label", { class: "check" }, b, aliasName(b.value))),
-      h("label", { class: "check other-alias" }, tx("Another alias"), otherAlias),
-      h("p", { id: "other-alias-rule", class: "small muted", style: "margin:0;flex-basis:100%", text: aliasRule }),
+      h("label", { class: "check other-alias" }, tx("Another type"), otherAlias),
+      h("p", { id: "other-alias-rule", class: "small muted", style: "margin:0;flex-basis:100%", text: tx("For example support.") }),
       privateNote,
     ),
     trustedLabel,
-    h("p", { class: "small muted", text: tx("New assistants use standard. Short helper tasks (rewriting follow-up questions, suggestions, summaries) use fast when a model serves it.") }),
     field(
       tx("Where it processes the data"),
       f.region,
-      tx("In the European Union or outside it. Automatic reads it from the address (a model on your own network is where this server runs: see Settings → Vendor details); choose a value when the provider's contract says otherwise."),
+      tx("Automatic: worked out from the model's address."),
+      tx("A model on your network handles data where this server is (Settings → Vendor details). Choose a value when the provider's contract says otherwise."),
     ),
     h(
       "div",
       { class: "two" },
-      field(tx("Price per million input tokens"), f.inPrice, tx("Optional; used only to estimate costs.")),
-      field(tx("Price per million output tokens"), f.outPrice, tx("Optional; used only to estimate costs.")),
+      field(tx("Price per million input tokens"), f.inPrice, tx("To estimate costs.")),
+      field(tx("Price per million output tokens"), f.outPrice, tx("To estimate costs.")),
     ),
     h(
       "div",
@@ -658,18 +658,20 @@ function modelForm(x, names, markings, first) {
       field(
         tx("How answers are marked as AI-generated"),
         f.outputMarking,
-        tx("As the provider or whoever runs your model server states it. AI Act art. 50(2) asks for a machine-readable mark on generated answers: the readiness check gives advice when a model is not marked or this is not stated."),
+        null,
+        tx("As the provider states it. The AI Act (art. 50(2)) asks for a machine-readable mark on generated answers: the readiness check tells you when it is missing."),
       ),
       field(
         tx("Available until (optional)"),
         f.availableUntil,
-        tx("The last day this model or its key can be used: the provider retires the model, or the key expires. The overview and the readiness check warn ahead of it (60 days before, unless the server sets otherwise)."),
+        tx("You are warned before that day."),
+        tx("The last day the model or its key can be used, when the provider retires the model or the key expires. The Overview and the readiness check warn ahead of it."),
       ),
     ),
     visionLabel,
     h("label", { class: "check" }, f.enabled, tx("Use this model (when off, the next model in the list answers)")),
     msg,
-    h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Connect") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Connect") })),
   );
   guardUnsaved(form);
   const dlg = modal(x ? tx("Edit {0}", x.name) : tx("Connect a model"), form, { wide: true });

@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, savedMeanwhile, showError } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtNumber, guardUnsaved, h, headRow, maskedText, modal, notice, present, safely, savedMeanwhile, showError, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { saveFile } from "./evals.js";
 
@@ -94,7 +94,7 @@ export async function answersDialog(s) {
               text: tx("Delete"),
               onclick: (e) =>
                 busy(e.currentTarget, async () => {
-                  if (!(await confirmAction(tx("Delete the answer to \"{0}\"?", main), tx("Delete")))) return;
+                  if (!(await confirmAction(ask(tx("Delete the answer to \"{0}\"?"), main), tx("Delete")))) return;
                   try {
                     await api("DELETE", `/sources/${s.id}/answers/${a.id}`);
                     if (editing?.id === a.id) edit(null);
@@ -200,7 +200,7 @@ export async function answersDialog(s) {
           const opened = session;
           const sent = { question: f.question.value, answer: f.answer.value };
           try {
-            const saved = target ? await savedMeanwhile("PUT", `/sources/${s.id}/answers`, { id: target.id, ...sent }, base, { ask: tx("Someone else saved this verified answer meanwhile. To see their changes, close this window and open the verified answers again. If you save now, your version replaces theirs."), notSaved: tx("Not saved. To see their changes, close this window and open the verified answers again.") }, msg) : await api("PUT", `/sources/${s.id}/answers`, sent);
+            const saved = target ? await savedMeanwhile("PUT", `/sources/${s.id}/answers`, { id: target.id, ...sent }, base, { ask: tx("Someone else saved this verified answer meanwhile. Replace their version with yours? To see their changes, close this window and open Answers again."), notSaved: tx("Not saved. To see their changes, close this window and open Answers again.") }, msg) : await api("PUT", `/sources/${s.id}/answers`, sent);
             if (!saved) return;
             // Clear the editor only if it still holds what was saved: another answer may be open now, or this one edited further.
             if (session === opened && f.question.value === sent.question && f.answer.value === sent.answer) edit(null);
@@ -338,7 +338,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
             // Where the other answer is: the source this dialog saves in.
             const where = pick.selectedOptions[0]?.textContent ?? "";
             const saved = await savedMeanwhile("PUT", `/sources/${sourceId}/answers`, sent, existing ? seen.get(existing.id) : null, {
-              ask: tx("Someone else saved this verified answer meanwhile. To see theirs, open Knowledge and choose Answers on the source “{0}”. If you save now, your answer replaces theirs.", where),
+              ask: ask(tx("Someone else saved this verified answer meanwhile. Replace their answer with yours? To see theirs, open Knowledge and choose Answers on the source “{0}”."), where),
               notSaved: tx("Not saved. To see their answer, open Knowledge and choose Answers on the source “{0}”.", where),
             }, msg);
             if (!saved) return;
@@ -369,7 +369,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
         : null,
       evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null,
       msg,
-      h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
     ),
     { wide: true },
   );

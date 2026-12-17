@@ -217,7 +217,7 @@ export function SourceDialog({
                   placeholder={t("e.g. Offices: opening hours, addresses, phone numbers and e-mail addresses")}
                   value={form.description}
                   onChange={(description) => set({ description })}
-                  hint={t("What this source holds, in a few words. Search uses it to tell your sources apart.")}
+                  hint={t("In a few words: it helps search pick the right source.")}
                   refused={refused}
                 />
               )}

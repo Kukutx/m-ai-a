@@ -2,7 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { brandSlug } from "../lib/brand.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readOnly, safely, savedMeanwhile, technicalDetails } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { outboundProblem } from "./webhooks.js";
 
@@ -29,16 +29,8 @@ export async function mcpServers(main) {
     if (!signal.aborted) mcpForm(now);
   }, forms);
   main.append(
-    h(
-      "div",
-      { class: "card" },
-      h("h2", { text: tx("Use this knowledge from other AI tools") }),
-      h("p", { class: "muted", text: tx("This server is itself an MCP server (Streamable HTTP, protocol versions 2025-03-26 to 2026-07-28). Create an API key with the mcp scope under Settings, then add it to your MCP client:") }),
-      h("pre", { text: JSON.stringify({ mcpServers: { [brandSlug()]: { type: "http", url: endpoint, headers: { Authorization: "Bearer ga_mcp_…" } } } }, null, 2) }),
-      h("p", { class: "small muted", text: tx("Tools: search_knowledge, ask, get_document, list_sources. The key's access tags decide which knowledge it can read.") }),
-    ),
     h("h2", { text: tx("Connected MCP servers") }),
-    h("p", { class: "muted", text: tx("Give assistants the tools of remote MCP servers (ticketing, CRM, booking, internal APIs). Attach a server to an assistant under Assistants.") }),
+    h("p", { class: "muted", text: tx("External tools your assistants can use: tickets, CRM, bookings.") }),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => mcpForm(null), text: tx("Connect MCP server") })) : "",
     h(
       "div",
@@ -115,7 +107,7 @@ export async function mcpServers(main) {
                           type: "button",
                           text: tx("Remove"),
                           onclick: safely(async () => {
-                            if (!(await confirmAction(tx("Remove MCP server \"{0}\"?", x.title), tx("Remove")))) return;
+                            if (!(await confirmAction(ask(tx("Remove MCP server \"{0}\"?"), x.title), tx("Remove")))) return;
                             await api("DELETE", `/mcp-servers/${x.id}`);
                             route();
                           }),
@@ -127,6 +119,14 @@ export async function mcpServers(main) {
             ),
           )
         : h("p", { class: "muted", text: tx("No MCP servers connected.") }),
+    ),
+    // The other way round, rarely needed: this server's knowledge in other AI tools. Below, folded.
+    h(
+      "details",
+      { class: "fold box" },
+      h("summary", {}, h("h2", { text: tx("Use this knowledge from other AI tools") })),
+      helpLine(tx("Create a key for AI tools in Settings, then add this to your tool:"), tx("Streamable HTTP, protocol versions 2025-03-26 to 2026-07-28. Tools: search_knowledge, ask, get_document, list_sources. The key reads only the knowledge of its access groups."), "muted"),
+      h("pre", { text: JSON.stringify({ mcpServers: { [brandSlug()]: { type: "http", url: endpoint, headers: { Authorization: "Bearer ga_mcp_…" } } } }, null, 2) }),
     ),
   );
   // A link from the overview opens a server's tools (?tools=<id>), once.
@@ -174,7 +174,7 @@ function mcpForm(x) {
             };
             if (f.headers.value.trim()) body.headers = parseJson(f.headers.value, f.headers);
             // An edit goes with the revision the form started from (see savedMeanwhile).
-            const saved = x ? await savedMeanwhile("PATCH", `/mcp-servers/${x.id}`, body, (rev ??= { revision: x.revision }), { ask: tx("Someone else saved this MCP server meanwhile. To see their changes, close this window and open the MCP server again. If you save now, your version replaces theirs."), notSaved: tx("Not saved. To see their changes, close this window and open the MCP server again.") }, msg) : await api("POST", "/mcp-servers", body);
+            const saved = x ? await savedMeanwhile("PATCH", `/mcp-servers/${x.id}`, body, (rev ??= { revision: x.revision }), { ask: tx("Someone else saved this MCP server meanwhile. Replace their version with yours? To see their changes, close this window and open the MCP server again."), notSaved: tx("Not saved. To see their changes, close this window and open the MCP server again.") }, msg) : await api("POST", "/mcp-servers", body);
             if (!saved) return;
             if (saved.lastError) {
               // Saved: from now on this form changes that server, and the list behind shows it.
@@ -193,19 +193,19 @@ function mcpForm(x) {
           }
         }),
     },
-    h("div", { class: "two" }, field(tx("Name"), f.name, tx("Prefix of its tools (name__tool). {0}", nameRule)), field(tx("Label"), f.title)),
+    h("div", { class: "two" }, field(tx("Name"), f.name, tx("Prefix of its tools, for example helpdesk.")), field(tx("Label"), f.title)),
     field(tx("URL (Streamable HTTP endpoint)"), f.url),
     field(
       tx("Headers (JSON, stored encrypted)"),
       f.headers,
-      x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : tx("For example an API key or bearer token for the server."),
+      x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : tx("For example an API key."),
     ),
-    field(tx("Allowed tools"), f.allowedTools, tx("Comma-separated tool names. Empty offers every tool the server lists, once a person approves it under Tools.")),
+    field(tx("Allowed tools"), f.allowedTools, tx("Tool names, comma-separated. Empty: every approved tool.")),
     h("label", { class: "check" }, f.confirm, tx("Ask the visitor before each call (each tool can be set apart under Tools)")),
     h("label", { class: "check" }, f.requireUser, tx("Signed-in users only")),
     h("label", { class: "check" }, f.enabled, tx("Server enabled")),
     msg,
-    write ? h("div", { class: "row" }, submit) : null,
+    write ? formActions(submit) : null,
   );
   const resetDirty = write ? guardUnsaved(form) : () => {};
   if (!write) readOnly(form);
@@ -355,20 +355,20 @@ async function mcpTools(x) {
     const shownDef = t.current ?? t.approved;
     const hints = shownDef?.annotations ?? {};
     // A changed tool starts ticked: what ran without asking may now do more.
-    const ask = h("input", { type: "checkbox", checked: t.state === "changed" || (t.approved?.confirm ?? true) });
+    const askFirst = h("input", { type: "checkbox", checked: t.state === "changed" || (t.approved?.confirm ?? true) });
     const a = t.approved;
     const actions =
       can && t.current
         ? h(
             "div",
             { class: "row" },
-            h("label", { class: "check" }, ask, tx("Ask the visitor before each call")),
+            h("label", { class: "check" }, askFirst, tx("Ask the visitor before each call")),
             h("button", {
               class: t.state === "approved" ? "btn" : "btn primary",
               type: "button",
               text: t.state === "approved" ? tx("Save") : tx("Approve"),
               "aria-label": t.state === "approved" ? tx("Save {0}", t.name) : tx("Approve {0}", t.name),
-              onclick: safely(() => approve([{ name: t.name, digest: t.current.digest, confirm: ask.checked }], t.state === "approved" ? tx("Saved.") : tx("Approved: {0}.", visitorTitle(t, t.current)), t.name)),
+              onclick: safely(() => approve([{ name: t.name, digest: t.current.digest, confirm: askFirst.checked }], t.state === "approved" ? tx("Saved.") : tx("Approved: {0}.", visitorTitle(t, t.current)), t.name)),
             }),
           )
         : null;
@@ -451,7 +451,7 @@ async function mcpTools(x) {
             type: "button",
             text: tx("Approve all {0} waiting", waiting.length),
             onclick: safely(async () => {
-              if (!(await confirmAction(tx("Approve {0} tools as they are offered now? Each asks the visitor before each call unless you untick it in its row.", waiting.length), tx("Approve all"), { danger: false }))) return;
+              if (!(await confirmAction(ask(tx("Approve {0} tools as they are offered now? Each asks the visitor before each call unless you untick it in its row."), waiting.length), tx("Approve all"), { danger: false }))) return;
               const rows = new Map([...body.querySelectorAll("li[data-tool]")].map((li) => [li.dataset.tool, li.querySelector('input[type="checkbox"]')]));
               await approve(waiting.map((t) => ({ name: t.name, digest: t.current.digest, confirm: rows.get(t.name)?.checked ?? true })), tx("Approved: {0} tools.", waiting.length));
             }),

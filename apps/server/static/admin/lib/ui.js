@@ -3,6 +3,7 @@
 import { LANG, LANGS, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
+import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, splitQuestion } from "./words.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -87,7 +88,7 @@ export function fmtBytes(n) {
 export const MAX_TOKEN_BUDGET = 2147483647;
 
 /** An access tag in words: public and users have a meaning of their own; other tags are the organization's groups. */
-export const accessLabel = (tag) => ({ public: tx("public (everyone)"), users: tx("users (anyone signed in)") })[tag] ?? tag;
+export const accessLabel = (tag) => ({ public: tx("Everyone"), users: tx("Anyone signed in") })[tag] ?? tag;
 /**
  * A text with addresses (web addresses, sites, e-mails) in a table, with a break point after each run of their punctuation
  * (`://` as one, `/`, `.`, `?`, `&`, `=`, `-`, `,`), which only a narrow card uses (admin.css .addr).
@@ -339,7 +340,7 @@ const FIELD_LABELS = () => ({
   outputPricePerMillion: tx("Price per million output tokens"),
   contextTokens: tx("Context window (tokens)"),
   model: tx("Model"),
-  aliases: tx("Answers for these aliases"),
+  aliases: tx("Answers for these types"),
   question: tx("Question"),
   signInUrl: tx("Sign-in page address"),
   signInMessage: tx("Message for visitors who are not signed in"),
@@ -359,10 +360,10 @@ const gone = (d) => (Array.isArray(d.missing) ? d.missing.length : 0);
 const goneNames = (d) => new Intl.ListFormat(LANG, { type: "conjunction" }).format(d.names ?? d.missing ?? []);
 /** Items a list names that were deleted meanwhile (1.0.52): per reason, the text for one item and for several. */
 const GONE = {
-  unknown_source: [(n) => tx("The knowledge source “{0}” no longer exists: untick it, then save again.", n), (n) => tx("These knowledge sources no longer exist: {0}. Untick them, then save again.", n)],
-  unknown_action: [(n) => tx("The action “{0}” no longer exists: untick it, then save again.", n), (n) => tx("These actions no longer exist: {0}. Untick them, then save again.", n)],
-  unknown_mcp_server: [(n) => tx("The MCP server “{0}” no longer exists: untick it, then save again.", n), (n) => tx("These MCP servers no longer exist: {0}. Untick them, then save again.", n)],
-  unknown_playbook: [(n) => tx("The playbook “{0}” no longer exists: untick it, then save again.", n), (n) => tx("These playbooks no longer exist: {0}. Untick them, then save again.", n)],
+  unknown_source: [(n) => tx("The source “{0}” was deleted. Untick it and save again.", n), (n) => tx("These sources were deleted: {0}. Untick them and save again.", n)],
+  unknown_action: [(n) => tx("The action “{0}” was deleted. Untick it and save again.", n), (n) => tx("These actions were deleted: {0}. Untick them and save again.", n)],
+  unknown_mcp_server: [(n) => tx("The MCP server “{0}” was deleted. Untick it and save again.", n), (n) => tx("These MCP servers were deleted: {0}. Untick them and save again.", n)],
+  unknown_playbook: [(n) => tx("The playbook “{0}” was deleted. Untick it and save again.", n), (n) => tx("These playbooks were deleted: {0}. Untick them and save again.", n)],
 };
 const goneText = (reason) => (f, d) => GONE[reason][gone(d) === 1 ? 0 : 1](goneNames(d));
 /** Refinements with a stable reason (`details[].reason`). */
@@ -370,8 +371,8 @@ const REASONS = {
   origin_format: (f) => tx("{0}: write each website as an address such as https://www.example.com.", f),
   origin_wildcard: (f) => tx("{0}: an address with * must look like https://*.example.com.", f),
   origin_public_suffix: (f) => tx("{0}: * cannot cover a shared ending such as .co.uk or .github.io, where anyone can have a site: use your own domain, such as https://*.example.co.uk.", f),
-  private_external: () => tx("A model outside your network can answer the private alias only when it is marked as trusted with private data."),
-  no_model_left: () => tx("At least one model that can answer now must stay in this alias."),
+  private_external: () => tx("A model outside your network can answer for Private only when it is approved for confidential data."),
+  no_model_left: () => tx("At least one model that can answer now must stay in this type."),
   time_zone: (f) => tx("{0}: not a known time zone (for example Europe/Rome).", f),
   contact_scheme: (f) => tx("{0}: a link must be an https:// address or an e-mail address.", f),
   logo_type: (f) => tx("{0}: the image must be PNG, JPEG or WebP.", f),
@@ -506,7 +507,7 @@ function errorParts(err, form) {
       const missing = gone ? all.filter((id) => listBox(form, path, id)) : all;
       const names = missing?.map((id) => listBox(form, path, id)?.closest("label")?.querySelector(".check-name")?.textContent || id);
       const unseen = gone && missing.length < all.length
-        ? tx("{0}: something was deleted while this window was open. Save again to go on without it; to see the list as it is now, close this window and open it again.", label ?? tx("A value"))
+        ? tx("{0}: an item of this list was deleted meanwhile. Save again to go on without it, or close this window and open it again.", label ?? tx("A value"))
         : null;
       const named = missing?.length ? issueText({ ...x, missing, names }, label) : null;
       const known = unseen ? [named, unseen].filter(Boolean).join("\n") : x.code ? issueText(names ? { ...x, names } : x, label) : null;
@@ -799,16 +800,22 @@ export function markUnsaved(el) {
     f.dataset.dirty = "1";
   }
 }
-/** Resolves true when nothing unsaved would be lost, or the person agrees to lose it. */
+/**
+ * A secret shown once and not copied yet (widgets.js secretBox): it carries the question that names what is lost, in
+ * `data-uncopied`, until its Copy works. Leaving it is asked like leaving unsaved changes.
+ */
+const uncopiedSecret = (within = document) => within.querySelector("[data-uncopied]");
+/** Resolves true when nothing unsaved and no secret shown once would be lost, or the person agrees to lose them. */
 export async function mayLeave(within = document) {
   const dirty = dirtyForms(within);
-  if (!dirty.length) return true;
-  const ok = await confirmAction(tx("You have changes that are not saved. Leave without saving them?"), tx("Leave without saving"));
-  if (ok) for (const f of dirty) settle(f);
-  return ok;
+  if (dirty.length && !(await confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving")))) return false;
+  const secret = uncopiedSecret(within);
+  if (secret && !(await confirmAction(secret.dataset.uncopied, tx("Close anyway"), { danger: false }))) return false;
+  for (const f of dirty) settle(f);
+  return true;
 }
 window.addEventListener("beforeunload", (e) => {
-  if (!hasUnsaved()) return;
+  if (!hasUnsaved() && !uncopiedSecret()) return;
   e.preventDefault();
   e.returnValue = "";
 });
@@ -829,7 +836,7 @@ export function readOnly(form) {
 export function modal(title, content, { wide = false, full = false } = {}) {
   // Where the focus goes back when the dialog closes: the control that opened it, also when it was busy (disabled) meanwhile.
   const opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : lastFocus;
-  // Asks first when a form in it has unsaved changes (see guardUnsaved).
+  // Asks first when a form in it has unsaved changes (see guardUnsaved), or a secret shown once was not copied.
   const close = async () => {
     if (await mayLeave(dlg)) dlg.close();
   };
@@ -837,20 +844,20 @@ export function modal(title, content, { wide = false, full = false } = {}) {
   const dlg = h(
     "dialog",
     { "aria-label": title },
-    h("div", { class: "top" }, h("h2", { text: title }), h("button", { class: "btn", type: "button", onclick: close, text: tx("Close") })),
+    h("div", { class: "top" }, h("h2", { text: title }), h("button", { class: "btn icon-btn dlg-close", type: "button", onclick: close, "aria-label": tx("Close"), title: tx("Close") }, icon("close"))),
     h("div", { class: "dlg-body" }, content),
   );
   if (wide) dlg.style.width = "min(900px, calc(100vw - 32px))";
   // A settings editor in categories (lib/sections.js): nearly the whole window, its parts scroll on their own.
   if (full) dlg.classList.add("sf-dialog");
   dlg.addEventListener("cancel", (e) => {
-    if (!hasUnsaved(dlg)) return;
+    if (!hasUnsaved(dlg) && !uncopiedSecret(dlg)) return;
     e.preventDefault();
     close();
   });
-  // A dialog belongs to its page: leaving it (Back, a link) closes it. With unsaved changes the shell
-  // asks first (admin.js) and closes it if the person leaves.
-  const leave = () => hasUnsaved(dlg) || dlg.close();
+  // A dialog belongs to its page: leaving it (Back, a link) closes it. With unsaved changes or a secret not copied
+  // the shell asks first (admin.js, mayLeave) and closes it if the person leaves.
+  const leave = () => hasUnsaved(dlg) || uncopiedSecret(dlg) || dlg.close();
   window.addEventListener("hashchange", leave);
   dlg.addEventListener("close", () => {
     window.removeEventListener("hashchange", leave);
@@ -903,7 +910,7 @@ let dialogMessages = 0;
  * Asks before an action that cannot be undone, in the console's own dialog (the browser's confirm()
  * blocks the page and cannot be styled or translated). Resolves true only when the action button
  * is pressed; Cancel, Escape, Close and leaving the page resolve false. Cancel has the focus, so Enter does not act.
- * `details` (elements) go under the message.
+ * `details` (elements) go under the message. `message`: a text, or ask(template, …values) when values fill it.
  */
 export function confirmAction(message, actionLabel, { danger = true, details = null } = {}) {
   return new Promise((resolve) => {
@@ -911,10 +918,14 @@ export function confirmAction(message, actionLabel, { danger = true, details = n
     const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: () => dlg.close() });
     const act = h("button", { class: `btn ${danger ? "danger-solid" : "primary"}`, type: "button", text: actionLabel, onclick: () => { ok = true; dlg.close(); } });
     const id = `dlg-msg-${++dialogMessages}`;
-    const dlg = modal(tx("Please confirm"), h("div", { class: "confirm" }, h("p", { id, text: message }), details, h("div", { class: "row end" }, cancel, act)));
+    // The question is the title, what follows from it the line under it (docs/console-texts.md, rule 9). A message
+    // with values comes from ask(), split before they were filled in.
+    const { title, rest } = typeof message === "string" ? splitQuestion(message) : message;
+    const dlg = modal(title ?? tx("Please confirm"), h("div", { class: "confirm" }, rest ? h("p", { id, text: rest }) : null, details, h("div", { class: "row end" }, cancel, act)));
     // Screen readers read the message (and its details) with the dialog's name when focus lands on Cancel.
     if (details) details.id ||= `${id}-details`;
-    dlg.setAttribute("aria-describedby", details ? `${id} ${details.id}` : id);
+    const described = [rest ? id : null, details?.id].filter(Boolean).join(" ");
+    if (described) dlg.setAttribute("aria-describedby", described);
     dlg.classList.add("narrow");
     // Leaving the page closes the dialog (see modal), which cancels.
     dlg.addEventListener("close", () => resolve(ok));
@@ -923,12 +934,21 @@ export function confirmAction(message, actionLabel, { danger = true, details = n
 }
 
 /**
+ * A confirmation's message from its translated template (tx without values) and the values that fill it: the
+ * question is found in the template, so a value's own «?» or «. » (a page title, a name such as «Uff. Tributi»)
+ * stays inside the title.
+ */
+export const ask = (template, ...values) => askParts(template, values);
+
+/**
  * Saves a form's edit of an item read at `base.revision` (1.0.52): the revision goes with it, and the server refuses the
  * save (409 `changed`, under the lock the save takes, nothing saved) when someone else saved the item since. Then the
  * person is asked first (texts.ask, naming the item, and texts.act or **Save anyway**), with what they typed still in the
  * form: saving anyway sends it again with the revision the refusal names; not saving resolves null, and `msg` says how to
- * see the other changes (texts.notSaved), as a notice, not an error. Without a base (a new item) nothing is checked. Resolves what the server answered; its revision
- * becomes the form's base, as does the one taken in by saving anyway, so the form asks once for the same save.
+ * see the other changes (texts.notSaved), as a notice, not an error. Without a base (a new item) nothing is checked.
+ * texts.ask is a text with its question, or ask(tx(template), …values) when values fill it (see confirmAction).
+ * Resolves what the server answered; its revision becomes the form's base, as does the one taken in by saving anyway,
+ * so the form asks once for the same save.
  */
 export async function savedMeanwhile(method, path, body, base, texts, msg) {
   for (;;) {
@@ -1081,10 +1101,141 @@ export const opener = (handler, gate = { opening: false }) => {
 };
 
 // ------------------------------------------------------------------ form fields
-/** A labelled control with an optional hint (a text, or an element such as a warning); the control remembers its label for error messages. */
-export function field(label, input, hint) {
+let fieldNames = 0;
+/**
+ * A labelled control with an optional hint (a text, or an element such as a warning) and `more`, the details behind
+ * «?» (docs/console-texts.md); the control remembers its label for error messages.
+ */
+export function field(label, input, hint, more) {
   if (input instanceof HTMLElement && typeof label === "string" && !input.dataset.label) input.dataset.label = label;
-  return h("label", {}, label, input, hint ? h("span", { class: "hint" }, hint) : null);
+  const shown = hint ? h("span", { class: "hint" }, hint) : null;
+  if (!more) return h("label", {}, label, input, shown);
+  const { button, text } = helpToggle(more);
+  // The «?» sits inside the label: the field is named by its label alone and reads its hint as a description, so
+  // "Read more" is not part of its name.
+  const name = h("span", { id: `field-name-${++fieldNames}` }, label);
+  const control = input instanceof HTMLElement && ["INPUT", "SELECT", "TEXTAREA"].includes(input.tagName) ? input : null;
+  if (control) {
+    control.setAttribute("aria-labelledby", name.id);
+    if (shown) {
+      shown.id = `${name.id}-hint`;
+      control.setAttribute("aria-describedby", [control.getAttribute("aria-describedby"), shown.id].filter(Boolean).join(" "));
+    }
+    // The label points at the control: a click on its name goes to the field, not to the «?» in it.
+    control.id ||= `${name.id}-control`;
+  }
+  const props = control ? { for: control.id } : {};
+  // Without a hint the «?» sits beside the label, not alone on a line under the field.
+  if (!shown) return h("label", props, h("span", { class: "label-line" }, name, button), input, text);
+  return h("label", props, name, input, h("span", { class: "hint-line" }, shown, button), text);
+}
+
+/**
+ * Shows or hides the hint of a `field` and its «?»: hidden, its longer text closes and the field no longer reads the
+ * hint as its description (a description is read even when hidden).
+ */
+export function showHint(label, show) {
+  const line = label.querySelector(":scope > .hint-line, :scope > .hint");
+  if (!line) return;
+  line.hidden = !show;
+  const button = line.querySelector(".hint-more");
+  if (button && !show) {
+    button.setAttribute("aria-expanded", "false");
+    label.querySelector(":scope > .help-text")?.setAttribute("hidden", "");
+  }
+  const hint = line.matches(".hint") ? line : line.querySelector(".hint");
+  const input = label.querySelector("input, select, textarea");
+  if (!hint?.id || !input) return;
+  const ids = (input.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => id && id !== hint.id);
+  if (show) ids.push(hint.id);
+  if (ids.length) input.setAttribute("aria-describedby", ids.join(" "));
+  else input.removeAttribute("aria-describedby");
+}
+
+let helps = 0;
+/**
+ * «?» and the text it opens (a disclosure): the details a person reads only when they want them. `tag` and `cls` make
+ * the text match the line it belongs to.
+ */
+export function helpToggle(more, { tag = "span", cls = "hint help-text" } = {}) {
+  const id = `help-${++helps}`;
+  const text = h(tag, { class: cls, id, hidden: true }, more);
+  const button = h("button", { type: "button", class: "hint-more", "aria-expanded": "false", "aria-controls": id, title: tx("Read more"), "aria-label": tx("Read more"), text: "?" });
+  button.addEventListener("click", (e) => {
+    // Inside a label: the click opens the text, it does not go to the field.
+    e.preventDefault();
+    const open = button.getAttribute("aria-expanded") !== "true";
+    button.setAttribute("aria-expanded", String(open));
+    text.hidden = !open;
+  });
+  return { button, text };
+}
+
+let choosers = 0;
+/**
+ * Who may read some knowledge, as people say it: everyone, anyone signed in, or some groups by name. Kept as the
+ * API's access tags (public, users, the groups' names), as before; a mix the first two cannot say shows as groups
+ * with every tag, so saving it unchanged keeps it. `words` names the three choices where they read otherwise; `key`:
+ * a new API key, which always reads everyone's knowledge and "also" the rest (lib/words.js keyAccessTags).
+ * `tags()` throws, marked on the group names, when the groups chosen are none or name everyone or anyone signed in:
+ * call it only while the chooser is shown (a hidden one asks nothing).
+ */
+export function accessChooser(tags, legend, words = {}, { key = false } = {}) {
+  const { everyone = tx("Everyone"), signedIn = tx("Anyone signed in"), groups: groupsLabel = tx("Only these groups") } = words;
+  const now = accessChoice(tags);
+  const name = `access-choice-${++choosers}`;
+  const radios = Object.fromEntries(["everyone", "signedIn", "groups"].map((v) => [v, h("input", { type: "radio", name, value: v, checked: now.choice === v })]));
+  // The groups' names, typed; the server's refusal of a tag lands here (its field is access).
+  const groups = h("input", { name: "access", value: now.groups.join(", "), placeholder: tx("Group names, comma-separated"), "aria-label": groupsLabel, maxlength: 1000 });
+  const sync = () => (groups.hidden = !radios.groups.checked);
+  for (const r of Object.values(radios)) r.addEventListener("change", sync);
+  sync();
+  const el = h(
+    "fieldset",
+    { class: "field access-choice" },
+    h("legend", { text: legend }),
+    h("label", { class: "check" }, radios.everyone, everyone),
+    h("label", { class: "check" }, radios.signedIn, signedIn),
+    h("label", { class: "check" }, radios.groups, groupsLabel),
+    groups,
+  );
+  const chosen = () => Object.keys(radios).find((v) => radios[v].checked) ?? "everyone";
+  const read = () => {
+    const choice = chosen();
+    const typed = csv(groups.value);
+    if (choice === "groups") {
+      const problem = groupsProblem(typed, now.choice === "groups" ? now.groups : []);
+      if (problem) {
+        const err = new Error(problem.reason === "empty" ? tx("Enter at least one group name.") : tx("\"{0}\" is not a group name: choose one of the options above.", problem.name));
+        err.field = groups;
+        throw err;
+      }
+    }
+    return key ? keyAccessTags(choice, typed) : accessTags(choice, typed);
+  };
+  return { el, tags: read };
+}
+
+/** The name people see for a model type (the stored alias): Standard, Fast, Private; any other is shown as stored. */
+export function typeName(alias) {
+  return { standard: tx("Standard"), fast: tx("Fast"), private: tx("Private") }[alias] ?? alias;
+}
+
+/** A short line on a page or in a dialog, with its details behind «?» when there are any; `id` names the line (aria-describedby). */
+export function helpLine(line, more, cls = "muted small", id = undefined) {
+  if (!more) return h("p", { class: cls, id }, line);
+  const { button, text } = helpToggle(more, { tag: "p", cls: `${cls} help-text` });
+  // The id names the text alone: a control described by it does not read the «?» as part of it.
+  return h("div", { class: "help-block" }, h("p", { class: `${cls} hint-line` }, h("span", { id }, line), button), text);
+}
+
+/**
+ * The buttons at the foot of a dialog's form: «Cancel» (it closes the dialog, asking first about unsaved changes)
+ * and the primary button, bottom-right.
+ */
+export function formActions(primary) {
+  const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: (e) => e.currentTarget.closest("dialog")?.querySelector(".top .dlg-close")?.click() });
+  return h("div", { class: "row end form-actions" }, cancel, primary);
 }
 export const lines = (v) => v.split("\n").map((s) => s.trim()).filter(Boolean);
 export const csv = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
@@ -1095,7 +1246,9 @@ export const csv = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
  */
 export function copyButton(text) {
   const b = h("button", { class: "btn", type: "button", text: tx("Copy") });
+  // A "copied" event says the text really went to the clipboard (not when the person is left to press Ctrl+C).
   const done = () => {
+    b.dispatchEvent(new CustomEvent("copied"));
     b.textContent = tx("Copied");
     announce(tx("Copied"));
     setTimeout(() => (b.textContent = tx("Copy")), 1200);

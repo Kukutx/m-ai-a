@@ -38,6 +38,8 @@ test("a widget saved in another tab meanwhile: the server's refusal asks first, 
     allowConsoleError(page, /status of 409 .*\/v1\/admin\/widgets\/wgt_\w+$/);
     await mine.getByLabel("Name", { exact: true }).fill("Saved in this tab");
     await mine.getByRole("button", { name: "Save" }).click();
+    // The question is the title; what happened and how to see it, the line under it.
+    await expect(page.getByRole("dialog", { name: "Replace their version with yours?" })).toBeVisible();
     await expect(asked(page)).toContainText("Someone else saved this widget meanwhile. To see their changes, close this window and open the widget again.");
     await asked(page).getByRole("button", { name: "Cancel" }).click();
     // A notice, not an error: the person chose not to save.
@@ -128,7 +130,7 @@ test("an item deleted while the assistant form was open is named at its box, in 
     allowConsoleError(page, /status of 400 .*\/v1\/admin\/assistants\/ast_\w+$/);
     await form.getByRole("button", { name: "Save" }).click();
     await asked(page).getByRole("button", { name: "Save anyway" }).click();
-    const said = "The knowledge source “Deleted meanwhile” no longer exists: untick it, then save again.";
+    const said = "The source “Deleted meanwhile” was deleted. Untick it and save again.";
     await expect(box).toHaveAttribute("aria-invalid", "true");
     await expect(box).toHaveAccessibleDescription(said);
     await expect(form.getByRole("alert")).toContainText(said);
@@ -159,7 +161,7 @@ test("a version restored from a history read before someone else saved: asked fi
     allowConsoleError(page, /status of 409 .*\/v1\/admin\/assistants\/ast_\w+\/versions\/\d+\/restore$/);
     await restore.click();
     await asked(page).getByRole("button", { name: "Restore", exact: true }).click();
-    await expect(asked(page)).toContainText("Someone else saved this assistant after this history was opened. To see their changes, close the history and open it again.");
+    await expect(asked(page)).toContainText("Someone else saved this assistant after you opened the history. To see their changes, close the history and open it again.");
     await asked(page).getByRole("button", { name: "Cancel" }).click();
     // Said by the row's Restore button, not at the top of a long history.
     await expect(history.getByRole("row").filter({ has: page.getByRole("button", { name: "Restore", exact: true }) }).getByRole("status")).toHaveText("Not restored. To see their changes, close the history and open it again.");
@@ -179,7 +181,7 @@ test("two items deleted while the assistant form was open: each box names its ow
   const assistant = await api(request, "POST", "/assistants", { name: "Two missing e2e", followUps: false, queryRewrite: false });
   const first = await api(request, "POST", "/sources", { name: "Deleted first", type: "manual" });
   const second = await api(request, "POST", "/sources", { name: "Deleted second", type: "manual" });
-  const one = (name) => `The knowledge source “${name}” no longer exists: untick it, then save again.`;
+  const one = (name) => `The source “${name}” was deleted. Untick it and save again.`;
   try {
     await signIn(page);
     await openPage(page, "assistants");
@@ -194,7 +196,7 @@ test("two items deleted while the assistant form was open: each box names its ow
     await form.getByRole("button", { name: "Save" }).click();
     await expect(boxes[0]).toHaveAccessibleDescription(one("Deleted first"));
     await expect(boxes[1]).toHaveAccessibleDescription(one("Deleted second"));
-    await expect(form.getByRole("alert")).toContainText(/These knowledge sources no longer exist: Deleted (first|second) and Deleted (first|second)\. Untick them, then save again\./);
+    await expect(form.getByRole("alert")).toContainText(/These sources were deleted: Deleted (first|second) and Deleted (first|second)\. Untick them and save again\./);
     // One unticked: the other still names only itself.
     await boxes[0].uncheck();
     await expect(boxes[1]).toHaveAccessibleDescription(one("Deleted second"));
@@ -319,7 +321,7 @@ for (const form of [
     status: /status of 409 .*\/v1\/admin\/widgets\/wgt_\w+$/,
   },
   {
-    item: "knowledge source",
+    item: "source",
     async make(request) {
       const s = await api(request, "POST", "/sources", { name: `Source e2e ${tag()}`, type: "manual" });
       return { id: s.id, name: s.name, path: `/sources/${s.id}`, view: "knowledge", button: "Edit", gone: () => api(request, "DELETE", `/sources/${s.id}`) };
@@ -517,7 +519,7 @@ test("a deleted item the form has no box for: said in words, no other box marked
     allowConsoleError(page, /status of 400 .*\/v1\/admin\/assistants\/ast_\w+$/);
     await dlg.getByRole("button", { name: "Save" }).click();
     const alert = dlg.getByRole("alert");
-    await expect(alert).toContainText("Knowledge sources: something was deleted while this window was open. Save again to go on without it; to see the list as it is now, close this window and open it again.");
+    await expect(alert).toContainText("Knowledge sources: an item of this list was deleted meanwhile. Save again to go on without it, or close this window and open it again.");
     await expect(alert).not.toContainText(gone.id);
     await expect(dlg.locator('[aria-invalid="true"]')).toHaveCount(0);
     // Saved again: without the deleted source.
