@@ -289,6 +289,7 @@ for (const { label, locale, settings, name, tag, time, feedbackStyle, messageMet
       expect(at.cut, `${width} px`).toBe(false);
       expect(at.text, `${width} px`).toMatch(line);
       expect(at.gap, `${width} px`).toBeLessThan(7);
+      expect(at.overlap, `${width} px`).toBe(false);
       seen.add(at.text.startsWith(name));
       if (feedbackStyle === "text") await expectTextRating(answer, { named: at.text.startsWith(name) });
     }

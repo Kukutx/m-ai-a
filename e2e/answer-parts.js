@@ -284,9 +284,13 @@ export const lineSeen = (answer) =>
       return [...copy.childNodes].map((n) => n.textContent.trim()).filter(Boolean).join(" ");
     };
     const name = line.querySelector("b");
-    // The widest space between two parts in view (the line's gap is 6px).
-    const gap = Math.max(0, ...seen.slice(1).map(({ r }, i) => (rtl ? seen[i].r.left - r.right : r.left - seen[i].r.right)));
-    return { text: seen.map(words).join(" "), cut: !!name && seen.some(({ part }) => part.contains(name)) && name.scrollWidth > name.clientWidth, gap };
+    // The spaces between two parts in view (the line's gap is 6px): the widest, and none negative (parts overlapping).
+    const gaps = seen.slice(1).map(({ r }, i) => (rtl ? seen[i].r.left - r.right : r.left - seen[i].r.right));
+    const gap = Math.max(0, ...gaps);
+    // Cut: with "…", or running out of its part (over the AI tag).
+    const [n, p] = name ? [name.getBoundingClientRect(), name.parentElement.getBoundingClientRect()] : [];
+    const out = !!name && (name.scrollWidth > name.clientWidth || n.right > p.right + 0.5 || n.left < p.left - 0.5);
+    return { text: seen.map(words).join(" "), cut: !!name && seen.some(({ part }) => part.contains(name)) && out, gap, overlap: gaps.some((g) => g < -0.5) };
   });
 
 /**
