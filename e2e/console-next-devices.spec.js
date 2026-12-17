@@ -1,0 +1,143 @@
+// The new console (React, preview at /console/, e2e/preview.js) on tablets, a foldable and a phone with large text: the
+// projects tablet, tablet-landscape, tablet-text, foldable and phone-text in playwright.config.js, on Chromium as CI
+// runs. Signed in once, each page is opened from the menu, as a person does (a new page load signs out: the sign-in
+// stays in memory): the menu opens there (a drawer below the side menu's breakpoint) and leads to the page, nothing is
+// wider than the screen, no control is beyond its edges, and on a touch screen each control is big enough for a finger.
+import { clearSignInLimits, consolePages, expect, seed, test as base } from "./helpers.js";
+import { preview } from "./preview.js";
+
+const test = base.extend({
+  // The browser's own text size (Chrome: Settings, Appearance, Font size), 1.25 for 125 %: a project sets it.
+  textScale: [1, { option: true }],
+  page: async ({ page, textScale }, use) => {
+    if (textScale !== 1) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * textScale), fixed: Math.round(13 * textScale) } });
+    }
+    await use(page);
+  },
+});
+
+const key = () => seed(preview.state).adminKey;
+const origin = `http://localhost:${preview.port}`;
+
+/** A visitor asks what the knowledge does not cover: a conversation to list, and a knowledge gap with its row's actions. */
+async function aGap() {
+  const admin = { authorization: `Bearer ${key()}` };
+  const insights = await (await fetch(`${origin}/v1/admin/insights?days=30`, { headers: admin })).json();
+  if (insights.knowledgeGaps?.length) return;
+  const post = async (path, data, token) => {
+    const res = await fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", origin, ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(data) });
+    expect(res.ok, `${path}: ${res.status}`).toBe(true);
+    return res.json();
+  };
+  const { token } = await post("/v1/sessions", { widgetId: seed(preview.state).widgetId, anonymousId: `e2e-devices-${Date.now()}` });
+  const conversation = await post("/v1/conversations", {}, token);
+  const { run } = await post(`/v1/conversations/${conversation.id}/runs`, { content: "Qual è l'orario dell'ufficio anagrafe per il rinnovo della carta d'identità elettronica?" }, token);
+  await expect
+    .poll(async () => (await (await fetch(`${origin}/v1/runs/${run.id}`, { headers: { origin, authorization: `Bearer ${token}` } })).json()).status, { timeout: 20_000 })
+    .not.toMatch(/^(queued|running)$/);
+}
+
+test.beforeAll(aGap);
+test.beforeEach(() => clearSignInLimits(preview.database));
+
+async function signIn(page) {
+  await page.goto("/console/overview");
+  const field = page.locator("#signin-key");
+  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
+  await expect(field.or(keyWay).first()).toBeVisible();
+  if (!(await field.isVisible())) await keyWay.click();
+  await field.fill(key());
+  await field.press("Enter");
+  await expect(field).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+}
+
+/**
+ * Opens a page from the menu: the drawer from the bar at the top below the side menu's breakpoint, else the side menu
+ * itself. The page's link says it is the current one, and the drawer has closed.
+ */
+async function openFromMenu(page, id, drawer) {
+  const pages = page.getByRole("navigation", { name: "Pages" });
+  if (drawer) {
+    await page.getByRole("button", { name: "Open the menu" }).click();
+    await expect(page.getByRole("dialog"), "the drawer").toBeVisible();
+  }
+  const link = pages.locator(`a[href="/console/${id}"]`);
+  await expect(link, `the menu's link to ${id}`).toBeVisible();
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`/console/${id}$`));
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(link).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+}
+
+/**
+ * The page as it lies on the screen: how much wider than the screen the layout is, the controls beyond the screen's
+ * left or right edge, and on a touch screen the controls smaller than a finger (44 × 44 CSS px, Apple's 44 pt and
+ * Material's 48 dp), each with its own reason to be smaller:
+ * - buttons (the kit's touch-target): they keep their size on a touch screen and answer a finger just outside their
+ *   box, spaced so that a finger never reaches a neighbour (e2e/console-next-touch.spec.js); at least 24 px
+ *   (WCAG 2.5.8, the tokens' targetMin);
+ * - fields (a text box, a list to choose from, a check box or switch with its label): wide, and the label takes the
+ *   tap too; at least 24 px;
+ * - a link inside a sentence (WCAG 2.5.8's exception for inline targets).
+ * Everything else (the menu's entries, tabs, segments, a menu's items, links on their own) is at least 44 px there.
+ */
+async function layout(page) {
+  return page.evaluate(() => {
+    const CONTROLS = "a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], [role=radio], [role=switch], [role=combobox]";
+    const name = (el) => `${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 40)}"`;
+    const coarse = matchMedia("(pointer: coarse)").matches;
+    const offScreen = [];
+    const small = [];
+    for (const el of document.querySelectorAll(CONTROLS)) {
+      if (el.closest("[aria-hidden=true], [inert]")) continue;
+      const style = getComputedStyle(el);
+      if (style.visibility === "hidden" || style.pointerEvents === "none") continue;
+      const r = el.getBoundingClientRect();
+      // Not drawn, or visually hidden for screen readers only (sr-only: a 1 px box).
+      if (r.width < 2 || r.height < 2) continue;
+      if (r.left < -0.5 || r.right > innerWidth + 0.5) offScreen.push(`${name(el)} at ${Math.round(r.left)}–${Math.round(r.right)}`);
+      if (!coarse || el.matches(":disabled")) continue;
+      // The kit's touch-target answers a little outside the box (styles.css): its ::after.
+      const after = getComputedStyle(el, "::after");
+      const grow = el.classList.contains("touch-target") && after.content !== "none" ? -2 * (parseFloat(after.top) || 0) : 0;
+      const w = r.width + grow;
+      const h = r.height + grow;
+      if (w >= 44 && h >= 44) continue;
+      const field = el.matches("input, select, textarea, [role=combobox], [role=checkbox], [role=radio], [role=switch]");
+      const button = el.classList.contains("touch-target");
+      const inline = el.matches("a[href]") && Boolean(el.closest("p"));
+      if (inline) continue;
+      if ((field || button) && w >= 24 && h >= 24) continue;
+      small.push(`${name(el)} ${Math.round(w)}×${Math.round(h)}`);
+    }
+    return { width: innerWidth, sideways: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth, offScreen, small };
+  });
+}
+
+test("each page from the menu fits the screen, with its controls on it and big enough for a finger", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const { width } = page.viewportSize();
+  await signIn(page);
+  // Below the side menu's breakpoint the menu is a drawer, opened from the bar at the top.
+  const drawer = await page.getByRole("button", { name: "Open the menu" }).isVisible();
+  const sideMenu = await page.getByRole("navigation", { name: "Pages" }).isVisible();
+  expect(drawer !== sideMenu, "either the drawer's button or the side menu, never both or neither").toBe(true);
+  // Every page built in the new console, and one still in the classic one (its notice).
+  const all = consolePages().filter((p) => p.id !== "account");
+  const pages = [...all.filter((p) => p.built), all.find((p) => !p.built)].filter(Boolean).map((p) => p.id);
+  const found = [];
+  for (const id of pages) {
+    await openFromMenu(page, id, drawer);
+    const seen = await layout(page);
+    // A mobile browser widens its layout to the page when the page is wider than the screen: innerWidth tells.
+    if (seen.width !== width || seen.sideways > 0) found.push(`${id}: the page is ${seen.width + Math.max(0, seen.sideways)} px wide on a ${width} px screen`);
+    for (const c of seen.offScreen) found.push(`${id}: ${c} is off the screen`);
+    for (const c of seen.small) found.push(`${id}: ${c} is too small for a finger`);
+  }
+  expect(found, `${info.project.name}, ${width} px`).toEqual([]);
+});
