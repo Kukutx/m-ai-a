@@ -17,6 +17,7 @@ import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signI
 import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleTheme } from "../../lib/consoleTheme.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
+import { handlerRoute } from "../handlerRoute.js";
 import { bearer } from "../middleware.js";
 
 const ListQuery = z.object({
@@ -51,7 +52,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       actor_name: "platform operator",
       action,
       method: c.req.method,
-      route: c.req.routePath,
+      route: handlerRoute(c),
       target_type: target.type,
       target_id: target.id,
       status,

@@ -33,7 +33,7 @@
     "@simplewebauthn/server": "^14.1.0",
     "google-auth-library": "^11.4.0",
     "hash-wasm": "^4.13.0",
-    "hono": "^4.13.23",
+    "hono": "^5.0.1",
     "jose": "^6.3.0",
     "mammoth": "1.13.1",
     "node-html-parser": "^9.0.7",
@@ -48,7 +48,7 @@
     "zod": "^4.1.0"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^24.19.5",
     "happy-dom": "^21.0.4",
     "tsx": "^4.20.0",
     "typescript": "~7.0.2",

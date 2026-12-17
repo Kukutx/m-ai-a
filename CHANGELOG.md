@@ -6,6 +6,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 
 ### Before you upgrade
 
+- **Node.js 24 or later is required** (was 22.19; Node.js 22 reaches its end of life on 2027-04-30). The Docker image already runs Node.js 26; a server run from a `pnpm deploy` folder (shared hosting included) needs Node.js 24 or later on the host. CI now tests Node.js 24 and 26.
 - **Migration 066** adds `assistants.law_sources` and `conversations.law_reads` (no default: nothing is rewritten; the lock is waited for at most 5 s) and the table `law_reads` (daily counts, deleted after 2 days). Going back to an earlier version leaves them unused: assistants no longer read law texts.
 
 ### New
@@ -22,6 +23,10 @@ All notable changes are documented here. The project follows [Semantic Versionin
 ### For developers
 
 - **The route that answered a request is read one way, ready for Hono 5.** The access log, the route label of the metrics and of the spans, the audit log and the sign-in entries read the route and its path parameters through one helper (`apps/server/src/http/handlerRoute.ts`), which remembers the deepest handler the request reached. Hono 5 puts the route index back after `next()`: read directly there, a middleware would get its own route (`/v1/admin/*`), or with `routePath(c, -1)` the last route that matched rather than the one that answered (a conversations export also matches `/conversations/:id`, and would no longer be audited). Tests now check the label of a route with a parameter and the audit entry of an export. No change in behaviour.
+
+### Dependencies
+
+- Server: `hono` 5.0.1 (was 4.13.23), the newest 5.x past the 7-day wait for new releases. Hono 5 needs Node.js 22.12 or later and ships as ES modules only, as the server already is; the one removed API the server used, `c.req.routePath`, is no longer used (see *For developers*). No change in behaviour.
 
 ## 1.0.53
 
