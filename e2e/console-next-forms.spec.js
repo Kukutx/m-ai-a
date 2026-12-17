@@ -195,8 +195,37 @@ test.describe("on a touch screen", () => {
   });
 });
 
+/** How many words the last line of `title` holds, as it wraps (one line: all of them). */
+const lastLineWords = (title) =>
+  title.evaluate((t) => {
+    const text = [...t.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim()) ?? t.firstChild;
+    const tops = [];
+    for (const m of text.textContent.matchAll(/\S+/g)) {
+      const r = document.createRange();
+      r.setStart(text, m.index);
+      r.setEnd(text, m.index + m[0].length);
+      tops.push(Math.round(r.getClientRects()[0].top));
+    }
+    return tops.filter((y) => y === tops.at(-1)).length;
+  });
+
 test.describe("on a phone, the text at 125 %", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
+
+  test("a readiness confirmation: its title never leaves one word alone on its last line", async ({ page, request, baseURL }) => {
+    await setUp(request, baseURL);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await signIn(page, "it");
+    await page.locator('li[data-kind="readiness"]').getByRole("button").click();
+    const list = page.getByRole("dialog", { name: /^Widget non pronti/ });
+    await expect(list).toBeVisible();
+    expect(await lastLineWords(list.locator('[data-slot="dialog-title"]'))).not.toBe(1);
+    await list.getByRole("button", { name: /^Conferma/ }).first().click();
+    const confirm = page.getByRole("dialog", { name: /^Conferma/ }).last();
+    await expect(confirm).toBeVisible();
+    expect(await lastLineWords(confirm.locator('[data-slot="dialog-title"]'))).toBeGreaterThan(1);
+  });
 
   test("Conversations: the search, and «Filtri» holding the site, the assistant and the period", async ({ page, request, baseURL }) => {
     await setUp(request, baseURL);
@@ -260,9 +289,19 @@ test.describe("on a phone, the text at 125 %", () => {
     await last.scrollIntoViewIfNeeded();
     const [footer, hint] = await Promise.all([sets.locator('[data-slot="dialog-footer"]').boundingBox(), last.boundingBox()]);
     expect(hint.y + hint.height).toBeLessThanOrEqual(footer.y);
-    // The title and the description read from the start of each line, as in every dialog (never centred).
+    // The title and the description read from the start of each line, as in every dialog (never centred); the title's
+    // lines balanced, not «Aggiungi a una serie di» over «test».
     const header = sets.locator('[data-slot="dialog-header"]');
     expect(await header.evaluate((h) => getComputedStyle(h).textAlign)).toBe("start");
+    expect(await lastLineWords(sets.locator('[data-slot="dialog-title"]'))).not.toBe(1);
+    await sets.getByRole("button", { name: "Annulla" }).click();
+    await expect(sets).toBeHidden();
+    const suggest = page.getByRole("button", { name: /^Aggiungi alle domande suggerite/ }).first();
+    await suggest.scrollIntoViewIfNeeded();
+    await suggest.click();
+    const suggested = page.getByRole("dialog", { name: "Aggiungi alle domande suggerite" });
+    await expect(suggested).toBeVisible();
+    expect(await lastLineWords(suggested.locator('[data-slot="dialog-title"]'))).not.toBe(1);
   });
 });
 
