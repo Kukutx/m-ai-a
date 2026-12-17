@@ -334,6 +334,8 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-back{display:inline-flex;flex:none;gap:2px;margin:0;padding:4px 8px 4px 4px}
   .ib-back>.icon{width:20px;height:20px}
   .ib-head-top h2{flex:1 1 0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+  /* Shown whole with «Show all», or a tap on it (inbox.js). */
+  .ib-head-top h2.whole{white-space:normal;overflow-wrap:anywhere}
   .ib-head-top>.ib-actions{flex:none}
   .ib-head-rest{display:grid;justify-items:start;gap:6px;padding:10px 12px 0}
   .ib-head-rest .ib-buttons{justify-content:flex-start}

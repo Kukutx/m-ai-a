@@ -1237,13 +1237,17 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   /**
    * After one's own action on this request, drawn again with what it changed (the header and its buttons, the reply box's
    * hint, the list) and moved to `nextTab`: what is being written meanwhile, its cursor and where the conversation is read
-   * stay, taken when the new page takes this one's place (carried), and nothing asks about leaving. Left meanwhile (the
-   * list, another request, another page, what was written given up): nothing is drawn again and the person stays there.
+   * stay, with the draft's parts still to fill in, taken when the new page takes this one's place (carried), and nothing
+   * asks about leaving. Left meanwhile (the list, another request, another page, what was written given up): nothing is
+   * drawn again and the person stays there. A dialog opened meanwhile (the name, say) is finished first: the page changes
+   * once it closes, not under it.
    */
   const redraw = (nextTab) => {
     const [where, query] = location.hash.split("?");
     if (where !== "#/inbox" || new URLSearchParams(query ?? "").get("c") !== id) return;
-    carried = { id, from: form ? input : null, anchor: () => anchor };
+    const dialog = document.querySelector("dialog[open]");
+    if (dialog) return dialog.addEventListener("close", () => redraw(nextTab), { once: true });
+    carried = { id, from: form ? input : null, toFill, anchor: () => anchor };
     ctx.follow(nextTab, true);
     route();
   };
@@ -1311,10 +1315,13 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     text: tx("Show all"),
     onclick: (e) => {
       const open = lines.classList.toggle("open");
+      heading.classList.toggle("whole", open);
       e.currentTarget.textContent = open ? tx("Show less") : tx("Show all");
       e.currentTarget.setAttribute("aria-expanded", String(open));
     },
   });
+  // A title cut on its one line (a phone): a tap shows it whole, as «Show all» does, and hides it again.
+  heading.addEventListener("click", () => (cut(heading) || heading.classList.contains("whole")) && whyAll.click());
   // On a wide screen, the request's details in a column of their own beside the conversation, as mature help desks
   // show them (inbox.css: when the pane holds the conversation's column and about 320 px more); the header then keeps
   // the title, the buttons and the name. Each line only when there is something to say.
@@ -1558,9 +1565,13 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     const open = lines.classList.contains("open");
     // The reason on a line of its own (a phone): the wait ends its line, without the «·» that would dangle there.
     waitPart?.classList.toggle("alone", !open && !!reasonPart && reasonPart.offsetTop > waitPart.offsetTop);
-    whyAll.hidden = !open && ![person, fromPart, waitPart, reasonPart].some(cut);
+    whyAll.hidden = !open && ![heading, person, fromPart, waitPart, reasonPart].some(cut);
   };
-  typeof ResizeObserver === "function" ? new ResizeObserver(measureWhy).observe(lines) : requestAnimationFrame(measureWhy);
+  if (typeof ResizeObserver === "function") {
+    const measure = new ResizeObserver(measureWhy);
+    measure.observe(lines);
+    measure.observe(heading);
+  } else requestAnimationFrame(measureWhy);
   await draw();
   // The open rule: a request opens at its newest message, at its start when it is taller than the room between the row
   // in sight and the reply box (a wider screen: the thread's end). Once the page shows, drawn whole: from the list,
@@ -1576,6 +1587,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       input.value = from.value;
       // An edit, as typed: the reply box counts as unsaved, so leaving still asks.
       input.dispatchEvent(new Event("input", { bubbles: true }));
+      // The draft's parts still to fill in are asked about when sending, as on the page before.
+      toFill = kept.toFill ?? [];
       if (lastFocused === from) input.focus({ preventScroll: true });
       input.setSelectionRange(from.selectionStart, from.selectionEnd, from.selectionDirection);
     }

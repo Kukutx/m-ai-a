@@ -1177,9 +1177,11 @@ test("typing while «Prendi in carico» takes a moment: the text, the cursor and
       const mine = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=mine&c=${cid}"]`);
       await expect(mine.locator(".ib-head-top .ib-main"), what).toHaveText("Segna come risolta", { timeout: 15_000 });
       await page.unroute(assign);
-      await page.keyboard.type(",");
-      await expect(mine.locator(".ib-input"), what).toHaveValue("Buongiorno, la aiuto, subito");
+      // Right after, before anything more is typed: the text, the cursor where it was, the focus, no question, the address
+      // in Mine, the place read.
+      await expect(mine.locator(".ib-input"), what).toHaveValue("Buongiorno, la aiuto subito");
       await expect(mine.locator(".ib-input"), what).toBeFocused();
+      expect(await mine.locator(".ib-input").evaluate((t) => [t.selectionStart, t.selectionEnd]), `${what}: the cursor 7 from the end`).toEqual([20, 20]);
       await expect(page.locator("dialog[open]"), what).toHaveCount(0);
       await expect(page, what).toHaveURL(new RegExp(`tab=mine&c=${cid}$`));
       expect(await mine.evaluate(fromStart), `${what}: the conversation stays where it was read`).toBeLessThanOrEqual(1);
@@ -1190,7 +1192,7 @@ test("typing while «Prendi in carico» takes a moment: the text, the cursor and
       await expect(leave, what).toContainText("Uscire senza salvare le modifiche?");
       await leave.getByRole("button", { name: "Annulla" }).click();
       await expect(page, what).toHaveURL(new RegExp(`tab=mine&c=${cid}$`));
-      await expect(mine.locator(".ib-input"), what).toHaveValue("Buongiorno, la aiuto, subito");
+      await expect(mine.locator(".ib-input"), what).toHaveValue("Buongiorno, la aiuto subito");
       // Emptied, so the next round leaves without a question.
       await mine.locator(".ib-input").fill("");
     }
@@ -1341,5 +1343,157 @@ test("the quick reply's dialog ends in «Annulla» beside «Aggiungi»: «Annull
     await ask.getByRole("button", { name: "Esci senza salvare" }).click();
     await expect(dialog, what).toHaveCount(0);
     await expect(opener, what).toBeFocused();
+  }
+});
+
+test("taking a request over and going to another meanwhile: when the answer comes the person stays on the other one, with what they write there; on a phone at 20 px and on a laptop", async ({ page }) => {
+  test.setTimeout(120_000);
+  const w = made.widgets[4];
+  const pairs = [];
+  for (const n of [0, 1]) pairs.push([await withMessages(await oneRequest(w, (290 + 2 * n) * MIN, `Presa e lasciata ${n + 1}`), [Q, A]), await withMessages(await oneRequest(w, (291 + 2 * n) * MIN, `L'altra richiesta ${n + 1}`), [Q, A])]);
+  try {
+    await phoneAt(page, 20);
+    for (const [size, [a, b]] of [
+      [{ width: 390, height: 844 }, pairs[0]],
+      [{ width: 1366, height: 768 }, pairs[1]],
+    ]) {
+      const what = `${size.width} × ${size.height}`;
+      if (size.width > 900) await textAt(page, 16);
+      await page.setViewportSize(size);
+      const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${a}`);
+      const assign = `**/v1/admin/conversations/${a}/assign`;
+      let answered;
+      const done = new Promise((r) => (answered = r));
+      await page.route(assign, async (route) => {
+        await new Promise((r) => setTimeout(r, 2500));
+        await route.continue();
+        answered();
+      });
+      await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
+      // To the other request, nothing written in this one: nothing asks.
+      if (size.width <= 900) await shown.locator(".ib-back").click();
+      await page.locator(`section.page:not(.pending):not([aria-busy]) .ib-open[href$="c=${b}"]`).click();
+      const other = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=waiting&site=${w.id}&c=${b}"]`);
+      await other.locator(".ib-input").click();
+      await page.keyboard.type("Testo per l'altra richiesta");
+      await done;
+      await page.unroute(assign);
+      await page.waitForTimeout(1000);
+      await expect(page, what).toHaveURL(new RegExp(`c=${b}$`));
+      await expect(other.locator(".ib-input"), what).toHaveValue("Testo per l'altra richiesta");
+      await expect(other.locator(".ib-input"), what).toBeFocused();
+      await expect(page.locator("dialog[open]"), what).toHaveCount(0);
+      await other.locator(".ib-input").fill("");
+    }
+  } finally {
+    await drop(pairs.flat());
+  }
+});
+
+test("an AI draft's parts in square brackets are still asked about after «Prendi in carico»: «Invia» asks before sending them unfilled; on a phone at 20 px and on a laptop", async ({ page }) => {
+  const w = made.widgets[4];
+  const ids = [await withMessages(await oneRequest(w, 300 * MIN, "Bozza da completare 1"), [Q, A]), await withMessages(await oneRequest(w, 301 * MIN, "Bozza da completare 2"), [Q, A])];
+  const draft = "Gentile [nome], per il rinnovo serve la vecchia carta e una foto. [verificare: quale ufficio]";
+  const sent = [];
+  page.on("request", (r) => r.method() === "POST" && /\/conversations\/[^/]+\/reply$/.test(r.url()) && sent.push(r.url()));
+  try {
+    await phoneAt(page, 20);
+    for (const [size, cid] of [
+      [{ width: 390, height: 844 }, ids[0]],
+      [{ width: 1366, height: 768 }, ids[1]],
+    ]) {
+      const what = `${size.width} × ${size.height}`;
+      if (size.width > 900) await textAt(page, 16);
+      await page.setViewportSize(size);
+      const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
+      // The model's draft, as the server gives it: two parts to fill in.
+      const drafting = `**/v1/admin/conversations/${cid}/draft*`;
+      await page.route(drafting, (route) => route.fulfill({ json: { draft, toFill: ["[nome]", "[verificare: quale ufficio]"], removed: 0, sources: [] } }));
+      await shown.getByRole("button", { name: "Bozza con l'IA" }).click();
+      await expect(shown.locator(".ib-input"), what).toHaveValue(draft);
+      await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
+      const mine = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=mine&site=${w.id}&c=${cid}"]`);
+      await expect(mine.locator(".ib-head-top .ib-main"), what).toHaveText("Segna come risolta");
+      await expect(mine.locator(".ib-input"), what).toHaveValue(draft);
+      await mine.getByRole("button", { name: "Invia", exact: true }).click();
+      const ask = page.locator("dialog[open]");
+      await expect(ask, what).toContainText("ancora da completare");
+      await ask.getByRole("button", { name: "Annulla" }).click();
+      await page.waitForTimeout(500);
+      expect(sent, `${what}: nothing sent`).toEqual([]);
+      // The first part to fill in is selected, ready to type over.
+      expect(await mine.locator(".ib-input").evaluate((t) => t.value.slice(t.selectionStart, t.selectionEnd)), what).toBe("[nome]");
+      await page.unroute(drafting);
+      await mine.locator(".ib-input").fill("");
+    }
+  } finally {
+    await drop(ids);
+  }
+});
+
+test("a dialog opened while «Prendi in carico» takes a moment is finished first: the request changes once it closes, not under it", async ({ page }) => {
+  const w = made.widgets[4];
+  const cid = await withMessages(await oneRequest(w, 305 * MIN, "Nome cambiato durante la presa in carico"), [Q, A]);
+  try {
+    await phoneAt(page, 16);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
+    const assign = `**/v1/admin/conversations/${cid}/assign`;
+    let answered;
+    const done = new Promise((r) => (answered = r));
+    await page.route(assign, async (route) => {
+      await new Promise((r) => setTimeout(r, 2500));
+      await route.continue();
+      answered();
+    });
+    await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
+    await shown.locator(".ib-as .ib-link").click();
+    const dialog = page.locator("dialog[open]");
+    await expect(dialog).toContainText("Il tuo nome nelle risposte");
+    await done;
+    await page.unroute(assign);
+    await page.waitForTimeout(1000);
+    // Taken over meanwhile: nothing changed under the dialog.
+    await expect(dialog).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`tab=waiting&site=[^&]+&c=${cid}$`));
+    await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Prendi in carico");
+    // Closed: the request shows what the action changed.
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    const mine = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=mine&site=${w.id}&c=${cid}"]`);
+    await expect(mine.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta");
+  } finally {
+    await drop([cid]);
+  }
+});
+
+test("on a phone a title cut on its one line is read whole with «Mostra tutto» or a tap on it, and cut again after", async ({ page }) => {
+  const long = "Vorrei sapere quali documenti servono per il rinnovo della carta d'identità elettronica di un minore residente all'estero";
+  const w = made.widgets[4];
+  const cid = await withMessages(await oneRequest(w, 310 * MIN, long), [Q, A]);
+  try {
+    await phoneAt(page, 20);
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
+    const title = shown.locator(".ib-head-top h2");
+    const state = () => title.evaluate((t) => ({ cut: t.scrollWidth > t.clientWidth + 1, height: t.getBoundingClientRect().height }));
+    const cut = await state();
+    expect(cut.cut, "cut on its one line").toBe(true);
+    const all = shown.locator(".ib-head-all");
+    await expect(all).toBeVisible();
+    await all.click();
+    await expect(all).toHaveText("Mostra meno");
+    const whole = await state();
+    expect(whole.cut, "whole").toBe(false);
+    expect(whole.height, "on more lines").toBeGreaterThan(cut.height * 1.5);
+    await expect(title).toHaveText(long);
+    // A tap on the title: cut again, and whole again.
+    await title.click();
+    await expect(all).toHaveText("Mostra tutto");
+    expect((await state()).cut).toBe(true);
+    await title.click();
+    await expect(all).toHaveText("Mostra meno");
+    expect((await state()).cut).toBe(false);
+  } finally {
+    await drop([cid]);
   }
 });
