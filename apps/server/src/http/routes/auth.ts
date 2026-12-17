@@ -57,6 +57,7 @@ import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
 import { visitorNameOf } from "../../runs/handoff.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
+import { handlerRoute } from "../handlerRoute.js";
 import { matchesEtag } from "../middleware.js";
 import { manageable } from "./accounts.js";
 import { clearSessionCookie } from "../consoleSession.js";
@@ -99,7 +100,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       actor_name: actor.name,
       action,
       method: c.req.method,
-      route: c.req.routePath,
+      route: handlerRoute(c),
       target_type: "users",
       target_id: actor.id,
       status: 200,
@@ -119,7 +120,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
   const afterOwnerSignIn = async (c: Context<AppEnv>, tenantId: string, issuer: string, revision: Date) => {
     try {
       if (await sql.begin((tx) => ownerSignedIn(tx, tenantId, issuer, revision))) {
-        await passwordsTurnedOff(s, tenantId, c.req.routePath, {
+        await passwordsTurnedOff(s, tenantId, handlerRoute(c), {
           ip: c.get("clientAddress") ?? null,
           userAgent: c.req.header("user-agent") ?? null,
           requestId: c.get("requestId") ?? null,
