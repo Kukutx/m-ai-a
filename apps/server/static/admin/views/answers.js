@@ -288,7 +288,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
   };
   showHidden();
   // Names and postal addresses are not recognised: the person checks them.
-  const checkNote = conversationId ? h("p", { class: "small muted", text: tx("Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden. Check names and addresses yourself.") }) : null;
+  const checkNote = conversationId ? h("p", { class: "small muted", text: tx("Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden. Check names, addresses, birth dates and ID numbers yourself.") }) : null;
   // The source's answers: a question it already answers starts from its saved answer (unless an answer was typed).
   let read = { sourceId: null, list: [] };
   let typed = false;
@@ -426,8 +426,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
         }),
       },
       field(tx("Save in"), pick),
-      hiddenNote,
-      checkNote,
+      checkNote ? h("div", { class: "notes" }, hiddenNote, checkNote) : hiddenNote,
       field(tx("Question"), f.question, [tx("One question per line: the first is shown, the others are more ways visitors ask it."), visitorMark]),
       field(tx("Answer"), f.answer),
       existingNote,

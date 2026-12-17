@@ -137,7 +137,7 @@ describe("saving a verified answer from another page", () => {
     expect((screen.getByLabelText("Answer") as HTMLTextAreaElement).value).toBe("We will write to [e-mail hidden].");
     expect(screen.getByText("Hidden because the visitor wrote it about themselves: [e-mail hidden]. It stays hidden when saved.")).toBeTruthy();
     // What is hidden, by name: names and postal addresses are left to the person.
-    expect(screen.getByText(/^Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden\. Check names and addresses yourself\.$/)).toBeTruthy();
+    expect(screen.getByText(/^Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden\. Check names, addresses, birth dates and ID numbers yourself\.$/)).toBeTruthy();
     // Typed after the dialog opened: hidden at Save, shown, not saved yet.
     fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "Call +39 000 000 0000 or the office, +39 000 111 2222." } });
     save();

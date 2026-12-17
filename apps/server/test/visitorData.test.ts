@@ -5,7 +5,7 @@
  * prefix), a tax code born on day 00, addresses at example domains.
  */
 import { describe, expect, it } from "vitest";
-import { detailKey, detailsOf, MAX_WRITTEN, withoutVisitorData } from "../src/knowledge/visitorData.js";
+import { detailKey, detailsOf, MAX_SCANNED, MAX_WRITTEN, withoutVisitorData } from "../src/knowledge/visitorData.js";
 
 const visitor = detailsOf(
   ["Hello, my e-mail is luca.verdi@example.com and my number +39 000 000 0000.", "My tax code is RSSMRA80A00H501U, thanks."],
@@ -69,6 +69,37 @@ describe("a reply's text without the visitor's personal data", () => {
     expect(many.keys.size).toBe(60 * 306);
     expect(many.written.size).toBe(MAX_WRITTEN);
     expect(r.text.match(/@/g)).toHaveLength(1);
+  });
+
+  it("takes no date and no number under 6 digits for a phone number, as a contact's phone field may hold", () => {
+    for (const phone of ["16/12/2026", "2026-12-16", "16.12.26", "12345"]) {
+      const d = detailsOf([], { phone });
+      expect(d.keys.size, phone).toBe(0);
+      const reply = "La TARI scade il 16/12/2026 (2026-12-16); vedi Art. 12345, CAP 12345.";
+      expect(withoutVisitorData(reply, d).text, phone).toBe(reply);
+    }
+    // A number written with dots in groups is still one.
+    expect(detailsOf([], { phone: "06.1234.5678" }).keys).toEqual(new Set(["0612345678"]));
+  });
+
+  it("keeps the contact's details first when a conversation has more than can be searched as written", () => {
+    const many = Array.from({ length: MAX_WRITTEN + 50 }, (_, i) => `p${i}@example.com`).join(" ");
+    const d = detailsOf([many], { email: "left.contact@example.org", phone: "+39 000 999 1111" });
+    expect(d.written.size).toBe(MAX_WRITTEN);
+    expect(d.written.has("left.contact@example.org")).toBe(true);
+    expect(d.written.has("+39 000 999 1111")).toBe(true);
+  });
+
+  it("reads at most MAX_SCANNED characters of what the visitor wrote or sent, quickly", () => {
+    // 120 files of 60,000 characters each: reading them all held the server for more than a second.
+    const file = `${"Modulo di richiesta. ".repeat(2000)} late.detail@example.com ${"x ".repeat(9000)}`;
+    const started = performance.now();
+    const d = detailsOf(["My e-mail: first.detail@example.com", ...Array.from({ length: 120 }, () => file)]);
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(d.keys.has("first.detail@example.com")).toBe(true);
+    // Past the limit: not read (the limit is documented).
+    expect(detailsOf(["x".repeat(MAX_SCANNED), "late.detail@example.com"]).keys.size).toBe(0);
+    expect(detailsOf([`${"x".repeat(MAX_SCANNED - 10)} late.detail@example.com`]).keys.size).toBe(0);
   });
 
   it("compares details however written", () => {

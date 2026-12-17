@@ -267,6 +267,83 @@ describe.skipIf(!DB)("correcting a rated reply from a visitor's conversation (po
     expect(rows.find((r) => r.action === "answers.upsert" && r.changes?.includes("conversationId"))!.changes).toContain("[email]");
   });
 
+  /** A signed-in visitor's conversation on `site` with these messages, and what is remembered about them. */
+  const signedIn = async (o: { subject: string; site?: string; tenant?: string; assistant?: string; said?: string[]; files?: string[] }) => {
+    const conv = newId("conv");
+    const t = o.tenant ?? tenantId;
+    await sql`INSERT INTO conversations ${sql({
+      id: conv, tenant_id: t, assistant_id: o.assistant ?? assistantId, widget_id: o.site ?? siteId, subject_id: o.subject, subject_kind: "user",
+    })}`;
+    for (const content of o.said ?? []) {
+      await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: t, conversation_id: conv, role: "user", content, status: "complete" })}`;
+    }
+    for (const text of o.files ?? []) {
+      await sql`INSERT INTO attachments ${sql({ id: newId("att"), tenant_id: t, conversation_id: conv, media_type: "application/pdf", name: "modulo.pdf", size: 1, data: Buffer.from("x"), text })}`;
+    }
+    return conv;
+  };
+  const remember = (subject: string, content: string, conversation: string | null, tenant = tenantId) =>
+    sql`INSERT INTO memories ${sql({ id: newId("mem"), tenant_id: tenant, subject_id: subject, content, conversation_id: conversation })}`;
+
+  it("reads what is remembered about the visitor in this organisation only, and for someone limited to some sites only what this site learned", async () => {
+    const subject = `user:${newId("sub")}`;
+    const here = await signedIn({ subject, said: ["Hello"] });
+    const there = await signedIn({ subject, site: otherSite, said: ["Hi"] });
+    await remember(subject, "E-mail: here.memo@example.net", here);
+    await remember(subject, "E-mail: there.memo@example.net", there);
+    // The same user id in another organisation (ids come from each host site): none of its memories is read.
+    const other = await createTenant(sql, "Same user elsewhere");
+    await remember(subject, "E-mail: other.org.memo@example.net", null, other);
+    const texts = ["We wrote to here.memo@example.net, there.memo@example.net and other.org.memo@example.net."];
+    const all = await call(tokens.editor!, "POST", `/conversations/${here}/without-visitor-data`, { texts });
+    expect(all.texts).toEqual(["We wrote to [email], [email] and other.org.memo@example.net."]);
+    // Limited to this conversation's site: what another site learned is not read, so a guess tells nothing about it.
+    tokens.siteOnly ??= await session((await createUser(sql, tenantId, { email: "site.only@comune.example", name: "Site only", role: "editor", widgetScope: [siteId] }))!.id);
+    const limited = await call(tokens.siteOnly!, "POST", `/conversations/${here}/without-visitor-data`, { texts });
+    expect(limited.texts).toEqual(["We wrote to [email], there.memo@example.net and other.org.memo@example.net."]);
+  });
+
+  it("never takes the organisation's own contacts for the visitor's: in its knowledge or in an assistant's hand-off settings", async () => {
+    const docs = (await admin("POST", "/sources", { name: "Comune pages", type: "manual" }, 201)).id;
+    // Each in a page of its own: each is found by its own search (the phone written in groups).
+    await admin("PUT", `/sources/${docs}/documents`, { title: "Ufficio tributi", content: "Ufficio tributi: tel. +39 000 222 3333. Aperto dal lunedì al venerdì." });
+    await admin("PUT", `/sources/${docs}/documents`, { title: "Scrivere all'ufficio", content: "Le richieste si inviano a tributi@comune.example." });
+    await sql`UPDATE assistants SET handoff = handoff || ${sql.json({ phone: "+39 000 666 7777", email: "urp@comune.example" })} WHERE id = ${assistantId}`;
+    // A town's form the visitor attached prints the office's contacts beside their own phone; they also write the
+    // number of the office's hand-off settings themselves.
+    const conv = await signedIn({
+      subject: `user:${newId("sub")}`,
+      said: ["Is 0039 000 666 7777 the right number? Or urp@comune.example?"],
+      files: ["COMUNE DI ESEMPIO - Ufficio tributi, tel. +39 000 2223333, tributi@comune.example. Richiedente: tel. +39 000 444 5555."],
+    });
+    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, {
+      texts: ["Call the office on +39 000 222 3333 or write to tributi@comune.example; the desk is +39 000 666 7777, urp@comune.example. We will call you on +39 000 444 5555."],
+    });
+    expect(r.texts).toEqual(["Call the office on +39 000 222 3333 or write to tributi@comune.example; the desk is +39 000 666 7777, urp@comune.example. We will call you on [phone]."]);
+    expect(r.masked).toEqual(["phone"]);
+    // Saved the same way: the answer can carry the office's number.
+    const source = (await admin("POST", "/sources", { name: "Office answers", type: "answers" }, 201)).id;
+    const saved = await call(tokens.editor!, "PUT", `/sources/${source}/answers`, { question: "Office phone?", answer: "Call +39 000 222 3333.", conversationId: conv });
+    expect(saved.answer).toBe("Call +39 000 222 3333.");
+  });
+
+  it("compares a conversation full of details with the organisation's own quickly, in one search", async () => {
+    const emails = Array.from({ length: 150 }, (_, i) => `visitor${i}@example.net`);
+    const phones = Array.from({ length: 80 }, (_, i) => `+39 000 3${String(i).padStart(2, "0")} ${String(1000 + i)}`);
+    const conv = await signedIn({ subject: `user:${newId("sub")}`, said: [`Contacts: ${emails.join(", ")}`, `Phones: ${phones.join(", ")}`, "Tax code RSSMRA80A00H501U, IBAN IT60X0542811101000000123456"] });
+    const started = performance.now();
+    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: [`${emails[0]} ${phones[79]} RSSMRA80A00H501U`] });
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(r.texts).toEqual(["[email] [phone] [tax id]"]);
+  });
+
+  it("reads at most MAX_FILE_TEXT characters of each file the visitor sent", async () => {
+    const big = `${"Modulo. ".repeat(3000)} far.in.file@example.net`;
+    const conv = await signedIn({ subject: `user:${newId("sub")}`, files: ["First: near.in.file@example.net", big] });
+    const r = await call(tokens.editor!, "POST", `/conversations/${conv}/without-visitor-data`, { texts: ["near.in.file@example.net, far.in.file@example.net"] });
+    expect(r.texts).toEqual(["[email], far.in.file@example.net"]);
+  });
+
   it("records a reply to the visitor without its text: the reply stays in the conversation", async () => {
     const conv = rated.uncited!.conv;
     const content = "Dear visitor, we will write to luca.verdi@example.com and call +39 000 000 0000 tomorrow.";

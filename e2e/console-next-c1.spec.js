@@ -876,7 +876,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
   }
   const HIDDEN = /^Hidden because the visitor wrote it about themselves: /;
   /** What is hidden, by name: names and postal addresses are left to the person. */
-  const CHECK = /^Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden\. Check names and addresses yourself\.$/;
+  const CHECK = /^Only e-mails, phone numbers, tax codes, IBANs, VAT and card numbers are hidden\. Check names, addresses, birth dates and ID numbers yourself\.$/;
   const REPLACES = "This question already has a verified answer here: the Answer shows it, and saving replaces it.";
   /** Insights with these gaps and rated answers, whatever the database holds. */
   async function insightsWith(page, { gaps = [], downvoted = [] }) {
