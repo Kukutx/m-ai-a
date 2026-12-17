@@ -39,12 +39,13 @@ export async function withTestDatabase(fn, database = process.env.E2E_DATABASE_U
 }
 
 /**
- * Clears the per-address limits of password sign-ins and code steps (auth/limits.ts PER_IP: 30 in 15 minutes). Every
- * sign-in of the run comes from one address, so a spec that signs in with a password starts each test with them unused;
- * the limits on each account are left as they are.
+ * Clears the per-address limits of signing in (auth/limits.ts PER_IP): password sign-ins and code steps, set-password
+ * links, the ways to sign in, and the console's cookie (asking who it is, setting it, confirming again). Every sign-in of
+ * the run comes from one address, so a spec that signs in starts each test with them unused, also when it is repeated
+ * (--repeat-each); the limits on each account are left as they are.
  */
 export const clearSignInLimits = (database) =>
-  withTestDatabase((sql) => sql`DELETE FROM rate_limits WHERE key LIKE 'auth:password:%' OR key LIKE 'auth:codes:%'`, database);
+  withTestDatabase((sql) => sql`DELETE FROM rate_limits WHERE key ~ '^auth:(password|codes|links|methods|console-(probe|cookie|confirm)):'`, database);
 
 /**
  * A page that fails the test on any uncaught script error or console error, so a broken module
