@@ -20,7 +20,7 @@
  * Not looked for: fields that start other programs (DDE), which Word keeps off by default since 2017, and links a
  * person clicks.
  */
-import { createInflateRaw, inflateRaw, type InflateOptions } from "node:zlib";
+import { createInflateRaw, inflateRaw, type ZlibOptions } from "node:zlib";
 
 export type ActiveContent = "macros" | "activex" | "embedded_object" | "program" | "remote_content";
 
@@ -200,7 +200,7 @@ function head(b: Buffer, e: ZipEntry, n: number): Promise<Buffer> {
   });
 }
 
-const inflateRawAsync = (data: Buffer, o: InflateOptions) =>
+const inflateRawAsync = (data: Buffer, o: ZlibOptions) =>
   new Promise<Buffer>((resolve, reject) => inflateRaw(data, o, (err, out) => (err ? reject(err) : resolve(out))));
 
 interface Budget {
