@@ -286,3 +286,19 @@ describe("the event stream", () => {
     expect(untouched).not.toHaveBeenCalled();
   });
 });
+
+describe("a rating with a comment", () => {
+  it("sends what the visitor adds, trimmed and at most 2,000 characters; none when blank", async () => {
+    const f = vi.fn(async (url: string) =>
+      new URL(url).pathname === "/v1/sessions" ? json({ token: "tok", expiresAt: hour(), subject: { id: tagOf("x"), kind: "anonymous", name: null } }, 201) : new Response(null, { status: 204 }),
+    );
+    vi.stubGlobal("fetch", f);
+    const c = new Client("https://a.example", "wgt_1", "it");
+    await c.feedback("msg_1", "down", "  Mancavano gli orari  ");
+    await c.feedback("msg_1", "down", "x".repeat(2100));
+    await c.feedback("msg_1", "up", "   ");
+    await c.feedback("msg_1", "up");
+    const sent = f.mock.calls.filter(([u]) => String(u).endsWith("/feedback")).map(([, i]) => JSON.parse(String(i!.body)) as { rating: string; comment?: string });
+    expect(sent).toEqual([{ rating: "down", comment: "Mancavano gli orari" }, { rating: "down", comment: "x".repeat(2000) }, { rating: "up" }, { rating: "up" }]);
+  });
+});

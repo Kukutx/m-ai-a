@@ -802,8 +802,9 @@ export class Client {
   deleteAllMemories(): Promise<void> {
     return this.request("DELETE", "/v1/memories");
   }
-  feedback(messageId: string, rating: "up" | "down"): Promise<void> {
-    return this.request("POST", `/v1/messages/${encodeURIComponent(messageId)}/feedback`, { rating });
+  /** `comment`: what the visitor adds to a rating («Cosa mancava?»), at most 2,000 characters. */
+  feedback(messageId: string, rating: "up" | "down", comment?: string): Promise<void> {
+    return this.request("POST", `/v1/messages/${encodeURIComponent(messageId)}/feedback`, { rating, ...(comment?.trim() ? { comment: comment.trim().slice(0, 2000) } : {}) });
   }
 
   newIdempotencyKey(): string {
