@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Folds the change notes of changes/ into CHANGELOG.md, at release. Node 22+, no dependencies.
+// Folds the change notes of changes/ into CHANGELOG.md and, for customers, into the Italian
+// release notes, at release. Node 22+, no dependencies.
 //
 //   node scripts/fold-changes.mjs --dry-run    shows the result and writes nothing
 //   node scripts/fold-changes.mjs              folds the notes and deletes them
@@ -11,35 +12,51 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-const USAGE = `Folds the change notes of changes/ into CHANGELOG.md, at release.
+/** The headings a note may hold, in the order CHANGELOG.md gives them. */
+export const HEADINGS = ["Before you upgrade", "New", "Changed", "Fixes"];
+/** The headings people who use the product read: a note with one of them says what changes for customers. */
+export const FOR_USERS = ["New", "Changed", "Fixes"];
+/** The note's optional section for customers, in Italian, after the headings above. */
+export const CUSTOMER_SECTION = "Per i clienti";
+/** Its headings, in the same order as HEADINGS. */
+export const CUSTOMER_HEADINGS = ["Prima di aggiornare", "Novità", "Modifiche", "Correzioni"];
+/** Where the customers' bullets are folded, from the repository's root. */
+export const CUSTOMER_NOTES = "docs/guide/it/novita.md";
+/** A note's file name: its branch's name with every / as -, then .md. */
+export const NOTE_NAME = /^[a-z0-9][a-z0-9._-]*\.md$/;
+
+const CHANGELOG = { file: "CHANGELOG.md", headings: HEADINGS, marker: "Unreleased" };
+const CUSTOMERS = { file: CUSTOMER_NOTES, headings: CUSTOMER_HEADINGS, marker: "in preparazione" };
+const listed = (headings) => headings.map((h) => `### ${h}`).join(", ");
+const ORDER = listed(HEADINGS);
+const ORDER_IT = listed(CUSTOMER_HEADINGS);
+const RELEASED = /^## (\d+\.\d+\.\d+)(?:\s|$)/;
+const VERSION = /^\d+\.\d+\.\d+$/;
+const pending = (marker) => new RegExp(`^## (\\d+\\.\\d+\\.\\d+) \\(${marker}\\)\\s*$`);
+
+const USAGE = `Folds the change notes of changes/ into CHANGELOG.md, and their part for customers into
+${CUSTOMER_NOTES}, at release.
 
 Usage:
   node scripts/fold-changes.mjs [--dry-run] [--version <x.y.z>]
 
-  --dry-run            show the notes and the section they make; write and delete nothing
+  --dry-run            show the notes and the sections they make; write and delete nothing
   --version <x.y.z>    version of the section to create when CHANGELOG.md has no
                        "## x.y.z (Unreleased)" (default: the newest release with its last
                        number raised by one)
 
-Every note's bullets go under the same heading of the "## x.y.z (Unreleased)" section, after
-the bullets already there, notes in the order of their file names. The section is created
-above the newest release when there is none. The notes are then deleted. A bullet already in
-the section is not added again, so a second run changes nothing.
+Every note's bullets go under the same heading of CHANGELOG.md's "## x.y.z (Unreleased)"
+section, after the bullets already there, notes in the order of their file names; the bullets
+under "## ${CUSTOMER_SECTION}" go the same way into "## x.y.z (in preparazione)" of
+${CUSTOMER_NOTES}. A section is created above the newest release when there is none. The
+notes are then deleted. A bullet already in its section is not added again, so a second run
+changes nothing.
 
-Exit status: 0 when done (or nothing to do), 1 when a note or CHANGELOG.md has a problem
-(nothing is written then), 2 for a usage error.`;
-
-/** The headings a note may hold, in the order CHANGELOG.md gives them. */
-export const HEADINGS = ["Before you upgrade", "New", "Changed", "Fixes"];
-/** A note's file name: its branch's name with every / as -, then .md. */
-export const NOTE_NAME = /^[a-z0-9][a-z0-9._-]*\.md$/;
-const ORDER = HEADINGS.map((h) => `### ${h}`).join(", ");
-const UNRELEASED = /^## (\d+\.\d+\.\d+) \(Unreleased\)\s*$/;
-const RELEASED = /^## (\d+\.\d+\.\d+)(?:\s|$)/;
-const VERSION = /^\d+\.\d+\.\d+$/;
+Exit status: 0 when done (or nothing to do), 1 when a note or a file has a problem (nothing is
+written then), 2 for a usage error.`;
 
 class UsageError extends Error {}
-/** CHANGELOG.md cannot take the notes as it is. */
+/** A file cannot take the notes as it is. */
 export class FoldError extends Error {}
 
 /** The file name a branch's note has: `feat/console-n3` → `feat-console-n3.md`. */
@@ -53,22 +70,22 @@ function noteLines(text) {
 
 /** Lines of a heading of any level (`#` to `######`), also indented inside a bullet. */
 const isHeading = (line) => /^\s*#{1,6}(?:\s|$)/.test(line);
-/** The heading's title when the line is one of the four, else undefined. */
-const knownHeading = (line) => {
-  const m = /^### (.+)$/.exec(line);
-  return m && HEADINGS.includes(m[1]) ? m[1] : undefined;
-};
 
 /**
  * Reads one note: its headings, each with its bullets (a bullet is a line "- …" and the indented
- * lines under it), and what is wrong with it, each problem with its line.
- * @returns {{ sections: { heading: string, items: string[][] }[], problems: string[] }}
+ * lines under it), those of its section for customers (null without one, empty when it is there
+ * with nothing under it), and what is wrong with it, each problem with its line.
+ * @returns {{ sections: Section[], customer: Section[] | null, problems: string[] }}
+ * @typedef {{ heading: string, items: string[][] }} Section
  */
 export function parseNote(text) {
   const lines = noteLines(text);
-  const sections = [];
+  const en = { headings: HEADINGS, sections: [] };
+  const it = { headings: CUSTOMER_HEADINGS, sections: [] };
   const problems = [];
-  let section; // the heading being read; null after a heading that is not one of the four
+  let part = en; // the changelog's headings, then those for customers
+  let customer = false;
+  let section; // the heading being read; null after a heading that is not allowed there
   let item; // the bullet being read
   let strayReported = false;
   const closeItem = () => {
@@ -88,22 +105,33 @@ export function parseNote(text) {
       return;
     }
     if (isHeading(line)) {
-      const heading = knownHeading(line);
       closeSection();
+      if (line === `## ${CUSTOMER_SECTION}`) {
+        if (customer) problems.push(`${at}: ## ${CUSTOMER_SECTION} is there twice`);
+        else if (en.sections.length === 0) problems.push(`${at}: ## ${CUSTOMER_SECTION} comes after the changelog's headings (${ORDER})`);
+        customer = true;
+        part = it;
+        section = undefined;
+        strayReported = false;
+        return;
+      }
+      const m = /^### (.+)$/.exec(line);
+      const heading = m && part.headings.includes(m[1]) ? m[1] : undefined;
       if (!heading) {
-        problems.push(`${at}: «${line.trim()}» is not a heading a note may have (${ORDER})`);
+        const allowed = part === en ? `a note may have (${ORDER}; for customers, in Italian, under ## ${CUSTOMER_SECTION})` : `of ## ${CUSTOMER_SECTION} (${ORDER_IT})`;
+        problems.push(`${at}: «${line.trim()}» is not a heading ${allowed}`);
         section = null;
         return;
       }
-      const last = sections.at(-1);
-      if (sections.some((s) => s.heading === heading)) problems.push(`${at}: ### ${heading} is there twice: put all its bullets under one`);
-      else if (last && HEADINGS.indexOf(heading) < HEADINGS.indexOf(last.heading)) problems.push(`${at}: ### ${heading} comes after ### ${last.heading}: the order is ${ORDER}`);
+      const last = part.sections.at(-1);
+      if (part.sections.some((s) => s.heading === heading)) problems.push(`${at}: ### ${heading} is there twice: put all its bullets under one`);
+      else if (last && part.headings.indexOf(heading) < part.headings.indexOf(last.heading)) problems.push(`${at}: ### ${heading} comes after ### ${last.heading}: the order is ${listed(part.headings)}`);
       section = { heading, items: [] };
-      sections.push(section);
+      part.sections.push(section);
       return;
     }
     if (section === undefined) {
-      if (!strayReported) problems.push(`${at}: text before the first heading: a note starts with one of ${ORDER}`);
+      if (!strayReported) problems.push(part === en ? `${at}: text before the first heading: a note starts with one of ${ORDER}` : `${at}: text under ## ${CUSTOMER_SECTION} before its first heading (${ORDER_IT})`);
       strayReported = true;
       return;
     }
@@ -126,25 +154,27 @@ export function parseNote(text) {
     else problems.push(`${at}: text outside a bullet (write it on the bullet's line, or on a line indented by two spaces under it)`);
   });
   closeSection();
-  if (sections.length === 0 && problems.length === 0) problems.push(`no heading: a note holds one or more of ${ORDER}, each with its bullets`);
-  return { sections, problems };
+  if (en.sections.length === 0 && problems.length === 0) problems.push(`no heading: a note holds one or more of ${ORDER}, each with its bullets`);
+  return { sections: en.sections, customer: customer ? it.sections : null, problems };
 }
 
 /**
  * Reads every note of a changes/ folder (a missing folder has none), in the order of their file
- * names, and what is wrong with them, each problem starting with its file.
- * @returns {{ notes: { file: string, name: string, sections: { heading: string, items: string[][] }[] }[], problems: string[] }}
+ * names: what is wrong with them, each problem starting with its file, and as warnings the notes
+ * that change something for people who use the product but say nothing for customers.
+ * @returns {{ notes: { file: string, name: string, sections: Section[], customer: Section[] | null }[], problems: string[], warnings: string[] }}
  */
 export function readNotes(dir) {
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (err) {
-    if (err?.code === "ENOENT") return { notes: [], problems: [] };
+    if (err?.code === "ENOENT") return { notes: [], problems: [], warnings: [] };
     throw err;
   }
   const notes = [];
   const problems = [];
+  const warnings = [];
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const entry of entries) {
     const { name } = entry;
@@ -158,11 +188,14 @@ export function readNotes(dir) {
       continue;
     }
     const file = join(dir, name);
-    const { sections, problems: own } = parseNote(readFileSync(file, "utf8"));
+    const { sections, customer, problems: own } = parseNote(readFileSync(file, "utf8"));
     for (const p of own) problems.push(`${shown}: ${p}`);
-    notes.push({ file, name, sections });
+    if (own.length === 0 && customer === null && sections.some((s) => FOR_USERS.includes(s.heading))) {
+      warnings.push(`${shown}: no «## ${CUSTOMER_SECTION}»: say in Italian what changes for customers, or leave the section empty when nothing does`);
+    }
+    notes.push({ file, name, sections, customer });
   }
-  return { notes, problems };
+  return { notes, problems, warnings };
 }
 
 /** The lines of each bullet in `lines` (a bullet is "- …" and the indented lines under it), as keys. */
@@ -194,54 +227,53 @@ const newer = (a, b) => {
 };
 
 /**
- * Puts the notes' bullets under the headings of CHANGELOG.md's "## x.y.z (Unreleased)" section,
- * creating the section (above the newest release) and any heading it lacks (right after the
- * last of HEADINGS before it, or first; other headings stay where they are). Bullets already in
- * the section are left out.
- * Everything outside the section is returned byte for byte.
- * @param {string} changelog
- * @param {{ sections: { heading: string, items: string[][] }[] }[]} notes
- * @param {{ version?: string }} [options] the version of a section to create
+ * Puts the sections' bullets under the same headings of the text's "## x.y.z (<marker>)" section,
+ * creating the section (above the newest release) and any heading it lacks (right after the last
+ * of `headings` before it, or first; other headings stay where they are). Bullets already in the
+ * section are left out. Everything outside the section is returned byte for byte.
+ * @param {string} text
+ * @param {Section[]} sections in the notes' order
+ * @param {{ file: string, headings: string[], marker: string }} kind
+ * @param {string} [version] the version of a section to create
  * @returns {{ text: string, version: string | undefined, created: boolean, added: number, skipped: number }}
  */
-export function foldChangelog(changelog, notes, { version } = {}) {
+function foldInto(text, sections, { file, headings, marker }, version) {
   if (version !== undefined && !VERSION.test(version)) throw new FoldError(`--version ${version} is not a version like 1.0.55`);
-  const eol = changelog.includes("\r\n") ? "\r\n" : "\n";
-  const finalEol = changelog.endsWith(eol);
-  const lines = (finalEol ? changelog.slice(0, -eol.length) : changelog).split(eol);
+  const PENDING = pending(marker);
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const finalEol = text.endsWith(eol);
+  const lines = (finalEol ? text.slice(0, -eol.length) : text).split(eol);
 
   const heads = lines.flatMap((l, i) => (/^## /.test(l) ? [i] : []));
-  const unreleased = heads.filter((i) => UNRELEASED.test(lines[i]));
-  if (unreleased.length > 1) throw new FoldError(`CHANGELOG.md has ${unreleased.length} "(Unreleased)" sections (lines ${unreleased.map((i) => i + 1).join(", ")}): keep one, the first`);
-  if (unreleased.length === 1 && unreleased[0] !== heads[0]) throw new FoldError(`"${lines[unreleased[0]]}" (line ${unreleased[0] + 1}) is below "${lines[heads[0]]}": the Unreleased section is the first version`);
+  const open = heads.filter((i) => PENDING.test(lines[i]));
+  if (open.length > 1) throw new FoldError(`${file} has ${open.length} "(${marker})" sections (lines ${open.map((i) => i + 1).join(", ")}): keep one, the first`);
+  if (open.length === 1 && open[0] !== heads[0]) throw new FoldError(`${file}: "${lines[open[0]]}" (line ${open[0] + 1}) is below "${lines[heads[0]]}": the (${marker}) section is the first version`);
   const releasedAt = heads.find((i) => RELEASED.test(lines[i]));
   const newest = releasedAt === undefined ? undefined : RELEASED.exec(lines[releasedAt])[1];
 
-  const start = unreleased[0];
-  const existing = start === undefined ? undefined : UNRELEASED.exec(lines[start])[1];
-  if (existing && version && version !== existing) throw new FoldError(`CHANGELOG.md already has "## ${existing} (Unreleased)": --version ${version} is another one`);
+  const start = open[0];
+  const existing = start === undefined ? undefined : PENDING.exec(lines[start])[1];
+  if (existing && version && version !== existing) throw new FoldError(`${file} already has "## ${existing} (${marker})", not ${version}`);
 
-  // The notes' bullets by heading, in the notes' order, without those already in the section.
+  // The bullets by heading, in the notes' order, without those already in the section.
   const end = start === undefined ? undefined : (heads.find((i) => i > start) ?? lines.length);
   const seen = start === undefined ? new Set() : bulletKeys(lines.slice(start + 1, end));
-  const byHeading = new Map(HEADINGS.map((h) => [h, []]));
+  const byHeading = new Map(headings.map((h) => [h, []]));
   let added = 0;
   let skipped = 0;
-  for (const note of notes) {
-    for (const { heading, items } of note.sections) {
-      for (const item of items) {
-        const key = item.map((l) => l.trimEnd()).join("\n");
-        if (seen.has(key)) {
-          skipped++;
-          continue;
-        }
-        seen.add(key);
-        byHeading.get(heading).push(...item);
-        added++;
+  for (const { heading, items } of sections) {
+    for (const item of items) {
+      const key = item.map((l) => l.trimEnd()).join("\n");
+      if (seen.has(key)) {
+        skipped++;
+        continue;
       }
+      seen.add(key);
+      byHeading.get(heading).push(...item);
+      added++;
     }
   }
-  if (added === 0) return { text: changelog, version: existing, created: false, added, skipped };
+  if (added === 0) return { text, version: existing, created: false, added, skipped };
 
   let target = existing;
   if (!target) {
@@ -249,8 +281,8 @@ export function foldChangelog(changelog, notes, { version } = {}) {
     else if (newest) {
       const [x, y, z] = versionParts(newest);
       target = `${x}.${y}.${z + 1}`;
-    } else throw new FoldError("CHANGELOG.md has no released version to count from: give --version");
-    if (newest && !newer(target, newest)) throw new FoldError(`--version ${target} is not newer than the newest release, ${newest}`);
+    } else throw new FoldError(`${file} has no released version to count from: give --version`);
+    if (newest && !newer(target, newest)) throw new FoldError(`${file}: version ${target} is not newer than the newest release, ${newest}`);
   }
 
   // The section as its text before the first ### (preamble) and its ### parts, each with its lines.
@@ -264,11 +296,11 @@ export function foldChangelog(changelog, notes, { version } = {}) {
       else parts.at(-1).lines.push(body[i]);
     }
   }
-  const rank = (p) => HEADINGS.indexOf(p.heading);
+  const rank = (p) => headings.indexOf(p.heading);
   const endsBlank = (ls) => ls.length > 0 && ls.at(-1).trim() === "";
   const touched = new Set();
 
-  for (const heading of HEADINGS) {
+  for (const heading of headings) {
     const items = byHeading.get(heading);
     if (items.length === 0) continue;
     const part = parts.find((p) => p.heading === heading);
@@ -279,8 +311,8 @@ export function foldChangelog(changelog, notes, { version } = {}) {
       touched.add(part);
       continue;
     }
-    // A heading the section lacks goes right after the last of the four that comes before it, or first.
-    const r = HEADINGS.indexOf(heading);
+    // A heading the section lacks goes right after the last of the list that comes before it, or first.
+    const r = headings.indexOf(heading);
     const at = parts.findLastIndex((p) => rank(p) >= 0 && rank(p) < r) + 1;
     const before = at === 0 ? preamble : parts[at - 1].lines;
     if (!endsBlank(before)) before.push("");
@@ -296,7 +328,7 @@ export function foldChangelog(changelog, notes, { version } = {}) {
     else if (!endsBlank(p.lines)) p.lines.push("");
   });
 
-  const section = [`## ${target} (Unreleased)`, ...preamble, ...parts.flatMap((p) => p.lines)];
+  const section = [`## ${target} (${marker})`, ...preamble, ...parts.flatMap((p) => p.lines)];
   let out;
   if (start !== undefined) out = [...lines.slice(0, start), ...section, ...lines.slice(end)];
   else if (heads.length > 0) out = [...lines.slice(0, heads[0]), ...section, ...lines.slice(heads[0])];
@@ -305,44 +337,79 @@ export function foldChangelog(changelog, notes, { version } = {}) {
 }
 
 /**
- * Folds the notes of `root`/changes/ into `root`/CHANGELOG.md and deletes them; with `dryRun`,
- * only says what it would do. Writes nothing when a note or CHANGELOG.md has a problem.
- * @returns {{ problems: string[], notes: { name: string, sections: { heading: string, items: string[][] }[] }[], before?: string, text?: string, version?: string, created?: boolean, added?: number, skipped?: number, written: boolean }}
+ * Puts the notes' bullets under the same headings of CHANGELOG.md's "## x.y.z (Unreleased)"
+ * section (see foldInto); `version` names the section to create when there is none.
+ * @param {string} changelog
+ * @param {{ sections: Section[] }[]} notes
  */
-export function foldRepository(root, { dryRun = false, version } = {}) {
-  const { notes, problems } = readNotes(join(root, "changes"));
-  if (problems.length > 0) return { problems, notes, written: false };
-  if (notes.length === 0) return { problems, notes, added: 0, skipped: 0, written: false };
-  const file = join(root, "CHANGELOG.md");
-  const before = readFileSync(file, "utf8");
-  let result;
-  try {
-    result = foldChangelog(before, notes, { version });
-  } catch (err) {
-    if (err instanceof FoldError) return { problems: [err.message], notes, written: false };
-    throw err;
-  }
-  if (dryRun) return { problems, notes, before, ...result, written: false };
-  if (result.text !== before) {
-    // Written whole or not at all; the notes go only after, so a run cut short loses nothing.
-    const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, result.text);
-    renameSync(tmp, file);
-  }
-  for (const note of notes) rmSync(note.file);
-  return { problems, notes, before, ...result, written: true };
+export const foldChangelog = (changelog, notes, { version } = {}) => foldInto(changelog, notes.flatMap((n) => n.sections), CHANGELOG, version);
+
+/**
+ * Puts the bullets of the notes' "## Per i clienti" under the same headings of the customers'
+ * notes' "## x.y.z (in preparazione)" section; `version` is the one CHANGELOG.md's section has.
+ * @param {string} text
+ * @param {{ customer: Section[] | null }[]} notes
+ */
+export const foldCustomerNotes = (text, notes, { version } = {}) => foldInto(text, notes.flatMap((n) => n.customer ?? []), CUSTOMERS, version);
+
+/** Writes the whole file or nothing (a run cut short leaves the old file). */
+function replaceFile(file, text) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, text);
+  renameSync(tmp, file);
 }
 
-/** The "## x.y.z (Unreleased)" section of a changelog's text, for showing. */
-function unreleasedSection(text) {
+/**
+ * Folds the notes of `root`/changes/ into `root`/CHANGELOG.md and their part for customers into
+ * `root`/docs/guide/it/novita.md, then deletes them; with `dryRun`, only says what it would do.
+ * Writes nothing when a note or a file has a problem.
+ */
+export function foldRepository(root, { dryRun = false, version } = {}) {
+  const { notes, problems, warnings } = readNotes(join(root, "changes"));
+  const base = { problems, warnings, notes, written: false };
+  if (problems.length > 0) return base;
+  if (notes.length === 0) return { ...base, added: 0, skipped: 0 };
+  const changelogFile = join(root, CHANGELOG.file);
+  const customerFile = join(root, ...CUSTOMER_NOTES.split("/"));
+  const before = readFileSync(changelogFile, "utf8");
+  let result;
+  let customer;
+  try {
+    result = foldChangelog(before, notes, { version });
+    if (notes.some((n) => n.customer?.length)) {
+      let text;
+      try {
+        text = readFileSync(customerFile, "utf8");
+      } catch (err) {
+        if (err?.code === "ENOENT") throw new FoldError(`${CUSTOMER_NOTES} is missing: the notes' bullets for customers go there`);
+        throw err;
+      }
+      customer = { before: text, ...foldCustomerNotes(text, notes, { version: result.version }) };
+    }
+  } catch (err) {
+    if (err instanceof FoldError) return { ...base, problems: [err.message] };
+    throw err;
+  }
+  const done = { ...base, before, ...result, customer };
+  if (dryRun) return done;
+  // Both files are written before any note goes, so a run cut short loses nothing.
+  if (result.text !== before) replaceFile(changelogFile, result.text);
+  if (customer && customer.text !== customer.before) replaceFile(customerFile, customer.text);
+  for (const note of notes) rmSync(note.file);
+  return { ...done, written: true };
+}
+
+/** The "## x.y.z (<marker>)" section of a text, for showing. */
+function pendingSection(text, marker) {
   const lines = text.split(/\r?\n/);
-  const start = lines.findIndex((l) => UNRELEASED.test(l));
+  const start = lines.findIndex((l) => pending(marker).test(l));
   if (start < 0) return "";
   const end = lines.findIndex((l, i) => i > start && /^## /.test(l));
   return lines.slice(start, end < 0 ? lines.length : end).join("\n").trimEnd();
 }
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const counts = (sections) => sections.map((s) => `${s.heading} ${s.items.length}`).join(", ");
 
 function readOptions(argv) {
   let parsed;
@@ -372,6 +439,7 @@ function main() {
   }
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const result = foldRepository(root, opts);
+  for (const w of result.warnings) console.warn(`Warning: ${w}`);
   if (result.problems.length > 0) {
     console.error(`Fix these first; nothing was written or deleted:\n${result.problems.map((p) => `  ${p}`).join("\n")}`);
     process.exitCode = 1;
@@ -382,16 +450,22 @@ function main() {
     return;
   }
   for (const note of result.notes) {
-    console.log(`changes/${note.name}: ${note.sections.map((s) => `${s.heading} ${s.items.length}`).join(", ")}`);
+    console.log(`changes/${note.name}: ${counts(note.sections)}${note.customer?.length ? `; ${CUSTOMER_SECTION}: ${counts(note.customer)}` : ""}`);
   }
-  const already = result.skipped > 0 ? ` ${plural(result.skipped, "bullet was", "bullets were")} already in the section and left out.` : "";
-  const where = result.version ? `"## ${result.version} (Unreleased)"${result.created ? " (new)" : ""}` : "the Unreleased section";
+  const into = (r, kind) => `"## ${r.version} (${kind.marker})"${r.created ? " (new)" : ""} of ${kind.file}`;
+  const { customer } = result;
+  const skipped = result.skipped + (customer?.skipped ?? 0);
+  const already = skipped > 0 ? ` ${plural(skipped, "bullet was", "bullets were")} already in its section and left out.` : "";
+  const alsoCustomers = customer?.added ? `, ${customer.added} into ${into(customer, CUSTOMERS)}` : "";
   if (opts.dryRun) {
-    console.log(`\n${unreleasedSection(result.text)}\n`);
-    console.log(`Dry run: nothing written. Without --dry-run, ${plural(result.added, "bullet goes", "bullets go")} into ${where} of CHANGELOG.md and ${plural(result.notes.length, "note is", "notes are")} deleted.${already}`);
+    console.log(`\n${pendingSection(result.text, CHANGELOG.marker)}\n`);
+    if (customer?.added) console.log(`${pendingSection(customer.text, CUSTOMERS.marker)}\n`);
+    const where = result.added ? into(result, CHANGELOG) : CHANGELOG.file;
+    console.log(`Dry run: nothing written. Without --dry-run, ${plural(result.added, "bullet goes", "bullets go")} into ${where}${alsoCustomers} and ${plural(result.notes.length, "note is", "notes are")} deleted.${already}`);
     return;
   }
-  console.log(`${plural(result.added, "bullet", "bullets")} folded into ${where} of CHANGELOG.md; ${plural(result.notes.length, "note", "notes")} deleted.${already}`);
+  const where = result.added ? into(result, CHANGELOG) : CHANGELOG.file;
+  console.log(`${plural(result.added, "bullet", "bullets")} folded into ${where}${alsoCustomers}; ${plural(result.notes.length, "note", "notes")} deleted.${already}`);
 }
 
 const self = fileURLToPath(import.meta.url);

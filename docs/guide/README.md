@@ -20,5 +20,6 @@ Where to start:
 - **You are adding the chat to a site**: *Website integration*.
 - **You must assess the service for data protection**: *Privacy and data*. It supports your own assessment; it is not legal advice.
 - **Something does not work**: *Troubleshooting*.
+- **You want to know what a new version changes**: [Novità per i clienti](it/novita.md), in Italian; the full technical list is the [changelog](../../CHANGELOG.md).
 
 The guides describe version 1.0.46. They are generic: the service may be run by a public administration or by a private company, with any AI model provider it chooses to connect.
