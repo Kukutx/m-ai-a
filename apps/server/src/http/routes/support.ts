@@ -15,6 +15,8 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import {
   ErrorCode,
+  PLATFORM_ROLE_PERMISSIONS,
+  PlatformRole,
   SupportApprovalInput,
   SupportExtensionInput,
   SupportGrant,
@@ -28,12 +30,12 @@ import {
   SUPPORT_SESSION_PREFIX,
 } from "@m-ai-a/protocol";
 import type { Actor } from "../../auth/permissions.js";
-import { recordAudit } from "../../lib/audit.js";
+import type { Sql } from "../../db/pool.js";
 import { ApiError, forbidden, notFound } from "../../lib/errors.js";
 import { readVendor } from "../../lib/vendor.js";
 import { onOperatorEnded, registerAdminBearer } from "../../platform/hooks.js";
 import { recordPlatformLog } from "../../platform/log.js";
-import { listOperatorsForCustomers, platformTenantId } from "../../platform/operators.js";
+import { platformOrganizationId } from "../../platform/organization.js";
 import {
   askExtension,
   cancel,
@@ -52,6 +54,7 @@ import {
   type GrantRow,
   type SupportRules,
 } from "../../support/grants.js";
+import { copyToPlatformLog, entryFor } from "../../support/log.js";
 import { mailOwners, type SupportMailKind } from "../../support/mail.js";
 import { scopeRoutes } from "../../support/scopes.js";
 import { authenticateSupport, closeSession, openSession, sessionInfo } from "../../support/session.js";
@@ -71,13 +74,27 @@ const SCOPES_TEXT =
   "`conversations` adds the reads of conversations, quality-test cases and runs. `write` adds changes to assistants, knowledge sources " +
   "(not `api` and `suggestions` ones), documents, verified answers, playbooks and quality tests.";
 
-/** A grant ended with its operator (removed, disabled, no longer holding support access): the customer's log says so. */
-const logEnded = (tx: Parameters<typeof recordAudit>[0], g: GrantRow) =>
-  recordAudit(tx, {
-    tenant_id: g.tenant_id, actor_type: "system", actor_id: null, actor_name: null, action: "support.end", method: "POST", route: "/v1/platform/operators",
-    target_type: "support", target_id: g.id, status: 200, ip: null, user_agent: null, request_id: null, trace_id: null,
-    changes: { operator: g.operator_name, endReason: g.end_reason },
-  } as never);
+type Tx = Sql | import("postgres").TransactionSql<{}>;
+
+/** The platform roles that may ask for support access (those holding `platform:support`). */
+const ASKING_ROLES = PlatformRole.options.filter((r) => PLATFORM_ROLE_PERMISSIONS[r].includes("platform:support"));
+
+/** A grant ended with its operator (removed, disabled, role changed): both logs say so. */
+const logEnded = (tx: Tx, g: GrantRow) =>
+  recordPlatformLog(tx, null, {
+    action: "support.end", status: 200, tenantId: g.tenant_id, target: { type: "support", id: g.id },
+    changes: { operator: g.operator_name, endReason: g.end_reason }, systemName: "operator change",
+  });
+
+/** The provider's operators a customer is shown: enabled people of the platform organization who may ask. */
+async function askingOperators(sql: Tx): Promise<{ name: string; role: PlatformRole }[]> {
+  const platformId = await platformOrganizationId(sql);
+  if (!platformId) return [];
+  return sql<{ name: string; role: PlatformRole }[]>`
+    SELECT coalesce(nullif(trim(name), ''), email) AS name, platform_role AS role FROM console_users
+    WHERE tenant_id = ${platformId} AND NOT disabled AND platform_role IN ${sql(ASKING_ROLES)}
+    ORDER BY lower(coalesce(nullif(trim(name), ''), email))`;
+}
 
 let hooked = false;
 /**
@@ -89,8 +106,8 @@ function hookOnce(): void {
   if (hooked) return;
   hooked = true;
   registerAdminBearer(SUPPORT_SESSION_PREFIX, (s, token) => authenticateSupport(s.sql, token, s.cfg, s.cfg.SUPPORT_ACCESS));
-  onOperatorEnded(async (tx, operatorId) => {
-    for (const g of await endOperatorSupport(tx, operatorId)) await logEnded(tx, g);
+  onOperatorEnded(async (tx, operatorId, reason) => {
+    for (const g of await endOperatorSupport(tx, operatorId, `operator_${reason}`)) await logEnded(tx, g);
   });
 }
 
@@ -112,17 +129,19 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
 
   // ------------------------------------------------------------------ the provider's side
 
-  /** The named operator calling, on a session in Authorization: keys, the token and cookie sessions are refused here. */
-  const operatorOf = (c: Context<AppEnv>, bearerOnly = false) => {
+  /** The named operator calling, on their own session: keys and the shared token are refused here. */
+  const operatorOf = (c: Context<AppEnv>) => {
     const op = c.get("operator");
     if (!op || op.kind !== "operator" || !op.id) throw forbidden("support access is for a named operator, never a key or the shared token", { reason: "operator_required" });
-    if (bearerOnly && op.session?.kind !== "bearer") {
-      throw forbidden("enter a customer's console from a session in Authorization (the console's preview bridge)", { reason: "bearer_required" });
-    }
-    return { id: op.id, name: op.name ?? op.email ?? op.id, session: op.session };
+    return { id: op.id, email: op.email ?? op.name, session: op.session };
+  };
+  /** The name customers see for an operator: their name, else their address. */
+  const operatorName = async (tx: Tx, id: string, fallback: string) => {
+    const [u] = await tx<{ name: string | null }[]>`SELECT nullif(trim(name), '') AS name FROM console_users WHERE id = ${id}`;
+    return u?.name ?? fallback;
   };
 
-  const platformLog = (tx: Parameters<typeof recordPlatformLog>[0], c: Context<AppEnv>, g: GrantRow, action: string, status: number, changes: unknown = null) =>
+  const platformLog = (tx: Tx, c: Context<AppEnv>, g: GrantRow, action: string, status: number, changes: unknown = null) =>
     recordPlatformLog(tx, c, { action, status, tenantId: g.tenant_id, target: { type: "support", id: g.id }, changes });
 
   route(app, {
@@ -132,7 +151,6 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
     },
     async (c, { query }) => {
       on();
-      operatorOf(c);
       const page = await listGrants(sql, query);
       return c.json({ items: page.items.map(toGrant), nextCursor: page.nextCursor });
     });
@@ -140,7 +158,6 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, { method: "get", path: "/v1/platform/support-grants/{id}", tag: P, summary: "One support grant", auth: "platform", permission: "platform:support", response: { status: 200, schema: SupportGrant } },
     async (c) => {
       on();
-      operatorOf(c);
       const g = await getGrant(sql, param(c, "id"));
       if (!g) throw notFound("support grant");
       return c.json(toGrant(g));
@@ -160,9 +177,10 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { body }) => {
       on();
       const op = operatorOf(c);
-      const platformId = await platformTenantId(sql);
+      const platformId = await platformOrganizationId(sql);
       const g = await sql.begin(async (tx) => {
-        const row = await requestGrant(tx, rules, { tenantId: param(c, "id"), operator: { id: op.id, name: op.name }, input: body, platformTenantId: platformId });
+        const name = await operatorName(tx, op.id, op.email);
+        const row = await requestGrant(tx, rules, { tenantId: param(c, "id"), operator: { id: op.id, name }, input: body, platformTenantId: platformId });
         await platformLog(tx, c, row, "support.request", 201, { scope: row.scope, sites: row.sites, hours: row.hours, reason: row.reason, ticket: row.ticket });
         if (row.standing) await platformLog(tx, c, row, "support.approve", 201, { standing: true, scope: row.scope, sites: row.sites, hours: row.hours });
         return row;
@@ -224,13 +242,14 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       summary: "Enter the customer's console with an active grant",
       description:
         "Opens a support session: a bearer token (`ga_sp_…`, shown once) for the customer's `/v1/admin`, within the grant's scope, until the " +
-        "grant ends or your own session does, whichever is first. Only the grant's own operator, from a session in Authorization. Leave with " +
+        "grant ends or your own session does, whichever is first. Only the grant's own operator, on their own session. Leave with " +
         "POST /v1/admin/support/{id}/leave (or /v1/admin/logout) inside the session. " + SCOPES_TEXT,
       auth: "platform", permission: "platform:support", response: { status: 201, schema: SupportSessionStarted },
     },
     async (c) => {
       on();
-      const op = operatorOf(c, true);
+      const op = operatorOf(c);
+      if (!op.session) throw forbidden("enter a customer's console from your own signed-in session", { reason: "operator_required" });
       const meta = { ip: c.get("clientAddress") ?? null, userAgent: c.req.header("user-agent") ?? null };
       const { grant, opened } = await sql.begin(async (tx) => {
         const g = await enterable(tx, rules, { grantId: param(c, "id"), operatorId: op.id });
@@ -257,9 +276,15 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
     return a;
   };
   const who = (a: Actor) => a.email ?? a.name ?? a.id;
-  /** What the audit trail records for an owner's step (the route's body alone does not say which grant or what changed). */
-  const audited = (c: Context<AppEnv>, g: GrantRow, extra: Record<string, unknown>) =>
-    c.set("auditChanges", { grant: g.id, operator: g.operator_name, status: statusOf(g), scope: g.scope, sites: g.sites, hours: g.hours, expiresAt: g.expires_at?.toISOString() ?? null, ...extra });
+  /**
+   * An owner's or admin's step on a grant: what the audit trail records in the customer's log (the route's body alone
+   * does not say which grant or what changed), and its copy in the platform log, in the step's transaction.
+   */
+  const recordStep = async (tx: Tx, c: Context<AppEnv>, a: Actor, action: string, g: GrantRow, extra: Record<string, unknown>) => {
+    const changes = { grant: g.id, operator: g.operator_name, status: statusOf(g), scope: g.scope, sites: g.sites, hours: g.hours, expiresAt: g.expires_at?.toISOString() ?? null, ...extra };
+    c.set("auditChanges", changes);
+    await copyToPlatformLog(tx, entryFor(c, a, { action, status: 200, target: { type: "support", id: g.id }, changes }));
+  };
 
   route(app, {
       method: "get", path: "/v1/admin/support", tag: A, summary: "What the provider can see and when",
@@ -275,7 +300,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
         policyOf(sql, a.tenantId),
         listGrants(sql, { tenantId: a.tenantId, status: "requested", limit: 100 }),
         listGrants(sql, { tenantId: a.tenantId, status: "active", limit: 100 }),
-        listOperatorsForCustomers(sql),
+        askingOperators(sql),
         readVendor(sql),
       ]);
       const v = vendor.vendor;
@@ -313,8 +338,11 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { body }) => {
       on();
       const a = ownerInPerson(c);
-      const d = await sql.begin((tx) => decide(tx, rules, { tenantId: a.tenantId, grantId: param(c, "id"), by: { id: a.id, name: who(a) }, decision: "approve", input: body }));
-      audited(c, d.grant, { decided: d.what });
+      const d = await sql.begin(async (tx) => {
+        const r = await decide(tx, rules, { tenantId: a.tenantId, grantId: param(c, "id"), by: { id: a.id, name: who(a) }, decision: "approve", input: body });
+        await recordStep(tx, c, a, "support.approve", r.grant, { decided: r.what });
+        return r;
+      });
       return c.json(toGrant(d.grant));
     });
 
@@ -326,8 +354,11 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c) => {
       on();
       const a = ownerInPerson(c);
-      const d = await sql.begin((tx) => decide(tx, rules, { tenantId: a.tenantId, grantId: param(c, "id"), by: { id: a.id, name: who(a) }, decision: "deny", input: {} }));
-      audited(c, d.grant, { decided: d.what });
+      const d = await sql.begin(async (tx) => {
+        const r = await decide(tx, rules, { tenantId: a.tenantId, grantId: param(c, "id"), by: { id: a.id, name: who(a) }, decision: "deny", input: {} });
+        await recordStep(tx, c, a, "support.deny", r.grant, { decided: r.what });
+        return r;
+      });
       return c.json(toGrant(d.grant));
     });
 
@@ -339,8 +370,11 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c) => {
       on();
       const a = manager(c);
-      const g = await sql.begin((tx) => revoke(tx, { tenantId: a.tenantId, grantId: param(c, "id"), by: { kind: "owner", id: a.id, name: who(a) } }));
-      audited(c, g, {});
+      const g = await sql.begin(async (tx) => {
+        const r = await revoke(tx, { tenantId: a.tenantId, grantId: param(c, "id"), by: { kind: "owner", id: a.id, name: who(a) } });
+        await recordStep(tx, c, a, "support.revoke", r, {});
+        return r;
+      });
       return c.json(toGrant(g));
     });
 
@@ -356,13 +390,16 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { body }) => {
       on();
       const a = ownerInPerson(c);
-      const { policy, ended } = await sql.begin(async (tx) => {
+      const { policy } = await sql.begin(async (tx) => {
         const before = await policyOf(tx, a.tenantId);
         const widens = body.mode === "standing_configuration" || (before.mode === "off" && body.mode !== "off");
         if (widens) await c.get("confirm")?.("support.policy", tx);
-        return setPolicy(tx, a.tenantId, body, { kind: "owner", id: a.id, name: who(a) });
+        const r = await setPolicy(tx, a.tenantId, body, { kind: "owner", id: a.id, name: who(a) });
+        const changes = { mode: r.policy.mode, standingUntil: r.policy.standingUntil, before: before.mode, ended: r.ended.map((g) => g.id) };
+        c.set("auditChanges", changes);
+        await copyToPlatformLog(tx, entryFor(c, a, { action: "support.update", status: 200, target: { type: "support", id: null }, changes }));
+        return r;
       });
-      c.set("auditChanges", { mode: policy.mode, standingUntil: policy.standingUntil, ended: ended.map((g) => g.id) });
       return c.json(policy);
     });
 

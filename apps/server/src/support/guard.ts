@@ -9,19 +9,19 @@
  *   `support_source_type`): its stored credentials would go to the address the operator sets.
  * - `POST /logout` leaves the support session (the operator's own session stays).
  * - After the route: each read is recorded in the customer's audit log (`support.read`, a conversation as
- *   `support.read-conversation`) with the grant's id; changes are recorded by the audit trail like everyone's. Each is
- *   copied to the platform log.
+ *   `support.read-conversation`) with the grant's id, and a read that cannot be recorded is not answered (503); changes
+ *   are recorded by the audit trail like everyone's. Each is copied to the platform log.
  * - The people list and the audit log come back with e-mail addresses masked and client addresses shortened.
  */
 import type { Context, MiddlewareHandler } from "hono";
-import type { Actor } from "../auth/permissions.js";
+import { ErrorCode } from "@m-ai-a/protocol";
 import { approximateAddress } from "../auth/mailTexts.js";
 import { routeRegistry } from "../http/define.js";
 import type { AppEnv, Services } from "../http/env.js";
-import { recordAudit } from "../lib/audit.js";
-import { forbidden } from "../lib/errors.js";
-import { activeTraceIds } from "../lib/telemetry.js";
-import { copyToPlatformLog } from "./log.js";
+import { handlerParam, handlerRoute } from "../http/handlerRoute.js";
+import { auditAction } from "../lib/audit.js";
+import { ApiError, forbidden } from "../lib/errors.js";
+import { copyToPlatformLog, entryFor, recordBoth } from "./log.js";
 import { requestAllowed } from "./scopes.js";
 import { closeSession } from "./session.js";
 
@@ -67,37 +67,14 @@ async function rewriteJson(c: Context<AppEnv>, fn: (body: unknown) => unknown): 
   c.res = new Response(JSON.stringify(body), { status: c.res.status, headers });
 }
 
-/** The customer's audit entry for one step of a support session. */
-export function supportEntry(c: Context<AppEnv>, actor: Actor, action: string, status: number, target: { type: string; id: string | null }) {
-  const ids = activeTraceIds();
-  return {
-    tenant_id: actor.tenantId,
-    actor_type: "support",
-    actor_id: actor.id,
-    actor_name: actor.name,
-    support_grant_id: actor.grantId ?? null,
-    action,
-    method: c.req.method,
-    route: (c.req.routePath || c.req.path).replace(/:(\w+)/g, "{$1}"),
-    target_type: target.type,
-    target_id: target.id,
-    status,
-    ip: c.get("clientAddress") ?? null,
-    user_agent: c.req.header("user-agent")?.slice(0, 300) ?? null,
-    request_id: c.get("requestId") ?? null,
-    trace_id: "trace_id" in ids ? ids.trace_id : null,
-    changes: null,
-  };
-}
-
 /** What a read was about: the conversation it opened, else the last path parameter, else the list. */
 function readTarget(c: Context<AppEnv>): { action: string; target: { type: string; id: string | null } } {
   const conv = ONE_CONVERSATION.exec(c.req.path);
   if (conv && !CONVERSATION_LISTS.has(conv[1]!)) return { action: "support.read-conversation", target: { type: "conversations", id: decodeURIComponent(conv[1]!) } };
-  const rel = (c.req.routePath || c.req.path).slice("/v1/admin/".length).split("/");
+  const rel = (handlerRoute(c) || c.req.path).slice("/v1/admin/".length).split("/");
   const params = rel.filter((x) => x.startsWith(":"));
   const resource = rel.find((x) => x && !x.startsWith(":")) ?? "admin";
-  const last = params.length ? c.req.param(params[params.length - 1]!.slice(1)) : undefined;
+  const last = params.length ? handlerParam(c, params[params.length - 1]!.slice(1)) : undefined;
   return { action: "support.read", target: { type: resource, id: last ?? null } };
 }
 
@@ -126,33 +103,33 @@ export function supportGuard(s: Services): MiddlewareHandler<AppEnv> {
     }
     if (method === "POST" && c.req.path === "/v1/admin/logout") {
       if (actor.supportSessionId) await closeSession(s.sql, actor.supportSessionId);
-      const entry = supportEntry(c, actor, "support.leave", 204, { type: "support", id: actor.grantId ?? null });
-      await recordAudit(s.sql, entry as never).catch((err: unknown) => s.log.error({ err }, "audit log write failed"));
-      await copyToPlatformLog(s, entry).catch((err: unknown) => s.log.error({ err }, "platform log write failed"));
+      const entry = entryFor(c, actor, { action: "support.leave", status: 204, target: { type: "support", id: actor.grantId ?? null } });
+      await recordBoth(s.sql, entry).catch((err: unknown) => s.log.error({ err }, "audit log write failed (support leave)"));
       return c.body(null, 204);
     }
     await next();
     const status = c.res.status;
     if (status < 200 || status >= 300) return;
+    const route = handlerRoute(c);
     if (method === "GET") {
-      const masked = MASKED[c.req.routePath];
+      const masked = MASKED[route];
       if (masked) await rewriteJson(c, masked);
       const { action, target } = readTarget(c);
-      const entry = supportEntry(c, actor, action, status, target);
+      // A read that cannot be recorded is not answered: what support access reads is always in the customer's log.
       try {
-        await recordAudit(s.sql, entry as never);
-        await copyToPlatformLog(s, entry);
+        await recordBoth(s.sql, entryFor(c, actor, { action, status, target }));
       } catch (err) {
         s.log.error({ err, requestId: c.get("requestId") }, "audit log write failed (support read)");
+        throw new ApiError(ErrorCode.Internal, "this read could not be recorded in the audit log, so it is not shown: try again", { reason: "audit_unavailable" }, undefined, 503);
       }
       return;
     }
-    // A change: the audit trail records it in the customer's log; the platform log gets a copy.
-    const rel = c.req.routePath.slice("/v1/admin/".length).split("/");
-    const resource = [...rel].reverse().find((x) => x && !x.startsWith(":")) ?? "admin";
-    const entry = supportEntry(c, actor, `support.change`, status, { type: resource, id: null });
-    await copyToPlatformLog(s, { ...entry, changes: { action: `${method} ${c.req.routePath.replace(/:(\w+)/g, "{$1}")}` } }).catch((err: unknown) =>
-      s.log.error({ err }, "platform log write failed"),
+    // A change: the audit trail records it in the customer's log with the grant's id; the platform log gets a copy.
+    const a = auditAction(method, route);
+    if (!a) return;
+    const targetId = a.targetParam ? (handlerParam(c, a.targetParam) ?? null) : null;
+    await copyToPlatformLog(s.sql, entryFor(c, actor, { action: a.action, status, target: { type: a.targetType, id: targetId } })).catch((err: unknown) =>
+      s.log.error({ err }, "platform log write failed (support change)"),
     );
   };
 }

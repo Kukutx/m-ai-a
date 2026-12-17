@@ -1,14 +1,14 @@
 /**
  * Support sessions: what an operator holds inside a customer's console while a grant is active. A bearer token
  * (`ga_sp_…`, only its hash is stored) for the customer's `/v1/admin`, never a cookie. It belongs to the operator's own
- * console session (bearer, in the platform organization): signing out there removes it (ON DELETE CASCADE).
+ * console session in the platform organization (either carrier): signing out there removes it (ON DELETE CASCADE).
  *
  * Every request reads it again with its grant, its customer and the operator's session: it is refused (401) once any of
  * them ends: the grant revoked, ended or past its time, the session left, the operator's session ended or the operator
  * disabled, the customer suspended (unless SUPPORT_WHEN_SUSPENDED) or its rule turned `off`, SUPPORT_ACCESS off.
  */
 import type { Permission, SupportScope, SupportSessionInfo } from "@m-ai-a/protocol";
-import { SUPPORT_SESSION_PREFIX } from "@m-ai-a/protocol";
+import { PLATFORM_ROLE_PERMISSIONS, PlatformRole, SUPPORT_SESSION_PREFIX } from "@m-ai-a/protocol";
 import type { Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
 import { sha256 } from "../lib/crypto.js";
@@ -19,6 +19,9 @@ import type { GrantRow, SupportRules } from "./grants.js";
 import { scopeAllows } from "./scopes.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
+
+/** The platform roles that hold support access (`platform:support`): an operator moved to another role has none. */
+const SUPPORT_ROLES = PlatformRole.options.filter((r) => PLATFORM_ROLE_PERMISSIONS[r].includes("platform:support"));
 
 /** What each scope holds, for the console's menu and `GET /v1/admin/me`. The allow-list (scopes.ts) is the gate. */
 export const SCOPE_PERMISSIONS: Record<SupportScope, readonly Permission[]> = {
@@ -60,7 +63,7 @@ export function supportActor(r: SessionRow): Actor {
 }
 
 /**
- * Opens a support session on `grant` (locked by `enterable`) for the operator's bearer session `operatorSession` (its
+ * Opens a support session on `grant` (locked by `enterable`) for the operator's own session `operatorSession` (its
  * console_sessions.token_hash). It ends when the grant ends or the operator's session does, whichever is first.
  */
 export async function openSession(
@@ -71,7 +74,7 @@ export async function openSession(
 ): Promise<{ token: string; expiresAt: Date; id: string }> {
   const [os] = await tx<{ expires_at: Date }[]>`
     SELECT expires_at FROM console_sessions
-    WHERE token_hash = ${operatorSession} AND user_id = ${grant.operator_id} AND carrier = 'bearer' AND expires_at > now()`;
+    WHERE token_hash = ${operatorSession} AND user_id = ${grant.operator_id} AND expires_at > now()`;
   if (!os) throw unauthorized("your own session has ended: sign in again");
   const token = SUPPORT_SESSION_PREFIX + randomToken(32);
   const id = `sps_${ulid()}`;
@@ -98,7 +101,7 @@ export async function findSession(sql: Tx, token: string, rules: Pick<SupportRul
       AND s.expires_at > now()
       AND g.status = 'approved' AND g.expires_at > now()
       AND g.tenant_id = s.tenant_id AND g.operator_id = s.operator_id
-      AND os.expires_at > now() AND os.carrier = 'bearer' AND u.id = s.operator_id AND NOT u.disabled
+      AND os.expires_at > now() AND u.id = s.operator_id AND NOT u.disabled AND u.platform_role IN ${sql(SUPPORT_ROLES)}
       AND (t.status = 'active' OR ${rules.SUPPORT_WHEN_SUSPENDED})
       AND NOT EXISTS (SELECT 1 FROM support_policies p WHERE p.tenant_id = s.tenant_id AND p.mode = 'off')`;
   if (r && Date.now() - r.last_seen_at.getTime() > 60_000) {
