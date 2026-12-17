@@ -4,6 +4,7 @@
  * security contact (lib/vendor.ts), the same as security.txt names (lib/securityTxt.ts); without one the page says so
  * and names the project's own channel. In Italian and English; the installation's look (the console theme).
  */
+import { createHash } from "node:crypto";
 import { DEFAULT_THEME } from "./consoleTheme.js";
 import { contactUri } from "./securityTxt.js";
 
@@ -85,7 +86,12 @@ interface Words {
   allReleases: string;
 }
 
-/** The page's texts. The timeline follows ACN's national disclosure policy: a workaround in 7 days and a fix in 90 from validation. */
+/**
+ * The page's texts. The times are targets from ACN's national disclosure policy (a workaround in 7 calendar days and a
+ * fix in 90 from validation, longer for a case of high complexity, earlier publication when the flaw is exploited). No
+ * promise about legal action: the policy gives no safe harbour, and an operator (a public body, say) may have a duty to
+ * report crimes, so the page promises only how a report is handled.
+ */
 const WORDS: Record<PageLanguage, Words> = {
   it: {
     title: "Segnalare una vulnerabilità",
@@ -107,19 +113,20 @@ const WORDS: Record<PageLanguage, Words> = {
     ],
     expectTitle: "Cosa aspettarti",
     expect: [
-      "una conferma di ricezione entro 5 giorni lavorativi;",
-      "la nostra valutazione e, se la vulnerabilità è confermata, una misura che ne riduca il rischio entro 7 giorni dalla conferma e una correzione entro 90 giorni, salvo casi complessi che ti spiegheremo;",
+      "una conferma di ricezione, di norma entro 5 giorni lavorativi;",
+      "la nostra valutazione e, se la vulnerabilità è confermata, l'obiettivo di una misura che ne riduca il rischio entro 7 giorni solari e di una correzione entro 90 giorni solari dalla conferma, come indica la politica nazionale; un caso di elevata complessità, o con rischi specifici per gli utenti, può richiedere più tempo e te ne spiegheremo il motivo;",
       "aggiornamenti sull'avanzamento e un avviso quando la correzione è disponibile;",
-      "la divulgazione coordinata: decidiamo insieme quando rendere pubblici i dettagli, dopo la correzione; se lo desideri, ti citiamo nelle note di rilascio.",
+      "la divulgazione coordinata: i dettagli diventano pubblici dopo la correzione, in una data concordata con te (e con il CSIRT Italia, se coinvolto); se la vulnerabilità è già sfruttata, possiamo pubblicare prima un avviso perché gli utenti si proteggano; se lo desideri, ti citiamo nelle note di rilascio.",
     ],
     rulesTitle: "Ricerca in buona fede",
     rules: [
-      "accedi solo ai dati necessari a dimostrare la vulnerabilità e non modificarli né cancellarli; se incontri dati personali, fermati e segnalacelo;",
+      "la ricerca non deve costituire reato, ad esempio un accesso abusivo a un sistema informatico: questa pagina non autorizza ad accedere a sistemi o dati altrui;",
+      "non accedere a dati di altre persone, non copiarli, non modificarli e non cancellarli; se li incontri, fermati e segnalacelo;",
       "non interrompere il servizio e non usare ingegneria sociale, spam o attacchi fisici;",
       "non rendere pubblici i dettagli prima della correzione o della data concordata.",
     ],
     safeHarbour:
-      "Se segnali in buona fede e rispetti queste regole, non presenteremo denuncia o querela nei tuoi confronti per la ricerca e la segnalazione. Questo impegno non vincola le autorità e non rende lecito ciò che la legge vieta.",
+      "Se segnali in buona fede e rispetti queste regole, consideriamo la tua segnalazione un aiuto e la trattiamo in modo riservato. Queste regole non rendono lecito ciò che la legge vieta e non limitano gli obblighi di legge del gestore e delle autorità.",
     versionsTitle: "Versioni supportate",
     versions: (m) =>
       m
@@ -150,19 +157,20 @@ const WORDS: Record<PageLanguage, Words> = {
     ],
     expectTitle: "What to expect",
     expect: [
-      "an acknowledgement within 5 working days;",
-      "our assessment and, if the vulnerability is confirmed, a measure that reduces its risk within 7 days of confirming it and a fix within 90 days, unless a complex case needs longer, which we will explain;",
+      "an acknowledgement, normally within 5 working days;",
+      "our assessment and, if the vulnerability is confirmed, the aim of a measure that reduces its risk within 7 calendar days and a fix within 90 calendar days of confirming it, as the national policy sets out; a case of high complexity, or with specific risks for users, may need longer, and we will tell you why;",
       "news on our progress, and a notice when the fix is available;",
-      "coordinated disclosure: we agree with you when to publish the details, after the fix; if you wish, we credit you in the release notes.",
+      "coordinated disclosure: the details become public after the fix, on a date agreed with you (and with CSIRT Italia, when it is involved); if the vulnerability is already exploited, we may publish a notice sooner so that users can protect themselves; if you wish, we credit you in the release notes.",
     ],
     rulesTitle: "Research in good faith",
     rules: [
-      "access only the data needed to show the vulnerability, and do not change or delete it; if you meet personal data, stop and tell us;",
+      "research must not be a crime, such as unauthorised access to a computer system: this page does not permit access to other people's systems or data;",
+      "do not access, copy, change or delete other people's data; if you come across it, stop and tell us;",
       "do not disrupt the service, and use no social engineering, spam or physical attacks;",
       "do not publish details before the fix or the agreed date.",
     ],
     safeHarbour:
-      "If you report in good faith and follow these rules, we will not file a criminal complaint against you for the research and the report. This commitment does not bind the authorities and does not make lawful what the law forbids.",
+      "If you report in good faith and follow these rules, we treat your report as help and handle it in confidence. These rules do not make lawful what the law forbids, and do not limit the legal duties of the operator or of the authorities.",
     versionsTitle: "Supported versions",
     versions: (m) =>
       m
@@ -197,11 +205,15 @@ li{margin:.25rem 0}
 .contact{font-size:1.1rem;font-weight:600;overflow-wrap:anywhere}
 `;
 
+/** The page's own styles as a CSP source: their hash, so that no other inline style applies. */
+export const STYLE_SOURCE = `'sha256-${createHash("sha256").update(STYLE).digest("base64")}'`;
+
 /** The page's HTML. Every value from settings is escaped; the contact was checked when saved (isSecurityContact). */
 export function securityPage(x: SecurityPageInput): string {
   const w = WORDS[x.language];
   const theme = x.theme !== DEFAULT_THEME && /^[a-z0-9-]+$/.test(x.theme) ? ` data-console-theme="${x.theme}"` : "";
-  const sheets = x.stylesheets ? `<link rel="stylesheet" href="/admin/fonts/fonts.css">\n<link rel="stylesheet" href="/admin/themes.css">\n` : "";
+  // Relative to the page (/security), so that they follow it behind a path prefix.
+  const sheets = x.stylesheets ? `<link rel="stylesheet" href="admin/fonts/fonts.css">\n<link rel="stylesheet" href="admin/themes.css">\n` : "";
   const nav = PAGE_LANGUAGES.map((l) =>
     l === x.language ? `<a href="?lang=${l}" hreflang="${l}" lang="${l}" aria-current="page">${LANGUAGE_NAMES[l]}</a>` : `<a href="?lang=${l}" hreflang="${l}" lang="${l}">${LANGUAGE_NAMES[l]}</a>`,
   ).join("");

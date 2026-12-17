@@ -59,7 +59,9 @@ Se l'incidente riguarda dati personali di cui l'Ente è titolare, Vi
 forniremo gli elementi necessari per le Vostre valutazioni, compresa
 l'eventuale notifica al Garante per la protezione dei dati personali entro
 72 ore (art. 33 GDPR). (Solo se l'Ente è soggetto NIS:) Vi ricordiamo il termine di pre-notifica
-al CSIRT Italia entro 24 ore (art. 25 D.Lgs. 138/2024).
+al CSIRT Italia entro 24 ore (art. 25 D.Lgs. 138/2024). (Solo se l'Ente rientra
+nell'art. 1 della legge 90/2024:) Vi ricordiamo la segnalazione all'ACN entro 24 ore
+e la notifica completa entro 72 ore.
 
 Il prossimo aggiornamento sarà inviato entro le {{ora}} del {{data}}.
 
@@ -221,7 +223,7 @@ grazie per la segnalazione del {{data}}. L'abbiamo registrata con il codice
 
 - Entro il {{data}} Le diremo se confermiamo il problema e come intendiamo
   procedere.
-- La terremo informata almeno ogni {{numero}} giorni fino alla correzione.
+- Le invieremo aggiornamenti almeno ogni {{numero}} giorni fino alla correzione.
 - Le chiediamo di non divulgare i dettagli finché la correzione non è
   disponibile; concorderemo con Lei la data di pubblicazione e, se lo
   desidera, il ringraziamento pubblico.

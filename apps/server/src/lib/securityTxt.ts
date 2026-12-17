@@ -3,6 +3,7 @@
  * vulnerability in this service. It names the vendor settings' security contact (lib/vendor.ts) and points to the
  * page /security (http/routes/security.ts) for the policy. Without a contact there is no file: the route answers 404.
  */
+import { domainToASCII } from "node:url";
 
 /** A copy someone keeps is good for this many days (RFC 9116 §2.5.5 recommends less than a year): the file is made on each request. */
 export const SECURITY_TXT_DAYS = 90;
@@ -11,14 +12,28 @@ export const SECURITY_TXT_DAYS = 90;
 export const SECURITY_TXT_PATH = "/.well-known/security.txt";
 export const SECURITY_PAGE_PATH = "/security";
 
-/** The contact as a URI (RFC 9116 §2.5.3): an e-mail address becomes `mailto:`, an https:// page stays as it is. */
-export const contactUri = (contact: string): string => (/^https:\/\//i.test(contact) || /^mailto:/i.test(contact) ? contact : `mailto:${contact}`);
+/**
+ * The contact as a URI (RFC 9116 §2.5.3 asks for one, RFC 3986): an https:// page as the URL parser writes it (the host
+ * in punycode, the rest percent-encoded); an e-mail address as `mailto:` (RFC 6068 §2): in the part before the @,
+ * what a URI cannot hold and `%`, `&`, `;`, `=` percent-encoded; the domain in punycode.
+ */
+export function contactUri(contact: string): string {
+  if (/^https:\/\//i.test(contact)) return new URL(contact).href;
+  const address = contact.replace(/^mailto:/i, "");
+  const at = address.lastIndexOf("@");
+  const local = address.slice(0, at).replace(/%(?![0-9A-Fa-f]{2})|[^A-Za-z0-9\-._~!$'()*+,%]/gu, (ch) => encodeURIComponent(ch));
+  const domain = address.slice(at + 1);
+  return `mailto:${local}@${domainToASCII(domain) || encodeURIComponent(domain)}`;
+}
 
 /** An address on this server: PUBLIC_BASE_URL (without a trailing slash) and the path. */
 export const onServer = (baseUrl: string, path: string): string => `${baseUrl.replace(/\/+$/, "")}${path}`;
 
 /** The base address is https: only then may the file name itself (Canonical) and the policy (RFC 9116 §2.5.2, §2.5.7). */
 export const isHttpsBase = (baseUrl: string): boolean => /^https:\/\//i.test(baseUrl);
+
+/** The server is at the root of its host: only then is its file the host's own (RFC 9116 §3, §3.1). */
+const atHostRoot = (baseUrl: string): boolean => new URL(baseUrl).pathname.replace(/\/+$/, "") === "";
 
 /**
  * The languages reports may be written in (Preferred-Languages, RFC 9116 §2.5.8): the installation's language
@@ -44,7 +59,8 @@ export interface SecurityTxtInput {
 
 /**
  * The file, or null without a contact (RFC 9116 §2.5.3: Contact must always be present). Canonical and Policy only
- * when PUBLIC_BASE_URL is https, as both must begin with https:// (§2.5.2, §2.5.7). Lines end with LF (§2.2).
+ * when PUBLIC_BASE_URL is https, as both must begin with https:// (§2.5.2, §2.5.7), and Canonical only when the server
+ * is at the root of its host. Lines end with LF (§2.2).
  */
 export function securityTxt(x: SecurityTxtInput): string | null {
   if (!x.contact) return null;
@@ -53,8 +69,10 @@ export function securityTxt(x: SecurityTxtInput): string | null {
     `Contact: ${contactUri(x.contact)}`,
     `Expires: ${expiresOn(x.now)}`,
     `Preferred-Languages: ${reportLanguages(x.language).join(", ")}`,
-    // The file is looked for at the host's root (RFC 9116 §3), also when the server has a path behind a proxy; the page is the server's.
-    ...(https ? [`Canonical: ${new URL(SECURITY_TXT_PATH, x.baseUrl).href}`, `Policy: ${onServer(x.baseUrl, SECURITY_PAGE_PATH)}`] : []),
+    // Canonical only when the server is the host's root: the file applies to the whole host (RFC 9116 §3.1), and under a
+    // path the host's own file (its owner's) is the one that applies. The policy is this server's page either way.
+    ...(https && atHostRoot(x.baseUrl) ? [`Canonical: ${onServer(x.baseUrl, SECURITY_TXT_PATH)}`] : []),
+    ...(https ? [`Policy: ${onServer(x.baseUrl, SECURITY_PAGE_PATH)}`] : []),
   ];
   return `${lines.join("\n")}\n`;
 }

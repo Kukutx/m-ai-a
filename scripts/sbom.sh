@@ -8,7 +8,8 @@
 #   scripts/sbom.sh image <image@digest> <platform> <out.json> [version]
 #                                                        one platform of the pushed image (linux/amd64, linux/arm64)
 #
-# Linux x86-64 (the GitHub runners). Syft is downloaded once into $SYFT_DIR (default: $RUNNER_TEMP or /tmp).
+# Linux x86-64 (the GitHub runners). Syft is downloaded once into $SYFT_DIR (default: under $RUNNER_TEMP, else a new
+# temporary folder), and its archive checked against the hash on every run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -17,15 +18,15 @@ cd "$(dirname "$0")/.."
 SYFT_VERSION="1.57.2"
 SYFT_SHA256="ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b" # syft_1.57.2_linux_amd64.tar.gz
 
-dir="${SYFT_DIR:-${RUNNER_TEMP:-/tmp}/syft-${SYFT_VERSION}}"
+# A folder of this job's own: $SYFT_DIR, else under $RUNNER_TEMP, else a new temporary one.
+if [ -n "${SYFT_DIR:-}" ]; then dir="$SYFT_DIR"; elif [ -n "${RUNNER_TEMP:-}" ]; then dir="$RUNNER_TEMP/syft-$SYFT_VERSION"; else dir="$(mktemp -d)"; fi
+mkdir -p "$dir"
+tgz="$dir/syft_${SYFT_VERSION}_linux_amd64.tar.gz"
+[ -f "$tgz" ] || curl -sSfL -o "$tgz" "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/$(basename "$tgz")"
+# The archive is checked on every run and Syft taken from it, so nothing left in the folder runs unchecked.
+echo "$SYFT_SHA256  $tgz" | sha256sum -c - >/dev/null
+tar xzf "$tgz" -C "$dir" syft
 syft="$dir/syft"
-if [ ! -x "$syft" ]; then
-  mkdir -p "$dir"
-  tgz="syft_${SYFT_VERSION}_linux_amd64.tar.gz"
-  curl -sSfL -o "$dir/$tgz" "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/$tgz"
-  echo "$SYFT_SHA256  $dir/$tgz" | sha256sum -c - >/dev/null
-  tar xzf "$dir/$tgz" -C "$dir" syft
-fi
 
 version="$(node -p "require('./package.json').version" 2>/dev/null || echo unknown)"
 

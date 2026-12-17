@@ -1,17 +1,17 @@
 import type { Hono } from "hono";
 import { pageTheme } from "../../lib/consoleTheme.js";
 import { notFound } from "../../lib/errors.js";
-import { pageLanguage, securityPage } from "../../lib/securityPage.js";
+import { pageLanguage, securityPage, STYLE_SOURCE } from "../../lib/securityPage.js";
 import { SECURITY_PAGE_PATH, SECURITY_TXT_PATH, securityTxt } from "../../lib/securityTxt.js";
 import { readVendor } from "../../lib/vendor.js";
 import { route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
 /**
- * The page's rule: no scripts, styles from this server and its own, fonts from this server, nothing framed or sent.
+ * The page's rule: no scripts, styles from this server and its own (by hash), fonts from this server, nothing framed or sent.
  * (Its stylesheets are the console's, under /admin/, when the server serves the console.)
  */
-export const SECURITY_PAGE_CSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+export const SECURITY_PAGE_CSP = `default-src 'none'; style-src 'self' ${STYLE_SOURCE}; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
 /**
  * Where people report a vulnerability in this installation (1.0.54): security.txt (RFC 9116) with the vendor settings'

@@ -119,26 +119,30 @@ details**, with `PATCH /v1/admin/settings/vendor`, or by the operator with `PATC
 - **`/.well-known/security.txt`** ([RFC 9116](https://www.rfc-editor.org/rfc/rfc9116)), `text/plain; charset=utf-8`:
   `Contact` (an e-mail address becomes `mailto:`), `Expires` (90 days ahead, the same all day: the file is made on
   each request, and the RFC recommends less than a year), `Preferred-Languages` (`DEFAULT_LANGUAGE` and English),
-  and, when `PUBLIC_BASE_URL` is `https://`, `Canonical` (the file at that host's root) and `Policy` (the page
-  `/security`), which the RFC allows only as `https://` addresses. Without a security contact it answers **404**:
+  and, when `PUBLIC_BASE_URL` is `https://`, `Policy` (the page `/security`) and, when the server is also at the root
+  of its host, `Canonical`: the RFC allows both only as `https://` addresses. Without a security contact it answers **404**:
   no file is better than one naming nobody. `/security.txt` redirects to it (RFC 9116 §3). A change of the contact
   shows at once; proxies may keep the file for an hour.
 - **`/security`**: the page for people, in Italian and English (`?lang=it|en`, else the browser's language, else
   `DEFAULT_LANGUAGE` when the page has it, else English): who to write to (or that no contact is set, with the
-  project's channel and CSIRT Italia's portal), what to include, what to expect (an acknowledgement within 5 working
-  days, a measure that reduces the risk within 7 days of confirming the vulnerability and a fix within 90, as ACN's
-  national policy asks, and coordinated disclosure), the rules for research in good faith, the supported versions
-  (the vendor settings' support period, else the latest version) and the SBOM of the version that runs. It names the
-  vendor's legal name when set, takes the console theme (with the console's stylesheets when `SERVE_CONSOLE` is on),
-  runs no script and may not be framed (`default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self';
-  frame-ancestors 'none'`).
+  project's channel and CSIRT Italia's portal), what to include, what to expect (an acknowledgement, normally within 5
+  working days; as targets, a measure that reduces the risk within 7 calendar days of confirming the vulnerability
+  and a fix within 90, the times of ACN's national policy, with its exceptions; coordinated disclosure), the rules
+  for research in good faith (which must not be a crime; the page promises how a report is handled, and nothing about
+  legal action, which is the operator's to decide), the supported versions (the vendor settings' support period,
+  else the latest version) and the SBOM of the version that runs. It names the vendor's legal name when set, takes
+  the console theme (with the console's stylesheets when `SERVE_CONSOLE` is on, linked relative to the page so that
+  they follow it behind a path prefix), runs no script and may not be framed (`default-src 'none'; style-src 'self'`
+  and the hash of its own style block, `frame-ancestors 'none'`).
 - **Readiness** (`security_contact`, advice, on every widget): open while no security contact is set (`not_set`),
   or while `PUBLIC_BASE_URL` is not `https://` (`not_https`).
 
 The file is not signed. RFC 9116 recommends an OpenPGP signature; an operator who wants one serves its own signed
-file for that path from the reverse proxy. Behind a path prefix (`PUBLIC_BASE_URL` with a path), route
-`/.well-known/security.txt` on the host's root to the server, as the RFC looks for it there. The file applies only to
-the host it is served from (RFC 9116 §3.1): on a site that embeds the widget, the site's own security.txt applies.
+file for that path from the reverse proxy. The file applies to the whole host it is served from (RFC 9116 §3.1), and
+is looked for at the host's root. On a host of its own, route that path to the server. Behind a path prefix
+(`PUBLIC_BASE_URL` with a path) the host is usually someone else's site, whose own security.txt applies: the server's
+file then names no `Canonical`, and the host's owner may point its own `Policy` at the server's `/security`. On a site
+that embeds the widget, the site's own security.txt applies.
 
 Each GitHub release carries the SBOMs of that version in CycloneDX JSON, for the code's dependencies and for each
 platform of the image ([SECURITY.md](../SECURITY.md#software-bill-of-materials-sbom)): DPCM 30/04/2025, Annex 1, Part

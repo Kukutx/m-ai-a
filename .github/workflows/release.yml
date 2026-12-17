@@ -13,8 +13,9 @@ on:
 permissions: {}
 
 jobs:
-  # Checks the release and packs the React package with read rights only: its build tools (dev dependencies) never
-  # run in a job that can write to the repository or the registry. The next job gets the file as an artifact.
+  # Checks the release, makes the source SBOM and packs the React package with read rights only: its build tools (dev
+  # dependencies) never run in a job that can write to the repository or the registry. The release job gets the files
+  # as artifacts.
   react:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -50,6 +51,18 @@ jobs:
           if [ "${ok:-0}" -eq 0 ]; then
             echo "::error::CI has not passed on $GITHUB_SHA."; exit 1
           fi
+      # The source SBOM, from the clean checkout (before any install), so that a failure of Syft stops the release
+      # before the image is pushed.
+      - name: Source SBOM (CycloneDX)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: scripts/sbom.sh source "$RUNNER_TEMP/sbom/m-ai-a-$VERSION-source.cdx.json" "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-source
+          path: ${{ runner.temp }}/sbom/
+          if-no-files-found: error
+          retention-days: 7
       # The React package, packed before the image is built so that a failure stops the release early.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -91,6 +104,15 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # A version's image is pushed once: when a later job fails, use "Re-run failed jobs", which keeps this job's
+      # image and digest, not a new run of the whole workflow.
+      - name: Image not yet published
+        env:
+          VERSION: ${{ needs.react.outputs.version }}
+        run: |
+          if docker buildx imagetools inspect "ghcr.io/kukutx/m-ai-a:$VERSION" >/dev/null 2>&1; then
+            echo "::error::ghcr.io/kukutx/m-ai-a:$VERSION is already published: re-run only the failed jobs, or raise the version."; exit 1
+          fi
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
@@ -114,8 +136,8 @@ jobs:
     outputs:
       digest: ${{ steps.build.outputs.digest }}
 
-  # The SBOMs, with read rights only (Syft, pinned by hash in scripts/sbom.sh): the code's dependencies from the
-  # lockfile, and each platform of the image as pushed, by digest. The next job attaches them to the release.
+  # The image's SBOMs, with read rights only (Syft, pinned by hash in scripts/sbom.sh): each platform of the image as
+  # pushed, by digest. The next job attaches them, with the source SBOM, to the release.
   sbom:
     needs: [react, image]
     runs-on: ubuntu-latest
@@ -127,7 +149,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: SBOMs (CycloneDX)
+      - name: Image SBOMs (CycloneDX)
         env:
           VERSION: ${{ needs.react.outputs.version }}
           IMAGE: ghcr.io/kukutx/m-ai-a@${{ needs.image.outputs.digest }}
@@ -136,13 +158,12 @@ jobs:
           SYFT_REGISTRY_AUTH_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: |
           out="$RUNNER_TEMP/sbom"
-          scripts/sbom.sh source "$out/m-ai-a-$VERSION-source.cdx.json" "$VERSION"
           for arch in amd64 arm64; do
             scripts/sbom.sh image "$IMAGE" "linux/$arch" "$out/m-ai-a-$VERSION-image-linux-$arch.cdx.json" "$VERSION"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sbom
+          name: sbom-image
           path: ${{ runner.temp }}/sbom/
           if-no-files-found: error
           retention-days: 7
@@ -161,14 +182,19 @@ jobs:
           path: ${{ runner.temp }}/react/
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: sbom
+          pattern: sbom-*
+          merge-multiple: true
           path: ${{ runner.temp }}/sbom/
       - name: GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.react.outputs.version }}
         run: |
-          files=("$RUNNER_TEMP/react/m-ai-a-react-$VERSION.tgz" "$RUNNER_TEMP"/sbom/*.cdx.json)
+          sboms=("$RUNNER_TEMP"/sbom/m-ai-a-"$VERSION"-*.cdx.json)
+          if [ "${#sboms[@]}" -ne 3 ] || [ ! -f "${sboms[0]}" ]; then
+            echo "::error::Expected 3 SBOMs (the source and 2 image platforms), found: ${sboms[*]}"; exit 1
+          fi
+          files=("$RUNNER_TEMP/react/m-ai-a-react-$VERSION.tgz" "${sboms[@]}")
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             gh release create "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag
           else

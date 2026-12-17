@@ -1,4 +1,6 @@
 /** Where people report a vulnerability (1.0.54): security.txt (RFC 9116), the page /security, and the readiness item. */
+import { createHash } from "node:crypto";
+import { VendorSettingsPatch } from "@m-ai-a/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
@@ -37,11 +39,27 @@ describe("security.txt", () => {
     expect(txt({ contact: null })).toBeNull();
   });
 
-  it("names the contact as a URI: an e-mail address with mailto:, a page as it is", () => {
+  it("names the contact as a URI (RFC 9116 §2.5.3): an e-mail address with mailto:, a page as the URL parser writes it", () => {
     expect(contactUri("security@example.com")).toBe("mailto:security@example.com");
     expect(contactUri("mailto:security@example.com")).toBe("mailto:security@example.com");
-    expect(contactUri("MAILTO:security@example.com")).toBe("MAILTO:security@example.com");
+    expect(contactUri("MAILTO:security@example.com")).toBe("mailto:security@example.com");
+    expect(contactUri("security+report@example.com")).toBe("mailto:security+report@example.com");
     expect(contactUri("https://example.com/security")).toBe("https://example.com/security");
+    // What a URI cannot hold is percent-encoded (RFC 6068 §2: also %, &, ; and = before the @), a name in punycode.
+    expect(contactUri('a"b<c>@example.com')).toBe("mailto:a%22b%3Cc%3E@example.com");
+    expect(contactUri("a&b=c;d@example.com")).toBe("mailto:a%26b%3Dc%3Bd@example.com");
+    expect(contactUri("a%2Fb@example.com")).toBe("mailto:a%2Fb@example.com");
+    expect(contactUri("sicurezza@comune.città.it")).toBe("mailto:sicurezza@comune.xn--citt-3na.it");
+    expect(contactUri("https://bücher.example/sicurezza")).toBe("https://xn--bcher-kva.example/sicurezza");
+    expect(contactUri('https://example.com/a"b<c>')).toBe("https://example.com/a%22b%3Cc%3E");
+  });
+
+  it("takes as a contact only visible text: no control or text-direction characters, so no hidden line or reversed address", () => {
+    const ok = (v: string) => VendorSettingsPatch.shape.securityContact.safeParse(v).success;
+    expect(ok("security@example.com")).toBe(true);
+    expect(ok("https://example.com/security")).toBe(true);
+    for (const hidden of ["\u0085", "\u001e", "\u202e", "\u2028", "\u200b"]) expect(ok(`x@exa${hidden}mple.com`), JSON.stringify(hidden)).toBe(false);
+    expect(ok("x@example.com\u0085Expires: 1970-01-01T00:00:00Z")).toBe(false);
   });
 
   it("has Contact, one Expires, the languages, and with an https address Canonical and Policy, one per line ending in LF", () => {
@@ -58,9 +76,10 @@ describe("security.txt", () => {
     // A trailing slash in PUBLIC_BASE_URL is not doubled; a page contact stays a page.
     expect(fields(txt({ baseUrl: "https://assistant.example.com/", contact: "https://example.com/report" })!)).toContainEqual(["Canonical", "https://assistant.example.com/.well-known/security.txt"]);
     expect(fields(txt({ contact: "https://example.com/report" })!)[0]).toEqual(["Contact", "https://example.com/report"]);
-    // Behind a path: the file where RFC 9116 looks for it (the host's root), the page where the server serves it.
-    const prefixed = fields(txt({ baseUrl: "https://www.example.com/assistant" })!);
-    expect(prefixed).toContainEqual(["Canonical", "https://www.example.com/.well-known/security.txt"]);
+    // Behind a path the host is someone else's site, whose own file applies to it (RFC 9116 §3.1): no Canonical; the
+    // policy is the page where this server serves it.
+    const prefixed = fields(txt({ baseUrl: "https://www.example.com/assistant/" })!);
+    expect(prefixed.map(([n]) => n)).toEqual(["Contact", "Expires", "Preferred-Languages", "Policy"]);
     expect(prefixed).toContainEqual(["Policy", "https://www.example.com/assistant/security"]);
   });
 
@@ -104,13 +123,22 @@ describe("the page /security", () => {
     expect(mail).toContain('<a href="mailto:security@example.com">security@example.com</a>');
     expect(mail).not.toContain("non ha ancora indicato");
     expect(page({ contact: "https://example.com/report" })).toContain('<a href="https://example.com/report">https://example.com/report</a>');
+    // Characters HTML or a URI treat apart: the link percent-encoded, the text escaped.
+    const odd = page({ contact: 'a"b<c>@example.com' });
+    expect(odd).toContain('<a href="mailto:a%22b%3Cc%3E@example.com">a&quot;b&lt;c&gt;@example.com</a>');
+    expect(odd).not.toContain("<c>");
   });
 
   it("has what to include, what to expect, the rules, supported versions and the SBOM of this release", () => {
     const html = page({ supportMonths: 24 });
     for (const heading of ["Cosa indicare", "Cosa aspettarti", "Ricerca in buona fede", "Versioni supportate", "Componenti del software (SBOM)"]) expect(html).toContain(`<h2>${heading}</h2>`);
-    expect(html).toContain("entro 7 giorni dalla conferma e una correzione entro 90 giorni");
-    expect(html).toContain("non presenteremo denuncia o querela");
+    // The national policy's times as targets, with its exceptions; how a report is handled, and no promise about legal action.
+    expect(html).toContain("entro 7 giorni solari e di una correzione entro 90 giorni solari dalla conferma");
+    expect(html).toContain("elevata complessità");
+    expect(html).toContain("non deve costituire reato");
+    expect(html).toContain("la trattiamo in modo riservato");
+    expect(html).not.toMatch(/denuncia|querela/);
+    expect(page({ language: "en" })).not.toMatch(/complaint|legal action|prosecut/i);
     expect(html).toContain("per 24 mesi dal rilascio");
     expect(page()).toContain(escapeHtml("è supportata l'ultima versione"));
     expect(html).toContain(`href="${releaseUrl("1.0.54")}"`);
@@ -136,7 +164,9 @@ describe("the page /security", () => {
 
   it("takes the installation's look: its theme on <html>, the console's stylesheets when they are served", () => {
     expect(page({ theme: "institutional" })).toContain('<html lang="it" data-console-theme="institutional">');
-    expect(page()).toContain('<link rel="stylesheet" href="/admin/themes.css">');
+    // Relative to the page, so that they follow it behind a path prefix.
+    expect(page()).toContain('<link rel="stylesheet" href="admin/themes.css">');
+    expect(page()).toContain('<link rel="stylesheet" href="admin/fonts/fonts.css">');
     expect(page({ stylesheets: false })).not.toContain("<link");
     // A name that is not a theme's is never written.
     expect(page({ theme: 'x" onload="y' })).toContain('<html lang="it">');
@@ -246,6 +276,8 @@ describe.skipIf(!DB)("security.txt and /security on the server (postgres)", () =
     expect(policy.get("frame-ancestors")).toBe("'none'");
     expect(policy.get("default-src")).toBe("'none'");
     expect(policy.has("script-src")).toBe(false);
+    // Styles: this server's and the page's own block, by its hash, and no other inline style.
+    expect(policy.get("style-src")).not.toContain("unsafe-inline");
     expect(r.headers.get("vary")).toMatch(/accept-language/i);
     const html = await r.text();
     expect(html).toContain('<html lang="en">');
@@ -253,7 +285,9 @@ describe.skipIf(!DB)("security.txt and /security on the server (postgres)", () =
     expect(html).toContain("This service is run by Esempio S.r.l.");
     expect(html).toContain("for 36 months after its release");
     // Without the console, no stylesheet of its is named.
-    expect(html).not.toContain("/admin/themes.css");
+    expect(html).not.toContain("admin/themes.css");
+    const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
+    expect(policy.get("style-src")).toBe(`'self' 'sha256-${createHash("sha256").update(style).digest("base64")}'`);
     expect(await (await app.request("/security?lang=it")).text()).toContain('<html lang="it">');
   });
 });

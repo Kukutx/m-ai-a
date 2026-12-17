@@ -21,16 +21,16 @@ For a vulnerability that is not yet publicly known you can also report to CSIRT 
 ## What to expect
 
 - An acknowledgement within 5 working days.
-- Our assessment. For a confirmed vulnerability: a workaround or another measure that reduces the risk within 7 days of confirming it, and a fix within 90 days, unless a complex case needs longer, which we explain to you.
+- Our assessment. For a confirmed vulnerability: a workaround or another measure that reduces the risk within 7 calendar days of confirming it, and a fix within 90 calendar days, unless a case of high complexity, or with specific risks for users, needs longer, which we explain to you.
 - News on our progress.
 - Coordinated disclosure: the fix comes as a new patch version, noted in the [changelog](CHANGELOG.md), with a GitHub security advisory (and a CVE where one applies). We agree the publication date with you; it follows the fix, unless the vulnerability is already exploited and users must protect themselves sooner. We credit you if you wish.
 
-These times follow Italy's national coordinated vulnerability disclosure policy (ACN, October 2026), which asks the vendor for a workaround within 7 calendar days and a patch within 90 calendar days of the vulnerability's validation, and publication once the patch exists. When CSIRT Italia coordinates a report, we work with it on its terms.
+The 7 and 90 days follow Italy's national coordinated vulnerability disclosure policy (ACN, October 2026), which asks the vendor for a workaround within 7 calendar days and a patch within 90 calendar days of the vulnerability's validation, longer only for a case of high complexity or with specific risks for users, and publication once the patch exists. When CSIRT Italia coordinates a report, we work with it on its terms.
 
 ## Research in good faith
 
 - Test only installations you own or are allowed to test, or a local copy (see [README](README.md)).
-- Access only the data needed to show the vulnerability; do not change or delete it. If you meet personal data, stop and tell us.
+- Do not access, copy, change or delete other people's data. If you come across it, stop and tell us.
 - Do not disrupt a service, and use no social engineering, spam or physical attacks.
 - Do not publish details before the fix or the agreed date.
 
