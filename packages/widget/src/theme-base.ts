@@ -42,6 +42,8 @@ export interface SavedTheme {
   zIndexOpen?: number | null;
   offsetX?: number | null;
   offsetY?: number | null;
+  /** The distances of one kind of device (1.0.55), over offsetX and offsetY there; null or absent = those. */
+  deviceOffsets?: Partial<Record<Device, { x?: number | null; y?: number | null } | null>> | null;
   feedbackStyle?: string;
   messageMeta?: string;
   messageMetaShow?: string;
@@ -51,6 +53,12 @@ export interface SavedTheme {
   fontStack?: string | null;
   textSize?: string;
 }
+
+/**
+ * The kinds of device a distance can be saved for (1.0.55), by the width of the window: phones below 768 px, tablets
+ * (and small laptops) below 1200 px, the rest from 1200 px. The loader applies them (loader.ts fit).
+ */
+export type Device = "phone" | "tablet" | "desktop";
 
 export type LauncherShape = "circle" | "square";
 const launcherShape = (v: unknown): LauncherShape | undefined => (v === "circle" || v === "square" ? v : undefined);
@@ -78,6 +86,7 @@ export const MAX_Z = 2147483647;
 /**
  * Accent precedence: explicit embed colour > host page brand colour ("auto", or a preset that asks for it)
  * > saved setting > default. Preset: embed option > saved setting > "default". Numbers: embed option > saved > preset.
+ * `prefersDark`: the visitor's system; `auto` follows the page (pageDark), the system only where the page leaves it so.
  */
 export function resolveTheme(options: ThemeOptions, saved: SavedTheme | undefined, prefersDark: boolean, fallbackAccent: string): ThemeState {
   const preset = presetName(options.preset ?? saved?.preset);
@@ -89,7 +98,7 @@ export function resolveTheme(options: ThemeOptions, saved: SavedTheme | undefine
   return {
     preset,
     accent: base.accessibleAccent ? accessibleAccent(accent) : accent,
-    dark: mode === "dark" || (mode === "auto" && prefersDark),
+    dark: mode === "dark" || (mode === "auto" && pageDark(prefersDark)),
     radius: saved?.radius,
     zIndex: intIn(options.zIndex, MAX_Z) ?? intIn(saved?.zIndex, MAX_Z) ?? base.zIndex ?? DEFAULT_Z_INDEX,
     offsetX: intIn(options.offsetX, 400) ?? intIn(saved?.offsetX, 400),
@@ -99,6 +108,26 @@ export function resolveTheme(options: ThemeOptions, saved: SavedTheme | undefine
     textScale: round(textSizeFactor(saved?.textSize) * visitorTextScale()),
     theme: saved,
   };
+}
+
+/**
+ * Whether the page under the widget is dark, for `auto` (1.0.55): the background its body, else its root, paints (more
+ * than half opaque), by its brightness; else the page's canvas, dark only where its CSS `color-scheme` says `dark`, and
+ * with `light dark` as the visitor's system (`system`).
+ */
+export function pageDark(system: boolean): boolean {
+  try {
+    const root = document.documentElement;
+    for (const el of [document.body, root]) {
+      // Browsers give the computed colour as rgb(r, g, b) or rgba(r, g, b, a); another colour space is skipped.
+      const c = el && /^rgba?\(([\d.]+)\D+([\d.]+)\D+([\d.]+)(?:\D+([\d.]+))?/.exec(getComputedStyle(el).backgroundColor);
+      if (c && !(+c[4]! < 0.5)) return +c[1]! * 0.299 + +c[2]! * 0.587 + +c[3]! * 0.114 < 128;
+    }
+    const scheme = getComputedStyle(root).colorScheme;
+    return /dark/.test(scheme) && (system || !/light/.test(scheme));
+  } catch {
+    return system; // no access to styles: the system's
+  }
 }
 
 /** Factors of the saved `textSize` (protocol TEXT_SIZE_FACTORS); anything else is 1. */
@@ -154,7 +183,7 @@ export function fontOf(saved: SavedTheme | undefined): string | undefined {
 }
 
 /** Host page custom properties that may hold the brand colour: ours first, then Bootstrap (Italia) and common names. */
-const HOST_COLOR_VARS = ["--ga-brand", "--ea-brand", "--bs-primary", "--primary", "--color-primary", "--theme-primary"]; // alias until 1.0.48
+const HOST_COLOR_VARS = ["--ga-brand", "--bs-primary", "--primary", "--color-primary", "--theme-primary"];
 const probed = new Map<string, string | undefined>();
 
 /** A host colour usable as accent: not Bootstrap's stock blue ("not customised"), not near-white (a white theme-color). */
@@ -214,32 +243,11 @@ export function setStyleNonce(root: ShadowRoot, nonce: string | undefined): void
 }
 
 /**
- * Alias until 1.0.48: a token a site sets under its old name still applies where it sets none under the new one.
- * Each token declared on :host takes its value from the old name first, and a fallback read where no :host
- * declaration exists yet (the launcher before the chat UI loads) tries the old name too.
- */
-export function withOldTokens(css: string): string {
-  css = css.replace(/(:host[^{}]*\{)([^{}]*)/g, (_, sel: string, body: string) => sel + body.replace(/(--ga-([\w-]+)):([^;]+)/g, "$1:var(--ea-$2,$3)")); // alias until 1.0.48
-  let out = "";
-  const open: boolean[] = [];
-  for (let i = 0; i < css.length; i++) {
-    const m = css[i] == "(" && css.slice(i - 3, i) == "var" ? /^\(--ga-([\w-]+),/.exec(css.slice(i, i + 64)) : null;
-    if (css[i] == "(") open.push(!!m);
-    if (m) {
-      out += `${m[0]}var(--ea-${m[1]},`; // alias until 1.0.48
-      i += m[0].length - 1;
-    } else out += css[i] == ")" && open.pop() ? "))" : css[i];
-  }
-  return out;
-}
-
-/**
  * Writes (or replaces) the named stylesheet of the root. The sheet moves last, so the latest theme wins; `first`
  * puts it before all others instead (defaults that everything overrides). Constructed stylesheets are not subject
  * to a page's CSP (style-src); without them, a <style> carrying the nonce.
  */
 export function setStyle(root: ShadowRoot, name: string, css: string, first = false): void {
-  css = withOldTokens(css);
   if ("adoptedStyleSheets" in ShadowRoot.prototype && "replaceSync" in CSSStyleSheet.prototype) {
     // Found by name on the sheet itself: the other bundle may have created it.
     let sheet: NamedSheet | undefined = root.adoptedStyleSheets.find((s) => (s as NamedSheet).gaName === name);
@@ -307,8 +315,7 @@ export function applyBaseTheme(root: ShadowRoot, state: ThemeState): void {
   setHostAttr(root.host, "scheme", state.dark ? "dark" : "light");
 }
 
-/** A structural attribute on the host, data-ga-<name>; under its old name too, an alias until 1.0.48 (sites' CSS selects it). */
+/** A structural attribute on the host, data-ga-<name> (sites' CSS selects it). */
 export function setHostAttr(host: Element, name: string, value: string): void {
   host.setAttribute(`data-ga-${name}`, value);
-  host.setAttribute(`data-ea-${name}`, value); // alias until 1.0.48
 }

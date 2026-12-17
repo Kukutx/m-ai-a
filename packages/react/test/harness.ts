@@ -167,7 +167,7 @@ export function setup(config: Record<string, unknown> = {}): Harness {
     window.removeEventListener("m-ai-a:loaded", booted);
     spy.mockRestore();
     spies.forEach((s) => s.mockRestore());
-    for (const k of ["MAiA", "EmbedAssistant", "MAiAConfig", "__mAiAMount", "__mAiABoot"]) delete w[k];
+    for (const k of ["MAiA", "MAiAConfig", "__mAiAMount", "__mAiABoot"]) delete w[k];
     document.head.innerHTML = "";
     document.body.innerHTML = "";
     vi.unstubAllGlobals();

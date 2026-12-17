@@ -180,7 +180,7 @@ to write (for example when it is full), the widget keeps what it needs in memory
 
 | Item | Where | What it holds, and why | How long |
 | --- | --- | --- | --- |
-| `anon` | The widget's storage | A random anonymous id (the visitor's subject id is `anon:` followed by it), so the visitor finds their conversations again | Until the visitor clears the site's data; removed when the page identifies a signed-in user and when it signs the visitor out |
+| `anon` | The widget's storage | A random anonymous id, kept in the browser, so the visitor finds their conversations again; the server names the visitor by a one-way tag of it (`anon:` and 32 hexadecimal digits) | Until the visitor clears the site's data; removed when the page identifies a signed-in user and when it signs the visitor out |
 | `session` | The widget's storage | The anonymous session token, with its expiry, subject and language, so a new page does not start a new session | Valid for `SESSION_TTL_SECONDS` (12 hours by default), then replaced at the next use; removed when the server refuses it and at sign-out. Never stored for signed-in users: their tokens come from your site |
 | `who` | The widget's storage | Whose items these are: `a` (anonymous) or `u` (signed in) followed by a short tag computed from the subject id (not the id itself), `r…` after a refused sign-in, `x` after a sign-out, so the next person on a shared browser never sees the previous one's conversation | Until the visitor clears the site's data; replaced when someone else uses the widget in this browser |
 | `conversation` | The widget's storage | The id of the open conversation | Until the visitor starts a new chat or deletes it, or someone else uses the widget in this browser |
@@ -197,8 +197,6 @@ to write (for example when it is full), the widget keeps what it needs in memory
 | `m-ai-a:teaser:<widget id>` | `sessionStorage` | `1` once its hint has shown or was closed, or the chat was opened, so a hint that shows by itself does so once per tab: a single hint, or a rotating one (1.0.47) on the first page of the tab only; later pages keep the button and its moving image still. Written when the chat opens even if the widget has no hint message. A hint shown on hover does not write it. A paused widget, or a page that opens the chat at load or sets an empty hint, shows no hint and writes it only when the chat opens | Until the tab closes |
 | `m-ai-a:moved:<widget id>` | `sessionStorage` | `1` once the button's moving image (`iconUrlAnimated`, 1.0.49) has played, so it plays on the first page of the tab only | Until the tab closes |
 | `m-ai-a:label:<widget id>` | `sessionStorage` | `1` once the visitor closed the text beside the picture with its × (1.0.49), so later pages of the tab show the picture alone | Until the tab closes |
-
-Items a version before 1.0.45 kept under the project's former name are moved to these names once, when the page loads (until 1.0.48).
 
 None of them holds what the visitor wrote. They are needed for the service the visitor asks for (keeping their
 conversation, following a request for a person, not running a step twice), which is why most sites list them as

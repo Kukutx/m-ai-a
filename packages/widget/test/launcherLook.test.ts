@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { AppHandle, MAiAApi, MountContext } from "../src/shared.js";
 import { CHANGE_MS, IN_MS, LEAVE_MS, LINE_MS, MOTION_MS, OUT_MS, PAUSE_MS, READ_MS } from "../src/launcher-look.js";
 import { OLD_CASES, snapshot } from "./launcher-cases.js";
-import { withoutOldTokens } from "./old-tokens.js";
+import { withoutOldNames } from "./old-names.js";
 
 const g = globalThis as unknown as Record<string, unknown>;
 g.__VERSION__ = "test";
@@ -19,7 +19,7 @@ const OLD = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "loade
  * browser default). The test DOM lists a declaration after a shorthand in another place, so both sides are compared
  * without those two sizes, and the scaled ones are checked on their own.
  */
-const SCALED = ["font-size: calc(15px * var(--ga-text-scale,var(--ea-text-scale,1)));", "font-size: calc(14px * var(--ga-text-scale,var(--ea-text-scale,1)));"];
+const SCALED = ["font-size: calc(15px * var(--ga-text-scale,1));", "font-size: calc(14px * var(--ga-text-scale,1));"];
 const withoutSizes = (s: string) => SCALED.reduce((t, x) => t.replace(`${x} `, ""), s).replace(/font-size: 1[45]px; /g, "");
 /**
  * And (1.0.50) the hint's text and the button's label read in their own words' direction (dir="auto"): the same for
@@ -42,20 +42,20 @@ const withoutHoverMedia = (s: string) => {
 const withoutShape154 = (s: string) =>
   s.includes('"Titillium Web"')
     ? s
-        .replace("--ga-radius: var(--ea-radius, 16px); ", "--ga-radius: var(--ea-radius, 4px); ")
+        .replace("--ga-radius: 16px; ", "--ga-radius: 4px; ")
         // The square button's own pill corner, last now that the preset no longer sets one.
         .replace(
-          "--ga-launcher-radius: var(--ea-launcher-radius, 4px); --ga-launcher-pill-radius: var(--ea-launcher-pill-radius, 4px); ",
-          "--ga-launcher-radius: var(--ea-launcher-radius, 4px); ",
+          "--ga-launcher-radius: 4px; --ga-launcher-pill-radius: 4px; ",
+          "--ga-launcher-radius: 4px; ",
         )
         .replace(
-          "--ga-launcher-border: var(--ea-launcher-border, 2px solid #fff); --ga-launcher-shadow",
-          "--ga-launcher-border: var(--ea-launcher-border, 2px solid #fff); --ga-launcher-pill-radius: var(--ea-launcher-pill-radius, 4px); --ga-launcher-shadow",
+          "--ga-launcher-border: 2px solid #fff; --ga-launcher-shadow",
+          "--ga-launcher-border: 2px solid #fff; --ga-launcher-pill-radius: 4px; --ga-launcher-shadow",
         )
     : s;
 const sameAs146 = (now: string, old: string) => {
   for (const x of SCALED) expect(now).toContain(x);
-  expect(withoutSizes(withoutAuto(withoutShape154(withoutHoverMedia(now))))).toBe(withoutSizes(old));
+  expect(withoutSizes(withoutAuto(withoutShape154(withoutHoverMedia(now))))).toBe(withoutSizes(withoutOldNames(old)));
 };
 const realTimeout = globalThis.setTimeout.bind(globalThis);
 /** Lets the config request, the styles' file and the promises after them run (real time, also with fake timers). */
@@ -133,7 +133,7 @@ async function sample(times: number[]) {
 const lookSheet = () =>
   host()
     .shadowRoot!.adoptedStyleSheets.filter((s) => (s as CSSStyleSheet & { gaName?: string }).gaName === "launcher-look")
-    .flatMap((s) => [...s.cssRules].map((r) => withoutOldTokens(r.cssText)))
+    .flatMap((s) => [...s.cssRules].map((r) => r.cssText))
     .join("");
 const pointer = (el: Element, type: string, pointerType = "mouse") => el.dispatchEvent(new PointerEvent(type, { pointerType }));
 const escape = (el: EventTarget) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));

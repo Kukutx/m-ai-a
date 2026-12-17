@@ -195,17 +195,17 @@ Comunica poi all'amministratore della console la data di pubblicazione, perché 
 
 ## Pagine con il codice di una versione precedente
 
-Prima della 1.0.45 i nomi erano diversi. Fino almeno alla 1.0.48 quelli vecchi funzionano ancora, tranne le classi dentro la chat (ultima riga), quindi di solito una pagina non va cambiata subito; passa ai nomi nuovi alla prossima modifica:
+Prima della 1.0.45 i nomi erano diversi. Il widget non risponde più ai nomi vecchi (le prime due righe e l'ultima): una pagina che li usa ancora va cambiata subito. I nomi vecchi dell'helper PHP e del vostro backend funzionano ancora almeno fino alla 1.0.48; passa ai nomi nuovi alla prossima modifica:
 
 | Prima della 1.0.45 | Ora |
 |---|---|
-| `window.EmbedAssistant`, `window.EmbedAssistantConfig`, l'evento `embed-assistant:loaded` | `window.MAiA`, `window.MAiAConfig`, `m-ai-a:loaded` | <!-- alias until 1.0.48 -->
-| `[data-embed-assistant]`, `data-ea-*`, `--ea-*` nel foglio di stile del sito | `[data-m-ai-a]`, `data-ga-*`, `--ga-*` ([temi](../../theming.md)) | <!-- alias until 1.0.48 -->
+| `window.EmbedAssistant`, `window.EmbedAssistantConfig`, l'evento `embed-assistant:loaded` | `window.MAiA`, `window.MAiAConfig`, `m-ai-a:loaded`, **senza alias**: vanno cambiati subito | <!-- alias removed -->
+| `[data-embed-assistant]`, `data-ea-*`, `--ea-*` nel foglio di stile del sito | `[data-m-ai-a]`, `data-ga-*`, `--ga-*` ([temi](../../theming.md)), **senza alias**: vanno cambiati subito | <!-- alias removed -->
 | `embed_assistant.php` e `ea_widget(...)` | `m_ai_a.php` e `ga_widget(...)` | <!-- alias until 1.0.48 -->
 | `EA-Signature`, `EA-User-Id`... controllati dal vostro backend | `GA-Signature`, `GA-User-Id`... ([strumenti](../../tools.md)) | <!-- alias until 1.0.48 -->
 | Classi dentro la chat (`ea-*`) usate da uno script o da un test end-to-end | `ga-*`, **senza alias**: vanno cambiate subito. Non erano un'interfaccia documentata; per lo stile della chat usa i token `--ga-*` e le varianti `data-ga-*` ([temi](../../theming.md)) | <!-- renamed in 1.0.45, no alias -->
 
-Le conversazioni salvate nei browser dei visitatori passano da sole ai nomi nuovi. L'indirizzo `/widget/loader.js` e le opzioni `data-*` del tag script non sono cambiati.
+Quello che i browser dei visitatori hanno salvato con i nomi vecchi non viene più letto: un visitatore che ha usato la chat l'ultima volta prima della 1.0.45 inizia una nuova conversazione. L'indirizzo `/widget/loader.js` e le opzioni `data-*` del tag script non sono cambiati.
 
 ## Rimozione
 

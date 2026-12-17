@@ -174,13 +174,9 @@ ${PUBLIC.map(pick).join("\n").replace(/^(?=.)/gm, "  ")}
     /** Your own wording for any of the widget's texts, by key (e.g. for a language it does not ship). */
     strings?: Record<string, string>;
   }
-  type EmbedAssistantApi = MAiAApi; // the old name, an alias until 1.0.48
-  type EmbedAssistantConfig = MAiAConfig; // the old name, an alias until 1.0.48
   interface Window {
     MAiA?: MAiAApi;
     MAiAConfig?: MAiAConfig;
-    EmbedAssistant?: MAiAApi; // the old name, an alias until 1.0.48
-    EmbedAssistantConfig?: MAiAConfig; // the old name, an alias until 1.0.48
   }
 }
 `,

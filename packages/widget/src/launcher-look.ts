@@ -95,7 +95,7 @@ function lookCss(side: string, rtl: boolean, size: string): string {
 :host .ga-l-icon.ga-launcher,:host .ga-l-avatar.ga-launcher{width:${SIZE};height:${SIZE};padding:0;display:grid;border-radius:var(--ga-launcher-radius,50%)}
 :host .ga-l-icon .ga-launcher-label,:host .ga-l-avatar .ga-launcher-label{display:none}
 :host .ga-l-pill.ga-launcher:not([aria-expanded=true]){width:auto;border-radius:var(--ga-launcher-pill-radius,26px);padding-block:0;padding-inline:16px 20px;display:flex;align-items:center;gap:8px;
-font:600 15px/1 ${FONT};font-size:calc(15px*${TS});letter-spacing:.01em;white-space:nowrap;max-width:calc(100vw - 40px);height:calc(${SIZE} - 4px)}
+font:600 15px/1 ${FONT};font-size:calc(15px*${TS});letter-spacing:.01em;white-space:nowrap;max-width:calc(100vw - var(--ga-offset-x,20px) - 20px);height:calc(${SIZE} - 4px)}
 :host .ga-l-pill .ga-look-icon svg,:host .ga-l-pill .ga-look-img{width:22px;height:22px}
 :host .ga-l-pill:not(.ga-pill)[aria-expanded=false]::after,:host .ga-l-capsule:not(.ga-pill)[aria-expanded=false]::after{content:attr(data-ga-name)}
 :host .ga-l-pill::after{overflow:hidden;text-overflow:ellipsis}
@@ -108,7 +108,7 @@ padding:calc((${SIZE} - var(--ga-fit)*(${SIZE} - 8px))/2)}
 :host .ga-l-avatar.ga-l-fit:not([aria-expanded=true]){background:#fff;box-shadow:${RING},${SHADOW}}
 :host .ga-l-capsule.ga-l-fit:not([aria-expanded=true])::before{content:"";position:absolute;top:0;${side}:0;z-index:1;width:${SIZE};height:${SIZE};border-radius:50%;background:#fff;box-shadow:${RING},${SHADOW}}
 :host([data-ga-scheme=dark]) .ga-l-avatar.ga-l-fit,:host([data-ga-scheme=dark]) .ga-l-capsule.ga-l-fit::before{background:var(--ga-surface,#25272c)}
-:host .ga-l-capsule.ga-launcher{width:auto;height:${SIZE};max-width:calc(100vw - 40px);padding:0;display:flex;flex-direction:${dir};align-items:center;gap:12px;
+:host .ga-l-capsule.ga-launcher{width:auto;height:${SIZE};max-width:calc(100vw - var(--ga-offset-x,20px) - 20px);padding:0;display:flex;flex-direction:${dir};align-items:center;gap:12px;
 background:none;border:0;box-shadow:none;border-radius:calc(${SIZE}/2);color:var(--ga-fg,#16181d);white-space:normal}
 :host .ga-l-capsule.ga-launcher:not([aria-expanded=true]){gap:0}
 :host .ga-l-capsule>.ga-look-img,:host .ga-l-capsule>.ga-look-icon{position:relative;z-index:2;flex:none;box-sizing:border-box;width:${SIZE};height:${SIZE};border-radius:50%;box-shadow:${SHADOW}}
@@ -145,12 +145,12 @@ box-sizing:border-box;gap:6px;padding-block:8px calc(6px + 5px*${TS});padding-${
 border-radius:calc(${PILL_H}/2);${LINE};box-shadow:${PILL_SHADOW};align-items:center;font-weight:600;line-height:1.3;
 transform-origin:${side} center;animation:ga-side-in .24s ${EASE};--ga-line-max:calc(${SIDE_MAX} - ${SIZE}/2 - 30px)}
 .ga-teaser-side.ga-x{--ga-line-max:calc(${SIDE_MAX} - ${SIZE}/2 - 60px)}
-.ga-teaser:not(.ga-teaser-side){--ga-line-max:calc(min(300px,100vw - 40px) - 23px)}
+.ga-teaser:not(.ga-teaser-side){--ga-line-max:calc(min(300px,100vw - var(--ga-offset-x,20px) - 20px) - 23px)}
 @media (any-pointer:coarse){.ga-teaser .ga-teaser-close{position:relative;margin-inline-start:4px}
 .ga-teaser .ga-teaser-close::before{content:"";position:absolute;inset:-10px}}
 @supports selector(:has(a)){.ga-teaser-side:has(.ga-teaser-text:focus-visible){outline:2px solid var(--ga-focus,var(--ga-accent));outline-offset:3px}
 .ga-teaser-side .ga-teaser-text:focus-visible{outline:none}}
-.ga-teaser.ga-x:not(.ga-teaser-side){--ga-line-max:calc(min(300px,100vw - 40px) - 51px)}
+.ga-teaser.ga-x:not(.ga-teaser-side){--ga-line-max:calc(min(300px,100vw - var(--ga-offset-x,20px) - 20px) - 51px)}
 :host([data-ga-scheme=dark]) .ga-teaser.ga-teaser-side{${LINE};background-color:var(--ga-surface,#25272c)}
 .ga-teaser.ga-out{pointer-events:none;animation:ga-up-out .18s ease-in forwards}
 .ga-teaser.ga-teaser-side.ga-out{animation:ga-side-out .18s ease-in forwards}
@@ -393,11 +393,11 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
   }
   // The chat UI draws the button again (opened, closed, a badge): the picture is fitted again, and the moving image goes
   // back in while it may move.
-  if (round || movingUrl)
-    new MutationObserver(() => {
-      fitAll();
-      paint();
-    }).observe(launcher, { childList: true });
+  const redrawn = new MutationObserver(() => {
+    fitAll();
+    paint();
+  });
+  if (round || movingUrl) redrawn.observe(launcher, { childList: true });
 
   // ------------------------------------------------------------ the hint
   /**
@@ -723,11 +723,14 @@ const look: LauncherLook = (launcher, options, cfg, api, teaser) => {
     document.removeEventListener("visibilitychange", onVisible);
     motion?.removeEventListener?.("change", onMotion);
     touch?.removeEventListener?.("change", onTouch);
+    redrawn.disconnect();
     lift();
     seq.end();
     destroy();
   };
   api.on("open", () => {
+    // A hint of its own does not start again in this tab (the loader marks its own hint).
+    if (own) remember();
     still = true;
     seq.end();
     paint();

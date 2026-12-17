@@ -14,8 +14,9 @@
  * Variants come from the saved theme when it sets them (feedbackStyle, messageMeta, messageMetaShow, sections), else from the
  * preset: resolveVariants. Tokens are :host rules in two stylesheets written with setStyle: "base-theme" (loader,
  * theme-base.ts) and "theme" (here, written last); --ga-z-index, --ga-z-index-open (in "theme" only: the loader never shows the
- * panel) and --ga-offset-x/-y come from the state, and --ga-focus-halo from the colour the focus ring uses. Host page rules
- * on [data-m-ai-a] override any token.
+ * panel) and --ga-offset-x/-y come from the state, and --ga-focus-halo from the colour the focus ring uses. The loader's
+ * "fit" sheet (`:host([data-m-ai-a])`, so it wins over both) holds the distances saved for the kind of device in use, or
+ * the button raised above the page's own back-to-top button. Host page rules on [data-m-ai-a] override any token.
  */
 import { contrastText, readableOn, toHex } from "./color.js";
 import { DEFAULT_Z_INDEX_OPEN } from "./presets.js";

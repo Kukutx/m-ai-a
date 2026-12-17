@@ -26,30 +26,9 @@ import {
 import { LAUNCHER_TEXTS } from "./i18n/launcher.js";
 import type { Locale } from "./i18n/index.js";
 import { SYSTEM_FONT, presetName } from "./presets.js";
-import { applyBaseTheme, intIn, resolveTheme, setStyle, setStyleNonce, type SavedTheme } from "./theme-base.js";
+import { applyBaseTheme, intIn, resolveTheme, setStyle, setStyleNonce, type SavedTheme, type ThemeState } from "./theme-base.js";
 
 const FONT = `var(--ga-font,${SYSTEM_FONT})`;
-
-/**
- * Alias until 1.0.48: what the widget kept in this browser under its old name (conversation, handoff, notices,
- * privacy acknowledgement, teaser...) moves to the new one, once, before anything reads it. A value under the new
- * name wins; the old key is deleted.
- */
-function movePrefix(from: string, to: string): void {
-  for (const kind of ["localStorage", "sessionStorage"] as const)
-    try {
-      const s = window[kind];
-      const old: string[] = [];
-      for (let i = 0; i < s.length; i++) if (s.key(i)?.startsWith(from)) old.push(s.key(i)!);
-      for (const k of old) {
-        const now = to + k.slice(from.length);
-        if (s.getItem(now) === null) s.setItem(now, s.getItem(k)!);
-        s.removeItem(k);
-      }
-    } catch {
-      /* storage blocked or full */
-    }
-}
 
 // Kept as window.__mAiABoot: after destroy(), the React package starts the widget again with it (with that script tag
 // and the MAiAConfig of then), so a remount does not load this file twice.
@@ -59,11 +38,9 @@ function movePrefix(from: string, to: string): void {
   // Page objects count only as plain objects: <a id="MAiAConfig" name="apiBase" href="…"> (DOM clobbering)
   // makes window.MAiAConfig an element, which must not configure anything.
   const plain = (x: unknown): x is object => !!x && Object.getPrototypeOf(x) === Object.prototype;
-  // The page API is window.MAiA; under its old name it is the same object (an alias until 1.0.48).
-  const names = ["MAiA", "EmbedAssistant"]; // alias until 1.0.48
   try {
     // Loaded twice. An element with id="MAiA" or a frame named so is not an installed API.
-    if (names.some((n) => typeof own(w[n], "open") === "function" && typeof own(w[n], "version") === "string")) {
+    if (typeof own(w.MAiA, "open") === "function" && typeof own(w.MAiA, "version") === "string") {
       // One widget per page: a second tag for another widget is ignored, and the site's developer is told.
       const tag = (current ?? [...document.querySelectorAll("script[data-widget-id]")].pop()) as HTMLScriptElement | undefined;
       const id = tag?.dataset?.widgetId;
@@ -74,17 +51,15 @@ function movePrefix(from: string, to: string): void {
     /* a cross-origin frame named MAiA */
   }
   // Calls queued before the loader ran: window.MAiA = [["open"], ["on", "ready", fn]].
-  const queue: unknown[] = names.flatMap((n) => (Array.isArray(w[n]) ? w[n] : []));
+  const queue: unknown[] = Array.isArray(w.MAiA) ? w.MAiA : [];
 
   // Only a real script element: <img name="currentScript" src="https://evil/…"> must not choose where code is loaded from.
   const isScript = (s: unknown): s is HTMLScriptElement => s instanceof HTMLScriptElement;
   const found = isScript(current) ? current : document.querySelector("script[src*='/widget/loader.js']");
   const script = isScript(found) ? found : null;
   const ds = script?.dataset;
-  // MAiAConfig, else the same under its old name (an alias until 1.0.48).
-  const cfgName = w.MAiAConfig === undefined ? "EmbedAssistantConfig" : "MAiAConfig"; // alias until 1.0.48
-  const globalCfg = plain(w[cfgName]) ? w[cfgName] : undefined;
-  if (w[cfgName] !== undefined && !globalCfg) console.warn(`[m-ai-a] window.${cfgName} ignored: not a plain object`);
+  const globalCfg = plain(w.MAiAConfig) ? w.MAiAConfig : undefined;
+  if (w.MAiAConfig !== undefined && !globalCfg) console.warn("[m-ai-a] window.MAiAConfig ignored: not a plain object");
   const text = (v: unknown) => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : undefined);
   /** An option from MAiAConfig (wins) or the script's data-* attribute; only plain values. */
   const pick = (key: string): string | undefined => text(own(globalCfg, key)) ?? text(own(ds, key));
@@ -140,7 +115,6 @@ function movePrefix(from: string, to: string): void {
     // The chat UI uses only its string values.
     strings: plain(strings) ? (strings as Record<string, string>) : undefined,
   };
-  movePrefix("embed-assistant:", "m-ai-a:"); // alias until 1.0.48
   const assetBase = script?.src ? script.src.replace(/[^/]*$/, "") : `${options.apiBase}/widget/`;
   /** A value the chat UI keeps for this widget (client.ts), in the storage it uses. */
   const stored = (name: string) => {
@@ -154,7 +128,6 @@ function movePrefix(from: string, to: string): void {
   // ---------------------------------------------------------------- host + launcher
   const host = document.createElement("div");
   host.setAttribute("data-m-ai-a", widgetId);
-  host.setAttribute("data-embed-assistant", widgetId); // the old name, an alias until 1.0.48: sites' CSS selects it
   // !important beats page rules such as [data-m-ai-a]{letter-spacing:2px!important}. `all` leaves
   // custom properties alone, so the documented token overrides ([data-m-ai-a]{--ga-…}) still apply.
   host.style.cssText = "all:initial!important";
@@ -163,8 +136,9 @@ function movePrefix(from: string, to: string): void {
   const root = host.attachShadow({ mode: "open" });
   setStyleNonce(root, options.nonce);
   // Launcher and hint use the design tokens (styles.ts); fallbacks cover the time before the app is loaded.
+  let side: "left" | "right";
   const setLauncherStyle = (pos: string) => {
-    const side = pos === "bottom-left" ? "left" : "right";
+    side = pos === "bottom-left" ? "left" : "right";
     const z = "z-index:var(--ga-z-index,2147483000)";
     setStyle(
       root,
@@ -176,12 +150,12 @@ color:var(--ga-launcher-fg,var(--ga-accent-text));display:grid;place-items:cente
 box-shadow:var(--ga-launcher-shadow,0 6px 24px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.12));transition:transform .15s ease,box-shadow .15s ease;
 -webkit-tap-highlight-color:transparent;padding:0}
 .ga-launcher.ga-pill{width:auto;height:52px;border-radius:var(--ga-launcher-pill-radius,26px);padding-block:0;padding-inline:16px 20px;
-display:flex;align-items:center;gap:8px;font:600 15px/1 ${FONT};font-size:calc(15px * var(--ga-text-scale,1));letter-spacing:.01em;white-space:nowrap;max-width:calc(100vw - 40px)}
+display:flex;align-items:center;gap:8px;font:600 15px/1 ${FONT};font-size:calc(15px * var(--ga-text-scale,1));letter-spacing:.01em;white-space:nowrap;max-width:calc(100vw - var(--ga-offset-x,20px) - 20px)}
 .ga-launcher-label{overflow:hidden;text-overflow:ellipsis}
 .ga-look-icon{display:grid;place-items:center}
 .ga-look-img{display:block;object-fit:contain;border-radius:6px}
 .ga-teaser{position:fixed;${side}:var(--ga-offset-x,20px);bottom:calc(var(--ga-offset-y,20px) + var(--ga-launcher-size,56px) + 12px);${z};
-max-width:min(300px,calc(100vw - 40px));display:flex;align-items:flex-start;gap:4px;padding-block:10px;padding-inline:14px 6px;
+max-width:min(300px,100vw - var(--ga-offset-x,20px) - 43px);display:flex;align-items:flex-start;gap:4px;padding-block:10px;padding-inline:14px 6px;
 border-radius:var(--ga-radius-md,min(12px,var(--ga-radius,16px)));border-inline-start:3px solid var(--ga-accent);
 background:var(--ga-bg,#fff);color:var(--ga-fg,#16181d);box-shadow:0 8px 28px rgba(16,24,40,.18),0 1px 4px rgba(16,24,40,.1);
 font:14px/1.45 ${FONT};font-size:calc(14px * var(--ga-text-scale,1));animation:ga-teaser-in .2s ease-out}
@@ -203,9 +177,36 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
   setLauncherStyle(options.position ?? "bottom-right");
 
   // Theme: preset + accent + light/dark (theme-base.ts resolveTheme), applied again when the saved settings arrive.
-  const themeFor = (saved?: SavedTheme) =>
-    resolveTheme(options, saved, Boolean(matchMedia?.("(prefers-color-scheme: dark)").matches), DEFAULT_ACCENT);
-  applyBaseTheme(root, themeFor());
+  let state: ThemeState;
+  const restyle = (saved?: SavedTheme) =>
+    applyBaseTheme(root, (state = resolveTheme(options, saved, Boolean(matchMedia?.("(prefers-color-scheme: dark)").matches), DEFAULT_ACCENT)));
+  restyle();
+
+  /**
+   * The button's distances from the window's edges for the window of now, over the theme's (`:host([data-m-ai-a])`
+   * wins over its `:host` rules): those saved for the kind of device (theme-base.ts Device), where the page sets none.
+   * A widget with no distance saved or set at all stands 16 px above the page's own button back to the top (Bootstrap
+   * Italia's «Torna su», and the like) when one is fixed in the button's corner, its side in line with it. Read again
+   * at each new size of the window (sites resize that button at their breakpoints, a phone turns).
+   */
+  const fit = () => {
+    const w = innerWidth;
+    const saved = state.theme?.deviceOffsets;
+    const d = saved?.[w < 768 ? "phone" : w < 1200 ? "tablet" : "desktop"];
+    let x = options.offsetX === undefined ? intIn(d?.x, 400) : undefined;
+    let y = options.offsetY === undefined ? intIn(d?.y, 400) : undefined;
+    if (state.offsetX === undefined && state.offsetY === undefined && !saved) {
+      const s = getComputedStyle(document.querySelector(".back-to-top,#back-to-top,.scroll-to-top,#scroll-to-top,#scrollUp") ?? root.host);
+      // Its distance from the button's side, and the top of its box from the window's bottom (NaN while not displayed).
+      const edge = parseFloat(s[side]);
+      const top = parseFloat(s.bottom) + parseFloat(s.height);
+      if (s.position == "fixed" && edge < 80 && top < 200) (x = Math.max(8, edge)), (y = top + 16);
+    }
+    const css = (x === undefined ? "" : `--ga-offset-x:${x}px;`) + (y === undefined ? "" : `--ga-offset-y:${y}px`);
+    // Written only when it changes (a resize fires many times); none while nothing is to be changed.
+    if (css != fitted) setStyle(root, "fit", `:host([data-m-ai-a]){${(fitted = css)}}`);
+  };
+  let fitted = "";
 
   let launcher: HTMLButtonElement | null = null;
   // Texts of the button and the hint in the visitor's language, chosen as the chat chooses it (shared.ts).
@@ -247,7 +248,8 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
   // ---------------------------------------------------------------- events + queue
   const listeners = new Map<EventName, Set<Listener>>();
   const emit = (event: EventName, detail?: unknown) => {
-    if (event === "open") hideTeaser(true);
+    // The chat opened: a hint that was to show is not shown later in this tab (no mark without one).
+    if (event === "open") hideTeaser(teaserTimer !== undefined);
     listeners.get(event)?.forEach((fn) => {
       try {
         fn(detail);
@@ -321,9 +323,9 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       })
       .catch((err: Error) => {
         loading = null;
-        const waiting = failed;
-        failed = [];
-        waiting.forEach((fn) => fn(err));
+        // What was asked meanwhile is dropped, as the page is told (load_failed): a question pressed now is not sent
+        // when the chat loads at a later try, minutes later maybe, and a toggle queued now does not close it again.
+        drop(err);
         emit("error", { code: "load_failed", message: err.message });
       });
     return loading;
@@ -389,17 +391,18 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       // Gone: a config or chat UI still on its way starts nothing, and this API no longer reaches the chat.
       refused = Error("destroyed");
       hideTeaser(false);
+      removeEventListener("resize", fit);
+      removeEventListener("load", fit);
       app?.destroy();
       app = null;
       host.remove();
       // Nothing more reaches the page's listeners (a config that fails after this, for one).
       listeners.clear();
       delete window.MAiA;
-      delete window.EmbedAssistant; // alias until 1.0.48
     },
     push: (...commands) => commands.forEach(run),
   };
-  window.MAiA = window.EmbedAssistant = api; // alias until 1.0.48
+  window.MAiA = api;
   queue.forEach(run);
 
   // ---------------------------------------------------------------- teaser
@@ -448,7 +451,11 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
       close.className = "ga-teaser-close";
       close.textContent = "×";
       close.setAttribute("aria-label", dismiss);
-      close.addEventListener("click", () => hideTeaser(true));
+      // From the keyboard (no pointer: Enter, Space, a screen reader) the focus goes to the button, not to the page.
+      close.addEventListener("click", (e) => {
+        hideTeaser(true);
+        if (!e.detail) launcher!.focus();
+      });
       teaser.append(body, close);
       root.appendChild(teaser);
       // Shown once per session: it must not come back on every page the visitor opens.
@@ -484,7 +491,11 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
         // The button's label and the hint in that language: its version's, else the main ones (data-* still win).
         const theme = { ...cfg.theme, ...(cfg.texts || {})[lang] };
         setLauncherStyle(options.position ?? theme.position);
-        applyBaseTheme(root, themeFor(theme));
+        restyle(theme);
+        // Clear of the page's back-to-top button: now, once the page has loaded (its styles), and at each new size.
+        fit();
+        addEventListener("resize", fit);
+        if (document.readyState != "complete") addEventListener("load", fit);
         if (launcher && !app?.isOpen()) renderLauncher(launcher, resolveLook(options, theme), false);
         // Paused with the chat hidden: no button (the chat UI shows it for a request for a person still open).
         const hide = (cfg.paused || {}).mode == "hide";
@@ -527,5 +538,4 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
   else document.addEventListener("DOMContentLoaded", boot, { once: true });
 
   window.dispatchEvent(new CustomEvent("m-ai-a:loaded"));
-  window.dispatchEvent(new CustomEvent("embed-assistant:loaded")); // the old name, an alias until 1.0.48
 })();

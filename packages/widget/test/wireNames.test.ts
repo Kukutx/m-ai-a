@@ -1,9 +1,7 @@
 // @vitest-environment happy-dom
 // Names that sites embed: the snippet, the page API, the attributes, the CSS tokens, the storage keys. Sites are not
-// updated with the server. Since 1.0.45 the names are m-ai-a (short name ga); each old one a page may still use
-// (EmbedAssistant, embed-assistant, ea) stays as an alias until 1.0.48 at the earliest and is tested here next to its
-// new name (scripts/rename/INVENTORY.md, the alias table; the rename script never edits this file). A page written
-// for the old names is also run end to end in a browser: e2e/legacy-embed.spec.js.
+// updated with the server. Since 1.0.45 the names are m-ai-a (short name ga); the old ones (EmbedAssistant,
+// embed-assistant, ea) are no longer read by the widget, and this file checks that none comes back.
 // Every expected value is written out here on purpose: never derive it from the code under test.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -12,7 +10,6 @@ import { Client } from "../src/client.js";
 import { DEFAULT_Z_INDEX, DEFAULT_Z_INDEX_OPEN } from "../src/presets.js";
 import type { AppHandle, MAiAApi, MountContext } from "../src/shared.js";
 import { applyTheme } from "../src/theme.js";
-import { withOldTokens } from "../src/theme-base.js";
 
 const g = globalThis as unknown as Record<string, unknown>;
 g.__VERSION__ = "test";
@@ -150,41 +147,16 @@ describe("the embed snippet", () => {
     expect(opened).toHaveBeenCalled();
   });
 
-  it("answers to the page API's old names: window.EmbedAssistant, its queue, the embed-assistant:loaded event (alias until 1.0.48)", async () => {
+  it("no longer answers to the old names: no window.EmbedAssistant, EmbedAssistantConfig, embed-assistant:loaded or data-embed-assistant", async () => {
     const loaded = vi.fn();
-    const opened = vi.fn();
     window.addEventListener("embed-assistant:loaded", loaded);
-    g.EmbedAssistant = [["on", "open", opened]];
+    g.EmbedAssistantConfig = { widgetId: "wgt_3" };
     await embed({ "data-widget-id": "wgt_1" });
     window.removeEventListener("embed-assistant:loaded", loaded);
-    expect(loaded).toHaveBeenCalledOnce();
-    expect(g.EmbedAssistant).toBe(window.MAiA);
-    api().open();
-    await vi.waitFor(() => expect(mounted).toBeDefined());
-    mounted!.emit("open");
-    expect(opened).toHaveBeenCalled();
-  });
-
-  it("takes window.EmbedAssistantConfig when there is no window.MAiAConfig (alias until 1.0.48)", async () => {
-    g.EmbedAssistantConfig = { widgetId: "wgt_3", locale: "en" };
-    await embed({});
-    expect(fetchMock.mock.calls[0]![0]).toBe("https://assistant.example.com/v1/widgets/wgt_3/config");
-  });
-
-  it("marks its host element with data-embed-assistant too (alias until 1.0.48)", async () => {
-    await embed({ "data-widget-id": "wgt_1" });
-    expect(document.querySelector("[data-embed-assistant]")?.getAttribute("data-embed-assistant")).toBe("wgt_1");
-  });
-
-  it("is not loaded twice when a page has the old global", async () => {
-    await embed({ "data-widget-id": "wgt_1" });
-    const first = window.MAiA;
-    delete g.MAiA;
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await embed({ "data-widget-id": "wgt_1" });
-    expect(g.EmbedAssistant).toBe(first);
-    expect(document.querySelectorAll("[data-m-ai-a]")).toHaveLength(1);
-    warn.mockRestore();
+    expect(loaded).not.toHaveBeenCalled();
+    expect(g.EmbedAssistant).toBeUndefined();
+    expect(fetchMock.mock.calls.map(([u]) => u)).toEqual(["https://assistant.example.com/v1/widgets/wgt_1/config"]);
+    expect(document.querySelector("[data-m-ai-a]")!.hasAttribute("data-embed-assistant")).toBe(false);
   });
 
   it("writes its messages for the site's developer under [m-ai-a]", async () => {
@@ -205,16 +177,11 @@ describe("what the browser keeps", () => {
     await vi.waitFor(() => expect(mounted).toBeDefined());
   });
 
-  it("moves what it kept under embed-assistant: to m-ai-a:, once; a value under the new name wins (alias until 1.0.48)", async () => {
+  it("leaves what an old version kept under embed-assistant: where it is", async () => {
     localStorage.setItem("embed-assistant:wgt_1:conversation", "conv_old");
-    localStorage.setItem("embed-assistant:wgt_1:handoff", "kept-new");
-    localStorage.setItem("m-ai-a:wgt_1:handoff", "new");
-    sessionStorage.setItem("embed-assistant:teaser:wgt_1", "1");
     await embed({ "data-widget-id": "wgt_1" });
-    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_old");
-    expect(localStorage.getItem("m-ai-a:wgt_1:handoff")).toBe("new");
-    expect(sessionStorage.getItem("m-ai-a:teaser:wgt_1")).toBe("1");
-    for (const s of [localStorage, sessionStorage]) for (let i = 0; i < s.length; i++) expect(s.key(i)).not.toMatch(/^embed-assistant:/);
+    expect(localStorage.getItem("embed-assistant:wgt_1:conversation")).toBe("conv_old");
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
   });
 
   it("keeps the other names it uses in the page", () => {
@@ -240,33 +207,15 @@ describe("what sites style", () => {
     expect(host.getAttribute("data-ga-scheme")).toBe("dark");
   });
 
-  it("sets the data-ea-* variants too, for sites' CSS written before 1.0.45 (alias until 1.0.48)", () => {
+  it("no longer sets data-ea-* variants or reads --ea-* tokens", () => {
     const host = document.createElement("div");
     const root = host.attachShadow({ mode: "open" });
     applyTheme(root, { preset: "default", accent: "#2563eb", dark: true, zIndex: DEFAULT_Z_INDEX, zIndexOpen: DEFAULT_Z_INDEX_OPEN });
-    for (const a of ["data-ga-scheme", "data-ga-header", "data-ga-suggestions", "data-ga-messages", "data-ga-feedback", "data-ga-meta", "data-ga-meta-show", "data-ga-sections"]) {
-      expect(host.getAttribute(a.replace("-ga-", "-ea-")), a).toBe(host.getAttribute(a));
-    }
-  });
-
-  it("reads each --ea-* token a site sets where it reads the --ga-* one (alias until 1.0.48)", () => {
-    // Declared on :host: the old token comes first, the widget's value is the fallback.
-    expect(withOldTokens(":host{--ga-bg:#fff;--ga-accent:var(--x)}")).toBe(":host{--ga-bg:var(--ea-bg,#fff);--ga-accent:var(--ea-accent,var(--x))}");
-    // Read with a fallback: the old token comes before the fallback, nested parentheses kept.
-    expect(withOldTokens(".a{color:var(--ga-fg,rgb(0,0,0));width:calc(var(--ga-width,10px) + 1px)}")).toBe(
-      ".a{color:var(--ga-fg,var(--ea-fg,rgb(0,0,0)));width:calc(var(--ga-width,var(--ea-width,10px)) + 1px)}",
-    );
-    // Every sheet goes through it (setStyle): the tokens the theme declares read their old names first.
-    expect(sources()).toContain("css = withOldTokens(css);");
-    const host = document.createElement("div");
-    const root = host.attachShadow({ mode: "open" });
-    applyTheme(root, { preset: "default", accent: "#2563eb", dark: false, zIndex: DEFAULT_Z_INDEX, zIndexOpen: DEFAULT_Z_INDEX_OPEN });
-    const css = [...root.adoptedStyleSheets].flatMap((s) => [...s.cssRules].map((r) => r.cssText)).join("\n") + [...root.querySelectorAll("style")].map((s) => s.textContent).join("\n");
-    const declared = TOKENS.filter((t) => css.includes(`${t}:`) || css.includes(`${t}: `));
-    expect(declared.length).toBeGreaterThan(3);
-    for (const t of declared) expect(css, t).toContain(`var(${t.replace("--ga-", "--ea-")}`);
-    // The page's brand colour, for accent "auto".
-    expect(sources()).toContain('"--ga-brand", "--ea-brand"');
+    expect([...host.attributes].map((a) => a.name).filter((n) => n.startsWith("data-ea-"))).toEqual([]);
+    const css = [...root.adoptedStyleSheets].flatMap((s) => [...s.cssRules].map((r) => r.cssText)).join("\n");
+    expect(css).toContain("--ga-");
+    expect(css).not.toContain("--ea-");
+    expect(sources()).not.toMatch(/--ea-|data-ea-|embed-assistant/);
   });
 
   it("still reads every documented --ga-* token", () => {
@@ -279,10 +228,11 @@ describe("what sites style", () => {
     for (const p of PARTS) expect(new RegExp(`\\.${p}(?![\\w-])`).test(src), p).toBe(true);
   });
 
-  it("serves its type declarations as m-ai-a.d.ts, with the old names as aliases", () => {
+  it("serves its type declarations as m-ai-a.d.ts, without the old names", () => {
     const build = readFileSync(join(import.meta.dirname, "..", "build.mjs"), "utf8");
     expect(build).toContain('"dist/m-ai-a.d.ts"');
-    for (const t of ["type EmbedAssistantApi = MAiAApi;", "type EmbedAssistantConfig = MAiAConfig;", "EmbedAssistant?: MAiAApi;", "EmbedAssistantConfig?: MAiAConfig;"]) expect(build, t).toContain(t);
+    for (const t of ["MAiA?: MAiAApi;", "MAiAConfig?: MAiAConfig;"]) expect(build, t).toContain(t);
+    expect(build).not.toMatch(/EmbedAssistant\w*\?: /);
   });
 });
 

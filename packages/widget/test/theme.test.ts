@@ -5,15 +5,14 @@ import { PRESETS } from "../src/presets-full.js";
 import { DEFAULT_Z_INDEX, DEFAULT_Z_INDEX_OPEN, PRESET_BASE, SYSTEM_FONT, presetName, type PresetName } from "../src/presets.js";
 import { renderLauncher, resolveLook, safeImageUrl, shortLabel } from "../src/shared.js";
 import { STYLES } from "../src/styles.js";
-import { applyBaseTheme, fontOf, hostAccent, resolveTheme, setStyle, setStyleNonce, stateTokens, textSizeFactor, visitorTextScale, type ThemeState } from "../src/theme-base.js";
+import { applyBaseTheme, fontOf, hostAccent, pageDark, resolveTheme, setStyle, setStyleNonce, stateTokens, textSizeFactor, visitorTextScale, type ThemeState } from "../src/theme-base.js";
 import { applyTheme, resolveTheme as resolveChatTheme, resolveVariants, themeCss } from "../src/theme.js";
-import { withoutOldTokens } from "./old-tokens.js";
 
 const state = (s: Partial<ThemeState>): ThemeState => ({ preset: "default", accent: "#2563eb", dark: false, zIndex: DEFAULT_Z_INDEX, zIndexOpen: DEFAULT_Z_INDEX_OPEN, textScale: 1, ...s });
 const shadow = () => document.createElement("div").attachShadow({ mode: "open" });
 /** The CSS of the root's stylesheets, by name, in cascade order. */
 const sheets = (root: ShadowRoot) =>
-  root.adoptedStyleSheets.map((s) => [(s as CSSStyleSheet & { gaName?: string }).gaName, [...s.cssRules].map((r) => withoutOldTokens(r.cssText)).join("")]);
+  root.adoptedStyleSheets.map((s) => [(s as CSSStyleSheet & { gaName?: string }).gaName, [...s.cssRules].map((r) => r.cssText).join("")]);
 /** Reads a token from the CSS text of a :host block. */
 const token = (css: string, name: string, block = ":host{") => new RegExp(`${name}:([^;}]+)`).exec(css.slice(css.indexOf(block)))?.[1];
 const HOST_BLOCKS = /:host(\(\[data-ga-scheme="?dark"?\]\))?\s*\{([^}]*)\}/g;
@@ -250,10 +249,59 @@ describe("theme resolution", () => {
     expect(hostAccent("")).toBe("#8a1538");
   });
 
-  it("dark mode follows the setting and the system preference", () => {
+  it("dark mode follows the setting; «auto» follows the page, and the system only where the page offers both", () => {
     expect(resolveTheme({ mode: "dark" }, undefined, false, "#2563eb").dark).toBe(true);
-    expect(resolveTheme({}, { mode: "auto" }, true, "#2563eb").dark).toBe(true);
     expect(resolveTheme({}, { mode: "light" }, true, "#2563eb").dark).toBe(false);
+    // A page with no background and no colour scheme of its own is a light page, whatever the system.
+    expect(resolveTheme({}, { mode: "auto" }, true, "#2563eb").dark).toBe(false);
+    expect(resolveTheme({}, undefined, true, "#2563eb").dark).toBe(false);
+    // A dark page: dark on a light system too.
+    document.body.style.backgroundColor = "rgb(20, 22, 26)";
+    expect(resolveTheme({}, { mode: "auto" }, false, "#2563eb").dark).toBe(true);
+    expect(resolveTheme({}, { mode: "light" }, false, "#2563eb").dark).toBe(false);
+    document.body.removeAttribute("style");
+  });
+
+  it("the page's colours: the body's background, else the root's; one more than half see-through does not count", () => {
+    const page = (body: string, root = "") => {
+      document.body.style.backgroundColor = body;
+      document.documentElement.style.backgroundColor = root;
+    };
+    page("rgb(20, 22, 26)");
+    expect(pageDark(false)).toBe(true);
+    page("rgb(250, 250, 250)", "rgb(0, 0, 0)");
+    expect(pageDark(true)).toBe(false);
+    // Mid grey: dark below 128 of weighted brightness, light from it.
+    page("rgb(127, 127, 127)");
+    expect(pageDark(false)).toBe(true);
+    page("rgb(128, 128, 128)");
+    expect(pageDark(true)).toBe(false);
+    // Green weighs most, blue least.
+    page("rgb(0, 200, 0)");
+    expect(pageDark(true)).toBe(false);
+    page("rgb(0, 0, 255)");
+    expect(pageDark(false)).toBe(true);
+    page("rgba(0, 0, 0, 0)", "rgb(17, 17, 17)");
+    expect(pageDark(false)).toBe(true);
+    page("rgba(255, 255, 255, 0.5)", "rgb(17, 17, 17)");
+    expect(pageDark(true)).toBe(false);
+    page("rgba(255, 255, 255, 0.4)", "rgb(17, 17, 17)");
+    expect(pageDark(false)).toBe(true);
+    page("rgba(255, 255, 255, 0.4)", "rgba(0, 0, 0, 0.2)");
+    expect(pageDark(true)).toBe(false); // neither counts, and the page sets no scheme
+    page("");
+    expect(pageDark(true)).toBe(false);
+  });
+
+  it("a page without a background of its own: its colour scheme, the system's where it offers both", () => {
+    const scheme = (v: string) => (document.head.innerHTML = `<style>:root{color-scheme:${v}}</style>`);
+    scheme("dark");
+    expect(pageDark(false)).toBe(true);
+    scheme("light dark");
+    expect(pageDark(true)).toBe(true);
+    expect(pageDark(false)).toBe(false);
+    scheme("only light");
+    expect(pageDark(true)).toBe(false);
   });
 
   it("z-index: embed option > saved > preset > default, and 0 is a value", () => {
