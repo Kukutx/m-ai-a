@@ -17,6 +17,7 @@ import { requestAllowed } from "../src/support/scopes.js";
 import { consoleApp, type ConsoleApp } from "./fixtures/consoleApp.js";
 
 const DB = process.env.TEST_DATABASE_URL;
+const SHARED_TOKEN = "platform-token-0123456789abcdefghijklmnop";
 
 type Answer = { status: number; body: any; headers: Headers };
 interface Operator {
@@ -94,7 +95,7 @@ describe.skipIf(!DB)("support access (postgres)", () => {
 
   beforeAll(async () => {
     // With the cookie's routes on too, so the walk below meets every admin route behind authentication.
-    t = await consoleApp(DB!, { SUPPORT_ACCESS: "true", PLATFORM_API: "on", CONSOLE_PREVIEW: "true" });
+    t = await consoleApp(DB!, { SUPPORT_ACCESS: "true", PLATFORM_API: "on", CONSOLE_PREVIEW: "true", PLATFORM_ADMIN_TOKEN: SHARED_TOKEN });
     platformId = (await ensurePlatformOrganization(t.sql)).id;
     owner = await t.user("owner");
     admin = await t.user("admin");
@@ -332,6 +333,41 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     expect((await ask(await operator(), {}, platformId)).status).toBe(404);
     await t.sql`UPDATE tenants SET status = 'suspended' WHERE id = ${otherId}`;
     expect(reasonOf(await ask(await operator(), {}, otherId))).toBe("tenant_suspended");
+  });
+
+  it("a support session ends the moment any of its conditions does, even where nothing else removed it", async () => {
+    // Each condition alone, set straight in the database (as if the step that also removes the session had not run).
+    const conditions: [string, (op: Operator, grantId: string) => Promise<unknown>, (() => Promise<unknown>) | null][] = [
+      ["the grant past its time", (_op, id) => t.sql`UPDATE support_grants SET expires_at = now() - interval '1 second' WHERE id = ${id}`, null],
+      ["the grant revoked", (_op, id) => t.sql`UPDATE support_grants SET status = 'revoked', ended_at = now() WHERE id = ${id}`, null],
+      ["the operator's own session ended", (op) => t.sql`UPDATE console_sessions SET expires_at = now() - interval '1 second' WHERE user_id = ${op.id}`, null],
+      ["the operator disabled", (op) => t.sql`UPDATE console_users SET disabled = true WHERE id = ${op.id}`, null],
+      ["the operator in a role without support access", (op) => t.sql`UPDATE console_users SET platform_role = 'billing' WHERE id = ${op.id}`, null],
+      [
+        "the organization's rule off",
+        () => t.sql`INSERT INTO support_policies (tenant_id, mode, updated_at) VALUES (${t.tenantId}, 'off', now())`,
+        () => t.sql`DELETE FROM support_policies WHERE tenant_id = ${t.tenantId}`,
+      ],
+      ["the organization suspended", () => t.sql`UPDATE tenants SET status = 'suspended' WHERE id = ${t.tenantId}`, () => t.sql`UPDATE tenants SET status = 'active' WHERE id = ${t.tenantId}`],
+    ];
+    for (const [what, end, undo] of conditions) {
+      const op = await operator();
+      const { grantId, token } = await session(op);
+      expect([what, (await t.call(token, "GET", "/assistants")).status]).toEqual([what, 200]);
+      await end(op, grantId);
+      try {
+        expect([what, (await t.call(token, "GET", "/assistants")).status]).toEqual([what, 401]);
+      } finally {
+        await undo?.();
+      }
+    }
+  });
+
+  it("support access is a named operator's: the shared token and keys do not ask or enter", async () => {
+    const r = await platform(SHARED_TOKEN, "POST", `/tenants/${t.tenantId}/support-grants`, { reason: REASON });
+    expect([r.status, reasonOf(r)]).toEqual([403, "operator_required"]);
+    // Reading the list is open to every holder of the permission.
+    expect((await platform(SHARED_TOKEN, "GET", "/support-grants")).status).toBe(200);
   });
 
   it("keeps the two sides apart: customers never reach /v1/platform, an operator's session never a customer's /v1/admin", async () => {

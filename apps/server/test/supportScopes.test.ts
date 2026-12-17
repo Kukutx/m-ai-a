@@ -5,16 +5,21 @@
  * route layer makes, for every declared route; and what is not declared is refused.
  */
 import { SupportScope } from "@m-ai-a/protocol";
+import { Hono } from "hono";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { routePermission } from "../src/auth/permissions.js";
 import { loadConfig } from "../src/config.js";
 import { createApp } from "../src/http/app.js";
 import { routeRegistry, type RouteSpec } from "../src/http/define.js";
+import type { AppEnv, Services } from "../src/http/env.js";
+import type { ApiError } from "../src/lib/errors.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
+import { supportGuard } from "../src/support/guard.js";
 import { requestAllowed, scopeAllows, scopeRoutes } from "../src/support/scopes.js";
+import { supportActor, type SessionRow } from "../src/support/session.js";
 
 type Spec = RouteSpec<z.ZodType | undefined, z.ZodType | undefined>;
 const SCOPES = SupportScope.options;
@@ -23,6 +28,11 @@ const key = (r: { method: string; path: string }) => `${r.method.toUpperCase()} 
 /** A concrete path for a declared one: each parameter a value no route takes literally. */
 const concrete = (path: string) => path.replace(/\{[^}]+\}/g, "zz9");
 
+/** A support session's row, as the lookup gives it. */
+const row = (scope: SupportScope, sites: string[] | null = null): SessionRow => ({
+  id: "sps_1", grant_id: "sgr_1", tenant_id: "ten_1", operator_id: "usr_op", operator_name: "Operator", scope, sites, expires_at: new Date(Date.now() + 3600_000), last_seen_at: new Date(),
+});
+
 /** Reads of people's security outside the two reads `configuration` lists (people with masked addresses, the audit log). */
 const SECURITY_READS = new Set(["GET /users", "GET /audit-log"]);
 /** Routes that open a way in or send the organization's data to an address someone sets: never changed in any scope. */
@@ -30,12 +40,13 @@ const NEVER = /^(?:\w+) \/(?:keys|sso|settings|me\/|webhooks|actions|mcp-servers
 
 describe("support scopes", () => {
   let admin: readonly Spec[];
+  let s: Services;
 
   beforeAll(() => {
     const db = process.env.TEST_DATABASE_URL;
     if (!db) throw new Error("TEST_DATABASE_URL must be set (no query is made)");
     const cfg = loadConfig({ SECRET_KEY: "x".repeat(32), LOG_LEVEL: "silent", DATABASE_URL: db, PUBLIC_BASE_URL: "https://console.example.com", SUPPORT_ACCESS: "true" });
-    const s = createServices(cfg, { log: createLogger("silent"), models: new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }) });
+    s = createServices(cfg, { log: createLogger("silent"), models: new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }) });
     createApp(s);
     admin = routeRegistry().filter((r) => r.auth === "admin");
   });
@@ -98,5 +109,34 @@ describe("support scopes", () => {
     // A listed route does not open a refused one that the same path also matches.
     expect(requestAllowed("conversations", "GET", "/v1/admin/conversations/export", admin)).toBe(false);
     expect(requestAllowed("configuration", "GET", "/v1/admin/conversations/cnv_1", admin)).toBe(false);
+  });
+
+  it("hands the route layer the same allow-list, and the two organization-wide reads only to whole-organization grants", () => {
+    for (const scope of SCOPES) {
+      const actor = supportActor(row(scope));
+      expect(admin.filter((r) => actor.allows!(r.method, r.path) !== scopeAllows(scope, r.method, r.path)).map(key), scope).toEqual([]);
+      expect(actor.allows!("GET", "/v1/admin/keys")).toBe(false);
+      expect(actor).toMatchObject({ type: "support", owner: false, grantId: "sgr_1", supportScope: scope, supportSessionId: "sps_1" });
+      expect(actor.permissions.has("security:manage")).toBe(true);
+      expect(supportActor(row(scope, ["wgt_1"])).permissions.has("security:manage")).toBe(scope === "write");
+    }
+  });
+
+  it("refuses in the guard alone what a scope does not list, whatever the route layer would do", async () => {
+    for (const scope of SCOPES) {
+      const actor = { ...supportActor(row(scope)), allows: undefined };
+      const app = new Hono<AppEnv>();
+      app.onError((err, c) => c.json({ reason: ((err as ApiError).details as { reason?: string } | undefined)?.reason ?? null }, ((err as ApiError).status ?? 500) as 403));
+      app.use("*", async (c, next) => {
+        c.set("actor", actor);
+        await next();
+      });
+      app.use("/v1/admin/*", supportGuard(s));
+      app.all("*", (c) => c.text("reached"));
+      for (const [method, path] of [["GET", "/v1/admin/keys"], ["GET", "/v1/admin/sso"], ["POST", "/v1/admin/widgets"], ["DELETE", "/v1/admin/users/usr_1"], ["GET", "/v1/admin/conversations/export"], ["GET", "/v1/admin/no-such-route"]] as const) {
+        const r = await app.request(path, { method });
+        expect([scope, method, path, r.status, ((await r.json()) as { reason: string }).reason]).toEqual([scope, method, path, 403, "support_scope"]);
+      }
+    }
   });
 });
