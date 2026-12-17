@@ -169,7 +169,7 @@ describe("what needs a person", () => {
     expect(byKind["channels-off"]!.detail).toBe(`off ${pausedAt} by null (hide)`);
     expect(byKind.readiness!.readiness!.map((r) => r.widgetId)).toEqual(["w3"]);
     expect(byKind["channels-readiness"]!.readiness!.map((r) => r.widgetId)).toEqual(["c2"]);
-    expect([channelsOnly(byKind.readiness!.readiness!), channelsOnly(byKind["channels-readiness"]!.readiness!), channelsOnly([])]).toEqual([false, true, false]);
+    expect([channelsOnly(byKind.readiness!.readiness!), channelsOnly(byKind["channels-readiness"]!.readiness!), channelsOnly([site("w9", 1), channel("c9", 1)]), channelsOnly([])]).toEqual([false, true, false, false]);
     // Several channels: Channels itself, their names in the line.
     const many = attentionLines(lineWords, f, {
       attention: { ...quiet, pausedWidgets: ["c1", "c2"].map((id) => ({ id, name: `Bot ${id}`, kind: "channel" as const, pausedAt, pausedBy: null, mode: "notice" as const })) },
