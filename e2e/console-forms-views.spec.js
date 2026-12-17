@@ -130,7 +130,13 @@ test.describe("the form pattern on the widget and assistant editors", () => {
   }
 });
 
-test("the widget list at 1366 px: each row's actions on one line, the id cut with an ellipsis, with its copy button", async ({ page, request }) => {
+// In English and in Italian, whose labels are longer (the row wrapped there first).
+const WORDS = {
+  en: { copy: (name) => `Copy the ID of ${name}`, more: /^More actions for/, test: "Try" },
+  it: { copy: (name) => `Copia l'ID di ${name}`, more: /^Altre azioni per/, test: "Prova" },
+};
+for (const [lang, words] of Object.entries(WORDS))
+test(`the widget list at 1366 px (${lang}): each row's actions on one line, the id cut with an ellipsis, with its copy button`, async ({ page, request }) => {
   const listed = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
   const [assistant] = Array.isArray(listed) ? listed : listed.items;
   const long = (
@@ -140,7 +146,7 @@ test("the widget list at 1366 px: each row's actions on one line, the id cut wit
   ).widget;
   try {
     await page.setViewportSize({ width: 1366, height: 768 });
-    await signIn(page);
+    await signIn(page, { lang });
     await openPage(page, "widgets");
     const rows = page.locator("main tr[data-widget]");
     await expect(rows).not.toHaveCount(0);
@@ -155,11 +161,11 @@ test("the widget list at 1366 px: each row's actions on one line, the id cut wit
       expect(await shown.evaluate((el) => el.getClientRects().length), `${id}: id on one line`).toBe(1);
       expect(await shown.evaluate((el) => getComputedStyle(el).textOverflow)).toBe("ellipsis");
       const name = await row.locator("strong").first().innerText();
-      await expect(row.getByRole("button", { name: `Copy the ID of ${name}` })).toBeVisible();
+      await expect(row.getByRole("button", { name: words.copy(name) })).toBeVisible();
     }
     // The test page is in the row's «⋯» menu.
-    await page.locator(`main tr[data-widget="${long.id}"]`).getByRole("button", { name: /^More actions for/ }).click();
-    await expect(page.getByRole("menuitem", { name: "Try", exact: true })).toBeVisible();
+    await page.locator(`main tr[data-widget="${long.id}"]`).getByRole("button", { name: words.more }).click();
+    await expect(page.getByRole("menuitem", { name: words.test, exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
   } finally {
     await request.delete(`/v1/admin/widgets/${long.id}`, { headers: auth() });
