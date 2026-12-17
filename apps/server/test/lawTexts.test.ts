@@ -314,6 +314,27 @@ describe("references to acts in a text", () => {
   ])("knows the act in «%s»", (text, key) => {
     expect(italianLawReferences(text).map((r) => `${r.actKey}~${r.article}`)).toEqual([key]);
   });
+
+  it("knows «legge generale sul procedimento amministrativo»", () => {
+    expect(italianLawReferences("l'art. 2 della legge generale sul procedimento amministrativo").map((r) => `${r.actKey}~${r.article}`)).toEqual(["legge:241:1990~2"]);
+  });
+
+  // A common name followed by words that make it another act: not the act of the starting list.
+  it.each([
+    "l'art. 5 del decreto trasparenza sul lavoro",
+    "l'art. 5 del decreto trasparenza delle condizioni di lavoro",
+    "l'art. 13 del regolamento anagrafico comunale",
+    "l'art. 13 del regolamento anagrafico dell'AIRE",
+    "l'art. 2 della legge sul procedimento amministrativo della Regione Siciliana",
+  ])("does not take «%s» for an act it knows", (text) => {
+    expect(italianLawReferences(text)[0]).toMatchObject({ actKey: null, unknownAct: true });
+  });
+
+  it("reads a typographic apostrophe between an article and its act", () => {
+    expect(italianLawReferences("l’art. 13 dell’Accordo Stato-Regioni")[0]).toMatchObject({ actKey: null, unknownAct: true });
+    expect(italianLawReferences("il comma 9 dell’art. 3 della legge 241/1990").map((r) => `${r.actKey}~${r.article},${r.comma}`)).toEqual(["legge:241:1990~3,9"]);
+    expect(italianLawReferences("l’art. 6 dell’D.Lgs. 33/2013").map((r) => `${r.actKey}~${r.article}`)).toEqual(["decreto.legislativo:33:2013~6"]);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -419,11 +440,20 @@ describe("the check of an answer that relies on law texts", () => {
       "Si tratta dell'articolo 202 del decreto legislativo 30 aprile 1992, n. 285 (Pagamento in misura ridotta), testo in vigore dal 15 aprile 2016.",
     ].join(" ");
     expect(check(text, sources)).toEqual({ text, dropped: [] });
-    for (const wrong of ["16 maggio 2016", "15 maggio 2016", "17 dicembre 2026"])
+    for (const wrong of ["16 maggio 2016", "15 maggio 2016", "17 dicembre 2026", "30 aprile 2016", "15 aprile 1992"])
       expect(check(`Si tratta dell'articolo 202 del decreto legislativo 30 aprile 1992, n. 285, in vigore dal ${wrong}.`, sources).dropped, wrong).toHaveLength(1);
+    // The date's day and year back no other number: a deadline of 15 days, a year alone.
+    for (const wrong of ["Secondo l'art. 202 del codice della strada [5] puoi pagare entro 15 giorni.", "Secondo l'art. 202 del codice della strada [5] lo sconto vale dal 2016."])
+      expect(check(wrong, sources).dropped, wrong).toHaveLength(1);
     // Another article's date is not this one's.
     const other = { ...law(6, "decreto.legislativo:285:1992", "203", ["1"], "1. Il trasgressore può proporre ricorso al prefetto."), modified: "2010-07-30" };
     expect(check("Secondo l'art. 202 del codice della strada, in vigore dal 30 luglio 2010 [5].", [...sources, other]).dropped).toHaveLength(1);
+  });
+
+  it("takes out a sentence on another act's article of the same number, also with a typographic apostrophe", () => {
+    const sources = [OWN_OFFICE, law(2, "dpr:223:1989", "13", ["1"], "1. Le dichiarazioni anagrafiche sono rese nel termine di venti giorni dalla data in cui si sono verificati i fatti.")];
+    const r = check("Secondo l’art. 13 dell’Accordo Stato-Regioni [2], la domanda va presentata entro venti giorni.", sources);
+    expect(r.dropped).toHaveLength(1);
   });
 
   it("keeps a sentence on a read article that names its act by its common name", () => {

@@ -124,10 +124,17 @@ interface Read {
 const key = (s: string) => s.toLowerCase().replace(/[\s-]+/g, "").replace(/^0+(?=\d)/, "");
 
 /** Month names, as dates in law texts write them: a date in the answer must name the month its passage names. */
-const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MONTHS_IT = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
-/** «2016-04-15» → «15 aprile 2016». */
-const italianDay = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS_IT[Number(iso.slice(5, 7)) - 1] ?? ""} ${iso.slice(0, 4)}`;
+const DATES = new RegExp(String.raw`\b(?:(\d{1,2})°?\s+(${MONTHS_IT.join("|")})\s+(\d{4})|(\d{1,2})[/.](\d{1,2})[/.](\d{4})|(\d{4})-(\d{2})-(\d{2}))\b`, "gi");
+const pad = (n: string | number) => String(n).padStart(2, "0");
+/** The text with each whole date that is one of `days` (YYYY-MM-DD) blanked out, at the same length. */
+function withoutDates(text: string, days: Set<string>): string {
+  if (!days.size) return text;
+  return text.replace(DATES, (all, d1, month, y1, d2, m2, y2, y3, m3, d3) => {
+    const iso = y1 ? `${y1}-${pad(MONTHS_IT.indexOf(String(month).toLowerCase()) + 1)}-${pad(d1)}` : y2 ? `${y2}-${pad(m2)}-${pad(d2)}` : `${y3}-${m3}-${d3}`;
+    return days.has(iso) ? " ".repeat(all.length) : all;
+  });
+}
 const MONTH_NAMES = /\b(gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b/gi;
 
 export interface LawCheckResult {
@@ -147,10 +154,7 @@ function lawContext(o: CheckInput) {
   const read: Read[] = lawPassages.map((s) => ({ index: s.index, actKey: s.law!.actKey, article: key(s.law!.article), commi: new Set(s.law!.commi.map(key)), whole: s.law!.whole, link: s.url }));
   const lawIndexes = new Set(lawPassages.map((s) => s.index));
   const own = o.sources.filter((s) => !s.law && !s.official).map((s) => ({ s, refs: o.provider.references(`${s.title}\n${s.content}`) }));
-  // A law passage's date in force (since when this version applies) is stated in words too, as an answer gives it. Not
-  // the day it was read for: «in vigore dal <that day>» would pass as the date in force.
-  const datesOf = (s: SourcePassage) => (s.law && s.modified && ISO_DAY.test(s.modified) ? italianDay(s.modified) : "");
-  const textOf = (s: SourcePassage) => `${s.title}\n${s.content}\n${datesOf(s)}`;
+  const textOf = (s: SourcePassage) => `${s.title}\n${s.content}`;
   const sameArticle = (r: LawReference, x: { actKey: string | null; article: string | null }) =>
     (r.actKey ? x.actKey === r.actKey : true) && (r.article ? !!x.article && key(x.article) === key(r.article) : true);
 
@@ -172,11 +176,14 @@ function lawContext(o: CheckInput) {
       for (const x of found) for (const s of lawPassages) if (s.index === x.index) backing.add(s);
       for (const p of named) backing.add(p.s);
     }
-    // Its numbers and months must be in the passages it cites or names, not anywhere in the run's.
+    // Its numbers and months must be in the passages it cites or names, not anywhere in the run's. A whole date equal to
+    // the date in force of a law passage it cites or names («in vigore dal 15 aprile 2016») is that passage's own.
     const said = [...backing].map(textOf).join("\n");
     const stated = numbersIn(said);
-    if (claimedNumbers(text, refs).some((n) => !stated.has(n))) return "fails";
-    let rest = text;
+    const inForce = new Set([...backing].filter((s) => s.law && s.modified).map((s) => s.modified!.slice(0, 10)));
+    const undated = withoutDates(text, inForce);
+    if (claimedNumbers(undated, refs).some((n) => !stated.has(n))) return "fails";
+    let rest = undated;
     for (const r of refs) rest = rest.slice(0, r.start) + " ".repeat(r.end - r.start) + rest.slice(r.end);
     const months = new Set([...said.matchAll(MONTH_NAMES)].map((m) => m[1]!.toLowerCase()));
     if ([...rest.matchAll(MONTH_NAMES)].some((m) => !months.has(m[1]!.toLowerCase()))) return "fails";
