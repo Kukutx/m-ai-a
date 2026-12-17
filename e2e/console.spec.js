@@ -108,7 +108,8 @@ test("a secret shown once has the focus on its Copy, and closing it uncopied ask
 
     // A rotated identity secret: Copy is the only thing to do; closing before it asks, in short.
     await openPage(page, "widgets");
-    await page.locator("tr", { hasText: "Rotate e2e" }).getByRole("button", { name: "Rotate secret" }).click();
+    await page.locator("tr", { hasText: "Rotate e2e" }).getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menu").getByRole("menuitem", { name: "Rotate secret" }).click();
     await page.locator("dialog[open]").getByRole("button", { name: "Rotate secret" }).click();
     const rotated = page.getByRole("dialog", { name: "New identity secret" });
     await expect(rotated.getByRole("button", { name: "Copy" })).toBeFocused();
@@ -1891,7 +1892,7 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     await signIn(page);
     await openPage(page, "widgets");
     const row = page.locator("main tr", { hasText: name });
-    await row.getByRole("button", { name: "Embed" }).click();
+    await row.getByRole("button", { name: "Embed", exact: true }).click();
     const dialog = page.locator("dialog[open]");
     const panel = dialog.locator("section.readiness");
     await expect(panel).toContainText("Not ready");

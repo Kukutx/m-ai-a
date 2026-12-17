@@ -72,11 +72,14 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 /* Visitors waiting, on the Inbox item. */
 .nav-count{margin-left:auto;min-width:20px;padding:0 6px;border-radius:var(--radius-pill);background:var(--count);color:var(--count-fg);font-size:.75rem;font-weight:600;line-height:20px;text-align:center}
 .account{position:relative;border-top:1px solid var(--border);padding:var(--space-2)}
-.who{display:flex;align-items:center;gap:10px;min-width:0;padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);cursor:pointer;list-style:none}
-.who::-webkit-details-marker{display:none}
-.who:hover,.account[open] .who{background:var(--hover)}
-.who .icon{margin-left:auto;color:var(--muted);transition:transform .15s}
-.account[open] .who .icon{transform:rotate(180deg)}
+/* The account card's summary. «.who» also names the speaker of a message (.msg, .bubble): that label has none of the
+   card's padding, pointer or hover, so it starts where its message's text starts. */
+.who{display:flex;align-items:center;gap:10px;min-width:0}
+.account>.who{padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);cursor:pointer;list-style:none}
+.account>.who::-webkit-details-marker{display:none}
+.account>.who:hover,.account[open]>.who{background:var(--hover)}
+.account>.who .icon{margin-left:auto;color:var(--muted);transition:transform .15s}
+.account[open]>.who .icon{transform:rotate(180deg)}
 .avatar{width:32px;height:32px;border-radius:50%;background:var(--tint);color:var(--accent);display:grid;place-items:center;font-weight:650;flex:none;text-transform:uppercase}
 .who-text{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;line-height:1.3}
 /* A long e-mail or name stays on one line, cut with an ellipsis; the whole of it is in the title and read out. */
@@ -116,7 +119,10 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 .card>h2:first-child,.card>.top:first-child h2{margin-top:0}
 /* The card's padding is the space around its content: a first paragraph (an empty list's line) or a last notice adds none. */
 .card>:first-child{margin-top:0}.card>:last-child{margin-bottom:0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:var(--space-3);margin-bottom:var(--space-4)}
+/* A row of tiles: as many as fit, each at least 170 px; a last row with fewer tiles shares the whole width, so no row
+   ends in an empty cell at any width (1.0.55). */
+.grid{display:flex;flex-wrap:wrap;gap:var(--space-3);margin-bottom:var(--space-4)}
+.grid>*{flex:1 1 170px;min-width:0}
 .grid>.card{margin:0}
 /* A value too long for its card wraps (anywhere, as an id has no spaces) instead of scrolling inside it. */
 .stat{display:flex;flex-direction:column;justify-content:space-between;gap:6px;overflow-wrap:anywhere}
@@ -196,7 +202,9 @@ label.check.parts > code{overflow-wrap:anywhere}
 .msg{padding:10px 0;border-bottom:1px solid var(--border)}
 /* A transcript's line the channel sent by itself (1.0.52): small, centred, between the messages. */
 .msg-event{padding:8px 0;border-bottom:1px solid var(--border)}
-.msg .who{font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
+/* A conversation's open request: its state, and the link to it in the Inbox right after it (on the next line when short of room). */
+.cv-request{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--space-3)}
+.msg .who{flex-wrap:wrap;row-gap:4px;font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
 .msg .body{white-space:pre-wrap;overflow-wrap:anywhere}
 dialog{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--fg);width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 48px);padding:var(--space-5);box-shadow:var(--shadow-lg)}
 dialog::backdrop{background:var(--overlay)}
@@ -227,7 +235,7 @@ fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.812
 .notice.lines ul{margin:4px 0 0;padding-left:20px}
 .clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 td.bad,.bad{color:var(--danger)}
-td.row{display:table-cell;white-space:nowrap;text-align:right}td.row>*{margin:0 0 4px 6px}
+td.row{display:table-cell;white-space:nowrap;text-align:right}td.row>*{margin:0 0 4px 6px;vertical-align:middle}
 td.row .btn{padding:4px 10px;font-size:.8125rem}
 /* The actions of a row stay in view when a wide table scrolls sideways. */
 td.row:last-child{position:sticky;right:0;background:var(--panel)}
@@ -286,6 +294,20 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 /* Toolbars above a list: a search box and filters next to buttons. */
 .toolbar input[type=search]{flex:1 1 220px;max-width:340px;width:auto}
 .toolbar select{width:auto}
+/* Conversations' toolbar: on a wider screen its filters sit in the row; on a phone they are behind «Filters» and the
+   formats behind «Export» (views/conversations.js), and a row leaves the visitor's inner id to the conversation's detail. */
+.cv-filters{display:contents}
+.cv-filters-btn,.cv-export-menu{display:none}
+@media (max-width:600px){
+  .cv-toolbar>input[type=search]{flex:1 1 100%;max-width:none}
+  .cv-filters-btn,.cv-export-menu{display:inline-flex}
+  .cv-filters-btn.on{border-color:var(--accent);color:var(--accent)}
+  .cv-filters{display:none;flex:1 1 100%;flex-wrap:wrap;gap:8px}
+  .cv-filters.open{display:flex}
+  .cv-filters>select{flex:1 1 140px;min-width:0;max-width:none!important}
+  .cv-toolbar>.cv-gap,.cv-export{display:none!important}
+  .cv-id{display:none}
+}
 /* Rows an import left out. */
 .notice.skipped p{margin:0}
 .notice.skipped ul{margin:6px 0;padding-left:20px}
@@ -872,6 +894,22 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .stat .help-block{margin:0}
 /* Close (×) at the top right of a dialog; the form's Cancel and its main button at the bottom right. */
 .btn.icon-btn{padding:6px;line-height:0}
+/* A row's «⋯» menu (rowMenu in lib/ui.js), placed by its button in the top layer. */
+.row-more .icon{stroke-width:3}
+/* A text line of no width, so «⋯» is as tall as the text buttons beside it; its box and it centred on their line, as
+   they are (an icon gives a button no text baseline to sit on), with a row button's padding. */
+.btn.row-more{gap:0;line-height:1.35}
+.menu-box{display:inline-flex;vertical-align:middle}
+td.row .btn.row-more{padding:4px 6px}
+.row-more::after{content:"\200b"}
+.row-menu{position:fixed;inset:auto;margin:0;min-width:12rem;max-width:min(20rem,calc(100vw - 16px));padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
+.row-menu:popover-open{display:grid}
+.row-menu-item{all:unset;box-sizing:border-box;display:flex;align-items:center;min-height:32px;padding:6px 12px;border-radius:var(--radius-small);cursor:pointer;font-size:.875rem;line-height:1.35;white-space:normal;text-align:start;overflow-wrap:anywhere}
+.row-menu-item:hover,.row-menu-item:focus-visible{background:var(--hover)}
+.row-menu-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.row-menu-item.danger{color:var(--danger)}
+.row-menu-sep{height:1px;margin:4px 0;background:var(--border)}
+.row-menu-head{padding:6px 12px 4px;font-size:.75rem;color:var(--muted)}
 .form-actions{margin-top:8px}
 /* Contrast notes beside the accent colour: short lines, the warning with its one-click fix. */
 .accent-note{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:.78125rem;color:var(--muted)}
@@ -893,7 +931,7 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 }
 @media (max-width:760px){
   dialog.sf-dialog{width:100vw;height:100vh;max-height:100vh;max-width:100vw;border-radius:0}
-  dialog.sf-dialog>.dlg-body{overflow:auto}
+  dialog.sf-dialog>.dlg-body{overflow:auto;scroll-padding-block:calc(var(--sf-bar-h,0px) + var(--space-2)) calc(var(--sf-foot-h,0px) + var(--space-2))}
   /* The body scrolls the whole form: the form and its categories take their full height (at least the screen's), so
      the categories' row stays at the top and Save at the bottom all the way down. */
   .sf-form,.sf{flex:1 0 auto}
@@ -946,9 +984,10 @@ tbody tr td{transition:background-color .1s}
    gutter, the same on both sides (centred only on a screen wider still), so a large monitor gives lists, tables and the
    overview's tiles more room instead of an empty band. A page of separate forms shows them side by side, each a form's
    width: the cards of Settings in two columns, three from 2200 px (look.css), those of My account in two (a card with a
-   list goes across both), the operator hours' week beside the special days and what happens outside the hours. A form alone in a
-   wide card stays a form's width, texts keep a readable line (about 85 characters), and the editors in categories give
-   their preview more room. Below 1600 px nothing changes. */
+   list goes across both), the operator hours' week beside the special days and what happens outside the hours (three
+   columns from 2200 px). Every card runs to the right gutter (1.0.55): a form in it puts its fields in columns of a
+   field's width instead of leaving the card's right half, or the page's, empty. Texts keep a readable line (about 85
+   characters), and the editors in categories give their preview more room. Below 1600 px nothing changes. */
 @media (min-width:1600px){
   .page{max-width:2400px;margin-inline:auto}
   .page[data-route^="#/account"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-4);align-items:start}
@@ -960,18 +999,29 @@ tbody tr td{transition:background-color .1s}
   .hours-schedule>fieldset[name="hours.weekly"]{grid-area:week}
   .hours-schedule>fieldset[name="hours.exceptions"]{grid-area:special}
   .hours-schedule>fieldset:not([name]){grid-area:outside}
-  .page .card form:not(:has(.hours-schedule,table)){max-width:64rem}
+  /* A form in a card lays out its fields in columns of a form field's width (26rem at least), as many as the card holds,
+     read row by row; texts, groups of choices and the buttons go across. Settings and My account keep their own
+     columns of cards, each a form's width. */
+  .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf)){grid-template-columns:repeat(auto-fill,minmax(min(100%,26rem),1fr));column-gap:var(--space-5);align-items:start}
+  .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf))>:not(label,.two){grid-column:1/-1}
+  .page:is([data-route^="#/settings"],[data-route^="#/account"]) .card form:not(:has(table)){max-width:64rem}
   .card :is(p:not(.notice),.hint,.help-text),.content>p:not(.notice){max-width:66ch}
   dialog.sf-dialog{width:min(1480px,calc(100vw - 32px))}
   .sf.with-aside,.sf.with-aside:has(>.sf-aside>.pv){grid-template-columns:216px minmax(0,1fr) 440px}
+}
+/* From 2200 px the operator hours take three columns: the week (with the time zone over it), the special days, and what
+   happens outside the hours. */
+@media (min-width:2200px){
+  .hours-schedule{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto 1fr;grid-template-areas:"zone special outside" "week special outside"}
 }
 
 /* Touch screens (1.0.54): what a finger presses is at least 44 px tall, as the Inbox's controls already are (inbox.css);
    with a mouse the console looks as before. The «?» keeps its small circle and gets a larger target around it, and the
    bar above the page keeps its height with the taller menu button. */
 @media (pointer:coarse){
-  .btn,input:not([type=checkbox]):not([type=radio]),select,.nav-item,.sf-tab,.who,label.check{min-height:44px}
+  .btn,input:not([type=checkbox]):not([type=radio]),select,.nav-item,.sf-tab,.account>.who,label.check{min-height:44px}
   .btn.icon-btn{min-width:44px;justify-content:center}
+  .row-menu-item{min-height:44px}
   input[type=checkbox],input[type=radio]{width:20px;height:20px}
   .hint-more{position:relative}
   .hint-more::after{content:"";position:absolute;inset:-9px -13px}

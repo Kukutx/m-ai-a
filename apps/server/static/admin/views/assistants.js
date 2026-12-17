@@ -67,7 +67,7 @@ export async function assistants(main) {
       list.length
         ? h(
             "table",
-            { class: "stacked" },
+            { class: "stacked fit", "data-wrap": "3" },
             headRow([tx("Name"), tx("Model type"), tx("Knowledge sources"), tx("Mode"), tx("Updated"), ""]),
             h(
               "tbody",
@@ -175,7 +175,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     promptInjection: h("input", { type: "checkbox", checked: a?.guardrails?.promptInjection ?? false }),
     checkAnswers: h("input", { type: "checkbox", checked: a?.guardrails?.checkAnswers ?? true }),
     refusalMessage: h("input", { value: shownText("refusal", a?.guardrails?.refusalMessage ?? STANDARD_TEXTS.refusal), maxlength: 1000, dir: "auto" }),
-    changeNote: h("input", { maxlength: 300, placeholder: tx("What changed and why (optional)") }),
+    changeNote: h("input", { maxlength: 300, placeholder: tx("What changed and why") }),
     tone: h("select", {}, [["neutral", tx("Neutral")], ["friendly", tx("Friendly")], ["formal", tx("Formal")]].map(([v, t]) => h("option", { value: v, text: t }))),
     length: h("select", {}, [["short", tx("Short")], ["medium", tx("Medium")], ["detailed", tx("Detailed")]].map(([v, t]) => h("option", { value: v, text: t }))),
     timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: tx("visitor's time zone"), list: "ga-timezones" }),
@@ -695,7 +695,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       notes,
       msg,
       canWrite ? h("button", { class: "btn primary", type: "submit", text: a ? tx("Save") : tx("Create") }) : null,
-      field(tx("Change note"), f.changeNote),
+      field(tx("Change note (optional)"), f.changeNote),
     ),
   );
   // Tab names, counts and the notes follow the form.
@@ -801,7 +801,13 @@ function previewPane(config) {
     const el = h("div", { class: `bubble ${cls}` }, h("div", { class: "who", text: who }), ...content);
     log.append(el);
     log.scrollTop = log.scrollHeight;
+    keepInView();
     return el;
+  };
+  // Where the log grows with the page (a phone), the question field is kept above the editor's save bar as the turns come
+  // in (the dialog's scroll padding, admin.css); where it is visible already, nothing moves.
+  const keepInView = () => {
+    if (document.activeElement === input) input.scrollIntoView({ block: "nearest" });
   };
   reset.onclick = () => {
     generation += 1;
@@ -846,6 +852,7 @@ function previewPane(config) {
     } finally {
       askButton.disabled = false;
       input.focus();
+      keepInView();
     }
   };
   input.addEventListener("keydown", (e) => {
