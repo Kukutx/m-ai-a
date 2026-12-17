@@ -9,7 +9,7 @@
   --radius-small:calc(var(--radius-base) * .6);--radius-large:calc(var(--radius-base) * 2.4);
   --shadow:var(--shadow-sm);
   --side-w:248px;
-  /* One scale of space (1.0.53): steps of the tokens' unit (--spacing, 0.25rem), for the paddings, gaps and margins of
+  /* One scale of space (1.0.54): steps of the tokens' unit (--spacing, 0.25rem), for the paddings, gaps and margins of
      the shell, pages, cards, dialogs and settings. A theme that sets --spacing makes the whole console denser or roomier. */
   --spacing:.25rem;
   --space-1:var(--spacing);--space-2:calc(var(--spacing) * 2);--space-3:calc(var(--spacing) * 3);--space-4:calc(var(--spacing) * 4);
@@ -26,22 +26,25 @@ code{background:var(--code);padding:1px 5px;border-radius:var(--radius-small)}
 pre{background:var(--code);padding:10px 12px;border-radius:var(--radius-control);overflow:auto;white-space:pre-wrap;word-break:break-all;margin:6px 0}
 h1{font-family:var(--font-heading);color:var(--ink);font-size:var(--text-2xl);line-height:1.25;margin:0;font-weight:700;letter-spacing:-.01em}
 h2{font-family:var(--font-heading);color:var(--ink);font-size:var(--text-lg);margin:0 0 12px;font-weight:600}
-/* A part's heading under a section's (1.0.53): the headings' face and colour, a step smaller than h2 (the browser's own was
+/* A part's heading under a section's (1.0.54): the headings' face and colour, a step smaller than h2 (the browser's own was
    the body's face in bold). Margins stay where each use sets them. */
 h3{font-family:var(--font-heading);color:var(--ink);font-size:var(--text-base);font-weight:600;line-height:1.3}
 svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-/* Scroll bars (1.0.53): thin, in the theme's colours, without arrow buttons, and only where an area scrolls (each one is
+/* Scroll bars (1.0.54): thin, in the theme's colours, without arrow buttons, and only where an area scrolls (each one is
    overflow:auto). Chromium keeps the arrows with the standard scrollbar-width and scrollbar-color, and ignores its
    ::-webkit-scrollbar parts on an element where those are set, so it gets only these; other browsers get the standard
    ones. The thumb is the controls' border colour (3:1 or more on every surface), darker under the pointer and on a
-   code block's grey. */
-::-webkit-scrollbar{width:10px;height:10px}
-::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
-::-webkit-scrollbar-button{display:none;width:0;height:0}
-::-webkit-scrollbar-thumb{min-height:32px;border:2px solid transparent;border-radius:var(--radius-pill);background:var(--border-strong) padding-box}
-::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active,pre::-webkit-scrollbar-thumb{background-color:var(--muted)}
-@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}}
+   code block's grey. With a mouse only: a phone's or a tablet's own bars float over the page and fade, and styled
+   ones would stay and take room. */
+@media (pointer:fine){
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+  ::-webkit-scrollbar-button{display:none;width:0;height:0}
+  ::-webkit-scrollbar-thumb{min-height:32px;border:2px solid transparent;border-radius:var(--radius-pill);background:var(--border-strong) padding-box}
+  ::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active,pre::-webkit-scrollbar-thumb{background-color:var(--muted)}
+  @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}}
+}
 
 /* ---------------------------------------------------------------- shell */
 .layout{display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);min-height:100vh}
@@ -126,7 +129,7 @@ td{overflow-wrap:anywhere}
 td.small,td.row,td code,td .badge{overflow-wrap:normal}
 th{font-size:var(--text-2xs);color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:var(--tracking-label);white-space:nowrap}
 thead th{border-bottom-color:var(--border-strong)}
-/* Only where a pointer hovers: on a touch screen a tap would leave the row, a tile or a request marked (1.0.53). */
+/* Only where a pointer hovers: on a touch screen a tap would leave the row, a tile or a request marked (1.0.54). */
 @media (hover:hover){tbody tr:hover td{background:color-mix(in srgb,var(--hover) 60%,transparent)}}
 tr:last-child td{border-bottom:0}
 .muted{color:var(--muted)}.small{font-size:.78125rem}
@@ -145,7 +148,7 @@ tr:last-child td{border-bottom:0}
 .btn[aria-busy="true"]:not(:disabled){opacity:.7;cursor:progress}
 form{display:grid;gap:var(--space-4)}
 /* A form's message slot while it is empty takes no row (and no gap; a live region stays, so what comes is read), and a
-   hint's block that ends its group adds no space under it: the form's gap is the only space between two fields (1.0.53). */
+   hint's block that ends its group adds no space under it: the form's gap is the only space between two fields (1.0.54). */
 form>div:empty:not([aria-live]):not([role]){display:none}
 .help-block:last-child{margin-bottom:0}
 label{display:grid;gap:5px;font-weight:550;font-size:.8125rem;align-content:start}
@@ -157,7 +160,7 @@ label .hint,fieldset.field .hint{font-weight:400;color:var(--muted);font-size:.7
 /* A field's error message (markField) stays red under the hint rules above and the brand form's. */
 label .hint.bad,fieldset.field .hint.bad,.brand-form .hint.bad{color:var(--danger)}
 .hint .visitor-words:not(:empty){display:block;margin-top:2px;color:var(--warn)}
-/* One height for a row's controls (1.0.53): a field or a list is as tall as a button beside it (a search box and its
+/* One height for a row's controls (1.0.54): a field or a list is as tall as a button beside it (a search box and its
    filters, a colour and its code); a text area keeps its room. Touch screens: at the end. */
 input,textarea,select{font:inherit;color:var(--fg);background:var(--field);border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);padding:5px 10px;width:100%;transition:border-color .12s,box-shadow .12s}
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
@@ -879,7 +882,7 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
   .sf.with-aside,.sf.with-aside:has(>.sf-aside>.pv){grid-template-columns:200px minmax(0,1fr)}
   .sf-peek{display:block;margin:0 10px 14px}
   .sf-aside{display:none;position:absolute;inset:0 0 0 auto;z-index:2;width:min(400px,calc(100% - 200px));box-shadow:var(--shadow-lg)}
-  /* The assistant's test chat as well: its own display above is more specific (1.0.53: it stayed open over the form). */
+  /* The assistant's test chat as well: its own display above is more specific (1.0.54: before, it stayed open over the form). */
   .sf-aside:has(>.pv){display:none}
   .sf.peek>.sf-aside{display:grid}
   .sf.peek>.sf-aside:has(>.pv){display:flex}
@@ -907,10 +910,12 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
   .sf-aside,.sf.peek>.sf-aside{position:static;width:auto;box-shadow:none;max-height:none;border-top:1px solid var(--border);display:grid;grid-template-columns:1fr}
   .sf-aside:has(>.pv){display:flex}
   .sf-foot{position:sticky;bottom:0;padding:10px var(--space-4)}
-  /* The footer stays at hand without taking the screen (1.0.53): its notes before saving scroll within a few lines, the
-     rows sit closer. */
-  .sf-foot{gap:8px 12px}
-  .sf-foot>.notice{max-height:min(22vh,7.5rem);overflow-y:auto}
+  /* The footer stays at hand without taking the screen (1.0.54): its notes before saving scroll within three lines or
+     so, and the change note (its label above it) shares a row with Save while both fit. */
+  .sf-foot{gap:8px 12px;align-items:flex-end}
+  .sf-foot>.notice{max-height:min(20vh,5rem);overflow-y:auto}
+  .sf-foot>div.sf-extra:not(:empty){flex:1 1 9rem}
+  .sf-extra>label{grid-template-columns:minmax(0,1fr);gap:4px}
 }
 /* Hover and focus, as mature consoles show them: what can be pointed at answers the pointer. */
 input:hover:not(:focus):not(:disabled):not([readonly]),textarea:hover:not(:focus):not(:disabled):not([readonly]),select:hover:not(:focus):not(:disabled){border-color:var(--muted)}
@@ -936,11 +941,12 @@ tbody tr td{transition:background-color .1s}
 .card>h3.card-part{margin:1.75rem 0 .75rem;padding-top:1.25rem;border-top:1px solid var(--border)}
 
 /* ---------------------------------------------------------------- wide screens
-   From 1600 px (1.0.53): the page grows from 1200 to 1600 px and sits in the middle of the room beside the menu, so a
+   From 1600 px (1.0.54): the page grows from 1200 to 1600 px and sits in the middle of the room beside the menu, so a
    large monitor gives lists and tables more room instead of an empty band on the right. A page of separate forms shows
    them side by side, each a form's width: the cards of Settings and My account in two columns (a card with a list goes
-   across both), the operator hours' week beside the special days and what happens outside the hours. Texts keep a
-   readable line. Below 1600 px nothing changes. */
+   across both), the operator hours' week beside the special days and what happens outside the hours. A form alone in a
+   wide card stays a form's width, texts keep a readable line (about 85 characters), and the editors in categories give
+   their preview more room. Below 1600 px nothing changes. */
 @media (min-width:1600px){
   .page{max-width:1600px;margin-inline:auto}
   .page:is([data-route^="#/settings"],[data-route^="#/account"])>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-4);align-items:start}
@@ -952,10 +958,13 @@ tbody tr td{transition:background-color .1s}
   .hours-schedule>fieldset[name="hours.weekly"]{grid-area:week}
   .hours-schedule>fieldset[name="hours.exceptions"]{grid-area:special}
   .hours-schedule>fieldset:not([name]){grid-area:outside}
-  .card :is(p:not(.notice),.hint,.help-text){max-width:80ch}
+  .page .card form:not(:has(.hours-schedule,table)){max-width:64rem}
+  .card :is(p:not(.notice),.hint,.help-text),.content>p:not(.notice){max-width:66ch}
+  dialog.sf-dialog{width:min(1480px,calc(100vw - 32px))}
+  .sf.with-aside,.sf.with-aside:has(>.sf-aside>.pv){grid-template-columns:216px minmax(0,1fr) 440px}
 }
 
-/* Touch screens (1.0.53): what a finger presses is at least 44 px tall, as the Inbox's controls already are (inbox.css);
+/* Touch screens (1.0.54): what a finger presses is at least 44 px tall, as the Inbox's controls already are (inbox.css);
    with a mouse the console looks as before. The «?» keeps its small circle and gets a larger target around it, and the
    bar above the page keeps its height with the taller menu button. */
 @media (pointer:coarse){
