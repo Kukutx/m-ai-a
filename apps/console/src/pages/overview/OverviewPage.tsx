@@ -31,7 +31,7 @@ import { Section } from "../../shell/Section";
 import { DataTable } from "../../shell/DataTable";
 import { calendarDay, channelOffText, isOne, pauseText, sentences } from "../../words";
 import { withZone } from "../../zone";
-import { ExportDialog } from "../UsagePage";
+import { ExportDialog } from "../usage/UsagePage";
 import { alertText } from "./alertText";
 import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
 import { SetupCard } from "./SetupCard";

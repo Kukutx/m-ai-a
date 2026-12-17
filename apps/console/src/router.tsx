@@ -9,19 +9,12 @@
  * - the component gallery at /console/gallery, and every sign-in step at /console/gallery/sign-in, for owners and
  *   admins, outside both.
  */
-import type { ComponentType } from "react";
 import { Navigate, Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
 import { AppShell } from "./shell/AppShell";
 import { homePage, findPage } from "./shell/nav";
 import { useSession } from "./session/session";
 import { ClassicPage, NotFoundPage } from "./pages/ClassicPage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { ConversationsPage } from "./pages/conversations/ConversationsPage";
-import { InsightsPage } from "./pages/insights/InsightsPage";
-import { KnowledgePage } from "./pages/knowledge/KnowledgePage";
-import { OverviewPage } from "./pages/overview/OverviewPage";
-import { UsagePage } from "./pages/UsagePage";
-import { WidgetsPage } from "./pages/WidgetsPage";
+import { PageLoader } from "./pages/PageLoader";
 import { pageSearch } from "./period";
 import { customersSearch, grantsSearch, logSearch } from "./platform/search";
 
@@ -55,16 +48,13 @@ function Home() {
 
 const indexRoute = createRoute({ getParentRoute: () => tenantRoute, path: "/", component: Home });
 
-/** Built pages by id; every other known page says it is still in the classic console. */
-const BUILT: Record<string, ComponentType> = { conversations: ConversationsPage, insights: InsightsPage, knowledge: KnowledgePage, overview: OverviewPage, settings: SettingsPage, usage: UsagePage, widgets: WidgetsPage };
-
+/** A built page (its folder in pages/, pages/registry.ts); every other known page says it is still in the classic console. */
 function PageById() {
   const { pageId } = pageRoute.useParams();
   const { can } = useSession();
   const found = findPage(pageId);
   if (!found || !can(found.page.perm)) return <NotFoundPage />;
-  const Built = BUILT[pageId];
-  return Built ? <Built /> : <ClassicPage page={found.page} />;
+  return found.page.built ? <PageLoader page={found.page} /> : <ClassicPage page={found.page} />;
 }
 
 const pageRoute = createRoute({ getParentRoute: () => tenantRoute, path: "$pageId", validateSearch: pageSearch, component: PageById });
