@@ -70,7 +70,7 @@ describe("Insights: adding a question to a test set", () => {
     expect(set.value).toBe("s2");
     expect(offPattern(dialog)).toEqual([]);
     // Optional, said in the label; the hint says how to write it, once.
-    const must = within(dialog).getByRole("textbox", { name: "Must include (optional)" });
+    const must = within(dialog).getByRole("textbox", { name: "The answer must include (optional)" });
     expect(described(must)).toEqual(["One phrase per line"]);
   });
 
@@ -138,19 +138,18 @@ describe("readiness: confirming an item", () => {
     ],
   };
 
-  it("asks for the note with one line on what to write, and what is recorded behind «?»", async () => {
+  it("asks for the note with one line on what to write, and says what is recorded in sight, read with «Confirm»", async () => {
     show(<ReadinessList readiness={readiness} />, "/console/overview");
     fireEvent.click(await screen.findByRole("button", { name: "Confirm…" }));
     const dialog = await screen.findByRole("dialog");
     const note = within(dialog).getByRole("textbox", { name: "Note (optional)" });
     expect(described(note)).toEqual(["Who decided, and on which document."]);
     expect(offPattern(dialog)).toEqual([]);
-    const help = within(dialog).getByRole("button", { name: "More about Note (optional)" });
-    const more = document.getElementById(help.getAttribute("aria-controls")!)!;
-    expect(more.hidden).toBe(true);
-    fireEvent.click(help);
-    expect(more.hidden).toBe(false);
-    expect(more.textContent).toBe("Your name and today's date are recorded with the confirmation and shown in the list.");
+    // A consequence of «Confirm», never behind «?» (GOV.UK): no «?» at all, the line shown and read with the button.
+    expect(within(dialog).queryByRole("button", { name: /^More about/ })).toBeNull();
+    const recorded = within(dialog).getByText("Your name and today's date are recorded with the confirmation and shown in the list.");
+    expect(recorded.closest("[hidden]")).toBeNull();
+    expect(described(within(dialog).getByRole("button", { name: "Confirm" }))).toEqual(["Your name and today's date are recorded with the confirmation and shown in the list."]);
   });
 });
 

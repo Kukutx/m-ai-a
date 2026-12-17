@@ -3,8 +3,8 @@
 // field's head with «?» right after the label's text, no hint repeating its placeholder, two fields of a row level
 // (within 1 px) and a field alone taking the whole row, «Advanced settings» closed, no empty line under a field; the
 // window is filtered by the assistant the page is. On a phone with the text at 125 %, Conversations folds the site, the
-// assistant and the period under «Filtri» (beside the search, or under it when the text is too large for both on a
-// line). The rules one by one: apps/console/test/form.test.tsx, console-forms.test.tsx.
+// assistant and the period under the icon button «Filtri» beside the search (its toolbar on tablets and phones:
+// e2e/console-next-filters.spec.js). The rules one by one: apps/console/test/form.test.tsx, console-forms.test.tsx.
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -176,7 +176,7 @@ for (const width of [1366, 2576]) {
       expect(l.x).toBeGreaterThan(a.x + a.width);
     });
 
-    test("a readiness confirmation: its note on the pattern, what is recorded behind «?»", async ({ page, request, baseURL }) => {
+    test("a readiness confirmation: its note on the pattern, what is recorded in sight above «Confirm»", async ({ page, request, baseURL }) => {
       await setUp(request, baseURL);
       await signIn(page);
       const line = page.locator('li[data-kind="readiness"]');
@@ -191,8 +191,9 @@ for (const width of [1366, 2576]) {
       const note = confirm.getByRole("textbox", { name: "Note (optional)", exact: true });
       await expect(note).toBeFocused();
       await expect(note).toHaveAccessibleDescription("Who decided, and on which document.");
-      await confirm.getByRole("button", { name: "More about Note (optional)" }).click();
+      await expect(confirm.getByRole("button", { name: /^More about/ })).toHaveCount(0);
       await expect(confirm.getByText("Your name and today's date are recorded with the confirmation and shown in the list.")).toBeVisible();
+      await expect(confirm.getByRole("button", { name: "Confirm", exact: true })).toHaveAccessibleDescription("Your name and today's date are recorded with the confirmation and shown in the list.");
     });
   });
 }
@@ -206,24 +207,31 @@ test.describe("on a phone, the text at 125 %", () => {
     await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
     await signIn(page, "it");
     await openFromMenu(page, "conversations");
-    const filters = page.getByRole("button", { name: "Filtri" });
+    const filters = page.getByRole("button", { name: "Filtri", exact: true });
     const period = page.getByRole("combobox", { name: "Ultima attività" });
     await expect(filters).toHaveAttribute("aria-expanded", "false");
     await expect(period).toBeHidden();
     await expect(page.getByRole("combobox", { name: "Sito" })).toBeHidden();
-    // The search's placeholder whole: with the text this large, the button goes under the search, at its start.
+    // The search's placeholder whole, with the icon button beside it on its line.
     const search = page.getByRole("searchbox");
     expect(
       await search.evaluate((input) => {
+        // Measured as the page draws it: a canvas may measure with a fallback font, wider than the theme's.
         const style = getComputedStyle(input);
-        const context = document.createElement("canvas").getContext("2d");
-        context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-        return context.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const probe = document.createElement("span");
+        probe.textContent = input.placeholder;
+        Object.assign(probe.style, { font: style.font, letterSpacing: style.letterSpacing, position: "absolute", whiteSpace: "pre", visibility: "hidden" });
+        document.body.append(probe);
+        const width = probe.getBoundingClientRect().width;
+        probe.remove();
+        // Within the content box (an input's clientWidth already leaves out its padding in Chromium).
+        const edges = ["borderLeftWidth", "borderRightWidth", "paddingLeft", "paddingRight"].reduce((sum, k) => sum + parseFloat(style[k]), 0);
+        return width <= input.getBoundingClientRect().width - edges;
       }),
     ).toBe(true);
     const [box, button] = await Promise.all([search.boundingBox(), filters.boundingBox()]);
-    expect(button.y).toBeGreaterThanOrEqual(box.y + box.height);
-    expect(Math.abs(button.x - box.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.y + box.height / 2 - (button.y + button.height / 2))).toBeLessThanOrEqual(2);
+    expect(button.x).toBeGreaterThan(box.x + box.width);
     await filters.click();
     await expect(filters).toHaveAttribute("aria-expanded", "true");
     for (const name of ["Sito", "Assistente", "Ultima attività"]) await expect(page.getByRole("combobox", { name })).toBeVisible();
@@ -255,9 +263,8 @@ test.describe("on a phone, the text at 125 %", () => {
     await last.scrollIntoViewIfNeeded();
     const [footer, hint] = await Promise.all([sets.locator('[data-slot="dialog-footer"]').boundingBox(), last.boundingBox()]);
     expect(hint.y + hint.height).toBeLessThanOrEqual(footer.y);
-    // Four lines of description: from the start of each line, the title with it; a short one stays centred.
+    // The title and the description read from the start of each line, as in every dialog (never centred).
     const header = sets.locator('[data-slot="dialog-header"]');
-    await expect(header).toHaveAttribute("data-long", "");
     expect(await header.evaluate((h) => getComputedStyle(h).textAlign)).toBe("start");
   });
 });
