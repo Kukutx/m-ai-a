@@ -9,6 +9,35 @@ import { preview } from "./preview.js";
 test.beforeEach(() => clearSignInLimits(preview.database));
 
 const key = () => seed(preview.state).adminKey;
+const PW = "a quiet bookshelf in the corner";
+const admin = (request, method, path, data) => request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${key()}` }, data });
+
+/** A new person with this role and a password (no second factor); their e-mail. */
+async function person(request, baseURL, role) {
+  const email = `${role}-frame-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+  const res = await admin(request, "POST", "/users", { email, name: "Anna Rossi", role });
+  expect(res.status(), await res.text()).toBe(201);
+  const link = await (await admin(request, "POST", `/users/${(await res.json()).id}/password-link`, { purpose: "invite", send: false })).json();
+  const token = new URL(link.url.replace("#/set-password", "set-password")).searchParams.get("token");
+  const set = await request.post("/auth/password-link", { headers: { origin: baseURL }, data: { token, password: PW } });
+  expect(set.status(), await set.text()).toBe(200);
+  return email;
+}
+
+/** Signs in with e-mail and password on the sign-in shown at `path`. */
+async function signInWithPassword(page, path, email) {
+  await page.goto(path);
+  await page.locator("#signin-email").fill(email);
+  await page.locator("#signin-password").fill(PW);
+  await page.locator("#signin-password").press("Enter");
+}
+
+/** Moves inside the console to `path`, as a link in a page would (the address bar would load the page again). */
+const moveTo = (page, path) =>
+  page.evaluate((to) => {
+    history.pushState(history.state, "", to);
+    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  }, path);
 
 /** Signs in with the seeded admin key on the sign-in shown at `path`, and waits for the page's own title. */
 async function signIn(page, path, title) {
@@ -61,10 +90,10 @@ test.describe("laptop", () => {
     await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
     await signIn(page, "/console/overview", "Panoramica");
     await page.addStyleTag({ content: TEXT_SPACING });
-    const menu = page.getByRole("complementary", { name: "Menu principale" });
+    const menu = page.getByRole("navigation", { name: "Pagine" });
     // Every closed group opened, so each entry is measured.
     for (const fold of await menu.locator("[aria-expanded='false']").all()) await fold.click();
-    const links = menu.getByRole("navigation", { name: "Pagine" }).getByRole("link");
+    const links = menu.getByRole("link");
     expect(await links.count()).toBeGreaterThan(10);
     const cut = await links.evaluateAll((els) =>
       els
@@ -103,6 +132,43 @@ test.describe("laptop", () => {
   });
 });
 
+test.describe("menu by role", () => {
+  test.use({ viewport: { width: 1366, height: 768 }, colorScheme: "light" });
+
+  test("an operator's menu holds only their work, and a page left out still opens from its address", async ({ page, request, baseURL }) => {
+    const email = await person(request, baseURL, "agent");
+    await signInWithPassword(page, "/console/conversations", email);
+    await expect(page.getByRole("heading", { level: 1, name: "Conversations" })).toBeVisible();
+    const pages = page.getByRole("navigation", { name: "Pages" });
+    await expect(pages.getByRole("link")).toHaveText(["Inbox", "Operator hours", "Conversations"]);
+    await expect(pages.getByRole("button", { name: "Advanced" })).toHaveCount(0);
+    // Rights are as before: Knowledge, read-only for them, opens from its address.
+    await moveTo(page, "/console/knowledge");
+    await expect(page.getByRole("heading", { level: 1, name: "Knowledge" })).toBeVisible();
+    await expect(pages.getByRole("link", { name: "Knowledge" })).toHaveCount(0);
+  });
+
+  test("an owner's technical pages are under «Avanzate», closed until opened, open while one of them is shown", async ({ page }) => {
+    await signIn(page, "/console/overview", "Overview");
+    const pages = page.getByRole("navigation", { name: "Pages" });
+    const fold = pages.getByRole("button", { name: "Advanced" });
+    await expect(fold).toHaveAttribute("aria-expanded", "false");
+    await expect(pages.getByRole("link", { name: "AI models" })).toBeHidden();
+    // Everyday pages lead; the fold is the last group.
+    await expect(pages.getByRole("link", { name: "Knowledge" })).toBeVisible();
+    await fold.click();
+    await expect(fold).toHaveAttribute("aria-expanded", "true");
+    const advanced = pages.getByRole("list", { name: "Advanced" });
+    await expect(advanced.getByRole("link")).toHaveText(["AI models", "Actions", "Playbooks", "MCP servers", "Quality tests", "Webhooks"]);
+    // Closed again by the person, it opens by itself once one of its pages is the current one.
+    await fold.click();
+    await expect(advanced).toBeHidden();
+    await moveTo(page, "/console/webhooks");
+    await expect(fold).toHaveAttribute("aria-expanded", "true");
+    await expect(advanced.getByRole("link", { name: "Webhooks" })).toHaveAttribute("aria-current", "page");
+  });
+});
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: "light" });
 
@@ -117,6 +183,27 @@ test.describe("phone", () => {
     // Escape gives the focus back to the button that opened it.
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Open the menu" })).toBeFocused();
+  });
+
+  test("with the text at 125 %, the menu fits the phone: every entry whole, a finger's height, nothing sideways", async ({ page }) => {
+    // The browser's own text size (Chrome: Settings, Appearance, Font size), as a person sets it.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
+    await signIn(page, "/console/usage", "Consumi");
+    await page.getByRole("button", { name: "Apri il menu" }).click();
+    const menu = page.getByRole("dialog", { name: "Menu" });
+    await menu.getByRole("button", { name: "Avanzate" }).click();
+    const sizes = await menu.locator("a[data-sidebar='menu-button'], button[aria-expanded]").evaluateAll((els) =>
+      els.map((el) => {
+        const label = el.querySelector("span") ?? el;
+        return { text: el.textContent, height: el.getBoundingClientRect().height, cut: label.scrollWidth > label.clientWidth + 1 || el.scrollWidth > el.clientWidth + 1 };
+      }),
+    );
+    expect(sizes.length).toBeGreaterThan(10);
+    expect(sizes.filter((s) => s.cut || s.height < 44)).toEqual([]);
+    const sideways = await page.evaluate(() => document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth);
+    expect(sideways).toBeLessThanOrEqual(0);
   });
 });
 

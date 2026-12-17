@@ -8,6 +8,7 @@
  */
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { useI18n } from "@m-ai-a/ui/i18n";
+import { SignInOverPage } from "./AuthLayout";
 import { SignIn } from "./SignIn";
 
 /**
@@ -61,7 +62,9 @@ export function SignInAgain() {
       <DialogContent ref={inertOthers} size="screen" showCloseButton={false} onEscapeKeyDown={(e) => e.preventDefault()}>
         <DialogTitle className="sr-only">{t("Sign in again")}</DialogTitle>
         <DialogDescription className="sr-only">{t("Your session ended. Sign in again to go on: what you typed is kept.")}</DialogDescription>
-        <SignIn ended kept />
+        <SignInOverPage>
+          <SignIn ended kept />
+        </SignInOverPage>
       </DialogContent>
     </Dialog>
   );

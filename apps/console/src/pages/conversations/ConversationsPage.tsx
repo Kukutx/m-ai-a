@@ -128,7 +128,8 @@ export function ConversationsPage() {
             </Button>
             {c.handoffRequestedAt ? <Badge variant={c.handoffEnded === "cancelled" ? "neutral" : "warning"}>{endedText(t, c) ?? t("Handoff requested")}</Badge> : null}
           </div>
-          <p className="truncate text-sm text-muted-foreground" dir="ltr" title={c.subjectId}>
+          {/* The visitor's id whole, on as many lines as it needs: told apart from another by its end as often as its start. */}
+          <p className="text-sm wrap-anywhere text-muted-foreground" dir="ltr">
             {SUBJECT_KINDS[c.subjectKind] ? t(SUBJECT_KINDS[c.subjectKind]!) : c.subjectKind} · <span className="font-mono">{c.subjectId}</span>
           </p>
         </div>

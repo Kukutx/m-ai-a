@@ -68,6 +68,18 @@
   outline: var(--focus-width) solid var(--ring);
   outline-offset: var(--focus-offset);
 }
+/* A Windows contrast theme (forced colours) drops the box-shadow rings that fields and the side menu's entries draw
+   on focus, and repaints their borders: an outline in the system's highlight colour shows the focus there instead. */
+@media (forced-colors: active) {
+  :is(input, textarea, select, [data-sidebar="menu-button"]):focus-visible {
+    outline: var(--focus-width) solid Highlight;
+    outline-offset: var(--focus-offset);
+  }
+  /* Inside, as the menu's scrolling list would clip it at its edges. */
+  [data-sidebar="menu-button"]:focus-visible {
+    outline-offset: calc(var(--focus-width) * -1);
+  }
+}
 /* Inside menus and lists that clip their overflow. */
 :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"]):focus-visible {
   outline-offset: calc(var(--focus-width) * -1);

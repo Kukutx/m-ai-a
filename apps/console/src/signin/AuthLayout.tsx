@@ -29,6 +29,13 @@ import { SupportLine } from "../shell/SupportLine";
  */
 export type SignInLook = Omit<SignInBrand, "page" | "theme"> & { page?: Partial<SignInPage>; theme?: string | null };
 
+/**
+ * The landmark of the step's card: the page's `main`, or a `section` when the sign-in covers the console's own pages
+ * (SignInAgain), whose page already has its main.
+ */
+const CardLandmark = React.createContext<"main" | "section">("main");
+export const SignInOverPage = ({ children }: { children: React.ReactNode }) => <CardLandmark.Provider value="section">{children}</CardLandmark.Provider>;
+
 /** The gallery's stand-in for the server's brand, to show every step with or without the installation's images. */
 const Preview = React.createContext<{ brand: SignInLook; returning: boolean } | null>(null);
 export const SignInPreview = Preview.Provider;
@@ -135,6 +142,7 @@ export function AuthLayout({ title, description, back, icon, tone = "brand", bub
   const mascot = page.mascot && !mascotMissing ? page.mascot : null;
   const returning = preview ? preview.returning : returningHere();
 
+  const Card = React.useContext(CardLandmark);
   const titleId = React.useId();
   const titleRef = React.useRef<HTMLHeadingElement>(null);
   // Each step moves focus to its title, so a screen reader hears where it is, unless the step put it in its field
@@ -218,7 +226,7 @@ export function AuthLayout({ title, description, back, icon, tone = "brand", bub
         ) : null}
       </header>
 
-      <section
+      <Card
         aria-labelledby={titleId}
         className="relative -mt-4.5 flex flex-col items-center rounded-t-2xl bg-card px-5.5 pt-7.5 pb-8.5 shadow-sm md:col-start-2 md:row-span-2 md:row-start-1 md:mt-0 md:rounded-2xl md:px-9.5 md:pt-10 md:pb-7 md:shadow-xl xl:row-span-1"
       >
@@ -257,7 +265,7 @@ export function AuthLayout({ title, description, back, icon, tone = "brand", bub
             <PrefsMenu look="field" />
           </div>
         </footer>
-      </section>
+      </Card>
 
       {mascot ? (
         <div

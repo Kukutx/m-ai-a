@@ -1,7 +1,8 @@
 /**
  * The frame of every page: the menu by category (a side bar on a computer, a drawer on a phone, opened from a bar
  * at the top), the organisation's mark, the account menu at the foot. Built from shadcn's Sidebar. Each page says
- * where it is above its own title (PageHeading).
+ * where it is above its own title (PageHeading). The menu shows what the person's role works on, the technical pages
+ * under «Avanzate» (menu.ts).
  */
 import * as React from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
@@ -35,14 +36,15 @@ import {
 } from "@m-ai-a/ui/components/sidebar";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
-import { ChevronsUpDown, KeyRound, LogOut, UserRound } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, KeyRound, LogOut, UserRound } from "lucide-react";
 import { brandLogos, brandName, useTabIcon } from "../brand";
 import { useThemeChoice } from "../prefs";
 import { useSession } from "../session/session";
 import { BrandMark } from "../signin/AuthLayout";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
-import { GROUPS, currentPageId } from "./nav";
+import { menuFor, type MenuGroup } from "./menu";
+import { currentPageId } from "./nav";
 
 const ROLE: Record<Me["role"], string> = {
   owner: msg("Owner"),
@@ -135,12 +137,32 @@ function PhoneBar({ me }: { me: Me }) {
   );
 }
 
+/** Whether «Avanzate» was left open in this browser (closed until the person opens it). */
+const ADVANCED_KEY = "m-ai-a-console-advanced";
+function useAdvancedOpen(): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = React.useState(() => {
+    try {
+      return localStorage.getItem(ADVANCED_KEY) === "open";
+    } catch {
+      return false;
+    }
+  });
+  const choose = React.useCallback((next: boolean) => {
+    setOpen(next);
+    try {
+      if (next) localStorage.setItem(ADVANCED_KEY, "open");
+      else localStorage.removeItem(ADVANCED_KEY);
+    } catch {}
+  }, []);
+  return [open, choose];
+}
+
 function AppSidebar({ me }: { me: Me }) {
   const { t } = useI18n();
   const { can } = useSession();
-  const { setOpenMobile } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const current = currentPageId(pathname);
+  const groups = menuFor(me.role, can);
 
   return (
     <Sidebar aria-label={t("Main menu")}>
@@ -151,41 +173,91 @@ function AppSidebar({ me }: { me: Me }) {
       </SidebarHeader>
       <SidebarContent>
         <nav aria-label={t("Pages")}>
-          {GROUPS.map((group) => {
-            const pages = group.pages.filter((p) => can(p.perm));
-            if (!pages.length) return null;
-            return (
-              <SidebarGroup key={group.label ?? "home"}>
-                {group.label ? <SidebarGroupLabel>{t(group.label)}</SidebarGroupLabel> : null}
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {pages.map((p) => (
-                      <SidebarMenuItem key={p.id}>
-                        <SidebarMenuButton asChild isActive={current === p.id}>
-                          <Link
-                            to="/$pageId"
-                            params={{ pageId: p.id }}
-                            aria-current={current === p.id ? "page" : undefined}
-                            ref={current === p.id ? showActive : undefined}
-                            onClick={() => setOpenMobile(false)}
-                          >
-                            <p.icon aria-hidden="true" />
-                            <span>{t(p.title)}</span>
-                          </Link>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            );
-          })}
+          {groups.map((group) => (group.advanced ? <AdvancedGroup key="advanced" group={group} current={current} /> : <MenuSection key={group.label ?? "home"} group={group} current={current} />))}
         </nav>
       </SidebarContent>
       <SidebarFooter>
         <AccountMenu me={me} />
       </SidebarFooter>
     </Sidebar>
+  );
+}
+
+/** A group of the menu: its title names its list, so a screen reader moving by list hears the group. */
+function MenuSection({ group, current }: { group: MenuGroup; current: string }) {
+  const { t } = useI18n();
+  const titleId = React.useId();
+  return (
+    <SidebarGroup>
+      {group.label ? <SidebarGroupLabel id={titleId}>{t(group.label)}</SidebarGroupLabel> : null}
+      <SidebarGroupContent>
+        <MenuList pages={group.pages} current={current} labelledBy={group.label ? titleId : undefined} />
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
+
+/**
+ * «Avanzate»: the technical pages, closed until the person opens it (and then as they left it, in this browser).
+ * It opens by itself when one of its pages becomes the current one, so the current entry is in sight.
+ */
+function AdvancedGroup({ group, current }: { group: MenuGroup; current: string }) {
+  const { t } = useI18n();
+  const [stored, store] = useAdvancedOpen();
+  const holdsCurrent = group.pages.some((p) => p.id === current);
+  const [open, setOpen] = React.useState(stored || holdsCurrent);
+  React.useEffect(() => {
+    if (holdsCurrent) setOpen(true);
+  }, [holdsCurrent]);
+  const buttonId = React.useId();
+  const listId = React.useId();
+  return (
+    <SidebarGroup>
+      <SidebarGroupLabel asChild>
+        <button
+          id={buttonId}
+          type="button"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => {
+            setOpen(!open);
+            store(!open);
+          }}
+          className="w-full cursor-pointer justify-between gap-2 text-left hover:text-sidebar-accent-foreground pointer-coarse:min-h-(--target-touch) pointer-coarse:items-center pointer-coarse:pt-1.5"
+        >
+          <span>{t(group.label!)}</span>
+          <ChevronRight aria-hidden="true" className={`transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`} />
+        </button>
+      </SidebarGroupLabel>
+      <SidebarGroupContent id={listId} hidden={!open}>
+        <MenuList pages={group.pages} current={current} labelledBy={buttonId} />
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
+
+function MenuList({ pages, current, labelledBy }: { pages: MenuGroup["pages"]; current: string; labelledBy?: string }) {
+  const { t } = useI18n();
+  const { setOpenMobile } = useSidebar();
+  return (
+    <SidebarMenu aria-labelledby={labelledBy}>
+      {pages.map((p) => (
+        <SidebarMenuItem key={p.id}>
+          <SidebarMenuButton asChild isActive={current === p.id}>
+            <Link
+              to="/$pageId"
+              params={{ pageId: p.id }}
+              aria-current={current === p.id ? "page" : undefined}
+              ref={current === p.id ? showActive : undefined}
+              onClick={() => setOpenMobile(false)}
+            >
+              <p.icon aria-hidden="true" />
+              <span>{t(p.title)}</span>
+            </Link>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      ))}
+    </SidebarMenu>
   );
 }
 
