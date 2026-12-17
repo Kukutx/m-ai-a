@@ -7,7 +7,6 @@
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { SOURCE_DESCRIPTION_MAX, SOURCE_MAX_PAGES, type KnowledgeSource } from "@m-ai-a/protocol";
-import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
@@ -15,12 +14,13 @@ import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Info } from "lucide-react";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords } from "../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { useKnowledgeRights } from "./rights";
+import { HelpLine } from "./HelpLine";
+import { ANSWERS_FIRST } from "./answers/words";
 import { Advanced, FORM_STACK, FormRow, Note } from "../../shell/form";
 import { AreaField, fieldId, focusRefused, labelsIn, refusedOf, SelectField, TextField, type Refused } from "../../shell/formFields";
 import { ApiAdvanced, ApiSettings, FeedAdvanced, FeedSettings, isBasicPath } from "./SourceSettings";
@@ -132,13 +132,18 @@ export function SourceDialog({
   };
 
   const close = () => guard.leave(onClose);
-  const typeHints: Partial<Record<SourceType, string>> = {
-    manual: t("Upload files or push documents through the API after adding the source."),
-    answers: t("Questions with the answer your team checked. Assistants follow them over other sources."),
-    api: t("The address of a JSON API (GET). Each item of the list it returns becomes a document; items removed from the API are removed here at the next sync."),
-    suggestions: t(
-      "The address of a JSON list of suggested questions, such as a portal's most searched pages. Its items are never searched: an assistant shows them under Suggested questions, Also show, when its sources answer them.",
-    ),
+  // What the kind chosen is, in one line under it; how it works behind «?» (docs/console-texts.md rules 2 and 3).
+  const typeHints: Partial<Record<SourceType, [string, string?]>> = {
+    manual: [t("Upload files or push documents through the API after adding the source.")],
+    answers: [t(ANSWERS_FIRST)],
+    api: [
+      t("Each item of a JSON list becomes a document."),
+      t("The address answers a GET request with JSON. Items removed from the API are removed here at the next sync."),
+    ],
+    suggestions: [
+      t("Questions offered to visitors, never searched."),
+      t("A JSON list, such as a portal's most searched pages. An assistant shows its items under Suggested questions, Also show, while its sources answer them."),
+    ],
   };
   const urlPlaceholder = api_ ? "https://example.com/api/v1/news" : feed ? "https://example.com/api/content-feed/v1/ricerche_popolari" : "https://example.com/help/";
   const urlHint: Partial<Record<SourceType, [string, string?]>> = {
@@ -167,21 +172,16 @@ export function SourceDialog({
                   onChange={(v) => setForm((f) => withType(f, v))}
                   options={SOURCE_TYPES.map(([v, l]) => [v, t(l), readsWithHeaders(v) && !rights.editApi] as const)}
                   aria-describedby={rights.editApi ? undefined : "source-api-note"}
+                  hint={typeHints[type]?.[0]}
+                  more={typeHints[type]?.[1]}
                   refused={refused}
                 />
               )}
               {editing || rights.editApi ? null : (
-                <p id="source-api-note" className="text-sm text-muted-foreground">
-                  {t("API (JSON) sources keep the credentials of another service, which the server then calls: only the Owner and Admin roles can add, change or test them.")}{" "}
-                  {t("The same holds for feeds of suggested questions, whose items every visitor sees.")}
-                </p>
+                <HelpLine id="source-api-note" more={t("They keep the credentials of another service, which the server then calls, and every visitor sees a feed's items.")}>
+                  {t("API sources and feeds: only Owners and Admins can add or test them.")}
+                </HelpLine>
               )}
-              {!editing && typeHints[type] ? (
-                <Alert>
-                  <Info />
-                  <AlertDescription>{typeHints[type]}</AlertDescription>
-                </Alert>
-              ) : null}
               {pushed ? null : (
                 <TextField
                   form={FORM}

@@ -11,13 +11,14 @@ import type { ApiSourceTestResult, KnowledgeSource, SuggestionFeedTestResult } f
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Badge, BadgeDot } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
-import { FieldDescription, FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
+import { FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle } from "lucide-react";
 import { api, ApiError } from "../../session/api";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
+import { HelpLine } from "./HelpLine";
 import { FORM_STACK, FormRow } from "../../shell/form";
 import { AreaField, SelectField, TextField, type Refused } from "../../shell/formFields";
 import { apiValue, feedValue, parseHeaders, type ApiForm, type FeedForm, type Pagination } from "./sourceForm";
@@ -122,10 +123,10 @@ function HeadersField({ form, path, value, onChange, names, unreadable, wrong, e
         ) : names?.length ? (
           t("Configured: {0}. Leave empty to keep them.", names.join(", "))
         ) : (
-          t("A JSON object, stored encrypted and never shown again: for example an API key or bearer token.")
+          t("For an API key or token: stored encrypted, never shown again.")
         )
       }
-      more={names?.length && !unreadable ? t("A JSON object, stored encrypted and never shown again: for example an API key or bearer token.") : undefined}
+      more={t("A JSON object of texts, sent with each request (GET). Stored encrypted and never shown again: to change them, write them all again.")}
       refused={marked}
     />
   );
@@ -148,7 +149,6 @@ export function ApiSettings({ form, value: a, onChange, source, currentUrl, head
   return (
     <FieldSet className={FORM_STACK}>
       <FieldLegend>{t("API settings")}</FieldLegend>
-      <FieldDescription>{t("Only GET requests are supported. Put the authentication (API key, bearer token) in the headers.")}</FieldDescription>
       <HeadersField
         form={form}
         path={f("headers")}
@@ -244,7 +244,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
           placeholder="id"
           value={a.id}
           onChange={(id) => set({ id })}
-          hint={t("A stable key of each item. Without it, title and date identify the item.")}
+          hint={t("A stable key of each item. Empty: title and date.")}
           refused={refused}
         />
         <TextField form={form} path={f("fields.url")} label={t("URL field (optional)")} spellCheck={false} placeholder="link" value={a.url} onChange={(url) => set({ url })} refused={refused} />
@@ -286,7 +286,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
         placeholder="https://www.example.com/events"
         value={a.eventsUrl}
         onChange={(eventsUrl) => set({ eventsUrl })}
-        hint={t("The site's page that lists all events: the assistant gives it when a period has more events than it lists.")}
+        hint={t("The assistant gives it when a period has more events than it lists.")}
         refused={refused}
       />
       <FormRow whole={dateOrders.map(([, l]) => l)}>
@@ -410,9 +410,9 @@ export function FeedSettings({ form, value: fd, onChange, source, currentUrl, he
   return (
     <FieldSet className={FORM_STACK}>
       <FieldLegend>{t("Feed settings")}</FieldLegend>
-      <FieldDescription>
-        {t("At most 100 items are read, by rank. An item shows only while the assistant's sources answer it. A feed that fails or answers an empty list keeps its last items for 7 days.")}
-      </FieldDescription>
+      <HelpLine id="feed-settings-about" helpName={t("Feed settings")} more={t("An item shows only while the assistant's sources answer it. A feed that fails or returns an empty list keeps its last items for 7 days.")}>
+        {t("At most 100 items are read, by rank.")}
+      </HelpLine>
       <HeadersField
         form={form}
         path={f("headers")}
