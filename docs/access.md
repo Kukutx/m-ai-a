@@ -65,6 +65,9 @@ Options:
 
 - **Allowed e-mail domains**: only these domains may sign in.
 - **Create accounts on first sign-in**: off by default (invited people only). When on, anyone from an allowed domain gets an account with the chosen role (never `owner`).
+- **The provider never marks e-mail addresses as verified** (`providerOmitsEmailVerified`, 1.0.55): off by default. A first sign-in links an invitation, or creates an account, only through an address the provider says is verified: `email_verified`, or Microsoft Entra ID's optional `xms_edov` claim (add it, with `email`, to the ID token's optional claims). Tick it only for a provider that never says it: its addresses then count as verified when it says nothing, and one it says is not verified never does. People already linked sign in by issuer and subject either way.
+
+A sign-in finishes only with the single sign-on settings it started with: saved again in the meantime, it starts over. The provider's answer is taken only from the provider the sign-in was sent to (its `iss`, RFC 9207, checked when sent, and required from a provider whose discovery document says it always sends one).
 
 **Require multi-factor authentication at your identity provider.** The console asks for no second factor after single sign-on: it relies on the provider, as for every other application your staff use through it. This is the default; whether the console should also check how the provider signed the person in (`amr`) is open for the product owner to decide.
 
