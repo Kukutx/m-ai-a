@@ -476,3 +476,26 @@ test("Tools and Edit clicked while the server is slow open one dialog, the one a
     await desk.remove();
   }
 });
+
+test("Tools on an MCP server deleted meanwhile says so in a plain notice, and the list goes on without it", async ({ page, request }) => {
+  const desk = await helpDesk(request);
+  let removed = false;
+  try {
+    await signIn(page);
+    await openPage(page, "mcp");
+    const row = page.getByRole("row", { name: /Help desk/ });
+    await expect(row).toHaveCount(1);
+    await desk.remove();
+    removed = true;
+    allowConsoleError(page, /status of 404 .*\/v1\/admin\/mcp-servers\/\w+\/tools$/);
+    await row.getByRole("button", { name: "Tools", exact: true }).click();
+    const said = page.getByRole("dialog", { name: "No longer available" });
+    await expect(said.locator(".notice")).toHaveText("The MCP server “Help desk” was deleted meanwhile.");
+    await expect(said.locator(".error, [role=alert]")).toHaveCount(0);
+    await said.getByRole("button", { name: "Close" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await expect(row).toHaveCount(0);
+  } finally {
+    if (!removed) await desk.remove();
+  }
+});

@@ -2,7 +2,7 @@
 // form read (a version restored from the history too), the server refuses one made from an older read (409 `changed`,
 // under the lock its save takes), and the console asks first, from that answer; an assistant's save sends only the
 // lists the person changed, and an item deleted meanwhile is named at its box.
-import { allowConsoleError, expect, openCategory, openPage, seed, signIn, test } from "./helpers.js";
+import { allowConsoleError, expect, openCategory, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const api = async (request, method, path, data) => {
   const res = await request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed().adminKey}` }, data });
@@ -471,6 +471,103 @@ for (const kind of [
     }
   });
 }
+
+/** A widget for the tests below, on the first assistant. */
+const newWidget = async (request, name) => {
+  const [first] = await api(request, "GET", "/assistants");
+  return (await api(request, "POST", "/widgets", { assistantId: first.id, name, allowedOrigins: ["https://shop.example"] })).widget;
+};
+
+test("a widget deleted meanwhile: Embed says so as Edit does, and the list goes on without it", async ({ page, request }) => {
+  const name = `Widget embed gone e2e ${tag()}`;
+  const widget = await newWidget(request, name);
+  let deleted = false;
+  try {
+    await signIn(page);
+    await openPage(page, "widgets");
+    const row = page.locator("tr", { hasText: name });
+    await expect(row).toHaveCount(1);
+    await api(request, "DELETE", `/widgets/${widget.id}`);
+    deleted = true;
+    allowConsoleError(page, /status of 404 .*\/v1\/admin\/widgets\/wgt_\w+\/snippet$/);
+    await row.getByRole("button", { name: "Embed" }).click();
+    await expectDeletedMeanwhile(page, `The widget “${name}” was deleted meanwhile.`);
+    await expect(row).toHaveCount(0);
+  } finally {
+    if (!deleted) await api(request, "DELETE", `/widgets/${widget.id}`);
+  }
+});
+
+// A site outside a person's sites answers 404 as if it did not exist (server: http/siteScope.ts). Limited to other
+// sites while the page is open, the person is not told that a widget still there was deleted.
+test("a widget no longer one of a viewer's sites: View says it was deleted or is no longer theirs, and the list goes on without it", async ({ page, request }) => {
+  const name = `Widget elsewhere e2e ${tag()}`;
+  const keptName = `Widget kept e2e ${tag()}`;
+  const [widget, kept] = [await newWidget(request, name), await newWidget(request, keptName)];
+  try {
+    const viewer = await signInAs(page, "viewer");
+    await openPage(page, "widgets");
+    const row = page.locator("tr", { hasText: name });
+    await expect(row).toHaveCount(1);
+    await api(request, "PATCH", `/users/${viewer}`, { widgetScope: [kept.id] });
+    allowConsoleError(page, /status of 404 .*\/v1\/admin\/widgets\/wgt_\w+$/);
+    await row.getByRole("button", { name: "View" }).click();
+    await expectDeletedMeanwhile(page, `The widget “${name}” is no longer available to you: it was deleted, or it is no longer one of your sites.`);
+    await expect(row).toHaveCount(0);
+    await expect(page.locator("tr", { hasText: keptName })).toHaveCount(1);
+  } finally {
+    await api(request, "DELETE", `/widgets/${widget.id}`);
+    await api(request, "DELETE", `/widgets/${kept.id}`);
+  }
+});
+
+test("leaving the page while the notice of an item deleted meanwhile is open: the next page is drawn once", async ({ page, request }) => {
+  const x = await api(request, "POST", "/playbooks", { name: `left-${tag()}`, title: `Playbook left e2e ${tag()}`, description: "When the e2e test needs it.", instructions: "1. Do this." });
+  let deleted = false;
+  try {
+    await signIn(page);
+    await openPage(page, "actions");
+    await openPage(page, "playbooks");
+    const row = page.locator("tr", { hasText: x.title });
+    await expect(row).toHaveCount(1);
+    await api(request, "DELETE", `/playbooks/${x.id}`);
+    deleted = true;
+    allowConsoleError(page, /status of 404 .*\/v1\/admin\/playbooks\/\w+$/);
+    await row.getByRole("button", { name: "Edit" }).click();
+    await expect(page.getByRole("dialog", { name: "No longer available" })).toBeVisible();
+    const reads = [];
+    page.on("request", (r) => r.method() === "GET" && new URL(r.url()).pathname === "/v1/admin/actions" && reads.push(r.url()));
+    // Back, with the notice open: it closes with the page it belonged to.
+    await page.goBack();
+    await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", /^#\/actions(?:[/?]|$)/);
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    // Drawn again by the notice as well, the page would read its list a second time right after.
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(reads).toHaveLength(1);
+  } finally {
+    if (!deleted) await api(request, "DELETE", `/playbooks/${x.id}`);
+  }
+});
+
+test("Delete on a playbook someone else already deleted: the row goes, without an error", async ({ page, request }) => {
+  const x = await api(request, "POST", "/playbooks", { name: `twice-${tag()}`, title: `Playbook twice e2e ${tag()}`, description: "When the e2e test needs it.", instructions: "1. Do this." });
+  let deleted = false;
+  try {
+    await signIn(page);
+    await openPage(page, "playbooks");
+    const row = page.locator("tr", { hasText: x.title });
+    await expect(row).toHaveCount(1);
+    await api(request, "DELETE", `/playbooks/${x.id}`);
+    deleted = true;
+    allowConsoleError(page, /status of 404 .*\/v1\/admin\/playbooks\/\w+$/);
+    await row.getByRole("button", { name: "Delete" }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Delete" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await expect(row).toHaveCount(0);
+  } finally {
+    if (!deleted) await api(request, "DELETE", `/playbooks/${x.id}`);
+  }
+});
 
 test("a read that fails for another reason (a server error) still says something went wrong, and the item stays listed", async ({ page, request }) => {
   const x = await api(request, "POST", "/playbooks", { name: `fail-${tag()}`, title: `Playbook failing e2e ${tag()}`, description: "When the e2e test needs it.", instructions: "1. Do this." });

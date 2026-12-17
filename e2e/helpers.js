@@ -108,7 +108,7 @@ export async function signIn(page, { lang = "en" } = {}) {
 
 /**
  * Opens the console signed in as a new console user with this role: the user is invited with the admin
- * key, and a session is opened for them in the test database (as single sign-on would).
+ * key, and a session is opened for them in the test database (as single sign-on would). Returns their id.
  */
 export async function signInAs(page, role, { lang = "en" } = {}) {
   const email = `${role}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
@@ -131,6 +131,7 @@ export async function signInAs(page, role, { lang = "en" } = {}) {
   }, [lang, token]);
   await page.goto("/admin/");
   await expect(title(page)).toBeVisible();
+  return id;
 }
 
 /** The heading of the page on screen (the next page is built off screen while it loads). */

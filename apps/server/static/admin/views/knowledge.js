@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, safely, savedMeanwhile, technicalDetails, accessChooser, showHint, helpLine, formActions, ask } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, safely, savedMeanwhile, technicalDetails, accessChooser, showHint, helpLine, formActions, ask } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { answersDialog } from "./answers.js";
@@ -88,7 +88,7 @@ export async function knowledge(main) {
                           text: tx("Delete"),
                           onclick: safely(async () => {
                             if (!(await confirmAction(ask(tx("Delete \"{0}\" and all its documents?"), s.name), tx("Delete")))) return;
-                            await api("DELETE", `/sources/${s.id}`);
+                            await deleteItem(`/sources/${s.id}`);
                             route();
                           }),
                         })
@@ -597,9 +597,10 @@ function sourceForm(done) {
     : h(
         "p",
         { id: "source-api-note", class: "muted small", style: "margin:0" },
-        tx("API (JSON) sources keep the credentials of another service, which the server then calls: only the Owner and Admin roles can add, change or test them."),
-        " ",
-        tx("The same holds for feeds of suggested questions, whose items every visitor sees."),
+        sentences(
+          tx("API (JSON) sources keep the credentials of another service, which the server then calls: only the Owner and Admin roles can add, change or test them."),
+          tx("The same holds for feeds of suggested questions, whose items every visitor sees."),
+        ),
       );
   if (apiNote) f.type.setAttribute("aria-describedby", apiNote.id);
   const apiBox = apiSettings(null, () => f.url.value.trim());
@@ -1184,7 +1185,7 @@ async function documentsDialog(s) {
                   d.title,
                 );
                 if (!(await confirmAction(question, tx("Delete")))) return;
-                await api("DELETE", `/sources/${s.id}/documents/${d.id}`);
+                await deleteItem(`/sources/${s.id}/documents/${d.id}`);
                 await load(true);
               }),
             }),

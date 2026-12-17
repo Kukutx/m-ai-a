@@ -5,7 +5,7 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
@@ -346,7 +346,15 @@ export async function channels(main) {
   const forms = { opening: false };
   const edit = (w, at = null) => opener(async (e, signal) => {
     // As saved now: another administrator may have changed it since the page loaded, or deleted it (see readItem).
-    const [now, conn, assistantsNow] = await Promise.all([readItem(`/widgets/${w.id}`, tx("The channel “{0}” was deleted meanwhile.", w.name)), api("GET", `/widgets/${w.id}/channel`).catch(() => null), api("GET", "/assistants")]);
+    const [now, conn, assistantsNow] = await Promise.all([
+      readItem(
+        `/widgets/${w.id}`,
+        tx("The channel “{0}” was deleted meanwhile.", w.name),
+        tx("The channel “{0}” is no longer available to you: it was deleted, or it is no longer one of your sites.", w.name),
+      ),
+      api("GET", `/widgets/${w.id}/channel`).catch(() => null),
+      api("GET", "/assistants"),
+    ]);
     if (!signal.aborted) connectionForm(now, conn, assistantsNow, adapters.items, at);
   }, forms);
   // main is a plain element: its append would print a missing part as "null".
@@ -398,7 +406,7 @@ export async function channels(main) {
                             text: tx("Delete"),
                             onclick: safely(async () => {
                               if (!(await confirmAction(ask(tx("Delete channel \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
-                              await api("DELETE", `/widgets/${w.id}`);
+                              await deleteItem(`/widgets/${w.id}`);
                               route();
                             }),
                           })

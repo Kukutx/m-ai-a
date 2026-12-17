@@ -1006,12 +1006,33 @@ export function showError(what) {
  */
 export class DeletedMeanwhile extends Error {}
 
-/** Reads one item for its dialog: a 404 (deleted meanwhile) throws DeletedMeanwhile with `gone`, the sentence naming it. */
-export async function readItem(path, gone) {
+/**
+ * Reads one item for its dialog: a 404 (deleted meanwhile) throws DeletedMeanwhile with `gone`, the sentence naming it.
+ * A site (a widget, a channel) also answers 404 to a person limited to some sites once it is no longer one of theirs
+ * (server: http/siteScope.ts). Its reads give `hidden`, which says both, for a person limited to some sites now: asked
+ * again, as their sites may have changed since the page loaded.
+ */
+export async function readItem(path, gone, hidden) {
   try {
     return await api("GET", path);
   } catch (err) {
-    throw err instanceof ApiError && err.status === 404 && err.code === "not_found" ? new DeletedMeanwhile(gone) : err;
+    if (!(err instanceof ApiError && err.status === 404 && err.code === "not_found")) throw err;
+    throw new DeletedMeanwhile(hidden && (await someSitesOnly()) ? hidden : gone);
+  }
+}
+/** Whether the person signed in is limited to some sites; not known (no answer), the words that say both. */
+const someSitesOnly = () => api("GET", "/me").then((me) => !!me?.widgetScope, () => true);
+
+/**
+ * Deletes one item of a list. One already gone (404: someone else deleted it meanwhile, or, for a person limited to some
+ * sites, it is no longer one of theirs) is done as well: the page is drawn again without it, as after any delete.
+ */
+export async function deleteItem(path) {
+  try {
+    return await api("DELETE", path);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404 && err.code === "not_found") return null;
+    throw err;
   }
 }
 

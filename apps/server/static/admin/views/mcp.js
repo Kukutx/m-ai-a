@@ -2,8 +2,9 @@
 import { allowed } from "../lib/auth.js";
 import { brandSlug } from "../lib/brand.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
+import { sentences } from "../lib/readiness.js";
 import { outboundProblem } from "./webhooks.js";
 
 /** Why connecting failed, in words (the API's code when it gives one); the server's own text folded away. */
@@ -112,7 +113,7 @@ export async function mcpServers(main) {
                           text: tx("Remove"),
                           onclick: safely(async () => {
                             if (!(await confirmAction(ask(tx("Remove MCP server \"{0}\"?"), x.title), tx("Remove")))) return;
-                            await api("DELETE", `/mcp-servers/${x.id}`);
+                            await deleteItem(`/mcp-servers/${x.id}`);
                             route();
                           }),
                         })
@@ -470,9 +471,10 @@ async function mcpTools(x, signal) {
         h(
           "p",
           { class: "muted" },
-          tx("The assistant uses a tool only once a person approves it, and the AI model reads the text that was approved. A tool the server adds or changes waits here until it is approved."),
-          " ",
-          tx("The title is what visitors see in the chat, also when they are asked to confirm."),
+          sentences(
+            tx("The assistant uses a tool only once a person approves it, and the AI model reads the text that was approved. A tool the server adds or changes waits here until it is approved."),
+            tx("The title is what visitors see in the chat, also when they are asked to confirm."),
+          ),
         ),
         r.approveBlocked === "person_only" ? h("p", { class: "notice", text: tx("Only a person signed in to the console as Owner or Admin can approve tools. With an admin key you can see them, not approve them.") }) : null,
         r.approveBlocked === "permission" ? h("p", { class: "notice", text: tx("Only an Owner or Admin can approve tools. With your role you can see them, not approve them.") }) : null,

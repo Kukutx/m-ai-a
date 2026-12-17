@@ -3,7 +3,7 @@ import { currentBrand, shadeForWhite } from "../lib/brand.js";
 import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { address, api, busySubmit, confirmAction, copyButton, errorNotice, field, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readItem, readOnly, safely, savedMeanwhile, showError, THEMES, helpLine, helpToggle, ask } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, field, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readItem, readOnly, safely, savedMeanwhile, showError, THEMES, helpLine, helpToggle, ask } from "../lib/ui.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
@@ -30,7 +30,7 @@ export async function widgets(main) {
   // them since this page loaded (an assistant made and chosen since then shows, so a save keeps it). Not once the
   // opener gave it up (the person left the page, say): the form belongs to the page it was asked on.
   const edit = async (w, signal, section = null) => {
-    const [now, assistantsNow] = await Promise.all([w && readItem(`/widgets/${w.id}`, tx("The widget “{0}” was deleted meanwhile.", w.name)), api("GET", "/assistants")]);
+    const [now, assistantsNow] = await Promise.all([w && readItem(`/widgets/${w.id}`, ...gone(w)), api("GET", "/assistants")]);
     if (!signal.aborted) return widgetForm(now, assistantsNow, () => route(), settings, section);
   };
   // From the pause dialog of a widget without a notice for every visitor: its form, on the Notice field.
@@ -93,7 +93,7 @@ export async function widgets(main) {
                           text: tx("Delete"),
                           onclick: safely(async () => {
                             if (!(await confirmAction(ask(tx("Delete widget \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
-                            await api("DELETE", `/widgets/${w.id}`);
+                            await deleteItem(`/widgets/${w.id}`);
                             route();
                           }),
                         })
@@ -370,9 +370,15 @@ export function secretBox(
   return box;
 }
 
+/** What a read of a widget deleted meanwhile, or no longer one of the person's sites, says (lib/ui.js readItem). */
+const gone = (w) => [
+  tx("The widget “{0}” was deleted meanwhile.", w.name),
+  tx("The widget “{0}” is no longer available to you: it was deleted, or it is no longer one of your sites.", w.name),
+];
+
 /** The widget's code and readiness, once read; not when `signal` (see opener) was aborted meanwhile. */
 async function showSnippet(w, signal) {
-  const { html } = await api("GET", `/widgets/${w.id}/snippet`);
+  const { html } = await readItem(`/widgets/${w.id}/snippet`, ...gone(w));
   if (signal?.aborted) return;
   modal(
     tx("Embed {0}", w.name),
