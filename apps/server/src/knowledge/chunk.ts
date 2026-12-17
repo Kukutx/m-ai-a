@@ -8,6 +8,9 @@ export interface Chunk {
  * of every document's hash and of what a sync's validators belong to (ingest.ts), so every document is chunked again
  * once, also those of sources that answer 304 Not Modified. 1: until 1.0.45 (not in the hash); 2: pre-release builds
  * of 1.0.46 only; 3: 1.0.46 (from 1.0.45 one rebuild either way; passages whose text is unchanged keep their vectors).
+ * Not raised for HEADING_MAX (1.0.55), on purpose: it changes only a page with a heading over 200 characters (the
+ * longest of a municipal portal's 3,342 passages has 197), so a rebuild of every document would buy nothing; such a
+ * page is cut the new way when it changes, and one whose heading made it fail was never stored, so it is read again.
  */
 export const CHUNKER_VERSION = 3;
 
@@ -28,6 +31,21 @@ const TARGET = 1100;
 const MAX = 1600;
 /** A piece shorter than this is not left as a passage of its own before a sentence that does not fit beside it. */
 const SHORT = 200;
+/**
+ * The most characters of one heading in a passage's heading path. Every passage of a section stores the path and its
+ * search text holds it, so an extreme heading (text marked up as one) was repeated in each, and one of more than a
+ * megabyte of words made the page fail to be stored (a search text's limit). A longer one is cut at a word, and its
+ * whole text is the first paragraph of its section, so none of its words is lost.
+ */
+export const HEADING_MAX = 200;
+
+/** A heading as it stands in paths: at most HEADING_MAX characters, cut at a space when there is one. */
+function shortHeading(text: string): string {
+  if (text.length <= HEADING_MAX) return text;
+  const cut = text.slice(0, HEADING_MAX - 1);
+  const space = cut.search(/\s\S*$/u);
+  return `${(space > HEADING_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
 
 interface Heading {
   level: number;
@@ -49,7 +67,11 @@ export function chunkText(text: string, title: string): Chunk[] {
   const heads: Heading[] = [];
   for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
     const h = /^(#{1,6})\s+(.*)$/.exec(line.trim());
-    if (h) heads.push({ level: h[1]!.length, text: h[2]!.trim(), body: [] });
+    if (h) {
+      const text = h[2]!.trim();
+      const short = shortHeading(text);
+      heads.push({ level: h[1]!.length, text: short, body: short === text ? [] : [text] });
+    }
     else (heads.at(-1)?.body ?? intro).push(line);
   }
   const parent = outline(heads);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunkText } from "../src/knowledge/chunk.js";
+import { chunkText, HEADING_MAX } from "../src/knowledge/chunk.js";
 import { extractPage } from "../src/knowledge/html.js";
 
 /** Markdown from heading lines: `["## A", "text", ...]`, one paragraph each. */
@@ -150,6 +150,43 @@ describe("chunkText on large documents", () => {
     chunkText(large, "T");
     expect(performance.now() - t).toBeLessThan(5000);
     expect(chunkText(doc(2), "T").map((c) => c.heading)).toEqual(["T › P0", "T › P0 › a0", "T › P0 › b0", "T › P1", "T › P1 › a1", "T › P1 › b1"]);
+  });
+});
+
+describe("chunkText on an extreme heading", () => {
+  it("keeps a heading of any length short in every path, and its words once in its section", () => {
+    // Text marked up as one heading, 120,000 different words (1.27 million characters): each passage under it stored
+    // the whole heading, and its search text passed the 1 MB limit of a search vector, so the page could not be stored.
+    const words = Array.from({ length: 120000 }, (_, i) => `parola${i.toString(36)}`);
+    const text = `# Pagina\n\n## ${words.join(" ")}\n\nIl testo della sezione.\n\n### Costi\n\nNessun costo.`;
+    const t = performance.now();
+    const chunks = chunkText(text, "Pagina");
+    expect(performance.now() - t).toBeLessThan(5000);
+    for (const c of chunks) {
+      expect(c.heading!.length).toBeLessThanOrEqual(3 * (HEADING_MAX + 3));
+      expect(c.content.length).toBeLessThanOrEqual(1600);
+    }
+    const head = chunks[0]!.heading!.split(" › ")[1]!;
+    expect(head.length).toBeLessThanOrEqual(HEADING_MAX);
+    expect(head).toMatch(/^parola0 parola1 .* parola[0-9a-z]+…$/);
+    expect(chunks.at(-1)).toEqual({ heading: `Pagina › ${head} › Costi`, content: "Nessun costo." });
+    // Every word is in the section's text, once.
+    const all = chunks.map((c) => c.content).join(" ").split(/\s+/);
+    const found = new Set(all);
+    expect(words.every((w) => found.has(w))).toBe(true);
+    expect(all.filter((w) => w === "parola0")).toHaveLength(1);
+  });
+
+  it("cuts a long heading at a word and keeps its text; leaves an ordinary one as it is", () => {
+    const long = `Art. 64 – ${"Sistema pubblico per la gestione delle identità digitali ".repeat(5).trim()}`;
+    expect(long.length).toBeGreaterThan(HEADING_MAX);
+    const [first] = chunkText(`## ${long}\n\nTesto.`, "Codice");
+    expect(first!.heading).toMatch(/^Art\. 64 – Sistema pubblico .* [a-zà]+…$/u);
+    expect(first!.heading!.length).toBeLessThanOrEqual(HEADING_MAX);
+    expect(long.startsWith(first!.heading!.slice(0, -1))).toBe(true);
+    expect(first!.content).toBe(`${long}\n\nTesto.`);
+    const ordinary = "Art. 64 – Sistema pubblico per la gestione delle identità digitali e modalità di accesso ai servizi in rete";
+    expect(chunkText(`## ${ordinary}\n\nTesto.`, "Codice")).toEqual([{ heading: ordinary, content: "Testo." }]);
   });
 });
 
