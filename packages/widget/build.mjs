@@ -360,9 +360,10 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // with under 1 KB over it): the redesign's visible changes after review, the AI notice in full on two lines, the name in the
 // header on two lines at most with room for one, the cancel button under the waiting text, notices
 // closer together and an answer's actions in view before one, Bootstrap Italia's blue for `institutional` without a site colour.
-// App 231.25 KB (2026-12-17, 1.0.54, with #208): the redesign's 230.25 KB and the 1 KB the line under an answer in the row
-// with its copy button added over 1.0.53's 225.5 KB.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 231.25 * 1024, look: 27.5 * 1024 };
+// App 231.5 KB (2026-12-17, 1.0.54, with #208; measured 231.3 KB, over 236,800 B and under 236,902 B, rounded up to the
+// next 256 B): the redesign's 230.25 KB, the 1 KB the line under an answer in the row with its copy button added over
+// 1.0.53's 225.5 KB, and the plain rule hiding earlier answers' buttons with the exception before a notice in @supports.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 231.5 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
