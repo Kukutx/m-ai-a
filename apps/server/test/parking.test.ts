@@ -21,7 +21,7 @@ import type { ChatTurn } from "../src/models/types.js";
 import { deleteTenant } from "../src/platform/tenants.js";
 import type { RunJob } from "../src/runs/executor.js";
 import { answerQuestion, bindingOf, closeQuestion, recordQuestion } from "../src/runs/inputs.js";
-import { PARKED_KEYS, RunParking, stepOf, withImages, withoutImages, type ParkedState, type Resumed } from "../src/runs/parking.js";
+import { NOT_PARKED, PARKED_KEYS, RunParking, stepOf, withImages, withoutImages, type ParkedState, type Resumed } from "../src/runs/parking.js";
 import { newTimings } from "../src/runs/timings.js";
 import { createServices } from "../src/services.js";
 
@@ -124,7 +124,6 @@ describe.skipIf(!DB)("parked runs (postgres)", () => {
       ],
       sources: [],
       confirm: false,
-      callId,
       quotesQuery: "cancel my order",
       earlierOnly: 0,
       access: ["public"],
@@ -135,11 +134,12 @@ describe.skipIf(!DB)("parked runs (postgres)", () => {
     };
     const timings = { ...newTimings(), queueMs: 5 };
     expect(
-      await A.park({ runId, tenantId, messageId: m.id, state, total: { inputTokens: 30, outputTokens: 7 }, timings, firstTokenMs: 12, deploymentId: "agent", text: "Step 1.", toolLog: [] }),
+      await A.park({ runId, tenantId, messageId: m.id, callId, state, total: { inputTokens: 30, outputTokens: 7 }, timings, firstTokenMs: 12, deploymentId: "agent", text: "Step 1.", toolLog: [] }),
     ).toBe(true);
     return { runId, conv, token, callId, subjectId: c!.subject_id, questionId: q.id, messageId: m.id };
   };
-  const holding = async (marker: string) => Number((await sql<{ n: string }[]>`SELECT count(*) AS n FROM runs WHERE parked::text LIKE ${`%${marker}%`}`)[0]!.n);
+  const holding = async (marker: string) => Number((await sql<{ n: string }[]>`SELECT count(*) AS n FROM run_parks WHERE state::text LIKE ${`%${marker}%`}`)[0]!.n);
+  const parkOf = async (runId: string) => (await sql`SELECT call_id, state, parked_at FROM run_parks WHERE run_id = ${runId}`)[0] ?? null;
   const approve = (runId: string, callId: string) => answerQuestion(sql, runId, callId, { approved: true, output: null, isError: false });
 
   beforeAll(async () => {
@@ -179,14 +179,21 @@ describe.skipIf(!DB)("parked runs (postgres)", () => {
 
   it("stores only what is kept nowhere else, the run's tokens (counted at once) and the answer so far; the run still runs", async () => {
     const r = await parkedRun("M-store");
-    const [run] = await sql`SELECT status, parked, parked_at, input_tokens, output_tokens, first_token_ms, deployment_id, timings FROM runs WHERE id = ${r.runId}`;
-    expect(Object.keys(run!.parked).sort()).toEqual([...PARKED_KEYS].sort());
+    const [run] = await sql`SELECT status, input_tokens, output_tokens, first_token_ms, deployment_id, timings FROM runs WHERE id = ${r.runId}`;
+    const park = await parkOf(r.runId);
+    expect(park!.call_id).toBe(r.callId);
+    expect(Object.keys(park!.state).sort()).toEqual([...PARKED_KEYS].sort());
     expect(run).toMatchObject({ status: "running", input_tokens: 30, output_tokens: 7, first_token_ms: 12, deployment_id: "agent" });
-    expect(run!.parked_at).not.toBeNull();
     expect(run!.timings.queueMs).toBe(5);
     const [ledger] = await sql`SELECT sum(input_tokens)::int AS i, sum(output_tokens)::int AS o FROM usage_ledger WHERE tenant_id = ${tenantId}`;
     expect(ledger).toMatchObject({ i: 30, o: 7 });
     expect((await sql`SELECT content, status FROM messages WHERE id = ${r.messageId}`)[0]).toEqual({ content: "Step 1.", status: "streaming" });
+    // The reaper's condition: a parked run is not lost, however old its heartbeat; one stopped while parked is.
+    const lost = () => sql`SELECT id FROM runs WHERE id = ${r.runId} AND ${sql.unsafe(NOT_PARKED)}`;
+    expect(await lost()).toHaveLength(0);
+    await sql`UPDATE runs SET status = 'cancelled' WHERE id = ${r.runId}`;
+    expect(await lost()).toHaveLength(1);
+    await sql`UPDATE runs SET status = 'running' WHERE id = ${r.runId}`;
   });
 
   it("goes on only once answered, with the run as it started; the claim clears what was parked", async () => {
@@ -225,7 +232,7 @@ describe.skipIf(!DB)("parked runs (postgres)", () => {
     expect(job.resume.message.id).toBe(r.messageId);
     expect(job.resume.parked.transcript).toHaveLength(3);
     expect(await holding("M-answer")).toBe(0);
-    expect((await sql`SELECT parked, parked_at FROM runs WHERE id = ${r.runId}`)[0]).toEqual({ parked: null, parked_at: null });
+    expect(await parkOf(r.runId)).toBeNull();
     // Claimed once: never again.
     expect(await A.resume(r.runId)).toBe(false);
     expect(await B.resume(r.runId)).toBe(false);
@@ -280,7 +287,7 @@ describe.skipIf(!DB)("parked runs (postgres)", () => {
     // As the reaper ends a run stopped while parked.
     await sql`UPDATE runs SET status = 'cancelled', finished_at = now() WHERE id = ${r.runId}`;
     expect(await holding("M-ended")).toBe(0);
-    expect((await sql`SELECT parked_at FROM runs WHERE id = ${r.runId}`)[0]!.parked_at).toBeNull();
+    expect(await parkOf(r.runId)).toBeNull();
   });
 
   it("a server that stops takes nothing up; the run stays parked for another instance", async () => {
@@ -306,7 +313,7 @@ describe.skipIf(!DB)("parked runs (postgres)", () => {
     const p = await parkedRun("M-log-2");
     const [m] = await sql<{ id: string }[]>`SELECT assistant_message_id AS id FROM runs WHERE id = ${p.runId}`;
     const bad = { transcript: [{ role: "user", content: "M-log-3 \u0000" }] } as unknown as ParkedState;
-    const err = await A.park({ runId: p.runId, tenantId, messageId: m!.id, state: bad, total: { inputTokens: 0, outputTokens: 0 }, timings: newTimings(), firstTokenMs: null, deploymentId: null, text: "", toolLog: [] }).catch((e: unknown) => e as Error);
+    const err = await A.park({ runId: p.runId, tenantId, messageId: m!.id, callId: p.callId, state: bad, total: { inputTokens: 0, outputTokens: 0 }, timings: newTimings(), firstTokenMs: null, deploymentId: null, text: "", toolLog: [] }).catch((e: unknown) => e as Error);
     expect(err).toBeInstanceOf(Error);
     expect(`${(err as Error).message} ${JSON.stringify(err)} ${String((err as Error).cause ?? "")}`).not.toContain("M-log-3");
     expect(logged.join("")).not.toMatch(/M-log/);
@@ -346,6 +353,6 @@ describe.skipIf(!DB)("parked runs (postgres)", () => {
     await sql`UPDATE tenants SET status = 'suspended' WHERE id = ${tenantId}`;
     expect(await deleteTenant(sql, tenantId)).toBe("deleted");
     expect(await holding("M-del-tenant")).toBe(0);
-    expect(Number((await sql`SELECT count(*) AS n FROM runs WHERE parked IS NOT NULL`)[0]!.n)).toBe(0);
+    expect(Number((await sql`SELECT count(*) AS n FROM run_parks`)[0]!.n)).toBe(0);
   });
 });

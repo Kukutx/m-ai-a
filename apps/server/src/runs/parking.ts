@@ -14,14 +14,15 @@ import type { RunTimings } from "./timings.js";
  * answer, the question's expiry or a stop continues it, on whichever instance claims it first, with the same run id
  * and event sequence (RunExecutor.start with `resume`).
  *
- * Stored nowhere else, so kept in `runs.parked` (ParkedState). Written at the park into the columns the run fills at
- * its end anyway: its tokens (the usage ledger counts them then), timings, first token and deployment; the answer's
- * text so far and its tools. Read back: the question's journal row (run_inputs: call id and binding), the run's events
- * (next number, call ids, a handoff requested), the offer of a person, and the rest from the database as at the start.
+ * Kept in a row of `run_parks` (migration 077): the question it waits for (`call_id`, whose journal row in run_inputs
+ * holds the binding) and what is stored nowhere else (ParkedState). Written at the park into the columns the run fills
+ * at its end anyway: its tokens (the usage ledger counts them then), timings, first token and deployment; the answer's
+ * text so far and its tools. Read back: the journal row, the run's events (next number, call ids, a handoff requested),
+ * the offer of a person, and the rest from the database as at the start.
  *
- * `parked` holds the model's conversation, personal data like messages.content: it is cleared when the run is claimed
- * to go on (answer, expiry, stop), a run that ends never keeps it (trigger of migration 077), it goes with the
- * conversation and the organization (cascade), and it is never logged.
+ * The state holds the model's conversation, personal data like messages.content: the row is deleted when the run is
+ * claimed to go on (answer, expiry, stop) and when the run ends in any way (trigger of 077), it goes with the run,
+ * so with the conversation and the organization (cascade), and it is never logged.
  */
 
 /** What a parked run needs to go on that is stored nowhere else. */
@@ -32,8 +33,6 @@ export interface ParkedState {
   sources: SourcePassage[];
   /** The handoff tool asked first when the run started (the conversation's state may have changed since). */
   confirm: boolean;
-  /** The question it parked at: its journal row (run_inputs) holds the binding. */
-  callId: string;
   /** What the quotes mode searches with, if a model call fails over to it. */
   quotesQuery: string;
   /** Passages found only by the previous question (for unanswered). */
@@ -47,7 +46,7 @@ export interface ParkedState {
 }
 
 /** The keys of ParkedState, in order: tests hold the stored state to them. */
-export const PARKED_KEYS = ["transcript", "sources", "confirm", "callId", "quotesQuery", "earlierOnly", "access", "subject", "clientTools", "locale", "extractiveOnly"] as const;
+export const PARKED_KEYS = ["transcript", "sources", "confirm", "quotesQuery", "earlierOnly", "access", "subject", "clientTools", "locale", "extractiveOnly"] as const;
 
 export type ToolLogEntry = { name: string; isError: boolean; declined?: true };
 
@@ -82,12 +81,12 @@ export class RunParked extends Error {
   }
 }
 
-/** For the reaper: a parked run has no heartbeat and is not lost; one stopped while parked is ended. */
-export const NOT_PARKED = "(parked_at IS NULL OR status = 'cancelled')";
+/** For the reaper, on `runs`: a parked run has no heartbeat and is not lost; one stopped while parked is ended. */
+export const NOT_PARKED = "(status = 'cancelled' OR NOT EXISTS (SELECT 1 FROM run_parks p WHERE p.run_id = runs.id))";
 
-/** Parked runs that can go on: their question answered or expired, or the run stopped. */
-const READY = `finished_at IS NULL AND parked_at IS NOT NULL AND (status = 'cancelled' OR EXISTS (
-    SELECT 1 FROM run_inputs i WHERE i.run_id = runs.id AND i.call_id = runs.parked->>'callId' AND i.tool_name IS NOT NULL
+/** On `run_parks p` joined with `runs r`: the run can go on (its question answered or expired, or the run stopped). */
+const READY = `r.finished_at IS NULL AND (r.status = 'cancelled' OR EXISTS (
+    SELECT 1 FROM run_inputs i WHERE i.run_id = p.run_id AND i.call_id = p.call_id AND i.tool_name IS NOT NULL
       AND i.taken_at IS NULL AND (i.data IS NOT NULL OR i.expires_at <= now())))`;
 
 /** Most parked runs continued by one sweep. */
@@ -99,6 +98,8 @@ export interface ParkInput {
   tenantId: string;
   /** The answer begun. */
   messageId: string;
+  /** The question it waits for. */
+  callId: string;
   state: ParkedState;
   /** The run's tokens so far, with its helper calls. */
   total: { inputTokens: number; outputTokens: number };
@@ -122,7 +123,8 @@ interface ClaimedRow {
   widget_id: string;
   user_message_id: string;
   assistant_message_id: string | null;
-  parked: ParkedState;
+  state: ParkedState;
+  call_id: string;
   input_tokens: number | null;
   output_tokens: number | null;
   first_token_ms: number | null;
@@ -153,10 +155,13 @@ export class RunParking {
     try {
       parked = await this.sql.begin(async (tx) => {
         const [r] = await tx`
-          UPDATE runs SET parked = ${tx.json(p.state as never)}, parked_at = now(), input_tokens = ${p.total.inputTokens}, output_tokens = ${p.total.outputTokens},
+          UPDATE runs SET input_tokens = ${p.total.inputTokens}, output_tokens = ${p.total.outputTokens},
             first_token_ms = ${p.firstTokenMs}, deployment_id = ${p.deploymentId}, timings = ${tx.json(p.timings as never)}
           WHERE id = ${p.runId} AND tenant_id = ${p.tenantId} AND finished_at IS NULL RETURNING id`;
         if (!r) return false;
+        await tx`
+          INSERT INTO run_parks (run_id, tenant_id, call_id, state) VALUES (${p.runId}, ${p.tenantId}, ${p.callId}, ${tx.json(p.state as never)})
+          ON CONFLICT (run_id) DO UPDATE SET call_id = EXCLUDED.call_id, state = EXCLUDED.state, parked_at = now()`;
         await tx`UPDATE messages SET content = ${p.text}, tool_calls = ${tx.json(p.toolLog as never)} WHERE tenant_id = ${p.tenantId} AND id = ${p.messageId}`;
         return true;
       });
@@ -179,11 +184,16 @@ export class RunParking {
    */
   async resume(runId: string): Promise<boolean> {
     if (!this.runs.accepting) return false;
+    // The row is taken (deleted) by one claimer; the run's heartbeat starts again so the reaper leaves it alone.
     const [r] = await this.sql<ClaimedRow[]>`
-      WITH c AS (SELECT id, parked FROM runs WHERE id = ${runId} AND ${this.sql.unsafe(READY)} FOR UPDATE SKIP LOCKED)
-      UPDATE runs SET parked = NULL, parked_at = NULL, heartbeat_at = now() FROM c WHERE runs.id = c.id
-      RETURNING runs.id, runs.tenant_id, runs.conversation_id, runs.widget_id, runs.user_message_id, runs.assistant_message_id, c.parked,
-        runs.input_tokens, runs.output_tokens, runs.first_token_ms, runs.deployment_id, runs.timings, runs.created_at, runs.started_at, runs.context`;
+      WITH c AS (
+        SELECT p.run_id FROM run_parks p JOIN runs r ON r.id = p.run_id
+        WHERE p.run_id = ${runId} AND ${this.sql.unsafe(READY)} FOR UPDATE OF p SKIP LOCKED),
+      d AS (DELETE FROM run_parks p USING c WHERE p.run_id = c.run_id RETURNING p.run_id, p.call_id, p.state),
+      u AS (UPDATE runs SET heartbeat_at = now() FROM d WHERE runs.id = d.run_id
+        RETURNING runs.id, runs.tenant_id, runs.conversation_id, runs.widget_id, runs.user_message_id, runs.assistant_message_id,
+          runs.input_tokens, runs.output_tokens, runs.first_token_ms, runs.deployment_id, runs.timings, runs.created_at, runs.started_at, runs.context)
+      SELECT u.*, d.state, d.call_id FROM u JOIN d ON d.run_id = u.id`;
     if (!r) return false;
     try {
       this.runs.start(await this.jobOf(r));
@@ -198,7 +208,8 @@ export class RunParking {
   /** Continue the parked runs that can go on: answers that came while no instance could, questions past their expiry. */
   async resumeDue(): Promise<number> {
     if (!this.runs.accepting) return 0;
-    const rows = await this.sql<{ id: string }[]>`SELECT id FROM runs WHERE ${this.sql.unsafe(READY)} ORDER BY parked_at LIMIT ${DUE_BATCH}`;
+    const rows = await this.sql<{ id: string }[]>`
+      SELECT p.run_id AS id FROM run_parks p JOIN runs r ON r.id = p.run_id WHERE ${this.sql.unsafe(READY)} ORDER BY p.parked_at LIMIT ${DUE_BATCH}`;
     let n = 0;
     for (const r of rows) if (await this.resume(r.id)) n++;
     return n;
@@ -215,7 +226,7 @@ export class RunParking {
 
   /** The run's job as it started, and what it goes on from. */
   private async jobOf(r: ClaimedRow): Promise<RunJob & { resume: Resumed }> {
-    const p = r.parked;
+    const p = r.state;
     const [q] = await this.sql<MessageRow[]>`SELECT * FROM messages WHERE tenant_id = ${r.tenant_id} AND id = ${r.user_message_id}`;
     const [m] = await this.sql<MessageRow[]>`SELECT * FROM messages WHERE tenant_id = ${r.tenant_id} AND id = ${r.assistant_message_id}`;
     const [conv] = await this.sql<{ assistant_id: string; default_locale: string | null }[]>`
@@ -223,7 +234,7 @@ export class RunParking {
       WHERE c.tenant_id = ${r.tenant_id} AND c.id = ${r.conversation_id}`;
     const assistant = conv ? await getAssistant(this.sql, r.tenant_id, conv.assistant_id) : null;
     const [w] = await this.sql<{ tool_name: string; args_digest: string; tool_version: string }[]>`
-      SELECT tool_name, args_digest, tool_version FROM run_inputs WHERE run_id = ${r.id} AND call_id = ${p.callId} AND tool_name IS NOT NULL`;
+      SELECT tool_name, args_digest, tool_version FROM run_inputs WHERE run_id = ${r.id} AND call_id = ${r.call_id} AND tool_name IS NOT NULL`;
     const [ev] = await this.sql<{ seq: number | null; calls: string[] | null; handed: boolean | null }[]>`
       SELECT max(seq) AS seq, array_agg(DISTINCT data->>'callId') FILTER (WHERE type LIKE 'tool.%') AS calls, bool_or(type = 'handoff.requested') AS handed
       FROM run_events WHERE run_id = ${r.id}`;
@@ -247,7 +258,7 @@ export class RunParking {
       resume: {
         parked: p,
         seq: ev?.seq ?? 0,
-        waiting: { callId: p.callId, binding: { name: w.tool_name, argsDigest: w.args_digest, version: w.tool_version } },
+        waiting: { callId: r.call_id, binding: { name: w.tool_name, argsDigest: w.args_digest, version: w.tool_version } },
         message: m,
         text: m.content,
         toolLog: (m.tool_calls as ToolLogEntry[] | null) ?? [],

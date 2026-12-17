@@ -1,21 +1,26 @@
--- 1.0.55: a run that asks the visitor (to confirm an action, or for a page tool's result) parks: it keeps in `parked`
--- what it needs to go on and frees its place; `parked_at` is set while it waits. The answer, the question's expiry or a
--- stop continues it, also after a restart (runs/parking.ts). `parked` holds the model's conversation, personal data
--- like messages.content: it is cleared when the run goes on, and the trigger below clears it on any run that ends.
--- Additive: an older version never parks, and ends a run parked at its upgrade as interrupted (its reaper).
--- The lock is waited for at most 5 s (see 057).
+-- 1.0.55: a run that asks the visitor (to confirm an action, or for a page tool's result) parks: it keeps here what it
+-- needs to go on and frees its place. The answer, the question's expiry or a stop continues it, also after a restart
+-- (runs/parking.ts); the row is deleted when it does. `state` holds the model's conversation, personal data like
+-- messages.content: the row goes with its run (cascade, so with the conversation and the organization), and the
+-- trigger below deletes it when the run ends in any way. One row per run: `call_id` is the question it waits for
+-- (its journal row in run_inputs). runs and messages stay as they are (see 058).
+-- Additive: an older version never parks, and its reaper ends a run parked at the upgrade as interrupted.
+-- The locks of runs (its foreign key, its trigger) are waited for at most 5 s (see 057).
 SET LOCAL lock_timeout = '5s';
-ALTER TABLE runs ADD COLUMN IF NOT EXISTS parked jsonb;
-ALTER TABLE runs ADD COLUMN IF NOT EXISTS parked_at timestamptz;
-CREATE INDEX IF NOT EXISTS runs_parked ON runs (parked_at) WHERE parked_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS run_parks (
+  run_id    text PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+  tenant_id text NOT NULL,
+  call_id   text NOT NULL,
+  state     jsonb NOT NULL,
+  parked_at timestamptz NOT NULL DEFAULT now()
+);
 
-CREATE OR REPLACE FUNCTION runs_parked_cleared() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION run_parks_ended() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  NEW.parked := NULL;
-  NEW.parked_at := NULL;
-  RETURN NEW;
+  DELETE FROM run_parks WHERE run_id = NEW.id;
+  RETURN NULL;
 END $$;
-DROP TRIGGER IF EXISTS runs_parked_cleared ON runs;
-CREATE TRIGGER runs_parked_cleared BEFORE UPDATE ON runs FOR EACH ROW
-  WHEN (NEW.finished_at IS NOT NULL AND (NEW.parked IS NOT NULL OR NEW.parked_at IS NOT NULL))
-  EXECUTE FUNCTION runs_parked_cleared();
+DROP TRIGGER IF EXISTS run_parks_ended ON runs;
+CREATE TRIGGER run_parks_ended AFTER UPDATE OF finished_at ON runs FOR EACH ROW
+  WHEN (NEW.finished_at IS NOT NULL AND OLD.finished_at IS NULL)
+  EXECUTE FUNCTION run_parks_ended();
