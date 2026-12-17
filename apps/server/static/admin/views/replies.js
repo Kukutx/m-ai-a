@@ -73,8 +73,13 @@ export function quickReplies(input, vars) {
     { class: "qr-pop", hidden: true },
     search,
     list,
+    // A reply that is only «/word», held back (unchosen): a second Send sends it as typed («/servizi» is a path, say).
+    h("p", { class: "qr-again", hidden: true, text: tx("Send again to send it as typed.") }),
     h("div", { class: "qr-foot" }, h("span", { class: "qr-keys", text: tx("↑↓ to choose, Enter to insert, Esc to close") }), h("a", { href: "#/replies", text: tx("Manage") })),
   );
+  const again = picker.querySelector(".qr-again");
+  // What the list says when it shows none: said again to screen readers when a reply is held back.
+  let said = "";
   // On a narrow reply box only the icon shows, so the actions and Send fit on one row.
   const button = h("button", { class: "btn ghost ib-tool", type: "button", "aria-label": tx("Quick replies"), "aria-haspopup": "listbox", "aria-expanded": "false", title: tx("Or type / at the start of the reply") }, icon("actions"), h("span", { class: "ib-tool-text", text: tx("Quick replies") }));
 
@@ -91,21 +96,16 @@ export function quickReplies(input, vars) {
     try {
       all = await load();
     } catch (err) {
-      list.replaceChildren(notice(tx("The quick replies could not be loaded."), true));
+      said = tx("The quick replies could not be loaded.");
+      list.replaceChildren(notice(said, true));
       return 0;
     }
     const query = q.trim().toLowerCase();
     shown = ordered(all).filter((r) => matches(r, query)).slice(0, 50);
     if (!shown.length) {
-      list.replaceChildren(
-        h(
-          "div",
-          { class: "qr-empty" },
-          all.length ? tx("No quick reply matches.") : tx("No quick replies yet."),
-          " ",
-          h("a", { href: "#/replies", text: all.length ? tx("Manage") : tx("Add some") }),
-        ),
-      );
+      said = all.length ? tx("No quick reply matches.") : tx("No quick replies yet.");
+      // «Manage» is already at the foot; with none yet, a way to add some.
+      list.replaceChildren(h("div", { class: "qr-empty" }, said, ...(all.length ? [] : [" ", h("a", { href: "#/replies", text: tx("Add some") })])));
       return 0;
     }
     list.replaceChildren(
@@ -138,6 +138,7 @@ export function quickReplies(input, vars) {
     if (!open) return;
     open = false;
     picker.hidden = true;
+    again.hidden = true;
     button.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
     search.removeAttribute("aria-activedescendant");
@@ -201,11 +202,22 @@ export function quickReplies(input, vars) {
    * A reply that is only «/word» asks for a quick reply: never sent as typed, or the person would get «/word». The list
    * shows the ones that match it, or that none does. True when held back.
    */
+  let held = null;
+  input.addEventListener("input", () => {
+    held = null;
+    again.hidden = true;
+  });
   const unchosen = () => {
-    const word = /^\/(\S{0,40})$/.exec(input.value.trim());
-    if (!word) return false;
+    const text = input.value.trim();
+    const word = /^\/(\S{0,40})$/.exec(text);
+    // Held back once already, unchanged: sent as typed.
+    if (!word || held === text) return ((held = null), false);
+    held = text;
     input.focus();
-    (open && fromSlash ? draw(word[1]) : show(true, word[1])).then((n) => announce(n ? tx("↑↓ to choose, Enter to insert, Esc to close") : tx("No quick reply matches.")));
+    (open && fromSlash ? draw(word[1]) : show(true, word[1])).then((n) => {
+      again.hidden = !open;
+      announce(`${n ? tx("↑↓ to choose, Enter to insert, Esc to close") : said} ${tx("Send again to send it as typed.")}`);
+    });
     return true;
   };
   return { button, picker, unchosen };

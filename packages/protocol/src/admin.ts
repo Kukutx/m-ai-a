@@ -1143,10 +1143,11 @@ const ThemeExtras = {
   /** The assistant's picture (`messageIconUrl`) beside its answers (1.0.50): `show` (absent) or `hide`. */
   messageAvatar: z.enum(["show", "hide"]).optional(),
   /**
-   * When the visitor opens the chat again after closing it, with a conversation on this device (1.0.50). `ask` (absent):
-   * a question first, nothing of the conversation shown until they choose to continue it (a shared computer).
-   * `continue`: it shows, as before 1.0.50. `new`: a new conversation. The chat staying open while the visitor moves to
-   * another page is not a reopening.
+   * When the visitor opens the chat again after closing it, with a conversation on this device (1.0.50). `new` (absent,
+   * since 1.0.54): a new conversation, the last one in History; never while a person on the team handles it or a request
+   * for one waits (then it shows). `ask` (the default from 1.0.50 to 1.0.53): a question first, nothing of the
+   * conversation shown until they choose to continue it (a shared computer). `continue`: it shows, as before 1.0.50. The
+   * chat staying open while the visitor moves to another page is not a reopening.
    */
   resumeConversation: z.enum(["ask", "continue", "new"]).optional(),
   /** Minutes without activity after which the next opening starts a new conversation without asking (1.0.50); absent = 30, 0 = never. */
