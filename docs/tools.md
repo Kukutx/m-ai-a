@@ -154,32 +154,46 @@ from it, with that article's own link, instead of pointing to a site in general 
 - **What runs.** The model calls `read_law_article` with up to three articles: one of the assistant's chosen `articles`
   (`ref`), or an act named by kind, number and year with the article (`legge 241 1990, art. 10-bis`), with the commi it
   needs. The chosen articles come first in the tool's description, so a usual question finds the right act; the model
-  names another act only when none fits. The server finds the act (the API's advanced search), then reads the article:
-  from a local copy of Normattiva's collections when one is set (`LAW_TEXTS_DIR`, only `VIGENZA_` files, the text shown as
-  «downloaded on» that day, a copy older than 45 days not used), else from the open-data API, else from the article's own
-  public page (`/uri-res/N2Ls?urn:…`, never a search page; robots.txt obeyed). The version used is the one in force today,
-  chosen by its dates; the link carries the same date (`!vig=`), so it opens the text that was read.
+  names another act only when none fits. `MUNICIPAL_LAW_ARTICLES` (in `@m-ai-a/protocol`) is a starting list of 15
+  articles for a Comune; it applies only when sent as `articles` (the console does not offer it yet). The server finds
+  the act (the API's advanced search), then reads the article: from a local copy of Normattiva's collections when one is
+  set (`LAW_TEXTS_DIR`, only `VIGENZA_` files, the newest version of an act wins, a copy older than 45 days not used),
+  else from the open-data API (not for decrees of the President, whose addresses it refuses), else from the article's
+  own public page (`/uri-res/N2Ls?urn:…`, never a search page; robots.txt obeyed). The version used is the one in force
+  today, chosen by its dates, never by its place in a list; a version that comes into force later is never used. From
+  the API and the page, the link carries today's date (`!vig=`) and opens the text that was read; from the local copy,
+  the text is the act's version in the file («in force since <its date>, in a copy of <day>») and the link opens today's
+  version on normattiva.it, which may be newer.
 - **What the model gets.** The article as passages, each with the act's title, the article's heading, the commi asked (a
-  long article without them: the first ones, with how many there are), the date in force, the link, and update notes
-  marked as notes. A comma asked and not in the text (the API and the page stop at comma 100 of the longest articles) is
-  said to be missing; a repealed comma is said to be repealed; an article that only amends others, a repealed article and
-  one not yet in force are said as such. A failure of Normattiva (an error, a timeout, a 5xx) is said as «the text could
-  not be read now», never as «not found» or «repealed»: the model is told not to answer from memory or other websites and
-  to point to the competent office.
-- **The check.** Before the visitor sees it, each sentence of the answer is checked: an act or article it names must
-  have been read in this run, or be named by the organization's own pages; a number it gives (a deadline, an amount, in
-  digits or words) must be in the passages read. Once a law was read, a sentence that cites nothing and gives a number no
-  passage states is checked too. A sentence that fails goes whole, with the list it introduces; the answer then says, in
-  the visitor's language, that the text of the law it relied on was not found, with the link of an article that was read.
-  The check proves that the words were read, not that the law is the right one for the question: the chosen articles
-  steer that.
+  long article without them: the first ones, with how many there are), the date in force and the link. Update notes
+  are never given as the rule: an article without commi is given without them, and the local copy gives them marked as
+  notes. A comma asked and not in the text (the API and the page stop at comma 100 of the longest articles) is said to
+  be missing; a repealed comma is said to be repealed; an article that only amends others, a repealed article and one
+  not yet in force are said as such. A failure of Normattiva (an error, a timeout, a 5xx) is said as «the text could not
+  be read now», never as «not found» or «repealed»: the model is told not to answer from memory or other websites and to
+  point to the competent office.
+- **The check.** Before the visitor sees it, each sentence of the answer that names or cites a law is checked: each act
+  and article it names must have been read in this run (the comma it names too, when only some commi were read), or be
+  named by the organization's own pages; each number it gives (a deadline, an amount, in digits or in Italian words such
+  as «dieci»; number words of other languages are not read) and each month it names must be in the passages of the
+  articles it names or cites, or in an own page that names that law. A sentence that names and cites no law is left as
+  it is, its numbers included. A sentence that fails goes whole, with the list (bulleted or numbered) it introduces;
+  the «taken from normattiva.it» sentence goes when no law is left; the answer then says, in the visitor's language,
+  that the text of the law it relied on was not found, with the link of the article it named when that was read. The
+  same check runs however the run ends: a normal answer, a refusal, a failure half-way or a stop.
+- **What the check proves.** Only that each act, article, number and month a sentence gives appears in what was read.
+  It does not prove that the article is the right one for the question, and it does not catch a claim that gives no
+  reference and no number (a «yes» or «no» about the law, such as «il silenzio non vale come accoglimento»): the chosen
+  articles and their topics steer that.
 - **What the visitor sees.** The step «Lettura della norma» (in the visitor's language), then the answer: sentences are
   shown as they are written while each already passes the check; from the first that might not, and from the «taken from
   normattiva.it» sentence, the rest waits and arrives once checked.
 - **Limits.** `perConversation` articles per conversation (default 6, at most 20) and `perDay` per assistant (default
   300, UTC days); previews count apart. All requests of the server to Normattiva are spaced by at least 2 seconds; after
   a 5xx the API is not asked again for 5 minutes; acts and texts are kept for a day. Normattiva receives only the act's
-  kind, number and year and the article: nothing of the visitor.
+  kind, number and year and the article, each checked against the shape an act has before anything is sent (a year from
+  1800 to next year, a number of at most 5 digits, an article of at most 4 digits with its Latin suffix, an annex from 1
+  to 20): nothing of the visitor, digits of a phone number or a tax code included.
 - **Not official.** Normattiva's texts are not the official ones (the Gazzetta Ufficiale's are); the answer says so once.
 
 ## HTTP actions

@@ -85,6 +85,8 @@ export interface LawReference {
   actKey: string | null;
   article: string | null;
   comma: string | null;
+  /** An article of an act the reader does not know («art. 3 dello Statuto del contribuente»): it matches no act read. */
+  unknownAct?: boolean;
   /** Where it is in the text. */
   start: number;
   end: number;

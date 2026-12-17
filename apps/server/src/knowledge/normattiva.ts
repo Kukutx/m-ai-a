@@ -11,7 +11,7 @@
  * whose results come in date order. A source that fails (an error, a time limit, a 5xx) is never read as «no such act»
  * or «repealed»: only a text read says that.
  */
-import { readdir, readFile, stat } from "node:fs/promises";
+import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { decodeEntities } from "./connectors/jsonApi.js";
 import { DayCache, Spacing, type LawArticleRequest, type LawArticleText, type LawComma, type LawProvider, type LawRead, type LawReadFailure, type LawReference } from "./lawTexts.js";
@@ -54,6 +54,26 @@ export const NORMATTIVA_LIMITS = {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Names, URNs, links
+
+/** The Latin suffixes of an inserted article or comma (bis, ter … vicies semel). */
+const LATIN_SUFFIX = String.raw`(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|nonies|decies|undecies|duodecies|terdecies|quaterdecies|quinquiesdecies|sexiesdecies|septiesdecies|octiesdecies|noviesdecies|novodecies|vicies(?:[\s-]?(?:semel|bis|ter|quater|quinquies|sexies|septies|octies|novies))?|tricies)`;
+const ARTICLE_SHAPE = new RegExp(String.raw`^\d{1,4}(?:[\s-]?${LATIN_SUFFIX})?$`, "i");
+
+/**
+ * What is wrong with a request before anything is sent; null when it can be asked. Only an act's kind, number and
+ * year and an article's number leave the server, each in the shape an act has (a year from 1800 to next year, a
+ * number of at most 5 digits, an article of at most 4 digits with a Latin suffix, an annex from 1 to 20): digits
+ * from a conversation (a phone number, a tax code) never reach the source.
+ */
+export function lawRequestProblem(req: Pick<LawArticleRequest, "act" | "article" | "annex">, today: string): string | null {
+  const year = req.act.year;
+  const latest = Number(today.slice(0, 4)) + 1;
+  if (!Number.isInteger(year) || year < 1800 || year > latest) return `give the act's year (1800 to ${latest})`;
+  if (!/^\d{1,5}$/.test(req.act.number.trim())) return "give the act's number as a number of at most 5 digits (e.g. 241)";
+  if (!ARTICLE_SHAPE.test(req.article.trim())) return "give the article as a number of at most 4 digits, with its suffix if any (e.g. 3 or 204-bis)";
+  if (req.annex !== null && (!Number.isInteger(req.annex) || req.annex < 1 || req.annex > 20)) return "give the annex as a number from 1 to 20";
+  return null;
+}
 
 /** An article's number as a URN writes it: "204-bis" → "204bis". */
 const urnArticle = (a: string) => a.toLowerCase().replace(/[\s-]+/g, "");
@@ -164,7 +184,7 @@ export function articleFromHtml(html: string): ParsedArticle {
   let n = num;
   if (!commi.length) {
     // No numbered commi (a code's article, a one-paragraph article): the block's text after the number and the heading.
-    const rest = html.replace(/<h2 class="article-num-akn"[\s\S]*?<\/h2>/i, "").replace(/<div class="article-heading-akn"[\s\S]*?<\/div>/i, "");
+    const rest = withoutNotes(html).replace(/<h2 class="article-num-akn"[\s\S]*?<\/h2>/i, "").replace(/<div class="article-heading-akn"[\s\S]*?<\/div>/i, "");
     let body = plainText(rest.replace(/<h2[^>]*>[\s\S]*?<\/h2>/gi, ""));
     // «Art. 107.\nForma della celebrazione.\nNel giorno…»: the number and the heading as the text writes them.
     const lead = /^Art\.?\s*(\d+(?:[\s-]*[a-z]+)?)\.?\s*\n/i.exec(body);
@@ -180,6 +200,16 @@ export function articleFromHtml(html: string): ParsedArticle {
     text = body.trim() || null;
   }
   return { num: n ? articleKey(n) : null, heading: head, commi, text };
+}
+
+/** An article's block without its update notes («AGGIORNAMENTO (n)», `art_aggiornamento-akn`): notes are not the rule. */
+function withoutNotes(html: string): string {
+  let out = html;
+  for (let i = out.search(/<div class="art_aggiornamento-akn"/i); i >= 0; i = out.search(/<div class="art_aggiornamento-akn"/i)) {
+    const div = divAt(out, i);
+    out = out.slice(0, i) + (div ? out.slice(i + div.length) : "");
+  }
+  return out;
 }
 
 /** The public page's article block and its validity dates (`Testo in vigore dal: 27-11-2026 al: 31-12-2026`). */
@@ -250,8 +280,22 @@ export function amendingOnly(a: ParsedArticle): boolean {
 
 interface LocalAct {
   file: string;
-  /** The day the copy was made (the file's date). */
+  /** The day the copy was made (downloaded.txt, else the folder's date). */
   day: string;
+  /** The day from which the act's version in the file is in force (`…_VIGENZA_2026-11-27_…`). */
+  inForce: string;
+}
+
+/** The first bytes of a file (where an Akoma Ntoso file names its act), without reading the rest. */
+async function fileHead(path: string, bytes = 8192): Promise<string> {
+  const f = await open(path, "r");
+  try {
+    const buf = Buffer.alloc(bytes);
+    const { bytesRead } = await f.read(buf, 0, bytes, 0);
+    return buf.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    await f.close();
+  }
 }
 
 /** The commi of an article in an Akoma Ntoso text (`<article eId="art_1">…<paragraph eId="art_1__para_738">`), with its notes. */
@@ -284,7 +328,9 @@ export function articleFromAkn(xml: string, article: string): ParsedArticle | nu
     const refs = [...c.text.matchAll(/\((\d{1,3})\)/g)].map((m) => m[1]!).filter((r) => notes.has(r));
     if (refs.length) c.notes = [...new Set(refs)].map((r) => `AGGIORNAMENTO (${r}) ${notes.get(r)!}`);
   }
-  const text = commi.length ? null : plainText(body.replace(/<num>[\s\S]*?<\/num>/i, "").replace(/<heading>[\s\S]*?<\/heading>/i, "")) || null;
+  const whole = commi.length ? "" : plainText(body.replace(/<num>[\s\S]*?<\/num>/i, "").replace(/<heading>[\s\S]*?<\/heading>/i, ""));
+  // Its update notes («-------- AGGIORNAMENTO (n) …») are not the rule.
+  const text = commi.length ? null : whole.replace(/\n?-{4,}\s*\n\s*AGGIORNAMENTO \(\d+\)[\s\S]*$|\n\s*AGGIORNAMENTO \(\d+\)[\s\S]*$/, "").trim() || null;
   return { num: articleKey(article), heading: heading ? headingText(heading) : null, commi, text };
 }
 
@@ -309,11 +355,13 @@ export class LocalLawCopy {
         for (const e of await readdir(d, { withFileTypes: true }).catch(() => [])) {
           const p = join(d, e.name);
           if (e.isDirectory()) await walk(p, depth + 1);
-          else if (/\.xml$/i.test(e.name) && /_VIGENZA_/i.test(e.name)) {
-            const head = (await readFile(p).catch(() => Buffer.alloc(0))).subarray(0, 8192).toString("utf8");
-            const urn = /<FRBRalias name="urn:nir" value="([^"]+)"/.exec(head)?.[1];
+          else if (/\.xml$/i.test(e.name) && /_VIGENZA_\d{4}-\d{2}-\d{2}/i.test(e.name)) {
             const info = await stat(p).catch(() => null);
-            if (urn && info && info.size <= NORMATTIVA_LIMITS.localFileBytes) found.set(urn.toLowerCase(), { file: p, day });
+            if (!info || info.size > NORMATTIVA_LIMITS.localFileBytes) continue;
+            const urn = /<FRBRalias name="urn:nir" value="([^"]+)"/.exec(await fileHead(p).catch(() => ""))?.[1]?.toLowerCase();
+            const inForce = /_VIGENZA_(\d{4}-\d{2}-\d{2})/i.exec(e.name)![1]!;
+            // Two files of one act (two collections): the newer version wins.
+            if (urn && !((found.get(urn)?.inForce ?? "") > inForce)) found.set(urn, { file: p, day, inForce });
           }
         }
       };
@@ -491,8 +539,8 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
     const kind = req.act.kind as NormattivaKind;
     if (!(kind in NORMATTIVA_KINDS)) return { ok: false, outcome: "refused", detail: `unknown kind of act "${req.act.kind}"` };
     const number = req.act.number.trim().toLowerCase();
-    if (!/^\d{1,6}$/.test(number) || !/^\d+(?:-?[a-z]{2,12})?$/i.test(req.article.trim()))
-      return { ok: false, outcome: "refused", detail: "give the act's number and the article as numbers (e.g. 241 and 3, or 204-bis)" };
+    const wrong = lawRequestProblem({ ...req, act: { ...req.act, number } }, opts.today);
+    if (wrong) return { ok: false, outcome: "refused", detail: wrong };
     const act = await findAct(kind, number, req.act.year, opts.signal);
     if ("outcome" in act) return { ok: false, ...act };
     const urn = actUrn(kind, act.date, act.number, req.annex);
@@ -517,14 +565,15 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
         const a = xml ? articleFromAkn(xml, req.article) : null;
         if (a) {
           const subject = xml ? decodeEntities(/property="eli:title"[^>]*content="([^"]*)"|content="([^"]*)"[^>]*property="eli:title"/.exec(xml.slice(0, 20000))?.slice(1).find(Boolean) ?? "").replace(/\s*\(\w+\)\s*$/, "").trim() : "";
-          return keep(given(req, a, { ...base, actSubject: subject, inForceFrom: null, readOn: copy.day, via: "local" }));
+          return keep(given(req, a, { ...base, actSubject: subject, inForceFrom: copy.inForce, readOn: copy.day, via: "local" }));
         }
         if (xml) return keep(notThere());
       }
     }
     let lastFailure = "Normattiva did not answer";
     // 2. The API.
-    if (Date.now() >= apiPausedUntil) {
+    // The API refuses the URNs of decrees of the President (400, «urn non valido»): their page is read at once.
+    if (kind !== "dpr" && Date.now() >= apiPausedUntil) {
       const r = await call({ url: `${NORMATTIVA_API}/atto/dettaglio-atto-urn`, method: "POST", body: { urn: `${urn}~art${urnArticle(req.article)}` }, maxBytes: NORMATTIVA_LIMITS.apiBytes, signal: opts.signal });
       if (r.status === 200) {
         let parsed: unknown = null;
@@ -637,7 +686,12 @@ export function italianLawReferences(text: string): LawReference[] {
     const before = [...acts].reverse().find((a) => a.end <= start && start - a.end <= 6 && /^[\s,(]*$/.test(text.slice(a.end, start)));
     const act = after ?? before ?? null;
     if (act) used.add(acts.indexOf(act));
-    out.push({ actKey: act?.key ?? null, article: articleKey(m[1]!), comma: m[2] ? articleKey(m[2]) : null, start: Math.min(start, act?.start ?? start), end: Math.max(end, act?.end ?? end) });
+    // «Il comma 9 dell'art. 3»: the comma written before the article.
+    const back = m[2] ? null : /(?:comm[ai]|co\.)\s+(\d{1,4}(?:[\s-]?(?:bis|ter|quater|quinquies|sexies))?)\s*,?\s*(?:dell'|dello\s|del\s|della\s)\s*$/i.exec(text.slice(Math.max(0, start - 40), start));
+    // «art. 3 dello Statuto del contribuente», «art. 7 del regolamento»: an act this reader does not know.
+    const unknownAct = !act && /^\s*(?:,?\s*(?:comma|c\.)\s*\d+[a-z-]*\s*,?)?\s*(?:(?:dello|della|delle|degli|dei|del)\s+|dell')(?!(?:stess|medesim|citat|predett|suddett|present)\w*)\S/i.test(text.slice(end, end + 40));
+    const from = back ? start - back[0].length : start;
+    out.push({ actKey: act?.key ?? null, article: articleKey(m[1]!), comma: m[2] ? articleKey(m[2]) : back ? articleKey(back[1]!) : null, ...(unknownAct ? { unknownAct } : {}), start: Math.min(from, act?.start ?? from), end: Math.max(end, act?.end ?? end) });
   }
   acts.forEach((a, i) => {
     if (!used.has(i)) out.push({ actKey: a.key, article: null, comma: null, start: a.start, end: a.end });

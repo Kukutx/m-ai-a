@@ -406,7 +406,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   // The widget shows the handoff confirmation on its own; here the answer is all there is.
   else if (handoff && !text.trim()) text = a.handoff.url ? `${confirmation}\n\n${a.handoff.url}` : confirmation;
   // As a widget answer: an act or article the run did not read, or a number its law passages do not state, goes.
-  if (lawProvider && !refused && !handoff && text.trim() && model?.provider !== "builtin-extractive") text = lawChecked(text, { sources: cited ?? sources, provider: lawProvider, language }).text;
+  if (lawProvider && !handoff && text.trim() && model?.provider !== "builtin-extractive") text = lawChecked(text, { sources: cited ?? sources, provider: lawProvider, language }).text;
   // A refusal cites nothing, even when the model numbered sources in it.
   // As a widget answer is stored: loose numbers as markers, without markers that name no citation.
   const { text: answer, citations } = citedAnswer(text, cited ?? sources, !refused);

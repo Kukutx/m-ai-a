@@ -500,6 +500,8 @@ export class RunExecutor {
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     /** Sends the text held back for its source numbers, while it may still go (not after a blocked term). */
     let sendRest: (() => Promise<void>) | null = null;
+    /** With law texts on, the answer as the law check leaves it: also what is stored of a run that ends early. */
+    let lawGate: ((answer: string) => string) | null = null;
     // Knowledge search with the reranker's time counted.
     const searchModels = models.reranker ? (Object.create(models, { reranker: { value: timedReranker(models.reranker, timings) } }) as ModelRegistry) : models;
 
@@ -886,7 +888,10 @@ export class RunExecutor {
       let quotedHandoff = false;
       /** The passages an answer that only quotes cites, when it says (a copy may stand in for a passage). */
       let cited: SourcePassage[] | null = null;
-      if (lawProvider) lawHold = new LawHold((unit) => lawUnitVerdict(unit, { sources: cited ?? sources, provider: lawProvider }));
+      if (lawProvider) {
+        lawHold = new LawHold((unit) => lawUnitVerdict(unit, { sources: cited ?? sources, provider: lawProvider }));
+        lawGate = (answer) => lawChecked(answer, { sources: cited ?? sources, provider: lawProvider, language }).text;
+      }
       const watch = new AnswerWatch(terms);
       let answerTerm: string | null = null;
       /** Where the text after the last tool call starts: what the model wrote before calling a tool is not the answer. */
@@ -979,12 +984,13 @@ export class RunExecutor {
         metrics.guardrails.inc({ result: "blocked", rule: "answer_term" });
       } else if (refused && !text.trim()) await push(t.refusal);
       // Law texts: what was held back goes out only as the check leaves it (message.completed carries the final text).
-      if (lawHold) pending += lawHold.rest();
+      if (lawHold && !answerTerm) pending += lawHold.rest();
       // Stopped by a blocked term: nothing more of the text goes out.
       await flush(!answerTerm);
       const guardrail = blocked ? { kind: blocked.kind, detail: blocked.detail } : answerTerm ? { kind: "answer_term" as const, detail: answerTerm } : null;
       // An act or article the run did not read, or a number its law passages do not state, does not stay in the answer.
-      if (lawProvider && !guardrail && !refused && !builtin && text.trim()) {
+      // A refusal written after part of an answer is checked too: what was held back goes only as the check leaves it.
+      if (lawProvider && !guardrail && !builtin && text.trim()) {
         const checked = lawChecked(text, { sources: cited ?? sources, provider: lawProvider, language });
         if (checked.dropped.length) this.log.info({ run: job.runId, dropped: checked.dropped.length }, "law check took parts out of the answer");
         text = checked.text;
@@ -1118,7 +1124,7 @@ export class RunExecutor {
             if (assistantMsg && !answered) await sendRest?.().catch(() => {});
             // A complete answer stays as it is (the run ended while adding suggestions).
             // Stored without citations, so without their markers too.
-            if (assistantMsg && !answered) await finishMessage(sql, job.tenantId, assistantMsg.id, citedAnswer(text, passages, false).text, [], cancelled ? "cancelled" : "failed");
+            if (assistantMsg && !answered) await finishMessage(sql, job.tenantId, assistantMsg.id, citedAnswer(lawGate && text.trim() ? lawGate(text) : text, passages, false).text, [], cancelled ? "cancelled" : "failed");
             // After the run's real last event, whatever failed before.
             await appending;
             if (cancelled) await bus.appendNext(job.runId, "run.cancelled", paused ? { reason: "widget_paused", message: t.paused } : {});

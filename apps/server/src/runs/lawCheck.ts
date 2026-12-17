@@ -26,9 +26,12 @@ export function answerUnits(text: string): Unit[] {
   for (let i = 0; i < lines.length; i += 2) {
     const line = lines[i] ?? "";
     const gap = lines[i + 1] ?? "";
-    const item = /^\s*(?:[-*•]|\d{1,2}[.)])\s+/.test(line);
+    // A list item's marker («- », «1. ») stays with its first sentence: «1.» is not a sentence.
+    const marker = /^\s*(?:[-*•]|\d{1,2}[.)])\s+/.exec(line)?.[0] ?? "";
+    const item = !!marker;
     // A sentence ends at . ! ? followed by a space and a capital, a quote or a bracket (not «art. 3», «n. 241», «D.Lgs. 33»).
-    const parts = line.split(/(?<=[.!?])(\s+)(?=[A-ZÀ-ÖØ-Þ«"“(*\[])/);
+    const parts = line.slice(marker.length).split(/(?<=[.!?])(\s+)(?=[A-ZÀ-ÖØ-Þ«"“(*\[])/);
+    parts[0] = marker + (parts[0] ?? "");
     for (let j = 0; j < parts.length; j += 2) {
       const last = j + 2 >= parts.length;
       units.push({ text: parts[j] ?? "", after: last ? gap : (parts[j + 1] ?? " "), item: item && j === 0 });
@@ -110,6 +113,7 @@ function claimedNumbers(unit: string, refs: LawReference[]): string[] {
 }
 
 interface Read {
+  index: number;
   actKey: string;
   article: string;
   commi: Set<string>;
@@ -118,6 +122,9 @@ interface Read {
 }
 
 const key = (s: string) => s.toLowerCase().replace(/[\s-]+/g, "").replace(/^0+(?=\d)/, "");
+
+/** Month names, as dates in law texts write them: a date in the answer must name the month its passage names. */
+const MONTH_NAMES = /\b(gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b/gi;
 
 export interface LawCheckResult {
   text: string;
@@ -130,42 +137,51 @@ interface CheckInput {
   provider: Pick<LawProvider, "references" | "site">;
 }
 
-/** What a sentence is checked against: the law passages read, the organisation's own ones, their references and numbers. */
+/** What a sentence is checked against: the law passages read, the organisation's own ones, and their references. */
 function lawContext(o: CheckInput) {
   const lawPassages = o.sources.filter((s) => s.law);
-  const read: Read[] = lawPassages.map((s) => ({ actKey: s.law!.actKey, article: key(s.law!.article), commi: new Set(s.law!.commi.map(key)), whole: s.law!.whole, link: s.url }));
+  const read: Read[] = lawPassages.map((s) => ({ index: s.index, actKey: s.law!.actKey, article: key(s.law!.article), commi: new Set(s.law!.commi.map(key)), whole: s.law!.whole, link: s.url }));
   const lawIndexes = new Set(lawPassages.map((s) => s.index));
-  const own = o.sources.filter((s) => !s.law && !s.official);
-  const ownRefs = own.flatMap((s) => o.provider.references(`${s.title}\n${s.content}`));
-  const lawNumbers = numbersIn(lawPassages.map((s) => `${s.title}\n${s.content}`).join("\n"));
-  // Every passage of the run, the official websites' too: a number none of them states was written from memory.
-  const anyNumbers = numbersIn(o.sources.map((s) => `${s.title}\n${s.content}`).join("\n"));
-  const ownNumbers = numbersIn(own.map((s) => s.content).join("\n"));
+  const own = o.sources.filter((s) => !s.law && !s.official).map((s) => ({ s, refs: o.provider.references(`${s.title}\n${s.content}`) }));
+  const textOf = (s: SourcePassage) => `${s.title}\n${s.content}`;
+  const sameArticle = (r: LawReference, x: { actKey: string | null; article: string | null }) =>
+    (r.actKey ? x.actKey === r.actKey : true) && (r.article ? !!x.article && key(x.article) === key(r.article) : true);
 
-  const refRead = (r: LawReference): boolean => {
-    const matches = read.filter((x) => (r.actKey ? x.actKey === r.actKey : true) && (r.article ? x.article === key(r.article) : true));
-    if (matches.some((x) => !r.comma || x.whole || x.commi.has(key(r.comma)))) return true;
-    // Named by the organisation's own page: it stays (as that page says it).
-    return ownRefs.some((x) => (r.actKey ? x.actKey === r.actKey : true) && (r.article ? x.article === key(r.article) : true) && (!r.actKey ? !!x.article : true));
-  };
+  /** The passages read that a reference names (its comma among those read), or none. */
+  const readFor = (r: LawReference): Read[] => (r.unknownAct ? [] : read.filter((x) => sameArticle(r, x) && (!r.comma || x.whole || x.commi.has(key(r.comma)))));
+  /** The organisation's own passages that name the same act and article (as that page says it, it stays). */
+  const ownFor = (r: LawReference) => own.filter((p) => p.refs.some((x) => (r.unknownAct ? !!x.article && key(x.article) === key(r.article ?? "") : sameArticle(r, x) && (!r.actKey ? !!x.article : true))));
 
-  /** "law": a sentence that relies on a law and passes; "fails": it names a law not read or a number not read; "plain": neither. */
+  /** "law": a sentence that relies on a law and passes; "fails": it names a law not read, or a number or month its passages do not state; "plain": it names no law. */
   const judge = (text: string): "law" | "fails" | "plain" => {
     const refs = o.provider.references(text);
     const marks = [...text.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
-    const citesLaw = marks.some((n) => lawIndexes.has(n));
-    const numbers = claimedNumbers(text, refs);
-    if (!refs.length && !citesLaw) {
-      // Once a law text was read, a sentence that cites nothing and states a number no passage of the run states
-      // («hai 60 giorni per il ricorso») is the model's memory of a law: it goes too.
-      if (read.length && !marks.length && numbers.some((n) => !anyNumbers.has(n))) return "fails";
-      return "plain";
+    if (!refs.length && !marks.some((n) => lawIndexes.has(n))) return "plain";
+    const backing = new Set<SourcePassage>(o.sources.filter((s) => marks.includes(s.index)));
+    for (const r of refs) {
+      const found = readFor(r);
+      const named = ownFor(r);
+      if (!found.length && !named.length) return "fails";
+      for (const x of found) for (const s of lawPassages) if (s.index === x.index) backing.add(s);
+      for (const p of named) backing.add(p.s);
     }
-    if (refs.some((r) => !refRead(r))) return "fails";
-    if (numbers.some((n) => !lawNumbers.has(n) && !ownNumbers.has(n))) return "fails";
+    // Its numbers and months must be in the passages it cites or names, not anywhere in the run's.
+    const said = [...backing].map(textOf).join("\n");
+    const stated = numbersIn(said);
+    if (claimedNumbers(text, refs).some((n) => !stated.has(n))) return "fails";
+    let rest = text;
+    for (const r of refs) rest = rest.slice(0, r.start) + " ".repeat(r.end - r.start) + rest.slice(r.end);
+    const months = new Set([...said.matchAll(MONTH_NAMES)].map((m) => m[1]!.toLowerCase()));
+    if ([...rest.matchAll(MONTH_NAMES)].some((m) => !months.has(m[1]!.toLowerCase()))) return "fails";
     return "law";
   };
-  return { read, judge };
+  /** The link of an article a sentence names or cites that was read, for the notice when the sentence goes. */
+  const linkFor = (text: string): string | null => {
+    const marks = new Set([...text.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
+    const named = o.provider.references(text).flatMap((r) => (r.unknownAct ? [] : read.filter((x) => sameArticle(r, x))));
+    return (named[0] ?? read.find((x) => marks.has(x.index)))?.link ?? null;
+  };
+  return { judge, linkFor };
 }
 
 /**
@@ -173,8 +189,13 @@ function lawContext(o: CheckInput) {
  * law and stays), "plain" (it stays), "fails" (it goes), or "site": the «taken from <site>» sentence, which stays only
  * while some of the law stays.
  */
+// The context of a run's passages, built again only when passages are added (the hold judges every sentence).
+const contexts = new WeakMap<object, { n: number; provider: CheckInput["provider"]; ctx: ReturnType<typeof lawContext> }>();
+
 export function lawUnitVerdict(unit: string, o: CheckInput): "law" | "plain" | "fails" | "site" {
-  const v = lawContext(o).judge(unit);
+  let c = contexts.get(o.sources);
+  if (!c || c.n !== o.sources.length || c.provider !== o.provider) contexts.set(o.sources, (c = { n: o.sources.length, provider: o.provider, ctx: lawContext(o) }));
+  const v = c.ctx.judge(unit);
   return v === "plain" && unit.toLowerCase().includes(o.provider.site) ? "site" : v;
 }
 
@@ -183,7 +204,7 @@ export function lawUnitVerdict(unit: string, o: CheckInput): "law" | "plain" | "
  * taken out; unchanged when there is none.
  */
 export function lawChecked(text: string, o: CheckInput & { language: string | null | undefined }): LawCheckResult {
-  const { read, judge } = lawContext(o);
+  const { judge, linkFor } = lawContext(o);
   const units = answerUnits(text);
   const drop = new Set<number>();
   const verdicts = units.map((u) => judge(u.text));
@@ -193,10 +214,11 @@ export function lawChecked(text: string, o: CheckInput & { language: string | nu
     if (!/:\s*$/.test(units[i]!.text)) continue;
     for (let j = i + 1; j < units.length && units[j]!.item; j++) drop.add(j);
   }
-  if (!drop.size) return { text, dropped: [] };
+  const failed = drop.size;
   const lawLeft = verdicts.filter((v, i) => v === "law" && !drop.has(i)).length;
   // The «not on the site, taken from <site>» sentence is left only while some of the law is left.
   if (!lawLeft) units.forEach((u, i) => u.text.toLowerCase().includes(o.provider.site) && !drop.has(i) && drop.add(i));
+  if (!drop.size) return { text, dropped: [] };
   const dropped = [...drop].sort((a, b) => a - b).map((i) => units[i]!.text);
   let out = "";
   units.forEach((u, i) => {
@@ -208,10 +230,24 @@ export function lawChecked(text: string, o: CheckInput & { language: string | nu
     out += u.text + u.after;
   });
   const m = messages(o.language);
-  const link = read.find((r) => r.link && !out.includes(r.link))?.link ?? null;
+  // The link of an article the part taken out named or cited, when it was read.
+  const link = dropped.map(linkFor).find((l): l is string => !!l && !out.includes(l)) ?? null;
   const notice = link ? `${m.lawNotRead} ${m.lawNotReadLink.replace("{link}", `[${o.provider.site}](${link})`)}` : m.lawNotRead;
   out = out.replace(/\n{3,}/g, "\n\n").trim();
+  // Only the «taken from <site>» line went (no law was stated): no law was left out to say so.
+  if (!failed && out) return { text: out, dropped };
   return { text: out ? `${out}\n\n${notice}` : notice, dropped };
+}
+
+/** Where the first sentence (or line) of a text ends, after its full stop or line break; -1 when none has ended yet. */
+function sentenceEnd(text: string): number {
+  const ends = /[.!?](?=\s+[A-ZÀ-ÖØ-Þ«"“(*\[])|\n/g;
+  for (let m = ends.exec(text); m; m = ends.exec(text)) {
+    // «1. » at the start of a line is a numbered list's marker, not a sentence.
+    if (m[0] !== "\n" && /^\s*\d{1,2}$/.test(text.slice(text.lastIndexOf("\n", m.index) + 1, m.index))) continue;
+    return m.index + 1;
+  }
+  return -1;
 }
 
 /**
@@ -236,9 +272,8 @@ export class LawHold {
     let out = "";
     for (;;) {
       // The next sentence end (a full stop before a capital, not «art. 3» or «D.P.R. 445») or line break.
-      const m = /[.!?](?=\s+[A-ZÀ-ÖØ-Þ«"“(*\[])|\n/.exec(this.buffer);
-      if (!m) return out;
-      const cut = m.index + 1;
+      const cut = sentenceEnd(this.buffer);
+      if (cut < 0) return out;
       const unit = this.buffer.slice(0, cut);
       this.buffer = this.buffer.slice(cut);
       if (!this.next(unit)) return out;

@@ -137,7 +137,7 @@ function said(r: LawRead, req: LawArticleRequest, passage: SourcePassage | null)
         return `${what}: not read (${r.detail}).`;
     }
   }
-  const lines = [`[${passage?.index}] ${r.actTitle}, art. ${r.article}${r.heading ? ` (${r.heading})` : ""}: ${r.via === "local" ? `text in force as downloaded on ${r.readOn}` : `text in force${r.inForceFrom ? ` since ${r.inForceFrom}` : ""}, read on ${r.readOn}`}; link: ${r.link}`];
+  const lines = [`[${passage?.index}] ${r.actTitle}, art. ${r.article}${r.heading ? ` (${r.heading})` : ""}: ${r.via === "local" ? `text in force since ${r.inForceFrom} (the act's version in a copy of ${r.readOn})` : `text in force${r.inForceFrom ? ` since ${r.inForceFrom}` : ""}, read on ${r.readOn}`}; link: ${r.link}`];
   if (r.missing.length) lines.push(`Commi not read: ${r.missing.join(", ")}. Do not answer them from the other commi: say they could not be read and give the link.`);
   if (r.repealed.length) lines.push(`Commi repealed: ${r.repealed.join(", ")}. If the question is about them, say they are repealed.`);
   if (r.more) lines.push(`The article has ${r.more.total} commi; given here: ${r.commi.map((c) => c.num).join(", ")}. If the answer is in another comma, read it by number (commi).`);
@@ -168,7 +168,7 @@ export interface LawReadingRun {
 }
 
 /** The passage an article read becomes: its commi, numbered, with its link and the act's title. */
-export function lawPassage(r: LawRead & { ok: true }, index: number, site: string): SourcePassage {
+export function lawPassage(r: LawRead & { ok: true }, index: number, site: string, askedCommi = false): SourcePassage {
   const body = r.commi.length
     ? r.commi.map((c) => `${c.num}. ${c.text}${c.notes?.length ? `\n(Note, not the rule: ${c.notes.join(" ").slice(0, 1200)})` : ""}`).join("\n")
     : (r.text ?? "");
@@ -181,8 +181,16 @@ export function lawPassage(r: LawRead & { ok: true }, index: number, site: strin
     content: body,
     ...(r.inForceFrom ? { modified: r.inForceFrom } : {}),
     official: site,
-    law: { provider: r.provider, actKey: r.actKey, article: r.article, commi: r.commi.map((c) => c.num), whole: !r.more && !r.commi.length ? true : !r.more && r.missing.length === 0 },
+    law: { provider: r.provider, actKey: r.actKey, article: r.article, commi: r.commi.map((c) => c.num), whole: lawPassageWhole(r, askedCommi) },
   };
+}
+
+/**
+ * Whether a passage holds the whole article, so that any of its commi counts as read: only when no commi were asked,
+ * none is missing or repealed, and nothing was left out of a long article.
+ */
+export function lawPassageWhole(r: LawRead & { ok: true }, askedCommi: boolean): boolean {
+  return !askedCommi && !r.more && r.missing.length === 0 && r.repealed.length === 0;
 }
 
 /**
@@ -228,7 +236,7 @@ export function lawReading(deps: LawReadingDeps, run: LawReadingRun): (input: un
       let passage: SourcePassage | null = null;
       if (r.ok && (r.commi.length || r.text)) {
         const seen = run.sources.find((s) => s.law && s.url === r.link && s.content === lawPassage(r, 0, deps.provider.site).content);
-        passage = seen ?? lawPassage(r, run.sources.length + fresh.length + 1, deps.provider.site);
+        passage = seen ?? lawPassage(r, run.sources.length + fresh.length + 1, deps.provider.site, req.commi.length > 0);
         if (!seen && run.sources.length + fresh.length < max) fresh.push(passage);
       }
       out.push(said(r, req, passage));

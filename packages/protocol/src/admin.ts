@@ -608,12 +608,13 @@ export const LawSources = z.object({
 export type LawSources = z.infer<typeof LawSources>;
 export const DEFAULT_LAW_SOURCES: LawSources = { enabled: false, provider: "normattiva", perConversation: 6, perDay: 300, articles: [] };
 
-/** A starting list of articles for a Comune in Italy (1.0.54): what residents ask that a national law answers. The console offers it in one click. */
+/** A starting list of articles for a Comune in Italy (1.0.54): what residents ask that a national law answers. Sent as `articles` through the admin API; never applied unless sent. */
 export const MUNICIPAL_LAW_ARTICLES: readonly LawArticleRef[] = [
   { topic: "Autocertificazione al posto dei certificati", ref: "urn:nir:presidente.repubblica:decreto:2000-12-28;445~art46" },
   { topic: "Dichiarazione sostitutiva dell'atto di notorietà", ref: "urn:nir:presidente.repubblica:decreto:2000-12-28;445~art47" },
   { topic: "Accesso ai documenti amministrativi: chi ne ha diritto", ref: "urn:nir:stato:legge:1990-08-07;241~art22" },
-  { topic: "Accesso agli atti: come si chiede, tempi e ricorsi", ref: "urn:nir:stato:legge:1990-08-07;241~art25" },
+  { topic: "Accesso ai documenti amministrativi: come si chiede, tempi e ricorsi", ref: "urn:nir:stato:legge:1990-08-07;241~art25" },
+  { topic: "Silenzio assenso: quando una domanda si intende accolta se il Comune non risponde", ref: "urn:nir:stato:legge:1990-08-07;241~art20" },
   { topic: "Accesso civico e accesso civico generalizzato (FOIA)", ref: "urn:nir:stato:decreto.legislativo:2013-03-14;33~art5" },
   { topic: "Multe: pagamento ridotto entro 5 giorni", ref: "urn:nir:stato:decreto.legislativo:1992-04-30;285~art202" },
   { topic: "Ricorso al prefetto contro una multa", ref: "urn:nir:stato:decreto.legislativo:1992-04-30;285~art203" },
