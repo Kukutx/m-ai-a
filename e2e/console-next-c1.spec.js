@@ -471,7 +471,7 @@ test.describe("Conversations in the new console", () => {
 
       // The last activity filters what is loaded, and says so; Clear filters empties the search and the address.
       await page.getByRole("combobox", { name: "Last activity" }).selectOption({ label: "Today" });
-      await expect(page.getByRole("status").filter({ hasText: "2 of 2 loaded conversations." })).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: "1 of 1 loaded conversation." })).toBeVisible();
       await page.getByRole("button", { name: "Clear filters" }).click();
       await expect(page).toHaveURL(/\/console\/conversations$/);
       await expect(page.getByRole("searchbox", { name: "Search titles and visitors" })).toHaveValue("");
