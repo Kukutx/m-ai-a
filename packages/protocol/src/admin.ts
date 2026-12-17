@@ -4402,7 +4402,7 @@ export const EvalResult = z.object({
 export type EvalResult = z.infer<typeof EvalResult>;
 
 /** A document named by the knowledge check. */
-const KnowledgeDocument = z.object({ documentId: z.string(), sourceId: z.string(), title: z.string(), url: z.string().nullable() });
+const CheckedDocument = z.object({ documentId: z.string(), sourceId: z.string(), title: z.string(), url: z.string().nullable() });
 /**
  * The knowledge check of a run (1.0.55), on the assistant's sources as they were when the run ended. Rules only, except
  * `disagreeing` with the suite's `modelCheck` on. Each list holds its first 20 and `total` counts them all.
@@ -4412,7 +4412,7 @@ export const KnowledgeCheck = z.object({
   /** Documents in the assistant's sources. */
   documents: z.number().int(),
   /** Documents no answer cited in the last `days` days, widget answers and quality tests together (by title). */
-  neverCited: z.object({ days: z.number().int(), total: z.number().int(), items: z.array(KnowledgeDocument) }),
+  neverCited: z.object({ days: z.number().int(), total: z.number().int(), items: z.array(CheckedDocument) }),
   /**
    * Documents dated (their own date, the last change else the publication) more than `olderThanDays` days ago that
    * answers cited in the last 7 days, most cited first.
@@ -4420,7 +4420,7 @@ export const KnowledgeCheck = z.object({
   oldCited: z.object({
     olderThanDays: z.number().int(),
     total: z.number().int(),
-    items: z.array(KnowledgeDocument.extend({ date: z.string(), citations: z.number().int() })),
+    items: z.array(CheckedDocument.extend({ date: z.string(), citations: z.number().int() })),
   }),
   /**
    * Two documents of the same title with a section of the same name whose facts (numbers, dates, times, addresses)
@@ -4432,8 +4432,8 @@ export const KnowledgeCheck = z.object({
     total: z.number().int(),
     items: z.array(z.object({
       heading: z.string(),
-      first: KnowledgeDocument.extend({ facts: z.array(z.string()) }),
-      second: KnowledgeDocument.extend({ facts: z.array(z.string()) }),
+      first: CheckedDocument.extend({ facts: z.array(z.string()) }),
+      second: CheckedDocument.extend({ facts: z.array(z.string()) }),
       reason: z.string().nullable(),
     })),
   }),
