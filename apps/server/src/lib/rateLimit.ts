@@ -107,10 +107,13 @@ export class RateLimiter {
   }
 }
 
-/** Tokens used today (UTC) by a widget, from the usage ledger: deleting a conversation does not give them back. */
+/**
+ * Tokens used today (UTC) by a widget, from the usage ledger: deleting a conversation does not give them back. Every
+ * model token counts: input, output and the prompt cache's reads and writes.
+ */
 export async function tokensUsedToday(sql: Sql, tenantId: string, widgetId: string): Promise<number> {
   const rows = await sql<{ total: string | null }[]>`
-    SELECT input_tokens + output_tokens AS total
+    SELECT input_tokens + output_tokens + cache_read_tokens + cache_write_tokens AS total
     FROM usage_ledger
     WHERE tenant_id = ${tenantId} AND widget_id = ${widgetId} AND day = (now() AT TIME ZONE 'UTC')::date`;
   return Number(rows[0]?.total ?? 0);

@@ -434,7 +434,9 @@ the server starts. Do not restore data only (`--data-only`) into an existing
 schema: the ledger would not match the answers. A dump made with 1.0.45 or
 later holds the ledger too, so the triggers on `runs` would count its answers a
 second time (or the ledger's rows would be refused as duplicates); a dump made
-before, restored with `--disable-triggers`, would leave its answers out.
+before, restored with `--disable-triggers`, would leave its answers out. Since
+1.0.55 the ledger is the rollup of `usage_events`, kept by a trigger on it: a
+data-only restore would add the events to the ledger a second time.
 
 Knowledge from crawled sites can always be rebuilt with a sync, but uploaded
 files and pushed documents exist only in the database.

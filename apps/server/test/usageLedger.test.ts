@@ -19,7 +19,6 @@ import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { budgetUsedUp, tokensUsedToday } from "../src/lib/rateLimit.js";
 import { purgeExpired } from "../src/lib/retention.js";
-import { addUsageOfDeletedRun } from "../src/lib/usageLedger.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { type ChatChunk, type ChatModel, type ChatRequest, ModelError } from "../src/models/types.js";
 import { deleteTenant, getTenant, toTenant, updateTenant } from "../src/platform/tenants.js";
@@ -305,7 +304,8 @@ describe.skipIf(!DB)("usage ledger (postgres)", () => {
     const results = await Promise.all(visitors.map(async (v) => v.answer(await v.ask(await v.conversation()))));
     expect(results.every((r) => r.answerMode === "model")).toBe(true);
     expect(await ledger(w.id)).toEqual({ inputTokens: 480, outputTokens: 120, runs: 6 });
-    // In the database: 40 runs whose tokens are written at once, each in a transaction that waits a moment.
+    // In the database: 40 runs whose tokens are written at once, each in a transaction that waits a moment. Since 1.0.55
+    // a run's own tokens are its figure only: the ledger counts the answers, and the tokens come as usage events.
     const w2 = await widget("metered");
     const conv = newId("conv");
     const [a] = await sql<{ assistant_id: string }[]>`SELECT assistant_id FROM widgets WHERE id = ${w2.id}`;
@@ -325,11 +325,9 @@ describe.skipIf(!DB)("usage ledger (postgres)", () => {
         }),
       ),
     );
-    // A run's tokens written again (the same, then more) count once, at their last value; other columns add nothing.
-    await sql`UPDATE runs SET input_tokens = 1, output_tokens = 2 WHERE id = ${ids[0]!}`;
     await sql`UPDATE runs SET input_tokens = 11, output_tokens = 2 WHERE id = ${ids[0]!}`;
     await sql`UPDATE runs SET heartbeat_at = now(), source_count = 3 WHERE id = ${ids[1]!}`;
-    expect(await ledger(w2.id)).toEqual({ inputTokens: 820 + 10, outputTokens: 80, runs: 40 });
+    expect(await ledger(w2.id)).toEqual({ inputTokens: 0, outputTokens: 0, runs: 40 });
   });
 
   it("keeps usage totals, the Insights budgets and the tenant's 30 days when conversations are deleted", async () => {
@@ -370,26 +368,6 @@ describe.skipIf(!DB)("usage ledger (postgres)", () => {
     expect(await admin("DELETE", `/subjects/${encodeURIComponent(v.subject)}`)).toMatchObject({ deletedConversations: 1 });
     expect(await storedRuns(w.id)).toBe(0);
     expect(await read()).toEqual(before);
-  });
-
-  it("does not add a run's tokens again while the run is still stored (ended elsewhere)", async () => {
-    const w = await widget("metered");
-    const v = await visitor(w.id);
-    const conv = await v.conversation();
-    const run = await v.ask(conv);
-    await v.answer(run);
-    const [r] = await sql<{ created_at: Date }[]>`SELECT created_at FROM runs WHERE id = ${run}`;
-    const again = { runId: run, tenantId, widgetId: w.id, createdAt: r!.created_at, inputTokens: 80, outputTokens: 20 };
-    expect(await addUsageOfDeletedRun(sql, again)).toBe(false);
-    expect(await ledger(w.id)).toEqual({ inputTokens: 80, outputTokens: 20, runs: 1 });
-    // A run whose tenant is gone (deleted meanwhile): nothing to count, and no error.
-    expect(await addUsageOfDeletedRun(sql, { ...again, runId: "run_gone", tenantId: "ten_gone" })).toBe(false);
-    await v.remove(conv);
-    // Once deleted it is counted, on the day the run started (two days ago here).
-    expect(await addUsageOfDeletedRun(sql, { ...again, createdAt: new Date(Date.now() - 2 * 86_400_000) })).toBe(true);
-    const days = await sql<{ ago: number; input_tokens: string }[]>`
-      SELECT (now() AT TIME ZONE 'UTC')::date - day AS ago, input_tokens FROM usage_ledger WHERE widget_id = ${w.id} ORDER BY day DESC`;
-    expect(days.map((d) => [d.ago, Number(d.input_tokens)])).toEqual([[0, 80], [2, 80]]);
   });
 
   it("deletes a tenant while one of its runs stores its tokens (a deadlock is tried once more)", async () => {
@@ -518,11 +496,11 @@ describe.skipIf(!DB)("migration 052: the ledger from the runs already stored (po
       FROM runs GROUP BY 1, 2 ORDER BY 1, 2`;
     expect(fromRuns.map((r) => [r.widget_id, r.day, Number(r.inp), Number(r.out), r.runs])).toEqual(got);
 
-    // From now on the triggers count: a new run, then its tokens.
+    // From now on (1.0.55, migration 075) a new run adds one answer; its tokens arrive as usage events, not from the run.
     await run(w2, "2026-12-01T14:00:00Z", null, null);
     await sql`UPDATE runs SET input_tokens = 9, output_tokens = 1 WHERE id = ${`run_${n - 1}`}`;
     const [after] = await sql<{ input_tokens: string; output_tokens: string; runs: number }[]>`
       SELECT input_tokens, output_tokens, runs FROM usage_ledger WHERE widget_id = 'wgt_2' AND day = '2026-12-01'`;
-    expect([Number(after!.input_tokens), Number(after!.output_tokens), after!.runs]).toEqual([109, 11, 3]);
+    expect([Number(after!.input_tokens), Number(after!.output_tokens), after!.runs]).toEqual([100, 10, 3]);
   });
 });
