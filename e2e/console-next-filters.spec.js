@@ -1,7 +1,7 @@
 // The Conversations toolbar of the new console measured in a browser (the review of 1.0.55): on an iPad upright and
-// sideways, and upright with the text at 125 %, the search fills the first row and the filters share the second, at
-// most two rows, each across the toolbar (none half empty or ragged), in Italian and in English, with a filter on or
-// none; «Azzera filtri» in line under them.
+// sideways, upright with the text at 125 % and on a phone sideways, the search fills the first row and the filters
+// share the second, at most two rows, each across the toolbar (none half empty or ragged), in Italian and in English,
+// with a filter on or none; «Azzera filtri» in line under them.
 // On a phone with the text at 125 %, the search and an icon button beside it, named «Filtri (n)», with the count on a
 // counter and filled while open; the folded filters each with their name above them; nothing wider than the screen.
 // The rules without a browser: apps/console/test/console-filters.test.tsx.
@@ -89,8 +89,10 @@ const clearInLine = (locator, column) =>
 for (const [name, use, large] of [
   ["an iPad upright (768 px)", device(devices["iPad Mini"])],
   ["an iPad sideways (1024 px)", device(devices["iPad Mini landscape"])],
-  // The narrow end of the middle width: three filters that each took their own width left the period alone on a row.
+  // The text at 125 %: the middle width's narrow end, still two rows.
   ["an iPad upright, the text at 125 %", device(devices["iPad Mini"]), true],
+  // The middle width's wide end (a 799 px toolbar): filters each up to 14rem left a sixth of their row empty.
+  ["a phone sideways (863 px)", device(devices["Pixel 7 landscape"])],
 ]) {
   test.describe(`Conversations on ${name}`, () => {
     test.use(use);
