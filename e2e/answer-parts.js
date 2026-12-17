@@ -104,6 +104,83 @@ export const heightWithoutLine = (message) =>
     return [Math.round(height * 10) / 10, Math.round(without * 10) / 10];
   });
 
+/**
+ * Rating as text: the line at the start of the copy button's part, the copy button at the row's end, on one line; shown
+ * always, that part under the rating with the name whole (it does not fit beside it on a laptop or a phone panel); on
+ * hover, the line takes no room.
+ */
+export async function expectTextRating(answer, messageMetaShow) {
+  const p = await answer.evaluate((a) => {
+    const box = (s) => {
+      const r = a.querySelector(s).getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, middle: r.top + r.height / 2 };
+    };
+    const b = a.querySelector(".ga-meta b");
+    return { row: box(".ga-actions"), rate: box(".ga-rate"), meta: box(".ga-meta"), copy: box(".ga-copy"), followups: box(".ga-followups"), whole: b.scrollWidth <= b.clientWidth };
+  });
+  expect(Math.abs(p.meta.middle - p.copy.middle)).toBeLessThan(2);
+  expect(p.meta.right).toBeLessThanOrEqual(p.copy.left);
+  expect(Math.abs(p.copy.right - p.row.right)).toBeLessThan(1);
+  expect(p.row.bottom).toBeLessThanOrEqual(p.followups.top);
+  if (messageMetaShow === "always") {
+    expect(p.meta.top).toBeGreaterThanOrEqual(p.rate.bottom);
+    expect(Math.abs(p.meta.left - p.row.left)).toBeLessThan(1);
+    expect(p.whole).toBe(true);
+  } else {
+    const [height, without] = await heightWithoutLine(answer);
+    expect(height).toBe(without);
+  }
+}
+
+/** Scroll height left under the conversation's view: 0 at its end. */
+export const leftUnder = (page) => page.locator(".ga-body").evaluate((b) => Math.round(b.scrollHeight - b.scrollTop - b.clientHeight));
+
+/**
+ * Answers the next question with `answer` and three quick replies, as a model would write them (the test server has no
+ * model): the run is the server's, its events these.
+ */
+export async function scriptedAnswer(page, answer) {
+  await page.route(/\/v1\/runs\/([^/?]+)\/events/, (route) => {
+    const runId = decodeURIComponent(new URL(route.request().url()).pathname.split("/")[3]);
+    const messageId = `msg_${runId}`;
+    const ts = new Date().toISOString();
+    const message = { id: messageId, role: "assistant", content: answer, citations: [], status: "complete", feedback: null, createdAt: ts };
+    const events = [
+      ["message.started", { messageId }],
+      ["message.delta", { messageId, text: answer }],
+      ["message.completed", { message }],
+      ["message.suggestions", { messageId, suggestions: REPLIES }],
+      ["run.completed", { usage: null }],
+    ];
+    const body = events.map(([type, data], i) => `id: ${i + 1}\nevent: ${type}\ndata: ${JSON.stringify({ seq: i + 1, runId, ts, type, data })}\n\n`).join("");
+    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-cache" }, body });
+  });
+}
+
+/**
+ * The panel never scrolls itself out of place: it holds no hidden height, and moving to each of `targets` as a screen
+ * reader or find-in-page does (in the middle of the view) leaves the header where it is.
+ */
+export async function expectPanelStill(page, targets) {
+  const panel = page.locator(".ga-panel");
+  const sizes = () => panel.evaluate((p) => [p.scrollHeight, p.clientHeight, p.scrollTop]);
+  const [scrollHeight, clientHeight] = await sizes();
+  expect(scrollHeight).toBe(clientHeight);
+  // Once the panel has opened (its motion ended).
+  await panel.evaluate((p) =>
+    Promise.all([...document.getAnimations(), ...p.getRootNode().getAnimations()].filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)),
+  );
+  const header = page.locator(".ga-header");
+  const at = await header.boundingBox();
+  expect(targets.length).toBeGreaterThan(0);
+  for (const target of targets) {
+    await page.locator(".ga-body").evaluate((b) => (b.scrollTop = b.scrollHeight));
+    await target.evaluate((e) => e.scrollIntoView({ block: "center" }));
+    expect(await header.boundingBox()).toEqual(at);
+    expect((await sizes())[2]).toBe(0);
+  }
+}
+
 /** A question's line takes no room of its own on hover: its message ends at its bubble. */
 export const questionEnds = (question) =>
   question.evaluate((m) => Math.abs(m.getBoundingClientRect().bottom - m.querySelector(".ga-bubble").getBoundingClientRect().bottom));

@@ -209,8 +209,9 @@ describe("variants", () => {
     expect(user!.querySelector("b")!.textContent).toBe("Tu");
     expect(user!.querySelector("time")!.textContent).toBe(clock(user!.querySelector("time")!.getAttribute("datetime")!, { hour: "2-digit", minute: "2-digit" }));
     expect(bot!.querySelector("b")!.textContent).toBe("Assistente del Comune");
-    // Rating as text fills its row: the answer's line is the message's last part, in every preset.
-    expect([...bot!.parentElement!.children].filter((e) => !e.classList.contains("ga-msg-icon")).at(-1)).toBe(bot);
+    // Rating as text: the answer's line at the start of the copy button's part, under the question.
+    expect(bot!.parentElement!.className).toBe("ga-copy-row");
+    expect(bot!.nextElementSibling!.className).toBe("ga-icon-btn ga-copy");
     expect(bot!.querySelector("time")!.getAttribute("datetime")).toBe(OLD);
     expect(bot!.querySelector("time")!.textContent).toBe(clock(OLD, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
   });
@@ -3580,23 +3581,18 @@ describe("a calm panel (1.0.50)", () => {
     const w = mount("institutional", {}, answered());
     await asked(w);
     expect(w.host.getAttribute("data-ga-meta-show")).toBe("hover");
-    // Still there for screen readers, out of the way for the eye, and no room of its own (styles.ts; the e2e tests
-    // measure it): in the icons' row, or last, over the space kept under every message.
+    // Still there for screen readers, out of the way for the eye, and no room of its own (the e2e tests measure the room,
+    // the place and what shows when): one line per message.
     expect(w.$$(".ga-meta").map((e) => e.className)).toEqual(["ga-meta", "ga-meta"]);
-    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-meta:not(.ga-meta-keep){opacity:0;");
-    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-msg>.ga-meta:not(.ga-meta-keep){margin-top:2px;margin-bottom:calc(-2px - var(--ga-fs-xs) * 1.3)}");
     // Under the whole answer, in its copy and rating row: not between the words and the sources, nor under the quick
-    // replies (e2e/widget.spec.js measures it in a browser).
+    // replies.
     const parts = [...w.$(".ga-msg-assistant")!.children].map((e) => e.className.split(" ")[0]).filter((c) => c != "ga-sr");
     expect(parts.slice(parts.indexOf("ga-content"))).toEqual(["ga-content", "ga-sources", "ga-actions", "ga-followups"]);
     expect(w.$(".ga-msg-assistant .ga-actions > .ga-icon-btn + .ga-meta:last-child")).not.toBeNull();
-    expect(STYLES).not.toMatch(/ga-meta[^{}]*\{[^}]*position:absolute/);
     // Not with :has(), which the browsers the widget is built for (chrome90, firefox90, safari15) do not know.
     expect(STYLES).not.toContain(":has(");
     // The pointer shows the line and the buttons only where it can hover; on touch screens the tap alone does.
     expect(STYLES).not.toMatch(/^[^@\n]*\.ga-msg:hover/m);
-    expect(STYLES).toContain("@media (hover:hover){:host([data-ga-meta-show=hover]) .ga-msg:hover .ga-meta{opacity:1;");
-    expect(STYLES).toContain("@media (hover:hover){:host([data-ga-meta-show=hover]) .ga-msg:hover>.ga-actions{opacity:1;");
     w.handle.destroy();
     // "always": the same place, in view.
     const v = mount("institutional", { messageMetaShow: "always" }, answered());
@@ -3605,25 +3601,89 @@ describe("a calm panel (1.0.50)", () => {
     expect(v.$(".ga-msg-assistant .ga-actions > .ga-meta")).not.toBeNull();
   });
 
-  it("the line in the icons' row with or without sources, in both modes; last where there is no such row", async () => {
+  /** The parts of a message by class, without the speaker read out and the assistant's picture. */
+  const partsOf = (m: Element) => [...m.children].map((e) => e.className).filter((c) => c !== "ga-sr" && c !== "ga-msg-icon");
+
+  it("the line in the row with the copy button, with or without sources, in both modes", async () => {
     for (const theme of [{}, { messageMetaShow: "always" }]) {
       const w = mount("institutional", theme, answered([], []));
       await asked(w);
       const row = w.$(".ga-msg-assistant .ga-actions")!;
       expect(row.previousElementSibling!.className).toBe("ga-content");
       expect([...row.children].map((e) => e.className)).toEqual(["ga-icon-btn ga-copy", "ga-icon-btn", "ga-icon-btn", "ga-meta"]);
-      // One line: the row does not wrap, a long name is cut with "…".
-      expect(row.className).toBe("ga-actions ga-actions-meta");
+      expect(w.$$(".ga-msg-assistant .ga-meta")).toHaveLength(1);
       w.handle.destroy();
     }
-    expect(STYLES).toContain(".ga-actions>.ga-meta{margin:0;margin-inline-start:6px;min-width:0}");
-    expect(STYLES).toContain(".ga-actions.ga-actions-meta{flex-wrap:nowrap}");
-    // Rating as text fills its row on a phone: the line is the message's last part.
-    const v = mount("institutional", { feedbackStyle: "text" }, answered());
-    await asked(v);
-    const answer = v.$(".ga-msg-assistant")!;
-    expect(answer.querySelector(".ga-actions .ga-meta")).toBeNull();
-    expect([...answer.children].filter((e) => !e.classList.contains("ga-msg-icon")).at(-1)!.className).toBe("ga-meta");
+  });
+
+  it("rating as text: the line at the start of the copy button's part, under the question, the copy button at its end", async () => {
+    for (const theme of [{ feedbackStyle: "text" }, { feedbackStyle: "text", messageMetaShow: "always" }]) {
+      const w = mount("institutional", theme, answered());
+      await asked(w);
+      const answer = w.$(".ga-msg-assistant")!;
+      const row = answer.querySelector(".ga-actions")!;
+      expect([...row.children].map((e) => e.className)).toEqual(["ga-rate", "ga-copy-row"]);
+      expect([...row.querySelector(".ga-copy-row")!.children].map((e) => e.className)).toEqual(["ga-meta", "ga-icon-btn ga-copy"]);
+      // Not a caption of the quick replies: they come after the row, the line inside it.
+      expect(partsOf(answer).slice(-2)).toEqual(["ga-actions ga-actions-meta ga-actions-text", "ga-followups"]);
+      expect(answer.querySelectorAll(".ga-meta")).toHaveLength(1);
+      w.handle.destroy();
+    }
+  });
+
+  it("rating turned off: the row with the copy button alone still holds the line", async () => {
+    for (const feedbackStyle of ["icons", "text"]) {
+      const off: Route = (path, method, body, init) =>
+        path.endsWith("/config") ? json({ ...config({ feedbackStyle }), features: { feedback: false, sources: true, history: true } }) : answered()(path, method, body, init);
+      const w = mount("institutional", { feedbackStyle }, off);
+      await asked(w);
+      const row = w.$(".ga-msg-assistant .ga-actions")!;
+      expect(row.querySelector("[data-rating]")).toBeNull();
+      if (feedbackStyle === "icons") expect([...row.children].map((e) => e.className)).toEqual(["ga-icon-btn ga-copy", "ga-meta"]);
+      else expect([...row.querySelector(".ga-copy-row")!.children].map((e) => e.className)).toEqual(["ga-meta", "ga-icon-btn ga-copy"]);
+      expect(w.$$(".ga-msg-assistant .ga-meta")).toHaveLength(1);
+      w.handle.destroy();
+    }
+  });
+
+  it("an answer that failed or was stopped (no copy button): one line, its last part", async () => {
+    for (const end of [["run.failed", { code: "model_error", message: "Nessun modello ha risposto." }], ["run.cancelled", {}]] as [string, Json][]) {
+      const w = mount("institutional", {}, (path) =>
+        path === "/v1/runs/run_1/events"
+          ? sse([["message.started", { messageId: "msg_a" }], ["message.delta", { messageId: "msg_a", text: "L'anagrafe " }], end])
+          : path === "/v1/conversations/conv_1/events"
+            ? conversationEvents([])
+            : undefined,
+      );
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      await until(() => w.$(end[0] === "run.failed" ? ".ga-msg-assistant .ga-error" : ".ga-msg-assistant .ga-note"));
+      const answer = w.$(".ga-msg-assistant")!;
+      expect(answer.querySelector(".ga-actions")).toBeNull();
+      expect(answer.querySelectorAll(".ga-meta")).toHaveLength(1);
+      expect(partsOf(answer).at(-1)).toBe("ga-meta");
+      w.handle.destroy();
+    }
+  });
+
+  it("a touch on a screen that also has a mouse: the hover left behind is not used until the mouse moves", async () => {
+    const w = mount(undefined, {}, answered());
+    await asked(w);
+    const body = w.$(".ga-body")!;
+    const answer = w.$(".ga-msg-assistant .ga-content")!;
+    const pointer = (type: string, pointerType: string) => answer.dispatchEvent(new PointerEvent(type, { pointerType, bubbles: true }));
+    expect(body.classList.contains("ga-touch")).toBe(false);
+    pointer("pointerdown", "touch");
+    expect(body.classList.contains("ga-touch")).toBe(true);
+    pointer("pointermove", "touch");
+    expect(body.classList.contains("ga-touch")).toBe(true);
+    pointer("pointermove", "mouse");
+    expect(body.classList.contains("ga-touch")).toBe(false);
+    pointer("pointerdown", "pen");
+    expect(body.classList.contains("ga-touch")).toBe(true);
+    // The hover rules only where that class is not set.
+    expect(STYLES.match(/\.ga-msg:hover/g)).toHaveLength(STYLES.match(/\.ga-body:not\(\.ga-touch\) \.ga-msg:hover/g)!.length);
   });
 
   it("what is drawn is the same on hover and always: a change of 'When author and time show' with the chat open needs no redraw", async () => {

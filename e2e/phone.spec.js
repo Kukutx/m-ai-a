@@ -1,5 +1,5 @@
 import { addOverlays, bilingualWidget, expect, expectAccessible, openPage, seed, signIn, test, title, widgetOnTop } from "./helpers.js";
-import { answerWithReplies, expectInOrder, partsOf, questionEnds } from "./answer-parts.js";
+import { answerWithReplies, expectInOrder, expectTextRating, leftUnder, partsOf, questionEnds, scriptedAnswer, withSettings } from "./answer-parts.js";
 
 test("uses the menu drawer on a phone", async ({ page }) => {
   await signIn(page);
@@ -94,3 +94,49 @@ test("a tap on an answer shows its line beside its icons, not under its quick re
   expect(Math.round(line.x + line.width)).toBe(Math.round(bubble.x + bubble.width));
   expect(await questionEnds(question)).toBeLessThan(1);
 });
+
+for (const messageMetaShow of ["hover", "always"]) {
+  test(`rating as text on a phone: the line at the start of the copy button's part, nothing moves when a tap shows it (${messageMetaShow})`, async ({ page }) => {
+    const answer = await answerWithReplies(page, { theme: { messageMetaShow, feedbackStyle: "text" } });
+    await expectTextRating(answer, messageMetaShow);
+    if (messageMetaShow === "hover") {
+      const before = await partsOf(answer);
+      await answer.locator(".ga-content p").first().tap({ position: { x: 4, y: 4 } });
+      await expect(answer.locator(".ga-meta")).toHaveCSS("opacity", "1");
+      expect(await partsOf(answer)).toEqual(before);
+    }
+  });
+}
+
+// A long question and an answer that together are taller than the conversation's view, the answer alone not.
+const QUESTION = Array.from({ length: 6 }, (_, i) => `Point ${i + 1}: how do I change the colours, the button and the texts so that they match my website?`).join(" ");
+const ANSWER = Array.from({ length: 3 }, (_, i) => `Paragraph ${i + 1}. Open the console, choose the widget and change its colours, its button and its texts in Appearance; the website shows them at once.`).join("\n\n");
+
+for (const feedbackStyle of ["icons", "text"]) {
+  for (const messageMetaShow of ["hover", "always"]) {
+    test(`at the end of the conversation it stays at its end once an answer's buttons and quick replies come (${feedbackStyle}, ${messageMetaShow})`, async ({ page }) => {
+      await page.setViewportSize({ width: 412, height: 700 });
+      await withSettings(page, { theme: { messageMetaShow, feedbackStyle } });
+      await scriptedAnswer(page, ANSWER);
+      await page.goto(`/demo?widget=${seed().widgetId}`);
+      await page.getByRole("button", { name: "Virtual assistant" }).click();
+      const input = page.getByRole("textbox").last();
+      await input.fill(QUESTION);
+      await input.press("Enter");
+      const answer = page.locator(".ga-msg-assistant").last();
+      await expect(answer.locator(".ga-followup")).toHaveCount(3);
+      await expect.poll(() => leftUnder(page)).toBe(0);
+      // The answer's first words are still in view, and the whole conversation was more than the view holds.
+      const [body, start] = await Promise.all([page.locator(".ga-body").boundingBox(), answer.boundingBox()]);
+      expect(start.y).toBeGreaterThanOrEqual(body.y);
+      expect(await page.locator(".ga-body").evaluate((b) => b.scrollTop)).toBeGreaterThan(0);
+      // A tap shows the line in full above the message box.
+      if (messageMetaShow === "hover") await answer.locator(".ga-content p").first().tap({ position: { x: 4, y: 4 } });
+      const meta = answer.locator(".ga-meta");
+      await expect(meta).toHaveCSS("opacity", "1");
+      const line = await meta.boundingBox();
+      expect(line.y + line.height).toBeLessThanOrEqual(body.y + body.height);
+      expect(await leftUnder(page)).toBe(0);
+    });
+  }
+}

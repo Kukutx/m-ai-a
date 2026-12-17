@@ -1,5 +1,15 @@
-import { addOverlays, bilingualWidget, expect, expectAccessible, seed, test, widgetOnTop } from "./helpers.js";
-import { answerWithReplies, ask, expectInOrder, heightWithoutLine, partsOf, questionEnds, withSettings } from "./answer-parts.js";
+import { addOverlays, allowConsoleError, bilingualWidget, expect, expectAccessible, seed, test, widgetOnTop } from "./helpers.js";
+import {
+  answerWithReplies,
+  ask,
+  expectInOrder,
+  expectPanelStill,
+  expectTextRating,
+  heightWithoutLine,
+  partsOf,
+  questionEnds,
+  withSettings,
+} from "./answer-parts.js";
 
 // The widget as a visitor meets it on a website: the demo page embeds the seeded widget with the
 // real loader. The server has no model provider, so answers quote the seeded knowledge.
@@ -75,7 +85,7 @@ for (const messageMetaShow of ["hover", "always"]) {
   });
 }
 
-test("on a 320 px screen a long assistant name keeps the icons' row on one line, cut with an ellipsis", async ({ page }) => {
+test("on a 320 px screen a long assistant name keeps the icons' row on one line, cut with an ellipsis, the AI tag and the time whole", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const name = "Assistente virtuale dello Sportello unico per le attività produttive del Comune";
   const answer = await answerWithReplies(page, { name });
@@ -92,12 +102,49 @@ test("on a 320 px screen a long assistant name keeps the icons' row on one line,
       rowHeight: box.height,
       iconHeight: icons[0].height,
       cut: b.scrollWidth > b.clientWidth,
+      rest: [line.querySelector(".ga-ai"), line.querySelector("time")].every((e) => e.scrollWidth <= e.clientWidth),
       inside: line.getBoundingClientRect().right <= r.closest(".ga-msg").getBoundingClientRect().right + 0.5,
       name: b.textContent,
     };
   });
-  expect(fit).toEqual({ oneLine: true, rowHeight: fit.iconHeight, iconHeight: fit.iconHeight, cut: true, inside: true, name });
+  expect(fit).toEqual({ oneLine: true, rowHeight: fit.iconHeight, iconHeight: fit.iconHeight, cut: true, rest: true, inside: true, name });
 });
+
+test("shown always, on a 320 px screen a name that does not fit beside the icons goes under them, whole", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const name = "Assistente virtuale del Comune";
+  const answer = await answerWithReplies(page, { name, theme: { messageMetaShow: "always" } });
+  const fit = await answer.locator(".ga-actions").evaluate((r) => {
+    const line = r.querySelector(".ga-meta");
+    const b = line.querySelector("b");
+    const icons = [...r.querySelectorAll("button")].map((e) => e.getBoundingClientRect());
+    const box = line.getBoundingClientRect();
+    return {
+      under: box.top >= Math.max(...icons.map((i) => i.bottom)) - 0.5,
+      whole: b.scrollWidth <= b.clientWidth,
+      inside: box.right <= r.closest(".ga-msg").getBoundingClientRect().right + 0.5,
+      name: b.textContent,
+    };
+  });
+  expect(fit).toEqual({ under: true, whole: true, inside: true, name });
+  const p = await partsOf(answer);
+  expect(p.actions.bottom).toBeLessThanOrEqual(p.followups.top);
+});
+
+for (const messageMetaShow of ["hover", "always"]) {
+  test(`rating as text: the line at the start of the copy button's part, the copy button at the row's end (${messageMetaShow})`, async ({ page }) => {
+    const answer = await answerWithReplies(page, { theme: { messageMetaShow, feedbackStyle: "text" } });
+    await page.mouse.move(0, 0);
+    await expectTextRating(answer, messageMetaShow);
+    // On hover it shows where it is: nothing moves.
+    if (messageMetaShow === "hover") {
+      const away = await partsOf(answer);
+      await answer.locator(".ga-content p").first().hover({ position: { x: 4, y: 4 } });
+      await expect(answer.locator(".ga-meta")).toHaveCSS("opacity", "1");
+      expect(await partsOf(answer)).toEqual(away);
+    }
+  });
+}
 
 for (const messageMetaShow of ["hover", "always"]) {
   test(`the panel never scrolls itself out of place: three exchanges, a screen reader moving to an answer (${messageMetaShow})`, async ({ page }) => {
@@ -105,23 +152,43 @@ for (const messageMetaShow of ["hover", "always"]) {
     await page.goto(`/demo?widget=${seed().widgetId}`);
     await page.getByRole("button", { name: "Virtual assistant" }).click();
     await ask(page, ["How do I add the assistant to my website?", "How do signed-in users work?", "Which AI models are supported?"]);
-    const panel = page.locator(".ga-panel");
-    // The panel itself does not scroll (overflow hidden): no height hidden in it to move to.
-    const sizes = () => panel.evaluate((p) => [p.scrollHeight, p.clientHeight, p.scrollTop]);
-    const [scrollHeight, clientHeight] = await sizes();
-    expect(scrollHeight).toBe(clientHeight);
     // What a screen reader moving to a node, or find-in-page, does, from the end of the conversation: the header stays
-    // at the panel's top.
-    const header = page.locator(".ga-header");
-    const at = await header.boundingBox();
-    for (const words of await page.locator(".ga-msg-assistant .ga-content p").all()) {
-      await page.locator(".ga-body").evaluate((b) => (b.scrollTop = b.scrollHeight));
-      await words.evaluate((e) => e.scrollIntoViewIfNeeded(true));
-      expect(await header.boundingBox()).toEqual(at);
-      expect((await sizes())[2]).toBe(0);
-    }
+    // at the panel's top. The words, and the labels only read out (the speakers', a link's "opens in a new tab").
+    const targets = [...(await page.locator(".ga-msg-assistant .ga-content p").all()), ...(await page.locator(".ga-body .ga-sr").all())];
+    await expectPanelStill(page, targets);
   });
 }
+
+// Links that open in a new tab carry a label only read out; six of them on a small screen.
+const LINKS = Array.from({ length: 6 }, (_, i) => ({ label: `Office ${i + 1}`, description: "Opening hours and contacts", url: `https://www.example.com/office-${i + 1}` }));
+
+test("the panel never scrolls itself out of place: the start screen's links on a small screen", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 520 });
+  await withSettings(page, { theme: { links: LINKS } });
+  await page.goto(`/demo?widget=${seed().widgetId}`);
+  await page.getByRole("button", { name: "Virtual assistant" }).click();
+  await expect(page.locator(".ga-links .ga-link-card")).toHaveCount(LINKS.length);
+  const links = page.locator(".ga-links .ga-link-card");
+  await expectPanelStill(page, [...(await links.all()), ...(await links.locator(".ga-sr").all())]);
+});
+
+test("the panel never scrolls itself out of place: a paused chat, its links under the conversation", async ({ page }) => {
+  await withSettings(page, { theme: { links: LINKS } });
+  await page.goto(`/demo?widget=${seed().widgetId}`);
+  await page.getByRole("button", { name: "Virtual assistant" }).click();
+  await ask(page, ["How do I add the assistant to my website?", "How do signed-in users work?", "Which AI models are supported?"]);
+  // Paused by its administrators: the next question is refused, the paused view comes under the conversation.
+  allowConsoleError(page, /status of 403 .*\/v1\/conversations\/[^/]+\/runs/);
+  await page.route(/\/v1\/conversations\/[^/]+\/runs$/, (route) =>
+    route.request().method() === "POST" ? route.fulfill({ status: 403, json: { error: { code: "widget_paused", message: "paused" } } }) : route.fallback(),
+  );
+  const input = page.getByRole("textbox").last();
+  await input.fill("Is the office open today?");
+  await input.press("Enter");
+  const under = page.locator(".ga-paused-under");
+  await expect(under.locator(".ga-link-card")).toHaveCount(LINKS.length);
+  await expectPanelStill(page, [...(await under.locator(".ga-link-card").all()), ...(await under.locator(".ga-sr").all())]);
+});
 
 test("shows a person taking over while the chat is open, with no request and no reload", async ({ page, request }) => {
   const { widgetId, adminKey } = seed();

@@ -59,9 +59,19 @@ export class MessageView {
     // Touch has no hover: with the line under messages on hover (1.0.50), a tap on a message shows its line and the buttons
     // under it, a tap elsewhere hides them. Not a tap on a link or a button in it, which does what it does. A mouse counts
     // as a tap too where the device's main pointer cannot hover (a tablet with a trackpad): the hover is not used there.
+    // On a screen with both (a touch laptop), the hover a finger leaves behind is not used either: .ga-touch from a touch
+    // until the mouse moves again (styles.ts).
     let touch = false;
     const hoverable = () => typeof matchMedia !== "function" || matchMedia("(hover: hover)").matches;
-    body.addEventListener("pointerdown", (e) => (touch = e.pointerType !== "mouse" || !hoverable()), { passive: true });
+    body.addEventListener(
+      "pointerdown",
+      (e) => {
+        touch = e.pointerType !== "mouse" || !hoverable();
+        if (e.pointerType !== "mouse") body.classList.add("ga-touch");
+      },
+      { passive: true },
+    );
+    body.addEventListener("pointermove", (e) => e.pointerType === "mouse" && body.classList.remove("ga-touch"), { passive: true });
     body.addEventListener("click", (e) => {
       if (!touch || this.d.env.vars?.metaShow !== "hover") return;
       const target = e.target as Element;
@@ -154,13 +164,16 @@ export class MessageView {
 
   /**
    * Keeps a streaming answer in view, but only until the question reaches the top of the panel:
-   * a long answer then stays where it starts, to be read from the beginning.
+   * a long answer then stays where it starts, to be read from the beginning. Once it is written, what comes under it
+   * (its icons, rating and quick replies) is brought into view as far as the answer's own start stays in view.
    */
   private followAnswer() {
     const b = this.body;
     let target = b.scrollHeight - b.clientHeight;
-    // The latest question, also when the whole answer arrived before this frame.
-    const last = [...this.d.chat.messages].reverse().find((m) => m.role === "user");
+    // The latest question, also when the whole answer arrived before this frame; the answer itself once written.
+    const messages = this.d.chat.messages;
+    const written = messages.at(-1)?.role === "assistant" && messages.at(-1)!.status !== "streaming" ? messages.at(-1) : undefined;
+    const last = written ?? [...messages].reverse().find((m) => m.role === "user");
     const question = last ? this.els.get(last) : undefined;
     if (question) {
       const top = question.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop - 12;
@@ -323,13 +336,9 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   if (vm.handoff?.recorded === false && done) appendForm(d, wrap, vm);
   // An offer of a person alone is not an answer (1.0.47): nothing to copy or rate; the assistant's words with it are.
   if (done && vm.content && !vm.author && !(said && text === said)) {
-    const row = wrap.appendChild(actions(d, vm));
-    // In the icons' row, after them: under the whole answer, in one place for every answer, and no room of its own
-    // (styles.ts). Rating as text fills its row on a phone already, so the line stays last there.
-    if (env.vars!.feedback === "icons") {
-      row.classList.add("ga-actions-meta");
-      row.appendChild(meta);
-    }
+    // The line goes into the row with the copy button (actions): under the whole answer, in one place for every answer,
+    // and no room of its own on hover (styles.ts).
+    wrap.appendChild(actions(d, vm, meta));
   }
   if (done && vm.suggestions.length && !chat.answering && last && d.nav.view !== "paused") {
     // Quick replies (1.0.50), at most 3: small chips named as a group, the heading read out only.
@@ -342,8 +351,8 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
     wrap.appendChild(box);
   }
   if (answered) wrap.appendChild(answered);
-  // Without the icons' row (failed, stopped, a person's reply, rating as text): last, where on hover it takes no room
-  // either (styles.ts), and nothing comes after it to collide with. Not while the answer is written: the line comes once,
+  // Without a copy button (failed, stopped, a person's reply, no words): last, where on hover it takes no room either
+  // (styles.ts), and nothing comes after it to collide with. Not while the answer is written: the line comes once,
   // with the icons and in its place, rather than moving there from under the words when they come. A step waiting for
   // the visitor's approval (its card) keeps it under the card meanwhile, however long the visitor takes.
   if (!meta.parentNode && (!streaming || vm.confirm)) wrap.appendChild(meta);
@@ -573,12 +582,15 @@ function citationChip(d: MessageDeps, n: number, c: Citation | undefined, wrap: 
   return b;
 }
 
-/** Copy, and the feedback: thumbs (icons) or "Was this answer helpful? Yes / No" (text). */
-function actions(d: MessageDeps, vm: ViewMessage): HTMLElement {
+/**
+ * Copy, and the feedback: thumbs (icons) or "Was this answer helpful? Yes / No" (text), with `meta` (the line with the author and the time) in the row that holds the copy button: after the
+ * icons, or, with rating as text, at the start of the copy's own part, the copy button at its end.
+ */
+function actions(d: MessageDeps, vm: ViewMessage, meta: HTMLElement): HTMLElement {
   const { env } = d;
   const t = env.t;
   const asText = env.vars!.feedback === "text";
-  const row = h("div", { class: asText ? "ga-actions ga-actions-text" : "ga-actions" });
+  const row = h("div", { class: asText ? "ga-actions ga-actions-meta ga-actions-text" : "ga-actions ga-actions-meta" });
   const copy = h("button", { class: "ga-icon-btn ga-copy", type: "button", html: I.copy, "aria-label": t.copy, title: t.copy });
   copy.addEventListener("click", async () => {
     try {
@@ -630,7 +642,10 @@ function actions(d: MessageDeps, vm: ViewMessage): HTMLElement {
     if (label) row.appendChild(h("div", { class: "ga-rate", role: "group", "aria-labelledby": label.id }, label, ...buttons));
     else row.append(...buttons);
   }
-  if (asText) row.appendChild(copy);
+  // Rating as text: the copy button in a part of its own that may go under the rating (on a phone, or with the line
+  // shown always), the line before it.
+  if (asText) row.appendChild(h("div", { class: "ga-copy-row" }, meta, copy));
+  else row.appendChild(meta);
   return row;
 }
 
