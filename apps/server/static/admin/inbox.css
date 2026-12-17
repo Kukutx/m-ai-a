@@ -362,6 +362,8 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-composer>*{grid-column:1/-1}
   .ib-composer>.ib-input{grid-column:1;height:calc(1lh + 18px);min-height:0;padding:8px 10px;resize:none}
   .ib-composer>.ib-input:focus,.ib-composer>.ib-input:not(:placeholder-shown){height:calc(4lh + 18px)}
+  /* Empty, its hint on one line, cut with «…», never half of a second line. */
+  .ib-composer>.ib-input:placeholder-shown{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .ib-composer>.ib-tools{grid-column:2;flex-wrap:nowrap}
   .ib-composer .ib-hint,.ib-composer .ib-tool-text{display:none}
 }
