@@ -3,6 +3,7 @@
  * a person saves it. The draft is applied as the assistant preview applies it; the case is scored as a run scores it.
  */
 import type { AssistantPreviewInput, EvalResult } from "@m-ai-a/protocol";
+import type { z } from "zod";
 import { assistantConfig, updatedStyle, type AssistantRow } from "../db/store.js";
 import { rowAtVersion } from "../assistants/versions.js";
 import { helperModels } from "../runs/assist.js";
@@ -10,7 +11,7 @@ import { answerOnce, testLocale, type AnswerResult } from "../runs/answer.js";
 import { forModel } from "../runs/visitorText.js";
 import { answered, deterministicChecks, judgeAlias, judgeAnswer, lexicalCheck, outcomeOf, resultSources, summarize, type CaseRow, type EvalDeps } from "./evals.js";
 
-type Draft = NonNullable<AssistantPreviewInput["draft"]>;
+type Draft = z.infer<typeof AssistantPreviewInput>["draft"];
 
 /** The assistant with the draft's fields over its saved configuration, as POST /v1/admin/assistants/preview builds it. */
 export function draftAssistant(base: AssistantRow, draft: Partial<Draft>): AssistantRow {
