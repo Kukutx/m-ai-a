@@ -10,9 +10,9 @@ async function go(page, view) {
 }
 
 /** Each grid of the page: its tiles in rows (by their top), with their widths. */
-const grids = (page) =>
-  page.evaluate(() =>
-    [...document.querySelectorAll("section.page:not(.pending) .grid")]
+const grids = (page, selector = ".grid") =>
+  page.evaluate((sel) =>
+    [...document.querySelectorAll(`section.page:not(.pending) ${sel}`)]
       .filter((g) => g.checkVisibility())
       .map((g) => {
         const rows = new Map();
@@ -25,6 +25,7 @@ const grids = (page) =>
         const name = g.closest(".card")?.querySelector("h2")?.textContent.trim() ?? g.children[0]?.textContent.trim().slice(0, 30);
         return { name, rows: [...rows.values()] };
       }),
+    selector,
   );
 
 for (const [width, height] of [
@@ -52,6 +53,27 @@ for (const [width, height] of [
       }
       expect(seen, "grids were measured").toBeGreaterThan(1);
       expect(wrong).toEqual([]);
+    });
+  });
+}
+
+// From 1600 px Overview's «Getting started» puts its steps side by side in even rows (look.css), not five bands across.
+for (const [width, height] of [
+  [2576, 1354],
+  [1920, 1080],
+]) {
+  test.describe(`${width} px`, () => {
+    test.use({ viewport: { width, height } });
+
+    test("Getting started's steps are side by side in even rows", async ({ page }) => {
+      await signIn(page);
+      await go(page, "overview");
+      const [steps] = await grids(page, ".steps");
+      test.skip(!steps, "every step is done: the list is not shown");
+      const counts = steps.rows.map((r) => r.length);
+      expect(counts.length, `rows of ${counts.join(" + ")}`).toBeLessThan(steps.rows.flat().length);
+      expect(Math.max(...counts) - Math.min(...counts), `rows of ${counts.join(" + ")}`).toBeLessThanOrEqual(1);
+      for (const r of steps.rows) expect(Math.max(...r) - Math.min(...r), `a row's steps ${r.join(", ")} px wide`).toBeLessThanOrEqual(2);
     });
   });
 }
