@@ -2735,6 +2735,7 @@
 "Ask whether to continue": "Chiedi se continuare",
 "Continue the conversation": "Continua la conversazione",
 "Start a new conversation (default)": "Inizia una nuova conversazione (predefinito)",
+"Start a new conversation": "Inizia una nuova conversazione",
 "When the chat is opened again": "Alla riapertura della chat",
 "For shared computers: ask, or start a new one.": "Per i computer condivisi: chiedi o ricomincia.",
 "New conversation after minutes without activity": "Nuova conversazione dopo minuti di inattività",

@@ -2735,6 +2735,7 @@
 "Ask whether to continue": "询问是否继续",
 "Continue the conversation": "继续对话",
 "Start a new conversation (default)": "开始新对话（默认）",
+"Start a new conversation": "开始新对话",
 "When the chat is opened again": "重新打开聊天时",
 "For shared computers: ask, or start a new one.": "共享电脑：选择询问或开始新对话。",
 "New conversation after minutes without activity": "无活动多少分钟后开始新对话",

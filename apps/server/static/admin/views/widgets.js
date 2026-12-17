@@ -1087,14 +1087,16 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     // The style the widget shows: the API gives it also for widgets saved without one (with a picture, the welcome page),
     // and Save sends the one chosen, so a picture left in the hidden field never brings the welcome page back.
     welcomeStyle: choice([["bubble", tx("Welcome message")], ["hero", tx("Welcome page with picture")]], t.welcomeStyle === "hero" ? "hero" : "bubble"),
-    // Empty: the widget's default, a new conversation (1.0.54; asking until 1.0.53).
+    // Empty: the widget's default, a new conversation (1.0.54; asking until 1.0.53). A widget saved with "new" shows it
+    // and keeps it: its own choice, which a later default does not change.
     resumeConversation: choice(
       [
         ["", tx("Start a new conversation (default)")],
+        ...(t.resumeConversation === "new" ? [["new", tx("Start a new conversation")]] : []),
         ["ask", tx("Ask whether to continue")],
         ["continue", tx("Continue the conversation")],
       ],
-      t.resumeConversation === "continue" || t.resumeConversation === "ask" ? t.resumeConversation : "",
+      ["new", "ask", "continue"].includes(t.resumeConversation) ? t.resumeConversation : "",
     ),
     // Empty: the widget's default, 30 minutes.
     resumeAfterMinutes: h("input", { type: "number", min: 0, max: 1440, step: 1, placeholder: "30", value: t.resumeAfterMinutes == null ? "" : String(t.resumeAfterMinutes) }),
