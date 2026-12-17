@@ -4,6 +4,7 @@ import type { Logger } from "pino";
 import { coversPassage } from "../knowledge/retrieve.js";
 import { cjkPairs, foldLanguage, queryParts, queryTokens, searchTokens, termMatches } from "../knowledge/tokenize.js";
 import { languageName, type Language } from "../i18n/messages.js";
+import { withUsageScope } from "../lib/usageEvents.js";
 
 /**
  * Alias for a helper call (query rewrite, safety check, follow-ups, summaries, judging): `helper`
@@ -267,7 +268,7 @@ export async function summarizeForHandoff(
     .slice(-20)
     .map((t) => `${t.role === "user" ? "Visitor" : "Assistant"}: ${clip(t.content.replace(/\s+/g, " "), 800)}`)
     .join("\n");
-  return models.complete(p.alias, {
+  return withUsageScope({ source: "handoff_summary" }, () => models.complete(p.alias, {
     system:
       `Summarize a support conversation for the human agent taking over. Write in ${languageName(p.language)}, at most 5 short bullet points: ` +
       "what the visitor wants, relevant details they gave, what the assistant already tried or answered, and what is still open.",
@@ -275,5 +276,5 @@ export async function summarizeForHandoff(
     maxOutputTokens: 300,
     timeoutMs: models.helperTimeouts.handoffSummaryMs,
     ...(p.beforeFailover ? { beforeFailover: p.beforeFailover } : {}),
-  });
+  }));
 }

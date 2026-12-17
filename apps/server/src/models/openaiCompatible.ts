@@ -327,7 +327,7 @@ export class OpenAICompatibleEmbeddings implements EmbeddingModel {
     this.region = o.region;
   }
 
-  async embed(texts: string[], signal?: AbortSignal): Promise<number[][]> {
+  async embed(texts: string[], signal?: AbortSignal, onUsage?: (tokens: number) => void): Promise<number[][]> {
     if (texts.length === 0) return [];
     const out: number[][] = [];
     const size = this.batchSize;
@@ -347,7 +347,12 @@ export class OpenAICompatibleEmbeddings implements EmbeddingModel {
         const text = await errorText(res);
         throw new ModelError(`embeddings ${res.status}: ${text.slice(0, 300)}`, isRetryableStatus(res.status), res.status);
       }
-      const json = JSON.parse(await readText(res, embeddingsAnswerBytes(batch.length))) as { data?: { index?: number; embedding?: unknown }[] };
+      const json = JSON.parse(await readText(res, embeddingsAnswerBytes(batch.length))) as {
+        data?: { index?: number; embedding?: unknown }[];
+        usage?: { prompt_tokens?: number; total_tokens?: number } | null;
+      };
+      // The request was answered: its tokens count, as the API says them (estimated from the texts otherwise).
+      onUsage?.(json.usage?.prompt_tokens || json.usage?.total_tokens || batch.reduce((n, t) => n + estimateTokens(t.length), 0));
       out.push(...vectorsByIndex(json.data, batch.length));
     }
     return out;

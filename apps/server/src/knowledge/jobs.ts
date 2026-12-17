@@ -4,6 +4,8 @@ import { JOB_MAX_RUN_MS_DEFAULT } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { newId } from "../lib/ids.js";
 import { withSpan } from "../lib/telemetry.js";
+import { withUsageScope, type UsageSource } from "../lib/usageEvents.js";
+import { meterUsage } from "../insights/usageMeter.js";
 
 export type JobType = "ingest_source" | "deliver_webhook" | "run_eval" | "analyze_topics" | "check_suggestions";
 export interface JobRow {
@@ -43,6 +45,15 @@ export async function enqueueJob(sql: Sql | import("postgres").TransactionSql<{}
  * Lanes run independently, so slow work (a crawl, an evaluation run) never
  * delays webhook deliveries, nor the checks of suggested questions.
  */
+/** What each kind of job consumes for (usage events). */
+const JOB_USAGE: Record<JobType, UsageSource> = {
+  ingest_source: "ingest",
+  deliver_webhook: "other",
+  run_eval: "eval",
+  analyze_topics: "topic_report",
+  check_suggestions: "suggestion_check",
+};
+
 export const DEFAULT_LANES: JobType[][] = [["deliver_webhook"], ["ingest_source"], ["run_eval", "analyze_topics"], ["check_suggestions"]];
 
 /**
@@ -121,7 +132,12 @@ export class JobWorker {
     if (!job) return false;
     try {
       const ended = await withSpan(`job ${job.type}`, { attributes: { "m_ai_a.job_id": job.id, "m_ai_a.job_attempt": job.attempts } }, () =>
-        this.beating(job, () => this.handlers[job.type]!(job)),
+        // What the job uses (model calls, embeddings) is its tenant's, under the job's kind of work.
+        this.beating(job, () =>
+          withUsageScope({ tenantId: job.tenant_id, source: JOB_USAGE[job.type], sink: (events) => meterUsage(this.sql, this.log, events) }, () =>
+            this.handlers[job.type]!(job),
+          ),
+        ),
       );
       // Left behind at the longest run time: nothing is recorded, the stale reset takes the job.
       if (ended) await this.sql`UPDATE jobs SET status = 'succeeded', last_error = NULL, updated_at = now() WHERE ${held(this.sql, job)}`;

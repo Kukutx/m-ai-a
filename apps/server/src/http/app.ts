@@ -40,6 +40,8 @@ import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from 
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
 import { themedPage } from "./consolePage.js";
 import { pageTheme } from "../lib/consoleTheme.js";
+import { withUsageScope } from "../lib/usageEvents.js";
+import { meterUsage } from "../insights/usageMeter.js";
 import { serveDir } from "./static.js";
 import { demoSitesPayload, findDemoGallery, galleryKey } from "../templates/gallery.js";
 
@@ -147,6 +149,8 @@ export function createApp(s: Services): Hono<AppEnv> {
   const widgets = new WidgetCache(s.sql);
 
   app.use("*", requestContext(s));
+  // What a request uses (model calls, embeddings) is its tenant's once it is signed in (lib/usageEvents.ts).
+  app.use("*", (c, next) => withUsageScope({ tenantOf: () => c.get("tenantId") ?? null, sink: (events) => meterUsage(s.sql, s.log, events) }, () => next()));
   app.use("*", async (c, next) => {
     await next();
     c.header("X-Content-Type-Options", "nosniff");

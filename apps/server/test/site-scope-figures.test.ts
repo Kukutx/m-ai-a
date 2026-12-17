@@ -17,6 +17,7 @@ import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
+import { spend } from "./fixtures/usage.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 
@@ -75,8 +76,10 @@ describe.skipIf(!DB)("figures of a person limited to some sites (postgres)", () 
     const answer = newId("msg");
     await sql`INSERT INTO messages ${sql({ id: answer, tenant_id: tenantId, conversation_id: id, role: "assistant", content: "Answer", status: "complete", feedback: o.feedback ?? null, created_at: at })}`;
     const timings = o.failover ? sql.json({ failovers: [{ deployment: o.dep, error: o.failover, phase: "answer" }] }) : null;
+    const runId = newId("run");
+    await spend(sql, { tenantId, widgetId, runId, assistantId, deploymentId: o.dep ?? null, input: o.inp, output: o.out, at });
     await sql`INSERT INTO runs ${sql({
-      id: newId("run"), tenant_id: tenantId, conversation_id: id, widget_id: widgetId, user_message_id: question, assistant_message_id: answer,
+      id: runId, tenant_id: tenantId, conversation_id: id, widget_id: widgetId, user_message_id: question, assistant_message_id: answer,
       status: o.status ?? "completed", model_alias: "standard", assistant_version: 1, input_tokens: o.inp, output_tokens: o.out,
       first_token_ms: o.ms ?? 400, finished_at: at, created_at: at, deployment_id: o.dep ?? null, timings, unanswered: o.unanswered ?? null,
     })}`;
@@ -121,7 +124,9 @@ describe.skipIf(!DB)("figures of a person limited to some sites (postgres)", () 
     await conversation(siteB, assistantB, { inp: 5000, out: 500, dep: "depB", ms: 8000, at: new Date(Date.now() - 9 * 86400_000) });
     await sql`UPDATE widgets SET paused_at = now(), paused_by = 'test' WHERE id = ${siteB}`;
     // A model call outside answers (a topic report): no site's.
-    await sql`INSERT INTO model_usage ${sql({ tenant_id: tenantId, hour: new Date(Math.floor(Date.now() / 3600_000) * 3600_000), deployment_id: "report", input_tokens: 70_000, output_tokens: 7000 })}`;
+    const hour = new Date(Math.floor(Date.now() / 3600_000) * 3600_000);
+    await sql`INSERT INTO model_usage ${sql({ tenant_id: tenantId, hour, deployment_id: "report", input_tokens: 70_000, output_tokens: 7000 })}`;
+    await spend(sql, { tenantId, source: "topic_report", deploymentId: "report", input: 70_000, output: 7000, at: hour });
   });
 
   afterAll(async () => {
@@ -153,7 +158,8 @@ describe.skipIf(!DB)("figures of a person limited to some sites (postgres)", () 
     const mine = await get(limited, "/usage?days=7");
     const all = await get(whole, "/usage?days=7");
     expect([mine.runs, mine.failedRuns, mine.inputTokens, mine.outputTokens, mine.feedbackUp, mine.feedbackDown]).toEqual([1, 0, 100, 10, 1, 0]);
-    expect([all.runs, all.failedRuns, all.inputTokens, all.outputTokens, all.feedbackUp, all.feedbackDown]).toEqual([4, 1, 9100, 910, 1, 1]);
+    // The whole organization's tokens also count the model calls outside answers (1.0.54), which are no site's.
+    expect([all.runs, all.failedRuns, all.inputTokens, all.outputTokens, all.feedbackUp, all.feedbackDown]).toEqual([4, 1, 79_100, 7910, 1, 1]);
   });
 
   it("gives the Health and forecast of their sites: answers, budgets and files", async () => {

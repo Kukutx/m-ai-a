@@ -19,6 +19,7 @@ import { newId } from "../src/lib/ids.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { OpenAICompatibleChat } from "../src/models/openaiCompatible.js";
 import { createServices } from "../src/services.js";
+import { spend } from "./fixtures/usage.js";
 
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
 const thresholds = capacityThresholds(loadConfig({ SECRET_KEY: SECRET }));
@@ -235,12 +236,19 @@ describe.skipIf(!DB)("capacity (postgres)", () => {
     t: "a" | "b",
     w: W,
     o: { dep: string | null; status?: string; inp?: number; out?: number; ttft?: number | null; failovers?: { deployment: string; error: string }[]; extractive?: string; alias?: string; at?: Date },
-  ) => sql`
+  ) => {
+    const id = newId("run");
+    const at = o.at ?? new Date();
+    return sql`
     INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, model_alias, assistant_version, deployment_id,
       input_tokens, output_tokens, first_token_ms, timings, created_at, finished_at)
-    VALUES (${newId("run")}, ${tenants[t]}, ${w.conversationId}, ${w.id}, 'msg_none', ${o.status ?? "completed"}, ${o.alias ?? "standard"}, 1, ${o.dep},
+    VALUES (${id}, ${tenants[t]}, ${w.conversationId}, ${w.id}, 'msg_none', ${o.status ?? "completed"}, ${o.alias ?? "standard"}, 1, ${o.dep},
       ${o.inp ?? 0}, ${o.out ?? 0}, ${o.ttft ?? null},
-      ${sql.json({ failovers: o.failovers ?? [], extractive: o.extractive ?? "none" } as never)}, coalesce(${o.at ?? null}::timestamptz, now()), now())`;
+      ${sql.json({ failovers: o.failovers ?? [], extractive: o.extractive ?? "none" } as never)}, ${at}, now())`.then(() =>
+      // Its tokens as the usage meter writes them (the ledger counts those).
+      spend(sql, { tenantId: tenants[t], widgetId: w.id, runId: id, deploymentId: o.dep, input: o.inp, output: o.out, at }),
+    );
+  };
 
   beforeAll(async () => {
     sql = createSql(DB!, 5);

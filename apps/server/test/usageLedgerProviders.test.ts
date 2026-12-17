@@ -165,7 +165,7 @@ describe("adapters: the tokens of a call that ends early", () => {
 
   it("reports nothing early when the call ends normally: the usage chunk, once", async () => {
     api.mode = "full";
-    // Every token read is input; those the prompt cache served are also said apart (1.0.55), never added again.
+    // Every token read is input; those the prompt cache served are also said apart (1.0.54), never added again.
     expect(await read(anthropic, "all")).toMatchObject({ partial: [], usage: [{ inputTokens: INPUT, outputTokens: OUTPUT, cacheReadTokens: CACHED }], error: undefined });
     expect(await read(openai, "all")).toMatchObject({ partial: [], usage: [{ inputTokens: INPUT, outputTokens: OUTPUT, cacheReadTokens: CACHED }], error: undefined });
   });
@@ -286,7 +286,7 @@ describe.skipIf(!DB)("usage ledger with the real Anthropic adapter (postgres)", 
     const events = async (run: string) => (await (await call("GET", `/v1/runs/${run}/events`)).text()).split("\n").filter((l) => l.startsWith("event: ")).map((l) => l.slice(7));
     return { call, conversation, ask, events };
   };
-  /** The widget's ledger: input without the cache, the cache's reads apart (1.0.55). */
+  /** The widget's ledger: input without the cache, the cache's reads apart (1.0.54). */
   const ledger = async (widgetId: string) => {
     const [r] = await sql<{ inp: string; cached: string; out: string; runs: number }[]>`
       SELECT coalesce(sum(input_tokens), 0) AS inp, coalesce(sum(cache_read_tokens), 0) AS cached, coalesce(sum(output_tokens), 0) AS out, coalesce(sum(runs), 0)::int AS runs

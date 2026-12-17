@@ -28,6 +28,7 @@ import { ModelError, type ChatChunk, type ChatModel, type ChatRequest } from "..
 import { rotateSecrets } from "../src/ops/rotateSecrets.js";
 import { deriveKey, keyring } from "../src/lib/crypto.js";
 import { createServices } from "../src/services.js";
+import { spend } from "./fixtures/usage.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const KEY = "test-secret-key-0123456789abcdefghijkl";
@@ -833,6 +834,7 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     await sql`INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, model_alias, assistant_version, input_tokens, output_tokens, finished_at)
       SELECT 'run_budget', ${tenantId}, c.id, ${wb.id}, m.id, 'completed', 'standard', 1, 50, 50, now()
       FROM conversations c JOIN messages m ON m.conversation_id = c.id WHERE c.widget_id = ${w.id} LIMIT 1`;
+    await spend(sql, { tenantId, widgetId: wb.id, runId: "run_budget", input: 50, output: 50 });
     await play([msg("+390012", "identity card cost")], { widget: wb.id, secret: wb.secret });
     const [b] = await waitFor(() => sentTo("+390012", wb.id).length === 1 && sentTo("+390012", wb.id));
     expect(b).toContain("22 euros");

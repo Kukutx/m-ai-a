@@ -5,6 +5,7 @@
  */
 import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
+import { withUsageScope } from "../lib/usageEvents.js";
 import { styleOf, type AssistantRow, type ConversationRow } from "../db/store.js";
 import { retrieve } from "../knowledge/retrieve.js";
 import type { ModelRegistry } from "../models/registry.js";
@@ -47,7 +48,16 @@ export class DraftUnavailable extends Error {
   }
 }
 
-export async function draftReply(
+/** A reply drafted for the team: what it uses is the conversation's tenant's, assistant's and site's (usage events). */
+export function draftReply(
+  deps: { sql: Sql; models: ModelRegistry; log: Logger },
+  p: { conversation: ConversationRow; assistant: AssistantRow; signal?: AbortSignal; operatorLocale?: string | null; followUp?: boolean },
+): Promise<DraftResult> {
+  const scope = { tenantId: p.conversation.tenant_id, assistantId: p.assistant.id, widgetId: p.conversation.widget_id, source: "reply_draft" as const };
+  return withUsageScope(scope, () => drafting(deps, p));
+}
+
+async function drafting(
   deps: { sql: Sql; models: ModelRegistry; log: Logger },
   /**
    * `operatorLocale`: the language of the person asking (their errors are written in it).
