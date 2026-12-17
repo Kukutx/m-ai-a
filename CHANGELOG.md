@@ -7,6 +7,7 @@ All notable changes are documented here. The project follows [Semantic Versionin
 ### Changed
 
 - **A row's risky actions behind «⋯».** In the classic console's Conversations and Widgets, a red **Delete** on every row, and on Widgets **Rotate secret** next to **Pause** and **Edit**, sat one slip of the pointer away from the everyday actions. They are now in the row's **⋯** menu (*More actions for …*), as in the new console, each still asking first and saying what follows (the conversation is deleted for good; a widget's conversations go with it; tokens signed with the old secret stop working at once). The menu opens with the keyboard on its first item, the arrow keys, Home and End move, Escape, Tab or a click elsewhere close it and the focus goes back to **⋯**, also after a confirmation is cancelled; a deleted conversation hands the focus to the next one.
+- **Knowledge: a source's actions on one line on a laptop.** At 1366 px a source's four actions broke before **Delete**, which stood alone on a second line; **Delete** is now in the row's **⋯** menu as on the other pages, and **Documents**, **Upload files** or **Sync**, and **Edit** keep one line.
 
 ### Fixes
 

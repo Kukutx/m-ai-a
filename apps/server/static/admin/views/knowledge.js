@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, safely, savedMeanwhile, technicalDetails, accessChooser, showHint, helpLine, formActions, ask } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, showHint, helpLine, formActions, ask } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { answersDialog } from "./answers.js";
@@ -81,17 +81,19 @@ export async function knowledge(main) {
                           }),
                         })
                       : null,
+                    // Delete behind «⋯», asking first, as on Widgets and Conversations: the row's frequent actions keep one line.
                     canEdit()
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Delete"),
-                          onclick: safely(async () => {
-                            if (!(await confirmAction(ask(tx("Delete \"{0}\" and all its documents?"), s.name), tx("Delete")))) return;
-                            await deleteItem(`/sources/${s.id}`);
-                            route();
-                          }),
-                        })
+                      ? rowMenu(tx("More actions for {0}", s.name), [
+                          {
+                            label: tx("Delete"),
+                            danger: true,
+                            run: safely(async () => {
+                              if (!(await confirmAction(ask(tx("Delete \"{0}\" and all its documents?"), s.name), tx("Delete")))) return;
+                              await deleteItem(`/sources/${s.id}`);
+                              route();
+                            }),
+                          },
+                        ])
                       : null,
                   ),
                 ),
