@@ -922,6 +922,7 @@ export * from "./channels.js";
 export * from "./tools.js";
 export * from "./text.js";
 export * from "./platform.js";
+export * from "./support.js";
 
 // ---------------------------------------------------------------------------
 // Long-term memory (signed-in users)
