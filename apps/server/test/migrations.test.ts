@@ -5,7 +5,8 @@
  * a table already there (alters it, indexes it, puts a trigger on it or points a foreign key at it) first limits how
  * long it waits for that table's lock (`SET LOCAL lock_timeout`, to a time, never 0 or DEFAULT); it leaves messages and
  * runs as they are (no ALTER TABLE, no index: their row type stays, for the previous version's prepared statements,
- * and nothing is built on these big tables); and it has no DO block, whose statements run at once unchecked.
+ * and nothing is built on these big tables), with the exceptions of BIG_ALLOWED; and it has no DO block, whose
+ * statements run at once unchecked.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -49,6 +50,25 @@ function statements(text: string): { sql: string; strings: string[] }[] {
 
 const NAME = String.raw`(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)"?`;
 const BIG = new Set(["messages", "runs"]);
+/**
+ * What a migration may still do to messages and runs, which keeps their row type and lets reads go on: add a foreign
+ * key NOT VALID (in the catalogue only; 073 adds its keys in this form through a function, only when missing, since
+ * dropping one first would lock the table against reads too), validate it (a read of the table), and build the
+ * indexes listed here, each with its measurement (apps/server/scripts/migrationTiming.mjs). Writes to the table wait
+ * meanwhile, until the whole update commits. 073_tenant_links: messages (tenant_id, id), for attachments.message_id's
+ * key; its time with 1M messages and 200k runs is in CHANGELOG.md, 1.0.55.
+ */
+const KEY = String.raw`[a-z_][a-z0-9_]*`;
+const COLUMNS = String.raw`\(${KEY}(?:, ${KEY})*\)`;
+const BIG_ALLOWED = [
+  new RegExp(
+    String.raw`^ALTER TABLE ${NAME} ADD CONSTRAINT ${KEY} FOREIGN KEY ${COLUMNS} REFERENCES ${KEY} ${COLUMNS}(?: ON DELETE (?:CASCADE|SET NULL(?: ${COLUMNS})?))? NOT VALID$`,
+    "i",
+  ),
+  new RegExp(String.raw`^ALTER TABLE ${NAME} VALIDATE CONSTRAINT ${KEY}$`, "i"),
+  /^CREATE UNIQUE INDEX IF NOT EXISTS messages_tenant_key ON messages \(tenant_id, id\)$/,
+];
+const bigAllowed = (x: string) => BIG_ALLOWED.some((re) => re.test(x));
 
 /** A first statement that limits the wait for locks to a time: not 0 (no limit), not DEFAULT (the server's). */
 function limitsLockWait(first: { sql: string; strings: string[] } | undefined): boolean {
@@ -74,8 +94,8 @@ function updateProblems(text: string): string[] {
     const referenced = [...x.matchAll(new RegExp(String.raw`\bREFERENCES ${NAME}`, "gi"))].map((m) => m[1]!.toLowerCase());
     for (const t of [altered, indexed, triggered, ...referenced]) if (t && !created.has(t)) existing.add(t);
     // Any change of messages or runs (a column added, dropped, renamed or retyped, a default): left as they are.
-    if (altered && BIG.has(altered)) problems.push(`${altered}: ${x}`);
-    if (indexed && BIG.has(indexed)) problems.push(`${indexed}: ${x}`);
+    if (altered && BIG.has(altered) && !bigAllowed(x)) problems.push(`${altered}: ${x}`);
+    if (indexed && BIG.has(indexed) && !bigAllowed(x)) problems.push(`${indexed}: ${x}`);
   }
   if (existing.size && !limitsLockWait(statements(text)[0])) problems.push(`no SET LOCAL lock_timeout first, for ${[...existing].sort().join(", ")}`);
   return problems;
@@ -119,6 +139,27 @@ describe("migrations", () => {
       expect(updateProblems(`${first};\nALTER TABLE tenants ADD COLUMN x text;`), first).toEqual(["no SET LOCAL lock_timeout first, for tenants"]);
     for (const first of ["SET LOCAL lock_timeout TO '5s'", "SET LOCAL lock_timeout = 5000", "SET LOCAL lock_timeout TO '1min'"])
       expect(updateProblems(`${first};\nALTER TABLE tenants ADD COLUMN x text;`), first).toEqual([]);
+    // On messages and runs, a foreign key NOT VALID, its validation and the listed index only.
+    const key = "ALTER TABLE messages\n  ADD CONSTRAINT messages_c_fkey FOREIGN KEY (tenant_id, conversation_id) REFERENCES conversations (tenant_id, id)";
+    for (const ok of [
+      `${key} ON DELETE CASCADE NOT VALID;`,
+      `${key} ON DELETE SET NULL (conversation_id) NOT VALID;`,
+      "ALTER TABLE runs ADD CONSTRAINT runs_c_fkey FOREIGN KEY (tenant_id, conversation_id) REFERENCES conversations (tenant_id, id) NOT VALID;",
+      "ALTER TABLE runs VALIDATE CONSTRAINT runs_c_fkey;",
+      "CREATE UNIQUE INDEX IF NOT EXISTS messages_tenant_key ON messages (tenant_id, id);",
+    ])
+      expect(updateProblems(`${lock}${ok}`), ok).toEqual([]);
+    for (const no of [
+      `${key} ON DELETE CASCADE;`,
+      // Dropping a constraint locks the table against reads, even one about to be added again.
+      "ALTER TABLE messages DROP CONSTRAINT IF EXISTS messages_c_fkey, ADD CONSTRAINT messages_c_fkey FOREIGN KEY (tenant_id, conversation_id) REFERENCES conversations (tenant_id, id) NOT VALID;",
+      "ALTER TABLE messages ADD CONSTRAINT m_check CHECK (content <> '') NOT VALID;",
+      "ALTER TABLE messages ADD COLUMN x text, ADD CONSTRAINT messages_c_fkey FOREIGN KEY (tenant_id, conversation_id) REFERENCES conversations (tenant_id, id) NOT VALID;",
+      "ALTER TABLE runs VALIDATE CONSTRAINT runs_c_fkey, ADD COLUMN x text;",
+      "CREATE UNIQUE INDEX IF NOT EXISTS runs_tenant_key ON runs (tenant_id, id);",
+      "CREATE INDEX IF NOT EXISTS messages_tenant_key ON messages (tenant_id, id);",
+    ])
+      expect(updateProblems(`${lock}${no}`), no).toHaveLength(1);
     // A trigger on a table already there waits for its lock as a change does.
     expect(updateProblems("CREATE TRIGGER t AFTER INSERT OR UPDATE OF status ON public.conversations FOR EACH ROW EXECUTE FUNCTION f();")).toEqual(["no SET LOCAL lock_timeout first, for conversations"]);
     expect(updateProblems(`${lock}CREATE TRIGGER t AFTER INSERT ON conversations FOR EACH ROW EXECUTE FUNCTION f();`)).toEqual([]);

@@ -170,6 +170,12 @@ export function databaseProblem(err: unknown, t: DatabaseTarget, major: number |
       "A database migration waited too long for a table another connection was using (a long transaction, for example of a server still running the previous version): nothing was changed. Start this server again (Docker Compose restarts it by itself); if it keeps happening, end that transaction or stop the older servers first.",
     );
   }
+  // Migration 073's keys refuse a row that points to another organization's row (only a defect could have written it).
+  if (code === "23503" && /violates foreign key constraint "[a-z_]+_tenant_fkey"/.test(text)) {
+    return say(
+      "The database holds rows that point to a row of another organization, which this version refuses: nothing was changed. List them with deploy/check-tenant-links.sql (read-only), fix them, then start this server again (docs/operations.md, \"Rows linked across organizations\").",
+    );
+  }
   if (code === "53300") return say("PostgreSQL has no free connections (max_connections): lower DATABASE_POOL_MAX on the servers using this database, or raise max_connections.");
   if ((code === "0A000" && /extension "vector" is not available/.test(text)) || (code === "58P01" && /[/\\]vector\.control/.test(text))) {
     // An unsupported server: upgrade it first, then install pgvector for the new version.
