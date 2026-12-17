@@ -5,7 +5,9 @@
 
 /* ---------------------------------------------------------------- sidebar */
 .side{background:color-mix(in srgb,var(--accent) 3%,var(--side));border-right-color:color-mix(in srgb,var(--border) 80%,transparent)}
-.brand{--mark:36px;gap:12px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
+.brand{--mark:36px;gap:10px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
+/* «Console di amministrazione» on one line beside the larger mark. */
+.side .brand small{font-size:var(--text-2xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .brand .mark{border-radius:calc(var(--radius-base) * 1.1)}
 .brand .mark svg{width:20px;height:20px}
 .brand .brand-text{padding-top:0}
@@ -66,6 +68,15 @@ label{gap:6px}
 th{font-size:var(--text-xs);font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted);padding-block:var(--space-2)}
 td{padding-block:var(--space-3)}
 .badge{padding:2px 9px;font-weight:500;line-height:1.4}
+/* A line of details under a row's name stays a line of its own, however wide the column. */
+td>div.ellipsis{display:block}
+/* Conversations: the title opens the conversation and reads as the row's name, not as one more button. */
+.btn.cell-btn:not(.primary):not(.ghost),.btn.cell-btn:not(.primary):not(.ghost):hover{border-color:transparent;background:transparent}
+.btn.cell-btn{padding-inline:0;font-weight:600;color:var(--ink)}
+.btn.cell-btn:hover{color:var(--accent)}
+.btn.cell-btn:hover>.clamp{text-decoration:underline;text-underline-offset:2px}
+/* A phone's stacked rows name each value as the header does, in sentence case. */
+table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transform:none;letter-spacing:0;font-size:var(--text-xs)}
 /* The actions of a row are quiet until the row is pointed at or one of them has the focus; a touch screen shows them as
    always. */
 @media (hover:hover){
@@ -155,9 +166,7 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
 .ib-tools{gap:var(--space-1);padding-top:var(--space-1);border-top:1px solid var(--divider)}
 .ib-tools .btn.ib-tool{padding:4px 10px;font-size:var(--text-xs);color:var(--fg);background:transparent}
 .ib-tools .btn.ib-tool:hover{background:var(--hover)}
-/* What to do with the request: clear and at hand. */
 .ib-head{background:var(--panel)}
-.ib-actions .btn{min-height:36px;padding-inline:14px}
 
 /* ---------------------------------------------------------------- every screen */
 /* A box of fields shrinks with its card (a fieldset keeps its content's width otherwise): Operator hours on a phone. */
