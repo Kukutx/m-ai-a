@@ -240,16 +240,29 @@ describe.skipIf(!DB)("a confirmation applies to the call it was given for (postg
     await asksAgain("same call ids=call_0/call_0", { name: "cancel_order", input: { orderId: "A-1" }, url: "/orders/A-1/cancel_order" });
   });
 
-  it("does not perform an action changed while the visitor was asked", async () => {
+  it("does not perform an action changed, turned off or limited to signed-in users while the visitor was asked", async () => {
+    const current = await json(admin("GET", `/actions/${cancelId}`), 200);
+    for (const [change, undo] of [
+      [{ url: `${base}/orders/{orderId}/other` }, { url: current.url }],
+      [{ enabled: false }, { enabled: true }],
+      [{ requireUser: true }, { requireUser: false }],
+    ] as const) {
+      hits.length = 0;
+      const { token, runId } = await start("one call ids=call_0/call_0");
+      const asked = await waitEvent(runId, "tool.input_required");
+      await json(admin("PATCH", `/actions/${cancelId}`, change), 200);
+      await json(answer(token, runId, { callId: asked.callId, approved: true }), 204);
+      expect(await completed(runId), JSON.stringify(change)).toMatch(/changed by the organization.*not performed/);
+      expect(hits, JSON.stringify(change)).toHaveLength(0);
+      await json(admin("PATCH", `/actions/${cancelId}`, undo), 200);
+    }
+    // Unchanged, the same confirmation is performed.
     hits.length = 0;
     const { token, runId } = await start("one call ids=call_0/call_0");
     const asked = await waitEvent(runId, "tool.input_required");
-    const current = await json(admin("GET", `/actions/${cancelId}`), 200);
-    await json(admin("PATCH", `/actions/${cancelId}`, { url: `${base}/orders/{orderId}/other` }), 200);
     await json(answer(token, runId, { callId: asked.callId, approved: true }), 204);
-    expect(await completed(runId)).toMatch(/changed by the organization.*not performed/);
-    expect(hits).toHaveLength(0);
-    await json(admin("PATCH", `/actions/${cancelId}`, { url: current.url }), 200);
+    expect(await completed(runId)).toMatch(/^Done: /);
+    expect(hits.map((h) => h.url)).toEqual(["/orders/A-1/cancel_order"]);
   });
 
   it("takes an answer once, only for the call it was given for", async () => {

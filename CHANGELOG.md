@@ -2,11 +2,11 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
-## 1.0.54 (Unreleased)
+## 1.0.55 (Unreleased)
 
 ### Before you upgrade
 
-- **Migration 067** adds six nullable columns to `run_inputs` (`tool_name`, `args_digest`, `tool_version`, `expires_at`, `answered_at`, `taken_at`; no default, so nothing is rewritten) and lets `data` be empty until the visitor answers. It waits at most 5 s for the table's lock (then nothing changes and the server stops, to be started again). A 1.0.53 server still running during a rolling update keeps working: an answer to one of its runs reaches it as before. A run of this version waiting for a visitor while its answer goes to a 1.0.53 server is not confirmed (`409`), so its action is not performed and the visitor can ask again. Rolling back leaves the columns unused.
+- **Migration 067** adds six nullable columns to `run_inputs` (`tool_name`, `args_digest`, `tool_version`, `expires_at`, `answered_at`, `taken_at`; no default, so nothing is rewritten) and lets `data` be empty until the visitor answers. It waits at most 5 s for the table's lock (then nothing changes and the server stops, to be started again). A 1.0.54 server still running during a rolling update keeps working: an answer to one of its runs reaches it as before. A run of this version waiting for a visitor while its answer goes to a 1.0.54 server is not confirmed (`409`), so its action is not performed and the visitor can ask again. Rolling back leaves the columns unused.
 
 ### Fixes
 

@@ -1,4 +1,4 @@
--- 1.0.54: a confirmation or a page tool's result applies to the call it was given for. The run records the question
+-- 1.0.55: a confirmation or a page tool's result applies to the call it was given for. The run records the question
 -- (a row with no data yet) before it asks: the tool's name, a digest of the exact arguments shown, the tool's version
 -- and when the question expires. The answer fills that row once, and the run takes it once (taken_at), for that call only.
 -- Additive: rows written by older versions keep tool_name null and are never taken by this version; an older version

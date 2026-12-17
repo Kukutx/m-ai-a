@@ -775,7 +775,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
       if (outcome === "answered") throw conflictBecause("this tool call was already answered", "already_answered");
       if (outcome === "closed") throw conflictBecause("the run is not waiting for input", "not_waiting");
       if (outcome === "unknown") {
-        // A run of an older instance during a rolling update records its question as an event only (until 1.0.57).
+        // A run of an older instance during a rolling update records its question as an event only (until 1.0.58).
         const asked = await sql`
           SELECT 1 FROM run_events WHERE run_id = ${run.id} AND type = 'tool.input_required' AND data->>'callId' = ${body.callId} LIMIT 1`;
         if (!asked.length) throw notFound("tool call");
