@@ -1,8 +1,8 @@
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, present, showError, technicalDetails, viewerZone } from "../lib/ui.js";
+import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, present, showError, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
-import { fmtDay, pauseText, sentences } from "../lib/readiness.js";
+import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
 import { listWords, partialRead } from "./knowledge.js";
@@ -43,7 +43,8 @@ export async function overview(main) {
   const pct = (r) => (r === null ? "—" : new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 }).format(r));
   /** Change against the previous period: relative for counts, in points for rates. `better` is +1, -1 or 0 (neutral). */
   const delta = (now, before, { points = false, better = 0 } = {}) => {
-    if (now === null || before === null) return h("div", { class: "delta muted", text: tx("no data for the previous {0} days", days) });
+    // Nothing to compare with: no line (the same words in every tile said nothing).
+    if (now === null || before === null) return null;
     let d;
     let label;
     if (points) {
@@ -188,19 +189,19 @@ function roundedTop(x, base, w, hgt, r) {
 function attentionCard(a, days, notReady = [], toApprove = []) {
   const item = (n, text, href, detail) => h("li", {}, h("span", { class: "badge warn", text: String(n) }), " ", href ? h("a", { href, text }) : h("span", { text }), detail ? h("div", { class: "small muted clamp", text: detail }) : null);
   const rows = [
-    a.waitingHandoffs && allowed("conversations:read") ? item(a.waitingHandoffs, tx("visitors waiting for a person"), "#/inbox") : null,
+    a.waitingHandoffs && allowed("conversations:read") ? item(a.waitingHandoffs, plural(a.waitingHandoffs, tx("visitor waiting for a person"), tx("visitors waiting for a person")), "#/inbox") : null,
     // The questions and answers themselves are in Insights only for roles that read conversations: others get the count.
     a.knowledgeGaps
       ? allowed("conversations:read")
-        ? item(a.knowledgeGaps, tx("questions without an answer: write the answers"), `#/insights?days=${days}`)
-        : item(a.knowledgeGaps, tx("questions without an answer"))
+        ? item(a.knowledgeGaps, plural(a.knowledgeGaps, tx("question without an answer: write the answer"), tx("questions without an answer: write the answers")), `#/insights?days=${days}`)
+        : item(a.knowledgeGaps, plural(a.knowledgeGaps, tx("question without an answer"), tx("questions without an answer")))
       : null,
     a.downvoted
       ? allowed("conversations:read")
-        ? item(a.downvoted, tx("answers rated not helpful: correct them"), `#/insights?days=${days}`)
-        : item(a.downvoted, tx("answers rated not helpful"))
+        ? item(a.downvoted, plural(a.downvoted, tx("answer rated not helpful: correct it"), tx("answers rated not helpful: correct them")), `#/insights?days=${days}`)
+        : item(a.downvoted, plural(a.downvoted, tx("answer rated not helpful"), tx("answers rated not helpful")))
       : null,
-    a.failedAnswers ? item(a.failedAnswers, tx("answers failed with an error"), allowed("conversations:read") ? "#/conversations" : null) : null,
+    a.failedAnswers ? item(a.failedAnswers, plural(a.failedAnswers, tx("answer failed with an error"), tx("answers failed with an error")), allowed("conversations:read") ? "#/conversations" : null) : null,
     ...a.failedSources.map((x) => item("!", tx("Knowledge sync failed: {0}", x.name), "#/knowledge", x.error)),
     ...a.failedMcpServers.map((x) => item("!", tx("MCP server not reachable: {0}", x.name), "#/mcp", x.error)),
     // New or changed tools are off until an Owner or Admin approves them as listed now.
@@ -221,9 +222,23 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
         tx("Connect the next model before that date, then run the quality tests."),
       ),
     ),
-    // Paused widgets answer nobody until someone resumes them.
-    ...(a.pausedWidgets ?? []).map((x) => item("!", tx("Widget paused: {0}", x.name), `#/widgets?open=${encodeURIComponent(x.id)}`, pauseText({ at: x.pausedAt, by: x.pausedBy, mode: x.mode }))),
-    ...notReady.map((w) => item(w.open.blocking, tx("readiness items to complete for the widget {0}", w.widgetName), `#/widgets?readiness=${encodeURIComponent(w.widgetId)}`)),
+    // Paused widgets answer nobody until someone resumes them. A channel (paused while it is off) is on its own page,
+    // where its readiness check is in its form; older servers send no kind (a website widget).
+    ...(a.pausedWidgets ?? []).map((x) =>
+      x.kind === "channel"
+        ? item("!", tx("Channel off: {0}", x.name), `#/channels?open=${encodeURIComponent(x.id)}`, channelOffText({ at: x.pausedAt, by: x.pausedBy, mode: x.mode }))
+        : item("!", tx("Widget paused: {0}", x.name), `#/widgets?open=${encodeURIComponent(x.id)}`, pauseText({ at: x.pausedAt, by: x.pausedBy, mode: x.mode })),
+    ),
+    // One line for the websites not ready yet and one for the channels, their names under it (one per widget filled the
+    // card). One opens its readiness check on its own page, several open the page.
+    ...[
+      [notReady.filter((w) => w.widgetKind !== "channel"), "#/widgets", tx("widget to finish before going live"), tx("widgets to finish before going live")],
+      [notReady.filter((w) => w.widgetKind === "channel"), "#/channels", tx("channel to finish before going live"), tx("channels to finish before going live")],
+    ].map(([list, page, one, many]) =>
+      list.length
+        ? item(list.length, plural(list.length, one, many), list.length === 1 ? `${page}?readiness=${encodeURIComponent(list[0].widgetId)}` : page, list.map((w) => w.widgetName).join(", "))
+        : null,
+    ),
   ].filter(Boolean);
   return h(
     "div",
@@ -495,7 +510,7 @@ function alertText(a, days) {
 }
 
 function alertList(alerts, days) {
-  if (!alerts.length) return h("p", { class: "muted" }, h("span", { class: "badge ok", text: tx("all good") }), " ", tx("Models, budgets and storage are within their limits."));
+  if (!alerts.length) return h("p", { class: "muted" }, h("span", { class: "badge ok", text: tx("all good") }));
   return h(
     "ul",
     { class: "health" },
@@ -526,7 +541,7 @@ function healthError(err) {
 
 function healthSection(cap, days) {
   const cur = cap.current;
-  const stat = (k, v, ...detail) => h("div", { class: "card stat kpi" }, h("div", { class: "k", text: k }), h("div", { class: "v", text: String(v) }), ...detail.filter(Boolean).map((d) => h("div", { class: "small muted", text: d })));
+  const stat = (k, v, ...detail) => h("div", { class: "card stat kpi" }, h("div", { class: "k", text: k }), h("div", { class: "v", text: String(v) }), ...detail.filter(Boolean).map((d) => (d instanceof Node ? d : h("div", { class: "small muted", text: d }))));
   const kinds = cur.byKind;
   const answered = kinds.cloud + kinds.local + kinds.extractive + kinds.other;
   const who = h(
@@ -584,7 +599,7 @@ function healthSection(cap, days) {
       stat(
         tx("Answered by a backup"),
         num(cur.failovers),
-        tx("answers where a model failed and the next one took over"),
+        helpLine(tx("backup model used"), tx("Answers where a model failed and the next one took over."), "small muted"),
         cur.extractiveNoModel ? tx("Quotes only because no model could answer: {0}", num(cur.extractiveNoModel)) : null,
         cur.extractiveBudget ? tx("Quotes only because the budget was used up: {0}", num(cur.extractiveBudget)) : null,
         cur.helperFailovers ? tx("Background tasks moved to a backup model: {0} (answers not affected)", num(cur.helperFailovers)) : null,
@@ -663,7 +678,7 @@ function healthDetails(cap) {
     models ? h("h3", { text: tx("By model") }) : null,
     models,
     budgets ? h("h3", { text: tx("Daily token budget by widget") }) : null,
-    budgets ? h("p", { class: "muted small", text: tx("Budgets count tokens per day from midnight UTC; next reset: {0}.", when(limited[0].resetsAt)) }) : null,
+    budgets ? h("p", { class: "muted small", text: tx("The count starts again every day at {0}.", clock(limited[0].resetsAt)) }) : null,
     budgets,
   );
 }
@@ -703,12 +718,12 @@ function usageDetails(usage, models, days, exportFrom) {
       stat(tx("First words (typical wait)"), usage.p50FirstTokenMs ? fmtDuration(usage.p50FirstTokenMs) : "—"),
       stat(tx("First words (slowest 5%)"), usage.p95FirstTokenMs ? fmtDuration(usage.p95FirstTokenMs) : "—"),
     ),
-    h("h2", { text: tx("Model aliases") }),
-    h("p", { class: "muted small", text: tx("Assistants pick an alias. Its models are tried in order; unavailable ones (no credentials) are skipped.") }),
+    h("h2", { text: tx("Model types") }),
+    h("p", { class: "muted small", text: tx("Each assistant uses a model type. Its models are tried in order; those without credentials are skipped.") }),
     h(
       "table",
       {},
-      headRow(tx("Alias"), tx("Models (in the order they take over)")),
+      headRow(tx("Type"), tx("Models (in the order they take over)")),
       h(
         "tbody",
         {},
@@ -736,10 +751,10 @@ async function setupCard(models) {
   const local = (o) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(o) || o === "*";
   const liveWidget = widgetsList.some((w) => (w.allowedOrigins ?? []).some((o) => !local(o)));
   const steps = [
-    [realModel, tx("Connect an AI model"), tx("Add a cloud API key (Claude, OpenAI…) or your own model server (Ollama, vLLM…). Until then answers are quotes from your knowledge, not written answers."), "models"],
+    [realModel, tx("Connect an AI model"), tx("Without a model the assistant answers only with quotes from your knowledge."), "models"],
     [docs > 0, tx("Add your knowledge"), tx("A website (start page), a sitemap, files or documents pushed through the API."), "knowledge"],
     [assistantsList.length > 0, tx("Set up an assistant"), tx("Greeting, suggested questions, tone and where to hand off when it cannot help."), "assistants"],
-    [liveWidget, tx("Allow your website"), tx("Add your site's address (for example https://www.example.com) to a widget's allowed websites, then paste its embed code."), "widgets"],
+    [liveWidget, tx("Allow your website"), tx("Add your site to a widget and paste the code into its pages."), "widgets"],
     [usage30.runs > 0, tx("Get the first questions"), tx("Open your site and ask something, or use Try on the widget."), "widgets"],
   ];
   if (steps.every(([done]) => done)) return null;

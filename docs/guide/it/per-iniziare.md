@@ -83,12 +83,12 @@ Segui quest'ordine. Il riquadro **Primi passi** della pagina **Panoramica** segn
 
 | Parola | Significato |
 | --- | --- |
-| **Alias** | Un nome, come `standard` o `fast`, con cui un assistente chiede un modello. A ogni alias corrisponde un elenco di modelli, provati in ordine. |
+| **Tipo di modello** | **Standard**, **Veloce** o **Privato** (`standard`, `fast`, `private` nell'API): ciò con cui un assistente chiede un modello. A ogni tipo corrisponde un elenco di modelli, provati in ordine. |
 | **Token** | L'unità con cui i fornitori di modelli misurano e fatturano il testo: un breve frammento di parola, per cui una parola corrisponde spesso a uno o due token. |
 | **Solo citazioni** | La modalità senza modello linguistico: l'assistente risponde riportando brani delle fonti. Entra in funzione se non c'è un modello collegato, se tutti i modelli hanno dato errore o se il widget ha esaurito il limite giornaliero di token. |
-| **Limite giornaliero di token** | Il numero massimo di token che un widget può usare in un giorno, contati per ciascun widget separatamente. Una volta raggiunto, fino alla mezzanotte UTC le risposte sono solo citazioni. |
+| **Limite giornaliero di token** | Il numero massimo di token che un widget può usare in un giorno, contati per ciascun widget separatamente. Una volta raggiunto, le risposte sono solo citazioni finché il conteggio non riparte (alle 00:00 UTC; la console indica l'ora sul tuo orologio). |
 | **Risposta verificata** | Una domanda con la risposta scritta e controllata dalla redazione. Ha la precedenza sulle altre fonti e nella chat è contrassegnata come «Verificata dalla redazione». |
-| **Tag di accesso** | Etichette assegnate a una fonte che stabiliscono chi può ricevere risposte basate su di essa: `public` per tutti, `users` per gli utenti autenticati, altri tag per i gruppi definiti dal tuo sito. |
+| **Chi può leggerla** | Chi può ricevere risposte basate su una fonte: **Tutti**, **Chi ha effettuato l'accesso** o **Solo questi gruppi** definiti dal tuo sito (`public`, `users` e i nomi dei gruppi nell'API). |
 | **Inoltro a un operatore** | La richiesta del visitatore di parlare con una persona. Le richieste arrivano in **Richieste all'operatore**. |
 | **Siti autorizzati** | Gli indirizzi dei siti in cui un widget può comparire. Altrove la chat non si carica. |
 | **Conservazione** | Il numero di giorni per cui si conservano le conversazioni prima della cancellazione definitiva. |

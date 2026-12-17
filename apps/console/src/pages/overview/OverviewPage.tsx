@@ -29,11 +29,11 @@ import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
 import { Section } from "../../shell/Section";
 import { DataTable } from "../../shell/DataTable";
-import { calendarDay, isOne, pauseText, sentences } from "../../words";
+import { calendarDay, channelOffText, isOne, pauseText, sentences } from "../../words";
 import { withZone } from "../../zone";
 import { ExportDialog } from "../UsagePage";
 import { alertText } from "./alertText";
-import { attentionLines, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
+import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
 import { SetupCard } from "./SetupCard";
 
 /** The classic Overview opens on a week. */
@@ -156,7 +156,7 @@ function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps)
   const { t, plural, lang } = useI18n();
   const { can } = useSession();
   const lines = attentionLines(
-    { t, lang, pauseText: (p) => pauseText({ t, plural, lang }, p), day: (iso) => calendarDay(lang, iso) },
+    { t, lang, pauseText: (p) => pauseText({ t, plural, lang }, p), channelOffText: (p) => channelOffText({ t, plural, lang }, p), day: (iso) => calendarDay(lang, iso) },
     f,
     { attention: ov.attention, notReady, toApprove, alerts, can, days },
   );
@@ -411,11 +411,12 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
                 <div className="flex min-w-0 flex-col gap-1">
                   {l.readiness ? (
                     <button
-                      ref={opener}
                       type="button"
                       className="cursor-pointer text-start font-medium text-primary underline-offset-4 hover:underline"
                       aria-haspopup="dialog"
-                      onClick={() => {
+                      onClick={(e) => {
+                        // The line that opened it (widgets or channels) gets the focus back.
+                        opener.current = e.currentTarget;
                         setShown(l.readiness!);
                         setOpen(true);
                       }}
@@ -445,8 +446,13 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
           </p>
         )}
       </CardContent>
-      {/* Back to the line that opened it; when every widget became ready meanwhile, to the card's title. */}
-      <NotReady widgets={shown} open={open} onOpenChange={setOpen} returnFocus={() => (opener.current ?? title.current)?.focus()} />
+      {/* Back to the line that opened it; when that line went away meanwhile (all of them ready, or deleted), to the card's title. */}
+      <NotReady
+        widgets={shown}
+        open={open}
+        onOpenChange={setOpen}
+        returnFocus={() => (opener.current?.isConnected ? opener.current : title.current)?.focus()}
+      />
     </Card>
   );
 }
@@ -467,8 +473,12 @@ function NotReady(props: { widgets: WidgetReadiness[]; open: boolean; onOpenChan
         }}
       >
         <DialogHeader>
-          <DialogTitle>{t("Widgets not ready")}</DialogTitle>
-          <DialogDescription>{t("What each widget still needs before visitors use it. Confirm here what a person decides; the rest is fixed on its page.")}</DialogDescription>
+          <DialogTitle>{channelsOnly(widgets) ? t("Channels not ready") : t("Widgets not ready")}</DialogTitle>
+          <DialogDescription>
+            {channelsOnly(widgets)
+              ? t("What each channel still needs before people use it. Confirm here what a person decides; the rest is fixed on its page.")
+              : t("What each widget still needs before visitors use it. Confirm here what a person decides; the rest is fixed on its page.")}
+          </DialogDescription>
         </DialogHeader>
         <div className="flex max-h-[70vh] flex-col gap-6 overflow-y-auto">
           {widgets.map((w) => {
@@ -563,9 +573,9 @@ function Health({ alerts, days, f }: { alerts: CapacityAlert[]; days: Period; f:
 }
 
 const ALIASES: Record<string, string> = {
-  standard: msg("the usual model for answers; new assistants use it"),
-  fast: msg("a quick, cheaper model for short helper tasks"),
-  private: msg("a model that keeps the data in-house, for example on your own hardware"),
+  standard: msg("For answers"),
+  fast: msg("For small tasks: summaries, suggestions"),
+  private: msg("Only models on your network or approved for confidential data"),
 };
 
 /** Which models answer each alias, in the order they take over (folded, as in the classic console). */
@@ -577,16 +587,16 @@ function ModelAliases() {
   const name = (d: ModelAliasInfo["deployments"][number]) => (d.model === "extractive" ? t("Quotes only") : d.connected || d.id === d.model ? d.model : `${d.id} · ${d.model}`);
   return (
     <details className="group flex flex-col gap-3">
-      <summary className="cursor-pointer font-heading text-lg font-semibold text-heading">{t("Model aliases")}</summary>
+      <summary className="cursor-pointer font-heading text-lg font-semibold text-heading">{t("Model types")}</summary>
       <div className="mt-3 flex flex-col gap-3">
-        <p className="max-w-prose text-sm text-muted-foreground">{t("Assistants pick an alias. Its models are tried in order; unavailable ones (no credentials) are skipped.")}</p>
+        <p className="max-w-prose text-sm text-muted-foreground">{t("Each assistant uses a model type. Its models are tried in order; those without credentials are skipped.")}</p>
         <DataTable
-          label={t("Model aliases")}
+          label={t("Model types")}
           rows={models.data}
           rowKey={(m) => m.alias}
           columns={[
             {
-              head: t("Alias"),
+              head: t("Type"),
               cell: (m) => (
                 <span>
                   <code className="font-mono text-sm">{m.alias}</code>

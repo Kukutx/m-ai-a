@@ -48,7 +48,7 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
         <DialogHeader>
           <DialogTitle>{t("Test search")}</DialogTitle>
           <DialogDescription>
-            {t("The passages an assistant would read for a question (public knowledge plus the access groups you enter). Your website's developers can run the same search through the API.")}
+            {t("The passages the assistant would read for this question.")}
           </DialogDescription>
         </DialogHeader>
         <form id="search-form" className="flex flex-col gap-4" onSubmit={run}>

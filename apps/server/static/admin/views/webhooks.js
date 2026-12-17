@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ webhooks
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, errorNotice, field, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, errorNotice, field, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { secretBox } from "./widgets.js";
 
@@ -49,7 +49,7 @@ export async function webhooks(main) {
   const list = await api("GET", "/webhooks");
   const write = allowed("config:write");
   main.append(
-    h("p", { class: "muted", text: tx("Send events to your helpdesk, CRM, chat or automation tool. Signed per the Standard Webhooks spec; failed deliveries are retried for about 4 hours.") }),
+    helpLine(tx("Send events to your helpdesk, CRM or other tools."), tx("Signed per the Standard Webhooks specification; failed deliveries are retried for about 4 hours."), "muted"),
     write ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => webhookForm(null), text: tx("New webhook") })) : "",
     h(
       "div",
@@ -103,7 +103,10 @@ export async function webhooks(main) {
                             if (!(await confirmAction(tx("Rotate the signing secret? The receiving side must check deliveries with the new one."), tx("Rotate secret")))) return;
                             const r = await api("POST", `/webhooks/${w.id}/rotate-secret`);
                             route();
-                            modal(tx("New signing secret"), signingSecretBox(r.secret));
+                            const secret = signingSecretBox(r.secret);
+                            modal(tx("New signing secret"), secret);
+                            // Copy is the only thing to do here.
+                            secret.querySelector("button").focus();
                           }),
                         })
                       : null,
@@ -133,6 +136,7 @@ export async function webhooks(main) {
 const signingSecretBox = (secret) =>
   secretBox(secret, {
     title: tx("Signing secret (shown once)"),
+    close: tx("Close without copying the signing secret? It is not shown again."),
     text: tx("Your endpoint uses it to check that each delivery really comes from this server (Standard Webhooks signature). Store it with the endpoint's settings, never in browser code."),
   });
 
@@ -168,11 +172,16 @@ function webhookForm(w) {
           try {
             const r = await api(w ? "PATCH" : "POST", w ? `/webhooks/${w.id}` : "/webhooks", body);
             if (w) return dlg.close(), route();
+            // Saved: from here only the secret not copied asks before the dialog closes.
+            saved();
+            const secret = signingSecretBox(r.secret);
             form.replaceChildren(
               h("p", { text: tx("Webhook created.") }),
-              signingSecretBox(r.secret),
-              h("button", { class: "btn", type: "button", text: tx("Done"), onclick: () => (dlg.close(), route()) }),
+              secret,
+              h("div", { class: "row end form-actions" }, h("button", { class: "btn primary", type: "button", text: tx("Done"), onclick: () => (dlg.close(), route()) })),
             );
+            // Create is gone with the form: the focus goes to the next step, Copy.
+            secret.querySelector("button").focus();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -183,10 +192,10 @@ function webhookForm(w) {
     events,
     h("label", { class: "check" }, enabled, tx("Webhook enabled")),
     msg,
-    write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") })) : null,
+    write ? formActions(h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") })) : null,
   );
-  if (write) guardUnsaved(form);
-  else readOnly(form);
+  const saved = write ? guardUnsaved(form) : null;
+  if (!write) readOnly(form);
   const dlg = modal(w ? (write ? tx("Edit webhook") : tx("Webhook")) : tx("New webhook"), form);
 }
 

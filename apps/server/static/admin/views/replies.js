@@ -7,7 +7,7 @@ import { LANG, LANGS, tx } from "../lib/i18n.js";
 import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
 import { onIdentityChange } from "../lib/session.js";
-import { announce, api, busy, busySubmit, confirmAction, errorNotice, field, h, icon, modal, notice, present, safely } from "../lib/ui.js";
+import { announce, api, ask, busy, busySubmit, confirmAction, errorNotice, field, h, icon, modal, notice, present, safely } from "../lib/ui.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
 export const VARIABLES = () => [["{operator}", tx("your name, as visitors see it")]];
@@ -316,7 +316,7 @@ export async function replies(main) {
               "aria-label": tx("Delete: {0}", r.title),
               onclick: safely(async (e) => {
                 const b = e.currentTarget;
-                if (!(await confirmAction(tx("Delete the quick reply «{0}»?", r.title), tx("Delete")))) return;
+                if (!(await confirmAction(ask(tx("Delete the quick reply «{0}»?"), r.title), tx("Delete")))) return;
                 await busy(b, async () => {
                   await api("DELETE", `/saved-replies/${encodeURIComponent(r.id)}`);
                   forget();

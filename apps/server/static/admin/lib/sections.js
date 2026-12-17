@@ -193,6 +193,8 @@ function shortHelp(panel) {
   requestAnimationFrame(() => {
     for (const hint of panel.querySelectorAll(".hint:not(.bad):not([data-field-error]), .check-hint, .row-hint")) {
       if (hint.dataset.short || !hint.textContent.trim() || hint.querySelector("a, button, input, .notice")) continue;
+      // Details a field already keeps behind its own «?» (field, helpLine): nothing more to fold.
+      if (hint.classList.contains("help-text") || hint.parentElement?.querySelector(":scope > .hint-more")) continue;
       hint.dataset.short = "1";
       hint.classList.add("one-line");
       if (hint.scrollHeight <= hint.clientHeight + 1) {

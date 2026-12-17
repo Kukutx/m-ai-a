@@ -216,7 +216,7 @@ describe("unsaved changes: values against what was drawn or saved", () => {
     send(name);
     const cancelled = ui.mayLeave();
     const ask = document.querySelector("dialog")!;
-    expect(ask.textContent).toContain("You have changes that are not saved. Leave without saving them?");
+    expect(ask.textContent).toContain("Leave without saving your changes?");
     [...ask.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click();
     expect(await cancelled).toBe(false);
     expect(changed(form)).toBe(true);
