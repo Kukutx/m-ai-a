@@ -17,12 +17,12 @@ export async function knowledge(main) {
     const now = await readItem(`/sources/${s.id}`, tx("The source “{0}” was deleted meanwhile.", s.name));
     if (!signal.aborted) sourceEdit(now);
   }, forms);
-  // A row's actions: all of them as buttons on a laptop or wider (1200 px up); on a narrower screen (a tablet, a phone),
-  // where the list's columns share less width, the main one (the documents, or the answers) and the rest under «⋯», as
-  // GitHub's and Linear's lists, instead of a stack of buttons four high.
+  // A row's actions, two sets (admin.css .row-wide/.row-narrow, as the other lists): in a wide card all of them as
+  // buttons, Delete behind «⋯»; in a narrow one (a tablet, a phone) the main one (the documents, the answers, a feed's
+  // Edit) and the rest under «⋯», Delete last, as GitHub's and Linear's lists, instead of a stack of buttons four high.
   const rowActions = (s) => {
-    const sync = !isPushed(s) && canEdit() && s.status !== "queued" && s.status !== "running";
-    const syncing = !isPushed(s) && canEdit() && !sync;
+    const sync = !isPushed(s) && canEdit();
+    const syncing = s.status === "queued" || s.status === "running";
     const editable = canEdit() && !(readsWithHeaders(s) && !canEditApi());
     const runSync = safely(async () => {
       await api("POST", `/sources/${s.id}/sync`);
@@ -33,34 +33,28 @@ export async function knowledge(main) {
       await deleteItem(`/sources/${s.id}`);
       route();
     });
-    const main =
-      s.type === "answers"
-        ? { label: tx("Answers"), run: () => answersDialog(s) }
-        : s.type === "suggestions"
-          ? null
-          : { label: tx("Documents"), run: () => documentsDialog(s) };
+    // Each action once, for a button (an event) or a menu item (its «⋯»).
+    const main = s.type === "answers" ? { label: tx("Answers"), run: () => answersDialog(s) } : s.type === "suggestions" ? null : { label: tx("Documents"), run: () => documentsDialog(s) };
     const upload = s.type === "manual" && canEdit() ? { label: tx("Upload files"), run: () => uploadDialog(s) } : null;
-    const editItem = editable ? { label: tx("Edit"), run: (e) => edit(s)(e) } : null;
-    const button = (it) => h("button", { class: "btn", type: "button", onclick: it.run, text: it.label });
+    const editIt = editable ? { label: tx("Edit"), run: (e) => edit(s)(e) } : null;
+    const syncIt = sync ? { label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
     // Delete behind «⋯», asking first, as on Widgets and Conversations.
-    const del = canEdit() ? { label: tx("Delete"), danger: true, run: (trigger) => remove({ currentTarget: trigger }) } : null;
-    if (!NARROW?.matches)
-      return [
-        main ? button(main) : null,
-        upload ? button(upload) : null,
-        editItem ? button(editItem) : null,
-        !isPushed(s) && canEdit() ? h("button", { class: "btn", type: "button", text: tx("Sync"), disabled: syncing, onclick: runSync }) : null,
-        del ? rowMenu(tx("More actions for {0}", s.name), [del]) : null,
-      ];
-    // A feed has no documents: its first action is the main one.
-    const first = main ?? editItem;
-    const menuItems = [
-      main && editItem ? { label: editItem.label, run: (trigger) => edit(s)({ currentTarget: trigger }) } : null,
-      upload,
-      sync ? { label: tx("Sync"), run: (trigger) => runSync({ currentTarget: trigger }) } : null,
-      del,
+    const del = canEdit() ? { label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
+    const button = (it, cls) => h("button", { class: `btn ${cls}`, type: "button", onclick: it.run, text: it.label, disabled: it.disabled });
+    // A menu item runs with its «⋯» as the button it was asked from.
+    const item = (it) => it && !it.disabled && { label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) };
+    const menu = (items, cls) => {
+      const box = rowMenu(tx("More actions for {0}", s.name), items.map(item));
+      box?.classList.add(cls);
+      return box;
+    };
+    const first = main ?? editIt;
+    return [
+      ...[main, upload, editIt, syncIt].filter(Boolean).map((it) => button(it, "row-wide")),
+      del ? menu([del], "row-wide") : null,
+      first ? button(first, "row-narrow") : null,
+      menu([first === editIt ? null : editIt, upload, syncIt, del], "row-narrow"),
     ];
-    return [first ? button(first) : null, rowMenu(tx("More actions for {0}", s.name), menuItems)];
   };
   const badge = (src) => {
     const s = src.status;
@@ -105,8 +99,7 @@ export async function knowledge(main) {
                     s.type === "suggestions" ? h("div", { class: "muted small", text: tx("suggested questions") }) : null,
                   ),
                   h("td", { class: "small", "data-label": tx("Last update"), text: fmtDate(s.lastIngestedAt) }),
-                  // On a narrower screen its main action and «⋯» on one line, the column as wide as both.
-                  h("td", { class: "row", style: NARROW?.matches ? "flex-wrap:nowrap" : null }, rowActions(s)),
+                  h("td", { class: "row" }, rowActions(s)),
                 ),
               ),
             ),
@@ -573,13 +566,6 @@ async function searchTester() {
     out,
   );
 }
-
-/** Below a laptop's width (a tablet, a phone) a list row keeps its main action and puts the others under «⋯» (rowActions). */
-const NARROW = globalThis.matchMedia?.("(max-width: 1199px)");
-// Crossing it while the page shows draws the list again.
-NARROW?.addEventListener?.("change", () => {
-  if (location.hash.startsWith("#/knowledge")) route();
-});
 
 /** Sources filled from the console or the API, never crawled. */
 const isPushed = (s) => s.type === "manual" || s.type === "answers";

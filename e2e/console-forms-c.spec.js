@@ -162,25 +162,29 @@ test("Knowledge: a row keeps its main action and «⋯» on a narrower screen, a
     const broken = `Forms-c broken ${Date.now()}`;
     const id = await source(page, made, { name: broken, type: "website", url: "https://forms-c-broken.invalid/", syncIntervalHours: null });
     await expect.poll(async () => (await (await page.request.get(`/v1/admin/sources/${id}`, { headers: auth() })).json()).status, { timeout: 30_000 }).toBe("failed");
-    await page.setViewportSize({ width: 1024, height: 768 });
     await signIn(page);
-    await openPage(page, "knowledge");
-    const row = shownPage(page).locator("tr", { hasText: name });
-    const actions = row.locator("td.row");
-    await expect(actions.locator(".btn:not(.row-more)")).toHaveText(["Documents"]);
-    await actions.getByRole("button", { name: /^More actions/ }).click();
-    await expect(page.getByRole("menuitem")).toHaveText(["Edit", "Upload files", "Delete"]);
-    await page.keyboard.press("Escape");
-    // One line of buttons.
-    const tops = await actions.locator(".btn").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
-    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
+    for (const width of [1024, 768]) {
+      await page.setViewportSize({ width, height: 1024 });
+      await openPage(page, "knowledge");
+      const actions = shownPage(page).locator("tr", { hasText: name }).locator("td.row");
+      // Only the main action and «⋯» show; the wide set is not shown, so Tab does not reach it either.
+      await expect(actions.locator(".btn:visible")).toHaveCount(2);
+      await expect(actions.locator(".btn:visible").first()).toHaveText("Documents");
+      expect(await actions.locator(".row-wide").evaluateAll((els) => els.filter((el) => getComputedStyle(el).display !== "none").length), `${width} px`).toBe(0);
+      await actions.locator(".row-narrow").getByRole("button", { name: /^More actions/ }).click();
+      await expect(page.getByRole("menuitem")).toHaveText(["Edit", "Upload files", "Delete"]);
+      await page.keyboard.press("Escape");
+      // One line.
+      const tops = await actions.locator(".btn:visible").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+      expect(Math.max(...tops) - Math.min(...tops), `${width} px`).toBeLessThanOrEqual(2);
+    }
     // No native ▸ details: the chevron disclosure.
     const brokenRow = shownPage(page).locator("tr", { hasText: broken });
     await expect(brokenRow.locator("details")).toHaveCount(1);
     await expect(brokenRow.locator("details.fm-more")).toHaveCount(1);
-    // On a wide screen every action is a button again.
+    // In a wide card every action is a button again, Delete behind «⋯».
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await expect(row.locator("td.row .btn:not(.row-more)")).toHaveText(["Documents", "Upload files", "Edit"]);
+    await expect(shownPage(page).locator("tr", { hasText: name }).locator("td.row .btn:visible:not(.row-more)")).toHaveText(["Documents", "Upload files", "Edit"]);
   } finally {
     for (const id of made) await page.request.delete(`/v1/admin/sources/${id}`, { headers: auth() });
   }
