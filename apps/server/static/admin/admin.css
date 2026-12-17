@@ -899,10 +899,11 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .label-line{display:flex;align-items:center;gap:6px;min-width:0}
 .label-line>.hint-more{margin-top:0}
 /* A name that takes more lines keeps its «?» after its last word, as in a sentence (form.css does the same): the name
-   keeps the «?»'s room at its end and the «?» moves back into it, so it never sits alone at the far edge. */
+   keeps the «?»'s room at its end and the «?» moves back into it, so it never sits alone at the far edge. Centred on the
+   text's middle (vertical-align:middle), as an inline icon, so it neither drops below the words nor makes the line taller. */
 .label-line:has(>.hint-more){display:block}
 .label-line:has(>.hint-more:not([hidden]))>span:first-child{padding-inline-end:24px}
-.label-line>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:-3px;margin-block:0;margin-inline:-18px 0}
+.label-line>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:middle;margin-block:0;margin-inline:-18px 0}
 .hint-line>:first-child{flex:1;min-width:0}
 .check-hint+.hint-more,.hint-line>.check-hint{margin-left:0}
 .hint-line:has(>.check-hint){margin-left:24px}
