@@ -399,7 +399,6 @@ test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 a
       };
       return {
         besideTitle: acts.left >= t.right - 1 && acts.top < t.bottom,
-        buttonsInRow: buttons.every((b) => Math.abs(b.top - buttons[0].top) < 2),
         nameUnderButtons: as.top >= Math.max(...buttons.map((b) => b.bottom)) - 1 && as.left >= t.right - 1,
         metaLines: Math.round(r(".ib-head-meta").height / r(".ib-head-person").height),
         whyLines: line(".ib-head-why"),
@@ -410,11 +409,23 @@ test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 a
     });
     // No taller than before 1.0.53 on this laptop (195 px at 16 px text, 234 at 20), the thread with more room.
     expect(m, `${px} px`).toMatchObject({ besideTitle: true, nameUnderButtons: true, metaLines: 1, whyLines: 1, send: true });
-    // Side by side at 16 px, as before; at 20 px there is room for them only one above the other.
-    if (px === 16) expect(m.buttonsInRow, "the buttons side by side").toBe(true);
     expect(m.head, `${px} px`).toBeLessThanOrEqual(px === 16 ? 195 : 234);
     expect(m.thread, `${px} px`).toBeGreaterThanOrEqual(px === 16 ? 260 : 190);
   }
+  // The buttons get their room before the title grows: side by side as soon as the title keeps 12em beside them (at
+  // 1366 that is within a pixel or two, so it is checked a little wider, where the title alone could take the rest).
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => sessionStorage.setItem("e2e-root-px", "16"));
+  await page.reload();
+  const wider = await inboxAt(page, `#/inbox?tab=waiting&c=${made.open.id}`);
+  const row = await wider.locator(".ib-pane").evaluate((pane) => {
+    const fs = parseFloat(getComputedStyle(pane.querySelector(".ib-head-top h2")).fontSize);
+    const room = pane.querySelector(".ib-head-top").getBoundingClientRect().width - 12 * fs - 12;
+    const buttons = [...pane.querySelectorAll(".ib-actions .btn")].map((b) => b.getBoundingClientRect());
+    return { need: Math.ceil(buttons.reduce((sum, b) => sum + b.width, 0) + 6 * (buttons.length - 1)), room: Math.floor(room), inRow: buttons.every((b) => Math.abs(b.top - buttons[0].top) < 2) };
+  });
+  expect(row.need, "room for the buttons beside 12em of title").toBeLessThanOrEqual(row.room);
+  expect(row.inRow, "the buttons side by side").toBe(true);
 });
 
 test("on a 2560 screen the request's details have a column beside the conversation, said once; narrower they are in the header", async ({ page }) => {
