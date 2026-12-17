@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Input } from "@m-ai-a/ui/components/input";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
-import { Advanced, CheckField, FormField, FormRow, Note, UnitInput, useFollow } from "../src/shell/form";
+import { Advanced, CheckField, FORM_STACK, FormField, FormRow, Note, UnitInput, useFollow } from "../src/shell/form";
 import { TextField, fieldId, focusRefused, labelsIn } from "../src/shell/formFields";
 
 afterEach(cleanup);
@@ -148,7 +148,7 @@ describe("a row", () => {
     // 25 letters: cut. No row: the two fields stacked, each across.
     show(["Front desk", "Registry offices of today"]);
     expect(document.querySelector('[data-slot="field-row"]')).toBeNull();
-    expect(screen.getByLabelText("Assistant").closest('[data-slot="field"]')!.parentElement!.className).toBe("flex flex-col gap-6");
+    expect(screen.getByLabelText("Assistant").closest('[data-slot="field"]')!.parentElement!.className).toBe(FORM_STACK);
     vi.restoreAllMocks();
   });
 

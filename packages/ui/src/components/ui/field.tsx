@@ -251,7 +251,7 @@ function FieldRow({ className, children, ...props }: React.ComponentProps<"div">
     <div data-slot="field-row" className={cn("@container/field-row w-full", className)} {...props}>
       <div
         className={cn(
-          "grid grid-cols-1 gap-x-4 gap-y-6 @md/field-row:grid-cols-2 @md/field-row:gap-y-0",
+          "grid grid-cols-1 gap-x-4 gap-y-4 @max-md/field-row:sm:gap-y-6 @md/field-row:grid-cols-2 @md/field-row:gap-y-0",
           "@md/field-row:*:data-[slot=field]:row-span-3 @md/field-row:*:data-[slot=field]:grid @md/field-row:*:data-[slot=field]:grid-rows-subgrid @md/field-row:*:data-[slot=field]:gap-y-0",
           "@md/field-row:*:data-[slot=field]:*:data-[slot=field-head]:mb-3 @md/field-row:*:data-[slot=field]:*:data-[slot=field-below]:mt-3 *:data-[slot=field]:*:data-[slot=field-below]:empty:hidden",
           "*:only:col-span-full"

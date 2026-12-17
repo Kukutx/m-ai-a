@@ -20,7 +20,7 @@ import { PageLink } from "../links";
 import { api, ApiError } from "../session/api";
 import { useQueryKey, useSession } from "../session/session";
 import { ErrorNotice } from "../shell/ErrorNotice";
-import { FormField } from "../shell/form";
+import { FORM_STACK, FormField } from "../shell/form";
 import { useUnsavedGuard } from "../shell/unsaved";
 import { dateTime, sentences } from "../words";
 import { withZone } from "../zone";
@@ -228,7 +228,7 @@ function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: Re
           <DialogTitle>{t("Confirm: {0}", checkTitle(t, item.id))}</DialogTitle>
           <DialogDescription dir="auto">{describeItem({ t, plural, lang }, installation, shown)}</DialogDescription>
         </DialogHeader>
-        <form id={`${id}-form`} onSubmit={(e) => void submit(e)} className="flex flex-col gap-6">
+        <form id={`${id}-form`} onSubmit={(e) => void submit(e)} className={FORM_STACK}>
           {/* One line on what to write; what is recorded with it behind «?». */}
           <FormField id={`${id}-note`} label={t("Note (optional)")} hint={t("Who decided, and on which document.")} more={t("Your name and today's date are recorded with the confirmation and shown in the list.")}>
             {(p) => <Textarea {...p} rows={2} maxLength={500} dir="auto" value={note} onChange={(e) => setNote(e.target.value)} autoFocus />}
