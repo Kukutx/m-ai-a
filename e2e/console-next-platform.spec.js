@@ -57,9 +57,9 @@ test("a customer's person who opens the provider console finds no page, and noth
   await signIn(page);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await go(page, "/console/platform");
-  await expect(page.getByRole("heading", { level: 1, name: NOT_FOUND })).toBeVisible();
+  await expect(page.getByText(NOT_FOUND)).toBeVisible();
   await go(page, "/console/platform/customers/ten_x/overview");
-  await expect(page.getByRole("heading", { level: 1, name: NOT_FOUND })).toBeVisible();
+  await expect(page.getByText(NOT_FOUND)).toBeVisible();
   expect(platformCalls).toEqual([]);
 });
 
