@@ -14,7 +14,9 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { embeddingScorer, officialDocumentId, officialDomainOf, officialPassages, officialUrl, platformOf, publicHost, readOfficialPage, servedAddress, type OfficialPageReader } from "../src/knowledge/officialSources.js";
+import { chunkText } from "../src/knowledge/chunk.js";
+import { extractDocument } from "../src/knowledge/extract.js";
+import { embeddingScorer, leadInOf, OFFICIAL_LIMITS, officialDocumentId, officialDomainOf, officialPassages, officialUrl, platformOf, publicHost, readOfficialPage, servedAddress, type OfficialPageReader } from "../src/knowledge/officialSources.js";
 import { FetchBlockedError, type FetchedDocument } from "../src/knowledge/safeFetch.js";
 import { createLogger } from "../src/lib/log.js";
 import { AnthropicChat, webResultsOf } from "../src/models/anthropic.js";
@@ -323,6 +325,71 @@ describe("the passages of the pages found", () => {
     expect(found.length).toBeLessThanOrEqual(8);
     expect(found.reduce((n, f) => n + f.content.length, 0)).toBeLessThanOrEqual(9000);
     for (const u of urls.slice(0, 3)) expect(found.filter((f) => f.url === u).length).toBeLessThanOrEqual(3);
+  });
+
+  describe("a list whose lead-in the cut left in the passage before", () => {
+    const url = "https://www.interno.gov.it/contributo-famiglie";
+    const leadIn = "Per chi lavora all'estero, la domanda deve essere:";
+    const filler = (n: number) => Array.from({ length: n }, (_, i) => `<h2>Notizia ${i}</h2><p>${"Comunicato stampa del Ministero sulle attività istituzionali della settimana. ".repeat(6)}</p>`).join("");
+    // Invented text with the shape of a national benefit page: a long paragraph, then a lead-in and its list, then
+    // a second lead-in («…comunque:») and its list, all in one section; the page is long, so passages are chosen.
+    const html = `<html><head><title>Contributo per le famiglie</title></head><body>${filler(8)}<h2>Domanda</h2>
+      <p>${"La domanda del contributo per le famiglie si presenta online con la propria identità digitale e vale per ogni figlio a carico. ".repeat(8)}</p>
+      <p>${leadIn}</p>
+      <ul><li>presentata per ogni periodo di lavoro svolto in Italia;</li><li>rinnovata ogni anno a partire dal 1° aprile.</li></ul>
+      <p>${"Per chi risiede in Italia il contributo continua d'ufficio, senza una nuova domanda, e la domanda resta valida negli anni successivi. ".repeat(7)}</p>
+      <p>Le famiglie devono comunque:</p>
+      <ul><li>comunicare la nascita di un altro figlio;</li><li>rinnovare l'attestazione del reddito ogni anno.</li></ul>${filler(8)}</body></html>`;
+    const query = "rinnovo della domanda del contributo per le famiglie";
+
+    it("is cut as the test needs: each lead-in ends a passage and its list starts the next (same section)", async () => {
+      const doc = await extractDocument(Buffer.from(html), { contentType: "text/html", name: "/contributo-famiglie", baseUrl: url, signal });
+      expect(doc.text.length).toBeGreaterThan(OFFICIAL_LIMITS.wholePage);
+      const chunks = chunkText(doc.text, doc.title ?? "");
+      for (const line of [leadIn, "Le famiglie devono comunque:"]) {
+        const at = chunks.findIndex((c) => c.content.trimEnd().endsWith(line));
+        expect(at).toBeGreaterThanOrEqual(0);
+        expect(chunks[at + 1]!.content).toMatch(/^- /);
+        expect(chunks[at + 1]!.heading).toBe(chunks[at]!.heading);
+      }
+    });
+
+    it("carries the lead-in to the top of the passage that starts with its list, within the passage's length", async () => {
+      const found = await officialPassages([{ url, title: "Contributo" }], query, { domains, signal, read: fakeReader({ [url]: page(url, html) }).read });
+      const renew = found.find((f) => f.content.includes("rinnovata ogni anno"));
+      expect(renew?.content.startsWith(`${leadIn}\n- presentata`)).toBe(true);
+      const later = found.find((f) => f.content.includes("comunicare la nascita"));
+      expect(later?.content.startsWith("Le famiglie devono comunque:\n- comunicare")).toBe(true);
+      for (const f of found) expect(f.content.length).toBeLessThanOrEqual(OFFICIAL_LIMITS.passageChars + 1);
+    });
+
+    it("carries one short line only when a list follows a «…:» line of the same section", () => {
+      const list = { heading: "Domanda", content: "- presentata per ogni periodo;\n- rinnovata ogni anno." };
+      expect(leadInOf({ heading: "Domanda", content: `Testo.\n\n${leadIn}` }, list)).toBe(leadIn);
+      expect(leadInOf({ heading: "Domanda", content: "Testo.\n\n1. Primo:" }, { heading: "Domanda", content: "1) uno\n2) due" })).toBe("1. Primo:");
+      // A list without a lead-in.
+      expect(leadInOf({ heading: "Domanda", content: "La domanda si presenta online." }, list)).toBeNull();
+      // A «Nota:» line followed by a paragraph, not a list.
+      expect(leadInOf({ heading: "Domanda", content: "Testo.\n\nNota:" }, { heading: "Domanda", content: "La domanda resta valida." })).toBeNull();
+      // The line before a new section (another heading): what follows is not its list.
+      expect(leadInOf({ heading: "Requisiti", content: `Testo.\n\n${leadIn}` }, list)).toBeNull();
+      // A line too long to be a lead-in; the first passage of a page has nothing before it.
+      expect(leadInOf({ heading: "Domanda", content: `${"parola ".repeat(40)}:` }, list)).toBeNull();
+      expect(leadInOf(undefined, list)).toBeNull();
+    });
+
+    it("never takes a lead-in from another page, and leaves a list without one as it is", async () => {
+      const first = "https://www.interno.gov.it/a";
+      const second = "https://www.interno.gov.it/b";
+      const { read } = fakeReader({
+        [first]: page(first, `<html><head><title>A</title></head><body><h2>Domanda</h2><p>Il contributo per le famiglie: ${leadIn}</p></body></html>`),
+        [second]: page(second, `<html><head><title>B</title></head><body><h2>Domanda</h2><ul><li>rinnovo del contributo per le famiglie ogni anno;</li><li>domanda online.</li></ul></body></html>`),
+      });
+      const found = await officialPassages([{ url: first, title: "A" }, { url: second, title: "B" }], query, { domains, signal, read });
+      const b = found.find((f) => f.url === second);
+      expect(b?.content).toMatch(/^- rinnovo del contributo/);
+      expect(b?.content).not.toContain(leadIn);
+    });
   });
 });
 

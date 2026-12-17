@@ -892,8 +892,8 @@ async function textAt(page, px) {
 }
 
 /**
- * An open request on a phone: the row under the bar (whole, the way back, the title on one line and the main action in
- * it), the newest message (its start between the row and the reply box; whole, or starting just under the row when it is
+ * An open request on a phone: the row under the bar (whole, the way back, the title on two lines at most and the main
+ * action in it, under the title), the newest message (its start between the row and the reply box; whole, or starting just under the row when it is
  * taller than the room) and where the focus is. In a short window (held sideways) the row scrolls away and the room
  * starts under the bar.
  */
@@ -916,7 +916,8 @@ const phoneView = (section) => {
     rowSticks: sticks,
     rowWhole: r.top >= bar - 0.5 && r.bottom < form.top,
     rowParts: inRow(row.querySelector(".ib-back")) && inRow(h2) && inRow(row.querySelector(".ib-main")),
-    oneLine: h2.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(h2).fontSize),
+    twoLinesAtMost: Math.round(h2.getBoundingClientRect().height / parseFloat(getComputedStyle(h2).lineHeight)) <= 2,
+    mainUnder: row.querySelector(".ib-main").getBoundingClientRect().top >= h2.getBoundingClientRect().bottom - 0.5,
     newestStarts: last.top >= top - 0.5 && last.top <= form.top - 2 * gap,
     newestWhole: last.top >= top - 0.5 && last.bottom <= form.top + 0.5,
     justUnder: Math.abs(last.top - (top + gap)) <= 1.5,
@@ -930,7 +931,7 @@ const phoneView = (section) => {
  * the bar in a short window, where the row scrolls away).
  */
 const expectNewest = (v, what) => {
-  expect(v, what).toMatchObject(v.rowSticks ? { rowWhole: true, rowParts: true, oneLine: true, newestStarts: true } : { newestStarts: true });
+  expect(v, what).toMatchObject(v.rowSticks ? { rowWhole: true, rowParts: true, twoLinesAtMost: true, mainUnder: true, newestStarts: true } : { newestStarts: true });
   if (v.taller) expect(v.justUnder, `${what}: taller than the room, starts just under the row`).toBe(true);
   else expect(v.newestWhole, `${what}: whole`).toBe(true);
 };
@@ -962,7 +963,7 @@ test("on a phone a request opens at its newest message under a row that stays in
         if (k === "a very long answer" || k === "a question of six lines") expect(v.taller || v.newestWhole, `${px} px, ${k}`).toBe(true);
         if (k === "a very long answer") expect(v.taller, `${px} px: the very long answer is taller than the room`).toBe(true);
         if (k === "fourteen") {
-          // Tab from the title goes to the main action, beside it: the page does not move.
+          // Tab from the title goes to the main action, under it: the page does not move.
           await page.keyboard.press("Tab");
           await expect(shown.locator(".ib-head-top .ib-main")).toBeFocused();
           await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Prendi in carico");
@@ -1467,8 +1468,8 @@ test("a dialog opened while «Prendi in carico» takes a moment is finished firs
   }
 });
 
-test("on a phone a title cut on its one line is read whole under the row with «Mostra tutto» or a tap on it, the row keeping its one line", async ({ page }) => {
-  const long = "Vorrei sapere quali documenti servono per il rinnovo della carta d'identità elettronica di un minore residente all'estero";
+test("on a phone a title cut past its two lines is read whole under the row with «Mostra tutto» or a tap on it, the row keeping its two lines", async ({ page }) => {
+  const long = "Vorrei sapere quali documenti servono per il rinnovo della carta d'identità elettronica di un minore residente all'estero, iscritto all'AIRE, e se la richiesta si può fare per posta o solo allo sportello";
   const w = made.widgets[4];
   const cid = await withMessages(await oneRequest(w, 310 * MIN, long), [Q, A]);
   try {
@@ -1476,9 +1477,10 @@ test("on a phone a title cut on its one line is read whole under the row with «
     const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${w.id}&c=${cid}`);
     const title = shown.locator(".ib-head-top h2");
     const whole = shown.locator(".ib-head-whole");
-    const row = () => title.evaluate((t) => ({ cut: t.scrollWidth > t.clientWidth + 1, height: Math.round(t.getBoundingClientRect().height) }));
+    const row = () => title.evaluate((t) => ({ cut: t.scrollHeight > t.clientHeight + 1, lines: Math.round(t.clientHeight / parseFloat(getComputedStyle(t).lineHeight)), height: Math.round(t.getBoundingClientRect().height) }));
     const before = await row();
-    expect(before.cut, "cut on its one line").toBe(true);
+    expect(before.cut, "cut past its two lines").toBe(true);
+    expect(before.lines, "two lines").toBe(2);
     await expect(whole).toBeHidden();
     const all = shown.locator(".ib-head-all");
     await expect(all).toBeVisible();
@@ -1486,7 +1488,7 @@ test("on a phone a title cut on its one line is read whole under the row with «
     await expect(all).toHaveText("Mostra meno");
     await expect(whole).toBeVisible();
     await expect(whole).toHaveText(long);
-    expect(await row(), "the row keeps its one line").toEqual(before);
+    expect(await row(), "the row keeps its two lines").toEqual(before);
     const box = await whole.boundingBox();
     expect(box.x + box.width, "within the screen").toBeLessThanOrEqual(390);
     // A tap on the title: hidden again, and shown again.

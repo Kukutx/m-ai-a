@@ -6,6 +6,7 @@ import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { channelTexts, deliveryLine, eventLine, personLabel, personText } from "./channels.js";
 import { fromText, siteDot, sourceSelects, sources, urlFilters } from "../lib/sites.js";
+import { answerNode, loadMarkdown } from "../lib/markdown.js";
 
 /** Visitor kinds and answer states as the API names them. */
 const SUBJECT_KINDS = { user: tx("signed in"), anonymous: tx("anonymous") };
@@ -187,7 +188,7 @@ async function transcript(c) {
   modal(c.title ? maskedText(c.title) : tx("Conversation"), body, { wide: true });
   try {
     // On a channel (1.0.52), what became of each text sent: a reply withdrawn or not delivered does not read as sent.
-    const [page, traces, chan] = await Promise.all([api("GET", `/conversations/${c.id}/messages?limit=200`), runTraces(c.id, true), c.channel ? channelTexts(c.id) : null]);
+    const [page, traces, chan] = await Promise.all([api("GET", `/conversations/${c.id}/messages?limit=200`), runTraces(c.id, true), c.channel ? channelTexts(c.id) : null, loadMarkdown()]);
     const stopped = !!chan?.thread?.optedOutAt;
     if (!page.items.length) return body.replaceChildren(h("p", { class: "muted", text: tx("This conversation has no messages.") }));
     const wait = waitState(c);
@@ -244,9 +245,10 @@ export function messageBody(m, trace) {
   if (handedOver(m, trace)) return h("div", { class: "body muted", text: tx("Handed off to a person.") });
   if (offeredPerson(m)) {
     const asked = h("div", { class: "muted", text: tx("Asked the person whether they want to talk to someone on the team.") });
-    return h("div", { class: "body", dir: "auto" }, m.content.trim() ? h("div", { text: maskedText(m.content) }) : null, asked);
+    return h("div", { class: "body", dir: "auto" }, m.content.trim() ? answerNode(maskedText(m.content)) : null, asked);
   }
-  return h("div", { class: "body", dir: "auto", text: maskedText(m.content) });
+  // What the person wrote stays as typed; an answer (the assistant's or someone's from the team) reads as in the chat.
+  return m.role === "user" ? h("div", { class: "body", dir: "auto", text: maskedText(m.content) }) : answerNode(maskedText(m.content));
 }
 
 /** The extensions each stored type may keep (attachments/names.ts); the first is the one a name gets otherwise. */

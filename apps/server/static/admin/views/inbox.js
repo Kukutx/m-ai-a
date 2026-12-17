@@ -14,6 +14,7 @@ import { channelName, channelTexts, deliveryLine, deliveryState, eventLine, onCh
 import { INBOX_LAST, quickReplies } from "./replies.js";
 import { onIdentityChange } from "../lib/session.js";
 import { channelOrder, channelRail, fromText, siteDot, siteHue, sourceSelects, sources } from "../lib/sites.js";
+import { loadMarkdown } from "../lib/markdown.js";
 
 /** The last activity in few characters, as in mail lists: the time today, the day this year, else the date. */
 function shortWhen(s) {
@@ -1263,7 +1264,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   // Who wrote: a person on a channel by name, else as the list says it («Anonymous person»); a team member by name.
   const who = (m) => (m.role === "user" ? (provider ? personLabel(state.channel) : subjectText(state)) : m.author ? m.author.name : tx("Assistant"));
   const draw = async () => {
-    const msgs = await api("GET", `/conversations/${id}/messages?limit=200`);
+    const [msgs] = await Promise.all([api("GET", `/conversations/${id}/messages?limit=200`), loadMarkdown()]);
     // Drawn again when a message came, or one changed its state or grew (an answer or a summary being written).
     const seen = msgs.items.map((m) => `${m.id} ${m.status} ${m.content?.length ?? 0}`).join("\n");
     const changed = seen !== lastSeen;
@@ -1421,7 +1422,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       e.currentTarget.setAttribute("aria-expanded", String(open));
     },
   });
-  // A title cut on its one line (a phone): shown whole under the row with «Show all», or a tap on it, and hidden again.
+  // A title cut past its two lines (look.css): shown whole under the row with «Show all», or a tap on it, and hidden again.
   // Read out once, from the heading.
   const wholeTitle = h("p", { class: "ib-head-whole", dir: "auto", hidden: true, "aria-hidden": "true", text: titleText(state) });
   heading.addEventListener("click", () => (cut(heading) || !wholeTitle.hidden) && whyAll.click());
@@ -1676,9 +1677,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   pane.append(h("div", { class: "ib-body" }, h("div", { class: "ib-conv" }, ...present(header, thread, form)), details));
   const want = focusNext && Date.now() - focusNext.at < 5000 ? focusNext : null;
   if (want) focusWhenShown(want.to === "reply" && form ? input : heading, () => focusNext === want && (focusNext = null));
-  // «Show all» only when the person, where from or the reason is cut (or all are shown whole after a click), measured
-  // again when the width changes.
-  const cut = (el) => !!el && el.scrollWidth > el.clientWidth + 1;
+  // «Show all» only when the title, the person, where from or the reason is cut (or all are shown whole after a click),
+  // measured again when the width changes. The title is cut past its two lines (look.css), the others on their line.
+  const cut = (el) => !!el && (el.scrollWidth > el.clientWidth + 1 || (el === heading && el.scrollHeight > el.clientHeight + 1));
   const measureWhy = () => {
     const open = lines.classList.contains("open");
     // The reason on a line of its own (a phone): the wait ends its line, without the «·» that would dangle there.
