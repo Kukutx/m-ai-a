@@ -276,6 +276,8 @@ tbody tr[tabindex]:focus-visible>td:last-child{box-shadow:inset -2px 2px 0 var(-
     table:has(td.row) td{overflow-wrap:break-word}
     table:has(td.row) :is(td:first-child,td.mono,td .mono){overflow-wrap:anywhere}
   }
+  /* A row-actions cell marked one-line keeps its buttons on one line (phones still stack them, table.stacked). */
+  td.row.one-line{white-space:nowrap}
   /* Narrower still: tags wrap too. */
   @container (max-width:102ch){table:has(td.row) td .badge{white-space:normal;word-break:keep-all;border-radius:var(--radius-control);margin-block:2px}}
 }
