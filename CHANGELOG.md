@@ -2,6 +2,17 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.54 (Unreleased)
+
+### New
+
+- **Claude on AWS Bedrock in the EU, with values only.** *AI models → Connect a model* has the kind **AWS Bedrock (Claude)**: Bedrock's address in an AWS Region ending in `/anthropic` (`https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic`, for example), a Bedrock API key and an inference profile id (`eu.anthropic.claude-haiku-5-5`); the API takes the same as `provider: "anthropic"` with that `baseUrl`. Streaming, tool calls, prompt caching and token usage work as on Anthropic's API; throttling, `424` and `5xx` move to the next model, and **Test the connection** says what to fix on AWS (the key, its IAM policy, access to the model, the profile id, the use case form). Bedrock lists no models here (`400`, `reason: "no_model_list"`), and an address of Bedrock without `/anthropic` is refused with the right one. [configuration.md](docs/configuration.md#claude-on-aws-bedrock-in-the-eu) has the setup, with a sample IAM policy that allows only the EU profile and denies `global.*` profiles. Signing with AWS credentials (SigV4) or short-term keys is not offered yet.
+- **Readiness: official websites that cannot be searched.** An assistant that searches official websites, while no model of its aliases has a web search (AWS Bedrock and OpenAI-compatible servers have none; Anthropic's API has one) or while its data is kept private, gets the advice item `official_sources` instead of the search silently missing.
+
+### Changed
+
+- **In the EU is refused for a Bedrock inference profile that may leave it.** `region: "eu"` set on a connection whose AWS Bedrock model id is a `global.`, `us.` or other non-EU profile answers `400` with `reason: "profile_outside_eu"` at `region` (a connection saved so keeps working; the next save that sends its address, model or region, as the console's does, asks for a true one). An `eu.` profile called from London or Zurich, where AWS's EU profiles may also run, is now `non_eu` by default (it was `unknown`).
+
 ## 1.0.53
 
 ### Changed
