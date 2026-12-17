@@ -101,9 +101,10 @@ const ruleList = [...rules.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sele
  * - white behind an uploaded logo (`.brand .mark.logo`, `.logo-box`) and a QR code (`.totp-setup .qr`), which are
  *   made for a white background and must stay readable or scannable in the dark theme too;
  * - `.ib-dot`: the inbox's dot of a site, a hue per site (lib/sites.js) to tell sites apart, the same in every theme.
+ * - `.ib-kind`: the same hue on the icon of a channel's kind (website, messaging) in the inbox's column of views.
  */
 // The partners' logos on the dark sign-in page stand on white, the page they were drawn for, whatever the theme.
-const OWN_COLOURS = [/\.wl-/, /^\.brand \.mark\.logo$/, /^\.logo-box( \.muted)?$/, /^\.totp-setup \.qr$/, /^\.ib-dot$/, /:is\(\.login-service,\.login-powered\) img$/];
+const OWN_COLOURS = [/\.wl-/, /^\.brand \.mark\.logo$/, /^\.logo-box( \.muted)?$/, /^\.totp-setup \.qr$/, /^\.ib-dot$/, /^\.ib-kind$/, /:is\(\.login-service,\.login-powered\) img$/];
 const COLOUR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\(|(?<![\w-])(?:white|black)(?![\w-])/i;
 
 describe("admin.css and the console's scripts", () => {

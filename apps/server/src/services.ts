@@ -25,6 +25,7 @@ import { maskSecrets } from "./lib/secrets.js";
 import { setFetchUserAgent } from "./knowledge/safeFetch.js";
 import { ChannelService } from "./channels/core.js";
 import type { OfficialPageReader } from "./knowledge/officialSources.js";
+import { configureLawProviders } from "./runs/lawArticles.js";
 import { setResponseLimits } from "./models/limits.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -61,6 +62,7 @@ export function createServices(
   setDefaultLanguage(cfg.DEFAULT_LANGUAGE);
   onUnreadableValue((where) => log.warn(where, "a stored value could not be read; its default is used"));
   setFetchUserAgent(cfg.FETCH_USER_AGENT);
+  configureLawProviders({ localDir: cfg.LAW_TEXTS_DIR, log });
   setResponseLimits({ bodyBytes: cfg.MODEL_RESPONSE_MAX_BYTES, lineBytes: cfg.MODEL_STREAM_LINE_MAX_BYTES, streamBytes: cfg.MODEL_STREAM_MAX_BYTES });
   // A package without the common-password list fails here, not at someone's first password.
   commonPasswords();
