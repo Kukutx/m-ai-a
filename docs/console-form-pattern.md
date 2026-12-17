@@ -26,7 +26,9 @@ stays formal and plain.
    Italia's form text under the control.*
 4. **Two fields side by side line up and leave no empty cell.** Their labels, controls and hints share rows, so the
    controls start at the same height even when one label wraps; a hidden field takes no cell, its neighbour spans the
-   row. On a narrow screen they stack. *Stripe's and Linear's two-column settings rows; Bootstrap's grid rows.*
+   row. On a narrow screen they stack; on a wide one, where a page's card lays its fields out in columns, a row takes
+   two of those columns and a `narrow()` field one, at the width of the fields around them. *Stripe's and Linear's
+   two-column settings rows; Bootstrap's grid rows.*
 5. **A hint never repeats its placeholder.** The placeholder shows a value's shape (`support`, `https://…/v1`); the
    hint says what people would otherwise get wrong. When the placeholder says it, there is no hint.
    *Each thing said once: console-texts.md rule 1; Stripe's fields, where the placeholder is an example and the help

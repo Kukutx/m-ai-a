@@ -26,7 +26,7 @@
    1.0.55). Two fields side by side take two of those columns and a short one takes one, so they sit in the line with
    the others at the others' width, instead of the whole width while a field beside them keeps a field's. */
 @media (min-width:1600px){
-  .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf))>.fm-row{grid-column:auto/span 2}
+  .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf))>.fm-row{grid-column:auto/span 2;column-gap:var(--space-5)}
   .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf))>.fm-row.fm-narrow{grid-column:auto/span 1;max-width:none}
 }
 

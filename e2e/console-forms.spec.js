@@ -295,6 +295,14 @@ test.describe("the form pattern", () => {
           await goTo(page, view);
           await holds(shownPage(page), view);
         }
+        // On a wide screen a card lays its fields out in columns: two fields side by side take two of them, each as
+        // wide as the field alone before them (not half the card each).
+        if (width >= 1600) {
+          await goTo(page, "team");
+          const widths = [];
+          for (const name of ["Issuer URL", "Client id"]) widths.push((await shownPage(page).getByLabel(name, { exact: true }).boundingBox()).width);
+          expect(Math.abs(widths[1] - widths[0]), `single sign-on fields ${widths.join(" / ")} px`).toBeLessThanOrEqual(2);
+        }
         // The week's hours, their time zone and the message outside them show once hours are chosen.
         await goTo(page, "hours");
         await shownPage(page).getByRole("radio", { name: /On a weekly schedule/ }).check();
