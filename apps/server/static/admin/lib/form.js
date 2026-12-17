@@ -56,6 +56,9 @@ export function setHint(label, hint) {
  */
 export const row = (...fields) => h("div", { class: "fm-row" }, ...fields);
 
+/** A short field before a long one in a row (a method before its address, as API tools show them): the first as wide as it needs. */
+export const lead = (short, long) => h("div", { class: "fm-row fm-lead" }, short, long);
+
 /**
  * A tick box with its text, the «?» right after the text, and the one-line hint under it. `more`: the details.
  */

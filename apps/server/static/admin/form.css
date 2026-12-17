@@ -14,6 +14,9 @@
 .fm-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));column-gap:var(--space-4);row-gap:0;align-items:start;margin-bottom:calc(-1 * var(--space-4))}
 .fm-row>*{grid-row:span 6;display:grid;grid-template-rows:subgrid;row-gap:0;align-content:start;min-width:0;margin:0 0 var(--space-4)}
 .fm-row>*>*+*{margin-top:6px}
+/* A short field leading a long one (a method before its address): the first takes the width it needs. */
+.fm-row.fm-lead{grid-template-columns:minmax(0,max-content) minmax(0,1fr)}
+@media (max-width:760px){.fm-row.fm-lead{grid-template-columns:minmax(0,1fr)}}
 
 /* A group of fields under one name (a price in and out): the name as a field's label, the fields in a row. */
 fieldset.fm-group{border:0;padding:0;margin:0;min-width:0;display:grid;gap:6px}
@@ -26,7 +29,8 @@ fieldset.fm-group .fm-field{font-weight:400}
 .fm-check{display:grid;gap:2px;min-width:0}
 .fm-check-label{align-items:center}
 .fm-check-label>.hint-more{margin-top:0}
-.fm-check>.check-hint{margin-top:0}
+.fm-check>.hint{font-weight:400;color:var(--muted);font-size:.75rem}
+.fm-check>.hint.bad{color:var(--danger)}
 .fm-check>.help-text{margin:4px 0 0 24px}
 
 /* «Advanced settings»: a line with a chevron that opens the rest (GitHub, Vercel; Bootstrap Italia's collapse). */
@@ -38,6 +42,8 @@ fieldset.fm-group .fm-field{font-weight:400}
 .fm-more>summary:hover{color:var(--accent)}
 .fm-more>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .fm-more-body{display:grid;gap:var(--space-4);padding-top:var(--space-4);min-width:0}
+/* The section's gap spaces its fields: their own margins would add to it. */
+.fm-more-body>*{margin-block:0}
 @media (prefers-reduced-motion:reduce){.fm-more>summary::before{transition:none}}
 
 /* A control with its unit at the end (Bootstrap's input group): the unit in the control's own frame. */

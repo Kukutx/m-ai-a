@@ -533,6 +533,16 @@ function modelForm(x, names, markings, first, taken = []) {
     row(field(tx("Input"), inBox), field(tx("Output"), outBox)),
     priceHint,
   );
+  // The currency is the list price's: shown while the prices are the model's list price, not beside a price of the person's.
+  const showPrice = () => {
+    const known = listed(modelValue());
+    const list = !!known && f.inPrice.value === String(known.input) && f.outPrice.value === String(known.output);
+    inBox.setUnit(list ? known.currency : null);
+    outBox.setUnit(list ? known.currency : null);
+    priceHint.textContent = list ? tx("The provider's list price: change it if your contract says otherwise.") : tx("Only to estimate costs.");
+  };
+  f.inPrice.addEventListener("input", showPrice);
+  f.outPrice.addEventListener("input", showPrice);
   const modelChanged = () => {
     const model = modelValue();
     const known = listed(model);
@@ -542,9 +552,7 @@ function modelForm(x, names, markings, first, taken = []) {
       inFollows.set(known ? String(known.input) : "");
       outFollows.set(known ? String(known.output) : "");
     }
-    inBox.setUnit(known?.currency ?? null);
-    outBox.setUnit(known?.currency ?? null);
-    priceHint.textContent = known ? tx("The provider's list price: change it if your contract says otherwise.") : tx("Only to estimate costs.");
+    showPrice();
     placeSoon();
   };
 
@@ -597,8 +605,9 @@ function modelForm(x, names, markings, first, taken = []) {
   const privateWhy = h("span", { class: "small fm-reason", text: tx("Tick \"Approved for confidential data\" below first.") });
   const typeLabel = (b) => {
     const parts = aliasName(b.value);
-    if (b !== privateBox) return h("label", { class: "check" }, b, parts);
-    return h("label", { class: "check" }, b, parts[0], h("span", { class: "small muted fm-why-not" }, parts[1]), privateWhy);
+    // The type's name and what it is for flow as one text, so on a phone the description wraps under the name.
+    if (b !== privateBox) return h("label", { class: "check" }, b, h("span", {}, parts));
+    return h("label", { class: "check" }, b, h("span", {}, parts[0], h("span", { class: "small muted fm-why-not" }, parts[1]), " ", privateWhy));
   };
   const trusted = check(
     f.trusted,

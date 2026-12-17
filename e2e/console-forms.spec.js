@@ -174,7 +174,7 @@ test.describe("the form pattern", () => {
     await expect(dialog).toContainText("4 models on the server.");
     await expect(model).toHaveValue("claude-opus-5-5");
     await dialog.getByRole("button", { name: "Test the connection" }).click();
-    await expect(dialog.locator(".notice")).toContainText("Works");
+    await expect(dialog.getByText("Works", { exact: true })).toBeVisible();
 
     // Private cannot be ticked for an outside model until it is approved, and says so next to it.
     const privateBox = dialog.getByRole("checkbox", { name: /^Private/ });
