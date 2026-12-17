@@ -1,38 +1,37 @@
 /**
- * A row of figure tiles that never leaves an empty cell: the columns follow the number of tiles (as few rows as the
- * width allows, then as even as possible: five tiles are 3 + 2 on a tablet, not 4 + 1), and a last row with fewer
- * tiles shares the whole width (app.css, .tile-grid). `max`: the most tiles a row holds from each width. The names and
- * values of a row line up (evenTiles).
+ * A row of figure tiles that never leaves an empty cell, as the classic console's rows of figures: as many tiles to a
+ * row as fit at 11rem each in the grid's own width (the side menu, a dialog and the text size all count, not the
+ * screen), at most eight, then rows as even as they can be with the fuller rows first (five where four fit: 3 + 2;
+ * seven where three fit: 3 + 2 + 2). `least`: the fewest tiles to a row however narrow the grid. The tiles of a row are
+ * equally tall (app.css, .tile-grid), and their names and values line up (evenTiles).
  */
 import * as React from "react";
 
-type Width = "base" | "sm" | "md" | "lg" | "xl";
-const WIDTHS: Width[] = ["base", "sm", "md", "lg", "xl"];
-const MAX: Record<Width, number> = { base: 1, sm: 2, md: 3, lg: 4, xl: 6 };
+/** The narrowest a tile is, in rem, and the most tiles a row holds. */
+const TILE = 11;
+const MOST = 8;
 
-// Written out whole so that Tailwind finds each class.
-const COLS: Record<Width, string[]> = {
-  base: ["", "[--cols:1]", "[--cols:2]", "[--cols:3]", "[--cols:4]", "[--cols:5]", "[--cols:6]"],
-  sm: ["", "sm:[--cols:1]", "sm:[--cols:2]", "sm:[--cols:3]", "sm:[--cols:4]", "sm:[--cols:5]", "sm:[--cols:6]"],
-  md: ["", "md:[--cols:1]", "md:[--cols:2]", "md:[--cols:3]", "md:[--cols:4]", "md:[--cols:5]", "md:[--cols:6]"],
-  lg: ["", "lg:[--cols:1]", "lg:[--cols:2]", "lg:[--cols:3]", "lg:[--cols:4]", "lg:[--cols:5]", "lg:[--cols:6]"],
-  xl: ["", "xl:[--cols:1]", "xl:[--cols:2]", "xl:[--cols:3]", "xl:[--cols:4]", "xl:[--cols:5]", "xl:[--cols:6]"],
-};
-
-/** Columns for `n` tiles when a row holds at most `max`: the fewest rows, then rows as even as they can be. */
-export function tileColumns(n: number, max: number): number {
-  if (n < 1) return 1;
-  const most = Math.max(1, Math.min(max, 6));
-  return Math.ceil(n / Math.ceil(n / most));
+/** The columns of each of `n` tiles when a row holds at most `fit`: the fewest rows, then rows differing by one tile at most, the fuller rows first. */
+export function tilePlan(n: number, fit: number): number[] {
+  if (n < 1) return [];
+  const rows = Math.ceil(n / Math.max(1, Math.min(fit, MOST)));
+  const small = Math.floor(n / rows);
+  const fuller = (n - small * rows) * (small + 1);
+  return Array.from({ length: n }, (_, i) => (i < fuller ? small + 1 : small));
 }
 
-/** The classes that set the columns at each width for `n` tiles. */
-export function tileClasses(n: number, max: Partial<Record<Width, number>> = {}): string {
-  let room = MAX.base;
-  return WIDTHS.map((w) => {
-    room = max[w] ?? (w === "base" ? MAX.base : Math.max(room, MAX[w]));
-    return COLS[w][tileColumns(n, room)];
-  }).join(" ");
+/** How many tiles at least `tile` wide fit in `width` with `gap` between them: at least `least`, at most eight. */
+export function tilesThatFit(width: number, tile: number, gap: number, least = 1): number {
+  return Math.max(1, least, Math.min(MOST, Math.floor((width + gap) / (tile + gap))));
+}
+
+/** Sets each tile's columns (--cols, app.css) from the grid's width. */
+function layOut(grid: HTMLElement, least: number): void {
+  const tiles = [...grid.children] as HTMLElement[];
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
+  const plan = tilePlan(tiles.length, tilesThatFit(grid.clientWidth, TILE * rem, gap, least));
+  tiles.forEach((t, i) => t.style.setProperty("--cols", String(plan[i] ?? 1)));
 }
 
 /** The sizes a row's figures step down through, the figure's own first (data-fit on the kit's CardTitle). */
@@ -77,12 +76,15 @@ export function evenTiles(grid: HTMLElement): void {
   }
 }
 
-function useEvenTiles(ref: React.RefObject<HTMLElement | null>) {
+function useTiles(ref: React.RefObject<HTMLElement | null>, least: number) {
   React.useLayoutEffect(() => {
     const grid = ref.current;
     if (!grid) return;
     let width = -1;
-    const run = () => evenTiles(grid);
+    const run = () => {
+      layOut(grid, least);
+      evenTiles(grid);
+    };
     if (typeof ResizeObserver === "undefined" || typeof MutationObserver === "undefined") return run();
     const sized = new ResizeObserver(([entry]) => {
       const w = Math.round(entry?.contentRect.width ?? 0);
@@ -99,21 +101,20 @@ function useEvenTiles(ref: React.RefObject<HTMLElement | null>) {
       sized.disconnect();
       changed.disconnect();
     };
-  }, [ref]);
+  }, [ref, least]);
 }
 
 export function TileGrid({
   as: Tag = "div",
-  max,
+  least = 1,
   className = "",
   children,
   ...props
-}: { as?: "div" | "section" | "ul"; max?: Partial<Record<Width, number>>; className?: string; children: React.ReactNode } & React.HTMLAttributes<HTMLElement>) {
-  const n = React.Children.toArray(children).length;
+}: { as?: "div" | "section" | "ul"; least?: number; className?: string; children: React.ReactNode } & React.HTMLAttributes<HTMLElement>) {
   const ref = React.useRef<HTMLElement>(null);
-  useEvenTiles(ref);
+  useTiles(ref, least);
   return (
-    <Tag ref={ref as React.RefObject<never>} className={`tile-grid ${tileClasses(n, max)} ${className}`.trim()} {...props}>
+    <Tag ref={ref as React.RefObject<never>} className={`tile-grid ${className}`.trim()} {...props}>
       {children}
     </Tag>
   );
