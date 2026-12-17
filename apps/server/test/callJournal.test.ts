@@ -183,9 +183,10 @@ describe.skipIf(!DB)("the calls' journal (postgres)", () => {
       await new Promise((r) => setTimeout(r, 25));
     }
   };
+  /** `open`: an answer would still be taken. */
   const rows = (runId: string) =>
     sql<{ call_id: string; kind: string | null; tool_name: string; started: boolean; finished: boolean; outcome: string | null; open: boolean }[]>`
-      SELECT call_id, kind, tool_name, started_at IS NOT NULL AS started, finished_at IS NOT NULL AS finished, outcome, expires_at > now() AS open
+      SELECT call_id, kind, tool_name, started_at IS NOT NULL AS started, finished_at IS NOT NULL AS finished, outcome, (data IS NULL AND expires_at > now()) AS open
       FROM run_inputs WHERE run_id = ${runId} ORDER BY started_at NULLS LAST, call_id`;
   /** The executor has no run in progress (one ended by the reaper goes on until its call returns). */
   const idle = () => until(() => (s.executor as unknown as { active: Map<string, unknown> }).active.size === 0, 15_000);
