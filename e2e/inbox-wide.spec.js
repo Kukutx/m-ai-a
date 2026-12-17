@@ -879,12 +879,15 @@ async function textAt(page, px) {
 /**
  * An open request on a phone: the row under the bar (whole, the way back, the title on one line and the main action in
  * it), the newest message (its start between the row and the reply box; whole, or starting just under the row when it is
- * taller than the room) and where the focus is.
+ * taller than the room) and where the focus is. In a short window (held sideways) the row scrolls away and the room
+ * starts under the bar.
  */
 const phoneView = (section) => {
   const bar = document.querySelector(".mobilebar").getBoundingClientRect().bottom;
   const row = section.querySelector(".ib-head-top");
   const r = row.getBoundingClientRect();
+  const sticks = getComputedStyle(row).position === "sticky";
+  const top = sticks ? r.bottom : bar;
   const h2 = row.querySelector("h2");
   const inRow = (el) => {
     const b = el?.getBoundingClientRect();
@@ -893,22 +896,26 @@ const phoneView = (section) => {
   const last = [...section.querySelectorAll(".ib-thread .ib-msg")].at(-1).getBoundingClientRect();
   const form = section.querySelector(".ib-composer").getBoundingClientRect();
   const gap = parseFloat(getComputedStyle(section.querySelector(".ib-thread")).rowGap);
-  const room = form.top - (bar + r.height) - gap;
+  const room = form.top - top - gap;
   return {
+    rowSticks: sticks,
     rowWhole: r.top >= bar - 0.5 && r.bottom < form.top,
     rowParts: inRow(row.querySelector(".ib-back")) && inRow(h2) && inRow(row.querySelector(".ib-main")),
     oneLine: h2.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(h2).fontSize),
-    newestStarts: last.top >= r.bottom - 0.5 && last.top <= form.top - 2 * gap,
-    newestWhole: last.top >= r.bottom - 0.5 && last.bottom <= form.top + 0.5,
-    justUnder: Math.abs(last.top - (r.bottom + gap)) <= 1.5,
+    newestStarts: last.top >= top - 0.5 && last.top <= form.top - 2 * gap,
+    newestWhole: last.top >= top - 0.5 && last.bottom <= form.top + 0.5,
+    justUnder: Math.abs(last.top - (top + gap)) <= 1.5,
     taller: last.height > room,
     y: Math.round(scrollY),
     titleFocused: document.activeElement === h2,
   };
 };
-/** The newest message in sight as the open rule places it: whole, or from its start just under the row when taller. */
+/**
+ * The newest message in sight as the open rule places it: whole, or from its start just under the row when taller (under
+ * the bar in a short window, where the row scrolls away).
+ */
 const expectNewest = (v, what) => {
-  expect(v, what).toMatchObject({ rowWhole: true, rowParts: true, oneLine: true, newestStarts: true });
+  expect(v, what).toMatchObject(v.rowSticks ? { rowWhole: true, rowParts: true, oneLine: true, newestStarts: true } : { newestStarts: true });
   if (v.taller) expect(v.justUnder, `${what}: taller than the room, starts just under the row`).toBe(true);
   else expect(v.newestWhole, `${what}: whole`).toBe(true);
 };
@@ -1014,7 +1021,9 @@ test("a phone turned, or a window made wider or narrower across 900 px, keeps wh
         const pane = m.closest(".ib-pane");
         const thread = m.closest(".ib-thread");
         const own = getComputedStyle(thread).overflowY !== "visible";
-        const top = own ? thread.getBoundingClientRect().top : pane.querySelector(".ib-head-top").getBoundingClientRect().bottom;
+        const row = pane.querySelector(".ib-head-top");
+        const sticks = getComputedStyle(row).position === "sticky";
+        const top = own ? thread.getBoundingClientRect().top : sticks ? row.getBoundingClientRect().bottom : document.querySelector(".mobilebar").getBoundingClientRect().bottom;
         return Math.round(m.getBoundingClientRect().top - top);
       });
     await fourth.evaluate((m) => {

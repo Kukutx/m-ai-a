@@ -232,12 +232,13 @@ main:has(>.page.ib-page){padding-bottom:16px}
 /* The conversation's column (its header, messages and reply box: --ib-pad and the reply box's width follow it), and
    beside it, when the pane holds that column and about 320 px more (1.0.53), the request's details, as mature help
    desks show them: who asks, the channel, the assistant, the status, the reason whole, the contact left. The header
-   then keeps the title, the buttons and the name; narrower, the details stay in the header. */
+   then keeps the title, the buttons and the name; narrower, the details stay in the header. The details take the room
+   the column leaves, up to 26rem, so less of a wide monitor stays empty beside the conversation. */
 .ib-body{flex:1;min-height:0;display:flex}
 .ib-conv{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;container-type:inline-size}
 .ib-details{display:none}
 @container ib-pane (min-width:76rem){
-  .ib-details{display:block;flex:0 0 320px;min-height:0;overflow-y:auto;padding:14px 18px;border-left:1px solid var(--border);font-size:.8125rem}
+  .ib-details{display:block;flex:0 0 clamp(320px,calc(100cqi - 52rem - 36px),26rem);min-height:0;overflow-y:auto;padding:14px 18px;border-left:1px solid var(--border);font-size:.8125rem}
   .ib-head-info{display:none}
 }
 .ib-details h3{margin:0 0 4px;font-size:.8125rem;font-weight:600}

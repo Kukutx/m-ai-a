@@ -177,10 +177,12 @@ test("a tablet held sideways at 20 px text keeps the reply box's actions on one 
   await screen(page, 1024, 768, 20);
   const open = await inboxAt(page, `#/inbox?tab=resolved&c=${cid}`);
   const tools = await open.locator(".ib-tools").evaluate((t) => {
-    const kids = [...t.children].filter((c) => c.getBoundingClientRect().width > 0).map((c) => c.getBoundingClientRect());
-    return { rows: new Set(kids.map((k) => Math.round(k.top))).size, thread: Math.round(t.closest(".ib-pane").querySelector(".ib-thread").getBoundingClientRect().height) };
+    const send = t.querySelector('[type="submit"]').getBoundingClientRect();
+    // Each action's middle within Send's height: one row.
+    const off = [...t.children].map((c) => c.getBoundingClientRect()).filter((k) => k.width > 0 && Math.abs(k.top + k.height / 2 - (send.top + send.height / 2)) > send.height / 2);
+    return { offRow: off.length, thread: Math.round(t.closest(".ib-pane").querySelector(".ib-thread").getBoundingClientRect().height) };
   });
-  expect(tools.rows, JSON.stringify(tools)).toBe(1);
+  expect(tools.offRow, JSON.stringify(tools)).toBe(0);
   expect(tools.thread).toBeGreaterThanOrEqual(200);
 });
 
@@ -203,7 +205,7 @@ test("on a 2560 × 1380 monitor the conversation reads in a column of about 52em
       form: form && [Math.round(form.left), Math.round(form.right)],
       send: send && Math.round(send.right),
       head: title && main && [Math.round(title.left), Math.round(main.right)],
-      details: details && details.width > 0 ? Math.round(details.left) : null,
+      details: details && details.width > 0 ? [Math.round(details.left), Math.round(details.width)] : null,
     };
   });
   const width = m.right - m.left;
@@ -214,6 +216,7 @@ test("on a 2560 × 1380 monitor the conversation reads in a column of about 52em
   expect(Math.abs(m.form[1] - m.right), JSON.stringify(m)).toBeLessThanOrEqual(24);
   expect(m.send, JSON.stringify(m)).toBeLessThanOrEqual(m.right + 24);
   expect(m.head[1], JSON.stringify(m)).toBeLessThanOrEqual(m.right + 24);
-  // The details in the room left beside it.
-  expect(m.details, JSON.stringify(m)).toBeGreaterThan(m.right);
+  // The details in the room left beside it, wider than their least (320 px) where the monitor has room for it.
+  expect(m.details?.[0], JSON.stringify(m)).toBeGreaterThan(m.right);
+  expect(m.details[1], JSON.stringify(m)).toBeGreaterThanOrEqual(400);
 });
