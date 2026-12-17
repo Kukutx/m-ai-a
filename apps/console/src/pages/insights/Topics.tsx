@@ -130,12 +130,13 @@ function Report({ report: r }: { report: TopicReport }) {
                 head: t("Topic"),
                 cell: ({ topic, i }) => (
                   <div className="flex min-w-0 flex-col gap-1">
-                    {/* No name for roles that cannot read conversations when the name is a visitor's question. */}
-                    <strong dir="auto" className={topic.name ? "font-semibold" : "font-semibold text-muted-foreground"}>
+                    {/* No name for roles that cannot read conversations when the name is a visitor's question. Visitors'
+                        words break a long one (an address) anywhere, so it never sets the table's width. */}
+                    <strong dir="auto" className={topic.name ? "font-semibold wrap-anywhere" : "font-semibold wrap-anywhere text-muted-foreground"}>
                       {topicName(t, topic, i)}
                     </strong>
                     {topic.examples.length ? (
-                      <p dir="auto" className="text-sm text-muted-foreground">
+                      <p dir="auto" className="text-sm wrap-anywhere text-muted-foreground">
                         {topic.examples
                           .slice(0, 3)
                           .map((e) => `“${e}”`)

@@ -32,13 +32,14 @@ export default defineConfig({
       testMatch: /console-(next(-[\w-]+)?|cookie)\.spec/,
       testIgnore: /console-next-devices\.spec/,
     },
-    // The new console on a tablet upright and sideways, a tablet with the text at 125 %, a foldable open and a phone with
-    // the text at 125 % (textScale: e2e/console-next-devices.spec.js), on Chromium as everywhere else.
+    // The new console on a tablet upright and sideways, a tablet with the text at 125 %, a foldable open (in Italian) and
+    // a phone with the text at 125 % (textScale: e2e/console-next-devices.spec.js), on Chromium as everywhere else.
     ...[
       { name: "tablet", use: devices["iPad Mini"] },
       { name: "tablet-landscape", use: devices["iPad Mini landscape"] },
       { name: "tablet-text", use: { ...devices["iPad Mini"], textScale: 1.25 } },
-      { name: "foldable", use: devices["Galaxy Z Fold 7"] },
+      // In Italian, the console's longest words, where a table is nearest its edge (984 px, the drawer).
+      { name: "foldable", use: { ...devices["Galaxy Z Fold 7"], locale: "it-IT" } },
       { name: "phone-text", use: { ...devices["Pixel 7"], textScale: 1.25 } },
     ].map(({ name, use }) => ({
       name,

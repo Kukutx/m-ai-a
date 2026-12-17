@@ -4,7 +4,7 @@
 // stays in memory): the menu opens there (a drawer below the side menu's breakpoint) and leads to the page, nothing is
 // wider than the screen, no control is beyond its edges, and on a touch screen each control is big enough for a finger;
 // no table has to be scrolled sideways, and the page's title is not squeezed beside its actions.
-import { clearSignInLimits, consolePages, expect, seed, test as base } from "./helpers.js";
+import { clearSignInLimits, consolePages, expect, seed, settled, test as base } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const test = base.extend({
@@ -20,6 +20,11 @@ const test = base.extend({
 });
 
 const key = () => seed(preview.state).adminKey;
+/** The menu's button and the menu, in English or Italian (the foldable's project, where tables are nearest the edge). */
+const OPENER = /^(Open the menu|Apri il menu)$/;
+const PAGES = /^(Pages|Pagine)$/;
+/** In a visitor's question: one long word. */
+const ADDRESS = "https://www.comune.example.it/servizi/anagrafe/modulistica/richiesta-carta-identita-elettronica.pdf";
 const origin = `http://localhost:${preview.port}`;
 
 /**
@@ -30,7 +35,8 @@ test.beforeAll(async ({ playwright }) => {
   const api = await playwright.request.newContext({ baseURL: origin, extraHTTPHeaders: { origin } });
   try {
     const insights = await (await api.get("/v1/admin/insights?days=30", { headers: { authorization: `Bearer ${key()}` } })).json();
-    if (insights.knowledgeGaps?.length) return;
+    // Other specs of the same run leave gaps of their own: this one is looked for.
+    if (insights.knowledgeGaps?.some((g) => g.question?.includes(ADDRESS))) return;
     const post = async (path, data, token) => {
       const res = await api.post(path, { data, headers: token ? { authorization: `Bearer ${token}` } : {} });
       expect(res.ok(), `${path}: ${await res.text()}`).toBe(true);
@@ -38,7 +44,7 @@ test.beforeAll(async ({ playwright }) => {
     };
     const { token } = await post("/v1/sessions", { widgetId: seed(preview.state).widgetId, anonymousId: `e2e-devices-${Date.now()}` });
     const conversation = await post("/v1/conversations", {}, token);
-    const { run } = await post(`/v1/conversations/${conversation.id}/runs`, { content: "Il modulo https://www.comune.example.it/servizi/anagrafe/modulistica/richiesta-carta-identita-elettronica.pdf non si apre: dove lo trovo?" }, token);
+    const { run } = await post(`/v1/conversations/${conversation.id}/runs`, { content: `Il modulo ${ADDRESS} non si apre: dove lo trovo?` }, token);
     await expect
       .poll(async () => (await (await api.get(`/v1/runs/${run.id}`, { headers: { authorization: `Bearer ${token}` } })).json()).status, { timeout: 20_000 })
       .not.toMatch(/^(queued|running)$/);
@@ -66,19 +72,20 @@ async function signIn(page) {
  * choice), else the side menu itself (the page's entry says it is the current one).
  */
 async function openFromMenu(page, id, drawer) {
-  const pages = page.getByRole("navigation", { name: "Pages" });
+  const pages = page.getByRole("navigation", { name: PAGES });
   if (drawer) {
-    await page.getByRole("button", { name: "Open the menu" }).click();
+    await page.getByRole("button", { name: OPENER }).click();
     await expect(page.getByRole("dialog"), "the drawer").toBeVisible();
   }
   const link = pages.locator(`a[href="/console/${id}"]`);
   await expect(link, `the menu's link to ${id}`).toBeVisible();
-  await link.click();
-  await expect(page).toHaveURL(new RegExp(`/console/${id}$`));
-  if (drawer) await expect(page.getByRole("dialog")).toBeHidden();
-  else await expect(link).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await page.waitForLoadState("networkidle");
+  await settled(page, async () => {
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`/console/${id}$`));
+    if (drawer) await expect(page.getByRole("dialog")).toBeHidden();
+    else await expect(link).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  });
 }
 
 /**
@@ -146,8 +153,8 @@ test("each page from the menu fits the screen, with its controls on it and big e
   const { width } = page.viewportSize();
   await signIn(page);
   // Below the side menu's breakpoint the menu is a drawer, opened from the bar at the top.
-  const drawer = await page.getByRole("button", { name: "Open the menu" }).isVisible();
-  const sideMenu = await page.getByRole("navigation", { name: "Pages" }).isVisible();
+  const drawer = await page.getByRole("button", { name: OPENER }).isVisible();
+  const sideMenu = await page.getByRole("navigation", { name: PAGES }).isVisible();
   expect(drawer !== sideMenu, "either the drawer's button or the side menu, never both or neither").toBe(true);
   // Every page built in the new console, and one still in the classic one (its notice).
   const all = consolePages().filter((p) => p.id !== "account");
@@ -163,8 +170,9 @@ test("each page from the menu fits the screen, with its controls on it and big e
     for (const c of seen.scrolled) found.push(`${id}: ${c}`);
     if (seen.title !== null) found.push(`${id}: the title is squeezed to ${seen.title} px beside the actions`);
     if (id === "insights") {
-      // The window a knowledge gap opens, the visitor's question (an address in it) in its fields.
-      await page.getByRole("button", { name: /^(Write the answer|Scrivi la risposta)/ }).first().click();
+      // The question with the address is on the page (measured above), and the window its gap opens holds it.
+      await expect(page.getByText(ADDRESS.slice(0, 30)).first()).toBeAttached();
+      await page.getByRole("button", { name: /^(Write the answer|Scrivi la risposta): Il modulo https:/ }).first().click();
       const dialog = page.getByRole("dialog");
       await expect(dialog).toBeVisible();
       const inside = await layout(page);
@@ -181,8 +189,8 @@ test("each page from the menu fits the screen, with its controls on it and big e
 test("the menu follows a rotation and a change of text size, and opens each time", async ({ page }, info) => {
   test.skip(info.project.name !== "tablet-landscape", "once, on the tablet held sideways");
   await signIn(page);
-  const opener = page.getByRole("button", { name: "Open the menu" });
-  const sideMenu = page.getByRole("navigation", { name: "Pages" });
+  const opener = page.getByRole("button", { name: OPENER });
+  const sideMenu = page.getByRole("navigation", { name: PAGES });
   const drawer = page.getByRole("dialog");
   // Sideways, 1024 px: the side menu.
   await expect(sideMenu).toBeVisible();
@@ -191,8 +199,15 @@ test("the menu follows a rotation and a change of text size, and opens each time
   await page.setViewportSize({ width: 768, height: 1024 });
   await expect(opener).toBeVisible();
   await opener.click();
-  await expect(drawer.getByRole("navigation", { name: "Pages" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(drawer.getByRole("navigation", { name: PAGES })).toBeVisible();
+  // Turned sideways with the drawer open: the side menu takes its place. Turned back: the drawer stays closed (it
+  // would open by itself a moment after the turn, so a moment is given).
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(sideMenu).toBeVisible();
+  await expect(drawer).toBeHidden();
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect(opener).toBeVisible();
+  await page.waitForTimeout(500);
   await expect(drawer).toBeHidden();
   // Sideways again, then the browser's text at 125 %: 1024 px is under the breakpoint's 64rem then (1280 px).
   await page.setViewportSize({ width: 1024, height: 768 });
@@ -201,7 +216,7 @@ test("the menu follows a rotation and a change of text size, and opens each time
   await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
   await expect(opener).toBeVisible();
   await opener.click();
-  await drawer.getByRole("navigation", { name: "Pages" }).locator('a[href="/console/knowledge"]').click();
+  await drawer.getByRole("navigation", { name: PAGES }).locator('a[href="/console/knowledge"]').click();
   await expect(page).toHaveURL(/\/console\/knowledge$/);
   await expect(drawer).toBeHidden();
 });

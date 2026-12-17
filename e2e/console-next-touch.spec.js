@@ -3,7 +3,7 @@
 // and the kit's gallery: a finger just inside the edge of a control reaches that control, never a neighbour (rows and
 // segments are taller there, buttons answer a little outside their box: styles.css, touch-target), and just outside
 // a button it reaches that button or nothing else that can be used.
-import { clearSignInLimits, expect, seed, test } from "./helpers.js";
+import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 test.beforeEach(() => clearSignInLimits(preview.database));
@@ -95,12 +95,13 @@ for (const text of [1, 1.25]) {
     // memory) and leave the sign-in page, with its own heading, to be checked in the page's place.
     for (const path of here) {
       await opener.tap();
-      await drawer.locator(`nav a[href="${path}"]`).tap();
-      await expect(page).toHaveURL(new RegExp(`${path}$`));
-      await expect(drawer).toBeHidden();
-      await expect(page.locator("#signin-key")).toHaveCount(0);
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      await page.waitForLoadState("networkidle");
+      await settled(page, async () => {
+        await drawer.locator(`nav a[href="${path}"]`).tap();
+        await expect(page).toHaveURL(new RegExp(`${path}$`));
+        await expect(drawer).toBeHidden();
+        await expect(page.locator("#signin-key")).toHaveCount(0);
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      });
       expect(await overlaps(page), path).toEqual([]);
     }
     // The gallery is outside the menu: opened by its address, so signed in again there.
