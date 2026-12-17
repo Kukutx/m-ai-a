@@ -3723,8 +3723,8 @@ export const TopicReportRequest = z.object({
 export const AuditEvent = z.object({
   id: Id,
   at: Timestamp,
-  /** Who made the change. `api_key` today; console users come later. */
-  actor: z.object({ type: z.enum(["api_key", "user", "system"]), id: z.string().nullable(), name: z.string().nullable() }),
+  /** Who made the change: a key, a person, the installation (`system`), the provider's staff (`operator`, 1.0.55) or support access (`support`, with `grantId`). */
+  actor: z.object({ type: z.enum(["api_key", "user", "system", "operator", "support"]), id: z.string().nullable(), name: z.string().nullable(), grantId: z.string().nullable().optional() }),
   /** Dotted action name, e.g. `widgets.update`, `keys.create`, `sources.sync`. */
   action: z.string(),
   method: z.string(),
@@ -3919,7 +3919,7 @@ export type PublicNameInput = z.infer<typeof PublicNameInput>;
 
 /** Who is calling the admin API. */
 export const Me = z.object({
-  type: z.enum(["api_key", "user"]),
+  type: z.enum(["api_key", "user", "operator", "support"]),
   id: Id,
   name: z.string().nullable(),
   email: z.string().nullable(),
@@ -4162,6 +4162,10 @@ export const ConfirmAction = z.enum([
   "me.passkeys",
   "me.recovery-codes",
   "platform.key",
+  "platform.operator",
+  "platform.tenant-delete",
+  "platform.recovery",
+  "platform.support",
 ]);
 export type ConfirmAction = z.infer<typeof ConfirmAction>;
 
