@@ -542,6 +542,101 @@ describe("the check of an answer that relies on law texts", () => {
   });
 });
 
+// Articles as Normattiva gives them (public texts, cut to the commi used).
+const titled = (p: SourcePassage, title: string): SourcePassage => ({ ...p, title });
+const ART47 = titled(
+  law(2, "dpr:445:2000", "47", ["1", "2", "3"], "1. L'atto di notorietà concernente stati, qualità personali o fatti che siano a diretta conoscenza dell'interessato è sostituito da dichiarazione resa e sottoscritta dal medesimo con la osservanza delle modalità di cui all'articolo 38. (R)\n2. La dichiarazione resa nell'interesse proprio del dichiarante può riguardare anche stati, qualità personali e fatti relativi ad altri soggetti di cui egli abbia diretta conoscenza. (R)\n3. Fatte salve le eccezioni espressamente previste per legge, nei rapporti con la pubblica amministrazione e con i concessionari di pubblici servizi, tutti gli stati, le qualità personali e i fatti non espressamente indicati nell'articolo 46 sono comprovati dall'interessato mediante la dichiarazione sostitutiva di atto di notorietà. (R)"),
+  "DECRETO DEL PRESIDENTE DELLA REPUBBLICA 28 dicembre 2000, n. 445, art. 47 (Dichiarazioni sostitutive dell'atto di notorietà)",
+);
+const ART22 = titled(
+  law(6, "legge:241:1990", "22", ["1", "3"], "1. Ai fini del presente capo si intende:\nb) per \"interessati\", tutti i soggetti privati, compresi quelli portatori di interessi pubblici o diffusi, che abbiano un interesse diretto, concreto e attuale, corrispondente ad una situazione giuridicamente tutelata e collegata al documento al quale è chiesto l'accesso;\n3. Tutti i documenti amministrativi sono accessibili, ad eccezione di quelli indicati all'articolo 24, commi 1, 2, 3, 5 e 6."),
+  "LEGGE 7 agosto 1990, n. 241, art. 22 (Definizioni e principi in materia di accesso)",
+);
+const ART25 = titled(
+  law(7, "legge:241:1990", "25", ["1", "2", "3"], "1. Il diritto di accesso si esercita mediante esame ed estrazione di copia dei documenti amministrativi, nei modi e con i limiti indicati dalla presente legge. L'esame dei documenti è gratuito.\n2. La richiesta di accesso ai documenti deve essere motivata. Essa deve essere rivolta all'amministrazione che ha formato il documento o che lo detiene stabilmente.\n3. Il rifiuto, il differimento e la limitazione dell'accesso sono ammessi nei casi e nei limiti stabiliti dall'articolo 24 e debbono essere motivati."),
+  "LEGGE 7 agosto 1990, n. 241, art. 25 (Modalità di esercizio del diritto di accesso e ricorsi)",
+);
+const ART10 = titled(
+  law(14, "dpr:380:2001", "10", ["1"], "1. Costituiscono interventi di trasformazione urbanistica ed edilizia del territorio e sono subordinati a permesso di costruire:\na) gli interventi di nuova costruzione;\nc) gli interventi di ristrutturazione edilizia che portino ad un organismo edilizio in tutto o in parte diverso dal precedente, nonché gli interventi che comportino modificazioni della sagoma o della volumetria complessiva degli edifici o dei prospetti di immobili sottoposti a tutela ai sensi del Codice dei beni culturali e del paesaggio di cui al decreto legislativo 22 gennaio 2004, n. 42 , e, inoltre, gli interventi di ristrutturazione edilizia che comportino la demolizione e ricostruzione di edifici situati in aree tutelate ai sensi degli articoli 136, comma 1, lettere c) e d), e 142 del medesimo codice di cui al decreto legislativo 22 gennaio 2004, n. 42 , o il ripristino di edifici, crollati o demoliti, situati nelle medesime aree, in entrambi i casi ove siano previste modifiche della sagoma o dei prospetti o del sedime o delle caratteristiche planivolumetriche e tipologiche dell'edificio preesistente oppure siano previsti incrementi di volumetria."),
+  "DECRETO DEL PRESIDENTE DELLA REPUBBLICA 6 giugno 2001, n. 380, art. 10 (Interventi subordinati a permesso di costruire)",
+);
+const ART5 = titled(
+  law(2, "decreto.legislativo:33:2013", "5", ["2"], "2. Allo scopo di favorire forme diffuse di controllo sul perseguimento delle funzioni istituzionali e sull'utilizzo delle risorse pubbliche e di promuovere la partecipazione al dibattito pubblico, chiunque ha diritto di accedere ai dati e ai documenti detenuti dalle pubbliche amministrazioni, ulteriori rispetto a quelli oggetto di pubblicazione ai sensi del presente decreto, nel rispetto dei limiti relativi alla tutela di interessi giuridicamente rilevanti secondo quanto previsto dall'articolo 5-bis."),
+  "DECRETO LEGISLATIVO 14 marzo 2013, n. 33, art. 5 (Accesso civico a dati e documenti)",
+);
+const kept = (text: string, sources: SourcePassage[]) => expect(check(text, sources), text).toEqual({ text, dropped: [] });
+const gone = (text: string, sources: SourcePassage[]) => expect(check(text, sources).dropped, text).toEqual([text]);
+
+describe("the check of an article another article read refers to", () => {
+  it("keeps a sentence that says what the article read says of it (the answers of the RC test)", () => {
+    kept("- nei rapporti con la pubblica amministrazione e con i concessionari di pubblici servizi, stati, qualità personali e fatti che non rientrano tra quelli previsti dall'articolo 46 (l'autocertificazione).", [OWN_OFFICE, ART47]);
+    kept("Il Comune può rifiutare o limitare l'accesso nei casi previsti dall'art. 24 della legge, con provvedimento motivato.", [OWN_OFFICE, ART22, ART25]);
+    kept("- la demolizione e ricostruzione, o il ripristino di edifici crollati o demoliti, in aree tutelate (articoli 136, comma 1, lettere c) e d), e 142 del D.Lgs. 42/2004), quando cambiano sagoma, prospetti, sedime o caratteristiche planivolumetriche e tipologiche, oppure aumenta la volumetria.", [OWN_OFFICE, ART10]);
+    kept("Il diritto può essere limitato per tutelare interessi giuridicamente rilevanti, come previsto dall'articolo 5-bis, che non ho letto.", [OWN_OFFICE, ART5]);
+    kept("Per il diritto di accesso ai documenti amministrativi in generale, la legge 241/1990 stabilisce che tutti i documenti amministrativi sono accessibili, salvo le eccezioni previste dall'art. 24, e che il diritto spetta agli interessati, cioè ai soggetti con un interesse diretto, concreto e attuale legato al documento [6].", [OWN_OFFICE, ART22]);
+    kept("L'art. 47 richiama l'art. 46 [2].", [OWN_OFFICE, ART47]);
+    // The article read names the other act's article without its act («del medesimo codice»): the act it named before.
+    kept("- la demolizione e ricostruzione di edifici in aree tutelate ai sensi dell'art. 136 del D.Lgs. 42/2004 [14].", [OWN_OFFICE, ART10]);
+  });
+
+  it("takes out a sentence that says what the other article provides, unread", () => {
+    gone("L'art. 46 consente di autocertificare nascita, residenza e cittadinanza [2].", [OWN_OFFICE, ART47]);
+    // In the article's own words, but said of art. 46: what art. 46 provides.
+    gone("L'art. 46 riguarda stati, qualità personali e fatti [2].", [OWN_OFFICE, ART47]);
+    gone("Secondo l'art. 46, gli stati e le qualità personali si comprovano con l'autocertificazione [2].", [OWN_OFFICE, ART47]);
+    gone("Secondo l'art. 24, sono esclusi i documenti coperti da segreto di Stato [7].", [OWN_OFFICE, ART25]);
+    gone("I documenti previsti dall'art. 24 includono quelli coperti da segreto di Stato [7].", [OWN_OFFICE, ART25]);
+    // An article no article read refers to.
+    gone("Il Comune può rifiutare l'accesso nei casi previsti dall'art. 26 [7].", [OWN_OFFICE, ART25]);
+  });
+});
+
+describe("what backs a sentence that names a law", () => {
+  const page = (index: number, url: string, content: string): SourcePassage => ({ index, documentId: `w${index}`, title: "Ministero", url, heading: null, content, official: "www1.interno.gov.it" });
+  const PDF = "https://www1.interno.gov.it/x/DPR03112000_n396.pdf";
+  const DPR396 = page(8, PDF, "DECRETO DEL PRESIDENTE DELLA REPUBBLICA 3 novembre 2000, n. 396. Art. 30. La dichiarazione di nascita è resa entro dieci giorni dalla nascita presso il comune nel cui territorio è avvenuto il parto.");
+  it("keeps an act an official website's page it cites or links names, as that page says it", () => {
+    kept("Secondo il decreto del Presidente della Repubblica n. 396 del 2000, la dichiarazione di nascita va resa entro dieci giorni dalla nascita [8].", [OWN_OFFICE, DPR396]);
+    kept(`Questa informazione non è presente nel sito: l'ho presa dal sito www1.interno.gov.it ([testo del D.P.R. 396/2000](${PDF})).`, [OWN_OFFICE, DPR396]);
+    // Not cited: an official page found in the search is no backing by itself.
+    gone("Secondo il decreto del Presidente della Repubblica n. 396 del 2000, la dichiarazione di nascita va resa entro dieci giorni dalla nascita [1].", [OWN_OFFICE, DPR396]);
+    // Cited, but it names no such act.
+    gone("Secondo la legge 104/1992 hai tre giorni [8].", [OWN_OFFICE, DPR396]);
+  });
+
+  it("takes neither a number nor a date in force from a passage cited for something else", () => {
+    gone("Secondo l'art. 10-bis della legge 241/1990 hai 12 giorni [1].", [OWN_OFFICE, READ_10BIS]);
+    const other = { ...law(3, "legge:99:2009", "5", ["1"], "1. Altro."), modified: "2026-01-15" };
+    gone("L'art. 10-bis della legge 241/1990 è in vigore dal 15 gennaio 2026 [3].", [OWN_OFFICE, READ_10BIS, other]);
+    // An organisation's page that names the law gives no date in force; an article read does, in any form.
+    const ownLaw = { ...own(4, "Si applica la legge 241/1990."), modified: "2026-01-15" };
+    gone("La legge 241/1990 è in vigore dal 15 gennaio 2026 [4].", [OWN_OFFICE, ownLaw]);
+    const art = { ...READ_10BIS, modified: "2016-04-15" };
+    for (const date of ["15/04/2016", "15.04.2016", "2016-04-15"]) kept(`L'art. 10-bis della legge 241/1990 è in vigore dal ${date} [2].`, [OWN_OFFICE, art]);
+  });
+
+  it("takes the numbers of an article read that the article it names leaves the rule to", () => {
+    const art204 = law(2, "decreto.legislativo:285:1992", "204-bis", ["1"], "1. Alternativamente alla proposizione del ricorso di cui all'articolo 203, il trasgressore può proporre opposizione davanti all'autorità giudiziaria ordinaria.\nL'opposizione è regolata dall' articolo 7 del decreto legislativo 1° settembre 2011, n. 150 .");
+    const art7 = law(3, "decreto.legislativo:150:2011", "7", ["3"], "3. Il ricorso deve essere proposto, a pena di inammissibilità, entro trenta giorni dalla data di contestazione della violazione o di notificazione del verbale.");
+    const text = "Hai **30 giorni** per presentare l'opposizione davanti al giudice di pace contro un verbale per violazione del codice della strada.";
+    kept(text, [OWN_OFFICE, art204, art7]);
+    gone(text, [OWN_OFFICE, art204]);
+  });
+
+  it("matches «decreto 36/2023» with the one act read of that number and year", () => {
+    const code = law(2, "decreto.legislativo:36:2023", "17", ["1"], "1. Le stazioni appaltanti decidono di contrarre.");
+    kept("Secondo l'art. 17 del decreto 36/2023 le stazioni appaltanti decidono di contrarre [2].", [OWN_OFFICE, code]);
+    const other = law(3, "decreto.legge:36:2023", "17", ["1"], "1. Altro.");
+    gone("Secondo l'art. 17 del decreto 36/2023 le stazioni appaltanti decidono di contrarre [2].", [OWN_OFFICE, code, other]);
+  });
+
+  it("keeps an act the reader does not know when the cited article's title names it", () => {
+    const statuto = { ...titled(law(2, "legge:212:2000", "5", ["1"], "1. L'amministrazione finanziaria assume idonee iniziative."), "LEGGE 27 luglio 2000, n. 212, art. 5 (Informazione del contribuente)"), heading: "Disposizioni in materia di statuto dei diritti del contribuente." };
+    kept("Secondo l'art. 5 dello Statuto del contribuente l'amministrazione assume iniziative di informazione [2].", [OWN_OFFICE, statuto]);
+    gone("Secondo l'art. 5 dell'Accordo Stato-Regioni l'amministrazione assume iniziative di informazione [2].", [OWN_OFFICE, statuto]);
+  });
+});
+
 describe("what the visitor sees while the answer is written", () => {
   const stream = (pieces: string[], sources = SOURCES) => {
     const hold = new LawHold((u) => lawUnitVerdict(u, { sources, provider: site }));

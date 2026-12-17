@@ -642,6 +642,9 @@ const KIND_WORDS: [NormattivaKind, string][] = [
   ["regio.decreto", String.raw`r\.?\s?d\.?|regio\s+decreto`],
   ["legge.costituzionale", String.raw`legge\s+costituzionale`],
   ["legge", String.raw`legge|l\.`],
+  // «decreto 36/2023» without its kind (legislative, law-decree, presidential): the answer check matches it against
+  // the acts the run read.
+  ["decreto" as NormattivaKind, String.raw`decreto`],
 ];
 /** Acts usually named by their name (an apostrophe may be typographic). */
 const NAMED_ACTS: [RegExp, string][] = [
@@ -700,10 +703,14 @@ export function italianLawReferences(text: string): LawReference[] {
     if (act) used.add(acts.indexOf(act));
     // «Il comma 9 dell'art. 3»: the comma written before the article.
     const back = m[2] ? null : /(?:comm[ai]|co\.)\s+(\d{1,4}(?:[\s-]?(?:bis|ter|quater|quinquies|sexies))?)\s*,?\s*(?:dell['’]|dello\s|del\s|della\s)\s*$/i.exec(text.slice(Math.max(0, start - 40), start));
-    // «art. 3 dello Statuto del contribuente», «art. 7 del regolamento»: an act this reader does not know.
-    const unknownAct = !act && /^\s*(?:,?\s*(?:comma|c\.)\s*\d+[a-z-]*\s*,?)?\s*(?:(?:dello|della|delle|degli|dei|del)\s+|dell['’])(?!(?:stess|medesim|citat|predett|suddett|present)\w*)\S/i.test(text.slice(end, end + 40));
+    // «art. 3 dello Statuto del contribuente», «art. 7 del regolamento»: an act this reader does not know (its name kept).
+    // «della stessa legge», «della legge,» with no name: the act the text speaks of, not another.
+    const unknown = act
+      ? null
+      : /^\s*(?:,?\s*(?:comma|c\.)\s*\d+[a-z-]*\s*,?)?\s*(?:(?:dello|della|delle|degli|dei|del)\s+|dell['’])(?!(?:stess|medesim|citat|predett|suddett|present)\w*|legge(?=\s*(?:[,.;:)\]]|$|\s+(?:e|ed|o|che|con|per|in|nel|nei|a|al|ai)\b)))([^\s.,;:()\[\]]+(?:\s+[^\s.,;:()\[\]]+){0,4})/i.exec(text.slice(end, end + 60));
+    const unknownAct = !!unknown;
     const from = back ? start - back[0].length : start;
-    out.push({ actKey: act?.key ?? null, article: articleKey(m[1]!), comma: m[2] ? articleKey(m[2]) : back ? articleKey(back[1]!) : null, ...(unknownAct ? { unknownAct } : {}), start: Math.min(from, act?.start ?? from), end: Math.max(end, act?.end ?? end) });
+    out.push({ actKey: act?.key ?? null, article: articleKey(m[1]!), comma: m[2] ? articleKey(m[2]) : back ? articleKey(back[1]!) : null, ...(unknown ? { unknownAct, actName: unknown[1]! } : {}), start: Math.min(from, act?.start ?? from), end: Math.max(end, act?.end ?? end) });
   }
   acts.forEach((a, i) => {
     if (!used.has(i)) out.push({ actKey: a.key, article: null, comma: null, start: a.start, end: a.end });
