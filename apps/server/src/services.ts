@@ -19,7 +19,7 @@ import { ModelError } from "./models/types.js";
 import { loadModelsFile, ModelRegistry } from "./models/registry.js";
 import { RunEventBus } from "./runs/events.js";
 import { RunExecutor } from "./runs/executor.js";
-import { noteFailover, noteHelperUsage } from "./runs/timings.js";
+import { noteFailover, noteHelperUsage, noteRejection } from "./runs/timings.js";
 import { usageMeter } from "./insights/usageMeter.js";
 import { maskSecrets } from "./lib/secrets.js";
 import { setFetchUserAgent } from "./knowledge/safeFetch.js";
@@ -82,9 +82,11 @@ export function createServices(
         metrics.circuitOpen.inc({ deployment });
         log.warn({ deployment, failures, cooldownMs: cfg.MODEL_CIRCUIT_COOLDOWN_MS }, "model deployment paused after repeated failures");
       },
-      // A request no language model accepted as it was (a visitor's, most likely): no failover, nothing to alert on.
+      // A request no language model accepted as it was (a visitor's, most likely): no failover, nothing to alert on. The run
+      // (or the console's preview) records it, so the answer that came from the next model, or none, has its reason.
       onRejected: (from, err, helper) => {
         log.info({ deployment: from, status: err.status, detail: err.detail, helper }, "model rejected the request");
+        noteRejection(from, err, helper ? "helper" : "answer");
       },
       circuit: { failures: cfg.MODEL_CIRCUIT_FAILURES, cooldownMs: cfg.MODEL_CIRCUIT_COOLDOWN_MS },
       minSimilarity: cfg.RETRIEVAL_MIN_SIMILARITY,

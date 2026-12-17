@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type { Region } from "@m-ai-a/protocol";
 import type { ChatChunk, ChatModel, ChatRequest, ChatTurn, EmbeddingModel } from "./types.js";
-import { ModelError, PromptFiltered, failsOver, isRetryableStatus } from "./types.js";
-import { readSseData } from "./sse.js";
+import { ModelError, PromptFiltered, failsOver, isRetryableStatus, sendableTemperature } from "./types.js";
+import { notJson, readSseData } from "./sse.js";
 import { errorText, readText, ResponseTooLarge, responseLimits } from "./limits.js";
 import { callDeadline, DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, streamError, type CallDeadline } from "./deadline.js";
 import { injectTraceHeaders } from "../lib/telemetry.js";
@@ -34,6 +34,26 @@ export interface OpenAICompatibleOptions {
   refusedAddress?: "outbound" | "address" | undefined;
   /** Where it processes the data as the operator set it (ChatModel.region). */
   region?: Region | undefined;
+  /** How its output is marked as AI-generated (ChatModel.outputMarking). */
+  outputMarking?: string | undefined;
+}
+
+/** OpenAI's own API (and its Europe data residency address). */
+const OPENAI_HOSTS = new Set(["api.openai.com", "eu.api.openai.com"]);
+/** OpenAI's reasoning models (GPT-5 and the o series): they take only their default temperature, and refuse any other with a 400. */
+const DEFAULT_TEMPERATURE_ONLY = /^(?:gpt-5|o\d)/i;
+
+/** The temperature a Chat Completions server gets for this request, or undefined (see ChatRequest.temperature). */
+export function chatTemperature(t: { baseUrl: string; model: string }, temperature: number | undefined): number | undefined {
+  const value = sendableTemperature(temperature);
+  if (value === undefined) return undefined;
+  let host = "";
+  try {
+    host = new URL(t.baseUrl).hostname.toLowerCase().replace(/\.$/, "");
+  } catch {
+    /* not an address: no host to judge */
+  }
+  return OPENAI_HOSTS.has(host) && DEFAULT_TEMPERATURE_ONLY.test(t.model.trim()) ? undefined : value;
 }
 
 /**
@@ -51,6 +71,7 @@ export class OpenAICompatibleChat implements ChatModel {
   readonly outside: boolean | undefined;
   readonly refusedAddress: "outbound" | "address" | undefined;
   readonly region: Region | undefined;
+  readonly outputMarking: string | undefined;
   constructor(private readonly o: OpenAICompatibleOptions) {
     this.id = o.id;
     this.model = o.model;
@@ -61,6 +82,7 @@ export class OpenAICompatibleChat implements ChatModel {
     this.outside = o.outside;
     this.refusedAddress = o.refusedAddress;
     this.region = o.region;
+    this.outputMarking = o.outputMarking;
   }
 
   available(): boolean {
@@ -92,6 +114,7 @@ export class OpenAICompatibleChat implements ChatModel {
           stream: true,
           stream_options: { include_usage: true },
           max_tokens: req.maxOutputTokens,
+          ...temperatureField(chatTemperature(this.o, req.temperature)),
           messages: [{ role: "system", content: req.system }, ...toOpenAIMessages(req.messages)],
           // A step that may call no tool goes without them, as before 1.0.52: servers that ignore tool_choice would call one.
           ...(req.tools?.length && req.toolChoice !== "none"
@@ -124,7 +147,7 @@ export class OpenAICompatibleChat implements ChatModel {
     try {
       try {
         for await (const data of readSseData(res.body)) {
-          if (data === "[DONE]") {
+          if (data.trim() === "[DONE]") {
             finished = true;
             break;
           }
@@ -144,7 +167,9 @@ export class OpenAICompatibleChat implements ChatModel {
           try {
             parsed = JSON.parse(data);
           } catch {
-            continue;
+            // An empty event carries nothing; any other that is not JSON is a broken stream (the words in it would be lost).
+            if (!data.trim()) continue;
+            throw notJson(data, emitted);
           }
           if (parsed.error) {
             const message = typeof parsed.error === "string" ? parsed.error : parsed.error.message;
@@ -208,6 +233,8 @@ export class OpenAICompatibleChat implements ChatModel {
     }
   }
 }
+
+const temperatureField = (t: number | undefined) => (t === undefined ? {} : { temperature: t });
 
 /** Provider-neutral transcript -> Chat Completions messages. */
 export function toOpenAIMessages(turns: ChatTurn[]): Record<string, unknown>[] {

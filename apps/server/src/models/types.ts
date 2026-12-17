@@ -117,6 +117,13 @@ export interface ChatRequest {
   question: string;
   sources: SourcePassage[];
   maxOutputTokens: number;
+  /**
+   * Sampling temperature, 0 to 1 (0: the most likely words, the same answer to the same question as far as the model
+   * allows); unset: the model's default. Sent only where it is safe (see SAMPLING_MARKED and each provider): never to
+   * Claude (current models refuse it with a 400), nor to OpenAI's reasoning models (only their default), nor to a
+   * deployment whose output is watermarked by sampling. A value outside 0 to 1 is not sent.
+   */
+  temperature?: number;
   signal: AbortSignal;
   /** Tools the model may call. Providers without tool support ignore them. */
   tools?: ToolDef[];
@@ -183,6 +190,8 @@ export interface ChatModel {
   readonly refusedAddress?: "outbound" | "address" | undefined;
   /** Where it processes the data as the operator set it (models/region.ts); unset: the default for its address. */
   readonly region?: Region | undefined;
+  /** How its output is marked as AI-generated, as the operator states it (OUTPUT_MARKINGS); unset: not stated. */
+  readonly outputMarking?: string | undefined;
   /** False when credentials are missing; the router skips it. */
   available(): boolean;
   stream(req: ChatRequest): AsyncIterable<ChatChunk>;
@@ -235,6 +244,15 @@ export class WebSearchFailed extends ModelError {
     this.name = "WebSearchFailed";
   }
 }
+
+/**
+ * Output markings that work by sampling (vLLM's Gumbel watermark, plan row 42): it marks nothing at a low temperature, so a
+ * deployment marked this way gets no temperature and samples at the model's default.
+ */
+export const SAMPLING_MARKED = new Set(["vllm-gumbel"]);
+
+/** The temperature to send: a number from 0 to 1, else none (undefined). */
+export const sendableTemperature = (t: number | undefined): number | undefined => (typeof t === "number" && Number.isFinite(t) && t >= 0 && t <= 1 ? t : undefined);
 
 /** Temporary failures: a timeout, a conflict, a rate limit, a server error, or 424 (AWS Bedrock: the model failed while it answered; "retry your request"). */
 export const isRetryableStatus = (status: number): boolean => status === 408 || status === 409 || status === 424 || status === 429 || status >= 500;

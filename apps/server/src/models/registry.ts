@@ -19,6 +19,7 @@ import { regionOf } from "./region.js";
 import {
   ModelError,
   PromptFiltered,
+  SAMPLING_MARKED,
   WebSearchFailed,
   type ChatChunk,
   type ChatModel,
@@ -435,6 +436,8 @@ export interface HelperCall {
   system: string;
   prompt: string;
   maxOutputTokens?: number;
+  /** As ChatRequest.temperature. */
+  temperature?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
   /** As ChatRequest.beforeFailover: what it throws, complete() throws too (instead of returning null). */
@@ -599,10 +602,15 @@ export class ModelRegistry {
     return Object.create(this, { callLimit: { value: limit } }) as ModelRegistry;
   }
 
+  /** True when a deployment of the server's own configuration (models.json) has this id: no console connection may use it. */
+  configuredId(id: string): boolean {
+    return this.file.deployments.some((x) => x.id === id);
+  }
+
   /** Replace one tenant's console connections (in the order to try them). */
   setTenantDeployments(tenantId: string, list: TenantDeployment[]): void {
     // Checked before anything changes: a model left out of tenantDeploymentIds would pass for the server's own.
-    const taken = list.find((d) => this.file.deployments.some((x) => x.id === d.model.id));
+    const taken = list.find((d) => this.configuredId(d.model.id));
     if (taken) throw new Error(`deployment id ${taken.model.id} is taken`);
     for (const id of this.tenantDeploymentIds.get(tenantId) ?? []) this.deployments.delete(id);
     const aliases: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
@@ -1146,6 +1154,7 @@ export class ModelRegistry {
         question: p.prompt,
         sources: [],
         maxOutputTokens: p.maxOutputTokens ?? 400,
+        ...(p.temperature === undefined ? {} : { temperature: p.temperature }),
         signal,
         ...(beforeFailover ? { beforeFailover } : {}),
         // A helper call that ends early still used tokens (the run's totals and budget count them).
@@ -1267,9 +1276,9 @@ export class ModelRegistry {
         if (recheck) recheck.checking = true;
         root.inFlight.set(d.id, (root.inFlight.get(d.id) ?? 0) + 1);
         const model: FirstModel = { id: d.id, provider: d.provider, model: d.model, key: modelKey(d) };
-        // One kind: whether it sees images at all, and which of the attached formats it reads.
-        const kind = `${d.vision === true}:${attached.filter((t) => readsImage(d, t)).join()}`;
-        const call = calls.get(kind) ?? withoutImages(req, d);
+        // One kind: whether it sees images at all, which of the attached formats it reads, and whether it takes a temperature.
+        const kind = `${d.vision === true}:${attached.filter((t) => readsImage(d, t)).join()}:${takesTemperature(d)}`;
+        const call = calls.get(kind) ?? forDeployment(req, d);
         calls.set(kind, call);
         let emitted = false;
         /** How this call went for the circuit: decided once, at the first token or the failure. */
@@ -1359,6 +1368,17 @@ export class ModelRegistry {
 /** Statuses of a request a provider rejected as such: the request, or an account the provider does not name, is at fault. */
 const REJECTED = new Set([400, 413, 422]);
 
+/** Whether a deployment may get a temperature: not one whose output is watermarked by sampling (SAMPLING_MARKED). */
+const takesTemperature = (d: Pick<ChatModel, "outputMarking">): boolean => !SAMPLING_MARKED.has(d.outputMarking ?? "");
+
+/** The request as a deployment gets it: withoutImages(), and without a temperature where it may take none. */
+export function forDeployment(req: ChatRequest, d: Pick<ChatModel, "vision" | "imageTypes" | "outputMarking">): ChatRequest {
+  const call = withoutImages(req, d);
+  if (req.temperature === undefined || takesTemperature(d)) return call;
+  const { temperature: _dropped, ...rest } = call;
+  return rest;
+}
+
 /** Whether a deployment reads images of this format: with vision, every format unless it names those it reads. */
 const readsImage = (d: Pick<ChatModel, "vision" | "imageTypes">, type: ImageInput["mediaType"]): boolean => d.vision === true && (!d.imageTypes || d.imageTypes.has(type));
 
@@ -1401,6 +1421,7 @@ function buildDeployment(d: ModelsFile["deployments"][number]): ChatModel {
         // Answers read within the limits, as for console connections.
         fetch: cappedFetch(),
         region: d.region,
+        outputMarking: d.outputMarking,
       });
     case "openai-compatible":
       return new OpenAICompatibleChat({
@@ -1417,6 +1438,7 @@ function buildDeployment(d: ModelsFile["deployments"][number]): ChatModel {
         privateOverride: d.private,
         fetch: cappedFetch(),
         region: d.region,
+        outputMarking: d.outputMarking,
       });
     case "vertex":
     case "gemini":
@@ -1436,6 +1458,7 @@ function buildDeployment(d: ModelsFile["deployments"][number]): ChatModel {
         privateOverride: d.private,
         fetch: cappedFetch(),
         region: d.region,
+        outputMarking: d.outputMarking,
       });
     case "builtin-extractive":
       return new ExtractiveChat(d.id);

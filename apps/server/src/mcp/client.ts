@@ -44,6 +44,30 @@ export class McpRpcError extends Error {
   }
 }
 
+/**
+ * A tool call answered 404 in a legacy session that had ended: not sent again (see McpClient.request). The message is
+ * what the model reads (as «Tool failed: …»).
+ */
+export class McpSessionEnded extends McpRpcError {
+  constructor() {
+    super(ERR.internal, "the tool's server had ended its session (HTTP 404), so this call was not sent again; call the tool again if it is still needed", 404);
+    this.name = "McpSessionEnded";
+  }
+}
+
+/** Pages of `tools/list` read at most: a list that goes on is not taken as the server's whole list. */
+export const MCP_LIST_PAGES = 20;
+/** Tools a server may list at most (MCP_APPROVE_MAX of them can be approved at once). */
+export const MCP_LIST_TOOLS = 1000;
+
+/** A tool list that cannot be taken as the server's tools: cut short, too long, or not a list. */
+export class McpToolListProblem extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "McpToolListProblem";
+  }
+}
+
 interface Message {
   jsonrpc?: string;
   id?: string | number | null;
@@ -125,22 +149,30 @@ export class McpClient {
     await this.notify("notifications/initialized", signal).catch(() => {});
   }
 
+  /**
+   * The server's whole tool list, every page of it. A list that does not end within MCP_LIST_PAGES pages, holds more
+   * than MCP_LIST_TOOLS tools, or an answer without a tool list fails (McpToolListProblem): a list cut short would pass
+   * for the server's tools, and the tools left out would disappear without a word.
+   */
   async listTools(signal?: AbortSignal): Promise<McpToolDef[]> {
     await this.connect(signal);
     const tools: McpToolDef[] = [];
     let cursor: string | undefined;
-    for (let page = 0; page < 20; page++) {
+    for (let page = 0; ; page++) {
+      if (page === MCP_LIST_PAGES) throw new McpToolListProblem(`the tool list did not end within ${MCP_LIST_PAGES} pages`);
       const r = await this.request("tools/list", cursor ? { cursor } : {}, signal);
-      for (const t of (r.tools as McpToolDef[] | undefined) ?? []) if (t && typeof t.name === "string") tools.push(t);
+      if (!Array.isArray(r.tools)) throw new McpToolListProblem("the answer to tools/list holds no tool list");
+      for (const t of r.tools as McpToolDef[]) if (t && typeof t.name === "string") tools.push(t);
+      if (tools.length > MCP_LIST_TOOLS) throw new McpToolListProblem(`the server lists more than ${MCP_LIST_TOOLS} tools`);
       cursor = typeof r.nextCursor === "string" && r.nextCursor ? r.nextCursor : undefined;
-      if (!cursor) break;
+      if (!cursor) return tools;
     }
-    return tools;
   }
 
   async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<McpToolResult> {
     await this.connect(signal);
-    const r = await this.request("tools/call", { name, arguments: args }, signal);
+    // Never sent twice: see request().
+    const r = await this.request("tools/call", { name, arguments: args }, signal, false);
     if (r.resultType === "input_required") {
       // Multi-round-trip requests (elicitation, sampling) need a person or a model on
       // the server's side of the loop; report it instead of hanging.
@@ -149,12 +181,23 @@ export class McpClient {
     return r as McpToolResult;
   }
 
-  /** Request with one transparent retry when a legacy session expired. */
-  private async request(method: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  /**
+   * A request. When a legacy session expired (404 to a request that carried its session id), a `repeatable` one (it
+   * changes nothing on the server: a list) is sent again in a new session. Any other (a tool call) is not: a 404 is not
+   * proof that the server did nothing (a proxy, or a server that ran the call and then answered 404), and a call sent
+   * again may do it twice. It fails instead (McpSessionEnded), and the next request starts a new session.
+   */
+  private async request(method: string, params: Record<string, unknown>, signal?: AbortSignal, repeatable = true): Promise<Record<string, unknown>> {
     try {
       return await this.send(method, params, { signal });
     } catch (err) {
       if (this.era === "legacy" && this.sessionId && err instanceof McpRpcError && err.httpStatus === 404) {
+        if (!repeatable) {
+          // connect() makes a new session before the next request.
+          this.era = null;
+          this.sessionId = null;
+          throw new McpSessionEnded();
+        }
         await this.initializeLegacy(signal);
         return this.send(method, params, { signal });
       }

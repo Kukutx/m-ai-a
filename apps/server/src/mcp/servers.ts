@@ -6,7 +6,7 @@ import { refuseOlderRevision } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import type { RunTool } from "../runs/tools.js";
-import { cachedTools, McpClient, McpRpcError, modelToolName } from "./client.js";
+import { cachedTools, McpClient, McpRpcError, McpToolListProblem, modelToolName } from "./client.js";
 import { httpProblem, outboundProblem, type OutboundCode, type OutboundProblem } from "../lib/outbound.js";
 import { toolResultText } from "./protocol.js";
 import { maskSecrets } from "../lib/secrets.js";
@@ -169,19 +169,32 @@ function clientFor(d: McpDeps, row: McpServerRow): McpClient {
   return client;
 }
 
+/** The most the tool list kept on a server's row may take, as JSON (every run of an assistant with the server reads it). */
+export const MCP_TOOL_LIST_BYTES = 1024 * 1024;
+
+/** When each server's tool list was last asked for (this process): a background refresh that failed waits RETRY_MS. */
+const tried = new Map<string, number>();
+const RETRY_MS = 10 * 60_000;
+
 /**
- * Connect, list tools and cache them on the row. Never throws: the error is stored instead. What it learnt is written
- * only while the server still has the address it asked: a refresh that ends after an address change writes nothing.
+ * Connect, list tools and cache them on the row. Never throws: the error is stored instead. A list that is empty, cut
+ * short or too large is such an error: the tools listed before are kept, and `refreshed_at` (when the list was read)
+ * stays as it was. What it learnt is written only while the server is still as it was asked (the same address and
+ * revision): a refresh that ends after a change of address or headers writes nothing.
  */
 export async function refreshMcpServer(d: McpDeps, row: McpServerRow, signal?: AbortSignal): Promise<McpServerRow> {
   const current = async () => (await getMcpServer(d.sql, row.tenant_id, row.id)) ?? row;
+  const asked = () => d.sql`id = ${row.id} AND url = ${row.url} AND revision = ${row.revision ?? 0}`;
+  tried.set(row.id, Date.now());
   try {
     const client = clientFor(d, row);
     const tools = cachedTools(await client.listTools(signal ?? AbortSignal.timeout(30_000)));
+    if (!tools.length) throw new McpToolListProblem("the server listed no tools");
+    if (Buffer.byteLength(JSON.stringify(tools)) > MCP_TOOL_LIST_BYTES) throw new McpToolListProblem(`the tool list is larger than ${MCP_TOOL_LIST_BYTES} bytes`);
     const rows = await d.sql<McpServerRow[]>`
       UPDATE mcp_servers SET tools = ${d.sql.json(tools as never)}, protocol_version = ${client.protocolVersion},
         server_name = ${client.serverName}, last_error = NULL, last_error_code = NULL, refreshed_at = now()
-      WHERE id = ${row.id} AND url = ${row.url} RETURNING *`;
+      WHERE ${asked()} RETURNING *`;
     return rows[0] ?? (await current());
   } catch (err) {
     clients.delete(`${row.id}:${row.updated_at.getTime()}`);
@@ -189,8 +202,8 @@ export async function refreshMcpServer(d: McpDeps, row: McpServerRow, signal?: A
     // Headers that cannot be read are logged once, not at every refresh.
     if (!(err instanceof UnreadableSecretError)) d.log?.warn({ server: row.id, code: p.code, err: maskSecrets(describeError(err)).slice(0, 500) }, "MCP refresh failed");
     const rows = await d.sql<McpServerRow[]>`
-      UPDATE mcp_servers SET last_error = ${p.message.slice(0, 500)}, last_error_code = ${p.code}, refreshed_at = now()
-      WHERE id = ${row.id} AND url = ${row.url} RETURNING *`;
+      UPDATE mcp_servers SET last_error = ${p.message.slice(0, 500)}, last_error_code = ${p.code}
+      WHERE ${asked()} RETURNING *`;
     return rows[0] ?? (await current());
   }
 }
@@ -209,6 +222,7 @@ export function mcpProblem(err: unknown, allowPrivate: boolean): McpProblem {
     return { code: "bad_response", message: `The server answered with an MCP error (code ${err.code}).` };
   }
   if (err instanceof Error && /unsupported protocol version/.test(err.message)) return { code: "bad_response", message: "The server wants an MCP protocol version this server does not support." };
+  if (err instanceof McpToolListProblem) return { code: "bad_response", message: `The tool list could not be used: ${err.message}.` };
   return outboundProblem(err, allowPrivate);
 }
 
@@ -244,7 +258,8 @@ export function mcpRunTools(
   const out: RunTool[] = [];
   for (const row of rows) {
     if (!row.enabled || (row.require_user && !signedIn)) continue;
-    if (!row.refreshed_at || Date.now() - row.refreshed_at.getTime() > STALE_MS) {
+    // A list never read, or old: read again in the background; after a failed try (refreshed_at stays), not before RETRY_MS.
+    if ((!row.refreshed_at || Date.now() - row.refreshed_at.getTime() > STALE_MS) && Date.now() - (tried.get(row.id) ?? 0) > RETRY_MS) {
       void refreshMcpServer(d, row).catch((err) => d.log.warn({ err, server: row.id }, "mcp refresh failed"));
     }
     // Only tools approved as listed now: a tool the server adds or changes is off until a person approves it.

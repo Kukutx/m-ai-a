@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type { Region } from "@m-ai-a/protocol";
 import type { ChatChunk, ChatModel, ChatRequest, ChatTurn, ImageInput } from "./types.js";
-import { ModelError, failsOver } from "./types.js";
-import { readSseData } from "./sse.js";
+import { ModelError, failsOver, sendableTemperature } from "./types.js";
+import { notJson, readSseData } from "./sse.js";
 import { errorText } from "./limits.js";
 import { callDeadline, DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, streamError, type CallDeadline } from "./deadline.js";
 import { metrics } from "../lib/metrics.js";
@@ -58,6 +58,8 @@ export interface GeminiOptions {
   privateOverride?: boolean | undefined;
   /** Where it processes the data as the operator set it (ChatModel.region); unset: by its address (the location). */
   region?: Region | undefined;
+  /** How its output is marked as AI-generated (ChatModel.outputMarking). */
+  outputMarking?: string | undefined;
 }
 
 /** The Gemini API's address (Google AI Studio keys). */
@@ -129,6 +131,7 @@ export class GeminiChat implements ChatModel {
   readonly baseUrl: string;
   readonly privateOverride: boolean | undefined;
   readonly region: Region | undefined;
+  readonly outputMarking: string | undefined;
 
   constructor(private readonly o: GeminiOptions) {
     this.provider = o.backend.kind;
@@ -138,6 +141,7 @@ export class GeminiChat implements ChatModel {
     this.baseUrl = o.backend.kind === "vertex" ? vertexBaseUrl(o.backend.project, o.backend.location) : GEMINI_API_URL;
     this.privateOverride = o.privateOverride;
     this.region = o.region;
+    this.outputMarking = o.outputMarking;
   }
 
   /** A Gemini API deployment needs its key; Vertex AI's credentials are read at the first call (a failure there fails over). */
@@ -182,11 +186,12 @@ export class GeminiChat implements ChatModel {
         : this.o.thinkingBudget !== undefined
           ? { thinkingConfig: { thinkingBudget: this.o.thinkingBudget } }
           : {};
+    const temperature = sendableTemperature(req.temperature);
     return {
       contents: toGeminiContents(req.messages, { provider: this.provider, deployment: this.id }),
       ...(req.system ? { systemInstruction: { parts: [{ text: req.system }] } } : {}),
       // Google's limit covers thinking and the answer together: room for the thinking keeps short answers from coming back empty.
-      generationConfig: { maxOutputTokens: req.maxOutputTokens + thinkingRoom(this.o.thinkingBudget), ...thinking },
+      generationConfig: { maxOutputTokens: req.maxOutputTokens + thinkingRoom(this.o.thinkingBudget), ...(temperature === undefined ? {} : { temperature }), ...thinking },
       // JSON Schema as the tools write it (parametersJsonSchema), not the OpenAPI subset of `parameters`.
       // A step that may call no tool goes without them, as before 1.0.52.
       ...(req.tools?.length && req.toolChoice !== "none"
@@ -243,7 +248,9 @@ export class GeminiChat implements ChatModel {
           try {
             parsed = JSON.parse(data);
           } catch {
-            continue;
+            // As for the OpenAI-compatible stream: an empty event carries nothing, any other not in JSON breaks the stream.
+            if (!data.trim()) continue;
+            throw notJson(data, emitted);
           }
           if (parsed.error) {
             const message = typeof parsed.error === "string" ? parsed.error : parsed.error.message;

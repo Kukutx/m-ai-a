@@ -214,6 +214,8 @@ export interface ConnectionTarget {
   trustedPrivate?: boolean;
   /** Where it processes the data as an admin set it; null or unset: the default for its address. */
   region?: Region | null;
+  /** How its output is marked as AI-generated, as an admin stated it; null or unset: not stated. */
+  outputMarking?: string | null;
 }
 
 /** A problem with the details themselves, found before any call: `code` for the connection test, `reason` for a 400's details at `baseUrl`. */
@@ -288,7 +290,20 @@ export function buildChatModel(t: ConnectionTarget, allowPrivate: boolean, first
   const outside = allowPrivate ? undefined : true;
   const refusedAddress = refusedTarget(t.baseUrl, allowPrivate);
   if (t.provider === "anthropic") {
-    return new AnthropicChat({ id: t.id, model: t.model, apiKey: t.apiKey ?? undefined, baseUrl: t.baseUrl ?? undefined, fetch, firstTokenTimeoutMs, stallTimeoutMs, privateOverride, outside, refusedAddress, region: t.region ?? undefined });
+    return new AnthropicChat({
+      id: t.id,
+      model: t.model,
+      apiKey: t.apiKey ?? undefined,
+      baseUrl: t.baseUrl ?? undefined,
+      fetch,
+      firstTokenTimeoutMs,
+      stallTimeoutMs,
+      privateOverride,
+      outside,
+      refusedAddress,
+      region: t.region ?? undefined,
+      outputMarking: t.outputMarking ?? undefined,
+    });
   }
   return new OpenAICompatibleChat({
     id: t.id,
@@ -305,6 +320,7 @@ export function buildChatModel(t: ConnectionTarget, allowPrivate: boolean, first
     outside,
     refusedAddress,
     region: t.region ?? undefined,
+    outputMarking: t.outputMarking ?? undefined,
   });
 }
 
@@ -408,6 +424,8 @@ export class ConnectionSync {
   private running: Promise<void> | null = null;
   /** id -> updated_at of the deployments built last time, to rebuild only what changed. */
   private built = new Map<string, { stamp: number; model: ChatModel; target: string }>();
+  /** id -> updated_at of the connections left out at the last load, so each is logged once until it is saved again. */
+  private broken = new Map<string, number>();
 
   constructor(
     private readonly d: ConnectionDeps,
@@ -444,31 +462,58 @@ export class ConnectionSync {
     const rows = await this.d.sql<ModelConnectionRow[]>`SELECT * FROM model_connections WHERE enabled ORDER BY tenant_id, created_at, id`;
     const byTenant = new Map<string, TenantDeployment[]>();
     const built = new Map<string, { stamp: number; model: ChatModel; target: string }>();
+    const broken = new Map<string, number>();
     for (const r of rows) {
       const stamp = r.updated_at.getTime();
-      let entry = this.built.get(r.id);
-      if (!entry || entry.stamp !== stamp) {
-        const apiKey = r.api_key_enc ? readSecret(this.d.key, r.api_key_enc, { kind: "model_connection", id: r.id, tenantId: r.tenant_id, name: r.name }, this.log) : null;
-        // A key that cannot be read (logged once): the model is left out until it is entered again.
-        if (r.api_key_enc && apiKey === null) continue;
-        if (r.provider === "anthropic" && !apiKey) continue;
-        entry = {
-          stamp,
-          // What its calls go to: a change forgets its failures (ModelRegistry.setTenantDeployments).
-          target: createHash("sha256").update(JSON.stringify([r.provider, r.base_url, r.model, apiKey])).digest("base64url"),
-          model: buildChatModel(
-            { id: r.id, provider: r.provider, baseUrl: r.base_url, model: r.model, apiKey, vision: r.vision, contextTokens: r.context_tokens, trustedPrivate: r.trusted_private, region: storedRegion(r.region) },
-            this.d.allowPrivate,
-            this.d.firstTokenTimeoutMs,
-            this.d.stallTimeoutMs,
-          ),
-        };
+      // One connection that cannot be loaded is left out on its own: the tenant's other connections, and every other
+      // tenant's, still load (before 1.0.55 the first such row stopped the whole load, for every tenant after it).
+      try {
+        // An id the server's own configuration uses would pass for that deployment (setTenantDeployments refuses it).
+        if (this.models.configuredId(r.id)) throw new Error(`its id ${r.id} is the id of a deployment in the server's own model configuration`);
+        let entry = this.built.get(r.id);
+        if (!entry || entry.stamp !== stamp) {
+          const apiKey = r.api_key_enc ? readSecret(this.d.key, r.api_key_enc, { kind: "model_connection", id: r.id, tenantId: r.tenant_id, name: r.name }, this.log) : null;
+          // A key that cannot be read (logged once): the model is left out until it is entered again.
+          if (r.api_key_enc && apiKey === null) continue;
+          if (r.provider === "anthropic" && !apiKey) continue;
+          entry = {
+            stamp,
+            // What its calls go to: a change forgets its failures (ModelRegistry.setTenantDeployments).
+            target: createHash("sha256").update(JSON.stringify([r.provider, r.base_url, r.model, apiKey])).digest("base64url"),
+            model: buildChatModel(
+              {
+                id: r.id,
+                provider: r.provider,
+                baseUrl: r.base_url,
+                model: r.model,
+                apiKey,
+                vision: r.vision,
+                contextTokens: r.context_tokens,
+                trustedPrivate: r.trusted_private,
+                region: storedRegion(r.region),
+                outputMarking: r.output_marking ?? null,
+              },
+              this.d.allowPrivate,
+              this.d.firstTokenTimeoutMs,
+              this.d.stallTimeoutMs,
+            ),
+          };
+        }
+        built.set(r.id, entry);
+        const list = byTenant.get(r.tenant_id) ?? [];
+        list.push({ model: entry.model, aliases: r.aliases, target: entry.target });
+        byTenant.set(r.tenant_id, list);
+      } catch (err) {
+        broken.set(r.id, stamp);
+        if (this.broken.get(r.id) !== stamp) {
+          this.log.warn(
+            { connection: r.id, tenantId: r.tenant_id, err: maskSecrets(String((err as Error)?.message ?? err)).slice(0, 300) },
+            "a model connection could not be loaded: it is left out until it is saved again",
+          );
+        }
       }
-      built.set(r.id, entry);
-      const list = byTenant.get(r.tenant_id) ?? [];
-      list.push({ model: entry.model, aliases: r.aliases, target: entry.target });
-      byTenant.set(r.tenant_id, list);
     }
+    this.broken = broken;
     for (const t of this.models.tenantsWithDeployments()) if (!byTenant.has(t)) this.models.setTenantDeployments(t, []);
     for (const [t, list] of byTenant) this.models.setTenantDeployments(t, list);
     this.built = built;

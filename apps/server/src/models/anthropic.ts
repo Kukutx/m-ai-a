@@ -34,6 +34,8 @@ export interface AnthropicOptions {
   refusedAddress?: "outbound" | "address" | undefined;
   /** Where it processes the data as the operator set it (ChatModel.region). */
   region?: Region | undefined;
+  /** How its output is marked as AI-generated (ChatModel.outputMarking). */
+  outputMarking?: string | undefined;
 }
 
 /** Models that accept the server-side `fallbacks: "default"` parameter. */
@@ -53,6 +55,7 @@ export class AnthropicChat implements ChatModel {
   readonly outside: boolean | undefined;
   readonly refusedAddress: "outbound" | "address" | undefined;
   readonly region: Region | undefined;
+  readonly outputMarking: string | undefined;
   /** Claude's web search (1.0.50); none on AWS Bedrock, which has no web search tool for Claude. */
   readonly webSearch: ((req: WebSearchRequest, onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void) => Promise<WebResult[]>) | undefined;
   private client: Anthropic | null = null;
@@ -65,6 +68,7 @@ export class AnthropicChat implements ChatModel {
     this.outside = o.outside;
     this.refusedAddress = o.refusedAddress;
     this.region = o.region;
+    this.outputMarking = o.outputMarking;
     this.webSearch = serviceName({ provider: "anthropic", baseUrl: o.baseUrl }) === AWS_BEDROCK ? undefined : (req, onUsage) => this.searchWeb(req, onUsage);
   }
 
@@ -170,6 +174,7 @@ export class AnthropicChat implements ChatModel {
               }
             : {}),
           output_config: { effort: this.o.effort ?? "low" },
+          // No `temperature` (ChatRequest.temperature): the current Claude models refuse it with a 400.
           ...(useFallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
         },
         // traceparent lets a gateway or proxy in front of the API join the trace.
@@ -218,6 +223,10 @@ export class AnthropicChat implements ChatModel {
               break;
           }
         }
+        // No stop reason (message_delta): the SDK ends its iteration quietly both when the connection closes in the middle
+        // of the answer and when the call is stopped while the caller is busy. Only the caller's own stop is an end; a time
+        // limit or a cut connection is a failure, never an answer taken as complete.
+        if (stopReason === null && !req.signal.aborted) throw deadline.expired(emitted) ?? new ModelError("stream ended before the answer was finished", !emitted);
         // Read in full: no stall while the caller handles the tool calls below.
         deadline.done();
         if (stopReason === "tool_use") {
@@ -236,7 +245,7 @@ export class AnthropicChat implements ChatModel {
         throw toModelError(err, emitted, deadline);
       }
       reported = true;
-      // No message_delta: the SDK ended the stream quietly (a stop while the caller was busy), so the final count never came.
+      // No message_delta: the caller stopped the call while it was busy (see above), so the final count never came.
       if (billed && stopReason === null) outputTokens = Math.max(outputTokens, estimateTokens(wrote));
       yield { type: "usage", inputTokens, outputTokens };
     } finally {
