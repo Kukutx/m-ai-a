@@ -1612,6 +1612,9 @@ test("written, taken over, left without saving and opened again before the answe
     await shown.locator('.ib-view[data-view="resolved"]').click();
     await page.locator("dialog[open]").getByRole("button", { name: "Esci senza salvare" }).click();
     await expect(page).toHaveURL(/tab=resolved&site=[^&]+$/);
+    // Left: the resolved list on screen, the request's page gone (it has the address of the one opened again).
+    await expect(page.locator('section.page:not(.pending):not([aria-busy])[data-route*="tab=resolved"]')).toHaveCount(1);
+    await expect(page.locator(`section.page[data-route="${hash}"]`)).toHaveCount(0);
     await page.evaluate((h) => (location.hash = h), hash);
     const again = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="${hash}"]`);
     await again.locator(".ib-input").click();
