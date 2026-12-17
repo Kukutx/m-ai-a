@@ -136,6 +136,8 @@ test("from 1024 to 1180 px with 20 px text a row's status is whole or cut with Â
     });
     expect(cut, `${w} px`).toEqual([]);
     await expect(row.locator(".ib-line3 .badge.warn")).toHaveText("Nessuno ha risposto in tempo");
+    // Cut or not, whole in its tip.
+    await expect(row.locator(".ib-line3 .badge.warn")).toHaveAttribute("title", "Nessuno ha risposto in tempo");
   }
 });
 

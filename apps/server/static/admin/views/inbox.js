@@ -552,8 +552,9 @@ export async function inbox(main) {
         // conversation's header); who handles it, how it ended and the wait go below.
         chanName ? h("span", { class: "ib-from", title: from }, siteDot(c.widgetId), h("span", { class: "ib-from-site", dir: "auto", text: chanName })) : null,
         // Who handles it; not in Mine, where it is always you.
-        c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok", text: c.assignee?.name ?? tx("person") }) : null,
-        ended ? h("span", { class: endedBadge(c), text: ended }) : null,
+        c.mode === "human" && view.id !== "mine" ? h("span", { class: "badge ok", title: c.assignee?.name ?? tx("person"), text: c.assignee?.name ?? tx("person") }) : null,
+        // Cut with «…» where the column is narrow (a tablet with larger text): whole in its tip, as the title and reason.
+        ended ? h("span", { class: endedBadge(c), title: ended, text: ended }) : null,
         // How long the person waited, on a request that ended without anyone joining (1.0.47).
         ended && waitedText(c) ? h("span", { class: "ib-waited", title: waitedText(c), text: waitedText(c) }) : null,
         // The person left an e-mail or a phone (1.0.49): the team gets back to them. The most useful badge, shown first.
