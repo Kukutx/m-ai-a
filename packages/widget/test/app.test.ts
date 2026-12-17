@@ -3628,9 +3628,10 @@ describe("a calm panel (1.0.50)", () => {
     const parts = [...w.$(".ga-msg-assistant")!.children].map((e) => e.className.split(" ")[0]).filter((c) => c != "ga-sr");
     expect(parts.slice(parts.indexOf("ga-content"))).toEqual(["ga-content", "ga-sources", "ga-actions", "ga-followups"]);
     expect(w.$(".ga-msg-assistant .ga-actions > .ga-icon-btn + .ga-meta:last-child")).not.toBeNull();
-    // Not with :has() outside `@supports selector(:has(a))`: the browsers the widget is built for (chrome90, firefox90,
-    // safari15) do not know it, and drop a whole rule with it.
-    const bare = (css: string) => {
+    // Not with :has() outside `@supports selector(:has(a))` (comments aside): the browsers the widget is built for
+    // (chrome90, firefox90, safari15) do not know it, and drop a whole rule with it.
+    const bare = (styles: string) => {
+      const css = styles.replace(/\/\*[\s\S]*?\*\//g, "");
       let out = "";
       let i = 0;
       for (let at; (at = css.indexOf("@supports selector(:has(", i)) >= 0; ) {
