@@ -403,9 +403,10 @@ describe.skipIf(!DB)("a question that waits holds nothing (postgres)", () => {
     model.gate = new Promise<void>((r) => (open = r));
     try {
       await json(req("POST", `/v1/runs/${runId}/tool-results`, { token, body: { callId: await callIdOf(runId), approved: true } }), 204);
-      // Gone on: the action is done and the model's next step waits; the visitor deletes the conversation meanwhile.
+      // Gone on: the action is done and the model's next step waits. The conversation is deleted meanwhile, as from
+      // another instance: the run finds out once its step is done (its tokens known), when it stores the answer.
       await until(async () => model.atGate > 0, "the next step");
-      expect((await req("DELETE", `/v1/conversations/${conv}`, { token })).status).toBe(204);
+      await sql`DELETE FROM conversations WHERE id = ${conv}`;
     } finally {
       model.gate = null;
       open();
@@ -415,7 +416,8 @@ describe.skipIf(!DB)("a question that waits holds nothing (postgres)", () => {
     const after = await ledger();
     const calls = { model: model.calls - before.model, fast: fast.calls - before.fast };
     expect(calls.model).toBe(2);
-    // Stub tokens: 10 in and 5 out per model call, 2 and 1 per helper call.
+    // Stub tokens: 10 in and 5 out per model call, 2 and 1 per helper call. Those before the question counted twice
+    // would be 10 and 5 more; those after it not counted, 10 and 5 fewer.
     expect({ i: after.i - before.i, o: after.o - before.o }).toEqual({ i: 10 * calls.model + 2 * calls.fast, o: 5 * calls.model + calls.fast });
   });
 
