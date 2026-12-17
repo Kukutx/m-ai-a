@@ -363,11 +363,12 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-composer>.ib-input:focus,.ib-composer>.ib-input:not(:placeholder-shown){height:calc(4lh + 16px + 2 * var(--control-border))}
   /* Empty and not in use, its hint on one line cut with «…», which a reply box cannot do with its own: drawn over the box
      (data-hint, in the box's own cell: both lines given, as a line left out would be the form's edge), whose own hint
-     shows whole once it is in use. */
+     shows whole once it is in use. A browser without :has() keeps the box's own hint; one without alternative text for
+     generated content still draws it (read out as well). */
   .ib-composer>.ib-input::placeholder{color:var(--placeholder);opacity:1}
   .ib-composer>.ib-input:placeholder-shown:not(:focus){overflow:hidden}
-  .ib-composer>.ib-input:placeholder-shown:not(:focus)::placeholder{color:transparent}
-  .ib-composer:has(>.ib-input:placeholder-shown:not(:focus))::before{content:attr(data-hint) / "";position:absolute;grid-column:1/2;grid-row:1/2;inset-inline:0;bottom:0;padding:calc(8px + var(--control-border)) calc(10px + var(--control-border));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--placeholder);pointer-events:none}
+  .ib-composer:has(>.ib-input:placeholder-shown:not(:focus))>.ib-input::placeholder{color:transparent}
+  .ib-composer:has(>.ib-input:placeholder-shown:not(:focus))::before{content:attr(data-hint);content:attr(data-hint) / "";position:absolute;grid-column:1/2;grid-row:1/2;inset-inline:0;bottom:0;padding:calc(8px + var(--control-border)) calc(10px + var(--control-border));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--placeholder);pointer-events:none}
   .ib-composer:has(>.ib-input:nth-child(2))::before{grid-row:2/3}
   .ib-composer>.ib-tools{grid-column:2;flex-wrap:nowrap}
   .ib-composer .ib-hint,.ib-composer .ib-tool-text{display:none}
