@@ -157,7 +157,7 @@ describe("a page downloaded when opened", () => {
     expect(download).toHaveBeenCalledOnce();
   });
 
-  it("says under its title that it could not be downloaded, with the browser's words folded and a way to reload, trying only once", async () => {
+  it("says under its title that it could not be downloaded, with a way to reload, trying only once", async () => {
     const download = vi.spyOn(PAGES.get("widgets")!, "load").mockRejectedValue(new TypeError("Failed to fetch dynamically imported module: /console/assets/WidgetsPage-x.js"));
     const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -165,8 +165,6 @@ describe("a page downloaded when opened", () => {
     expect(await screen.findByText("This page could not be loaded")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Widgets");
     expect(screen.getByRole("alert").textContent).toContain("Reload the page to try again.");
-    expect(screen.getByText("Technical details")).toBeTruthy();
-    expect(screen.getByText(/Failed to fetch dynamically imported module/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Reload the page" }));
     expect(reload).toHaveBeenCalledOnce();
     expect(download).toHaveBeenCalledOnce();

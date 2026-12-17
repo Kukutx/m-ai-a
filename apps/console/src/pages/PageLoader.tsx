@@ -12,7 +12,6 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle } from "lucide-react";
 import { useSessionIfAny } from "../session/session";
-import { TechnicalDetails } from "../shell/ErrorNotice";
 import { GROUPS, currentPageId, type Page } from "../shell/nav";
 import { PageHeading } from "../shell/PageHeading";
 import { PageLoadError, loadPage, loadedPage, prefetchPage } from "./registry";
@@ -86,11 +85,11 @@ class LoadBoundary extends React.Component<{ page: Page; children: React.ReactNo
   override render() {
     if (!this.state.caught) return this.props.children;
     if (!(this.state.error instanceof PageLoadError)) throw this.state.error;
-    return <LoadFailed page={this.props.page} error={this.state.error} />;
+    return <LoadFailed page={this.props.page} />;
   }
 }
 
-function LoadFailed({ page, error }: { page: Page; error: PageLoadError }) {
+function LoadFailed({ page }: { page: Page }) {
   const { t } = useI18n();
   return (
     <>
@@ -100,7 +99,6 @@ function LoadFailed({ page, error }: { page: Page; error: PageLoadError }) {
         <AlertTitle>{t("This page could not be loaded")}</AlertTitle>
         <AlertDescription>
           <p>{t("The connection may have dropped, or a newer version of the console was installed meanwhile. Reload the page to try again.")}</p>
-          <TechnicalDetails text={error.cause instanceof Error ? error.cause.message : null} />
           <Button variant="outline" size="sm" className="mt-2" onClick={() => window.location.reload()}>
             {t("Reload the page")}
           </Button>
