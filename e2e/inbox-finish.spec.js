@@ -302,6 +302,42 @@ test("on a phone a request whose only cut part is its title offers «Mostra tutt
   }
 });
 
+test("on a short tablet screen at larger text the reply box stays whole in sight, and «Altri canali» opens within the screen", async ({ page }) => {
+  // More channels than the bar shows (8), so «Altri canali» is there.
+  const extra = [];
+  for (let i = 1; i <= 4; i++) extra.push((await (await page.request.post("/v1/admin/widgets", { headers: headers(), data: { name: `Rifiniture extra ${i}`, assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "it" } })).json()).widget);
+  const w = made.widgets[1];
+  const cid = await request(w, 26 * MIN, "Buongiorno, vorrei sapere quali documenti servono per il rinnovo della carta d'identità di mio figlio", [Q, A]);
+  try {
+    await signedIn(page, { width: 944, height: 656 }, 20);
+    const hash = `#/inbox?tab=waiting&c=${cid}`;
+    const shown = await inboxAt(page, hash);
+    await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
+    await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta");
+    const inSight = (sel) => shown.locator(sel).first().evaluate((e) => {
+      const b = e.getBoundingClientRect();
+      return b.top >= 0 && b.bottom <= innerHeight + 0.5 && b.height > 0;
+    });
+    expect(await inSight(".ib-input"), "the reply box").toBe(true);
+    expect(await inSight(".ib-tools button[type=submit]"), "«Invia»").toBe(true);
+    expect(await shown.locator(".ib-thread").evaluate((e) => e.getBoundingClientRect().height), "room for the messages").toBeGreaterThan(120);
+    // The list of the other channels opens under its button, whole and on top.
+    const more = shown.locator(".ib-more > summary");
+    await more.scrollIntoViewIfNeeded();
+    await more.click();
+    const list = shown.locator(".ib-more > .ib-views");
+    await expect(list).toBeVisible();
+    expect(await list.evaluate((l) => {
+      const b = l.getBoundingClientRect();
+      const top = document.elementFromPoint(b.left + b.width / 2, b.top + Math.min(20, b.height / 2));
+      return b.top >= 0 && b.right <= innerWidth && b.height > 30 && l.contains(top);
+    }), "the list whole and on top").toBe(true);
+  } finally {
+    await drop([cid]);
+    for (const x of extra) await page.request.delete(`/v1/admin/widgets/${x.id}`, { headers: headers() });
+  }
+});
+
 test("bulk «Segna come risolta» leaves out a request a colleague took over while its question was open, and says so", async ({ page }) => {
   const w = made.widgets[2];
   const ids = [await request(w, 50 * MIN, "Da chiudere insieme 1", [Q, A]), await request(w, 51 * MIN, "Presa da un collega", [Q, A])];

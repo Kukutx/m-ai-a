@@ -818,6 +818,15 @@ export async function inbox(main) {
     // The list under the bar closes when the focus leaves it (it would hide what the focus went to), with a click
     // elsewhere, and with Escape from anywhere on the page: the focus goes back to «More channels» only from inside it.
     const dropped = () => moreSites.open && moreSites.dataset.bar;
+    // In a bar that scrolls sideways (a short tablet screen, inbox.css) the list is fixed to the screen: under its
+    // button, at its right edge, within the screen.
+    moreSites.addEventListener("toggle", () => {
+      const list = moreSites.querySelector(":scope > .ib-views");
+      if (!moreSites.open || !list || getComputedStyle(list).position !== "fixed") return;
+      const at = moreSites.querySelector("summary").getBoundingClientRect();
+      list.style.top = `${Math.round(at.bottom + 2)}px`;
+      list.style.right = `${Math.max(8, Math.round(innerWidth - at.right))}px`;
+    });
     moreSites.addEventListener("focusout", (e) => {
       if (dropped() && e.relatedTarget instanceof Node && !moreSites.contains(e.relatedTarget)) moreSites.open = false;
     });
