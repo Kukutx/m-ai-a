@@ -199,9 +199,6 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-msg-who{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:.75rem;color:var(--muted)}
 .ib-msg.person .ib-msg-who,.ib-msg.ai .ib-msg-who{justify-content:flex-end}
 .ib-msg-who time{color:var(--muted);font-variant-numeric:tabular-nums}
-/* An answer's buttons (Details, Correct) go together: on a narrow screen under who wrote and when, not one by one. */
-.ib-msg-acts{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
-.ib-msg.person .ib-msg-acts,.ib-msg.ai .ib-msg-acts{justify-content:flex-end}
 .ib-msg-who .btn{margin:0!important;padding:0 6px!important;font-size:.75rem;border-color:transparent;background:transparent;color:var(--muted)}
 .ib-msg-who .btn:hover{background:var(--hover);color:var(--fg)}
 .ib-msg-body{padding:8px 12px;border-radius:12px;background:var(--code);text-align:start;min-width:0}

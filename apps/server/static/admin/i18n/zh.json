@@ -1303,7 +1303,6 @@
 "Also add to a test set": "同时加入测试集",
 "Checks on every run that the assistant still gives this answer.": "每次评测都检查助手是否仍给出这个答案。",
 "Correct this answer": "改正这个回答",
-"Correct": "改正",
 "Save the right answer as a verified answer: assistants will follow it next time.": "把正确答案存为核定答案，助手下次会照此回答。",
 "Write the answer": "补写答案",
 "The first {0} rows were saved before the error.": "出错前已保存前 {0} 行。",
