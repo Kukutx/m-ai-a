@@ -32,11 +32,14 @@ export function stateWords(w: Words, s: HoursState, timeZone: string, now: Date)
   const { t } = w;
   if (s.open) {
     if (!s.closesAt) return { open: true, title: t("Open now"), detail: t("Someone from the team answers, with no closing in the next 8 days.") };
+    const today = dayIn(now, timeZone);
+    const tonight = clockIn("en", s.closesAt, timeZone) === "00:00" && Date.parse(dayIn(s.closesAt, timeZone)) - Date.parse(today) === DAY;
     return {
       open: true,
       title: t("Open now"),
-      detail:
-        dayIn(s.closesAt, timeZone) === dayIn(now, timeZone)
+      detail: tonight
+        ? t("Someone from the team answers until midnight.")
+        : dayIn(s.closesAt, timeZone) === today
           ? t("Someone from the team answers until {0}.", clockIn(w.lang, s.closesAt, timeZone))
           : t("Someone from the team answers. Next closing: {0}.", whenText(w, s.closesAt, timeZone, now)),
     };

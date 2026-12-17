@@ -16,7 +16,7 @@ export function HoursPreview({ form, hours, blocked, dirty, now }: { form: Hours
   const state = hours ? statusAt(hours, now) : null;
   const words = hours && state ? stateWords(w, state, hours.timeZone, now) : null;
   return (
-    <Card aria-labelledby="hours-preview-title">
+    <Card>
       <CardHeader>
         <CardTitle id="hours-preview-title" role="heading" aria-level={2}>
           {t("Preview")}

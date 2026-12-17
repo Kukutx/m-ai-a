@@ -193,92 +193,89 @@ export function WeekPart({
   const zoneId = controlId("hours.timeZone");
   const setDay = (d: DayKey, ranges: RangeForm[]) => set({ weekly: { ...form.weekly, [d]: ranges } });
   return (
-    <Card aria-labelledby="hours-week-title">
+    <Card>
       <PartHeader id="hours-week-title" title={t("Weekly hours")} description={t("24-hour clock. To stay open past midnight, end the day at 00:00 and start the next day at 00:00.")} />
       <CardContent>
         <div className="flex flex-col gap-6">
-        {errorAt("hours.weekly") ? (
-          <p role="status" className="text-sm font-medium text-destructive">
-            {errorAt("hours.weekly")}
-          </p>
-        ) : null}
-        <Field data-invalid={zoneError ? true : undefined} className="max-w-md">
-          <FieldLabel htmlFor={zoneId}>{t("Time zone")}</FieldLabel>
-          <Input
-            id={zoneId}
-            name="hours.timeZone"
-            value={form.timeZone}
-            onChange={(e) => set({ timeZone: e.target.value })}
-            list="hours-time-zones"
-            maxLength={64}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={zoneError ? true : undefined}
-            aria-describedby={`${zoneId}-hint${zoneError ? ` ${zoneId}-error` : ""}`}
-          />
-          <datalist id="hours-time-zones">
-            {zones.map((z) => (
-              <option key={z} value={z} />
-            ))}
-          </datalist>
-          <FieldDescription id={`${zoneId}-hint`}>
-            {zoneValid ? t("Where the hours are; changes of summer time are followed. Time there now: {0}.", clockIn(lang, now, form.timeZone.trim())) : t("Where the hours are, e.g. Europe/Rome; changes of summer time are followed.")}
-          </FieldDescription>
-          {zoneError ? (
-            <FieldError id={`${zoneId}-error`} role={undefined}>
-              {zoneError}
-            </FieldError>
+          {errorAt("hours.weekly") ? (
+            <p role="status" className="text-sm font-medium text-destructive">
+              {errorAt("hours.weekly")}
+            </p>
           ) : null}
-        </Field>
-        <ul className="flex flex-col divide-y divide-divider" aria-label={t("Weekly hours")}>
-          {DAY_KEYS.map((d, i) => {
-            const ranges = form.weekly[d];
-            const switchId = `hours-open-${d}`;
-            return (
-              <li key={d} data-day={d} className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:gap-6">
-                <div className="flex min-h-9 items-center gap-3 sm:w-44 sm:shrink-0">
-                  <Switch
-                    id={switchId}
-                    checked={ranges.length > 0}
-                    onCheckedChange={(on) => {
-                      if (on) setDay(d, openingRanges(before.current[d]));
-                      else {
-                        before.current[d] = ranges;
-                        setDay(d, []);
-                      }
-                    }}
-                  />
-                  <Label htmlFor={switchId} className="flex-1">
-                    {names[i]}
-                  </Label>
-                  <span className="text-sm text-muted-foreground sm:hidden">
-                    {ranges.length ? t("Open") : t("Closed")}
-                  </span>
-                </div>
-                <div className="min-w-0 flex-1">
-                  {ranges.length ? (
-                    <DayRanges path={`hours.weekly.${d}`} label={names[i]!} ranges={ranges} onChange={(r) => setDay(d, r)} errorAt={errorAt} emptyText={t("Closed")} />
-                  ) : (
-                    <p className="hidden pt-2 text-sm text-muted-foreground sm:block">{t("Closed all day")}</p>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        <div>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              set(copyMondayToWeekdays(form));
-              announce(t("Monday's hours copied to Tuesday–Friday."));
-            }}
-          >
-            <Copy aria-hidden="true" />
-            {t("Copy Monday's hours to Tuesday–Friday")}
-          </Button>
-        </div>
+          <Field data-invalid={zoneError ? true : undefined} className="max-w-md">
+            <FieldLabel htmlFor={zoneId}>{t("Time zone")}</FieldLabel>
+            <Input
+              id={zoneId}
+              name="hours.timeZone"
+              value={form.timeZone}
+              onChange={(e) => set({ timeZone: e.target.value })}
+              list="hours-time-zones"
+              maxLength={64}
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={zoneError ? true : undefined}
+              aria-describedby={`${zoneId}-hint${zoneError ? ` ${zoneId}-error` : ""}`}
+            />
+            <datalist id="hours-time-zones">
+              {zones.map((z) => (
+                <option key={z} value={z} />
+              ))}
+            </datalist>
+            <FieldDescription id={`${zoneId}-hint`}>
+              {zoneValid ? t("Where the hours are; changes of summer time are followed. Time there now: {0}.", clockIn(lang, now, form.timeZone.trim())) : t("Where the hours are, e.g. Europe/Rome; changes of summer time are followed.")}
+            </FieldDescription>
+            {zoneError ? (
+              <FieldError id={`${zoneId}-error`} role={undefined}>
+                {zoneError}
+              </FieldError>
+            ) : null}
+          </Field>
+          <ul className="flex flex-col divide-y divide-divider" aria-label={t("Weekly hours")}>
+            {DAY_KEYS.map((d, i) => {
+              const ranges = form.weekly[d];
+              const switchId = `hours-open-${d}`;
+              return (
+                <li key={d} data-day={d} className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:gap-6">
+                  <div className="flex min-h-9 items-center gap-3 sm:w-44 sm:shrink-0">
+                    <Switch
+                      id={switchId}
+                      checked={ranges.length > 0}
+                      onCheckedChange={(on) => {
+                        if (on) setDay(d, openingRanges(before.current[d]));
+                        else {
+                          before.current[d] = ranges;
+                          setDay(d, []);
+                        }
+                      }}
+                    />
+                    <Label htmlFor={switchId} className="flex-1">
+                      {names[i]}
+                    </Label>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    {ranges.length ? (
+                      <DayRanges path={`hours.weekly.${d}`} label={names[i]!} ranges={ranges} onChange={(r) => setDay(d, r)} errorAt={errorAt} emptyText={t("Closed all day")} />
+                    ) : (
+                      <p className="text-sm text-muted-foreground sm:pt-2">{t("Closed all day")}</p>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                set(copyMondayToWeekdays(form));
+                announce(t("Monday's hours copied to Tuesday–Friday."));
+              }}
+            >
+              <Copy aria-hidden="true" />
+              {t("Copy Monday's hours to Tuesday–Friday")}
+            </Button>
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -323,7 +320,7 @@ export function SpecialDaysPart({
   const shown = days.map((e, i) => ({ e, i })).filter(({ e }) => !needle || e.note.toLocaleLowerCase(lang).includes(needle) || e.date.includes(needle) || (nextDate(e, today) ? longDate(lang, nextDate(e, today)!).toLocaleLowerCase(lang).includes(needle) : false));
   const setDay = (i: number, patch: Partial<SpecialDayForm>) => set({ exceptions: days.map((e, j) => (j === i ? { ...e, ...patch } : e)) });
   return (
-    <Card aria-labelledby="hours-special-title">
+    <Card>
       <PartHeader
         id="hours-special-title"
         title={t("Special days")}
@@ -331,69 +328,69 @@ export function SpecialDaysPart({
       />
       <CardContent>
         <div className="flex flex-col gap-4">
-        {days.length > 8 ? (
-          <InputGroup icon={<Search />} className="max-w-md">
-            <Input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label={t("Find a special day")} placeholder={t("Find by name or date")} />
-          </InputGroup>
-        ) : null}
-        {past.length ? (
-          <div className="flex flex-col items-start gap-2 rounded-lg bg-muted px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-            <p>{isOne(lang, past.length) ? t("1 special day has passed and no longer applies.") : t("{0} special days have passed and no longer apply.", past.length)}</p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                set({ exceptions: days.filter((e) => !past.includes(e)) });
-                announce(isOne(lang, past.length) ? t("1 past day removed. Save to confirm.") : t("{0} past days removed. Save to confirm.", past.length));
-                addButton.current?.focus();
-              }}
-            >
-              {t("Remove the past days")}
-            </Button>
-          </div>
-        ) : null}
-        {days.length === 0 ? <p className="text-sm text-muted-foreground">{t("No special days.")}</p> : null}
-        {days.length > 0 && shown.length === 0 ? <p className="text-sm text-muted-foreground">{t("No special day matches.")}</p> : null}
-        {shown.length ? (
-          <ul ref={list} className="flex flex-col gap-3" aria-label={t("Special days")}>
-            {shown.map(({ e, i }) => (
-              <SpecialDay
-                key={e.key}
-                day={e}
-                index={i}
-                today={today}
-                errorAt={errorAt}
-                onChange={(patch) => setDay(i, patch)}
-                onRemove={() => {
-                  set({ exceptions: days.filter((_, j) => j !== i) });
-                  announce(t("Special day removed. Save to confirm."));
+          {days.length > 8 ? (
+            <InputGroup icon={<Search />} className="max-w-md">
+              <Input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label={t("Find a special day")} placeholder={t("Find by note or date")} />
+            </InputGroup>
+          ) : null}
+          {past.length ? (
+            <div className="flex flex-col items-start gap-2 rounded-lg bg-muted px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+              <p>{isOne(lang, past.length) ? t("1 special day has passed and no longer applies.") : t("{0} special days have passed and no longer apply.", past.length)}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  set({ exceptions: days.filter((e) => !past.includes(e)) });
+                  announce(isOne(lang, past.length) ? t("1 past day removed. Save to confirm.") : t("{0} past days removed. Save to confirm.", past.length));
                   addButton.current?.focus();
                 }}
-              />
-            ))}
-          </ul>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-3">
-          {days.length < MAX_HOURS_EXCEPTIONS ? (
-            <Button
-              ref={addButton}
-              type="button"
-              variant="outline"
-              onClick={() => {
-                const key = newKey();
-                focusDate.current = key;
-                setFilter("");
-                set({ exceptions: [...days, { key, date: "", yearly: false, ranges: [], note: "" }] });
-              }}
-            >
-              <Plus aria-hidden="true" />
-              {t("Add a special day")}
-            </Button>
-          ) : (
-            <p className="text-sm text-muted-foreground">{t("At most {0} special days.", MAX_HOURS_EXCEPTIONS)}</p>
-          )}
-        </div>
+              >
+                {t("Remove the past days")}
+              </Button>
+            </div>
+          ) : null}
+          {days.length === 0 ? <p className="text-sm text-muted-foreground">{t("No special days.")}</p> : null}
+          {days.length > 0 && shown.length === 0 ? <p className="text-sm text-muted-foreground">{t("No special day matches.")}</p> : null}
+          {shown.length ? (
+            <ul ref={list} className="flex flex-col gap-3" aria-label={t("Special days")}>
+              {shown.map(({ e, i }) => (
+                <SpecialDay
+                  key={e.key}
+                  day={e}
+                  index={i}
+                  today={today}
+                  errorAt={errorAt}
+                  onChange={(patch) => setDay(i, patch)}
+                  onRemove={() => {
+                    set({ exceptions: days.filter((_, j) => j !== i) });
+                    announce(t("Special day removed. Save to confirm."));
+                    addButton.current?.focus();
+                  }}
+                />
+              ))}
+            </ul>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-3">
+            {days.length < MAX_HOURS_EXCEPTIONS ? (
+              <Button
+                ref={addButton}
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  const key = newKey();
+                  focusDate.current = key;
+                  setFilter("");
+                  set({ exceptions: [...days, { key, date: "", yearly: false, ranges: [], note: "" }] });
+                }}
+              >
+                <Plus aria-hidden="true" />
+                {t("Add a special day")}
+              </Button>
+            ) : (
+              <p className="text-sm text-muted-foreground">{t("At most {0} special days.", MAX_HOURS_EXCEPTIONS)}</p>
+            )}
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -502,48 +499,48 @@ export function OutsidePart({ form, set, errorAt }: { form: HoursForm; set: (pat
     ["message", t("Record the request"), t("The request waits in the Inbox, marked as left outside hours. The visitor reads when the team will reply.")],
   ] as const;
   return (
-    <Card aria-labelledby="hours-outside-title">
+    <Card>
       <PartHeader id="hours-outside-title" title={t("When a visitor asks for a person outside these hours")} />
       <CardContent>
         <div className="flex flex-col gap-5">
-        <RadioGroup value={form.outsideHours} onValueChange={(v) => set({ outsideHours: v as HoursForm["outsideHours"] })} aria-labelledby="hours-outside-title">
-          {options.map(([value, title, hint]) => (
-            <div key={value} className="flex items-start gap-3">
-              <RadioGroupItem id={`hours-outside-${value}`} value={value} aria-describedby={`hours-outside-${value}-hint`} className="mt-0.5" />
-              <div className="flex flex-col gap-1">
-                <Label htmlFor={`hours-outside-${value}`}>{title}</Label>
-                <p id={`hours-outside-${value}-hint`} className="text-sm text-muted-foreground">
-                  {hint}
-                </p>
+          <RadioGroup value={form.outsideHours} onValueChange={(v) => set({ outsideHours: v as HoursForm["outsideHours"] })} aria-labelledby="hours-outside-title">
+            {options.map(([value, title, hint]) => (
+              <div key={value} className="flex items-start gap-3">
+                <RadioGroupItem id={`hours-outside-${value}`} value={value} aria-describedby={`hours-outside-${value}-hint`} className="mt-0.5" />
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor={`hours-outside-${value}`}>{title}</Label>
+                  <p id={`hours-outside-${value}-hint`} className="text-sm text-muted-foreground">
+                    {hint}
+                  </p>
+                </div>
               </div>
-            </div>
-          ))}
-        </RadioGroup>
-        {form.outsideHours === "contact" ? (
-          <Field data-invalid={messageError ? true : undefined}>
-            <FieldLabel htmlFor={messageId}>{t("Message outside hours")}</FieldLabel>
-            <Textarea
-              id={messageId}
-              name="hours.message"
-              rows={3}
-              maxLength={1000}
-              dir="auto"
-              value={form.message}
-              onChange={(e) => set({ message: e.target.value })}
-              aria-invalid={messageError ? true : undefined}
-              aria-describedby={`${messageId}-hint${messageError ? ` ${messageId}-error` : ""}`}
-            />
-            <FieldDescription id={`${messageId}-hint`}>
-              {t("Optional. Empty: a built-in text in the visitor's language, saying that nobody is available now and when the team is back. The contacts of the assistant's handoff settings follow it.")}
-              {others.length ? ` ${t("Versions in {0}, set through the API, are kept as they are.", listOf(lang, others.map((c) => languageInSentence(lang, c))))}` : ""}
-            </FieldDescription>
-            {messageError ? (
-              <FieldError id={`${messageId}-error`} role={undefined}>
-                {messageError}
-              </FieldError>
-            ) : null}
-          </Field>
-        ) : null}
+            ))}
+          </RadioGroup>
+          {form.outsideHours === "contact" ? (
+            <Field data-invalid={messageError ? true : undefined}>
+              <FieldLabel htmlFor={messageId}>{t("Message outside hours")}</FieldLabel>
+              <Textarea
+                id={messageId}
+                name="hours.message"
+                rows={3}
+                maxLength={1000}
+                dir="auto"
+                value={form.message}
+                onChange={(e) => set({ message: e.target.value })}
+                aria-invalid={messageError ? true : undefined}
+                aria-describedby={`${messageId}-hint${messageError ? ` ${messageId}-error` : ""}`}
+              />
+              <FieldDescription id={`${messageId}-hint`}>
+                {t("Optional. Empty: a built-in text in the visitor's language, saying that nobody is available now and when the team is back. The contacts of the assistant's handoff settings follow it.")}
+                {others.length ? ` ${t("Versions in {0}, set through the API, are kept as they are.", listOf(lang, others.map((c) => languageInSentence(lang, c))))}` : ""}
+              </FieldDescription>
+              {messageError ? (
+                <FieldError id={`${messageId}-error`} role={undefined}>
+                  {messageError}
+                </FieldError>
+              ) : null}
+            </Field>
+          ) : null}
         </div>
       </CardContent>
     </Card>

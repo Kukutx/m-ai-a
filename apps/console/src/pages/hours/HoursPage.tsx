@@ -24,6 +24,7 @@ import { api, ApiError } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
+import { isOne } from "../../words";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { changed, DAY_KEYS, emptyField, formOf, issuesOf, keepMyChanges, previewOf, revisionOf, saveBody, type DayKey, type HoursForm, type Issue } from "./hoursForm";
 import { HoursPreview } from "./HoursPreview";
@@ -205,7 +206,7 @@ function HoursEditor({ view }: { view: OperatorHoursView }) {
         <form ref={formRef} noValidate onSubmit={submit} className="flex min-w-0 flex-col gap-6 lg:col-span-2" aria-label={t("Operator hours")}>
           {write ? null : <p className="text-sm text-muted-foreground">{t("Your role can see the operator hours but not change them.")}</p>}
           <fieldset disabled={!write} className="flex min-w-0 flex-col gap-6">
-            <Card aria-labelledby="hours-mode-title">
+            <Card>
               <PartHeader id="hours-mode-title" title={t("When requests for a person are answered")} />
               <CardContent>
                 <div className="flex flex-col gap-4">
@@ -264,7 +265,11 @@ function HoursEditor({ view }: { view: OperatorHoursView }) {
                 </Button>
               </div>
               {reloaded ? <p className="text-sm">{t("Reloaded as saved by the other person, with your changes kept. Check them, then save.")}</p> : null}
-              {submitted && issues.length && !save.isPending ? <ErrorNotice error={refusalOf(issues)} labels={labels} /> : null}
+              {submitted && fieldWords.size ? (
+                <p className="text-sm font-medium text-destructive">
+                  {isOne(lang, fieldWords.size) ? t("1 value to correct, marked on the form.") : t("{0} values to correct, marked on the form.", fieldWords.size)}
+                </p>
+              ) : null}
               {refusal ? (
                 changedMeanwhile(refusal) ? (
                   <div className="flex flex-col items-start gap-2">
