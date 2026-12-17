@@ -8,11 +8,11 @@ import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
 import { gap } from "../lib/readiness.js";
 import { onIdentityChange } from "../lib/session.js";
-import { announce, api, ApiError, busy, busySubmit, confirmAction, DeletedMeanwhile, deleteItem, errorNotice, field, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
+import { announce, api, ApiError, busy, busySubmit, confirmAction, DeletedMeanwhile, deleteItem, errorNotice, field, formActions, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
-export const VARIABLES = () => [["{operator}", tx("your name, as visitors see it")]];
-/** «Variables: {operator} your name, as visitors see it.» and the gap before the next sentence (none in Chinese). */
+export const VARIABLES = () => [["{operator}", tx("your name, as people see it")]];
+/** «Variables: {operator} your name, as people see it.» and the gap before the next sentence (none in Chinese). */
 const variables = () => [
   tx("Variables:"),
   gap(),
@@ -21,6 +21,14 @@ const variables = () => [
   gap(),
 ];
 
+/** The Inbox's last address in this tab (its view, channel and open request), kept by the Inbox as it is drawn. */
+export const INBOX_LAST = "m-ai-a-admin-inbox-last";
+/** Where «← Inbox» goes back to: the Inbox's last address in this tab, else the Inbox. Only an Inbox address is followed. */
+export const inboxBack = () => {
+  const last = sessionStorage.getItem(INBOX_LAST) ?? "";
+  return /^#\/inbox(\?[^#]*)?$/.test(last) ? last : "#/inbox";
+};
+
 // The list, read once and kept a minute: the picker opens at once, a change on the page shows at the next opening.
 let cache = null;
 const load = () => {
@@ -28,8 +36,13 @@ const load = () => {
   return cache.list;
 };
 const forget = () => (cache = null);
-// Someone else signs in: the list kept (or still on its way) was the one before's.
-onIdentityChange(forget);
+// Someone else signs in: the list kept (or still on its way) and where the Inbox was are the one before's.
+onIdentityChange(() => {
+  forget();
+  try {
+    sessionStorage.removeItem(INBOX_LAST);
+  } catch {}
+});
 
 /** The console's language and replies for every language first, then the others. */
 const ordered = (list) => [...list].sort((a, b) => Number(!(a.language === null || a.language === LANG)) - Number(!(b.language === null || b.language === LANG)));
@@ -60,8 +73,13 @@ export function quickReplies(input, vars) {
     { class: "qr-pop", hidden: true },
     search,
     list,
+    // A reply that is only «/word», held back (unchosen): a second Send sends it as typed («/servizi» is a path, say).
+    h("p", { class: "qr-again", hidden: true, text: tx("Send again to send it as typed.") }),
     h("div", { class: "qr-foot" }, h("span", { class: "qr-keys", text: tx("↑↓ to choose, Enter to insert, Esc to close") }), h("a", { href: "#/replies", text: tx("Manage") })),
   );
+  const again = picker.querySelector(".qr-again");
+  // What the list says when it shows none: said again to screen readers when a reply is held back.
+  let said = "";
   // On a narrow reply box only the icon shows, so the actions and Send fit on one row.
   const button = h("button", { class: "btn ghost ib-tool", type: "button", "aria-label": tx("Quick replies"), "aria-haspopup": "listbox", "aria-expanded": "false", title: tx("Or type / at the start of the reply") }, icon("actions"), h("span", { class: "ib-tool-text", text: tx("Quick replies") }));
 
@@ -78,22 +96,17 @@ export function quickReplies(input, vars) {
     try {
       all = await load();
     } catch (err) {
-      list.replaceChildren(notice(tx("The quick replies could not be loaded."), true));
-      return;
+      said = tx("The quick replies could not be loaded.");
+      list.replaceChildren(notice(said, true));
+      return 0;
     }
     const query = q.trim().toLowerCase();
     shown = ordered(all).filter((r) => matches(r, query)).slice(0, 50);
     if (!shown.length) {
-      list.replaceChildren(
-        h(
-          "div",
-          { class: "qr-empty" },
-          all.length ? tx("No quick reply matches.") : tx("No quick replies yet."),
-          " ",
-          h("a", { href: "#/replies", text: all.length ? tx("Manage") : tx("Add some") }),
-        ),
-      );
-      return;
+      said = all.length ? tx("No quick reply matches.") : tx("No quick replies yet.");
+      // «Manage» is already at the foot; with none yet, a way to add some.
+      list.replaceChildren(h("div", { class: "qr-empty" }, said, ...(all.length ? [] : [" ", h("a", { href: "#/replies", text: tx("Add some") })])));
+      return 0;
     }
     list.replaceChildren(
       ...shown.map((r, i) =>
@@ -106,8 +119,9 @@ export function quickReplies(input, vars) {
       ),
     );
     select(0);
+    return shown.length;
   };
-  const show = (slash) => {
+  const show = (slash, query = slash ? (slashQuery() ?? "") : "") => {
     open = true;
     fromSlash = slash;
     picker.hidden = false;
@@ -118,12 +132,13 @@ export function quickReplies(input, vars) {
       search.value = "";
       search.focus();
     }
-    draw(slash ? slashQuery() ?? "" : "");
+    return draw(query);
   };
   const hide = (focus = true) => {
     if (!open) return;
     open = false;
     picker.hidden = true;
+    again.hidden = true;
     button.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
     search.removeAttribute("aria-activedescendant");
@@ -183,7 +198,29 @@ export function quickReplies(input, vars) {
     if (!picker.isConnected) return document.removeEventListener("pointerdown", away);
     if (open && !picker.contains(e.target) && e.target !== button && e.target !== input) hide(false);
   });
-  return { button, picker };
+  /**
+   * A reply that is only «/word» asks for a quick reply: never sent as typed, or the person would get «/word». The list
+   * shows the ones that match it, or that none does. True when held back.
+   */
+  let held = null;
+  input.addEventListener("input", () => {
+    held = null;
+    again.hidden = true;
+  });
+  const unchosen = () => {
+    const text = input.value.trim();
+    const word = /^\/(\S{0,40})$/.exec(text);
+    // Held back once already, unchanged: sent as typed.
+    if (!word || held === text) return ((held = null), false);
+    held = text;
+    input.focus();
+    (open && fromSlash ? draw(word[1]) : show(true, word[1])).then((n) => {
+      again.hidden = !open;
+      announce(`${n ? tx("↑↓ to choose, Enter to insert, Esc to close") : said} ${tx("Send again to send it as typed.")}`);
+    });
+    return true;
+  };
+  return { button, picker, unchosen };
 }
 
 // ------------------------------------------------------------------ the page
@@ -236,7 +273,8 @@ function replyForm(r, onSaved) {
     keyOnly ? null : h("label", { class: "check" }, personal, tx("Only for me")),
     teamAllowed ? null : h("span", { class: "hint", text: tx("Replies for the whole team are added by admins.") }),
     out,
-    h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: r ? tx("Save") : tx("Add") })),
+    // «Cancel» beside it, as in the other dialogs: it closes the dialog (asking first about what was typed), as Esc does.
+    formActions(h("button", { class: "btn primary", type: "submit", text: r ? tx("Save") : tx("Add") })),
   );
   // Closed with changes typed and not saved, the dialog asks first, as the other forms do.
   const saved = guardUnsaved(form);
@@ -273,8 +311,8 @@ function greetingCard(g) {
           }
         }),
     },
-    h("label", { class: "check" }, enabled, tx("Greet the visitor when someone takes a request over")),
-    h("p", { class: "muted small", style: "margin:0" }, tx("Sent as that person, in the visitor's language, for example:"), " ", h("q", { dir: "auto", text: shown })),
+    h("label", { class: "check" }, enabled, tx("Greet the person when someone takes a request over")),
+    h("p", { class: "muted small", style: "margin:0" }, tx("Sent in the name of whoever takes it over, in the person's language, for example:"), " ", h("q", { dir: "auto", text: shown })),
     h(
       "details",
       {},
@@ -383,6 +421,9 @@ export async function replies(main) {
     });
   main.append(
     ...present(
+    // A page of its own, not a dialog (1.0.54): a list to order and edit, and the greeting. The way back to the Inbox,
+    // where it is opened from, is at hand.
+    h("a", { class: "btn ghost rp-back", href: inboxBack(), text: `← ${tx("Inbox")}` }),
     h(
       "div",
       { class: "row", style: "justify-content:space-between;margin-bottom:16px" },
