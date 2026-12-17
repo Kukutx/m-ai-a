@@ -923,10 +923,20 @@ let rowMenus = 0;
  * `items`: { label, run, danger }, null ones left out; `run` gets the «⋯» button. Null when no item is left.
  */
 export function rowMenu(label, items) {
+  return menuButton(label, items);
+}
+
+/**
+ * The same menu behind a button with a text (`text`, e.g. «Export»), else behind «⋯» named `label`. `head`: a line at the
+ * menu's top that says what its items share (read with the menu's name, `label`).
+ */
+export function menuButton(label, items, { text = null, head = null } = {}) {
   const list = items.filter(Boolean);
   if (!list.length) return null;
   const id = `row-menu-${++rowMenus}`;
-  const trigger = h("button", { class: "btn icon-btn row-more", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": label, title: label }, icon("more"));
+  const trigger = text
+    ? h("button", { class: "btn menu-btn", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", text })
+    : h("button", { class: "btn icon-btn row-more", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": label, title: label }, icon("more"));
   const entries = list.map((it) => h("button", { class: `row-menu-item${it.danger ? " danger" : ""}`, type: "button", role: "menuitem", tabindex: "-1", text: it.label, onclick: () => {
     trigger.focus();
     menu.hidePopover();
@@ -935,7 +945,7 @@ export function rowMenu(label, items) {
   // A line before the first risky item, when safer ones come before it.
   const firstDanger = list.findIndex((it) => it.danger);
   const kids = entries.flatMap((el, i) => (i > 0 && i === firstDanger ? [h("div", { class: "row-menu-sep", role: "separator" }), el] : [el]));
-  const menu = h("div", { class: "row-menu", id, role: "menu", popover: "auto", "aria-label": label }, kids);
+  const menu = h("div", { class: "row-menu", id, role: "menu", popover: "auto", "aria-label": label }, head ? h("div", { class: "row-menu-head", "aria-hidden": "true", text: head }) : null, kids);
   // Without scrolling: a scroll closes the menu (below).
   const move = (to) => entries[(to + entries.length) % entries.length].focus({ preventScroll: true });
   const at = () => entries.indexOf(document.activeElement);
@@ -982,7 +992,7 @@ export function rowMenu(label, items) {
       close();
     }
   });
-  return h("span", { class: "row-more-box" }, trigger, menu);
+  return h("span", { class: "menu-box" }, trigger, menu);
 }
 
 /**

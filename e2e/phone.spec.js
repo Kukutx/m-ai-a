@@ -22,6 +22,31 @@ test("uses the menu drawer on a phone", async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
+test("Conversations on a phone: the filters and the formats behind a button each, the list on the first screen", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "conversations");
+  const filters = page.getByRole("button", { name: /^Filters/ });
+  const period = page.getByRole("combobox", { name: "Last activity" });
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await expect(period).toBeHidden();
+  await expect(page.getByRole("group", { name: "Export the last 30 days:" })).toBeHidden();
+  // The list's card starts in the upper half of the screen.
+  const top = await page.locator("section.page:not(.pending) .card").first().evaluate((el) => el.getBoundingClientRect().top / innerHeight);
+  expect(top).toBeLessThan(0.45);
+  await filters.click();
+  await expect(filters).toHaveAttribute("aria-expanded", "true");
+  await period.selectOption("7");
+  await expect(filters).toHaveText("Filters (1)");
+  const exporter = page.getByRole("button", { name: "Export", exact: true });
+  await exporter.click();
+  await expect(page.getByRole("menu").getByRole("menuitem", { name: "CSV" })).toBeFocused();
+  await expect(page.getByRole("menu").getByRole("menuitem", { name: /^NDJSON/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(exporter).toBeFocused();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
 test("the full-screen chat covers accessibility and cookie buttons, and closes from its own button", async ({ page }) => {
   await page.goto(`/demo?widget=${seed().widgetId}`);
   const launcher = page.getByRole("button", { name: "Virtual assistant" });

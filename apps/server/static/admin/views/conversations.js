@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, tx } from "../lib/i18n.js";
-import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
+import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, menuButton, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -103,7 +103,7 @@ export async function conversations(main) {
         // A person on a channel by name and number (to those who may reply), not by the conversation's inner id.
         c.channel
           ? h("div", { class: "small muted ellipsis", dir: "auto", text: personText(c.channel) })
-          : h("div", { class: "small muted ellipsis", title: c.subjectId, dir: "ltr" }, `${SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind} · `, h("span", { class: "mono", text: c.subjectId })),
+          : h("div", { class: "small muted ellipsis", title: c.subjectId, dir: "ltr" }, SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind, h("span", { class: "cv-id" }, " · ", h("span", { class: "mono", text: c.subjectId }))),
       ),
       h("td", { "data-label": tx("Channel") }, fromText(src, c) ? h("span", { class: "row", style: "gap:6px;flex-wrap:nowrap" }, siteDot(c.widgetId), h("span", { class: "small", dir: "auto", text: fromText(src, c) })) : null),
       h("td", { "data-label": tx("Messages"), text: fmtNumber(c.messageCount) }),
@@ -150,22 +150,48 @@ export async function conversations(main) {
   };
   more.onclick = safely(load);
   const exportBusy = (fn) => (e) => busy(e.currentTarget, () => fn().catch((err) => showError(err.status !== undefined ? errorText(err) : err.message)));
+  const exportNdjson = () => download("/conversations/export?days=30", "conversations.ndjson");
+  // On a phone (admin.css), as in the Inbox: the search, then «Filters» with the channel, the assistant and the period
+  // inside (it says how many are on), and one «Export» with the formats inside; the list starts on the first screen.
+  // Wider screens keep everything on the toolbar's row.
+  const filtersBox = h(
+    "div",
+    { class: "cv-filters", id: "cv-filters" },
+    ...sourceSelects(src, f, go, { channels: true }),
+    period,
+    f.query ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "" }) }) : null,
+  );
+  const filtersOn = () => [f.site, f.assistant, period.value].filter(Boolean).length;
+  const filtersButton = h("button", {
+    class: "btn cv-filters-btn",
+    type: "button",
+    "aria-expanded": "false",
+    "aria-controls": "cv-filters",
+    onclick: (e) => e.currentTarget.setAttribute("aria-expanded", String(filtersBox.classList.toggle("open"))),
+  });
+  const filtersLabel = () => {
+    const n = filtersOn();
+    filtersButton.textContent = n ? tx("Filters ({0})", fmtNumber(n)) : tx("Filters");
+    filtersButton.classList.toggle("on", n > 0);
+  };
+  filtersLabel();
+  period.addEventListener("change", filtersLabel);
+  const canExport = allowed("conversations:export");
   main.append(
     h(
       "div",
-      { class: "row toolbar", style: "margin-bottom:12px" },
+      { class: "row toolbar cv-toolbar", style: "margin-bottom:12px" },
       search,
-      ...sourceSelects(src, f, go, { channels: true }),
-      period,
-      f.query ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "" }) }) : null,
+      filtersButton,
+      filtersBox,
       status,
-      allowed("conversations:export")
+      canExport
         ? [
-            h("span", { style: "flex:1" }),
+            h("span", { class: "cv-gap", style: "flex:1" }),
             // One short group, so it stays on the filters' row: the formats named, the period said once.
             h(
               "span",
-              { class: "row", role: "group", "aria-labelledby": "cv-export-label", style: "gap:6px;flex-wrap:nowrap;white-space:nowrap" },
+              { class: "row cv-export", role: "group", "aria-labelledby": "cv-export-label", style: "gap:6px;flex-wrap:nowrap;white-space:nowrap" },
               h("span", { id: "cv-export-label", class: "small muted", text: tx("Export the last 30 days:") }),
               h("button", { class: "btn", type: "button", text: "CSV", onclick: exportBusy(exportCsv) }),
               h("button", {
@@ -173,8 +199,20 @@ export async function conversations(main) {
                 type: "button",
                 title: tx("One JSON object per line, with every message: for developers and data requests."),
                 text: "NDJSON",
-                onclick: exportBusy(() => download("/conversations/export?days=30", "conversations.ndjson")),
+                onclick: exportBusy(exportNdjson),
               }),
+            ),
+            h(
+              "span",
+              { class: "cv-export-menu" },
+              menuButton(
+                tx("Export the last 30 days:").replace(/:$/, ""),
+                [
+                  { label: "CSV", run: (b) => exportBusy(exportCsv)({ currentTarget: b }) },
+                  { label: `NDJSON · ${tx("for developers and data requests")}`, run: (b) => exportBusy(exportNdjson)({ currentTarget: b }) },
+                ],
+                { text: tx("Export"), head: tx("Export the last 30 days:") },
+              ),
             ),
           ]
         : null,
@@ -232,7 +270,10 @@ async function transcript(c) {
       return out;
     };
     body.replaceChildren(
-      c.channel ? h("p", { class: "small muted", dir: "auto", text: personText(c.channel) }) : "",
+      // Who asked: a person on a channel by name; else signed in or anonymous with the inner id, which the list on a phone leaves out.
+      c.channel
+        ? h("p", { class: "small muted", dir: "auto", text: personText(c.channel) })
+        : h("p", { class: "small muted", dir: "ltr" }, `${SUBJECT_KINDS[c.subjectKind] ?? c.subjectKind} · `, h("span", { class: "mono", text: c.subjectId })),
       wait
         ? h(
             "p",
