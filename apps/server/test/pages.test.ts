@@ -315,7 +315,7 @@ class Opener implements ChatModel {
     if (!results.length && can && urls.length) {
       for (const [i, url] of urls.entries()) yield { type: "tool_call", call: { id: `tu_${i}`, name: "open_page", input: { url } } };
     } else {
-      const said = results.map((r) => (r.content.includes("<source ") ? "OPENED" : /at most 3/.test(r.content) ? "LIMIT" : r.content === NOT_A_PAGE ? "REFUSED" : "OTHER"));
+      const said = results.map((r) => (r.content.includes("<source ") ? "OPENED" : /at most 3/.test(r.content) ? "LIMIT" : r.content.includes(NOT_A_PAGE) ? "REFUSED" : "OTHER"));
       yield { type: "text", text: said.join(",") || "NONE" };
     }
     yield { type: "usage", inputTokens: 1, outputTokens: 1 };
