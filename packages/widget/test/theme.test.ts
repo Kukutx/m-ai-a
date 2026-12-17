@@ -557,6 +557,34 @@ describe("fonts and text size (1.0.49)", () => {
     expect(css.lastIndexOf(`--ga-font:${SYSTEM_FONT}`)).toBeGreaterThan(css.indexOf('--ga-font:"Titillium Web"'));
   });
 
+  it("uses :has() only under @supports: older browsers (Firefox ESR 115, Safari 15) drop a whole rule they cannot read", async () => {
+    const { readFileSync } = await import("node:fs");
+    /** The CSS with every @supports selector(:has(…)) block taken out, braces balanced. */
+    const outside = (text: string) => {
+      const css = text.replace(/\/\*[\s\S]*?\*\//g, "");
+      let out = "";
+      for (let i = 0; i < css.length; ) {
+        const at = css.indexOf("@supports selector(:has(", i);
+        if (at < 0) return out + css.slice(i);
+        out += css.slice(i, at);
+        let depth = 0;
+        let j = css.indexOf("{", at);
+        for (; j < css.length; j++) if (css[j] === "{") depth++;
+        else if (css[j] === "}" && --depth === 0) break;
+        i = j + 1;
+      }
+      return out;
+    };
+    expect(STYLES).toContain("@supports selector(:has(a)){");
+    expect(outside(STYLES)).not.toContain(":has(");
+    for (const file of ["launcher-look.ts", "loader.ts"]) {
+      const src = readFileSync(`${process.cwd()}/src/${file}`, "utf8");
+      expect(outside(src), file).not.toContain(":has(");
+    }
+    // The earlier answers' buttons stay hidden until hover in every browser: main's rule is whole.
+    expect(STYLES).toContain(":host([data-ga-meta-show=hover]) .ga-msg:not(:last-child)>.ga-actions{opacity:0;");
+  });
+
   it("gives every text size of the chat the scale: no fixed font size is left", () => {
     // Fixed on purpose: the unread count in its 20px dot on the button, and the minimum that stops phones zooming in.
     const allowed = ["font:700 12px/20px system-ui,sans-serif", "font-size:max(16px,1em)"];
