@@ -258,7 +258,6 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["examples/php/m_ai_a.php", "function ea_widget(array $cfg, string $src, ?string $nonce = null): void", "PHP helper under the name before 1.0.45 (alias)"],
   ["examples/php/m_ai_a.php", "ga_widget($cfg, $src, $nonce);", "the old PHP helper calls the new one"],
   ["apps/server/static/admin/lib/auth.js", 'key?.startsWith("ga_cs_")', "the console's sign-out ends a console session"],
-  ["apps/server/static/admin/theme.js", '"embed-assistant-admin-"', "console keys in the browser before 1.0.45, moved to m-ai-a-admin- (alias)"],
   ["apps/server/static/admin/lib/ui.js", '"m-ai-a-admin-key"', "console sign-in in the browser"],
   ["apps/server/static/admin/lib/ui.js", '"m-ai-a-admin-theme"', "console theme in the browser"],
   ["apps/server/static/admin/lib/i18n.js", '"m-ai-a-admin-lang"', "console language in the browser"],
