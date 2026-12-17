@@ -304,7 +304,7 @@ describe.skipIf(!DB)("usage ledger (postgres)", () => {
     const results = await Promise.all(visitors.map(async (v) => v.answer(await v.ask(await v.conversation()))));
     expect(results.every((r) => r.answerMode === "model")).toBe(true);
     expect(await ledger(w.id)).toEqual({ inputTokens: 480, outputTokens: 120, runs: 6 });
-    // In the database: 40 runs whose tokens are written at once, each in a transaction that waits a moment. Since 1.0.55
+    // In the database: 40 runs whose tokens are written at once, each in a transaction that waits a moment. Since 1.0.54
     // a run's own tokens are its figure only: the ledger counts the answers, and the tokens come as usage events.
     const w2 = await widget("metered");
     const conv = newId("conv");
@@ -496,7 +496,7 @@ describe.skipIf(!DB)("migration 052: the ledger from the runs already stored (po
       FROM runs GROUP BY 1, 2 ORDER BY 1, 2`;
     expect(fromRuns.map((r) => [r.widget_id, r.day, Number(r.inp), Number(r.out), r.runs])).toEqual(got);
 
-    // From now on (1.0.55, migration 075) a new run adds one answer; its tokens arrive as usage events, not from the run.
+    // From now on (1.0.54, migration 075) a new run adds one answer; its tokens arrive as usage events, not from the run.
     await run(w2, "2026-12-01T14:00:00Z", null, null);
     await sql`UPDATE runs SET input_tokens = 9, output_tokens = 1 WHERE id = ${`run_${n - 1}`}`;
     const [after] = await sql<{ input_tokens: string; output_tokens: string; runs: number }[]>`

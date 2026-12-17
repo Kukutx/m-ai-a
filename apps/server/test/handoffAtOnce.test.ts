@@ -20,6 +20,7 @@ import { asksForPerson, onlyAsksForPerson } from "../src/runs/personRequest.js";
 import { noteFailover, noteHelperUsage } from "../src/runs/timings.js";
 import { HANDOFF_TOOL } from "../src/runs/tools.js";
 import { createServices } from "../src/services.js";
+import { spend } from "./fixtures/usage.js";
 
 /** Every knowledge search of a run, whoever starts it (the turn's search, a follow-up's, the model's own). */
 const searched = vi.hoisted(() => [] as string[]);
@@ -443,6 +444,7 @@ describe.skipIf(!DB)("handing a request for a person over at once (postgres)", (
     await sql`INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind) VALUES (${spentConv}, ${tenantId}, ${sites.main!.assistantId}, ${w.id}, 'anon:x', 'anonymous')`;
     await sql`INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, status, model_alias, assistant_version, input_tokens, output_tokens)
               VALUES (${newId("run")}, ${tenantId}, ${spentConv}, ${w.id}, 'msg_x', 'completed', 'standard', 1, 100, 50)`;
+    await spend(sql, { tenantId, widgetId: w.id, input: 100, output: 50 });
     sites.spent = { assistantId: sites.main!.assistantId, widgetId: w.id };
     const spentToken = await session("spent");
     const budget = await counting(async () => ask(spentToken, await conversation(spentToken), "operatore per favore"));

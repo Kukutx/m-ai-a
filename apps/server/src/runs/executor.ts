@@ -49,7 +49,8 @@ import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
 import { answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage, type FailureCode } from "../i18n/messages.js";
 import { helperTotals, newTimings, timedReranker, timeInto, withRunTimings, type RunTimings } from "./timings.js";
 import { maskSecrets } from "../lib/secrets.js";
-import { settleUsage, withUsageScope } from "../lib/usageEvents.js";
+import { settleUsage, withUsageScope, type UsageEvent } from "../lib/usageEvents.js";
+import { meterUsage } from "../insights/usageMeter.js";
 import { unansweredAnswer } from "../insights/unanswered.js";
 
 export interface RunSubject {
@@ -293,7 +294,13 @@ export class RunExecutor {
       () => {
         const timings = newTimings();
         // Every model call, search and embedding of the run is metered as the run's (lib/usageEvents.ts).
-        const scope = { tenantId: job.tenantId, assistantId: job.assistant.id, widgetId: job.widgetId, runId: job.runId };
+        const scope = {
+          tenantId: job.tenantId,
+          assistantId: job.assistant.id,
+          widgetId: job.widgetId,
+          runId: job.runId,
+          sink: (events: UsageEvent[]) => meterUsage(this.sql, this.log, events),
+        };
         return withRunTimings(timings, () => withUsageScope(scope, () => this.execute(job, controller, timings)));
       },
     )
@@ -620,9 +627,9 @@ export class RunExecutor {
         answered = true;
         // No model was asked (answerMode null): the client's start screen stays as it is.
         await send("message.completed", { message: answer, answerMode: null });
-        stopHeartbeat();
         // Its use is in the ledger before the run is stored as ended (the next question's budget reads it).
         await settleUsage();
+        stopHeartbeat();
         this.finishTimings(job, timings, builtin, firstTokenMs, started);
         // Only the summary written for the team, if any, used tokens (none for an offer). A request for a person is no
         // question without an answer; an offer alone is no answer either (offer_only: Insights leave it out).
@@ -1075,9 +1082,9 @@ export class RunExecutor {
         }
       }
 
-      stopHeartbeat();
       // Its use is in the ledger before the run is stored as ended (the next question's budget reads it).
       await settleUsage();
+      stopHeartbeat();
       this.finishTimings(job, timings, builtin, firstTokenMs, started);
       // Every model call of the run counts: the answer and its helper calls (budget, usage, cost).
       const total = withHelpers(usage, timings);
@@ -1121,10 +1128,10 @@ export class RunExecutor {
       metrics.tokens.inc({ direction: "output", deployment: deploymentId ?? "none" }, usage.outputTokens);
       if (firstTokenMs !== null) metrics.ttft.observe(firstTokenMs, { deployment: deploymentId ?? "none" });
     } catch (err) {
-      stopHeartbeat();
-      if (flushTimer) clearTimeout(flushTimer);
       // Its use is in the ledger before the run is stored as ended (the next question's budget reads it).
       await settleUsage();
+      stopHeartbeat();
+      if (flushTimer) clearTimeout(flushTimer);
       this.finishTimings(job, timings, builtin, firstTokenMs, started);
       let takenOver = err instanceof RunTakenOver ? err : signal.aborted && signal.reason instanceof RunTakenOver ? signal.reason : null;
       // Cut off by a pause: an administrator's act, so stopped (cancelled, with its own code), not failed.

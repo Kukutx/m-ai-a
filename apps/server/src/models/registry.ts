@@ -433,6 +433,10 @@ export interface ModelUsage extends TokenUsage {
   helper: boolean;
   /** A web search (the official-sites search), with how many searches the provider made. */
   webSearch?: { searches: number };
+  /** An embedding request: the tokens turned into vectors (no input or output tokens then). */
+  embedTokens?: number;
+  /** A rerank request: the documents ranked. */
+  rerankDocuments?: number;
 }
 
 /** A helper call (complete()): one prompt, a short text back. */
@@ -537,6 +541,9 @@ export class ModelRegistry {
   private readonly limits = new Map<string, number>();
   readonly embeddings: EmbeddingModel | null;
   readonly reranker: Reranker | null;
+  /** The search models as configured; `embeddings` and `reranker` are them, metered. */
+  private readonly rawEmbeddings: EmbeddingModel | null = null;
+  private readonly rawReranker: Reranker | null = null;
   readonly helperTimeouts: HelperTimeouts;
   readonly minSimilarity: number;
   readonly quotesMinRelevance: number;
@@ -563,9 +570,12 @@ export class ModelRegistry {
       for (const id of ids) if (!this.deployments.has(id)) throw new Error(`alias ${alias} references unknown deployment ${id}`);
     }
     const e = file.embeddings;
-    this.embeddings = e ? new OpenAICompatibleEmbeddings({ id: e.id, baseUrl: e.baseUrl, model: e.model, apiKey: e.apiKey, batchSize: e.batchSize, privateOverride: e.private, region: e.region }) : null;
+    this.rawEmbeddings = e ? new OpenAICompatibleEmbeddings({ id: e.id, baseUrl: e.baseUrl, model: e.model, apiKey: e.apiKey, batchSize: e.batchSize, privateOverride: e.private, region: e.region }) : null;
     const r = file.rerank;
-    this.reranker = r ? new HttpReranker({ id: r.id, baseUrl: r.baseUrl, model: r.model, apiKey: r.apiKey, privateOverride: r.private, region: r.region }) : null;
+    this.rawReranker = r ? new HttpReranker({ id: r.id, baseUrl: r.baseUrl, model: r.model, apiKey: r.apiKey, privateOverride: r.private, region: r.region }) : null;
+    // Metered: on the registry itself, the tenant comes from the scope the call runs in (forTenant binds its own).
+    this.embeddings = this.rawEmbeddings && this.meteredEmbeddings(this.rawEmbeddings, null);
+    this.reranker = this.rawReranker && this.meteredReranker(this.rawReranker, null);
   }
 
   /** Who is told the tokens of every model call, answers and helper calls, on any view (the usage meter). */
@@ -585,7 +595,48 @@ export class ModelRegistry {
    * shares all state with this registry.
    */
   forTenant(tenantId: string): ModelRegistry {
-    return Object.create(this.root, { tenantId: { value: tenantId } }) as ModelRegistry;
+    const root = this.root;
+    return Object.create(root, {
+      tenantId: { value: tenantId },
+      // The search models, metered as this tenant's.
+      embeddings: { value: root.rawEmbeddings && root.meteredEmbeddings(root.rawEmbeddings, tenantId) },
+      reranker: { value: root.rawReranker && root.meteredReranker(root.rawReranker, tenantId) },
+    }) as ModelRegistry;
+  }
+
+  /** The embedding model, telling the usage listener the tokens of each request it answered. */
+  private meteredEmbeddings(m: EmbeddingModel, tenantId: string | null): EmbeddingModel {
+    const root = this.root;
+    return {
+      id: m.id,
+      model: m.model,
+      baseUrl: m.baseUrl,
+      privateOverride: m.privateOverride,
+      region: m.region,
+      batchSize: m.batchSize,
+      embed: (texts, signal, onUsage) =>
+        m.embed(texts, signal, (tokens) => {
+          root.usageListener?.({ deployment: m.id, tenantId, inputTokens: 0, outputTokens: 0, helper: false, embedTokens: tokens });
+          onUsage?.(tokens);
+        }),
+    };
+  }
+
+  /** The reranker, telling the usage listener the documents each request ranked. */
+  private meteredReranker(m: Reranker, tenantId: string | null): Reranker {
+    const root = this.root;
+    return {
+      id: m.id,
+      model: m.model,
+      baseUrl: m.baseUrl,
+      privateOverride: m.privateOverride,
+      region: m.region,
+      rerank: (query, documents, topN, signal, onUsage) =>
+        m.rerank(query, documents, topN, signal, (n) => {
+          root.usageListener?.({ deployment: m.id, tenantId, inputTokens: 0, outputTokens: 0, helper: false, rerankDocuments: n });
+          onUsage?.(n);
+        }),
+    };
   }
 
   /**

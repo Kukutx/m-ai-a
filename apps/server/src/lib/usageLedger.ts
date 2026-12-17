@@ -1,6 +1,6 @@
 /**
  * The usage ledger (migration 052): use and answers per tenant, widget and UTC day (the day each answer started),
- * kept when conversations are deleted. Since 1.0.55 (migration 075) it is the rollup of the usage events
+ * kept when conversations are deleted. Since 1.0.54 (migration 075) it is the rollup of the usage events
  * (lib/usageEvents.ts), kept by a trigger in the same statement as each insert; a trigger on `runs` counts the answers.
  * Use that belongs to no widget (model calls outside answers, ingestion) is under widget ''. The daily token budget
  * and the usage totals read it. It holds no text, no conversation and no visitor.

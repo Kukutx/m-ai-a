@@ -20,7 +20,7 @@ import { loadModelsFile, ModelRegistry } from "./models/registry.js";
 import { RunEventBus } from "./runs/events.js";
 import { RunExecutor } from "./runs/executor.js";
 import { noteFailover, noteHelperUsage } from "./runs/timings.js";
-import { usageMeter } from "./insights/usageMeter.js";
+import { ingesting, usageMeter } from "./insights/usageMeter.js";
 import { maskSecrets } from "./lib/secrets.js";
 import { setFetchUserAgent } from "./knowledge/safeFetch.js";
 import { ChannelService } from "./channels/core.js";
@@ -134,7 +134,7 @@ export function createServices(
     secretsKey,
     passwords: overrides.passwords ?? new PasswordHasher(),
     mailer: overrides.mailer ?? createMailer(cfg),
-    ingest: { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS, secretsKey, apiPageDelayMs: cfg.API_SOURCE_PAGE_DELAY_MS },
+    ingest: { sql, log, embeddings: models.embeddings && ingesting(models.embeddings), allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS, secretsKey, apiPageDelayMs: cfg.API_SOURCE_PAGE_DELAY_MS },
     ...(overrides.officialReader ? { officialReader: overrides.officialReader } : {}),
   };
   // Asks questions and posts messages through the same functions as the widget's routes.

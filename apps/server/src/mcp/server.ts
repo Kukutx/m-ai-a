@@ -21,6 +21,7 @@ import { metrics } from "../lib/metrics.js";
 import { originOnly } from "../lib/addresses.js";
 import { retrieve } from "../knowledge/retrieve.js";
 import { answerOnce } from "../runs/answer.js";
+import { withUsageScope } from "../lib/usageEvents.js";
 import {
   decodeHeaderValue,
   ERR,
@@ -151,7 +152,9 @@ const TOOLS: ServerTool[] = [
       // Answers cost model tokens: cap them per key per day on top of the per-minute call limit.
       await s.limiter.hit(`mcp:ask:${key.id}`, ASK_PER_DAY, 86_400);
       // Same guardrails, retrieval and knowledge search as the widget; no side-effecting tools.
-      const r = await answerOnce({ sql: s.sql, models: s.models, log: s.log, ...(s.officialReader ? { officialReader: s.officialReader } : {}) }, { tenantId: key.tenant_id, assistant: a, question, access: key.access, signal });
+      const r = await withUsageScope({ source: "mcp" }, () =>
+        answerOnce({ sql: s.sql, models: s.models, log: s.log, ...(s.officialReader ? { officialReader: s.officialReader } : {}) }, { tenantId: key.tenant_id, assistant: a, question, access: key.access, signal }),
+      );
       if (r.deploymentId) {
         metrics.tokens.inc({ direction: "input", deployment: r.deploymentId }, r.usage.inputTokens);
         metrics.tokens.inc({ direction: "output", deployment: r.deploymentId }, r.usage.outputTokens);

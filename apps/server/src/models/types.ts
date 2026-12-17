@@ -221,8 +221,11 @@ export interface EmbeddingModel {
   readonly region?: Region | undefined;
   /** Texts sent in one request (EMBEDDINGS_BATCH_SIZE); unset: 64. Many texts embedded this many at a time keep what each request made when another fails. */
   readonly batchSize?: number | undefined;
-  /** One vector per text, in their order; throws when a request fails or answers another count. */
-  embed(texts: string[], signal?: AbortSignal): Promise<number[][]>;
+  /**
+   * One vector per text, in their order; throws when a request fails or answers another count. `onUsage` is told the
+   * tokens of each request the API answered (as it says them, else estimated).
+   */
+  embed(texts: string[], signal?: AbortSignal, onUsage?: (tokens: number) => void): Promise<number[][]>;
 }
 
 /** Provider failure. `retryable` errors may fail over to the next deployment if no text was emitted yet. */
