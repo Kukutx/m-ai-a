@@ -146,6 +146,16 @@ describe("reading an article from Normattiva", () => {
     expect(f.calls.some((c) => c.url === page)).toBe(true);
   });
 
+  it("reads a decree of the President of the Council of Ministers from its page too: the API refuses its address", async () => {
+    const dpcm = "urn:nir:presidente.consiglio.ministri:decreto:2014-11-10;194~art1";
+    const page = `https://www.normattiva.it/uri-res/N2Ls?${dpcm}!vig=${TODAY}`;
+    SEARCH["DECRETO DEL PRESIDENTE DEL CONSIGLIO DEI MINISTRI:194:2014"] = searchFor("DECRETO DEL PRESIDENTE DEL CONSIGLIO DEI MINISTRI", 194, "2014-11-10");
+    const f = fakeNormattiva({ pages: { [page]: fx("page-l241-1990-art3.html").replace(/Art\. 3/g, "Art. 1").replace(/id="art_3"/g, 'id="art_1"') } });
+    await provider(f).read(ask(dpcm), { today: TODAY });
+    expect(f.calls.some((c) => c.url.endsWith("/dettaglio-atto-urn"))).toBe(false);
+    expect(f.calls.some((c) => c.url === page)).toBe(true);
+  });
+
   it("says an act that is not in Normattiva is not found, and refuses what is not an act's number", async () => {
     const p = provider(fakeNormattiva());
     expect(await p.read({ act: { kind: "legge", number: "999", year: 1990 }, article: "1", annex: null, commi: [] }, { today: TODAY })).toMatchObject({ ok: false, outcome: "not_found" });

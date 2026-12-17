@@ -52,6 +52,9 @@ export const NORMATTIVA_LIMITS = {
   localFileBytes: 64 * 1024 * 1024,
 } as const;
 
+/** Kinds of act whose URNs the article API refuses (400), checked on 17 December 2026: DPR 445/2000, DPCM 194/2014. */
+const API_REFUSES = new Set<NormattivaKind>(["dpr", "dpcm"]);
+
 // ---------------------------------------------------------------------------------------------------------------
 // Names, URNs, links
 
@@ -572,8 +575,9 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
     }
     let lastFailure = "Normattiva did not answer";
     // 2. The API.
-    // The API refuses the URNs of decrees of the President (400, «urn non valido»): their page is read at once.
-    if (kind !== "dpr" && Date.now() >= apiPausedUntil) {
+    // The API refuses the URNs of decrees of the President of the Republic and of the President of the Council of
+    // Ministers (400, «urn assente o non valido»): their page is read at once.
+    if (!API_REFUSES.has(kind) && Date.now() >= apiPausedUntil) {
       const r = await call({ url: `${NORMATTIVA_API}/atto/dettaglio-atto-urn`, method: "POST", body: { urn: `${urn}~art${urnArticle(req.article)}` }, maxBytes: NORMATTIVA_LIMITS.apiBytes, signal: opts.signal });
       if (r.status === 200) {
         let parsed: unknown = null;
