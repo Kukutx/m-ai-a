@@ -288,7 +288,10 @@ for (const width of [1024, 768])
         const trigger = cell.getByRole("button", { name: /^More actions for/ });
         await expect(trigger).toHaveCount(1);
         await trigger.click();
-        const menu = page.getByRole("menu").last();
+        // The menu this «⋯» opened, once open (allInnerTexts does not wait).
+        const menu = page.locator(".row-menu:popover-open");
+        await expect(menu).toHaveCount(1);
+        await expect(menu.getByRole("menuitem").first()).toBeVisible();
         const texts = await menu.getByRole("menuitem").allInnerTexts();
         // The safe ones first, then the destructive ones (Delete only for an Owner) after a line.
         expect(texts.slice(0, safe.length).map((t, i) => (safe[i] instanceof RegExp ? safe[i].test(t) : t === safe[i]))).toEqual(safe.map(() => true));
