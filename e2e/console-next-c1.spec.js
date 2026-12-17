@@ -196,6 +196,33 @@ test.describe("the Overview in the new console", () => {
     await expectScreenOk(page);
   });
 
+  test("the not-ready lists: when the line that opened them went away meanwhile, Esc gives the focus to the card's title", async ({ page, request }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const admin = { authorization: `Bearer ${key()}` };
+    const { assistantId } = await (await request.get(`/v1/admin/widgets/${seed(preview.state).widgetId}`, { headers: admin })).json();
+    // A channel of its own: not ready, so it has a line of its own, which goes once the channel leaves the list.
+    const created = await request.post("/v1/admin/widgets", { headers: admin, data: { kind: "channel", name: `Focus channel ${Date.now()}`, assistantId, defaultLocale: "en" } });
+    expect(created.ok(), await created.text()).toBe(true);
+    const { widget } = await created.json();
+    try {
+      await signIn(page);
+      const line = page.locator('li[data-kind="channels-readiness"]');
+      await expect(line).toContainText("1 channel not ready");
+      // Deleted elsewhere after the Overview loaded: the lists, read again as they open, no longer have it.
+      expect((await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: admin })).status()).toBe(204);
+      await line.getByRole("button").click();
+      const dialog = page.getByRole("dialog", { name: "Channels not ready" });
+      await expect(dialog).toBeVisible();
+      await expect(line).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole("heading", { name: "Needs attention", level: 2 })).toBeFocused();
+    } finally {
+      await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: admin });
+    }
+  });
+
   test("a phone in Italian with larger text, dark: the same page fits and reads", async ({ page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 390, height: 844 });

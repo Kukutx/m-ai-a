@@ -446,8 +446,13 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
           </p>
         )}
       </CardContent>
-      {/* Back to the line that opened it; when every widget became ready meanwhile, to the card's title. */}
-      <NotReady widgets={shown} open={open} onOpenChange={setOpen} returnFocus={() => (opener.current ?? title.current)?.focus()} />
+      {/* Back to the line that opened it; when that line went away meanwhile (all of them ready, or deleted), to the card's title. */}
+      <NotReady
+        widgets={shown}
+        open={open}
+        onOpenChange={setOpen}
+        returnFocus={() => (opener.current?.isConnected ? opener.current : title.current)?.focus()}
+      />
     </Card>
   );
 }

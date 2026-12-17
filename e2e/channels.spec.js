@@ -196,6 +196,16 @@ test("the overview's lines for a channel open the channel, its readiness items a
     await expect(item).toContainText("The channel is off");
     await expect(heading).toBeInViewport();
     await expect(item).toBeInViewport({ ratio: 1 });
+    await expect(form.locator(".rd-box")).not.toHaveAttribute("style", /min-height/);
+    await close();
+    // The check cannot be read: its error stays under the heading, which does not move down.
+    const check = `**/v1/admin/widgets/${id}/readiness?*`;
+    await page.route(check, (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "Internal error" } } }));
+    await (await line(`readiness items to complete for the channel ${name}`)).getByRole("link").click();
+    await expect(heading).toBeFocused();
+    await expect(form.locator(".rd-box")).not.toHaveAttribute("aria-busy");
+    expect(await heading.evaluate((h) => h.getBoundingClientRect().top - h.closest(".dlg-body").getBoundingClientRect().top)).toBeLessThan(8);
+    await page.unroute(check);
     await close();
 
     // A website widget, as before: its settings in Widgets, and its readiness.

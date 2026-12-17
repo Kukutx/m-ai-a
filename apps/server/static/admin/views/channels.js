@@ -773,11 +773,17 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   const dlg = modal(write ? tx("Edit {0}", w.name) : w.name, form, { wide: true });
   if (at === "readiness") {
     // At its start, the heading with the focus. Its items load after the form opens: until then the box keeps the
-    // dialog's height, so the heading reaches the top at once and stays there when they are listed.
+    // dialog's height, so the heading reaches the top at once and stays there when they are listed. What loaded
+    // shorter (an error, a short list) keeps that height, as room below, rather than moving the heading down.
     const heading = form.querySelector(".rd-heading");
     const box = form.querySelector(".rd-box");
-    box.style.minHeight = `${dlg.querySelector(".dlg-body").clientHeight}px`;
-    box.loaded.then(() => box.style.removeProperty("min-height"));
+    const reserved = dlg.querySelector(".dlg-body").clientHeight;
+    box.style.minHeight = `${reserved}px`;
+    box.loaded.then(() => {
+      const loaded = document.createRange();
+      loaded.selectNodeContents(box);
+      if (loaded.getBoundingClientRect().height >= reserved) box.style.removeProperty("min-height");
+    });
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
     heading.scrollIntoView({ block: "start" });
