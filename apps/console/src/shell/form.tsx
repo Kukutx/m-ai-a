@@ -96,7 +96,8 @@ export function FormField({ id, label, hint, more, helpName, error, narrow, desc
     <Field data-invalid={error ? true : undefined} className={[narrow ? "max-w-2xs" : "", className ?? ""].join(" ").trim() || undefined}>
       <Head id={id} label={label} help={button} />
       {children({ id, ...(described ? { "aria-describedby": described } : {}), ...(error ? { "aria-invalid": true as const } : {}) })}
-      <div data-slot="field-below" className="flex flex-col gap-1.5">
+      {/* Nothing shown under the field (no hint, «?» closed, no refusal): no line, so no gap under the control. */}
+      <div data-slot="field-below" className="flex flex-col gap-1.5 [&:not(:has(>:not([hidden])))]:hidden">
         {hint ? <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription> : null}
         {details}
         {/* Read with the field when it takes focus; the form's own notice announces the refusal. */}
