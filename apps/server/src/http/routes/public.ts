@@ -15,7 +15,7 @@ import { answerLanguagesOf, getAssistant, handoffOf, pauseOf, styleOf, themeOf, 
 import { availabilityText } from "../../runs/hours.js";
 import { teamNow } from "../../runs/handoff.js";
 import { messages } from "../../i18n/messages.js";
-import { contactNamesIn, publicTextsOf } from "../../i18n/versions.js";
+import { contactNamesIn, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
 import { withoutFontDefaults } from "../../lib/themeFont.js";
@@ -146,7 +146,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           suggestions: lists.main.suggestions,
           suggestionsQuotesReady: lists.main.suggestionsQuotesReady,
           placeholder: local.assistant.placeholder,
-          disclaimer: local.assistant.disclaimer,
+          disclaimer: shownNotice(local.assistant.disclaimer, local.mainLocale),
           ...(address && address !== "default" ? { address } : {}),
         },
         theme: look.theme,

@@ -32,6 +32,9 @@ export default {
     takeoverGreeting: "مرحبًا، أنا {operator}. كيف يمكنني مساعدتك؟",
     officialStep: "جارٍ الاطلاع على المواقع الرسمية",
     officialNotOnSite: "هذه المعلومة غير موجودة على الموقع: أخذتها من الموقع {source} ({link}).",
+    lawStep: "جارٍ قراءة نص القانون",
+    lawNotRead: "لم أتمكن من قراءة النص النافذ للقانون الذي استند إليه جزء من الإجابة، لذا حذفته.",
+    lawNotReadLink: "يمكنك قراءة المادة هنا: {link}",
     quotesModeNotice: "أجيب حاليًا باقتباس صفحات الموقع، دون تلخيصها.",
     handoffCard: {
       question: "هل تريد التحدث إلى موظف؟",

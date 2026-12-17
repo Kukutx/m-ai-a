@@ -137,6 +137,9 @@ class App {
   private home!: HomeDeps;
   private panel!: HTMLDivElement;
   private body!: HTMLDivElement;
+  /** To the newest content while it is out of view (1.0.54). */
+  private toLatest!: HTMLButtonElement;
+  private latestFrame = 0;
   private titleText!: HTMLHeadingElement;
   private titleSub!: HTMLDivElement;
   private aiDesc!: HTMLSpanElement;
@@ -156,6 +159,8 @@ class App {
    * ask about (theme.resumeConversation, 1.0.50): a close sets it back.
    */
   private resumed = false;
+  /** The conversation the last open left for a new one (theme.resumeConversation `new`): the start screen leads back. */
+  private previous: string | null = null;
   /** The announcement about to be read out (announce). */
   private announcing = 0;
   /** Other tabs of this browser: whether one has a conversation open on screen (resumeGate, 1.0.50). */
@@ -320,6 +325,7 @@ class App {
     destroy: () => {
       this.stopWatching();
       clearInterval(this.waitTick);
+      cancelAnimationFrame(this.latestFrame);
       this.chat.destroy();
       this.tabs?.close();
       this.composer?.stopVoice();
@@ -344,9 +350,13 @@ class App {
         this.syncPausedText();
         // A message after a request left for the team: the input's invitation to write what is needed goes (1.0.54).
         this.composer.syncPlaceholder();
+        this.syncLatest();
       },
       removed: (vm) => this.keepFocus(() => this.list.remove(vm)),
-      changed: (vm) => this.keepFocus(() => this.list.update(vm)),
+      changed: (vm) => {
+        this.keepFocus(() => this.list.update(vm));
+        this.syncLatest();
+      },
       showChat: () => this.renderChat(),
       inChat: () => this.nav.view === "chat",
       refreshHistory: () => {
@@ -362,7 +372,7 @@ class App {
       modeChanged: () => {
         if (!this.built) return;
         this.composer.syncPlaceholder();
-        this.composer.renderDisclaimer();
+        this.composer.syncNotice();
         this.syncHandoff();
         this.composer.syncAttach();
         // A person joined while the paused screen was shown: their conversation goes on; nobody handles it any more: the
@@ -847,6 +857,16 @@ class App {
     closeBtn.dataset.role = "close";
 
     const body = (this.body = h("div", { class: "ga-body", role: "log", "aria-live": "off", tabindex: "-1" }));
+    // While the newest content is below the fold: a small round button to it (1.0.54); smooth unless the visitor asks
+    // for less motion (the body's scroll-behavior). A keyboard user goes on in the input, as the button leaves.
+    this.toLatest = h("button", { class: "ga-to-latest", type: "button", html: I.toLatest, hidden: true });
+    this.toLatest.addEventListener("click", () => {
+      const keyboard = this.toLatest.matches(":focus-visible");
+      this.list.following = true;
+      body.scrollTop = body.scrollHeight;
+      if (keyboard && !this.composer.footer.hidden) this.composer.input.focus({ preventScroll: true });
+    });
+    body.addEventListener("scroll", () => this.syncLatest(), { passive: true });
     this.bannerSlot = h("div");
     // Not read out as it changes: the minutes go on; the request and its end are read out when they happen. Under them,
     // what the visitor can do meanwhile (not while paused).
@@ -907,6 +927,7 @@ class App {
         closeBtn,
       ),
       body,
+      h("div", { class: "ga-latest-wrap" }, this.toLatest),
       this.waitBar,
       this.bannerSlot,
       composer.footer,
@@ -948,7 +969,22 @@ class App {
       searchAck: this.searchAck,
     });
     const help = (this.help = new HelpView(screen));
-    const home = (this.home = { env, chat, apiBase: ctx.options.apiBase, showChat: () => this.showChat(), search: (q) => help.open(q) });
+    const home = (this.home = {
+      env,
+      chat,
+      apiBase: ctx.options.apiBase,
+      showChat: () => this.showChat(),
+      search: (q) => help.open(q),
+      // Only while History would list it, on an empty chat.
+      previous: () => {
+        const id = this.previous;
+        return id && env.cfg?.features.history && !chat.conversationId && !chat.isHeld && client.listed(id) ? id : null;
+      },
+      openPrevious: (id) => {
+        this.previous = null;
+        void chat.load(id);
+      },
+    });
     this.list = new MessageView(body, {
       env,
       nav,
@@ -1365,6 +1401,22 @@ class App {
 
   // ---------------------------------------------------------------- views
   /** Header buttons, title, composer and tab bar for the current view. */
+  /** The button to the newest content: in the conversation, while what is below the fold is more than a line. */
+  private syncLatest() {
+    if (this.latestFrame || !this.toLatest) return;
+    this.latestFrame = requestAnimationFrame(() => {
+      this.latestFrame = 0;
+      if (!this.toLatest.isConnected) return; // removed from the page meanwhile
+      const b = this.body;
+      const below = b.scrollHeight - b.scrollTop - b.clientHeight;
+      const show = this.nav.view === "chat" && this.chat.messages.length > 0 && below > 80;
+      if (show) label(this.toLatest, this.env.t.toLatest);
+      // Leaving with the focus on it: the focus goes on to the conversation, not to the page.
+      if (!show && !this.toLatest.hidden && this.ctx.root.activeElement === this.toLatest) b.focus({ preventScroll: true });
+      this.toLatest.hidden = !show;
+    });
+  }
+
   private chrome() {
     if (!this.built) return;
     const { env, nav, help } = this;
@@ -1379,6 +1431,7 @@ class App {
       this.composer.footer.hidden = false;
       this.composer.fit();
     } else this.composer.footer.hidden = v !== "chat";
+    this.syncLatest();
     this.tabBar.hidden = !tabs || gate || v === "chat" || v === "article";
     this.tabBtns.messages.hidden = !env.cfg?.features.history;
     for (const [tab, b] of Object.entries(this.tabBtns)) {
@@ -1562,6 +1615,7 @@ class App {
   }
 
   private newChat() {
+    this.previous = null;
     if (this.chat.running) void this.chat.stop();
     this.nav.view = "chat";
     this.chat.reset();
@@ -1630,11 +1684,11 @@ class App {
 
   /**
    * At an open, with a conversation on this device (1.0.50). Left alone longer than theme.resumeAfterMinutes (30; 0:
-   * never), a new one starts, nothing asked. Otherwise, unless this tab had the chat open on its last page,
-   * theme.resumeConversation decides: `ask` (default) shows the question and nothing of the conversation (also when the
-   * page opens the chat, without taking the focus, and unless another tab has it open on screen now), `new` starts one,
-   * `continue` shows it as before. True when the question is on screen; null when the panel was closed or opened again
-   * meanwhile.
+   * never), a new one starts, nothing asked. Otherwise, unless this tab had the chat open on its last page or another
+   * tab has it open on screen now, theme.resumeConversation decides: `new` (the default since 1.0.54) starts one, the
+   * last one in History; `ask` shows the question and nothing of the conversation (also when the page opens the chat,
+   * without taking the focus); `continue` shows it as before. Never a new one by itself while a person handles it or a
+   * request for one waits. True when the question is on screen; null when the panel was closed or opened again meanwhile.
    */
   private async resumeGate(desktop: boolean, seq: number): Promise<boolean | null> {
     // Closed (or opened again) while the settings were read: the next open decides; nothing set here.
@@ -1659,24 +1713,29 @@ class App {
     }
     this.resumed = true;
     const minutes = theme?.resumeAfterMinutes ?? 30;
-    const mode = theme?.resumeConversation ?? "ask";
+    const mode = theme?.resumeConversation ?? "new";
     // Never left for a new one by itself while a person handles it or a request for one waits (it may take hours).
     const human = chat.human.mode === "human" || chat.human.pending || chat.human.note()?.c === id;
-    const stale = !human && minutes > 0 && at > 0 && Date.now() - at > minutes * 60_000;
-    if (stale || (!leftOpen && mode === "new")) {
+    if (!human && minutes > 0 && at > 0 && Date.now() - at > minutes * 60_000) {
       chat.reset(false);
       this.markActive();
       return false;
     }
-    if (leftOpen || mode !== "ask") {
+    if (leftOpen || mode === "continue" || (human && mode === "new")) {
       this.markActive();
       return false;
     }
-    // Open on screen in another tab of this browser now: asking here protects nothing (tab-probe.ts). Out of sight
-    // while the other tabs answer (PROBE_MS at most); no answer: asked.
+    // Open on screen in another tab of this browser now: shown here too, as asking protects nothing and a new one would
+    // take it from that tab (tab-probe.ts). Out of sight while the other tabs answer (PROBE_MS at most); no answer: as set.
     const elsewhere = (await this.tabs?.shownElsewhere(id)) ?? false;
     if (seq !== this.gateSeq || !this.opened) return null;
     if (elsewhere) {
+      this.markActive();
+      return false;
+    }
+    if (mode === "new") {
+      this.previous = id;
+      chat.reset(false);
       this.markActive();
       return false;
     }
@@ -1730,7 +1789,8 @@ class App {
       this.newChat();
       this.markActive(!this.opened);
     });
-    this.body.replaceChildren(card, welcome(this.home));
+    // One start at a time (1.0.54): the greeting, then the question; the lists once the visitor chose.
+    this.body.replaceChildren(welcome(this.home, false, true), card);
     this.body.scrollTop = 0;
     // Nothing of the conversation shows until Continue, its draft neither (a shared computer).
     this.composer.hold();

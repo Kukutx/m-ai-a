@@ -2,7 +2,6 @@
 import type { ChatController } from "./chat/controller.js";
 import type { PendingFile, ViewMessage } from "./chat/model.js";
 import { I, fileLabel, h, label, link } from "./dom.js";
-import type { Strings } from "./i18n/types.js";
 import { webUrl } from "./links.js";
 import type { PrivacyAck } from "./privacy-ack.js";
 import {
@@ -100,14 +99,6 @@ const isReadableFile = (f: Blob) =>
   ATTACHMENT_FILE_TYPES.includes(f.type) || ATTACHMENT_FILE_EXTENSIONS.some((x) => ((f as File).name ?? "").toLowerCase().endsWith(x));
 
 // ------------------------------------------------------------------ composer
-/** Longest name the placeholder shows in full; longer ones (often an office or team) would be cut or wrap. */
-const PLACEHOLDER_NAME_MAX = 20;
-
-/** "Message Maria Rossi…" for a short name, else a generic "Write to the support team…". */
-export function personPlaceholder(t: Strings, name: string): string {
-  const n = name.trim().replace(/\s+/g, " ");
-  return [...n].length <= PLACEHOLDER_NAME_MAX ? t.messagePerson.replace("{name}", n) : t.messageTeam;
-}
 
 export interface ComposerDeps {
   env: Env;
@@ -269,7 +260,7 @@ export class Composer {
 
   /** The widget's settings: footer notice, dictation, attachments. */
   configure() {
-    this.renderDisclaimer();
+    this.syncNotice();
     this.d.ack.render();
     this.micBtn.hidden = !(this.d.env.cfg?.features.voice && speechRecognition());
     this.syncAttach();
@@ -286,16 +277,21 @@ export class Composer {
     this.syncSendButton();
   }
 
-  /** The footer notice, and the privacy link next to it. */
-  renderDisclaimer() {
+  /**
+   * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
+   * goes (they answer, not the AI): the footer says a person answers, with the assistant's own notice after it, never the
+   * widget's about answers written by AI; the notice comes back when the assistant does (1.0.54).
+   */
+  syncNotice() {
     const { cfg, t } = this.d.env;
-    // Not set in the console: the widget's own notice, in the visitor's language. While a person from the team answers
-    // (1.0.54): that a person answers, with the assistant's own notice, never the widget's about answers written by AI.
+    // Not set in the console: the widget's own notice, in the visitor's language.
     const own = cfg?.assistant.disclaimer?.trim();
-    const text = this.d.chat.human.mode === "human" ? [t.personFooter, own].filter(Boolean).join(" ") : own || (cfg ? t.disclaimerDefault : "");
+    const person = this.d.chat.human.mode === "human";
+    const text = person ? [t.personFooter, own].filter(Boolean).join(" ") : own || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
     this.disclaimer.replaceChildren();
-    if (text) this.disclaimer.append(text);
+    // The AI notice's own class only for that notice.
+    if (text) this.disclaimer.append(h("span", person ? { title: text, text } : { class: "ga-disclaimer-text", title: text, text }));
     if (privacy) {
       if (text) this.disclaimer.append(" ");
       this.disclaimer.append(link(t, privacy, "inline", {}, t.privacy));
@@ -312,7 +308,7 @@ export class Composer {
   syncPlaceholder() {
     const { cfg, t } = this.d.env;
     const { human, messages } = this.d.chat;
-    const person = human.mode === "human" && human.agentName?.trim() ? personPlaceholder(t, human.agentName) : null;
+    const person = human.mode === "human" && human.agentName?.trim() ? t.messagePerson : null;
     let invite = human.left;
     for (let i = messages.length; invite && i-- && !messages[i]!.handoff; ) if (messages[i]!.role === "user") invite = false;
     const [need, l] = invite ? this.d.env.in(human.lang) : [];
