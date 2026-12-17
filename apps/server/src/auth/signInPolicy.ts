@@ -145,8 +145,7 @@ export function requestedRules(input: SignInPolicyInput, cfg: Floor): SignInRule
   const floor = floorOf(cfg);
   if (input.preset !== "custom") return presetsOf(cfg)[input.preset];
   const { preset: _preset, ...rules } = input;
-  if (rules.graceDays > floor.graceDays) throw belowFloor("graceDays", floor.graceDays);
-  if (rules.adminGraceDays > floor.adminGraceDays) throw belowFloor("adminGraceDays", floor.adminGraceDays);
+  // The days to set up a second factor: the input allows at most the floor's (SIGN_IN_GRACE_DAYS_MAX).
   if (rules.sessionHours > floor.sessionHours) throw belowFloor("sessionHours", floor.sessionHours);
   if (floor.idleMinutes > 0 && (rules.idleMinutes <= 0 || rules.idleMinutes > floor.idleMinutes)) throw belowFloor("idleMinutes", floor.idleMinutes);
   if (rules.idleMinutes > 0 && rules.idleMinutes < SIGN_IN_IDLE_MINUTES_MIN) {
