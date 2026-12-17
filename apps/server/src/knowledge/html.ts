@@ -143,13 +143,68 @@ function readableEnd(html: string, limits: typeof HTML_LIMITS, lowerCase: boolea
 }
 
 /**
- * Chrome and controls, not content: by tag, and by the ARIA roles that mean the same (a feedback block written as
- * `<div role="form">`, a `<div role="navigation">`). ARIA menus and toolbars hold commands (share, print, options).
+ * Chrome and controls, not content: by tag, and by the ARIA roles that mean the same (a `<div role="navigation">`).
+ * ARIA menus and toolbars hold commands (share, print, options). Forms are judged apart (see leftOut).
  */
 const DROP = [
-  "script,style,noscript,svg,canvas,iframe,form,nav,footer,header,aside,template,[aria-hidden=true],[hidden]",
-  ...["form", "navigation", "search", "complementary", "banner", "contentinfo", "menu", "menubar", "toolbar"].map((r) => `[role=${r}]`),
+  "script,style,noscript,svg,canvas,iframe,nav,footer,header,aside,template,[aria-hidden=true],[hidden]",
+  ...["navigation", "search", "complementary", "banner", "contentinfo", "menu", "menubar", "toolbar"].map((r) => `[role=${r}]`),
 ].join(",");
+
+/** A form, or a block that ARIA marks as one (a feedback block written as `<div role="form">`). */
+const FORM = "form,[role=form]";
+/** What a form that is the page's layout leaves out: its fields, hidden ones too, with their texts (a button's, a list's options). */
+const FIELDS = "input,select,textarea,button,option,label";
+
+/**
+ * A form that holds this share of the content's text or more is the page's layout, not a control. Measured on 293
+ * pages of 159 public sites (fields aside, as leftOut counts): a form that wraps the whole page or its whole content
+ * holds 99 to 100% of the text; the largest control, a contact form under the page's heading and introduction, 78%;
+ * the others (feedback, contact) 42% at most.
+ */
+const LAYOUT_SHARE_MIN = 0.9;
+
+/**
+ * What is left out of `scope`: chrome (DROP) and forms. A form is a control (a search box, a sign-in, a contact or
+ * feedback form) and goes whole, unless it is the page's layout, as on systems that wrap the whole page in one form:
+ * it holds the content's heading (its first `<h1>`), the page's main landmark, or nearly all of its text (fields
+ * aside). Such a form stays, and only its fields go. Each form is judged on its own, one inside another too.
+ */
+function leftOut(scope: HTMLElement, landmark: HTMLElement | null): HTMLElement[] {
+  const chrome = selectInside(scope, DROP);
+  const forms = selectInside(scope, FORM);
+  if (!forms.length) return chrome;
+  const fields = new Set(selectInside(scope, FIELDS));
+  const own = new Map(forms.map((form) => [form, 0]));
+  const text = readableLength(scope, new Set([...chrome, ...fields]), own);
+  const aroundHeading = ancestors(selectInside(scope, "h1")[0]);
+  const aroundLandmark = ancestors(landmark);
+  const opened = new Set(forms.filter((form) => aroundHeading.has(form) || aroundLandmark.has(form) || (text > 0 && own.get(form)! >= LAYOUT_SHARE_MIN * text)));
+  const gone = [...chrome, ...forms.filter((form) => !opened.has(form))];
+  return opened.size ? [...gone, ...fieldsIn(scope, opened, new Set(gone), fields)] : gone;
+}
+
+/** The elements around `el`, up to the top. */
+function ancestors(el: HTMLElement | null | undefined): Set<HTMLElement> {
+  const all = new Set<HTMLElement>();
+  for (let p = el?.parentNode; p; p = p.parentNode) all.add(p);
+  return all;
+}
+
+/** The fields inside the forms in `opened`, outside the elements in `gone`: one walk down `scope`, without recursion. */
+function fieldsIn(scope: HTMLElement, opened: Set<HTMLElement>, gone: Set<HTMLElement>, fields: Set<HTMLElement>): HTMLElement[] {
+  const found: HTMLElement[] = [];
+  const stack: [HTMLElement, boolean][] = [[scope, false]];
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    const [el, inForm] = next;
+    for (const child of el.childNodes) {
+      if (child.nodeType !== NodeType.ELEMENT_NODE || gone.has(child as HTMLElement)) continue;
+      if (inForm && fields.has(child as HTMLElement)) found.push(child as HTMLElement);
+      else stack.push([child as HTMLElement, inForm || opened.has(child as HTMLElement)]);
+    }
+  }
+  return found;
+}
 
 const TEXT_ELEMENTS = { blockTextElements: { script: false, style: false, noscript: false, pre: true } };
 /**
@@ -206,8 +261,9 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   // Read before the walk below removes parts of the tree.
   const event = pageEvent(root, html, dates.published);
   const ctx = linkContext(root, baseUrl);
-  const main = contentRoot(root, html);
-  removeAll(selectInside(main, DROP));
+  const landmark = mainLandmark(root);
+  const main = contentRoot(root, landmark, html);
+  removeAll(leftOut(main, landmark));
   dropPageIndexes(main, baseUrl);
   const out = new Written();
   walk(main, out, ctx);
@@ -465,14 +521,18 @@ const ARTICLE_SHARE_MIN = 0.25;
  * declares; else its `<article>` when it has only one (of several, the first is one card or one section) and that
  * holds a fair share of the page's text; else the body.
  */
-function contentRoot(root: HTMLElement, html: string): HTMLElement {
+function contentRoot(root: HTMLElement, landmark: HTMLElement | null, html: string): HTMLElement {
   const body = root.querySelector("body") ?? root;
-  const landmark = root.querySelector("main") ?? root.querySelector("[role=main]");
   if (landmark) return closedEarly(landmark, html) ? body : landmark;
   const articles = root.querySelectorAll("article");
   if (articles.length !== 1) return body;
-  const skip = new Set(root.querySelectorAll(DROP));
+  const skip = new Set(leftOut(body, null));
   return readableLength(articles[0]!, skip) < ARTICLE_SHARE_MIN * readableLength(body, skip) ? body : articles[0]!;
+}
+
+/** The main landmark the page declares (`<main>`, `role="main"`), if any. */
+function mainLandmark(root: HTMLElement): HTMLElement | null {
+  return root.querySelector("main") ?? root.querySelector("[role=main]");
 }
 
 /**
@@ -488,12 +548,22 @@ function closedEarly(landmark: HTMLElement, html: string): boolean {
   return found !== null && found.index >= landmark.range[1];
 }
 
-/** Characters of text (without spaces) outside the elements in `skip`. */
-function readableLength(node: Node, skip: Set<HTMLElement>): number {
-  if (node.nodeType === NodeType.TEXT_NODE) return node.rawText.replace(/\s+/g, "").length;
-  if (node.nodeType !== NodeType.ELEMENT_NODE || skip.has(node as HTMLElement)) return 0;
+/**
+ * Characters of text (without spaces) outside the elements in `skip`; each element that is a key of `own` gets its
+ * own count there. Without recursion: a deep chain inside a form that is left out is measured too.
+ */
+function readableLength(node: Node, skip: Set<HTMLElement>, own?: Map<HTMLElement, number>): number {
   let n = 0;
-  for (const child of node.childNodes) n += readableLength(child, skip);
+  // An element of `own` comes back after its children, with the count it started at.
+  const stack: (Node | [HTMLElement, number])[] = [node];
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    if (Array.isArray(next)) own!.set(next[0], n - next[1]);
+    else if (next.nodeType === NodeType.TEXT_NODE) n += next.rawText.replace(/\s+/g, "").length;
+    else if (next.nodeType === NodeType.ELEMENT_NODE && !skip.has(next as HTMLElement)) {
+      if (own?.has(next as HTMLElement)) stack.push([next as HTMLElement, n]);
+      for (const child of next.childNodes) stack.push(child);
+    }
+  }
   return n;
 }
 
