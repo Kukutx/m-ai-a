@@ -6,7 +6,7 @@ import type { Sql } from "../db/pool.js";
 import { finishMessage, guardrailsOf, handoffOf, insertMessage, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
 import { indexedPage } from "../knowledge/pages.js";
-import { pageOpener } from "./pageTools.js";
+import { OPEN_PAGE_TOOL, openPageToolDef, pageOpener } from "./pageTools.js";
 import { readSecret } from "../lib/storedSecrets.js";
 import { newId } from "../lib/ids.js";
 import { validateArguments } from "../lib/jsonSchema.js";
@@ -34,8 +34,6 @@ import {
   handoffResult,
   handoffToolFor,
   HANDOFF_TOOL,
-  OPEN_PAGE_TOOL,
-  openPageToolDef,
   proposalResult,
   maskedArgumentRefusal,
   SEARCH_TOOL,

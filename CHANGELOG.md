@@ -2,11 +2,13 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
-## 1.0.53
+## 1.0.54 (Unreleased)
 
 ### New
 
 - **The assistant reads a whole page of its own sources (`open_page`).** When the passages a search returns are a slice of a longer page (a list of services and its total, a long table, a service page whose documents, costs or times are in another section), the model can now open that page and answer from all of it, instead of saying the site does not state what it does. It is on only for assistants with **agentic search** (*Let the model run extra knowledge searches*), as a second tool beside the search. The model names a source it was given, by its number or address; the page comes back whole as a new numbered source, in parts of up to 16,000 characters. At most 3 per answer. Only indexed pages of the assistant's own sources, with the visitor's access, as the search: nothing is fetched from the web. Cost: each page opened adds its text to the model's input, up to about 4,000–5,000 tokens a part, and one more model step. **Questions without an answer** counts opening a page as searching, so an answer that opened a page and still found nothing is counted. The widget names the step («Lettura della pagina», *Reading the page*) in its 13 languages. Details: [knowledge](docs/knowledge.md#search), [tools](docs/tools.md).
+
+## 1.0.53
 
 ### Changed
 

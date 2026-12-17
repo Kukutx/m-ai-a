@@ -18,9 +18,9 @@ import type { ChatTurn, SourcePassage, TextTurn, ToolCall, ToolResult } from "..
 import { auxAlias, contextualQuery, helperModels, quotesQueryOf, turnPassages } from "./assist.js";
 import { AnswerWatch, checkQuestion, TermMatcher } from "./guardrails.js";
 import { answerTimeZone, buildSystemPrompt, buildUserTurn, citedAnswer, citedPassages, relativeDay, sourcesBlock, todayOf, trimHistory, withAnswerLanguage, withoutCitationMarks, type PromptClock } from "./prompt.js";
-import { HANDOFF_TOOL, handoffResult, handoffToolDef, OPEN_PAGE_TOOL, openPageToolDef, SEARCH_TOOL, searchToolDef } from "./tools.js";
+import { HANDOFF_TOOL, handoffResult, handoffToolDef, SEARCH_TOOL, searchToolDef } from "./tools.js";
 import { indexedPage } from "../knowledge/pages.js";
-import { pageOpener } from "./pageTools.js";
+import { OPEN_PAGE_TOOL, openPageToolDef, pageOpener } from "./pageTools.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { placeholdersGiven, visitorText } from "./visitorText.js";

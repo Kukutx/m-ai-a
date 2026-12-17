@@ -2,6 +2,7 @@ import type { ClientToolDef, HandoffResult, RunEvent } from "@m-ai-a/protocol";
 import { callAction, type ActionRow } from "../actions/actions.js";
 import { piiPlaceholderIn } from "../lib/pii.js";
 import type { ToolDef } from "../models/types.js";
+import { OPEN_PAGE_TOOL } from "./pageTools.js";
 
 /** Result content handed back to the model. */
 export interface ToolOutput {
@@ -41,7 +42,6 @@ export function maskedArgumentRefusal(tool: Pick<RunTool, "kind">, input: Record
 
 export const SEARCH_TOOL = "search_knowledge";
 export const HANDOFF_TOOL = "handoff_to_human";
-export const OPEN_PAGE_TOOL = "open_page";
 
 /** Built-in tools that look in the assistant's own sources: calling one counts as searching for the "unanswered" rule. */
 const LOOKING_TOOLS: ReadonlySet<string> = new Set([SEARCH_TOOL, OPEN_PAGE_TOOL]);
@@ -74,24 +74,6 @@ export const searchToolDef: ToolDef = {
       to: { ...DAY, description: "Last day of the period, YYYY-MM-DD; the same as `from` for one day." },
     },
     required: ["query"],
-    additionalProperties: false,
-  },
-};
-
-export const openPageToolDef: ToolDef = {
-  name: OPEN_PAGE_TOOL,
-  description:
-    "Read a whole page of this site's sources and get it back as a new numbered source you can cite. Give the number of a source you have (or the url a source gives). " +
-    "Use it when a source is only a part of a longer page that holds the answer: a list or table (how many there are, all of them), " +
-    "or a page's fees, documents needed, deadlines, opening hours, steps or requirements. Only pages of this site's sources can be opened, at most 3 per answer; " +
-    "a long page comes in parts, and the result says when there are more.",
-  parameters: {
-    type: "object",
-    properties: {
-      source: { type: "integer", minimum: 1, description: "The number (index) of a source you have: its whole page is opened." },
-      url: { type: "string", minLength: 8, maxLength: 2048, description: "Or the page's address, as a source's url gives it." },
-      part: { type: "integer", minimum: 1, maximum: 50, description: "For a long page, the part to read: 1 (the default) is the start." },
-    },
     additionalProperties: false,
   },
 };

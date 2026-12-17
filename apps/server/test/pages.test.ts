@@ -17,9 +17,8 @@ import { addressForms, indexedPage, pageParts, PAGES_PER_ANSWER, type IndexedPag
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest, SourcePassage } from "../src/models/types.js";
-import { NOT_A_PAGE, pageOpener } from "../src/runs/pageTools.js";
+import { NOT_A_PAGE, openPageToolDef, pageOpener } from "../src/runs/pageTools.js";
 import { buildSystemPrompt } from "../src/runs/prompt.js";
-import { openPageToolDef } from "../src/runs/tools.js";
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;

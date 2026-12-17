@@ -3,9 +3,29 @@
  * when the passages the model has are a slice of a longer page (a listing, a long table, fees). Which pages may be
  * read, and how, is in knowledge/pages.ts; here only the choice of page, the limits and the tool's text.
  */
-import type { SourcePassage } from "../models/types.js";
+import type { SourcePassage, ToolDef } from "../models/types.js";
 import { type IndexedPage, type PageRef, PAGES_PER_ANSWER, pagePassage } from "../knowledge/pages.js";
 import { sourcesBlock, type PromptClock } from "./prompt.js";
+
+export const OPEN_PAGE_TOOL = "open_page";
+
+export const openPageToolDef: ToolDef = {
+  name: OPEN_PAGE_TOOL,
+  description:
+    "Read a whole page of this site's sources and get it back as a new numbered source you can cite. Give the number of a source you have (or the url a source gives). " +
+    "Use it when a source is only a part of a longer page that holds the answer: a list or table (how many there are, all of them), " +
+    "or a page's fees, documents needed, deadlines, opening hours, steps or requirements. Only pages of this site's sources can be opened, at most 3 per answer; " +
+    "a long page comes in parts, and the result says when there are more.",
+  parameters: {
+    type: "object",
+    properties: {
+      source: { type: "integer", minimum: 1, description: "The number (index) of a source you have: its whole page is opened." },
+      url: { type: "string", minLength: 8, maxLength: 2048, description: "Or the page's address, as a source's url gives it." },
+      part: { type: "integer", minimum: 1, maximum: 50, description: "For a long page, the part to read: 1 (the default) is the start." },
+    },
+    additionalProperties: false,
+  },
+};
 
 /** Most sources one answer holds, as for the search tool (knowledgeSearch). */
 const SOURCES_MAX = 30;
