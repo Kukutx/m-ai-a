@@ -64,7 +64,7 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
             }}
             options={assistants.map((a) => [a.id, a.name] as const)}
           />
-          <TextField form={FORM} path="q" label={t("Question")} type="search" required autoFocus placeholder={t("A question visitors ask")} value={question} onChange={setQuestion} />
+          <TextField form={FORM} path="q" label={t("Question")} type="search" required autoFocus placeholder={t("When are you open?")} value={question} onChange={setQuestion} />
           <TextField
             form={FORM}
             path="access"

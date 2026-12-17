@@ -12,12 +12,13 @@ export type SourceType = KnowledgeSource["type"];
 
 /** The kinds of source, in the order the form offers them. */
 export const SOURCE_TYPES: readonly [SourceType, string][] = [
-  ["website", msg("Website (follow links)")],
+  // Short enough to show whole in the select on a phone with large text (390 px at 125 %); the hint says the rest.
+  ["website", msg("Website")],
   ["sitemap", msg("Sitemap or llms.txt")],
   ["url", msg("Single page")],
   ["api", msg("API (JSON)")],
-  ["suggestions", msg("Suggested questions (feed)")],
-  ["manual", msg("Manual / API push")],
+  ["suggestions", msg("Suggested questions")],
+  ["manual", msg("Uploaded files")],
   ["answers", msg("Verified answers")],
 ];
 export const typeLabel = (t: I18n["t"], type: string): string => {

@@ -63,6 +63,11 @@ export function SourceDialog({
   const [named, setNamed] = React.useState(editing);
   const [headersWrong, setHeadersWrong] = React.useState(false);
   const [reloaded, setReloaded] = React.useState(false);
+  /** Test pressed with no address (counted): said on the URL field, which then takes the focus. */
+  const [noUrl, setNoUrl] = React.useState(0);
+  React.useEffect(() => {
+    if (noUrl) document.getElementById(fieldId(FORM, "url"))?.focus();
+  }, [noUrl]);
   /** The form's own names of its fields, read when a save is refused, for the sentences about them. */
   const [labels, setLabels] = React.useState<Record<string, string>>({});
   const content = React.useRef<HTMLDivElement>(null);
@@ -191,7 +196,7 @@ export function SourceDialog({
                   onChange={(url) => set(named ? { url } : { url, name: nameFromAddress(url) })}
                   hint={urlHint[type]?.[0]}
                   more={urlHint[type]?.[1]}
-                  refused={refused}
+                  refused={noUrl && !form.url.trim() ? new Map(refused).set("url", t("Write the URL to test.")) : refused}
                 />
               )}
               <TextField
@@ -235,6 +240,7 @@ export function SourceDialog({
                   currentUrl={form.url}
                   headersWrong={headersWrong}
                   refused={refused}
+                  onNoUrl={() => setNoUrl((n) => n + 1)}
                 />
               ) : null}
               {feed ? (
@@ -246,6 +252,7 @@ export function SourceDialog({
                   currentUrl={form.url}
                   headersWrong={headersWrong}
                   refused={refused}
+                  onNoUrl={() => setNoUrl((n) => n + 1)}
                 />
               ) : null}
               {/* What every crawled source has, then what an API or a feed has, with a good default: the same place

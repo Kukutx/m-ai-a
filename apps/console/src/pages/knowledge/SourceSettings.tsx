@@ -31,6 +31,8 @@ interface Props<T> {
   currentUrl: string;
   headersWrong: boolean;
   refused: Refused;
+  /** Test pressed with no address: the form says so on the URL field and focuses it. */
+  onNoUrl: () => void;
 }
 
 const PAGED: readonly Pagination[] = ["page", "offset", "cursor"];
@@ -74,21 +76,18 @@ function ItemsPathField({ form, path, value, onChange, refused }: { form: string
   );
 }
 
-/** Test reads the first page: it needs the address, and says so beside it while there is none (rule 7). */
-function TestButton({ id, url, pending, onTest }: { id: string; url: string; pending: boolean; onTest: () => void }) {
+/**
+ * Test reads the first page. It is never off: pressed with no address, the URL field says so and takes the focus, as
+ * Upload does with no file (GOV.UK: no disabled buttons; the console's pattern).
+ */
+function TestButton({ url, pending, onTest, onNoUrl }: { url: string; pending: boolean; onTest: () => void; onNoUrl: () => void }) {
   const { t } = useI18n();
-  const missing = !url.trim();
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <Button type="button" variant="outline" disabled={pending || missing} aria-describedby={missing ? `${id}-test-why` : undefined} onClick={onTest}>
+    <div>
+      <Button type="button" variant="outline" disabled={pending} onClick={() => (url.trim() ? onTest() : onNoUrl())}>
         {pending ? <Spinner aria-hidden="true" /> : null}
         {t("Test")}
       </Button>
-      {missing ? (
-        <p id={`${id}-test-why`} className="text-sm text-muted-foreground">
-          {t("Write the URL first.")}
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -132,7 +131,7 @@ function HeadersField({ form, path, value, onChange, names, unreadable, wrong, e
   );
 }
 
-export function ApiSettings({ form, value: a, onChange, source, currentUrl, headersWrong, refused }: Props<ApiForm>) {
+export function ApiSettings({ form, value: a, onChange, source, currentUrl, headersWrong, refused, onNoUrl }: Props<ApiForm>) {
   const { t, plural } = useI18n();
   const set = (patch: Partial<ApiForm>) => onChange({ ...a, ...patch });
   const c = source?.config;
@@ -180,7 +179,7 @@ export function ApiSettings({ form, value: a, onChange, source, currentUrl, head
       {/* Test and what it read, one item of the form: the live region stays in place, empty and without a gap
           until a result arrives. */}
       <div className="flex flex-col">
-      <TestButton id={form} url={currentUrl} pending={test.isPending} onTest={() => test.mutate()} />
+      <TestButton url={currentUrl} pending={test.isPending} onTest={() => test.mutate()} onNoUrl={onNoUrl} />
       <div aria-live="polite" className="flex flex-col gap-2 not-empty:mt-3">
         {test.isPending ? <p className="text-sm text-muted-foreground">{t("Reading the API…")}</p> : null}
         {test.isError ? <TestError error={test.error} /> : null}
@@ -228,7 +227,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
     ["mdy", t("Month first (12/31/2026)")],
   ] as const;
   const pagings = [
-    ["none", t("None (one request)")],
+    ["none", t("None")],
     ["page", t("Page number")],
     ["offset", t("Offset")],
     ["cursor", t("Cursor")],
@@ -394,7 +393,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
   );
 }
 
-export function FeedSettings({ form, value: fd, onChange, source, currentUrl, headersWrong, refused }: Props<FeedForm>) {
+export function FeedSettings({ form, value: fd, onChange, source, currentUrl, headersWrong, refused, onNoUrl }: Props<FeedForm>) {
   const { t, plural } = useI18n();
   const set = (patch: Partial<FeedForm>) => onChange({ ...fd, ...patch });
   const c = source?.feed;
@@ -432,7 +431,7 @@ export function FeedSettings({ form, value: fd, onChange, source, currentUrl, he
       {/* Test and what it read, one item of the form: the live region stays in place, empty and without a gap
           until a result arrives. */}
       <div className="flex flex-col">
-      <TestButton id={form} url={currentUrl} pending={test.isPending} onTest={() => test.mutate()} />
+      <TestButton url={currentUrl} pending={test.isPending} onTest={() => test.mutate()} onNoUrl={onNoUrl} />
       <div aria-live="polite" className="flex flex-col gap-2 not-empty:mt-3">
         {test.isPending ? <p className="text-sm text-muted-foreground">{t("Reading the feed…")}</p> : null}
         {test.isError ? <TestError error={test.error} /> : null}

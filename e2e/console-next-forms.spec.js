@@ -294,6 +294,17 @@ test("an assistant's name that half a row would cut: Assistant and Language one 
   expect(await audit(suggested)).toEqual([]);
 });
 
+/** The choices of a select its width cuts, measured with its own font: empty when each shows whole. */
+const cutChoices = (select) =>
+  select.evaluate((select) => {
+    const style = getComputedStyle(select);
+    const context = document.createElement("canvas").getContext("2d");
+    context.font = style.font;
+    // The arrow sits in the end padding: the room is the content box.
+    const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return [...select.options].filter((o) => context.measureText(o.text).width > room + 1).map((o) => o.text);
+  });
+
 /** Opens «Advanced settings» in `dialog` as a person does, marked so the audit knows it was asked for. */
 async function openAdvanced(dialog) {
   const summary = dialog.locator('details[data-slot="advanced"] > summary');
@@ -328,11 +339,15 @@ for (const width of [1366, 2576]) {
       expect(await audit(dialog), `${type}, opened`).toEqual([]);
       await dialog.locator('details[data-slot="advanced"] > summary').click();
     }
-    // An API's Test says why it is off until there is an address.
+    // An API's Test is never off: pressed with no address, the URL field says so and takes the focus.
     await dialog.getByRole("combobox", { name: "Type" }).selectOption("api");
-    await dialog.getByRole("textbox", { name: "URL", exact: true }).fill("");
-    await expect(dialog.getByRole("button", { name: "Test" })).toBeDisabled();
-    await expect(dialog.getByRole("button", { name: "Test" })).toHaveAccessibleDescription("Write the URL first.");
+    const url = dialog.getByRole("textbox", { name: "URL", exact: true });
+    await url.fill("");
+    await expect(dialog.getByRole("button", { name: "Test" })).toBeEnabled();
+    await dialog.getByRole("button", { name: "Test" }).click();
+    await expect(url).toBeFocused();
+    await expect(url).toHaveAccessibleDescription("Write the URL to test.");
+    expect(await audit(dialog)).toEqual([]);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     const leave = page.getByRole("button", { name: "Leave without saving" });
     if (await leave.isVisible().catch(() => false)) await leave.click();
@@ -340,7 +355,7 @@ for (const width of [1366, 2576]) {
   });
 }
 
-test("Knowledge's API source form on a phone, text at 125 %, in Italian: on the pattern, folded and opened, no sideways scrolling", async ({ page, request, baseURL }) => {
+test("Knowledge's API source form on a phone, text at 125 %, in Italian: on the pattern, folded and opened, no sideways scrolling, no choice or example cut", async ({ page, request, baseURL }) => {
   await setUp(request, baseURL);
   await page.setViewportSize({ width: 390, height: 844 });
   const cdp = await page.context().newCDPSession(page);
@@ -351,9 +366,27 @@ test("Knowledge's API source form on a phone, text at 125 %, in Italian: on the 
   const dialog = page.getByRole("dialog", { name: "Aggiungi una fonte" });
   await dialog.getByRole("combobox", { name: "Tipo" }).selectOption("api");
   expect(await audit(dialog)).toEqual([]);
+  // Each kind of source, and each way of paging, shows whole when chosen.
+  expect(await cutChoices(dialog.getByRole("combobox", { name: "Tipo" }))).toEqual([]);
   await openAdvanced(dialog);
   expect(await audit(dialog)).toEqual([]);
+  expect(await cutChoices(dialog.getByRole("combobox", { name: "Paginazione" }))).toEqual([]);
   expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
+  await page.keyboard.press("Escape");
+  const leave = page.getByRole("button", { name: "Esci senza salvare" });
+  if (await leave.isVisible().catch(() => false)) await leave.click();
+  await expect(dialog).toBeHidden();
+  // Prova la ricerca: the question's example shows whole.
+  await page.getByRole("button", { name: "Prova la ricerca" }).first().click();
+  const question = page.getByRole("dialog", { name: "Prova la ricerca" }).getByRole("searchbox", { name: "Domanda" });
+  expect(
+    await question.evaluate((input) => {
+      const style = getComputedStyle(input);
+      const context = document.createElement("canvas").getContext("2d");
+      context.font = style.font;
+      return context.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    }),
+  ).toBe(true);
 });
 
 test("Knowledge's other forms at 1366 px: documents, upload, search, a verified answer, on the pattern", async ({ page, request, baseURL }) => {
