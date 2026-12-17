@@ -359,7 +359,8 @@ describe("Word files with active content (unit)", () => {
     // Relationships this reader cannot follow the way Word does: a value without quotes, an entity of a declared type.
     const unquoted = docx({ docRels: [`<Relationship Id=rId9 Type="${R}oleObject" Target="https://example.org/x" TargetMode="External"/>`] });
     const doctype = docx({ settingsRels: [], parts: [["word/_rels/settings.xml.rels", `${XML}<!DOCTYPE r [<!ENTITY t "attachedTemplate">]><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rel("rId1", `${R}&t;`, "https://example.org/m.dotm", true)}</Relationships>`]] });
-    for (const data of [unquoted, doctype]) expect(await read(data)).toMatchObject({ ok: false, code: "file_unreadable" });
+    // Also for a person: no reader of the text would stop them then.
+    for (const data of [unquoted, doctype]) for (const textOptional of [false, true]) expect(await read(data, textOptional)).toMatchObject({ ok: false, code: "file_unreadable" });
     // A ZIP that holds no Word document.
     expect(await read(Uint8Array.from(zipFile([["payload.txt", "x"]])))).toMatchObject({ ok: false, code: "file_type" });
   });
