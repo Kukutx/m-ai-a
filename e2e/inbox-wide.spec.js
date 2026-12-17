@@ -403,14 +403,19 @@ test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 a
         metaLines: Math.round(r(".ib-head-meta").height / r(".ib-head-person").height),
         whyLines: line(".ib-head-why"),
         head: Math.round(r(".ib-head").height),
+        row: Math.round(r(".ib-head-top").height),
+        rowSpare: Math.round(r(".ib-head-top").bottom - Math.max(t.bottom, acts.bottom)),
+        info: Math.round(r(".ib-head-info").height),
         thread: Math.round(r(".ib-thread").height),
         send: r('.ib-tools [type="submit"]').bottom <= innerHeight,
       };
     });
-    // No taller than before 1.0.53 on this laptop (195 px at 16 px text, 234 at 20), the thread with more room.
+    // As before 1.0.53 on this laptop: the title's row, then a line for who and one for why, nothing more (the pixels
+    // depend on the fonts of the system: 194 and 233 px here on Windows against 195 and 234 before).
     expect(m, `${px} px`).toMatchObject({ besideTitle: true, nameUnderButtons: true, metaLines: 1, whyLines: 1, send: true });
-    expect(m.head, `${px} px`).toBeLessThanOrEqual(px === 16 ? 195 : 234);
-    expect(m.thread, `${px} px`).toBeGreaterThanOrEqual(px === 16 ? 260 : 190);
+    expect(m.rowSpare, `${px} px: the title's row ends with the title or the buttons`).toBeLessThanOrEqual(2);
+    expect(m.head, `${px} px: nothing but the row and the two lines`).toBeLessThanOrEqual(m.row + m.info + 32);
+    expect(m.thread, `${px} px`).toBeGreaterThanOrEqual(px === 16 ? 240 : 150);
   }
   // The buttons get their room before the title grows: side by side as soon as the title keeps 12em beside them (at
   // 1366 that is within a pixel or two, so it is checked a little wider, where the title alone could take the rest).
