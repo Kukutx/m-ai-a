@@ -678,12 +678,13 @@ export class RunExecutor {
       clearInterval(heartbeat);
     };
 
-    let assistantMsg: MessageRow | null = null;
+    // Parked: the answer begun, its text and passages are known before anything else (a stop then ends them).
+    let assistantMsg: MessageRow | null = resume?.message ?? null;
     /** The answer is stored as complete. */
     let answered = false;
-    let text = "";
+    let text = resume?.text ?? "";
     /** The passages the answer is given, once found (the same array as `sources` below). */
-    let passages: SourcePassage[] = [];
+    let passages: SourcePassage[] = resume?.parked.sources ?? [];
     let deploymentId: string | null = resume?.deploymentId ?? null;
     /** The deployment that answered is the built-in extractive mode (as the router reports it: also its stand-in). */
     let builtin = false;
@@ -1035,7 +1036,6 @@ export class RunExecutor {
           ...(images ? { images } : {}),
         },
       ];
-      if (resume) text = resume.text;
 
       let pending = "";
       let lastFlush = 0;
