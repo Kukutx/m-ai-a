@@ -364,7 +364,9 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // throughout (the widget's texts in that language fetched for it: the answer chosen, the notice's contacts, the form,
 // the strip, the header), its direction in a panel of the other one, and the input's invitation to say what is needed
 // (right to left in such a language). The loader is unchanged.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 237 * 1024, look: 27.5 * 1024 };
+// App 236.5 KB (2026-12-17, 1.0.54, #212 with #223's 8a831801; measured 241,923 B, rounded up to the next 256 B): both
+// of the above together.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 236.5 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
