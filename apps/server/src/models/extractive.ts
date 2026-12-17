@@ -92,16 +92,18 @@ const GERMAN_MONTH = /^(?:januar|jänner|februar|märz|april|mai|juni|juli|augus
 
 /**
  * Whether the full stop at `i` (followed by a space) ends a sentence: not after an abbreviation, a single letter, a
- * dotted short form or a list's number («Servono: 1. il modulo»), and not when a lowercase word follows («ecc. e»).
+ * dotted short form or a list's number («Servono: 1. Il modulo»), nor after a short word that a lowercase one follows
+ * («ecc. e», «es. la»).
  */
 function endsSentence(text: string, i: number): boolean {
   const next = text.slice(i + 2);
-  if (/^\p{Ll}/u.test(next)) return false;
   const before = text.slice(0, i);
   const start = before.lastIndexOf(" ") + 1;
   // Without what opens it and an elided article («(art.», «dell'art.»).
   const word = before.slice(start).replace(/^[([«"'“‘]+/u, "").replace(/^\p{L}*[ld]['’](?=\p{L}{2})/iu, "");
   if (!word) return false;
+  // A short word before a lowercase one: an abbreviation inside the sentence («ecc. e», «es. la», «cfr. il»).
+  if (/^\p{L}{1,4}$/u.test(word) && /^\p{Ll}/u.test(next)) return false;
   if (/^\p{L}$/u.test(word)) return false;
   const bare = word.toLowerCase().replace(/\./g, "");
   if (ABBREVIATIONS.has(bare) || (BEFORE_NUMBER.has(bare) && /^\d/.test(next))) return false;

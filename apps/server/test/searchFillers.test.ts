@@ -34,9 +34,11 @@ describe("fillers in the keyword search's query", () => {
   });
 
   it("leaves out a filler that is a topic in another language only from a question in its own", () => {
-    expect(queryTokens("Cosa devo fare per rinnovare la carta d'identità?")).toEqual(["rinnovare", "carta", "identità"]);
-    expect(queryTokens("How much is the bus fare to the town hall?")).toContain("fare");
+    expect(queryTokens("Je voudrais savoir les horaires de la mairie, car mon fils doit venir")).toEqual(queryTokens("horaires mairie fils doit venir"));
     expect(queryTokens("Where can I park my car near the town hall?")).toContain("car");
+    expect(queryTokens("Is my son registered at the school?")).toContain("son");
+    // Words of a section's heading are no fillers: «Cosa serve», «Come fare».
+    expect(queryTokens("Cosa devo fare per la carta d'identità? Cosa serve?")).toEqual(expect.arrayContaining(["fare", "serve"]));
   });
 
   it("keeps the fillers of a question that has nothing else, as before", () => {

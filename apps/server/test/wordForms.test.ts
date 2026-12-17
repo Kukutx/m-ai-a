@@ -40,13 +40,11 @@ function covers(terms: string[], p: { title: string; heading: string; content: s
 describe("word forms in the keyword search", () => {
   it("finds the «Cosa serve» section for both SAD questions by their forms", () => {
     expect(SAD_QUESTIONS.map(foldLanguage)).toEqual(["it", "it"]);
-    // The words as written: "documenti" does not find "documentazione", its form does («mi servono» is a filler of an
-    // Italian question, left out of the search: stopwords.ts SEARCH_FILLERS_OWN).
-    expect(queryTokens(SAD_QUESTIONS[0]!)).toEqual(["documenti", "sad"]);
-    expect(covers(["documenti", "sad", "orari"], SAD)).toBe(false);
-    expect(forms(SAD_QUESTIONS[0]!)).toEqual(["document", "sad"]);
-    expect(toTsQuery(forms(SAD_QUESTIONS[0]!))).toBe("document:* | sad:*");
-    expect(covers(["document", "sad", "orari"], SAD)).toBe(true);
+    // The words as written, as before: "documenti" does not find "documentazione", one word of three is too few.
+    expect(queryTokens(SAD_QUESTIONS[0]!)).toEqual(["documenti", "servono", "sad"]);
+    expect(covers(queryTokens(SAD_QUESTIONS[0]!), SAD)).toBe(false);
+    expect(forms(SAD_QUESTIONS[0]!)).toEqual(["document", "servon", "sad"]);
+    expect(toTsQuery(forms(SAD_QUESTIONS[0]!))).toBe("document:* | servon:* | sad:*");
     for (const q of SAD_QUESTIONS) expect(covers(forms(q), SAD), q).toBe(true);
   });
 

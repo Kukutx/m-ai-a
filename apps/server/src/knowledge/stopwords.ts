@@ -169,11 +169,10 @@ export const SEARCH_FILLERS: Readonly<Record<string, readonly string[]>> = {
 
 /**
  * Fillers that are a topic word in another language, left out only of a question clearly written in their own
- * (textLanguage): Italian «fare» is a ticket's price in English, German «mal» is Italian for ache, French «car», «son», «mes»
- * and «mon» are words in English or Spanish.
+ * (textLanguage): German «mal» is Italian for ache, French «car», «son», «mes» and «mon» are words in English or
+ * Spanish. Not fillers: the words of section headings a question names («Cosa serve», «Come fare»).
  */
 export const SEARCH_FILLERS_OWN: Readonly<Record<string, readonly string[]>> = {
-  it: ["fare", "serve", "servono"],
   de: ["mal"],
   fr: ["car", "son", "mes", "mon"],
 };
