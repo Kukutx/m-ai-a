@@ -440,7 +440,7 @@ async function mcpTools(x) {
             type: "button",
             text: tx("Approve all {0} waiting", waiting.length),
             onclick: safely(async () => {
-              if (!(await confirmAction(tx("Approve {0} tools as they are offered now? Each asks the visitor before each call unless you untick it in its row.", waiting.length), tx("Approve all"), { danger: false }))) return;
+              if (!(await confirmAction(ask(tx("Approve {0} tools as they are offered now? Each asks the visitor before each call unless you untick it in its row."), waiting.length), tx("Approve all"), { danger: false }))) return;
               const rows = new Map([...body.querySelectorAll("li[data-tool]")].map((li) => [li.dataset.tool, li.querySelector('input[type="checkbox"]')]));
               await approve(waiting.map((t) => ({ name: t.name, digest: t.current.digest, confirm: rows.get(t.name)?.checked ?? true })), tx("Approved: {0} tools.", waiting.length));
             }),

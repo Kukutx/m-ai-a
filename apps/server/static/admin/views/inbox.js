@@ -335,7 +335,7 @@ export async function inbox(main) {
             text: tx("Resolve"),
             onclick: async (e) => {
               const b = e.currentTarget;
-              if (!(await confirmAction(plural(ids.length, tx("Close {0} request?", fmtNumber(ids.length)), tx("Close {0} requests?", fmtNumber(ids.length))), tx("Resolve"), { danger: false }))) return;
+              if (!(await confirmAction(ask(plural(ids.length, tx("Close {0} request?"), tx("Close {0} requests?")), fmtNumber(ids.length)), tx("Resolve"), { danger: false }))) return;
               each(b, (id) => api("POST", `/conversations/${encodeURIComponent(id)}/release`, { resolve: true }), (n) => tx("{0} closed.", fmtNumber(n)));
             },
           })
