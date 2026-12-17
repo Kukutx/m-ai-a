@@ -1,6 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { LANG, tx } from "../lib/i18n.js";
-import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, modal, notice, requestFile, safely, showError } from "../lib/ui.js";
+import { api, busy, confirmAction, deleteItem, errorText, fmtDate, fmtDuration, fmtElapsed, fmtNumber, h, headRow, maskedText, modal, notice, requestFile, rowMenu, safely, showError } from "../lib/ui.js";
 import { correctButton, csvFile, handedOver, offeredPerson } from "./answers.js";
 import { saveFile } from "./evals.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -107,25 +107,29 @@ export async function conversations(main) {
       h(
         "td",
         { class: "row" },
+        // Delete behind «⋯», asking first; once the row is gone the focus goes to the next one (else the previous, else the search).
         canDelete
-          ? h("button", {
-              class: "btn danger",
-              type: "button",
-              text: tx("Delete"),
-              onclick: (e) => {
-                const tr = e.currentTarget.closest("tr");
-                return busy(e.currentTarget, async () => {
-                  if (!(await confirmAction(tx("Delete this conversation permanently?"), tx("Delete")))) return;
-                  try {
-                    await deleteItem(`/conversations/${c.id}`);
-                    tr.remove();
-                    filter();
-                  } catch (err) {
-                    showError(errorText(err));
-                  }
-                });
+          ? rowMenu(tx("More actions for {0}", c.title ? maskedText(c.title).slice(0, 80) : tx("(untitled)")), [
+              {
+                label: tx("Delete"),
+                danger: true,
+                run: (more) => {
+                  const tr = more.closest("tr");
+                  return busy(more, async () => {
+                    if (!(await confirmAction(tx("Delete this conversation permanently?"), tx("Delete")))) return;
+                    try {
+                      await deleteItem(`/conversations/${c.id}`);
+                      const next = [tr.nextElementSibling, tr.previousElementSibling].find((x) => x && !x.hidden && x.querySelector(".cell-btn"));
+                      tr.remove();
+                      filter();
+                      (next?.querySelector(".cell-btn") ?? search).focus();
+                    } catch (err) {
+                      showError(errorText(err));
+                    }
+                  });
+                },
               },
-            })
+            ])
           : null,
       ),
     );

@@ -70,15 +70,28 @@ test("a busy button keeps the keyboard focus, after a save and when the dialog i
   await expect(save).not.toHaveAttribute("aria-disabled");
   await expect(save).toBeFocused();
 
-  // A dialog opened from a busy button (a confirmation) gives the focus back to it when it closes.
+  // A row's «⋯» menu by keyboard: Enter opens it on its first item, the arrows move, Escape closes it back on «⋯»; an item's
+  // confirmation (opened from the busy menu button) gives the focus back to «⋯» when it closes.
   await openPage(page, "widgets");
-  const rotate = page.getByRole("button", { name: "Rotate secret" }).first();
-  await rotate.focus();
+  const more = page.getByRole("button", { name: /^More actions for / }).first();
+  await more.focus();
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu");
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await expect(menu.getByRole("menuitem", { name: "Rotate secret" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(menu.getByRole("menuitem").last()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(more).toBeFocused();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Rotate secret" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(rotate).toBeFocused();
+  await expect(more).toBeFocused();
 });
 
 test("a busy button ignores the clicks its own handler does not guard: Import CSV while a file is imported", async ({ page }) => {
@@ -202,7 +215,10 @@ test("a dialog being read gives way: leaving the page, another dialog, the page'
     for (const [view, url, ask, other, otherDialog] of [
       ["assistants", item("assistants", assistant.id), () => row(assistant.name).getByRole("button", { name: "Edit" }), () => row(assistant.name).getByRole("button", { name: "History" }), `History of ${assistant.name}`],
       ["assistants", "**/v1/admin/assistant-templates**", () => page.getByRole("button", { name: "Quick setup" }), () => row(assistant.name).getByRole("button", { name: "History" }), `History of ${assistant.name}`],
-      ["widgets", `**/v1/admin/widgets/${widget.id}/snippet`, () => row(widget.name).getByRole("button", { name: "Embed" }), () => row(widget.name).getByRole("button", { name: "Rotate secret" }), "Rotate the identity secret?"],
+      ["widgets", `**/v1/admin/widgets/${widget.id}/snippet`, () => row(widget.name).getByRole("button", { name: "Embed" }), () => ({ click: async () => {
+        await row(widget.name).getByRole("button", { name: /^More actions for / }).click();
+        await page.getByRole("menu").getByRole("menuitem", { name: "Rotate secret" }).click();
+      } }), "Rotate the identity secret?"],
     ]) {
       release = await hold(url);
       await openPage(page, view);
@@ -410,7 +426,9 @@ test("a page drawn again keeps the focus near where it was: a control switched o
     // A row deleted: the page's title takes the focus.
     await openPage(page, "overview");
     await openPage(page, "knowledge");
-    await page.getByRole("row").filter({ hasText: "Focus delete e2e" }).getByRole("button", { name: "Delete" }).focus();
+    await page.getByRole("row").filter({ hasText: "Focus delete e2e" }).getByRole("button", { name: /^More actions for / }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menu").getByRole("menuitem", { name: "Delete" })).toBeFocused();
     await page.keyboard.press("Enter");
     await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
     await expect(page.getByRole("row").filter({ hasText: "Focus delete e2e" })).toHaveCount(0);

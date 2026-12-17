@@ -4,6 +4,10 @@ All notable changes are documented here. The project follows [Semantic Versionin
 
 ## 1.0.55 (Unreleased)
 
+### Changed
+
+- **A row's risky actions behind «⋯».** In the classic console's Conversations and Widgets, a red **Delete** on every row, and on Widgets **Rotate secret** next to **Pause** and **Edit**, sat one slip of the pointer away from the everyday actions. They are now in the row's **⋯** menu (*More actions for …*), as in the new console, each still asking first and saying what follows (the conversation is deleted for good; a widget's conversations go with it; tokens signed with the old secret stop working at once). The menu opens with the keyboard on its first item, the arrow keys, Home and End move, Escape, Tab or a click elsewhere close it and the focus goes back to **⋯**, also after a confirmation is cancelled; a deleted conversation hands the focus to the next one.
+
 ### Fixes
 
 - **A message's speaker starts where its text starts.** In a conversation's transcript and in an assistant's test chat, «Assistente», the person's name and «Tu» sat 8 px to the right of the message under them, took the account card's hover colour and pointer, and were 44 px tall on a touch screen; they now line up with the text and are plain labels.

@@ -108,7 +108,8 @@ test("a secret shown once has the focus on its Copy, and closing it uncopied ask
 
     // A rotated identity secret: Copy is the only thing to do; closing before it asks, in short.
     await openPage(page, "widgets");
-    await page.locator("tr", { hasText: "Rotate e2e" }).getByRole("button", { name: "Rotate secret" }).click();
+    await page.locator("tr", { hasText: "Rotate e2e" }).getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menu").getByRole("menuitem", { name: "Rotate secret" }).click();
     await page.locator("dialog[open]").getByRole("button", { name: "Rotate secret" }).click();
     const rotated = page.getByRole("dialog", { name: "New identity secret" });
     await expect(rotated.getByRole("button", { name: "Copy" })).toBeFocused();

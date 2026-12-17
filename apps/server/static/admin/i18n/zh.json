@@ -288,6 +288,7 @@
 "Default": "默认",
 "Default UI language": "默认界面语言",
 "Delete": "删除",
+"More actions for {0}": "{0}的更多操作",
 "Delete \"{0}\" and all its documents?": "删除“{0}”及其所有文档？",
 "Delete \"{0}\"? The uploaded file cannot be recovered: to have it again, upload it again.": "删除“{0}”？已上传的文件无法恢复：如需再次使用，请重新上传。",
 "Delete \"{0}\"? Answers stop using it. If it is still at its source, it may come back at a later sync.": "删除“{0}”？回答将不再使用它。如果来源中仍有该内容，之后同步时可能会再次出现。",
