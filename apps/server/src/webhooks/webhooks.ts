@@ -32,7 +32,7 @@ export const toWebhook = (r: WebhookRow, key: Buffer, whole = true): Webhook => 
   description: r.description,
   events: r.events,
   enabled: r.enabled,
-  secretUnreadable: isUnreadable(key, r.secret),
+  secretUnreadable: isUnreadable(key, r.secret, { kind: "webhook", id: r.id }),
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });

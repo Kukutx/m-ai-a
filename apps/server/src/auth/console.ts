@@ -208,7 +208,7 @@ export const toSsoConfig = (r: SsoRow | null, publicBaseUrl: string, key: Buffer
   issuer: r?.issuer ?? "",
   clientId: r?.client_id ?? "",
   hasClientSecret: Boolean(r?.client_secret_enc),
-  clientSecretUnreadable: isUnreadable(key, r?.client_secret_enc),
+  clientSecretUnreadable: r ? isUnreadable(key, r.client_secret_enc, { kind: "sso", id: r.tenant_id }) : false,
   allowedDomains: r?.allowed_domains ?? [],
   autoProvisionRole: r?.auto_provision_role ?? null,
   redirectUri: ssoRedirectUri(publicBaseUrl),

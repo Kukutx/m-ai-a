@@ -43,7 +43,7 @@ export interface McpServerRow {
 }
 
 /** A stored "cannot be read" error no longer holds once the headers can be read (SECRET_KEY_PREVIOUS, entered again). */
-const lastErrorOf = (r: McpServerRow, key: Buffer) => (r.last_error_code === SECRET_UNREADABLE && !isUnreadable(key, r.headers) ? null : r.last_error);
+const lastErrorOf = (r: McpServerRow, key: Buffer) => (r.last_error_code === SECRET_UNREADABLE && !isUnreadable(key, r.headers, { kind: "mcp_server", id: r.id }) ? null : r.last_error);
 
 /** `key` reads the stored headers, to say when they cannot be read; without `whole`, only the address's origin (roles without config:write). */
 export const toMcpServer = (r: McpServerRow, key: Buffer, whole = true): McpServer => ({
@@ -52,7 +52,7 @@ export const toMcpServer = (r: McpServerRow, key: Buffer, whole = true): McpServ
   title: r.title,
   url: shownAddress(r.url, whole),
   headerNames: r.header_names,
-  headersUnreadable: isUnreadable(key, r.headers),
+  headersUnreadable: isUnreadable(key, r.headers, { kind: "mcp_server", id: r.id }),
   confirm: r.confirm,
   requireUser: r.require_user,
   allowedTools: r.allowed_tools,

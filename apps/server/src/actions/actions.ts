@@ -42,7 +42,7 @@ export const toAction = (r: ActionRow, key: Buffer, whole = true): Action => ({
   method: r.method,
   url: shownAddress(r.url, whole),
   headerNames: r.header_names,
-  headersUnreadable: isUnreadable(key, r.headers),
+  headersUnreadable: isUnreadable(key, r.headers, { kind: "action", id: r.id }),
   confirm: r.confirm,
   requireUser: r.require_user,
   timeoutMs: r.timeout_ms,

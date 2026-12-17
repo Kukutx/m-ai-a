@@ -479,7 +479,7 @@ export async function toChannelConnection(
     enabled: !widget.paused_at,
     settings,
     secrets: Object.fromEntries(adapter.fields.filter((f) => f.kind === "secret").map((f) => [f.name, Boolean(secrets?.[f.name])])),
-    secretsUnreadable: isUnreadable(deps.key, row.secrets_enc),
+    secretsUnreadable: isUnreadable(deps.key, row.secrets_enc, { kind: "channel_connection", id: row.widget_id }),
     webhookUrl: webhookUrlOf(deps.publicBaseUrl, row.widget_id),
     missing: missingFields(adapter, settings, secrets),
     status: {
