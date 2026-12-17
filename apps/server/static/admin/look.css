@@ -1,2 +1,166 @@
 /* The console's look (1.0.54): sidebar, page header, cards, buttons, tables, Overview, Inbox and dialogs, on top of
-   admin.css and inbox.css. Theme variables only (consoleTheme.test.ts holds this file to the same rules). */
+   admin.css and inbox.css. Theme variables only (consoleTheme.test.ts holds this file to the same rules): the default
+   theme and the institutional one, light and dark, and an organisation's own colour, all go on working.
+   Calm and formal: tinted surfaces instead of gradients, one accent for what is current, soft depth. */
+
+/* ---------------------------------------------------------------- sidebar */
+.side{background:color-mix(in srgb,var(--accent) 3%,var(--side));border-right-color:color-mix(in srgb,var(--border) 80%,transparent)}
+.brand{--mark:36px;gap:12px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
+.brand .mark{border-radius:calc(var(--radius-base) * 1.1)}
+.brand .mark svg{width:20px;height:20px}
+.brand .brand-text{padding-top:0}
+.nav{padding:var(--space-1) var(--space-2) var(--space-2)}
+.nav-group{gap:1px;margin-top:var(--space-2)}
+.nav-label{font-size:var(--text-2xs);font-weight:500;letter-spacing:.02em;text-transform:none;color:var(--muted);padding:2px 10px 2px}
+.nav-item{gap:8px;padding:5px 8px;border-radius:var(--radius-control);color:var(--fg);font-weight:500;font-size:.8125rem}
+.nav-item>.icon{color:var(--icon)}
+.nav-item:hover{background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--ink)}
+.nav-item:hover>.icon{color:var(--fg)}
+.nav-item[aria-current="page"]{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--active-fg);font-weight:600}
+.nav-item[aria-current="page"]>.icon{color:var(--accent)}
+.nav-count{min-width:18px;padding:0 6px;font-size:var(--text-2xs);line-height:18px;font-weight:600}
+/* A laptop's short window (1366×768 and the like): the whole menu still fits without scrolling. */
+@media (min-width:901px) and (max-height:820px){.nav-item{padding-block:4px}.nav-group{margin-top:6px}.brand{padding-block:var(--space-2) var(--space-1)}}
+.account{border-top:0;padding:var(--space-1) var(--space-2) var(--space-2)}
+.who{padding:var(--space-2) var(--space-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow-xs)}
+.who:hover,.account[open] .who{background:var(--panel);border-color:var(--border-strong)}
+.avatar{background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
+
+/* ---------------------------------------------------------------- page header: slim, it stays at the top while the
+   page scrolls, with a line under it once something passes beneath. */
+.page-head{position:sticky;top:0;z-index:15;align-items:center;margin-bottom:var(--space-5);padding:var(--space-3) 0;background:var(--bg)}
+.page-head h1{font-size:1.5rem;font-weight:600;letter-spacing:-.015em}
+.eyebrow{font-size:var(--text-xs);font-weight:500;letter-spacing:0;text-transform:none;margin-bottom:0}
+main{padding-top:calc(var(--main-pad-top) - var(--space-3))}
+.page.pending{inset:calc(var(--main-pad-top) - var(--space-3)) var(--main-pad-x) auto}
+@supports (animation-timeline:scroll()){
+  .page:not(.ib-page)>.page-head{animation:page-head-line linear both;animation-timeline:scroll(root);animation-range:0 var(--space-6)}
+  @keyframes page-head-line{to{box-shadow:0 1px 0 var(--border),0 10px 12px -12px color-mix(in srgb,var(--ink) 30%,transparent)}}
+}
+/* The Inbox does not scroll as a page: its height (inbox.css) counts main's padding, which stays as it was. */
+main:has(>.page.ib-page){padding-top:var(--main-pad-top)}
+.ib-page>.page-head{position:static;padding:0;background:none}
+/* What the keyboard reaches is scrolled clear of the header; on a phone or a tablet the bar at the top (admin.css) is
+   the one that stays, and the page's title scrolls with the page. */
+@media (min-width:901px){html{scroll-padding-top:calc(var(--space-10) * 2)}}
+@media (max-width:900px){.page-head{position:static}}
+
+/* ---------------------------------------------------------------- cards */
+.card{border-color:color-mix(in srgb,var(--border) 85%,transparent);border-radius:var(--radius);padding:var(--space-5) var(--space-6);margin-bottom:var(--space-5);
+  box-shadow:var(--shadow-xs),0 6px 16px -10px color-mix(in srgb,var(--ink) 16%,transparent)}
+.card>h2,.card>.top h2,.card>details>summary h2{font-size:var(--text-base);font-weight:600;letter-spacing:-.005em}
+.grid{gap:var(--space-4);margin-bottom:var(--space-5)}
+.split{gap:var(--space-4);margin-bottom:var(--space-5)}
+
+/* ---------------------------------------------------------------- buttons and fields */
+.btn{border-radius:var(--radius-control);font-weight:500;transition:background-color .12s,border-color .12s,color .12s}
+.btn:not(.primary):not(.danger-solid):not(.ghost){border-color:color-mix(in srgb,var(--border-strong) 75%,var(--panel))}
+.btn:not(.primary):not(.danger-solid):not(.ghost):hover{border-color:var(--border-strong)}
+.btn.primary{background:var(--accent);color:var(--accent-fg);box-shadow:var(--shadow-xs)}
+.btn.primary:hover{background:var(--accent-hover)}
+.btn:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+input,textarea,select{border-radius:var(--radius-control)}
+label{gap:6px}
+
+/* ---------------------------------------------------------------- tables and lists */
+th{font-size:var(--text-xs);font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted);padding-block:var(--space-2)}
+td{padding-block:var(--space-3)}
+.badge{padding:2px 9px;font-weight:500;line-height:1.4}
+/* The actions of a row are quiet until the row is pointed at or one of them has the focus; a touch screen shows them as
+   always. */
+@media (hover:hover){
+  td.row .btn:not(.primary):not(:focus-visible){border-color:transparent;background:transparent}
+  tbody tr:hover td.row .btn:not(.primary),td.row:focus-within .btn:not(.primary){border-color:color-mix(in srgb,var(--border-strong) 75%,var(--panel));background:var(--panel)}
+}
+
+/* ---------------------------------------------------------------- Overview */
+/* The period as one control: the three buttons side by side, the current one tinted. */
+:is(.page[data-route^="#/overview"],.page[data-route^="#/insights"])>.content>.row:first-child>.btn:nth-child(-n+3){border-radius:0;box-shadow:none;margin-inline-start:calc(-8px - var(--control-border))}
+:is(.page[data-route^="#/overview"],.page[data-route^="#/insights"])>.content>.row:first-child>.btn:first-child{border-radius:var(--radius-control) 0 0 var(--radius-control);margin-inline-start:0}
+:is(.page[data-route^="#/overview"],.page[data-route^="#/insights"])>.content>.row:first-child>.btn:nth-child(3){border-radius:0 var(--radius-control) var(--radius-control) 0;margin-inline-end:var(--space-2)}
+:is(.page[data-route^="#/overview"],.page[data-route^="#/insights"])>.content>.row:first-child>.btn.primary:nth-child(-n+3){position:relative;z-index:1;background:color-mix(in srgb,var(--accent) 12%,var(--panel));color:var(--active-fg);border-color:var(--accent);font-weight:600}
+/* Figures: the label above, the number large, the detail quiet; on the Overview a mark of what each counts. */
+.kpi{position:relative;gap:var(--space-1);padding:var(--space-5)}
+.kpi .k{font-size:var(--text-xs);font-weight:500;color:var(--muted)}
+.kpi .v{font-family:var(--font-heading);font-size:var(--text-3xl);font-weight:600;line-height:1.15;color:var(--ink);margin-top:var(--space-1)}
+.kpi .small.muted,.kpi .delta{font-size:var(--text-xs)}
+@media (hover:hover){a.kpi:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi{padding-inline-end:calc(var(--space-5) + 40px)}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::before,.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::after{content:"";position:absolute;top:var(--space-4);right:var(--space-4);width:36px;height:36px;border-radius:50%}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::before{background:color-mix(in srgb,var(--accent) 12%,var(--panel))}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::after{background:var(--accent);-webkit-mask-position:center;mask-position:center;-webkit-mask-size:18px;mask-size:18px;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi:nth-child(1)::after{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H9.5L5 20v-4H4z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H9.5L5 20v-4H4z'/%3E%3C/svg%3E")}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi:nth-child(2)::after{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5'/%3E%3C/svg%3E")}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi:nth-child(3)::after{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0'/%3E%3C/svg%3E")}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi:nth-child(4)::after{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.7.3-1.1.9-1.1 1.6v.6M12 17h.01'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.7.3-1.1.9-1.1 1.6v.6M12 17h.01'/%3E%3C/svg%3E")}
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi:nth-child(5)::after{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10v10H4V10zM7 10l4-7a2 2 0 0 1 3 1.8L13 9h5.6a2 2 0 0 1 2 2.4l-1.5 7A2 2 0 0 1 17.2 20H7'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10v10H4V10zM7 10l4-7a2 2 0 0 1 3 1.8L13 9h5.6a2 2 0 0 1 2 2.4l-1.5 7A2 2 0 0 1 17.2 20H7'/%3E%3C/svg%3E")}
+/* Getting started as a checklist: a circle for each step, ticked when done; the step's state a small pill at the end. */
+.steps{list-style:none;padding:0;gap:var(--space-2)}
+.steps>li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;column-gap:var(--space-3);row-gap:2px;align-items:center;padding:var(--space-2) var(--space-3);border-radius:var(--radius-control);background:color-mix(in srgb,var(--bg) 55%,var(--panel))}
+.steps>li::before{content:"";grid-column:1;grid-row:1;width:20px;height:20px;border-radius:50%;border:var(--control-border) solid var(--border-strong);box-sizing:border-box}
+.steps>li.done::before{border:0;background:var(--ok);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm5.3 7.7-6.5 7a1 1 0 0 1-1.5 0l-3-3.2 1.4-1.4 2.3 2.4 5.8-6.2z' fill='black'/%3E%3C/svg%3E") center/100% no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm5.3 7.7-6.5 7a1 1 0 0 1-1.5 0l-3-3.2 1.4-1.4 2.3 2.4 5.8-6.2z' fill='black'/%3E%3C/svg%3E") center/100% no-repeat}
+.steps>li>.badge{grid-column:3;grid-row:1;font-size:var(--text-2xs)}
+.steps>li>:is(a,strong){grid-column:2;grid-row:1;font-weight:600}
+.steps>li>a{color:var(--accent);text-decoration:none}
+.steps>li>a:is(:hover,:focus-visible){text-decoration:underline}
+.steps>li>div{grid-column:2/4;grid-row:2}
+.steps>li.done{color:var(--muted)}
+.steps>li.done>strong{font-weight:500}
+@container (max-width:420px){.steps>li{grid-template-columns:22px minmax(0,1fr)}.steps>li>.badge{grid-column:2;grid-row:2;justify-self:start}.steps>li>div{grid-column:2;grid-row:3}}
+/* What needs a person: the count a small pill, the link quiet until pointed at. */
+.attention a{text-decoration:none;font-weight:500}
+.attention a:is(:hover,:focus-visible){text-decoration:underline}
+/* The chart: rounded bars on a light grid. */
+.chart{background:repeating-linear-gradient(to top,var(--chart-grid) 0 1px,transparent 1px 25%)}
+.chart .bar{rx:3px}
+.chart .axis{stroke:var(--chart-grid)}
+
+/* ---------------------------------------------------------------- dialogs */
+dialog{border-radius:calc(var(--radius-base) * 1.6);border-color:color-mix(in srgb,var(--border) 85%,transparent);box-shadow:var(--shadow-xl)}
+dialog::backdrop{-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
+.dlg-body{padding:var(--space-5) var(--space-6) var(--space-6)}
+
+/* ---------------------------------------------------------------- Inbox (on inbox.css) */
+.ib{border-color:color-mix(in srgb,var(--border) 85%,transparent);box-shadow:var(--shadow-xs),0 6px 16px -10px color-mix(in srgb,var(--ink) 16%,transparent)}
+.ib-rail{background:color-mix(in srgb,var(--accent) 3%,var(--side))}
+.ib-view{padding:6px 10px}
+.ib-rail-label{text-transform:none;letter-spacing:.02em;font-weight:500}
+.ib-view.current{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--active-fg)}
+.ib-listpane{background:color-mix(in srgb,var(--bg) 70%,var(--panel))}
+.ib-listhead{background:var(--panel)}
+/* The requests as cards: the visitor, the last message, the time and the state; the open one tinted. */
+.ib-list{padding:var(--space-2);gap:var(--space-2)}
+.ib-item{padding:10px 12px;border:1px solid color-mix(in srgb,var(--border) 85%,transparent);background:var(--panel);box-shadow:var(--shadow-xs)}
+@media (hover:hover){.ib-item:hover{background:var(--panel);border-color:var(--border-strong)}}
+.ib-item.current{background:color-mix(in srgb,var(--accent) 9%,var(--panel));border-color:color-mix(in srgb,var(--accent) 50%,var(--border))}
+.ib-item.picked{border-color:color-mix(in srgb,var(--accent) 35%,var(--border))}
+.ib-line2{margin-top:2px}
+.ib-line3{margin-top:4px}
+/* The conversation: the visitor on the left in grey, the assistant on the right in a light tint, a person of the team on
+   the right in the accent, each under its name. */
+.ib-thread{gap:var(--space-3);background:var(--panel)}
+.ib-day{padding:2px 10px;border-radius:var(--radius-pill);background:var(--code);font-weight:500}
+.ib-msg-body{padding:10px 14px;border-radius:calc(var(--radius-base) * 1.6);line-height:1.5}
+.ib-msg.visitor .ib-msg-body{background:var(--code);border-end-start-radius:calc(var(--radius-base) * .4)}
+.ib-msg.ai .ib-msg-body{background:color-mix(in srgb,var(--accent) 7%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 22%,var(--border));border-end-end-radius:calc(var(--radius-base) * .4)}
+.ib-msg.person .ib-msg-body{background:var(--accent);color:var(--accent-fg);border-end-end-radius:calc(var(--radius-base) * .4)}
+.ib-msg.person .ib-msg-body a{color:inherit}
+.ib-msg-who{font-weight:500}
+/* The reply box as a card: the text, then a row of compact tools and Send. */
+.ib-composer{margin:0 var(--ib-pad,18px) var(--space-4);padding:var(--space-2) var(--space-3) var(--space-2);border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow-xs);gap:var(--space-1)}
+.ib-composer:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 30%,transparent)}
+.ib-input{border:0;background:transparent;padding:6px 2px;min-height:64px}
+.ib-input:focus{box-shadow:none}
+.ib-tools{gap:var(--space-1);padding-top:var(--space-1);border-top:1px solid var(--divider)}
+.ib-tools .btn.ib-tool{padding:4px 10px;font-size:var(--text-xs);color:var(--fg);background:transparent}
+.ib-tools .btn.ib-tool:hover{background:var(--hover)}
+/* What to do with the request: clear and at hand. */
+.ib-head{background:var(--panel)}
+.ib-actions .btn{min-height:36px;padding-inline:14px}
+
+/* ---------------------------------------------------------------- every screen */
+/* A box of fields shrinks with its card (a fieldset keeps its content's width otherwise): Operator hours on a phone. */
+fieldset.box{min-width:0}
+/* Conversations' export on a phone: its words and buttons wrap instead of widening the page. */
+@media (max-width:760px){[role=group][aria-labelledby="cv-export-label"]{flex-wrap:wrap!important;white-space:normal!important}}
