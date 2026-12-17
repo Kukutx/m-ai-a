@@ -172,7 +172,15 @@ test.describe("Conversations on a phone, the text at 125 %", () => {
     // A filter on: the name and the counter say it; «Azzera filtri» stays in sight with the panel closed, in line.
     await page.getByRole("combobox", { name: "Ultima attività" }).selectOption({ index: 1 });
     const on = page.getByRole("button", { name: "Filtri (1)" });
-    await expect(on.locator('[data-slot="badge"]')).toHaveText("1");
+    const tally = on.locator('[data-slot="badge"]');
+    await expect(tally).toHaveText("1");
+    // A count that informs, not the red of people waiting; inside the button's box, not over the screen's edge.
+    await expect(tally).toHaveAttribute("data-variant", "tally");
+    const [b, c] = await Promise.all([on.boundingBox(), tally.boundingBox()]);
+    expect(c.x).toBeGreaterThanOrEqual(b.x);
+    expect(c.y).toBeGreaterThanOrEqual(b.y);
+    expect(c.x + c.width).toBeLessThanOrEqual(b.x + b.width);
+    expect(c.y + c.height).toBeLessThanOrEqual(b.y + b.height);
     await on.click();
     await expect(on).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("combobox", { name: "Ultima attività" })).toBeHidden();

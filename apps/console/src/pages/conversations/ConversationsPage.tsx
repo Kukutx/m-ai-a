@@ -191,19 +191,19 @@ export function ConversationsPage() {
             type="button"
             // Open, it is filled, as a toggle that is on (Material's outlined icon button when selected).
             variant={folded ? "default" : "outline"}
-            size="icon"
-            className="size-9 @lg/filters:hidden"
+            size={on ? "default" : "icon"}
+            className={`${on ? "h-9" : "size-9"} @lg/filters:hidden`}
             aria-label={on ? t("Filters ({0})", f.num(on)) : t("Filters")}
             aria-expanded={folded}
             aria-controls={`${id}-filters`}
             onClick={() => setFolded((open) => !open)}
           >
             <ListFilter aria-hidden="true" />
-            {/* How many are on, at the corner, as a counter on an icon (the name says it). */}
+            {/* How many are on, beside the icon and inside the button (GitHub's «Filters 2»): information, not an alarm. */}
             {on ? (
-              <span aria-hidden="true" className="absolute -end-2 -top-2">
-                <Badge variant="count">{f.num(on)}</Badge>
-              </span>
+              <Badge variant="tally" aria-hidden="true">
+                {f.num(on)}
+              </Badge>
             ) : null}
           </Button>
           <div
