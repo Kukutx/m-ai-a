@@ -329,6 +329,15 @@ const cutChoices = (select) =>
     return [...select.options].filter((o) => context.measureText(o.text).width > room + 1).map((o) => o.text);
   });
 
+/** Whether a field's example (its placeholder) shows whole, measured with the field's own font. */
+const wholeExample = (input) =>
+  input.evaluate((input) => {
+    const style = getComputedStyle(input);
+    const context = document.createElement("canvas").getContext("2d");
+    context.font = style.font;
+    return context.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  });
+
 /** Opens «Advanced settings» in `dialog` as a person does, marked so the audit knows it was asked for. */
 async function openAdvanced(dialog) {
   const summary = dialog.locator('details[data-slot="advanced"] > summary');
@@ -388,7 +397,11 @@ test("Knowledge's API source form on a phone, text at 125 %, in Italian: on the 
   await openFromMenu(page, "knowledge");
   await page.getByRole("button", { name: "Aggiungi una fonte" }).first().click();
   const dialog = page.getByRole("dialog", { name: "Aggiungi una fonte" });
-  await dialog.getByRole("combobox", { name: "Tipo" }).selectOption("api");
+  // Each kind of source with an address shows its example whole.
+  for (const type of ["website", "sitemap", "suggestions", "api"]) {
+    await dialog.getByRole("combobox", { name: "Tipo" }).selectOption(type);
+    expect(await wholeExample(dialog.getByRole("textbox", { name: "URL", exact: true })), type).toBe(true);
+  }
   expect(await audit(dialog)).toEqual([]);
   // Each kind of source, and each way of paging, shows whole when chosen.
   expect(await cutChoices(dialog.getByRole("combobox", { name: "Tipo" }))).toEqual([]);
@@ -413,15 +426,7 @@ test("Knowledge's API source form on a phone, text at 125 %, in Italian: on the 
   await expect(dialog).toBeHidden();
   // Prova la ricerca: the question's example shows whole.
   await page.getByRole("button", { name: "Prova la ricerca" }).first().click();
-  const question = page.getByRole("dialog", { name: "Prova la ricerca" }).getByRole("searchbox", { name: "Domanda" });
-  expect(
-    await question.evaluate((input) => {
-      const style = getComputedStyle(input);
-      const context = document.createElement("canvas").getContext("2d");
-      context.font = style.font;
-      return context.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    }),
-  ).toBe(true);
+  expect(await wholeExample(page.getByRole("dialog", { name: "Prova la ricerca" }).getByRole("searchbox", { name: "Domanda" }))).toBe(true);
 });
 
 test("Knowledge's other forms at 1366 px: documents, upload, search, a verified answer, on the pattern", async ({ page, request, baseURL }) => {
@@ -435,10 +440,12 @@ test("Knowledge's other forms at 1366 px: documents, upload, search, a verified 
   const row = (name) => page.locator("tr, li").filter({ hasText: name }).filter({ visible: true }).first();
 
   await row("Getting started (demo)").getByRole("button", { name: "Documents" }).click();
-  const documents = page.getByRole("dialog", { name: "Getting started (demo) · documents" });
-  await expect(documents.getByRole("textbox", { name: "Title", exact: true })).toBeVisible();
-  // Opened on a list: on its title, not in the filter.
-  await expect(documents.getByRole("heading", { name: "Getting started (demo) · documents" })).toBeFocused();
+  const documents = page.getByRole("dialog", { name: "Getting started (demo)", exact: true });
+  await expect(documents.getByRole("list", { name: "Documents" })).toBeVisible();
+  // Opened on a list: on its title, not in the search.
+  await expect(documents.getByRole("heading", { name: "Getting started (demo)", exact: true })).toBeFocused();
+  await documents.getByRole("button", { name: "Add a document" }).click();
+  await expect(documents.getByRole("textbox", { name: "Title", exact: true })).toBeFocused();
   expect(await audit(documents.locator("form"))).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(documents).toBeHidden();

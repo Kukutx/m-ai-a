@@ -34,9 +34,8 @@ import { useQueryKey } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { dateTime, isOne, listOf } from "../../../words";
-import { FORM_STACK } from "../../../shell/form";
+import { FORM_STACK, HelpLine } from "../../../shell/form";
 import { AreaField, focusRefused, labelsIn, refusedOf } from "../../../shell/formFields";
-import { HelpLine } from "../HelpLine";
 import { useKnowledgeRights } from "../rights";
 import { ANSWERS_FIRST, QUESTION_LINES, QUESTION_LINES_MORE } from "./words";
 
@@ -588,13 +587,13 @@ function AnswerEditor({
             refused={refused}
           />
           <p role="status" className="flex items-start gap-2 text-sm font-medium not-empty:mt-3">
-          {visitors ? (
-            <>
-              <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-              {t(VISITOR_WORDS)}
-            </>
-          ) : null}
-        </p>
+            {visitors ? (
+              <>
+                <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+                {t(VISITOR_WORDS)}
+              </>
+            ) : null}
+          </p>
         </div>
         <AreaField
           form={FORM}

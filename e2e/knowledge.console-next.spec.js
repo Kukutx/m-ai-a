@@ -226,12 +226,17 @@ test.describe("Knowledge, computer", () => {
     await openKnowledge(page);
     const row = sourceRow(page, "Getting started (demo)");
     await row.getByRole("button", { name: "Documents" }).click();
-    const dialog = page.getByRole("dialog", { name: "Getting started (demo) · documents" });
+    const dialog = page.getByRole("dialog", { name: "Getting started (demo)", exact: true });
     await expect(dialog.getByRole("list", { name: "Documents" })).toBeVisible();
+    // One place for the actions of each view: the list's Close, the form's Cancel and Save, in the footer.
+    await dialog.getByRole("button", { name: "Add a document" }).click();
+    await expect(dialog.getByLabel("Title", { exact: true })).toBeFocused();
+    await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(1); // the ×
     await dialog.getByLabel("Title", { exact: true }).fill("E2E pushed document");
     await dialog.getByLabel("Content").fill("Opening hours of the e2e office: always.");
-    await dialog.getByRole("button", { name: "Save document" }).click();
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog.getByText("Saved.")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Add a document" })).toBeFocused();
     await dialog.getByRole("searchbox", { name: "Search by title" }).fill("e2e pushed");
     await expect(dialog.getByText(/^1 of \d+ documents match\.$/)).toBeVisible();
     await expectScreenOk(page);
@@ -240,16 +245,18 @@ test.describe("Knowledge, computer", () => {
     await expect(confirm).toContainText("The uploaded file cannot be recovered");
     await confirm.getByRole("button", { name: "Delete" }).click();
     await expect(dialog.getByRole("button", { name: "Delete E2E pushed document" })).toHaveCount(0);
-    await expect(dialog.getByRole("heading", { name: "Getting started (demo) · documents" })).toBeFocused();
-    // Text typed and not saved asks before the dialog closes.
+    await expect(dialog.getByRole("heading", { name: "Getting started (demo)", exact: true })).toBeFocused();
+    // Text typed and not saved asks before the form goes back to the list, and before the dialog closes.
+    await dialog.getByRole("button", { name: "Add a document" }).click();
     await dialog.getByLabel("Title", { exact: true }).fill("Not saved");
-    await page.keyboard.press("Escape");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
     const ask = page.getByRole("dialog", { name: "Please confirm" });
     await expect(ask).toContainText("Leave without saving them?");
     await ask.getByRole("button", { name: "Keep editing" }).click();
     await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Not saved");
-    await dialog.getByRole("button", { name: "Close" }).last().click();
-    await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Leave without saving" }).click();
+    await page.keyboard.press("Escape");
+    await expect(ask).toContainText("Leave without saving them?");
+    await ask.getByRole("button", { name: "Leave without saving" }).click();
     await expect(dialog).toBeHidden();
     await expect(row.getByRole("button", { name: "Documents" })).toBeFocused();
   });
