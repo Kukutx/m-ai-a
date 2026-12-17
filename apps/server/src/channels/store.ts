@@ -412,37 +412,58 @@ export async function noteRegister(sql: Tx, widgetId: string, provider: string, 
 }
 
 /**
- * Sets this server's address at the provider with `conn` (the saved connection) and keeps what it found. Saves wait for
- * each other (saveConnection), not for the provider: when the saved connection moved on during the call, the provider may
- * hold the older one, so it is set again with the newer (at most twice more). The fingerprint written is always that of
- * what this call sent, which is what the provider holds when calls are applied in the order they were made. Two
- * registers of one channel can still overlap (two saves close together), and when the provider applies them in another
- * order than their answers say, it may keep the older values while the newer fingerprint is recorded; nothing here
- * detects that yet. No lock is held during the provider's call.
+ * One register of a channel at a time, in every process (1.0.55): a lock of the channel's own, held while the provider
+ * is called, in a transaction that holds nothing else (its writes go through `sql`, so they are seen at once). A process
+ * that stops in the middle lets the lock go with its connection.
  */
-export async function registerConnection(sql: Tx, deps: ConnectionDeps, widgetId: string, adapter: ChannelAdapter, conn: Connection, signal: AbortSignal): Promise<ActionResult> {
-  for (let again = 0; ; again++) {
-    const fp = reachFingerprint(adapter, conn);
-    const r = await adapter.register!(conn, signal);
-    if (r.ok && r.settings) await saveLearned(sql, widgetId, r.settings);
-    const now = await noteRegister(sql, widgetId, adapter.id, r, fp);
-    const next = now ? resolveConnection(adapter, now, deps) : null;
-    if (!next || reachFingerprint(adapter, next) === fp || again === 2) return r;
-    conn = next;
-  }
+async function oneRegisterAtATime<T>(sql: Sql, widgetId: string, fn: () => Promise<T>): Promise<T> {
+  return sql.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`channel-register:${widgetId}`}, 0))`;
+    return fn();
+  }) as Promise<T>;
+}
+
+/**
+ * Sets this server's address at the provider with the connection as saved when the call's turn comes, and keeps what it
+ * found. Registers of one channel follow each other (oneRegisterAtATime): each reads the saved connection only once the
+ * one before has finished, so the provider applies them in the order the fingerprints are written. When the saved
+ * connection moved on during the call, it is set again with the newer one (at most twice more). Left over: a call that
+ * timed out here and still lands at the provider later (Telegram's getWebhookInfo does not return the secret, so this
+ * cannot be seen); BotFather's /revoke makes the older token useless anyway.
+ */
+export async function registerConnection(sql: Sql, deps: ConnectionDeps, widget: Pick<WidgetRow, "id" | "tenant_id">, adapter: ChannelAdapter, signal: AbortSignal): Promise<ActionResult> {
+  return oneRegisterAtATime(sql, widget.id, async () => (await registerSaved(sql, deps, widget, adapter, signal, false)) ?? { ok: false, code: "not_connected", detail: null });
 }
 
 /**
  * Sets this server's address at the provider when the provider does not hold the saved connection's (never set, a token,
- * secret or address changed, a register failed, PUBLIC_BASE_URL moved). Null when nothing was needed or possible.
+ * secret or address changed, a register failed, PUBLIC_BASE_URL moved), judged once the registers before it have
+ * finished. Null when nothing was needed or possible.
  */
-export async function registerIfStale(sql: Tx, deps: ConnectionDeps, widget: Pick<WidgetRow, "id" | "tenant_id">, signal: AbortSignal): Promise<ActionResult | null> {
+export async function registerIfStale(sql: Sql, deps: ConnectionDeps, widget: Pick<WidgetRow, "id" | "tenant_id">, signal: AbortSignal): Promise<ActionResult | null> {
   const row = await getConnection(sql, widget.tenant_id, widget.id);
   const adapter = row ? adapterOf(row.provider) : null;
   if (!row || !adapter?.register) return null;
-  const conn = resolveConnection(adapter, row, deps);
-  if (!conn || isRegistered(adapter, row, conn)) return null;
-  return registerConnection(sql, deps, widget.id, adapter, conn, signal);
+  return oneRegisterAtATime(sql, widget.id, () => registerSaved(sql, deps, widget, adapter, signal, true));
+}
+
+/** Under the channel's register lock: the saved connection now, registered (only when stale, with `onlyStale`). */
+async function registerSaved(sql: Sql, deps: ConnectionDeps, widget: Pick<WidgetRow, "id" | "tenant_id">, adapter: ChannelAdapter, signal: AbortSignal, onlyStale: boolean): Promise<ActionResult | null> {
+  const row = await getConnection(sql, widget.tenant_id, widget.id);
+  // Deleted, or moved to another provider meanwhile: nothing of this adapter to set.
+  if (!row || row.provider !== adapter.id) return onlyStale ? null : { ok: false, code: "not_connected", detail: "the channel's connection changed meanwhile" };
+  let conn = resolveConnection(adapter, row, deps);
+  if (!conn) return onlyStale ? null : { ok: false, code: "secret_unreadable", detail: "the connection's secrets were saved under another SECRET_KEY" };
+  if (onlyStale && isRegistered(adapter, row, conn)) return null;
+  for (let again = 0; ; again++) {
+    const fp = reachFingerprint(adapter, conn);
+    const r = await adapter.register!(conn, signal);
+    if (r.ok && r.settings) await saveLearned(sql, widget.id, r.settings);
+    const now = await noteRegister(sql, widget.id, adapter.id, r, fp);
+    const next = now ? resolveConnection(adapter, now, deps) : null;
+    if (!next || reachFingerprint(adapter, next) === fp || again === 2) return r;
+    conn = next;
+  }
 }
 
 /** Whether two connections hold the same settings and secrets. */
