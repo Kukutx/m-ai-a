@@ -190,7 +190,8 @@ describe("console: a kind's settings drawn from its schema", () => {
   });
 
   it("shows a saved source's settings, never a write-only one, which empty keeps what is stored", () => {
-    const saved = { config: { titleColumn: "name", textColumns: ["text", "summary"], delimiter: ";", header: false } };
+    // The server never gives a credential back; were one there, the form would still not show it.
+    const saved = { config: { titleColumn: "name", textColumns: ["text", "summary"], delimiter: ";", header: false, token: "stored-token" } };
     const box = schemaSettings(kindWith(settings), saved);
     const f = inputs(box);
     expect(f.get("config.titleColumn")!.value).toBe("name");
@@ -199,6 +200,7 @@ describe("console: a kind's settings drawn from its schema", () => {
     expect(f.get("config.header")!.checked).toBe(false);
     expect(f.get("config.token")!.value).toBe("");
     expect(f.get("config.token")!.attrs.placeholder).toBe("Leave empty to keep what is stored.");
+    expect(box.el.all().filter((e) => e.value === "stored-token" || Object.values(e.attrs).includes("stored-token") || e.textContent.includes("stored-token"))).toEqual([]);
     expect(box.value()).not.toHaveProperty("token");
     f.get("config.token")!.value = "new-token";
     expect(box.value()).toMatchObject({ token: "new-token" });
