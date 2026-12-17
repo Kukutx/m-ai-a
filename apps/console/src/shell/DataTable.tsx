@@ -1,10 +1,13 @@
 /**
  * Rows of facts: a table where there is room for one, one block per row where there is not, where a wide table would
  * scroll sideways. The room is the table's own width (a container query), not the screen's: the side menu, a dialog
- * and the text size all count. The first column names the row.
+ * and the text size all count. The first column names the row and takes the room the others leave: a short column (a
+ * figure, a date, a badge, the menu) is as wide as its widest value, on one line, and a column of several parts
+ * (`stack`) shares the room with the name, as Linear's and GitHub's lists and the classic console's `fit` tables.
  */
 import * as React from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
+import { cn } from "@m-ai-a/ui/lib/utils";
 
 export interface Column<T> {
   head: string;
@@ -46,6 +49,7 @@ export function DataTable<T>({
   const corner = rest.filter((c) => c.corner);
   const facts = rest.filter((c) => !c.corner);
   const at = SWITCH[wide ? "wide" : "normal"];
+  const short = (c: Column<T>) => c !== first && !c.stack;
   return (
     <div className="@container/rows rounded-lg border bg-card text-card-foreground tabular-nums">
       <ul className={`divide-y ${at.blocks}`} aria-label={label}>
@@ -83,7 +87,7 @@ export function DataTable<T>({
           <TableHeader>
             <TableRow>
               {columns.map((c) => (
-                <TableHead key={c.head} className={c.numeric ? "text-right" : undefined}>
+                <TableHead key={c.head} className={cn(c.numeric && "text-right", short(c) && "w-px")}>
                   {c.head}
                 </TableHead>
               ))}
@@ -93,8 +97,8 @@ export function DataTable<T>({
             {rows.map((r) => (
               <TableRow key={rowKey(r)}>
                 {columns.map((c) => (
-                  <TableCell key={c.head} className={c.numeric ? "text-right" : undefined}>
-                    {c.cell(r)}
+                  <TableCell key={c.head} className={cn(c.numeric && "text-right", short(c) && "w-px")}>
+                    {short(c) ? <div className="whitespace-nowrap">{c.cell(r)}</div> : c.cell(r)}
                   </TableCell>
                 ))}
               </TableRow>
