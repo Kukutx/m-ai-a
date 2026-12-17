@@ -501,7 +501,7 @@ test("the focus follows the work: the heading of a request opened with Enter, «
   await expect(dlg.locator(".row.end .btn.primary")).toHaveText("Save");
   await dlg.locator('input[name="publicName"]').fill("Anna");
   await page.keyboard.press("Escape");
-  const ask = page.locator("dialog[open]", { hasText: "You have changes that are not saved" });
+  const ask = page.locator("dialog[open]", { hasText: "Leave without saving your changes?" });
   await expect(ask).toBeVisible();
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(dlg).toBeVisible();
@@ -539,7 +539,7 @@ test("«Unanswered after» in its dialog: Cancel and Save at its foot; a number 
   const before = await hours.inputValue();
   await hours.fill(String(Number(before) + 1));
   await page.keyboard.press("Escape");
-  const ask = page.locator("dialog[open]", { hasText: "You have changes that are not saved" });
+  const ask = page.locator("dialog[open]", { hasText: "Leave without saving your changes?" });
   await expect(ask).toBeVisible();
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(dlg).toBeVisible();
