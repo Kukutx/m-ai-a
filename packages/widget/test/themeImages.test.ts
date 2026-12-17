@@ -281,16 +281,17 @@ describe("the picture beside the assistant's answers (messageIconUrl)", () => {
   });
 });
 
-describe("the picture above the greeting (welcomeImageUrl)", () => {
-  it("shows above the greeting, decorative, with its size kept while it loads", async () => {
+describe("the picture beside the greeting (welcomeImageUrl)", () => {
+  it("shows beside the greeting (1.0.54), decorative, with its size kept while it loads", async () => {
     const picture = url("mascot-320.png");
     const w = mount({ welcomeImageUrl: picture });
     await opened(w);
-    const img = w.$<HTMLImageElement>(".ga-welcome > img.ga-welcome-img")!;
+    const img = w.$<HTMLImageElement>(".ga-welcome > .ga-hello > img.ga-welcome-img")!;
     expect(img.getAttribute("src")).toBe(picture);
     expect(img.getAttribute("alt")).toBe("");
-    expect([img.width, img.height]).toEqual([96, 96]);
-    expect(img.nextElementSibling!.tagName).toBe("H2");
+    expect([img.width, img.height]).toEqual([56, 56]);
+    expect(img.nextElementSibling!.matches(".ga-hello-text")).toBe(true);
+    expect(img.nextElementSibling!.firstElementChild!.tagName).toBe("H2");
   });
 
   it("unset, or at an address it may not show: the start screen as before", async () => {
@@ -298,7 +299,8 @@ describe("the picture above the greeting (welcomeImageUrl)", () => {
       const w = mount(theme);
       await opened(w);
       expect(w.$(".ga-welcome-img")).toBeNull();
-      expect(w.$(".ga-welcome")!.firstElementChild!.tagName).toBe("H2");
+      expect(w.$(".ga-welcome > .ga-hello")!.firstElementChild!.matches(".ga-hello-text")).toBe(true);
+      expect(w.$(".ga-hello-text")!.firstElementChild!.tagName).toBe("H2");
     }
   });
 

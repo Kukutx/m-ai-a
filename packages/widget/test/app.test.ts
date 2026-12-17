@@ -3642,9 +3642,9 @@ describe("an empty chat starts as a conversation (theme.welcomeStyle, 1.0.50)", 
     await until(() => w.$(".ga-suggestion"));
     expect(w.$(".ga-start")).toBeNull();
     expect(w.$(".ga-greet")).toBeNull();
-    expect(w.$(".ga-welcome > img.ga-welcome-img")).not.toBeNull();
-    expect(w.$(".ga-welcome > h2")!.textContent).toBe("Buongiorno");
-    expect(w.$(".ga-welcome > p.ga-intro")!.textContent).toBe(INTRO);
+    expect(w.$(".ga-welcome > .ga-hello > img.ga-welcome-img")).not.toBeNull();
+    expect(w.$(".ga-hello-text > h2")!.textContent).toBe("Buongiorno");
+    expect(w.$(".ga-hello-text > p.ga-intro")!.textContent).toBe(INTRO);
     expect(w.$(".ga-section-title")!.textContent).toBe("Domande frequenti");
     expect(w.$(".ga-suggestion svg")).not.toBeNull();
     await ask(w);
@@ -3686,9 +3686,28 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     expect(w.$(".ga-msg")).toBeNull();
     expect(w.$(".ga-resume")!.getAttribute("role")).toBe("group");
     expect(w.$("#ga-resume-q")!.textContent).toBe("Vuoi continuare la conversazione precedente?");
-    expect(w.$(".ga-resume + .ga-welcome")).not.toBeNull();
+    // One start at a time (1.0.54): the greeting, then the question; no list over or under it.
+    expect(w.$(".ga-welcome + .ga-resume")).not.toBeNull();
+    expect(w.$(".ga-greet h2")!.textContent).toBe("Buongiorno");
+    expect(w.$$(".ga-suggestion, .ga-link-card, .ga-section-title")).toHaveLength(0);
     expect(button(w, "Continua")).toBeTruthy();
     expect(button(w, "Nuova conversazione")).toBeTruthy();
+  });
+
+  it("the start as a page (hero): the picture and the greeting, then the question, no empty heading; the lists after New conversation", async () => {
+    device();
+    const w = mount(undefined, { ...ASK, welcomeStyle: "hero", sections: true, welcomeImageUrl: "https://api.example/immagini/maia.png" }, stored);
+    w.handle.open();
+    await until(() => w.$(".ga-resume"));
+    expect(w.$(".ga-welcome > .ga-hello > img.ga-welcome-img")).not.toBeNull();
+    expect(w.$(".ga-hello-text > h2")!.textContent).toBe("Buongiorno");
+    expect(w.$(".ga-welcome + .ga-resume")).not.toBeNull();
+    expect(w.$$(".ga-section-title, .ga-suggestion, .ga-link-card")).toHaveLength(0);
+    button(w, "Nuova conversazione").click();
+    await until(() => w.$(".ga-suggestion"));
+    expect(w.$(".ga-resume")).toBeNull();
+    expect(w.$$(".ga-section-title").map((e) => e.textContent)).toEqual(["Domande frequenti", "Servizi online"]);
+    expect(w.$$(".ga-section").every((s) => s.querySelector(".ga-suggestion, .ga-link-card"))).toBe(true);
   });
 
   it("a new page: asked first, nothing read from the server until Continue; Continue shows it", async () => {
@@ -3737,8 +3756,16 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
         button(w, "Nuova conversazione").click();
         expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
         expect(w.$(".ga-resume")).toBeNull();
+        w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      } else {
+        // The quick replies wait for the choice (1.0.54: not drawn under the question); the message box does not.
+        expect(w.$(".ga-suggestion")).toBeNull();
+        await until(() => !w.$<HTMLElement>(".ga-footer")!.inert);
+        const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+        input.value = "Orari dell'anagrafe";
+        input.dispatchEvent(new Event("input"));
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       }
-      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
       await until(() => w.$(".ga-msg-assistant .ga-actions"));
       expect(w.$(".ga-resume"), how).toBeNull();
       expect(w.root.textContent!.includes(SECRET), how).toBe(false);
@@ -4337,7 +4364,9 @@ describe("files picked (1.0.50)", () => {
     w.$<HTMLButtonElement>(".ga-tray-x")!.click();
     expect(signal!.aborted).toBe(true);
     const up2 = gate();
+      // A new visitor each time: the conversation of the last one would be asked about at once.
     w.handle.destroy();
+      localStorage.clear();
     const v = mount(undefined, {}, filesOn((path, method) => {
       if (path === "/v1/conversations/conv_1/attachments" && method === "POST") return up2.wait;
       if (path === "/v1/conversations/conv_1/attachments/att_3" && method === "DELETE") return json(undefined, 204);

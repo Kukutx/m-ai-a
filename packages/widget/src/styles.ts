@@ -69,13 +69,17 @@ export const STYLES = /* css */ `
   height:calc(100vh - max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100vh - var(--ga-panel-top) - 480px))) - var(--ga-panel-top));
   height:calc(100dvh - max(var(--ga-panel-top),min(var(--ga-panel-bottom),calc(100dvh - var(--ga-panel-top) - 480px))) - var(--ga-panel-top))}
 .ga-panel.ga-dark{color-scheme:dark}
-/* Scrollbars: thin, theme-coloured, no arrow buttons (the system default is a light bar with arrows, also in dark mode). */
-.ga-panel ::-webkit-scrollbar{width:10px;height:10px}
+/* Scrollbars: thin, theme-coloured, no arrow buttons (the system default is a light bar with arrows, also in dark mode).
+   Only where there is more to scroll; the conversation's shows while the pointer or the keyboard is in it (1.0.54),
+   as overlay scrollbars do, and touch screens draw their own while scrolling. */
+.ga-panel ::-webkit-scrollbar{width:8px;height:8px}
 .ga-panel ::-webkit-scrollbar-track,.ga-panel ::-webkit-scrollbar-corner{background:transparent}
 .ga-panel ::-webkit-scrollbar-button{display:none;width:0;height:0}
-.ga-panel ::-webkit-scrollbar-thumb{background:var(--ga-scroll);border-radius:var(--ga-radius-md);border:3px solid transparent;background-clip:padding-box}
+.ga-panel ::-webkit-scrollbar-thumb{background:var(--ga-scroll);border-radius:4px;border:2px solid transparent;background-clip:padding-box}
 .ga-panel ::-webkit-scrollbar-thumb:hover{background:var(--ga-scroll-hover);background-clip:padding-box}
-@supports not selector(::-webkit-scrollbar){.ga-panel *{scrollbar-width:thin;scrollbar-color:var(--ga-scroll) transparent}}
+.ga-body:not(:hover,:focus-within)::-webkit-scrollbar-thumb{background:#0000}
+@supports not selector(::-webkit-scrollbar){.ga-panel *{scrollbar-width:thin;scrollbar-color:var(--ga-scroll) transparent}
+  .ga-body:not(:hover,:focus-within){scrollbar-color:#0000 #0000}}
 /* Full screen on phones and on short viewports (landscape phones, 200% zoom). Keep in sync with FULLSCREEN in app.ts. */
 @media (max-width:640px),(max-height:500px){
   .ga-panel,.ga-panel.ga-expanded{inset:0;width:100%;height:100%;border-radius:0;border:0;transform:translateY(16px)}
@@ -142,17 +146,21 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 /* body */
 .ga-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:smooth;padding:16px 16px 8px}
 @media (prefers-reduced-motion:reduce){.ga-body{scroll-behavior:auto}}
-.ga-welcome{display:flex;flex-direction:column;gap:14px;padding:14px 4px 8px}
-.ga-welcome h2{margin:0 0 2px;font-size:var(--ga-fs-heading);line-height:1.3;font-weight:var(--ga-heading-weight);letter-spacing:-.015em;color:var(--ga-heading-color);text-wrap:balance}
-/* A long greeting reads as a paragraph: the text's colour and weight, a little larger than the text (1.0.50). */
-.ga-welcome h2.ga-long{font-size:calc(var(--ga-fs) * 1.125);line-height:1.45;font-weight:400;letter-spacing:normal;color:var(--ga-fg);text-wrap:pretty}
-.ga-intro{margin:-8px 0 0;color:var(--ga-muted)}
-/* The picture above the greeting (welcomeImageUrl): its height is kept while it loads. */
-/* 96px where there is room, smaller with the window's height (a laptop's 700-odd px keeps the first suggested questions
-   in view), never under 56px; none at 480px or less (below). */
-.ga-welcome-img{display:block;align-self:flex-start;width:auto;height:clamp(56px,11vh,96px);max-width:100%;object-fit:contain}
-.ga-section{display:flex;flex-direction:column;gap:6px}
-.ga-section-title{margin:4px 0 0;font-size:var(--ga-label-size);line-height:1.4;font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
+/* The start screen on one spacing scale (1.0.54): 16px between its parts, 8px from a heading to its list. */
+.ga-welcome{display:flex;flex-direction:column;gap:16px;padding:4px 4px 8px}
+.ga-welcome h2{margin:0;font-size:var(--ga-fs-heading);line-height:1.3;font-weight:var(--ga-heading-weight);letter-spacing:-.015em;color:var(--ga-heading-color);text-wrap:balance}
+/* A long greeting reads as a paragraph, in the text's size, colour and weight (1.0.54; a little larger in 1.0.50). */
+.ga-welcome h2.ga-long{font-size:var(--ga-fs);line-height:var(--ga-line-height);font-weight:400;letter-spacing:normal;color:var(--ga-fg);text-wrap:pretty}
+.ga-intro{margin:4px 0 0;color:var(--ga-muted)}
+/* The picture beside the greeting (welcomeImageUrl, 1.0.54; above it until 1.0.53), as the assistant's picture is beside
+   its answers: 56px high, its room kept while it loads; a short greeting in the middle of its height. None at 480px or
+   less (below). */
+.ga-hello{display:flex;align-items:flex-start;gap:12px}
+.ga-hello-text{flex:1;min-width:0;align-self:center}
+.ga-welcome-img{display:block;flex:none;width:auto;height:56px;max-width:112px;object-fit:contain}
+/* Back to the conversation the open left for a new one (1.0.54): a quiet row in the muted text's colour, as wide as its words. */
+.ga-section{display:flex;flex-direction:column;gap:8px}
+.ga-section-title{margin:0;font-size:var(--ga-label-size);line-height:1.4;font-weight:var(--ga-label-weight);color:var(--ga-label-color);text-transform:var(--ga-label-case);letter-spacing:var(--ga-label-spacing)}
 .ga-section .ga-suggestions{margin-top:0}
 .ga-notice{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);
   background:var(--ga-surface-2);color:var(--ga-fg);text-decoration:none;font-size:var(--ga-fs-sm);line-height:1.45}
@@ -444,8 +452,9 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 /* the answers one under the other, as wide as the card: easy to tap, and long labels in any language fit */
 .ga-propose .ga-confirm-row{flex-direction:column;margin-top:10px}
 .ga-propose .ga-btn{min-height:40px}
-/* "Continue your previous conversation?" at an open (1.0.50): a quiet card over the start screen, the two answers side by side. */
-.ga-resume{display:flex;flex-direction:column;gap:10px;margin:0 0 6px;padding:12px 14px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);background:var(--ga-surface-2)}
+/* "Continue your previous conversation?" at an open (1.0.50): a quiet card under the greeting (1.0.54: the start's
+   one choice, no list over or under it), the two answers side by side. */
+.ga-resume{display:flex;flex-direction:column;gap:12px;margin:8px 4px;padding:12px 16px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-md);background:var(--ga-surface-2)}
 .ga-resume-q{margin:0;font-weight:600}
 .ga-resume .ga-confirm-row{flex-wrap:wrap}
 .ga-resume .ga-btn{min-height:36px}
@@ -527,11 +536,13 @@ button.ga-image:focus-visible{outline:2px solid var(--ga-accent-ui,var(--ga-acce
 :host([data-ga-header=solid]) .ga-avatar-own .ga-look-img{--ga-mark-colour:var(--ga-header-fg)}
 :host([data-ga-suggestions=list]) :is(.ga-suggestions,.ga-links){gap:0}
 :host([data-ga-suggestions=list]) .ga-suggestion{align-self:stretch;border:0;border-bottom:1px solid var(--ga-border);
-  border-radius:0;background:transparent;padding:11px 4px;color:var(--ga-accent-link);font-weight:400}
+  border-radius:0;background:transparent;padding:8px 4px;color:var(--ga-accent-link);font-weight:400}
 @media (hover:hover){:host([data-ga-suggestions=list]) .ga-suggestion:hover{background:var(--ga-surface-2);text-decoration:underline;text-underline-offset:3px}}
 :host([data-ga-suggestions=list]) .ga-suggestion svg{color:var(--ga-accent-link)}
 /* Link cards become rows aligned with the suggestion rows. */
-:host([data-ga-suggestions=list]) .ga-links .ga-link-card{gap:10px;border:0;border-bottom:1px solid var(--ga-border);border-radius:0;background:transparent;padding:12px 4px;color:var(--ga-accent-link)}
+:host([data-ga-suggestions=list]) .ga-links .ga-link-card{gap:12px;border:0;border-bottom:1px solid var(--ga-border);border-radius:0;background:transparent;padding:8px 4px;color:var(--ga-accent-link)}
+/* Rows 40px and more high with a mouse; 44px and more on touch screens and phones (1.0.54). */
+@media (pointer:coarse),(max-width:640px){:host([data-ga-suggestions=list]) :is(.ga-suggestion,.ga-links .ga-link-card){padding-block:10px}}
 :host([data-ga-suggestions=list]) .ga-links .ga-link-card:hover{background:transparent}
 :host([data-ga-suggestions=list]) .ga-links .ga-link-card:hover b{text-decoration:underline}
 /* An empty chat as a conversation (theme.welcomeStyle bubble, 1.0.50): the greeting drawn as an answer, the suggested

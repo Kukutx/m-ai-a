@@ -1700,7 +1700,8 @@ class App {
       this.newChat();
       this.markActive(!this.opened);
     });
-    this.body.replaceChildren(card, welcome(this.home));
+    // One start at a time (1.0.54): the greeting, then the question; the lists once the visitor chose.
+    this.body.replaceChildren(welcome(this.home, false, true), card);
     this.body.scrollTop = 0;
     // Nothing of the conversation shows until Continue, its draft neither (a shared computer).
     this.composer.hold();

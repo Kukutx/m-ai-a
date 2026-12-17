@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.54 (Unreleased)
+
+### Changed
+
+- **The chat's start screen comes to the point.** With a welcome picture (`welcomeStyle: hero`), the picture stands beside the greeting, 56 px high, instead of above it at up to 96 px, and a greeting longer than 70 characters is in the text's size, so the suggested questions and links come into view sooner, on a laptop and on a phone. While "Continue your previous conversation?" shows (`ask`), it comes under the greeting on its own: the suggested questions and links follow once the visitor has chosen, and no heading is left with nothing under it (their headings stayed while the lists were hidden). The start screen's spacing follows one scale (16 px between its parts, 8 px from a heading to its list); the rows of the lists are at least 40 px high with a mouse and 44 px on touch screens; the chat's scrollbar is thinner and shows while the pointer or the keyboard is in the chat. Texts and settings are unchanged.
+
 ## 1.0.53
 
 ### Changed

@@ -22,9 +22,11 @@ export interface HomeDeps {
  * the conversation, the help search and the links; an empty chat then shows only the greeting.
  * An empty chat (theme.welcomeStyle `bubble`, the default since 1.0.50) starts as a conversation: the greeting as the
  * assistant's first message, theme.intro as a second one, the suggested questions as quick replies under them; `hero`
- * keeps the picture, the greeting as a heading and the lists with their headings.
+ * keeps the picture (beside the greeting since 1.0.54), the greeting as a heading and the lists with their headings.
+ * `held`: under the question whether to continue (1.0.54), the greeting only: one start at a time, no list until the
+ * visitor chose.
  */
-export function welcome(d: HomeDeps, home = false): HTMLElement {
+export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
   const { env } = d;
   const cfg = env.cfg;
   const theme = cfg?.theme;
@@ -47,17 +49,22 @@ export function welcome(d: HomeDeps, home = false): HTMLElement {
   const intro = theme?.intro?.trim();
   if (chatStart) box.appendChild(greetingMessage(d, greeting, intro));
   else {
-    // A picture above the greeting (1.0.49), decorative; one that cannot be loaded leaves nothing in its place.
-    const picture = themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 96, (img) => img.remove());
-    if (picture) box.appendChild(picture);
-    // Long greetings get a smaller size, so the suggestions stay in view.
-    box.appendChild(h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }));
-    if (intro) box.appendChild(h("p", { class: "ga-intro", text: intro }));
+    // A picture beside the greeting (1.0.49, above it until 1.0.53), decorative; one that cannot be loaded leaves
+    // nothing in its place. Long greetings read as a paragraph, so the suggestions stay in view.
+    box.appendChild(
+      h(
+        "div",
+        { class: "ga-hello" },
+        themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 56, (img) => img.remove()),
+        h("div", { class: "ga-hello-text" }, h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }), intro ? h("p", { class: "ga-intro", text: intro }) : null),
+      ),
+    );
   }
   if (home) {
     const last = [...d.chat.messages].reverse().find((m) => m.role !== "notice" && m.content);
     const ask = h(
       "button",
+  if (held) return box;
       { class: "ga-ask", type: "button" },
       h("span", { class: "ga-ask-text" }, h("b", { text: last ? t.continueChat : t.askQuestion }), last ? h("span", { text: plainText(last.content).slice(0, 120) }) : null),
       h("span", { class: "ga-ask-go", html: I.send }),
