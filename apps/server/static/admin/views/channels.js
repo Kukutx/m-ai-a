@@ -772,15 +772,15 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   else readOnly(form);
   const dlg = modal(write ? tx("Edit {0}", w.name) : w.name, form, { wide: true });
   if (at === "readiness") {
-    // At its start, the heading with the focus; again once its items are listed (they load after the form opens),
-    // unless the person scrolled meanwhile.
+    // At its start, the heading with the focus. Its items load after the form opens: until then the box keeps the
+    // dialog's height, so the heading reaches the top at once and stays there when they are listed.
     const heading = form.querySelector(".rd-heading");
-    const body = dlg.querySelector(".dlg-body");
+    const box = form.querySelector(".rd-box");
+    box.style.minHeight = `${dlg.querySelector(".dlg-body").clientHeight}px`;
+    box.loaded.then(() => box.style.removeProperty("min-height"));
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
     heading.scrollIntoView({ block: "start" });
-    const shown = body.scrollTop;
-    form.querySelector(".rd-box").loaded.then(() => body.scrollTop === shown && dlg.open && heading.scrollIntoView({ block: "start" }));
   }
   dlg.addEventListener("close", () => changed && route());
 }

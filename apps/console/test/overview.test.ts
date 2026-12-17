@@ -7,7 +7,8 @@ import { format, makeT } from "@m-ai-a/ui/i18n";
 import { formats } from "../src/format";
 import { CATALOGS } from "../src/i18n";
 import { alertText } from "../src/pages/overview/alertText";
-import { attentionLines, delta, helpful, rate, unansweredText, withAnswerText } from "../src/pages/overview/figures";
+import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText } from "../src/pages/overview/figures";
+import { channelOffText } from "../src/words";
 import { setupSteps, whole, type SetupFacts } from "../src/pages/overview/SetupCard";
 
 const en = (text: string, ...args: unknown[]) => format(text, args);
@@ -54,7 +55,12 @@ describe("the change against the previous period", () => {
 
 const quiet: Overview["attention"] = { waitingHandoffs: 0, knowledgeGaps: 0, downvoted: 0, failedAnswers: 0, failedSources: [], failedMcpServers: [] };
 const every = () => true;
-const lineWords = { ...w, pauseText: (p: { at: string; by: string | null }) => `paused ${p.at} by ${p.by}`, day: (iso: string) => `day ${iso}` };
+const lineWords = {
+  ...w,
+  pauseText: (p: { at: string; by: string | null }) => `paused ${p.at} by ${p.by}`,
+  channelOffText: (p: { at: string; by: string | null; mode: string }) => `off ${p.at} by ${p.by} (${p.mode})`,
+  day: (iso: string) => `day ${iso}`,
+};
 const notReady = (id: string, blocking: number): WidgetReadiness => ({
   widgetId: id,
   widgetName: `Widget ${id}`,
@@ -135,6 +141,57 @@ describe("what needs a person", () => {
     expect(byKind.readiness!.text).toBe("1 widget not ready (1 item to complete)");
   });
 
+  it("gives channels lines of their own, opening Channels: off, and not ready (with their own dialog's words)", () => {
+    const channel = (id: string, blocking: number): WidgetReadiness => ({ ...notReady(id, blocking), widgetName: `Channel ${id}`, widgetKind: "channel" });
+    const site = (id: string, blocking: number): WidgetReadiness => ({ ...notReady(id, blocking), widgetKind: "website" });
+    const pausedAt = "2026-12-15T09:00:00Z";
+    const one = attentionLines(lineWords, f, {
+      attention: {
+        ...quiet,
+        pausedWidgets: [
+          { id: "w1", name: "Main", kind: "website", pausedAt, pausedBy: "Anna", mode: "notice" },
+          { id: "c1", name: "Bot", kind: "channel", pausedAt, pausedBy: null, mode: "hide" },
+        ],
+      },
+      notReady: [site("w3", 2), channel("c2", 1)],
+      toApprove: [],
+      alerts: [],
+      can: every,
+      days: 7,
+    });
+    expect(one.map((l) => [l.kind, l.count, l.text, l.link])).toEqual([
+      ["paused", 1, "Widget paused: Main", { pageId: "widgets", open: "w1" }],
+      ["channels-off", 1, "Channel off: Bot", { pageId: "channels", open: "c1" }],
+      ["readiness", 1, "1 widget not ready (2 items to complete)", null],
+      ["channels-readiness", 1, "1 channel not ready (1 item to complete)", null],
+    ]);
+    const byKind = Object.fromEntries(one.map((l) => [l.kind, l]));
+    expect(byKind["channels-off"]!.detail).toBe(`off ${pausedAt} by null (hide)`);
+    expect(byKind.readiness!.readiness!.map((r) => r.widgetId)).toEqual(["w3"]);
+    expect(byKind["channels-readiness"]!.readiness!.map((r) => r.widgetId)).toEqual(["c2"]);
+    expect([channelsOnly(byKind.readiness!.readiness!), channelsOnly(byKind["channels-readiness"]!.readiness!), channelsOnly([])]).toEqual([false, true, false]);
+    // Several channels: Channels itself, their names in the line.
+    const many = attentionLines(lineWords, f, {
+      attention: { ...quiet, pausedWidgets: ["c1", "c2"].map((id) => ({ id, name: `Bot ${id}`, kind: "channel" as const, pausedAt, pausedBy: null, mode: "notice" as const })) },
+      notReady: [channel("c3", 2), channel("c4", 1)],
+      toApprove: [],
+      alerts: [],
+      can: every,
+      days: 7,
+    });
+    expect(many.map((l) => [l.text, l.link, l.detail ?? null])).toEqual([
+      ["Channels off: Bot c1 and Bot c2", { pageId: "channels", open: undefined }, null],
+      ["2 channels not ready (3 items to complete)", null, null],
+    ]);
+  });
+
+  it("says when a channel is off and what people who write get, with or without who switched it off", () => {
+    const words = { t: en, plural, lang: "en" as const };
+    expect(channelOffText(words, { at: "2026-12-15T09:00:00Z", by: "Anna", mode: "notice" })).toMatch(/^Off since .+ by Anna\. People who write are told that the assistant is paused\.$/);
+    expect(channelOffText(words, { at: "2026-12-15T09:00:00Z", by: null, mode: "hide" })).toMatch(/^Off since [^]+?\. People who write get no reply\.$/);
+    expect(channelOffText(words, { at: "2026-12-15T09:00:00Z", by: null, mode: "hide" })).not.toContain(" by ");
+  });
+
   it("lists a failed source once: not again when the health report explains it", () => {
     const failed: CapacityAlert = { code: "source_sync_failed", severity: "critical", params: { source: "Site", error: "x", documents: 4 }, target: { type: "source", id: "s1", name: "Site" } };
     const input = { attention: { ...quiet, failedSources: [{ id: "s1", name: "Site", error: "x" }, { id: "s2", name: "Forms", error: null }] }, notReady: [], toApprove: [], can: every, days: 7 };
@@ -160,7 +217,7 @@ describe("what needs a person", () => {
   });
 
   it("is complete in Italian", () => {
-    const it_ = { t: makeT("it", CATALOGS), lang: "it" as const, pauseText: () => "", day: (iso: string) => iso };
+    const it_ = { t: makeT("it", CATALOGS), lang: "it" as const, pauseText: () => "", channelOffText: () => "", day: (iso: string) => iso };
     const lines = attentionLines(it_, formats("it"), {
       attention: { ...quiet, waitingHandoffs: 1, failedAnswers: 2 },
       notReady: [notReady("w3", 2), notReady("w4", 1)],
@@ -170,6 +227,17 @@ describe("what needs a person", () => {
       days: 7,
     });
     expect(lines.map((l) => l.text)).toEqual(["1 visitatore in attesa di un operatore", "2 risposte non riuscite per un errore", "2 widget non pronti (3 punti da completare)"]);
+    const channels = attentionLines(it_, formats("it"), {
+      attention: { ...quiet, pausedWidgets: [{ id: "c1", name: "Bot", kind: "channel", pausedAt: "2026-12-15T09:00:00Z", pausedBy: null, mode: "notice" }] },
+      notReady: [{ ...notReady("c1", 2), widgetKind: "channel" }],
+      toApprove: [],
+      alerts: [],
+      can: every,
+      days: 7,
+    });
+    expect(channels.map((l) => l.text)).toEqual(["Canale spento: Bot", "1 canale non pronto (2 punti da completare)"]);
+    const words = { t: makeT("it", CATALOGS), plural, lang: "it" as const };
+    expect(channelOffText(words, { at: "2026-12-15T09:00:00Z", by: null, mode: "hide" })).toMatch(/^Spento dal .+\. Chi scrive non riceve risposta\.$/);
   });
 });
 

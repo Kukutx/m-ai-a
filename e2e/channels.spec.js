@@ -179,6 +179,11 @@ test("the overview's lines for a channel open the channel, its readiness items a
     await expect(form.locator(".top h2")).toHaveText(`Edit ${name}`);
     await expect(form.locator("legend", { hasText: "State" })).toBeInViewport();
     await close();
+    // Switched off by nobody named, and hidden: said so, without "by".
+    await withTestDatabase((sql) => sql`UPDATE widgets SET paused_by = NULL, pause_mode = 'hide' WHERE id = ${id}`);
+    const hidden = (await line(`Channel off: ${name}`)).locator(".small");
+    await expect(hidden).toHaveText(/^Off since [^]+\. People who write get no reply\.$/);
+    await expect(hidden).not.toContainText(" by ");
 
     // Its readiness items: the channel opened at its readiness check, which has the focus, with the first item (the
     // channel's own) wholly in view once they are listed.

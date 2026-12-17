@@ -29,11 +29,11 @@ import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
 import { Section } from "../../shell/Section";
 import { DataTable } from "../../shell/DataTable";
-import { calendarDay, isOne, pauseText, sentences } from "../../words";
+import { calendarDay, channelOffText, isOne, pauseText, sentences } from "../../words";
 import { withZone } from "../../zone";
 import { ExportDialog } from "../UsagePage";
 import { alertText } from "./alertText";
-import { attentionLines, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
+import { attentionLines, channelsOnly, delta, helpful, rate, unansweredText, withAnswerText, type AttentionLine, type Delta } from "./figures";
 import { SetupCard } from "./SetupCard";
 
 /** The classic Overview opens on a week. */
@@ -156,7 +156,7 @@ function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps)
   const { t, plural, lang } = useI18n();
   const { can } = useSession();
   const lines = attentionLines(
-    { t, lang, pauseText: (p) => pauseText({ t, plural, lang }, p), day: (iso) => calendarDay(lang, iso) },
+    { t, lang, pauseText: (p) => pauseText({ t, plural, lang }, p), channelOffText: (p) => channelOffText({ t, plural, lang }, p), day: (iso) => calendarDay(lang, iso) },
     f,
     { attention: ov.attention, notReady, toApprove, alerts, can, days },
   );
@@ -411,11 +411,12 @@ function Attention({ lines }: { lines: AttentionLine[] }) {
                 <div className="flex min-w-0 flex-col gap-1">
                   {l.readiness ? (
                     <button
-                      ref={opener}
                       type="button"
                       className="cursor-pointer text-start font-medium text-primary underline-offset-4 hover:underline"
                       aria-haspopup="dialog"
-                      onClick={() => {
+                      onClick={(e) => {
+                        // The line that opened it (widgets or channels) gets the focus back.
+                        opener.current = e.currentTarget;
                         setShown(l.readiness!);
                         setOpen(true);
                       }}
@@ -467,8 +468,12 @@ function NotReady(props: { widgets: WidgetReadiness[]; open: boolean; onOpenChan
         }}
       >
         <DialogHeader>
-          <DialogTitle>{t("Widgets not ready")}</DialogTitle>
-          <DialogDescription>{t("What each widget still needs before visitors use it. Confirm here what a person decides; the rest is fixed on its page.")}</DialogDescription>
+          <DialogTitle>{channelsOnly(widgets) ? t("Channels not ready") : t("Widgets not ready")}</DialogTitle>
+          <DialogDescription>
+            {channelsOnly(widgets)
+              ? t("What each channel still needs before people use it. Confirm here what a person decides; the rest is fixed on its page.")
+              : t("What each widget still needs before visitors use it. Confirm here what a person decides; the rest is fixed on its page.")}
+          </DialogDescription>
         </DialogHeader>
         <div className="flex max-h-[70vh] flex-col gap-6 overflow-y-auto">
           {widgets.map((w) => {
