@@ -216,7 +216,13 @@ describe.skipIf(!DB)("support access (postgres)", () => {
 
   it("a grant limited to some sites sees those sites only, and neither the people nor the audit log", async () => {
     const a = await t.admin("POST", "/assistants", { name: "Assistente del Comune" });
-    const sites = await Promise.all(["Sito", "Sportello"].map(async (name) => (await t.admin("POST", "/widgets", { assistantId: a.body.id, name, allowedOrigins: ["https://www.example.org"] })).body.id as string));
+    expect([a.status, a.body?.error ?? null]).toEqual([201, null]);
+    const sites: string[] = [];
+    for (const name of ["Sito", "Sportello"]) {
+      const w = await t.admin("POST", "/widgets", { assistantId: a.body.id, name, allowedOrigins: ["https://www.example.org"] });
+      expect([w.status, w.body?.error ?? null]).toEqual([201, null]);
+      sites.push(w.body.id);
+    }
     const op = await operator();
     const asked = await ask(op, { scope: "conversations", sites: [sites[0]] });
     expect(asked.body.sites).toEqual([sites[0]]);
