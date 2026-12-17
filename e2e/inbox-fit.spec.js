@@ -176,6 +176,19 @@ for (const [w, h, px] of [
     expect(last.top, JSON.stringify(last)).toBeGreaterThanOrEqual(last.bar - 1);
     expect(last.top, JSON.stringify(last)).toBeLessThan(last.form);
     const input = open.locator(".ib-input");
+    // Empty, the hint is one line cut with «…» over the box, the box's own hidden; in use, the box's own shows.
+    const hint = () =>
+      input.evaluate((i) => {
+        const b = getComputedStyle(i.form, "::before");
+        return {
+          over: !["none", "normal"].includes(b.content) && i.form.dataset.hint === i.placeholder && b.whiteSpace === "nowrap" && b.textOverflow === "ellipsis",
+          own: getComputedStyle(i, "::placeholder").color,
+        };
+      });
+    expect(await hint()).toEqual({ over: true, own: "rgba(0, 0, 0, 0)" });
+    await input.focus();
+    expect((await hint()).over, "in use, the box's own hint").toBe(false);
+    expect((await hint()).own).not.toBe("rgba(0, 0, 0, 0)");
     await input.fill("Buongiorno, la aiuto io.\nMi dica pure.");
     await input.blur();
     expect((await room(page)).input, "written in, the reply box shows a few lines").toBeGreaterThan(r.input * 2);

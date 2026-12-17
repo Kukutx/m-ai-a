@@ -186,7 +186,6 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-msg.person,.ib-msg.ai{align-self:flex-end;justify-items:end}
 /* Who wrote, when, and the buttons beside it wrap on a narrow pane (a phone with larger text) instead of pushing the
    message past the edge (1.0.53). */
-.ib-msg{min-width:0}
 .ib-msg-who{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:.75rem;color:var(--muted)}
 .ib-msg.person .ib-msg-who,.ib-msg.ai .ib-msg-who{justify-content:flex-end}
 .ib-msg-who time{color:var(--muted);font-variant-numeric:tabular-nums}
@@ -360,10 +359,15 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-head-top{position:static}
   .ib-composer{grid-template-columns:minmax(0,1fr) auto;grid-auto-flow:row dense;align-items:end;column-gap:8px}
   .ib-composer>*{grid-column:1/-1}
-  .ib-composer>.ib-input{grid-column:1;height:calc(1lh + 18px);min-height:0;padding:8px 10px;resize:none}
-  .ib-composer>.ib-input:focus,.ib-composer>.ib-input:not(:placeholder-shown){height:calc(4lh + 18px)}
-  /* Empty, its hint on one line, cut with «…», never half of a second line. */
-  .ib-composer>.ib-input:placeholder-shown{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ib-composer>.ib-input{grid-column:1;height:calc(1lh + 16px + 2 * var(--control-border));min-height:0;padding:8px 10px;resize:none}
+  .ib-composer>.ib-input:focus,.ib-composer>.ib-input:not(:placeholder-shown){height:calc(4lh + 16px + 2 * var(--control-border))}
+  /* Empty and not in use, its hint on one line cut with «…», which a reply box cannot do with its own: drawn over the box
+     (data-hint), whose own hint shows whole once it is in use. */
+  .ib-composer>.ib-input::placeholder{color:var(--placeholder);opacity:1}
+  .ib-composer>.ib-input:placeholder-shown:not(:focus){overflow:hidden}
+  .ib-composer>.ib-input:placeholder-shown:not(:focus)::placeholder{color:transparent}
+  .ib-composer:has(>.ib-input:placeholder-shown:not(:focus))::before{content:attr(data-hint) / "";position:absolute;grid-column:1;grid-row:1;inset-inline:0;bottom:0;padding:calc(8px + var(--control-border)) calc(10px + var(--control-border));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--placeholder);pointer-events:none}
+  .ib-composer:has(>.ib-input:nth-child(2))::before{grid-row:2}
   .ib-composer>.ib-tools{grid-column:2;flex-wrap:nowrap}
   .ib-composer .ib-hint,.ib-composer .ib-tool-text{display:none}
 }

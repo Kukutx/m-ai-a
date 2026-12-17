@@ -1452,6 +1452,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
         "form",
         {
           class: "ib-composer",
+          // The hint, cut on one line where the box is one line (a short window, inbox.css).
+          "data-hint": input.placeholder,
           onsubmit: (e) => busySubmit(e, async () => {
             const content = input.value.trim();
             if (!content) return;
