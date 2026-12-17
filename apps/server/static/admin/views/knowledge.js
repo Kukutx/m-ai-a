@@ -101,7 +101,8 @@ export async function knowledge(main) {
                     s.type === "suggestions" ? h("div", { class: "muted small", text: tx("suggested questions") }) : null,
                   ),
                   h("td", { class: "small", "data-label": tx("Last update"), text: fmtDate(s.lastIngestedAt) }),
-                  h("td", { class: "row" }, rowActions(s)),
+                  // One line of actions (admin.css td.row.keep-line, as Widgets and Assistants), the other columns wrapping first.
+                  h("td", { class: "row keep-line" }, rowActions(s)),
                 ),
               ),
             ),
