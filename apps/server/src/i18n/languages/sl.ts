@@ -32,6 +32,9 @@ export default {
     takeoverGreeting: "Dober dan, sem {operator}. Kako vam lahko pomagam?",
     officialStep: "Preverjanje uradnih spletnih mest",
     officialNotOnSite: "Te informacije ni na spletnem mestu: vzeta je s spletnega mesta {source} ({link}).",
+    lawStep: "Branje predpisa",
+    lawNotRead: "Veljavnega besedila predpisa, na katerem je temeljil del odgovora, nisem mogel prebrati, zato sem ta del izpustil.",
+    lawNotReadLink: "Člen si lahko preberete tukaj: {link}",
     quotesModeNotice: "Pomočnik odgovarja z odlomki iz virov, brez povzetka.",
     handoffCard: {
       question: "Bi se želeli pogovoriti z operaterjem?",
