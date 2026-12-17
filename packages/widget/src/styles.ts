@@ -237,6 +237,8 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
    the latest answer keeps them in view. A button reached with the keyboard shows them. */
 :host([data-ga-meta-show=hover]) .ga-msg:not(:last-child)>.ga-actions{opacity:0;pointer-events:none;transition:opacity .15s ease}
 :host([data-ga-meta-show=hover]) :is(.ga-msg:hover,.ga-msg:focus-within,.ga-msg.ga-meta-on)>.ga-actions{opacity:1;pointer-events:auto}
+/* Notices (the visitor's choice, the office's card) have no name or time under them: close to what follows (1.0.54). */
+.ga-msg.ga-msg-notice,:host([data-ga-meta-show=hover]) .ga-msg.ga-msg-notice{margin-bottom:10px}
 /* Under the question whether to continue (1.0.50): the greeting only, the quick replies once the visitor chose. */
 .ga-resume~.ga-welcome .ga-suggestions{display:none}
 @media (prefers-reduced-motion:reduce){.ga-meta,.ga-actions{transition:none!important}}

@@ -317,6 +317,7 @@ class App {
     destroy: () => {
       this.stopWatching();
       clearInterval(this.waitTick);
+      cancelAnimationFrame(this.latestFrame);
       this.chat.destroy();
       this.tabs?.close();
       this.composer?.stopVoice();
@@ -1376,12 +1377,13 @@ class App {
     if (this.latestFrame || !this.toLatest) return;
     this.latestFrame = requestAnimationFrame(() => {
       this.latestFrame = 0;
+      if (!this.toLatest.isConnected) return; // removed from the page meanwhile
       const b = this.body;
       const below = b.scrollHeight - b.scrollTop - b.clientHeight;
       const show = this.nav.view === "chat" && this.chat.messages.length > 0 && below > 80;
       if (show) label(this.toLatest, this.env.t.toLatest);
       // Leaving with the focus on it: the focus goes on to the conversation, not to the page.
-      if (!show && this.ctx.root.activeElement === this.toLatest) b.focus({ preventScroll: true });
+      if (!show && !this.toLatest.hidden && this.ctx.root.activeElement === this.toLatest) b.focus({ preventScroll: true });
       this.toLatest.hidden = !show;
     });
   }
