@@ -6,6 +6,7 @@ import { encrypt } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import { safeFetch } from "../knowledge/safeFetch.js";
+import { mayHaveArrived } from "../runs/outcome.js";
 import { shownAddress } from "../lib/addresses.js";
 import { badRequest, refuseOlderRevision } from "../lib/errors.js";
 import { isUnreadable, readSecret, SECRET_ORIGIN_CHANGED, SECRET_UNREADABLE, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
@@ -118,7 +119,7 @@ export async function createAction(sql: Tx, key: Buffer, tenantId: string, a: Ac
                          confirm, require_user, timeout_ms, enabled)
     VALUES (${newId("act")}, ${tenantId}, ${a.name}, ${a.title}, ${a.description}, ${sql.json(a.parameters as never)},
             ${a.method}, ${a.url}, ${names.length ? encrypt(key, JSON.stringify(a.headers)) : null}, ${names},
-            ${a.confirm}, ${a.requireUser}, ${a.timeoutMs}, ${a.enabled})
+            ${a.confirm ?? writes(a.method)}, ${a.requireUser}, ${a.timeoutMs}, ${a.enabled})
     RETURNING *`;
   return rows[0]!;
 }
@@ -179,6 +180,11 @@ export interface ActionOutcome {
    * to another site.
    */
   code?: typeof SECRET_UNREADABLE | typeof PLACEHOLDER_IN_HOST | typeof SECRET_ORIGIN_CHANGED;
+  /**
+   * A call that writes (any method but GET) may have reached the site, but no clear answer came back: a time-out, a
+   * dropped connection, or a server error (5xx). It may have been done (decision rule: never repeated by itself).
+   */
+  unknown?: true;
 }
 
 const MAX_OUTPUT = 16_000;
@@ -209,6 +215,9 @@ export function buildActionRequest(method: string, template: string, args: Recor
  * where the secret is the widget's identity secret (the host backend already has it). The user id
  * part is empty when no user is forwarded, so a captured request cannot be replayed as another user.
  */
+/** An action that may change something on the site: any method but GET. */
+export const writes = (method: string): boolean => method.toUpperCase() !== "GET";
+
 export async function callAction(
   a: ActionRow,
   args: Record<string, unknown>,
@@ -268,6 +277,7 @@ export async function callAction(
       userAgent: "m-ai-a-action/1.0",
     });
     const isError = res.status >= 400;
+    const unknown = writes(a.method) && res.status >= 500;
     let output = res.body.trim();
     if (/json/i.test(res.contentType)) {
       try {
@@ -277,8 +287,9 @@ export async function callAction(
       }
     }
     if (output.length > MAX_OUTPUT) output = `${output.slice(0, MAX_OUTPUT)}… (truncated)`;
-    return { status: res.status, isError, output: isError ? `HTTP ${res.status}: ${output.slice(0, 2000)}` : output, durationMs: Date.now() - started };
+    return { status: res.status, isError, output: isError ? `HTTP ${res.status}: ${output.slice(0, 2000)}` : output, durationMs: Date.now() - started, ...(unknown ? { unknown } : {}) };
   } catch (err) {
-    return { status: 0, isError: true, output: `request failed: ${(err as Error).message}`, durationMs: Date.now() - started };
+    const unknown = writes(a.method) && mayHaveArrived(err);
+    return { status: 0, isError: true, output: `request failed: ${(err as Error).message}`, durationMs: Date.now() - started, ...(unknown ? { unknown } : {}) };
   }
 }
