@@ -3,6 +3,8 @@ import type { SourceConnector } from "./connector.js";
 
 export const manualConnector: SourceConnector = {
   type: "manual",
+  title: "Manual / API push",
+  description: "Upload files or push documents through the API after adding the source.",
   intake: "documents",
   unit: "pages",
   address: false,

@@ -1576,7 +1576,7 @@ const ApiSourceFields = {
  */
 export const ApiSourceConfig = z.object({
   ...ApiSourceFields,
-  headers: RequestHeaders.optional(),
+  headers: RequestHeaders.optional().meta({ writeOnly: true }),
 });
 export type ApiSourceConfig = z.infer<typeof ApiSourceConfig>;
 
@@ -1629,7 +1629,7 @@ const SuggestionFeedFieldsShape = {
  */
 export const SuggestionFeedConfig = z.object({
   ...SuggestionFeedFieldsShape,
-  headers: RequestHeaders.optional(),
+  headers: RequestHeaders.optional().meta({ writeOnly: true }),
 });
 export type SuggestionFeedConfig = z.infer<typeof SuggestionFeedConfig>;
 
@@ -1832,12 +1832,17 @@ export const KnowledgeSource = z.object({
 });
 export type KnowledgeSource = z.infer<typeof KnowledgeSource>;
 
-/** A source kind's settings, as sent: each kind checks them against its own schema (SourceKindInfo.config.schema). */
-export const SourceSettingsInput = z.record(z.string(), z.unknown());
+/** A source kind's settings, as sent: the server checks them against that kind's own schema (SourceKindInfo.config.schema). */
+export const SourceSettingsInput = z.record(z.string(), z.unknown()).meta({
+  description: "The settings of the source's kind, checked against that kind's JSON Schema in GET /v1/admin/source-kinds. An `api` source's are ApiSourceConfig (as in POST /v1/admin/sources/test-api), required there; other kinds of 1.0.55 have none.",
+});
 
 /** What a kind of knowledge source is (GET /v1/admin/source-kinds), for clients that draw a source's form from it. */
 export const SourceKindInfo = z.object({
   type: SourceType,
+  /** Its name and what it reads, in English (a console uses its own words where it has them). */
+  title: z.string(),
+  description: z.string(),
   /** `read` by a sync at its address; pushed and never read: `documents` (uploads, PUT .../documents) or `answers` (PUT .../answers). */
   intake: z.enum(["read", "documents", "answers"]),
   /** What its sources hold one by one, and what `maxPages` limits. */

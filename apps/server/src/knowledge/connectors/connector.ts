@@ -4,7 +4,8 @@
  * sync reads them. The sync itself (one at a time per source, the lease, the measure of a list, what is removed, the
  * status and the webhook) is shared: ingest.ts runs it for every kind.
  *
- * A new kind is a file here and a line in registry.ts, plus its type and settings in the protocol.
+ * A new kind is a file here and a line in registry.ts, plus its type and settings in the protocol and a migration that
+ * adds the type to the table's check (see docs/knowledge.md, Adding a kind of source).
  */
 import type { SourceSyncNote, SourceType } from "@m-ai-a/protocol";
 import type { Logger } from "pino";
@@ -73,6 +74,9 @@ export interface SourceRead {
 
 export interface SourceConnector<Plan = unknown> {
   readonly type: SourceType;
+  /** Its name and one line on what it reads, in English: a console shows them, in its language where it has them. */
+  readonly title: string;
+  readonly description: string;
   /**
    * How its sources get their documents: `read` by a sync; pushed, never read: `documents` uploaded as files or put
    * through PUT .../documents, `answers` written as verified answers (PUT .../answers).
@@ -86,6 +90,7 @@ export interface SourceConnector<Plan = unknown> {
   readonly credentials: boolean;
   /** Its sync reads a list (an API's items, a sitemap's pages): a much shorter list than the last complete one is refused. */
   readonly list: boolean;
+  /** Its settings, when it has some. Credentials among them are sealed by `store` and never kept in `config`. */
   readonly config?: ConnectorConfig<any>;
   /** Read on its own every N hours: new sources' default (null: only by hand), and the longest allowed (null: the API's limit). */
   readonly schedule: { defaultHours: number | null; maxHours: number | null };

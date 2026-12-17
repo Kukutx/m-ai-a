@@ -29,6 +29,8 @@ interface ApiPlan {
 
 export const apiConnector: SourceConnector<ApiPlan> = {
   type: "api",
+  title: "API (JSON)",
+  description: "The address of a JSON API (GET). Each item of the list it returns becomes a document; items removed from the API are removed here at the next sync.",
   intake: "read",
   unit: "items",
   address: true,

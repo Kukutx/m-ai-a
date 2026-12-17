@@ -12,6 +12,8 @@ Where assistants get their answers from. Every source has a type:
 | `manual` | Files uploaded in the console and documents pushed with `PUT /v1/admin/sources/{id}/documents` |
 | `answers` | Verified answers written by the team |
 
+`GET /v1/admin/source-kinds` describes each type, with the JSON Schema of the settings it takes in `config` ([kinds of source](#kinds-of-source)).
+
 Do not put a secret in the address of a `website`, `sitemap` or `url` source (a token in the query, a private path): its page addresses are shown to visitors as citations, and every console role sees it. Keys belong in the headers of an `api` source, which go only to its origin.
 
 Uploaded files and pushed documents are kept as their passages only: the server keeps no copy of them. After an upgrade that changes how documents are split into passages (1.0.46), they keep the passages they had until they are uploaded or pushed again; the first push of an unchanged document then splits it again and answers `changed: true` (an upload: `changed` in its results), once, which also checks the suggested questions of the assistants that search its source.
@@ -187,6 +189,24 @@ A news API at `https://www.example.com/api/v1/news` returns the list itself, wit
 ```
 
 Each news item becomes a document titled after the news, with the text, the further information (its HTML read as text) and the useful links, dated with `date`. A news item whose three body fields are all empty is not stored (its earlier copy, if any, stays). Items are told apart by title and date. Without a `url` field or `urlTemplate`, citations show the title without a link; if the site has a page per news item, add its address pattern as `urlTemplate`.
+
+## Kinds of source
+
+Each type is a connector (`apps/server/src/knowledge/connectors/`, `connector.ts`; 1.0.55): it declares how its sources get their documents, whether they need an address or keep credentials, whether its sync reads a list, its schedule, its settings, and how a sync reads it (`plan`, then `fetch`). The sync around it is the same for every kind: one sync of a source at a time, what a much shorter list keeps, what is removed, the status, the webhook. `GET /v1/admin/source-kinds` returns what each declares, with its settings' JSON Schema, so a console can draw the form of a kind it has no code for. In 1.0.55 `manual` and `api` sources run on it; `website`, `sitemap`, `url`, `answers` and `suggestions` are described by it and still read by their own code.
+
+The settings a client sends in `config` are checked by the source's kind, with the same `400` as before (`invalid body`, each problem at `config.<field>`). An `api` source's are [ApiSourceConfig](#api-sources-json).
+
+### Adding a kind of source
+
+A new kind is two server files, its type and settings in the protocol, and a migration, with no change to the sync, the routes or the console's code:
+
+1. `apps/server/src/knowledge/connectors/<type>.ts` exporting a `SourceConnector`: `type`, `title` and `description` (English), `intake`, `unit`, `address`, `credentials`, `list`, `schedule`; `config` when it has settings: their zod `schema`, whether they are `required`, and `store`, which returns what is kept, credentials sealed apart in `secretHeadersEnc` and never in `config` (mark them `writeOnly` in the schema); for a kind a sync reads, `plan` and `fetch`, which stores each document through the context's `store` and says how the read went (`SourceRead`: what it tried, what failed and is kept as it was, why it read only in part, the list it read).
+2. One line in `apps/server/src/knowledge/connectors/registry.ts`.
+3. In `packages/protocol/src/admin.ts`: the type in `SourceType`, and its settings' schema.
+4. A migration that adds the type to `knowledge_sources_type_check`.
+5. Tests: the kind through the admin API and a sync against a local stand-in of what it reads. Never a real service.
+
+Optionally, the kind's name and its settings' labels in the console's languages (the console catalogs); without them its English shows.
 
 ## Why a sync failed
 
