@@ -1,2 +1,14 @@
 // Every request goes through the fetch each test scripts; client.test.ts drives XMLHttpRequest itself.
 globalThis.XMLHttpRequest = undefined as unknown as typeof XMLHttpRequest;
+
+// A request no test scripted never leaves the machine: happy-dom's own fetch, the one left once a test's script is
+// removed, answers it here as a server that is down, with no name lookup and nothing sent. A widget destroyed at the end
+// of a test still tells the server to stop its run (app.test.ts), after that test's fetch is gone.
+type Interceptor = { beforeAsyncRequest: (o: { request: Request; window: Window & typeof globalThis }) => Promise<Response> };
+const happyDOM = (globalThis as { window?: { happyDOM?: { settings: { fetch: { interceptor: Interceptor | null } } } } }).window?.happyDOM;
+if (happyDOM) {
+  happyDOM.settings.fetch.interceptor = {
+    // happy-dom's own Response, which its fetch takes as the answer (the Node one is not).
+    beforeAsyncRequest: async ({ window }) => new window.Response(null, { status: 503, statusText: "No network in unit tests" }),
+  };
+}

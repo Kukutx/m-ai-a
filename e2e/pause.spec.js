@@ -615,7 +615,8 @@ test("paused during a conversation: the conversation stays readable, the paused 
 });
 
 test("a form opened before another administrator resumed the widget does not pause it again", async ({ page, browser, request, baseURL }) => {
-  const name = "Pause two administrators";
+  // A name of its own per attempt: a retry finds the first attempt's widget in the shared database, and the rows are found by name.
+  const name = `Pause two administrators ${Date.now()}`;
   const widgetId = await pausableWidget(request, baseURL, name);
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const pause = async () => expect((await request.post(`/v1/admin/widgets/${widgetId}/pause`, { headers, data: { mode: "notice" } })).status()).toBe(200);

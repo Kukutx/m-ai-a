@@ -232,6 +232,13 @@ describe("a file of verified answers", () => {
   });
 });
 
+/**
+ * The time limit of a test that imports files of more than one batch (VERIFIED_IMPORT_ROWS_MAX rows), several times over:
+ * about 10 s on CI, past the default 20 s on a slower or busier machine. A test past its limit is not stopped: it would
+ * go on importing while the next test runs against the same database.
+ */
+const IMPORTS_LIMIT = 90_000;
+
 describe.skipIf(!DB)("verified answers as files (postgres)", () => {
   let sql: Sql;
   let s: Services;
@@ -344,7 +351,7 @@ describe.skipIf(!DB)("verified answers as files (postgres)", () => {
     const again = await request(adminKey, "POST", `/sources/${src}/answers/import-file`, { form: fileForm(text) });
     expect(await again.json()).toEqual({ created: 0, updated: 0, unchanged: rows, skipped: [], skippedCount: 0 });
     // 2000 rows, twice: some 25 s on a laptop's test database.
-  }, 90_000);
+  }, IMPORTS_LIMIT);
 
   it("embeds a batch's new rows together, a request's worth at a time, each with its own vector, and rows already indexed not again", async () => {
     const calls: number[] = [];
@@ -375,7 +382,8 @@ describe.skipIf(!DB)("verified answers as files (postgres)", () => {
     } finally {
       ingest.embeddings = null;
     }
-  });
+    // 1002 rows, three times.
+  }, IMPORTS_LIMIT);
 
   it("says what it saved when a later batch fails, and importing the file again finishes it", async () => {
     const src = (await admin("POST", "/sources", { name: "Stops midway", type: "answers" }, 201)).id;
@@ -394,7 +402,8 @@ describe.skipIf(!DB)("verified answers as files (postgres)", () => {
     }
     const again = await request(adminKey, "POST", `/sources/${src}/answers/import-file`, { form: fileForm(text) });
     expect(await again.json()).toEqual({ created: 2, updated: 0, unchanged: VERIFIED_IMPORT_ROWS_MAX, skipped: [], skippedCount: 0 });
-  });
+    // 1002 rows, twice.
+  }, IMPORTS_LIMIT);
 
   it("lists the earlier of two rows with the same first question line, and imports the later", async () => {
     const src = (await admin("POST", "/sources", { name: "Dups", type: "answers" }, 201)).id;
