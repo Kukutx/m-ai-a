@@ -132,7 +132,7 @@ describe("the catalogues", () => {
 });
 
 /** A page as the router opens it, in English. */
-function open(page: Page, errorComponent?: (props: { error: Error }) => React.ReactNode) {
+function open(page: Page, errorComponent?: (props: { error: unknown }) => React.ReactNode) {
   const root = createRootRoute({ component: () => <PageLoader page={page} />, ...(errorComponent ? { errorComponent } : {}) });
   const r = createRouter({ routeTree: root, basepath: "/console", history: createMemoryHistory({ initialEntries: [`/console/${page.id}`] }) });
   return render(
@@ -177,7 +177,7 @@ describe("a page downloaded when opened", () => {
       throw new Error("a fault of the page");
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
-    open(widgets, ({ error }) => <p>The router caught: {error.message}</p>);
+    open(widgets, ({ error }) => <p>The router caught: {error instanceof Error ? error.message : String(error)}</p>);
     expect(await screen.findByText("The router caught: a fault of the page")).toBeTruthy();
     expect(screen.queryByText("This page could not be loaded")).toBeNull();
   });
