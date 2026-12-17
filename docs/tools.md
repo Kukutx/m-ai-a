@@ -295,7 +295,7 @@ MAiA.registerTool({
 - At most 20 page tools are sent with a run. Names must match `^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`.
 - Page tools are declared by the page, so treat them like any client input: never expose something through a page tool that the visitor could not already do in your UI.
 
-Custom UIs (not using the widget) can offer the same thing over HTTP: send `clientTools` with `POST /v1/conversations/{id}/runs`, wait for the `tool.input_required` event with `kind: "client"`, then `POST /v1/runs/{runId}/tool-results` with `{ callId, output, isError? }`. Confirmations use the same endpoint with `{ callId, approved: true | false }`. Unanswered requests time out after 2 minutes. Each `callId` is unique in its run and is answered once (a second answer: `409`, `already_answered`; an answer after the time-out: `409`, `not_waiting`), and the answer applies to that call only (1.0.55).
+Custom UIs (not using the widget) can offer the same thing over HTTP: send `clientTools` with `POST /v1/conversations/{id}/runs`, wait for the `tool.input_required` event with `kind: "client"`, then `POST /v1/runs/{runId}/tool-results` with `{ callId, output, isError? }`. Confirmations use the same endpoint with `{ callId, approved: true | false }`. Unanswered requests time out after 2 minutes. Meanwhile the run holds no place on the server: it is parked in the database and goes on when the answer comes, on whichever instance receives it, also after a restart or a deploy (1.0.55; before, a restart ended it as interrupted). Each `callId` is unique in its run and is answered once (a second answer: `409`, `already_answered`; an answer after the time-out: `409`, `not_waiting`), and the answer applies to that call only (1.0.55).
 
 ## Human handoff
 
