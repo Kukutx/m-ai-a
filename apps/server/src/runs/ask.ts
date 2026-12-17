@@ -15,7 +15,7 @@ import { ackGiven, ackVersion, type PrivacyAck } from "../lib/privacyAck.js";
 import { budgetUsedUp as usedUp } from "../lib/rateLimit.js";
 import { messages } from "../i18n/messages.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
-import type { RefusedRun, RunSubject } from "./executor.js";
+import type { RefusedRun, RunSubject, RunTicket } from "./executor.js";
 
 type Tx = import("postgres").TransactionSql<{}>;
 
@@ -109,8 +109,21 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
   }
   const context = p.context;
 
-  const ticket = s.executor.reserve(p.limits.address);
-  if (typeof ticket === "string") throw refusedRun(ticket);
+  const place = s.executor.reserve(p.limits.address);
+  if (typeof place === "string") throw refusedRun(place);
+  // The organisation's share of the places (runs/fairQueue.ts): one organisation's burst leaves room for the others.
+  const share = s.runShares.take(widget.tenant_id);
+  if (!share) {
+    place.release();
+    throw refusedRun("busy");
+  }
+  const ticket: RunTicket = {
+    ip: place.ip,
+    release: () => {
+      place.release();
+      share();
+    },
+  };
   const created = await sql
     .begin(async (tx) => {
       // Serialise run creation per conversation (one active run at a time).
