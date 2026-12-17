@@ -81,7 +81,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <SidebarInset>
         <PhoneBar me={me} />
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
-          <div className="mx-auto w-full max-w-6xl">{children}</div>
+          {/* The classic console's wide rule (admin.css, 1.0.55): from 1600 px the content runs to 2400 px, its cards to the gutter. */}
+          <div className="mx-auto w-full max-w-6xl min-[100rem]:max-w-[150rem]">{children}</div>
         </main>
       </SidebarInset>
     </SidebarProvider>
