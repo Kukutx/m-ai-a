@@ -232,7 +232,7 @@ export async function contexts(
       },
       writeActions: tools(actions, a.action_ids)
         .filter((r) => writes(r.method))
-        .map((r) => ({ id: r.id, title: r.title, method: r.method, confirm: r.confirm })),
+        .map((r) => ({ id: r.id, title: r.title, method: r.method, url: r.url, confirm: r.confirm })),
     });
     out.push({ w, a, ctx, confirmations: confirmationsFor(confirmations, w.id), revisions: revisionsFor(confirmations, w.id) });
   }

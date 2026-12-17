@@ -119,9 +119,10 @@ describe("readiness checks", () => {
 
   it("actions that may write and run without asking: advice, open until each asks or the list is confirmed", () => {
     expect(state(ready(), "actions_confirm")).toBe("absent");
-    const asking = { id: "act_1", title: "Book", method: "POST", confirm: true };
+    const asking = { id: "act_1", title: "Book", method: "POST", url: "https://shop.example/book", confirm: true };
     expect(state(ready({ writeActions: [asking] }), "actions_confirm")).toBe("ok:");
-    const ctx = ready({ writeActions: [asking, { id: "act_2", title: "Lookup", method: "POST", confirm: false }] });
+    const lookup = { id: "act_2", title: "Lookup", method: "POST", url: "https://shop.example/lookup", confirm: false };
+    const ctx = ready({ writeActions: [asking, lookup] });
     const open = item(ctx, "actions_confirm")!;
     expect([open.state, open.reason, open.severity, open.confirmable, open.params, open.fix]).toEqual([
       "todo",
@@ -134,8 +135,13 @@ describe("readiness checks", () => {
     // A POST that only reads: the list is confirmed as it is, and opens again when another action joins it.
     const confirmation = { by: "Anna", at: "2026-12-17T10:00:00.000Z", note: "reads only", scope: "widget" as const, fingerprint: fingerprint(checkById("actions_confirm")!, ctx, "not_asking") };
     expect(item(ctx, "actions_confirm", new Map([["actions_confirm", confirmation]]))!.state).toBe("confirmed");
-    const more = ready({ writeActions: [...ctx.writeActions!, { id: "act_3", title: "Cancel", method: "DELETE", confirm: false }] });
+    const more = ready({ writeActions: [...ctx.writeActions!, { id: "act_3", title: "Cancel", method: "DELETE", url: "https://shop.example/cancel", confirm: false }] });
     expect(item(more, "actions_confirm", new Map([["actions_confirm", confirmation]]))!.state).toBe("todo");
+    // The same action pointed at another address: confirmed for what it called before, so open again.
+    const moved = ready({ writeActions: [asking, { ...lookup, url: "https://shop.example/orders/delete" }] });
+    expect(item(moved, "actions_confirm", new Map([["actions_confirm", confirmation]]))!.state).toBe("todo");
+    // A channel cannot ask: the item is not on its list.
+    expect(state(ready({ writeActions: [lookup], widget: { ...ready().widget, kind: "channel" } }), "actions_confirm")).toBe("absent");
   });
 
   it("privacy notice and retention", () => {

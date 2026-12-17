@@ -223,7 +223,7 @@ export interface ReadinessContext {
   /** Where visitors' data goes besides the conversation itself (the data-protection review covers it). */
   dataFlows: ReadinessDataFlows;
   /** The assistant's actions that are on and may write (any method but GET), with whether each asks the visitor first (1.0.55). */
-  writeActions?: { id: string; title: string; method: string; confirm: boolean }[];
+  writeActions?: { id: string; title: string; method: string; url: string; confirm: boolean }[];
   /** The template the assistant was created from, if it still exists. */
   template: { id: string; moderation?: boolean; promptInjection?: boolean; redactPii?: boolean } | null;
   /** Audience and sector tags that apply (the template's). */
@@ -585,15 +585,16 @@ export const CHECKS: CheckDef[] = [
     },
   },
   // 1.0.55: an action that may write asks the visitor before each call by default (decision rule 9). One turned off
-  // is listed, as advice; a POST that only reads may stay so, and an admin accepts the list as it is.
+  // is listed, as advice; a POST that only reads may stay so, and an admin accepts the list as it is (what it calls
+  // included). Not on a channel: nothing there can confirm, so an action that asks is not performed at all.
   {
     id: "actions_confirm",
     severity: "advice",
     page: "actions",
     confirmable: true,
-    covers: (ctx) => unaskedActions(ctx).map((x) => `${x.id}:${x.method}`),
+    covers: (ctx) => unaskedActions(ctx).map((x) => `${x.id}:${x.method}:${x.url}`),
     fixId: (ctx) => unaskedActions(ctx)[0]?.id ?? null,
-    applies: (ctx) => (ctx.writeActions?.length ?? 0) > 0,
+    applies: (ctx) => ctx.widget.kind !== "channel" && (ctx.writeActions?.length ?? 0) > 0,
     evaluate: (ctx) => {
       const open = unaskedActions(ctx);
       return open.length ? todo("not_asking", { actions: open.map(({ id, title, method }) => ({ id, title, method })) }) : ok();

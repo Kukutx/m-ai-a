@@ -161,6 +161,7 @@ const PAGES = () => ({
   widgets: tx("Widgets"),
   channels: tx("Channels"),
   assistants: tx("Assistants"),
+  actions: tx("Actions"),
   models: tx("AI models"),
   knowledge: tx("Knowledge"),
   settings: tx("Settings"),

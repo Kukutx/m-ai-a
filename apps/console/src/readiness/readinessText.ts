@@ -41,6 +41,7 @@ export const checkTitle = (t: I18n["t"], id: string): string => (CHECK_TITLES[id
 export const FIX_PAGES: Record<string, string> = {
   widgets: msg("Widgets"),
   assistants: msg("Assistants"),
+  actions: msg("Actions"),
   models: msg("AI models"),
   knowledge: msg("Knowledge"),
   settings: msg("Settings"),

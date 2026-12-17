@@ -18,6 +18,7 @@ import type { Services } from "../src/http/env.js";
 import { FetchBlockedError } from "../src/knowledge/safeFetch.js";
 import { createLogger } from "../src/lib/log.js";
 import { callMayHaveRun, McpClient, McpOutcomeUnknown, McpRpcError } from "../src/mcp/client.js";
+import { mcpProblem } from "../src/mcp/servers.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { interruptedNote } from "../src/runs/executor.js";
@@ -165,6 +166,40 @@ describe("an MCP tool call's outcome", () => {
     const nobody = await client(`${await closedPort()}/mcp`).callTool("ok", {}).catch((e: unknown) => e);
     expect(nobody).toBeInstanceOf(Error);
     expect(nobody).not.toBeInstanceOf(McpOutcomeUnknown);
+  });
+
+  it("names the cause of an unknown outcome where a person reads it (the console's tool test)", async () => {
+    const err = await client().callTool("boom", {}).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(McpOutcomeUnknown);
+    expect(mcpProblem(err, true)).toMatchObject({ code: "http_error" });
+    const crash = await client().callTool("crash", {}).catch((e: unknown) => e);
+    expect(mcpProblem(crash, true)).toMatchObject({ code: "bad_response" });
+  });
+
+  it("does not count a call as unknown when renewing an expired legacy session fails before it is sent again", async () => {
+    let initializes = 0;
+    const legacy = await listen((rq, rs, body) => {
+      const m = JSON.parse(body) as { id?: string; method: string };
+      if (m.method === "server/discover") return rs.writeHead(400, { "content-type": "application/json" }).end("{}");
+      if (m.method === "notifications/initialized") return rs.writeHead(202).end();
+      if (m.method === "initialize") {
+        // The first session works; renewing it fails.
+        if (++initializes > 1) return rs.writeHead(503).end();
+        return rs
+          .writeHead(200, { "content-type": "application/json", "mcp-session-id": "s1" })
+          .end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "x", version: "1" } } }));
+      }
+      // The session expired: the server ran nothing.
+      rs.writeHead(404).end();
+    });
+    try {
+      const err = await client(`${legacy.base}/mcp`).callTool("ok", {}).catch((e: unknown) => e);
+      expect(initializes).toBe(2);
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(McpOutcomeUnknown);
+    } finally {
+      legacy.server.close();
+    }
   });
 });
 
