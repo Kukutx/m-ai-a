@@ -55,6 +55,14 @@ const EXEMPT: Record<string, string> = {
   "PATCH /v1/platform/vendor": "the vendor's details: no credential",
   "PATCH /v1/platform/sign-in-page": "the sign-in page's texts, images and provider: no credential",
   "PATCH /v1/platform/console-theme": "the consoles' theme: no credential",
+  "DELETE /v1/platform/operators/{id}": "removes an operator: takes a way in away",
+  "DELETE /v1/platform/keys/{id}": "revokes a platform key: takes a way in away",
+};
+
+/** Actions whose routes come with another part of the same release, with which; each fails here once a route uses it. */
+const PENDING_ACTIONS: Record<string, string> = {
+  "platform.tenant-delete": "the scheduled deletion of an organisation (tenant lifecycle)",
+  "platform.support": "support access to an organisation",
 };
 
 /** The handlers registered outside route(), each with what it answers. None reads the console's cookie. */
@@ -194,7 +202,8 @@ describe("every route, as a console session in the cookie", () => {
     expect(routes.filter((r) => r.path.startsWith("/v1/admin/") && r.auth !== "admin").map(name)).toEqual([]);
     expect(routes.filter((r) => r.confirm && r.auth !== "admin" && r.auth !== "platform").map(name)).toEqual([]);
     const used = new Set(routes.flatMap((r) => (r.confirm ? [r.confirm.action] : [])));
-    expect(ConfirmAction.options.filter((a) => !used.has(a))).toEqual([]);
+    expect(ConfirmAction.options.filter((a) => !used.has(a) && !PENDING_ACTIONS[a])).toEqual([]);
+    expect(Object.keys(PENDING_ACTIONS).filter((a) => used.has(a)), "on a route now: take them off PENDING_ACTIONS").toEqual([]);
   });
 
   it("classifies every handler outside route(), and each answers what its class says", async () => {
