@@ -150,7 +150,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     // New assistants say that visitors talk to an AI assistant (AI Act art. 50), in words the readiness check knows; editable.
     disclaimer: h("input", { value: a ? (a.disclaimer ?? "") : (starting?.disclaimer ?? tx("You are talking to an AI assistant. It can make mistakes: check important information.")), maxlength: 300, dir: "auto" }),
     // The language of the main texts; a new assistant's are in the installation's.
-    mainLanguage: choice([["", tx("Not set: each widget's language")], ...interfaceLanguages()], a ? (a.mainLanguage ?? "") : (installationLanguage() ?? "")),
+    mainLanguage: choice([["", tx("Each widget's language")], ...interfaceLanguages()], a ? (a.mainLanguage ?? "") : (installationLanguage() ?? "")),
     groundedOnly: h("input", { type: "checkbox", checked: a ? a.groundedOnly : true }),
     followUps: h("input", { type: "checkbox", checked: a ? a.followUps : true }),
     queryRewrite: h("input", { type: "checkbox", checked: a ? a.queryRewrite : true }),
@@ -562,7 +562,9 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
                 tx("Answers without an AI model"),
                 f.quotesMinRelevance,
                 tx("How closely a passage must match the question to be quoted."),
-                tx("Without a model the assistant quotes a passage only when it covers enough of the question's words: a word in its title or heading counts fully, a word only in its text half, and at least one must be in the title or heading (Lenient: a quarter; Strict: half). If the server allows it, a passage very close in meaning is quoted too, for example for questions in other languages. Otherwise it says nothing was found."),
+                tx("Server setting: normally Lenient. Off: the closest passages are quoted, even unrelated ones.") +
+                  " " +
+                  tx("Without a model the assistant quotes a passage only when it covers enough of the question's words: a word in its title or heading counts fully, a word only in its text half, and at least one must be in the title or heading (Lenient: a quarter; Strict: half). If the server allows it, a passage very close in meaning is quoted too, for example for questions in other languages. Otherwise it says nothing was found."),
               ),
             ),
             tick(f.queryRewrite, tx("Understand follow-up questions in context"), tx("Rewrites a follow-up question with what came before, before the search.")),
@@ -770,24 +772,30 @@ function suggestionsShown(v, a, show) {
       {},
       h("td", { dir: "auto", "data-label": tx("Suggested question"), text: x.text }),
       h("td", { class: "small muted", "data-label": tx("Comes from"), text: SUGGESTION_ORIGINS[x.origin] ?? x.origin }),
+      // The marks wrap inside their own cell (a box of buttons and badges, not a row-actions cell that keeps one line), so
+      // the question keeps its room and shows whole.
       h(
         "td",
-        { class: "row" },
-        x.hidden
-          ? badge("", tx("Hidden by the team"))
-          : [
-              x.answered === null ? badge("", tx("Not checked yet")) : x.answered ? badge("ok", tx("Answered by the sources")) : badge("warn", tx("No answer in the sources")),
-              badge("", x.shown.quotes ? tx("Shown when no AI model answers") : tx("Hidden when no AI model answers")),
-            ],
-        // Feed and verified-answer items: a person may hide one, also from later reads.
-        x.itemId && allowed("config:write")
-          ? h("button", {
-              class: "btn",
-              type: "button",
-              text: x.hidden ? tx("Show again") : tx("Hide"),
-              onclick: safely(async () => show(await api("PATCH", `/assistants/${a.id}/suggestions/${x.itemId}`, { hidden: !x.hidden }))),
-            })
-          : null,
+        {},
+        h(
+          "div",
+          { class: "row" },
+            x.hidden
+            ? badge("", tx("Hidden by the team"))
+            : [
+                x.answered === null ? badge("", tx("Not checked yet")) : x.answered ? badge("ok", tx("Answered by the sources")) : badge("warn", tx("No answer in the sources")),
+                badge("", x.shown.quotes ? tx("Shown when no AI model answers") : tx("Hidden when no AI model answers")),
+              ],
+          // Feed and verified-answer items: a person may hide one, also from later reads.
+          x.itemId && allowed("config:write")
+            ? h("button", {
+                class: "btn",
+                type: "button",
+                text: x.hidden ? tx("Show again") : tx("Hide"),
+                onclick: safely(async () => show(await api("PATCH", `/assistants/${a.id}/suggestions/${x.itemId}`, { hidden: !x.hidden }))),
+              })
+            : null,
+        ),
       ),
     );
   const lists = v.lists.filter((l) => l.items.length);
@@ -982,8 +990,8 @@ const CONFIG_PARTS = () => ({
 
 /** Floors offered for answers that only quote passages (style.quotesMinRelevance); null = the server's setting. */
 const QUOTES_FLOORS = () => [
-  [null, tx("Server setting (normally Lenient)")],
-  [0, tx("Off: quote the closest passages, even unrelated ones")],
+  [null, tx("Server setting")],
+  [0, tx("Off")],
   [0.25, tx("Lenient")],
   [0.5, tx("Strict")],
 ];

@@ -424,6 +424,8 @@ async function showSnippet(w, signal) {
 }
 
 const MAX_START_LINKS = 6;
+/** Numbers the column headings of the links editors (one per language can be open). */
+let linkHeads = 0;
 
 /**
  * A folded part that is not «Advanced settings» (developer notes, a report read on demand), in the same style: one
@@ -436,7 +438,7 @@ export function disclosure(title, ...children) {
 /** Design presets of the widget (theme.preset). */
 const PRESETS = () => [
   ["default", tx("Default")],
-  ["institutional", tx("Institutional – public administration, Bootstrap Italia look, uses the site's brand color")],
+  ["institutional", tx("Institutional")],
   ["minimal", tx("Minimal")],
   ["rounded", tx("Rounded")],
 ];
@@ -472,7 +474,7 @@ const numberOrNull = (input) => (input.value.trim() === "" ? null : Number(input
 const textOrNull = (input) => input.value.trim() || null;
 
 /** A select of the languages the widget has an interface for (the server's); a saved value outside the list is kept as an option. */
-const localeSelect = (current) => choice([["", tx("auto (visitor's browser)")], ...interfaceLanguages()], current ?? "");
+const localeSelect = (current) => choice([["", tx("Browser language")], ...interfaceLanguages()], current ?? "");
 
 let hintIds = 0;
 
@@ -630,15 +632,21 @@ function linksEditor(initial, { language = null, hint = tx("Up to 6, e.g. your h
   const prefix = language ? `texts.${language}.links` : "theme.links";
   const rows = h("div", { class: "link-rows" });
   const add = h("button", { type: "button", class: "btn", text: tx("Add link") });
+  // Column headings over the rows (Stripe's and GitHub's repeating rows): each field is named by its column, and a
+  // placeholder only gives an example. The last cell keeps the remove button's width, so the columns line up.
+  const heads = [tx("Label"), tx("Address"), tx("Short description (optional)"), tx("Icon")].map((text) => h("span", { id: `link-head-${++linkHeads}`, text }));
+  const head = h("div", { class: "link-row link-head" }, ...heads, h("span", { class: "btn", "aria-hidden": "true", style: "visibility:hidden", text: "×" }));
   const sync = () => {
     add.disabled = rows.children.length >= MAX_START_LINKS;
+    head.hidden = !rows.children.length;
   };
   const row = (l = {}) => {
-    const label = h("input", { value: l.label ?? "", maxlength: 60, placeholder: tx("Label"), "aria-label": tx("Label"), dir: "auto", lang: language ?? undefined });
-    const url = h("input", { type: "url", value: l.url ?? "", placeholder: "https://…", "aria-label": tx("Address") });
-    const description = h("input", { value: l.description ?? "", maxlength: 140, placeholder: tx("Short description (optional)"), "aria-label": tx("Short description (optional)"), dir: "auto", lang: language ?? undefined });
+    const named = (i) => ({ "aria-labelledby": heads[i].id });
+    const label = h("input", { value: l.label ?? "", maxlength: 60, placeholder: tx("e.g. Contacts"), ...named(0), dir: "auto", lang: language ?? undefined });
+    const url = h("input", { type: "url", value: l.url ?? "", placeholder: "https://…", ...named(1) });
+    const description = h("input", { value: l.description ?? "", maxlength: 140, placeholder: tx("e.g. Phone numbers and e-mail of the offices"), ...named(2), dir: "auto", lang: language ?? undefined });
     const icon = choice(LINK_ICONS(), l.icon ?? "");
-    icon.setAttribute("aria-label", tx("Icon"));
+    icon.setAttribute("aria-labelledby", heads[3].id);
     const el = h(
       "div",
       { class: "link-row" },
@@ -676,6 +684,7 @@ function linksEditor(initial, { language = null, hint = tx("Up to 6, e.g. your h
       "fieldset",
       { class: "box" },
       h("legend", { text: tx("Links on the start screen") }),
+      head,
       rows,
       h("div", { class: "row" }, add),
       h("span", { class: "hint" }, hint),
@@ -958,7 +967,7 @@ function widgetLook(f, t, assistantsList) {
           tx("Button style"),
           f.launcherStyle,
           null,
-          tx("Picture: the icon or image fills a round button with a ring in the accent color. Picture with text: the button text in a bubble beside it. Without button text, a pill or a bubble shows the built-in name in the visitor's language."),
+          tx("Round or pill: a pill with the button text when there is one, otherwise round. Picture: the icon or image fills a round button with a ring in the accent color. Picture with text: the button text in a bubble beside it. Without button text, a pill or a bubble shows the built-in name in the visitor's language."),
         ),
         iconField,
       ),
@@ -1129,19 +1138,19 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       ],
       t.textSize && t.textSize !== "normal" ? t.textSize : "",
     ),
-    feedbackStyle: choice([AS_STYLE(), ["icons", tx("Icons")], ["text", tx("Text (\"Was this answer helpful? Yes / No\")")]], t.feedbackStyle ?? ""),
+    feedbackStyle: choice([AS_STYLE(), ["icons", tx("Icons")], ["text", tx("Text")]], t.feedbackStyle ?? ""),
     messageMeta: choice([AS_STYLE(), ["none", tx("Time only")], ["name-time", tx("Name and time")]], t.messageMeta ?? ""),
     messageMetaShow: choice([["", tx("On hover or tap")], ["always", tx("Always")]], t.messageMetaShow === "always" ? "always" : ""),
     messageAvatar: choice([["", tx("Show")], ["hide", tx("Hide")]], t.messageAvatar === "hide" ? "hide" : ""),
     // The style the widget shows: the API gives it also for widgets saved without one (with a picture, the welcome page),
     // and Save sends the one chosen, so a picture left in the hidden field never brings the welcome page back.
-    welcomeStyle: choice([["bubble", tx("Welcome message")], ["hero", tx("Welcome page with picture")]], t.welcomeStyle === "hero" ? "hero" : "bubble"),
+    welcomeStyle: choice([["bubble", tx("Welcome message")], ["hero", tx("Welcome page")]], t.welcomeStyle === "hero" ? "hero" : "bubble"),
     // Empty: the widget's default, a new conversation (1.0.54; asking until 1.0.53). A widget saved with "new" shows it
     // and keeps it: its own choice, which a later default does not change.
     resumeConversation: choice(
       [
-        ["", tx("Start a new conversation (default)")],
-        ...(t.resumeConversation === "new" ? [["new", tx("Start a new conversation")]] : []),
+        ["", tx("New conversation")],
+        ...(t.resumeConversation === "new" ? [["new", tx("New conversation, always")]] : []),
         ["ask", tx("Ask whether to continue")],
         ["continue", tx("Continue the conversation")],
       ],
@@ -1150,13 +1159,13 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     // Empty: the widget's default, 30 minutes.
     resumeAfterMinutes: h("input", { type: "number", min: 0, max: 1440, step: 1, placeholder: "30", value: t.resumeAfterMinutes == null ? "" : String(t.resumeAfterMinutes) }),
     sections: choice([AS_STYLE(), ["true", tx("Yes")], ["false", tx("No")]], typeof t.sections === "boolean" ? String(t.sections) : ""),
-    icon: choice([...BUILT_IN_ICONS(), ["brand", tx("Organization logo (from Console look)")], ["url", tx("Image at an address")]], iconChoice(t)),
+    icon: choice([...BUILT_IN_ICONS(), ["brand", tx("Organization logo")], ["url", tx("Image at an address")]], iconChoice(t)),
     launcherShape: choice([AS_STYLE(), ["circle", tx("Round")], ["square", tx("Square")]], t.launcherShape ?? ""),
     iconUrl: h("input", { type: "url", value: t.iconUrl ?? "", placeholder: "https://…/logo.svg" }),
     launcherLabel: h("input", { value: t.launcherLabel ?? "", maxlength: 40, placeholder: tx("none (icon only)") }),
     launcherStyle: choice(
       [
-        ["", tx("Round, or a pill with the button text")],
+        ["", tx("Round or pill")],
         ["icon", tx("Round")],
         ["pill", tx("Pill with text")],
         ["avatar", tx("Picture")],
@@ -1172,7 +1181,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     welcomeImageUrl: h("input", { type: "url", value: t.welcomeImageUrl ?? "", placeholder: "https://…/welcome-320.png" }),
     teaser: h("input", { value: t.teaser ?? "", maxlength: 140, placeholder: tx("none") }),
     teaserDelay: h("input", { type: "number", min: 0, max: 120, value: String(t.teaserDelay ?? 8) }),
-    teaserMode: choice([["", tx("Once per visit")], ["rotate", tx("With the suggested questions, in turn")]], t.teaserMode === "rotate" ? "rotate" : ""),
+    teaserMode: choice([["", tx("Once per visit")], ["rotate", tx("With the suggested questions")]], t.teaserMode === "rotate" ? "rotate" : ""),
     // Absent: on for a picture button (1.0.52), off for the others.
     teaserOnHover: h("input", { type: "checkbox", checked: t.teaserOnHover ?? PICTURES.includes(t.launcherStyle) }),
     teaserPlacement: choice([["", tx("Above the button")], ["beside", tx("Beside the button")]], t.teaserPlacement === "beside" ? "beside" : ""),
@@ -1203,7 +1212,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     feedback: h("input", { type: "checkbox", checked: w ? w.features.feedback : true }),
     sources: h("input", { type: "checkbox", checked: w ? w.features.sources : true }),
     history: h("input", { type: "checkbox", checked: w ? w.features.history : true }),
-    storage: choice([["local", tx("In the browser (also after closing)")], ["session", tx("Only in the open tab")]], w?.features.storage ?? "local"),
+    storage: choice([["local", tx("In the browser")], ["session", tx("Only in the open tab")]], w?.features.storage ?? "local"),
     keep: h("input", { type: "checkbox", checked: w?.features.keep === true }),
     keepDays: h("input", { type: "number", min: 1, max: 30, step: 1, value: w?.features.keepDays ?? 7 }),
     voice: h("input", { type: "checkbox", checked: w ? w.features.voice : false }),
@@ -1570,7 +1579,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
         group(
           null,
           null,
-          field(tx("Style"), f.preset, tx("Fonts, shapes and layout of the chat.")),
+          field(tx("Style"), f.preset, tx("Fonts, shapes and layout of the chat."), tx("Institutional: for public administration sites, with the look of Bootstrap Italia and the site's own brand color.")),
           row(accentField, field(tx("Theme"), f.mode)),
           narrow(
             field(
@@ -1693,7 +1702,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
             null,
             null,
             row(
-              field(tx("Answer rating"), f.feedbackStyle, tx("Used when Feedback buttons is checked.")),
+              field(tx("Answer rating"), f.feedbackStyle, tx("Used when Feedback buttons is checked."), tx("Text: «Was this answer helpful? Yes / No» under each answer.")),
               field(tx("Assistant picture beside answers"), f.messageAvatar, tx("Hidden: answers use the whole width."), tx("The icon or the image beside the answers (Images).")),
             ),
             row(
@@ -1717,7 +1726,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
         group(
           tx("Conversation"),
           null,
-          narrow(field(tx("Where the conversation is kept"), f.storage, tx("Only in the open tab: for shared computers."), tx("The conversation is forgotten when the visitor closes the tab, so on shared computers, as in libraries and at public counters, the next person does not see it."))),
+          narrow(field(tx("Where the conversation is kept"), f.storage, tx("In the browser: kept after closing it. Only in the open tab: for shared computers."), tx("The conversation is forgotten when the visitor closes the tab, so on shared computers, as in libraries and at public counters, the next person does not see it."))),
           keepBox,
           row(
             field(
