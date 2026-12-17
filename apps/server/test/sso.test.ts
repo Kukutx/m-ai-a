@@ -1,8 +1,8 @@
 /** Console users, roles and OpenID Connect sign-in against a mock identity provider. */
-import { createHash } from "node:crypto";
+import { createHash, hkdfSync } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { decodeJwt, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
@@ -65,14 +65,17 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
   const admin = (method: string, path: string, body?: unknown) => call(adminKey, method, path, body);
 
   /** Run the browser side of a sign-in; returns the console fragment parameters. */
-  async function signIn(claims: Record<string, unknown>, tamper?: { state?: string }) {
+  async function signIn(claims: Record<string, unknown>, tamper?: { state?: string; resign?: Uint8Array }) {
     const start = await app.request("/auth/oidc/start");
     expect(start.status).toBe(302);
     const loc = new URL(start.headers.get("location")!);
     if (!loc.href.startsWith(issuer)) return Object.fromEntries(new URLSearchParams(loc.hash.split("?")[1]));
     const set = start.headers.get("set-cookie")!.split(";")[0]!;
     expect(set).toMatch(/^ga_oidc=/);
-    const cookie = set;
+    // `resign`: the same sign-in state, signed with another key.
+    const cookie = tamper?.resign
+      ? `ga_oidc=${await new SignJWT(decodeJwt(set.slice("ga_oidc=".length))).setProtectedHeader({ alg: "HS256" }).sign(tamper.resign)}`
+      : set;
     expect(start.headers.get("set-cookie")).toMatch(/HttpOnly/i);
     expect(loc.searchParams.get("code_challenge_method")).toBe("S256");
     expect(loc.searchParams.get("redirect_uri")).toBe("http://localhost:8787/auth/oidc/callback");
@@ -387,6 +390,11 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     nextToken = (c) => ({ ...c, nonce: "replayed" });
     expect((await signIn({ sub: "ad1", email: "adm@acme.test" })).error).toMatch(/nonce/);
     nextToken = (c) => c;
+    // A state signed under the key before 1.0.45 (HKDF salt "embed-assistant") is refused; the same one signed under
+    // the current key works, so it is the key that is refused.
+    const stateKey = (salt: string) => new Uint8Array(hkdfSync("sha256", "test-secret-key-0123456789abcdefghijkl", salt, "oidc-state", 32));
+    expect((await signIn({ sub: "ad1", email: "adm@acme.test" }, { resign: stateKey("embed-assistant") })).error).toMatch(/sign-in expired/);
+    expect((await signIn({ sub: "ad1", email: "adm@acme.test" }, { resign: stateKey("m-ai-a") })).error).toBeUndefined();
     const noCookie = await app.request("/auth/oidc/callback?code=x&state=y");
     expect(new URL(noCookie.headers.get("location")!).hash).toMatch(/error=/);
     // Removing SSO ends console sessions; API keys keep working.
