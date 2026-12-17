@@ -15,6 +15,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
+import { encrypt } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
 import { PLATFORM_OPERATOR, readVendor, writeVendor } from "../src/lib/vendor.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -391,6 +392,26 @@ describe.skipIf(!DB)("revision check of settings, webhooks, model connections an
       await json(k.save(id, "Saved after the rotation", r, people.ada!), 200);
       const [after] = await sql<{ secret: string }[]>`SELECT secret FROM webhooks WHERE id = ${id}`;
       expect(after!.secret).toBe(rotated!.secret);
+    });
+
+    it("a new secret that lands while a save waits is kept, not written back over with the one read before", async () => {
+      const k = kind("webhook");
+      const id = await k.create();
+      const rotated = encrypt(s.secretsKey, `whsec_${"A".repeat(43)}=`);
+      const other = holding((tx) => k.lock(tx, id));
+      await other.locked;
+      let save: Promise<Response> | undefined;
+      try {
+        // Without a revision: the secret is kept by the lock alone.
+        save = k.save(id, "Saved while rotating", undefined, people.ada!);
+        await someoneWaits("%webhooks%");
+        await other.finish((tx) => tx`UPDATE webhooks SET secret = ${rotated} WHERE id = ${id}`);
+      } finally {
+        await other.finish(async () => {}).catch(() => {});
+      }
+      expect(k.field(await json(save!, 200))).toBe("Saved while rotating");
+      const [after] = await sql<{ secret: string }[]>`SELECT secret FROM webhooks WHERE id = ${id}`;
+      expect(after!.secret).toBe(rotated);
     });
   });
 
