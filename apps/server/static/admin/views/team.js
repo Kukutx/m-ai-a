@@ -1,8 +1,9 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, copyButton, csv, deleteItem, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask } from "../lib/ui.js";
+import { address, announce, api, busySubmit, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
+import { check, field, row, setHint } from "../lib/form.js";
 import { onIdentityChange } from "../lib/session.js";
 
 const ROLES = [
@@ -283,8 +284,8 @@ export async function team(main) {
  */
 function passwordsCard(sso, { on, users }) {
   const owner = isOwner();
-  const allow = h("input", { type: "checkbox", checked: on, "aria-describedby": "passwords-hint" });
-  const keep = h("input", { type: "checkbox", "aria-describedby": "keep-passwords-hint" });
+  const allow = h("input", { type: "checkbox", checked: on });
+  const keep = h("input", { type: "checkbox" });
   const old = users.filter((u) => u.password);
   const why = on && !sso.enabled ? tx("To turn passwords off, enable single sign-on first.") : on && sso.ownerLinked === false ? tx("To turn passwords off, an Owner must first sign in with single sign-on.") : null;
   if (why) allow.disabled = true;
@@ -295,15 +296,14 @@ function passwordsCard(sso, { on, users }) {
       ? [
           h("p", { class: "small", text: tx("These people still have a password from before:") }),
           h("ul", { class: "small" }, old.map((u) => h("li", { dir: "auto", text: u.name ? `${u.name} (${u.email})` : u.email }))),
-          h("label", { class: "check" }, keep, tx("Keep their passwords")),
-          h("p", { id: "keep-passwords-hint", class: "muted small check-hint", text: tx("Otherwise their passwords are cleared and they need a new set-password link.") }),
+          check(keep, tx("Keep their passwords"), tx("Otherwise their passwords are cleared and they need a new set-password link.")),
         ]
       : null,
   );
-  const state = h("p", {
-    id: "passwords-hint",
-    class: "muted small check-hint",
-    text: [
+  const allowBox = check(
+    allow,
+    tx("Allow passwords in this organization"),
+    [
       on
         ? tx("People can also sign in with a password of the console's own; Owners and Admins also use two-step verification.")
         : tx("Passwords are off because this organization uses single sign-on: everyone signs in with it."),
@@ -311,7 +311,8 @@ function passwordsCard(sso, { on, users }) {
     ]
       .filter(Boolean)
       .join(" "),
-  });
+  );
+  const state = allowBox.querySelector(".check-hint");
   allow.onchange = () => {
     keepPart.hidden = !(allow.checked && !on && old.length);
     // What is said about passwords being off no longer holds once the box is ticked.
@@ -335,7 +336,7 @@ function passwordsCard(sso, { on, users }) {
           }
         }),
     },
-    h("div", {}, h("label", { class: "check" }, allow, tx("Allow passwords in this organization")), state),
+    allowBox,
     keepPart,
     msg,
     // Nothing to save while the switch cannot change: the line above says why.
@@ -380,9 +381,7 @@ function inviteForm({ mail, passwords, sso, firstOwner }) {
           }
         }),
     },
-    h(
-      "div",
-      { class: "two" },
+    row(
       field(
         tx("E-mail"),
         email,
@@ -412,16 +411,25 @@ function ssoCard(sso, { passwords }) {
   const kept = sso.updatedAt && !passwords;
   const issuer = h("input", { ...NOT_SIGN_IN, name: "issuer", value: sso.issuer, required: true, maxlength: 2048, placeholder: "https://login.microsoftonline.com/<tenant-id>/v2.0" });
   const clientId = h("input", { ...NOT_SIGN_IN, name: "clientId", value: sso.clientId, required: true });
-  const clientSecret = secretInput({ name: "clientSecret", placeholder: sso.hasClientSecret ? (owner ? tx("Stored. Leave empty to keep it.") : tx("Stored")) : owner ? tx("Client secret") : "" });
+  // A stored secret shows as dots, and its hint says what an empty box does (as channels' secrets do).
+  const clientSecret = secretInput({ name: "clientSecret", placeholder: sso.hasClientSecret ? "••••••••" : "" });
+  const storedHint = () => (owner ? tx("Stored. Leave empty to keep it.") : tx("Stored"));
   // Saved with another server key (SECRET_KEY): it counts as missing until it is entered again.
-  const unreadable = sso.clientSecretUnreadable ? h("span", { class: "bad", text: owner ? tx("Client secret not readable: enter it again.") : tx("Client secret not readable: an Owner must enter it again.") }) : null;
+  const secretField = field(
+    tx("Client secret"),
+    clientSecret,
+    sso.clientSecretUnreadable
+      ? h("span", { class: "bad", text: owner ? tx("Client secret not readable: enter it again.") : tx("Client secret not readable: an Owner must enter it again.") })
+      : sso.hasClientSecret
+        ? storedHint()
+        : null,
+  );
   const domains = h("input", { ...NOT_SIGN_IN, name: "allowedDomains", value: sso.allowedDomains.join(", "), placeholder: tx("company.com, subsidiary.com") });
   const auto = h("select", { name: "autoProvisionRole" }, h("option", { value: "", text: tx("Off: invited people only (recommended)") }), ROLES.filter(([r]) => r !== "owner").map(([r, label]) => h("option", { value: r, text: tx("On, as {0}", label), selected: sso.autoProvisionRole === r })));
   const enabled = h("input", { type: "checkbox", checked: sso.updatedAt ? sso.enabled : true });
   if (kept) {
     issuer.readOnly = true;
     enabled.disabled = true;
-    enabled.setAttribute("aria-describedby", "sso-kept-hint");
   }
   const msg = h("div");
   const form = h(
@@ -450,22 +458,17 @@ function ssoCard(sso, { passwords }) {
                   : tx("Saved. Sign out and use “Sign in with single sign-on” to try it; your API key keeps working."),
               ),
             );
-            if (newSecret) unreadable?.closest(".hint")?.remove();
+            if (newSecret) setHint(secretField, storedHint());
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
         }),
     },
     field(tx("Issuer URL"), issuer),
-    h("div", { class: "two" }, field(tx("Client id"), clientId), field(tx("Client secret"), clientSecret, unreadable)),
+    row(field(tx("Client id"), clientId), secretField),
     field(tx("Allowed e-mail domains"), domains, tx("Comma-separated. Empty: any domain.")),
     field(tx("Create accounts on first sign-in"), auto),
-    h(
-      "div",
-      {},
-      h("label", { class: "check" }, enabled, tx("Single sign-on enabled")),
-      kept ? h("p", { id: "sso-kept-hint", class: "muted small check-hint", text: tx("Passwords are off, so the provider cannot be changed, switched off or removed: turn passwords on first.") }) : null,
-    ),
+    check(enabled, tx("Single sign-on enabled"), kept ? tx("Passwords are off, so the provider cannot be changed, switched off or removed: turn passwords on first.") : null),
     msg,
     owner
       ? h(

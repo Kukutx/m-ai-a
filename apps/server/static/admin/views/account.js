@@ -5,7 +5,8 @@ import { tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { browserName, loadWebAuthn, passkeyCancelText, passkeyNameForm, passkeysAvailable, recoveryCodesPanel, signInErrorText, totpSetupPanel } from "../lib/signin.js";
 import { cookieSession } from "../lib/session.js";
-import { ApiError, announce, api, busySubmit, errorNotice, field, fmtDate, h, headRow, modal, notice, safely } from "../lib/ui.js";
+import { ApiError, announce, api, busySubmit, errorNotice, fmtDate, h, headRow, modal, notice, safely } from "../lib/ui.js";
+import { check, field, row } from "../lib/form.js";
 import { adoptBrowserName, nameForm } from "./inbox.js";
 
 /** On the browser's console session, a person with an authenticator app confirms with a code: the password alone is not enough. */
@@ -107,8 +108,8 @@ function passwordCard(sec) {
     },
     field(tx("Current password"), current),
     strict ? field(tx("Code from your authenticator app"), code) : null,
-    h("div", { class: "two" }, field(tx("New password"), next, tx("15 to 128 characters. A sentence you remember works well.")), field(tx("Repeat the password"), again)),
-    h("label", { class: "check" }, box, tx("Show password")),
+    row(field(tx("New password"), next, tx("15 to 128 characters. A sentence you remember works well.")), field(tx("Repeat the password"), again)),
+    check(box, tx("Show password")),
     msg,
     h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Change password") })),
   );

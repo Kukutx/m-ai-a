@@ -2,7 +2,8 @@
 // A thin page over GET and PUT /v1/admin/operator-hours: the server checks the schedule and computes whether it is open now.
 import { allowed } from "../lib/auth.js";
 import { LANG, tx } from "../lib/i18n.js";
-import { announce, api, busySubmit, errorNotice, field, guardUnsaved, h, markUnsaved, notice, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
+import { announce, api, busySubmit, errorNotice, guardUnsaved, h, markUnsaved, notice, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
+import { field, narrow } from "../lib/form.js";
 
 /** As the server: at most this many ranges on a day, and this many special days. */
 const MAX_RANGES = 4;
@@ -267,7 +268,8 @@ function draw(main, view, savedNotice = false) {
   const messageField = field(
     tx("Message outside hours"),
     message,
-    tx("Optional. Empty: a built-in text in the visitor's language, saying that nobody is available now and when the team is back. The contacts of the assistant's handoff settings follow it."),
+    tx("Optional. Empty: a built-in text in the visitor's language."),
+    tx("The built-in text says that nobody is available now and when the team is back. The contacts of the assistant's handoff settings follow the message."),
   );
   const outsideOption = (value, label, hint) => {
     const input = h("input", { type: "radio", name: "hours.outsideHours", value, checked: s.outsideHours === value });
@@ -294,7 +296,8 @@ function draw(main, view, savedNotice = false) {
   // Time zone.
   const zone = h("input", { name: "hours.timeZone", value: s.timeZone, maxlength: 64, required: true, list: "hours-timezones" });
   zone.addEventListener("input", () => (s.timeZone = zone.value));
-  const zoneField = h("div", { class: "two" }, field(tx("Time zone"), zone, tx("Where the hours are, e.g. Europe/Rome. Changes of summer time are followed.")));
+  // A time zone's name is short: its field is as wide as the name needs.
+  const zoneField = narrow(field(tx("Time zone"), zone, tx("Where the hours are, e.g. Europe/Rome. Changes of summer time are followed.")));
   const zones = h("datalist", { id: "hours-timezones" }, (Intl.supportedValuesOf?.("timeZone") ?? []).map((z) => h("option", { value: z })));
 
   const schedule = h("div", { class: "hours-schedule" }, zoneField, zones, days, exceptions, outside);
