@@ -934,6 +934,27 @@ tbody tr td{transition:background-color .1s}
 .sf-fold-body{display:grid;gap:var(--space-4);padding:var(--space-1) var(--space-5) var(--space-5)}
 /* A second part of a settings card, with its own heading and Save (Theme, then Sign-in page). */
 .card>h3.card-part{margin:1.75rem 0 .75rem;padding-top:1.25rem;border-top:1px solid var(--border)}
+
+/* ---------------------------------------------------------------- wide screens
+   From 1600 px (1.0.53): the page grows from 1200 to 1600 px and sits in the middle of the room beside the menu, so a
+   large monitor gives lists and tables more room instead of an empty band on the right. A page of separate forms shows
+   them side by side, each a form's width: the cards of Settings and My account in two columns (a card with a list goes
+   across both), the operator hours' week beside the special days and what happens outside the hours. Texts keep a
+   readable line. Below 1600 px nothing changes. */
+@media (min-width:1600px){
+  .page{max-width:1600px;margin-inline:auto}
+  .page:is([data-route^="#/settings"],[data-route^="#/account"])>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-4);align-items:start}
+  .page:is([data-route^="#/settings"],[data-route^="#/account"])>.content>:is(:not(.card),.card:has(table),.card:only-child){grid-column:1/-1}
+  /* The week on the left, the special days and the outside hours on the right: the extra height of a longer column goes
+     under the last part, not between two. */
+  .hours-schedule{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto 1fr;grid-template-areas:"zone zone" "week special" "week outside";column-gap:var(--space-4);align-items:start}
+  .hours-schedule>.two{grid-area:zone}
+  .hours-schedule>fieldset[name="hours.weekly"]{grid-area:week}
+  .hours-schedule>fieldset[name="hours.exceptions"]{grid-area:special}
+  .hours-schedule>fieldset:not([name]){grid-area:outside}
+  .card :is(p:not(.notice),.hint,.help-text){max-width:80ch}
+}
+
 /* Touch screens (1.0.53): what a finger presses is at least 44 px tall, as the Inbox's controls already are (inbox.css);
    with a mouse the console looks as before. The «?» keeps its small circle and gets a larger target around it, and the
    bar above the page keeps its height with the taller menu button. */
