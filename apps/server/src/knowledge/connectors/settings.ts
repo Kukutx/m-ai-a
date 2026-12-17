@@ -38,13 +38,21 @@ export function writeOnlyPaths(schema: unknown, at: string[] = []): string[][] {
 
 const REDACTED = "[redacted]";
 
-/** A copy of settings sent for a kind, its write-only values replaced (what the audit log keeps of them). */
+/** A write-only value hidden: every value in it replaced, the names of a map's entries (a header's) kept. */
+const redacted = (value: unknown, depth = 0): unknown => {
+  if (value === null || value === undefined || value === "") return value;
+  if (typeof value !== "object" || depth >= 4) return REDACTED;
+  if (Array.isArray(value)) return value.map((v) => redacted(v, depth + 1));
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, redacted(v, depth + 1)]));
+};
+
+/** A copy of settings sent for a kind, its write-only values hidden (what the audit log keeps of them). */
 export function hideWriteOnly(kind: SourceConnector, config: unknown): unknown {
   const paths = writeOnlyPaths(settingsJsonSchema(kind));
   if (!paths.length || !config || typeof config !== "object") return config;
   const hide = (value: unknown, path: string[]): unknown => {
     if (value === null || value === undefined || value === "") return value;
-    if (!path.length) return REDACTED;
+    if (!path.length) return redacted(value);
     if (typeof value !== "object") return value;
     const [head, ...rest] = path;
     if (Array.isArray(value)) return head === "*" ? value.map((v) => hide(v, rest)) : value;

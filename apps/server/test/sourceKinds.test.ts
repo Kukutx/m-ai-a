@@ -140,6 +140,8 @@ describe("a kind's settings, whatever the kind", () => {
     const kind = fakeKind();
     expect(writeOnlyPaths(settingsJsonSchema(kind))).toEqual([["pat"], ["auth", "password"], ["keys", "*"], ["either"]]);
     expect(writeOnlyPaths(settingsJsonSchema(connectorOf("api")))).toEqual([["headers"]]);
+    // A map hidden whole keeps the names of its entries (a header's), never a value.
+    expect(hideWriteOnly(connectorOf("api"), { fields: { title: "t" }, headers: { "X-Key": "v", Authorization: "Bearer x" } })).toEqual({ fields: { title: "t" }, headers: { "X-Key": "[redacted]", Authorization: "[redacted]" } });
     const sent = { repo: "a/b", pat: "ghp_0123456789", auth: { user: "anna", password: "pw-secret" }, keys: ["k1", "k2"], either: "s3", other: 1 };
     expect(hideWriteOnly(kind, sent)).toEqual({ repo: "a/b", pat: "[redacted]", auth: { user: "anna", password: "[redacted]" }, keys: ["[redacted]", "[redacted]"], either: "[redacted]", other: 1 });
     // The settings sent are left as they were; empty values stay empty.
@@ -165,7 +167,7 @@ describe("a kind's settings, whatever the kind", () => {
     expect(checkSettings(kind, { repo: "a/b" }, true)).toEqual({ repo: "a/b" });
     expect(fail(() => checkSettings(kind, { repo: "a/b", pat: "short" }, true))).toEqual([expect.objectContaining({ path: "config.pat" })]);
     expect(checkSettings(kind, { repo: "a/b", auth: { user: "anna" } }, true)).toEqual({ repo: "a/b", auth: { user: "anna" } });
-    expect(fail(() => checkSettings(kind, { repo: "a/b", auth: { user: "anna" } }))).toEqual([expect.objectContaining({ path: "config.auth.password" })]);
+    expect(fail(() => checkSettings(kind, { repo: "a/b", pat: "ghp_0123456789", auth: { user: "anna" } }))).toEqual([expect.objectContaining({ path: "config.auth.password" })]);
     // Everything else as on creation, the schema's own checks included.
     expect(fail(() => checkSettings(kind, { repo: "" }, true))).toEqual([expect.objectContaining({ path: "config.repo" })]);
     expect(fail(() => checkSettings(kind, { repo: "forbidden" }, true))).toEqual([expect.objectContaining({ path: "config.repo", message: "not that one" })]);
