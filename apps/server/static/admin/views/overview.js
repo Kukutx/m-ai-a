@@ -2,7 +2,7 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, present, showError, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
-import { fmtDay, pauseText, sentences } from "../lib/readiness.js";
+import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
 import { listWords, partialRead } from "./knowledge.js";
@@ -222,17 +222,23 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
         tx("Connect the next model before that date, then run the quality tests."),
       ),
     ),
-    // Paused widgets answer nobody until someone resumes them.
-    ...(a.pausedWidgets ?? []).map((x) => item("!", tx("Widget paused: {0}", x.name), `#/widgets?open=${encodeURIComponent(x.id)}`, pauseText({ at: x.pausedAt, by: x.pausedBy, mode: x.mode }))),
-    // One line for all the widgets not ready yet, their names under it: one per widget filled the card.
-    notReady.length
-      ? item(
-          notReady.length,
-          plural(notReady.length, tx("widget to finish before going live"), tx("widgets to finish before going live")),
-          notReady.length === 1 ? `#/widgets?readiness=${encodeURIComponent(notReady[0].widgetId)}` : "#/widgets",
-          notReady.map((w) => w.widgetName).join(", "),
-        )
-      : null,
+    // Paused widgets answer nobody until someone resumes them. A channel (paused while it is off) is on its own page,
+    // where its readiness check is in its form; older servers send no kind (a website widget).
+    ...(a.pausedWidgets ?? []).map((x) =>
+      x.kind === "channel"
+        ? item("!", tx("Channel off: {0}", x.name), `#/channels?open=${encodeURIComponent(x.id)}`, channelOffText({ at: x.pausedAt, by: x.pausedBy, mode: x.mode }))
+        : item("!", tx("Widget paused: {0}", x.name), `#/widgets?open=${encodeURIComponent(x.id)}`, pauseText({ at: x.pausedAt, by: x.pausedBy, mode: x.mode })),
+    ),
+    // One line for the websites not ready yet and one for the channels, their names under it (one per widget filled the
+    // card). One opens its readiness check on its own page, several open the page.
+    ...[
+      [notReady.filter((w) => w.widgetKind !== "channel"), "#/widgets", tx("widget to finish before going live"), tx("widgets to finish before going live")],
+      [notReady.filter((w) => w.widgetKind === "channel"), "#/channels", tx("channel to finish before going live"), tx("channels to finish before going live")],
+    ].map(([list, page, one, many]) =>
+      list.length
+        ? item(list.length, plural(list.length, one, many), list.length === 1 ? `${page}?readiness=${encodeURIComponent(list[0].widgetId)}` : page, list.map((w) => w.widgetName).join(", "))
+        : null,
+    ),
   ].filter(Boolean);
   return h(
     "div",

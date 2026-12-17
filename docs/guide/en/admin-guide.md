@@ -25,7 +25,7 @@ What is on the page, from top to bottom:
    - **Questions without an answer**: questions that found nothing in your knowledge (for a short follow-up such as «and the passport?», nothing beyond the topic of the question before it, and the answer cites none of it), or for which the assistant searched your knowledge again and could cite none of it (it said it does not know). A greeting or a thank-you counts when the search finds nothing for it, or, without the query rewrite, right after a question finds only that question's topic («perfetto»);
    - **Helpful ratings**: the share of positive ratings.
 3. **Conversations per day**: point at a bar to see resolved and handed-off conversations of that day.
-4. **Needs attention**: visitors waiting for a person, questions without an answer, answers rated not helpful, failed answers, knowledge sources that could not be updated, unreachable MCP servers, AI models near or past their end date, paused widgets, and widgets with readiness items to complete. Each line links to the page where you fix it.
+4. **Needs attention**: visitors waiting for a person, questions without an answer, answers rated not helpful, failed answers, knowledge sources that could not be updated, unreachable MCP servers, AI models near or past their end date, paused widgets and channels that are off, and widgets or channels with readiness items to complete. Each line links to the page where you fix it: a channel opens in **Channels**.
 5. **Health and forecast**: see below.
 6. **Usage and performance** (folded): tokens, response times and the list of model types. Mostly for technical support.
 

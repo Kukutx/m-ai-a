@@ -130,8 +130,8 @@ export async function overview(sql: Sql, tenantId: string, days: number, timeZon
     () => sql<{ id: string; name: string; model: string; available_until: Date | string }[]>`
       SELECT id, name, model, available_until FROM model_connections
       WHERE tenant_id = ${tenantId} AND enabled AND available_until IS NOT NULL ORDER BY available_until, name`,
-    () => sql<Pick<WidgetRow, "id" | "name" | "paused_at" | "paused_by" | "pause_mode">[]>`
-      SELECT id, name, paused_at, paused_by, pause_mode FROM widgets WHERE tenant_id = ${tenantId} AND paused_at IS NOT NULL${inSites(sql, sites, sql`id`)} ORDER BY paused_at, name`,
+    () => sql<Pick<WidgetRow, "id" | "name" | "kind" | "paused_at" | "paused_by" | "pause_mode">[]>`
+      SELECT id, name, kind, paused_at, paused_by, pause_mode FROM widgets WHERE tenant_id = ${tenantId} AND paused_at IS NOT NULL${inSites(sql, sites, sql`id`)} ORDER BY paused_at, name`,
   ]);
   const expiringModels = ending
     .map((m) => {
@@ -152,7 +152,8 @@ export async function overview(sql: Sql, tenantId: string, days: number, timeZon
       failedSources,
       failedMcpServers,
       expiringModels,
-      pausedWidgets: paused.map((w) => ({ id: w.id, name: w.name, pausedAt: iso(w.paused_at!), pausedBy: w.paused_by ?? null, mode: pauseOf(w)!.mode })),
+      // A channel is paused while it is off: the console opens it on its own page.
+      pausedWidgets: paused.map((w) => ({ id: w.id, name: w.name, kind: w.kind ?? "website", pausedAt: iso(w.paused_at!), pausedBy: w.paused_by ?? null, mode: pauseOf(w)!.mode })),
     },
   };
 }

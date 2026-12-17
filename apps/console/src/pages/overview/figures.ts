@@ -63,9 +63,12 @@ export interface AttentionLine {
   /** For a single thing: what the server said (folded as technical) or a line under it. */
   detail?: string | null;
   technical?: string | null;
-  /** The widgets not ready: the line opens their readiness lists. */
+  /** The widgets (or the channels) not ready: the line opens their readiness lists. */
   readiness?: WidgetReadiness[];
 }
+
+/** Whether a list of readiness reports is of channels only (Channels; their own words). */
+export const channelsOnly = (list: readonly WidgetReadiness[]): boolean => list.length > 0 && list.every((r) => r.widgetKind === "channel");
 
 export interface AttentionInput {
   attention: Overview["attention"];
@@ -87,7 +90,9 @@ function names({ t, lang }: Words, list: readonly string[]): string {
  * What needs a person, one line per kind of problem: a kind with several things names them in one line, and a
  * failed source the health report already explains is not listed again (C18).
  */
-export function attentionLines(w: Words & { pauseText: (p: { at: string; by: string | null; mode: string }) => string; day: (iso: string) => string }, f: Formats, input: AttentionInput): AttentionLine[] {
+type Pause = { at: string; by: string | null; mode: string };
+
+export function attentionLines(w: Words & { pauseText: (p: Pause) => string; channelOffText: (p: Pause) => string; day: (iso: string) => string }, f: Formats, input: AttentionInput): AttentionLine[] {
   const { t, lang } = w;
   const { attention: a, notReady, toApprove, alerts, can, days } = input;
   const reads = can("conversations:read");
@@ -184,8 +189,9 @@ export function attentionLines(w: Words & { pauseText: (p: { at: string; by: str
       detail: t("Connect the next model before that date, then run the quality tests."),
     });
   }
-  // Paused widgets answer nobody until someone resumes them.
-  const paused = a.pausedWidgets ?? [];
+  // Paused widgets answer nobody until someone resumes them. A channel is paused while it is off: it has a page of its
+  // own (Channels) and its own line; older servers say no kind (a website widget).
+  const paused = (a.pausedWidgets ?? []).filter((p) => p.kind !== "channel");
   if (paused.length) {
     const first = paused[0]!;
     lines.push({
@@ -196,21 +202,50 @@ export function attentionLines(w: Words & { pauseText: (p: { at: string; by: str
       detail: paused.length === 1 ? w.pauseText({ at: first.pausedAt, by: first.pausedBy, mode: first.mode }) : null,
     });
   }
-  // One line for every widget not ready, opening their readiness lists (C18).
-  if (notReady.length) {
-    const items = notReady.reduce((n, r) => n + r.open.blocking, 0);
+  const off = (a.pausedWidgets ?? []).filter((p) => p.kind === "channel");
+  if (off.length) {
+    const first = off[0]!;
+    lines.push({
+      kind: "channels-off",
+      count: off.length,
+      text: off.length === 1 ? t("Channel off: {0}", first.name) : t("Channels off: {0}", names(w, off.map((p) => p.name))),
+      link: { pageId: "channels", open: off.length === 1 ? first.id : undefined },
+      detail: off.length === 1 ? w.channelOffText({ at: first.pausedAt, by: first.pausedBy, mode: first.mode }) : null,
+    });
+  }
+  // One line for every widget not ready, opening their readiness lists (C18); the channels in a line of their own.
+  const sites = notReady.filter((r) => r.widgetKind !== "channel");
+  if (sites.length) {
+    const items = sites.reduce((n, r) => n + r.open.blocking, 0);
     lines.push({
       kind: "readiness",
-      count: notReady.length,
-      text: one(notReady.length)
+      count: sites.length,
+      text: one(sites.length)
         ? one(items)
           ? t("1 widget not ready (1 item to complete)")
           : t("1 widget not ready ({0} items to complete)", f.num(items))
         : one(items)
-          ? t("{0} widgets not ready (1 item to complete)", f.num(notReady.length))
-          : t("{0} widgets not ready ({1} items to complete)", f.num(notReady.length), f.num(items)),
+          ? t("{0} widgets not ready (1 item to complete)", f.num(sites.length))
+          : t("{0} widgets not ready ({1} items to complete)", f.num(sites.length), f.num(items)),
       link: null,
-      readiness: notReady,
+      readiness: sites,
+    });
+  }
+  const channels = notReady.filter((r) => r.widgetKind === "channel");
+  if (channels.length) {
+    const items = channels.reduce((n, r) => n + r.open.blocking, 0);
+    lines.push({
+      kind: "channels-readiness",
+      count: channels.length,
+      text: one(channels.length)
+        ? one(items)
+          ? t("1 channel not ready (1 item to complete)")
+          : t("1 channel not ready ({0} items to complete)", f.num(items))
+        : one(items)
+          ? t("{0} channels not ready (1 item to complete)", f.num(channels.length))
+          : t("{0} channels not ready ({1} items to complete)", f.num(channels.length), f.num(items)),
+      link: null,
+      readiness: channels,
     });
   }
   return lines;
