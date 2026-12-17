@@ -51,7 +51,7 @@ export function CustomersPage() {
     getNextPageParam: (last) => last.nextCursor,
     placeholderData: keepPreviousData,
   });
-  const go = (change: CustomersSearch) => void navigate({ to: "/platform", search: (prev: CustomersSearch) => clean({ ...prev, ...change }), replace: true });
+  const go = (change: CustomersSearch) => void navigate({ to: "/platform", search: clean({ ...search, ...change }), replace: true });
   const rows = React.useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   const filtered = Boolean(search.q || search.status);
 
