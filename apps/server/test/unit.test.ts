@@ -1379,5 +1379,8 @@ describe("answer language", () => {
     const passage = { index: 1, documentId: "d1", title: "Resi", url: null, heading: null, content: "I resi sono gratuiti entro 30 giorni." };
     expect(await run("it", [passage])).toMatch(/^Ecco cosa ho trovato nelle fonti disponibili:/);
     expect(await run("zh", [])).toBe(messages("zh").extractiveNothing);
+    // A short page given whole quotes the section the search matched in it, under its heading, not the page's start.
+    const whole = { ...passage, title: "Mensa", content: "## A chi è rivolto\n\nAi genitori.\n\n## Costi\n\nUn pasto costa 4 euro.", matched: { heading: "Mensa › Costi", content: "Un pasto costa 4 euro." } };
+    expect(await run("it", [whole])).toContain("**Mensa › Costi** [1]\n\nUn pasto costa 4 euro.");
   });
 });

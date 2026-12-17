@@ -405,7 +405,8 @@ function withOfficialSite(title: string, official: string | undefined): string {
 export function toCitation(s: SourcePassage): Citation {
   // A verified answer's passage starts with its question, which is already the citation's title. The snippet is plain
   // text (a tooltip, a preview): a link in the passage shows as its text, without its address.
-  const snippet = (s.verified ? answerPart(s) : s.content).replace(PASSAGE_LINK, "$1").replace(/\s+/g, " ").trim();
+  // A short page given whole previews the section the search matched in it.
+  const snippet = (s.verified ? answerPart(s) : (s.matched?.content ?? s.content)).replace(PASSAGE_LINK, "$1").replace(/\s+/g, " ").trim();
   const title = citationTitle(s);
   return {
     index: s.index,

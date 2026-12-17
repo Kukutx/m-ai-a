@@ -358,6 +358,43 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
     await admin("DELETE", `/sources/${src.id}`, undefined, 204);
   });
 
+  it("gives a short page whole in one slot, and a long one by its sections", async () => {
+    // A service page cut by its headings into passages of a line or two: the two a search gave never held its booking
+    // link or its office. Whole while its passages fit in the room two may take.
+    const src = await admin("POST", "/sources", { name: "Services whole", type: "manual" }, 201);
+    const sections = [
+      "## Who can apply\n\nParents of pupils of the town's schools.",
+      "## What you get\n\nA place at the school canteen.",
+      "## Costs\n\nThe canteen costs 4 euro a meal.",
+      "## Times\n\nThe office replies within 30 days.",
+      "## Book an appointment\n\n[Book an appointment](https://comune.example/book?service=canteen)",
+      "## Office\n\n[Education office](https://comune.example/offices/education)",
+    ];
+    const short = await admin("PUT", `/sources/${src.id}/documents`, { title: "School canteen enrolment", url: "https://comune.example/canteen", content: `# School canteen enrolment\n\n${sections.join("\n\n")}` }, 200);
+    const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM chunks WHERE document_id = ${short.id}`;
+    expect(n).toBeGreaterThan(2);
+    const ask = (query: string, exclude?: string[]) => retrieve(sql, { embeddings: null }, s.log, { tenantId, sourceIds: [src.id], access: ["public"], query, ...(exclude ? { exclude } : {}) });
+    const found = await ask("school canteen costs");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ title: "School canteen enrolment", heading: null, matched: { heading: "School canteen enrolment › Costs", content: "The canteen costs 4 euro a meal." } });
+    for (const part of ["Parents of pupils", "4 euro a meal", "within 30 days", "https://comune.example/book?service=canteen", "https://comune.example/offices/education"]) expect(found[0]!.content).toContain(part);
+    // Each section's heading once, under the page's title, which the passage carries already.
+    expect(found[0]!.content).toContain("## Costs\n");
+    expect(found[0]!.content).not.toContain("School canteen enrolment ›");
+    // The card previews the section matched.
+    expect(toCitation(found[0]!).snippet).toBe("The canteen costs 4 euro a meal.");
+    // Given in this answer already (a later search leaves out what it gave): not given again, whole or in part.
+    expect(await ask("school canteen costs", [found[0]!.chunkId!])).toEqual([]);
+    // A page longer than that is given by its sections, two at most.
+    const filler = " The rules of the service are on the notice board of the office and on the town's website.".repeat(9);
+    await admin("PUT", `/sources/${src.id}/documents`, { title: "School transport enrolment", url: "https://comune.example/transport", content: `# School transport enrolment\n\n${sections.map((x) => x.replace("canteen", "school bus") + filler).join("\n\n")}` }, 200);
+    const long = (await ask("school bus costs")).filter((x) => x.title === "School transport enrolment");
+    expect(long.length).toBeGreaterThan(0);
+    expect(long.length).toBeLessThanOrEqual(2);
+    for (const x of long) expect(x.matched).toBeUndefined();
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
+  });
+
   it("keeps verified answers editable, marks them in search and lets the model follow them", async () => {
     const src = await admin("POST", "/sources", { name: "Checked answers", type: "answers" }, 201);
     expect(src).toMatchObject({ url: null, syncIntervalHours: null });

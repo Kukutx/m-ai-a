@@ -165,6 +165,15 @@ describe("quotes-only relevance", () => {
     expect(passageMatch("come segnalo una buca in strada?", { ...va, verified: false }, null).topic).toBe(0);
   });
 
+  it("judges a short page given whole by the section the search matched in it, which is what gets quoted", () => {
+    // As retrieve() hands a short page over whole: no heading of its own, the matched section kept beside it.
+    const whole = passage("Servizi scolastici", null, "## Trasporto\n\nIl bus passa alle 7:30.\n\n## Mensa\n\nUn pasto costa 4 euro.", {
+      matched: { heading: "Servizi scolastici › Mensa", content: "Un pasto costa 4 euro." },
+    });
+    expect(quotablePassages([whole], { query: "mensa", floor: 0.5 })).toEqual([whole]);
+    expect(quotablePassages([{ ...whole, matched: undefined }], { query: "mensa", floor: 0.5 })).toEqual([]);
+  });
+
   it("counts every content word of the question, so Strict means all of them", () => {
     // "anagrafe" is nowhere in it; "orari" is in its heading.
     const police = { title: "Ufficio Polizia locale", heading: "Ufficio Polizia locale › Orari di apertura", content: "Lunedì-venerdì 9-12." };

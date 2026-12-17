@@ -3,6 +3,8 @@ import type { Sql } from "../db/pool.js";
 import type { Reranker } from "../models/rerank.js";
 import type { EmbeddingModel, SourcePassage } from "../models/types.js";
 import { indexedText, questionLines } from "./answerText.js";
+import { PASSAGE_MAX, pdfPageOf } from "./chunk.js";
+import { PAGE_TEXT_MAX, pageParts } from "./pages.js";
 import { noteKeywordOnlySearch } from "./searchHealth.js";
 import { foldLanguage, queryTokens, searchTokens, termMatches, toTsQuery } from "./tokenize.js";
 
@@ -38,12 +40,20 @@ interface Candidate {
   event_end: string | null;
   /** From an `answers` source: a verified answer written by the team. */
   verified: boolean;
+  /** A short page given whole (its content is all its passages the caller may read): the passage matched in it. */
+  matched?: { heading: string | null; content: string };
   /** Cosine distance to the question (vector search only). */
   distance?: number;
 }
 
 const RRF_K = 60;
 const PER_SOURCE_LIMIT = 24;
+/**
+ * A page whose passages together are at most this long is given whole, in one slot: the room its two passages may
+ * take. A service page cut by its headings into a dozen passages of a line or two («A chi è rivolto», «Tempi e
+ * scadenze», «Prenota appuntamento», its office) gave the model two of them, rarely its office or its booking link.
+ */
+export const WHOLE_PAGE_MAX = 2 * PASSAGE_MAX;
 /** The chunks to leave out; an empty or missing id would make `<> ALL` leave out every row. */
 const excluded = (p: { exclude?: string[] | undefined }) => (p.exclude ?? []).filter((id) => typeof id === "string" && id !== "");
 /**
@@ -472,6 +482,7 @@ export async function retrieve(
   const perDoc = new Map<string, number>();
   const picked: Copy[] = [];
   const named = namedDocuments(ranked);
+  ranked = await wholeShortPages(sql, p, ranked);
   // Words of the question one passage has and another lacks, as the keyword search reads them. A
   // passage's words are read once (per document, heading and text: a verified answer's text is its own).
   const words = new Map<string, Set<string>>();
@@ -497,7 +508,7 @@ export async function retrieve(
   // Candidates past the limit are still read: a fuller copy of a picked passage can replace it.
   const consider = (c: Candidate) => {
     // Up to two passages of a document; one of a verified answer (it carries the whole answer).
-    if ((perDoc.get(c.document_id) ?? 0) >= (c.verified ? 1 : 2)) return;
+    if ((perDoc.get(c.document_id) ?? 0) >= (c.verified || c.matched ? 1 : 2)) return;
     const runs = shingles(c.content);
     // The same text often appears on several pages (a listing or home page repeats an article's
     // summary). Keep one copy: the page the copy links to if there is one, else the fuller passage,
@@ -550,6 +561,7 @@ export async function retrieve(
     modified: c.modified_at,
     ...(c.event_start ? { eventStart: c.event_start, eventEnd: c.event_end } : {}),
     ...(c.verified ? { verified: true } : {}),
+    ...(c.matched ? { matched: c.matched } : {}),
     ...(similarity.has(c.id) ? { similarity: similarity.get(c.id)! } : {}),
   });
   const pickedIds = new Set(picked.map((x) => x.c.id));
@@ -557,6 +569,46 @@ export async function retrieve(
     // A copy that was picked after all (slots freed above) is quoted on its own.
     const copies = alike.filter((x) => !pickedIds.has(x.id)).map((x) => passage(x, i + 1));
     return { ...passage(c, i + 1), ...(copies.length ? { copies } : {}) };
+  });
+}
+
+/**
+ * The candidates with each short page's passages replaced by the whole page (see WHOLE_PAGE_MAX): its passages the
+ * caller may read, in order, each section's heading written once (as a page read whole). Only a page of three passages
+ * or more (two the cap gives already), not a verified answer (whole already), nor a PDF (a citation names the page it
+ * is on). A short page with a passage this answer was given already is left out: it was given whole.
+ */
+async function wholeShortPages(sql: Sql, p: RetrieveParams, ranked: Candidate[]): Promise<Candidate[]> {
+  const ids = [...new Set(ranked.filter((c) => !c.verified).map((c) => c.document_id))];
+  if (!ids.length) return ranked;
+  type Row = { document_id: string; id: string; heading: string | null; content: string };
+  const rows = await sql<Row[]>`
+    WITH short AS (
+      SELECT document_id FROM chunks
+      WHERE tenant_id = ${p.tenantId} AND source_id = ANY(${p.sourceIds}) AND document_id = ANY(${ids}) AND access && ${p.access}
+      GROUP BY document_id HAVING count(*) > 2 AND sum(length(content)) <= ${WHOLE_PAGE_MAX})
+    SELECT c.document_id, c.id, c.heading, c.content FROM chunks c JOIN short s ON s.document_id = c.document_id
+    WHERE c.tenant_id = ${p.tenantId} AND c.source_id = ANY(${p.sourceIds}) AND c.access && ${p.access}
+    ORDER BY c.document_id, c.ord`;
+  if (!rows.length) return ranked;
+  const pages = new Map<string, Row[]>();
+  for (const r of rows) pages.set(r.document_id, [...(pages.get(r.document_id) ?? []), r]);
+  const given = new Set(excluded(p));
+  const titles = new Map(ranked.map((c) => [c.document_id, c.title]));
+  // A section's heading under the page's title, which the passage carries already.
+  const own = (heading: string | null, title = "") => (heading === title ? null : heading?.startsWith(`${title} › `) ? heading.slice(title.length + 3) : heading);
+  const whole = new Map<string, string>();
+  const gone = new Set<string>();
+  for (const [doc, list] of pages) {
+    if (list.some((r) => pdfPageOf(r.heading) !== null)) continue;
+    if (list.some((r) => given.has(r.id))) gone.add(doc);
+    else whole.set(doc, pageParts(list.map((r) => ({ heading: own(r.heading, titles.get(doc)), content: r.content })), PAGE_TEXT_MAX)[0] ?? "");
+  }
+  return ranked.flatMap((c) => {
+    if (c.verified) return [c];
+    if (gone.has(c.document_id)) return [];
+    const text = whole.get(c.document_id);
+    return text ? [{ ...c, content: text, heading: null, matched: { heading: c.heading, content: c.content } }] : [c];
   });
 }
 

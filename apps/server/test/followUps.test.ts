@@ -59,6 +59,16 @@ describe("short follow-ups (unit)", () => {
     return { asked, find: find("own"), findWords: find("words") };
   };
 
+  it("keeps a short page given whole once, though both searches give it", async () => {
+    // Each search gives the page whole under the passage it matched there: one copy of it is enough.
+    const page = "## Costi\n\nUn pasto costa 4 euro.\n\n## Prenota\n\n[Prenota un appuntamento](https://comune.example/prenota)";
+    const costs = passage("costi", page, { documentId: "doc_mensa", matched: { heading: "Mensa › Costi", content: "Un pasto costa 4 euro." } });
+    const booking = passage("prenota", page, { documentId: "doc_mensa", matched: { heading: "Mensa › Prenota", content: "[Prenota un appuntamento](https://comune.example/prenota)" } });
+    const s = stub({ "e lunedì?": [booking], [`${REGISTRY} e lunedì?`]: [costs] });
+    const r = await turnPassages(s.find, s.findWords, { query: "e lunedì?", question: "e lunedì?", history: history(REGISTRY) });
+    expect(r.sources.filter((x) => x.documentId === "doc_mensa")).toHaveLength(1);
+  });
+
   it("puts the earlier topic's passages with the follow-up's words first, then the two searches in turn, each passage once", async () => {
     const hours = passage("hours", "Orari dell'anagrafe: lunedì 8:30-12:30, martedì 8:30-12:30.", { documentId: "doc_registry" });
     const intro = passage("intro", "L'anagrafe rilascia certificati di residenza.", { documentId: "doc_registry" });

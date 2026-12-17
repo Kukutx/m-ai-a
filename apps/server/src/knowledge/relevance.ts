@@ -171,7 +171,8 @@ export interface QuoteRules {
 export function quotablePassages(passages: SourcePassage[], rules: QuoteRules): SourcePassage[] {
   if (rules.floor <= 0) return passages;
   const q = questionParts(rules.query);
-  const fits = (p: SourcePassage) => quotable(matchOf(q, p, p.similarity ?? null), rules.floor, rules.minSimilarity ?? 0);
+  // A short page given whole is judged by the section the search matched in it, as that is what gets quoted.
+  const fits = (p: SourcePassage) => quotable(matchOf(q, p.matched ? { ...p, ...p.matched } : p, p.similarity ?? null), rules.floor, rules.minSimilarity ?? 0);
   const key = (p: SourcePassage) => `${p.documentId} ${p.content}`;
   const quoted = new Set<string>();
   const out: SourcePassage[] = [];

@@ -28,7 +28,9 @@ export function pdfPageOf(heading: string | null | undefined): number | null {
 }
 
 const TARGET = 1100;
-const MAX = 1600;
+/** A passage's longest text (the search gives a short page whole within the room of two: retrieve.ts). */
+export const PASSAGE_MAX = 1600;
+const MAX = PASSAGE_MAX;
 /** A piece shorter than this is not left as a passage of its own before a sentence that does not fit beside it. */
 const SHORT = 200;
 /**

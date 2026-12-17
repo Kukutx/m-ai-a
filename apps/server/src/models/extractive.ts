@@ -44,8 +44,10 @@ export class ExtractiveChat implements ChatModel {
       text = t.extractiveNothing;
     } else {
       const parts = top.map((s) => {
-        const excerpt = summarize(s.content, 420);
-        return `**${s.heading ?? s.title}** [${s.index}]\n\n${excerpt}`;
+        // A short page given whole: the section the search matched in it, not the page's start.
+        const at = s.matched ?? s;
+        const excerpt = summarize(at.content, 420);
+        return `**${at.heading ?? s.title}** [${s.index}]\n\n${excerpt}`;
       });
       text = `${t.extractiveIntro}\n\n${parts.join("\n\n")}`;
     }

@@ -68,6 +68,11 @@ export interface SourcePassage {
   /** A verified answer the team wrote (from an `answers` source). */
   verified?: boolean | undefined;
   /**
+   * A short page given whole by the search (retrieve.ts WHOLE_PAGE_MAX), its content the whole page: the passage the
+   * search matched in it, which an answer that only quotes quotes and the card previews. One passage of its document.
+   */
+  matched?: { heading: string | null; content: string } | undefined;
+  /**
    * From an official website outside the organisation's own sources (1.0.50, the official-sites search): its host.
    * Not in the index: read when the question was asked.
    */

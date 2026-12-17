@@ -150,8 +150,8 @@ const passageKey = (x: SourcePassage) => x.chunkId ?? `${x.documentId}:${x.conte
 
 /**
  * Passages in order, each once: not one given already or set aside as a copy of one, nor another page's copy of a
- * given one (coversPassage, `tokens` the words asked), at most two of a document (one of a verified answer), up to
- * PASSAGES, numbered again.
+ * given one (coversPassage, `tokens` the words asked), at most two of a document (one of a verified answer or of a
+ * short page given whole), up to PASSAGES, numbered again.
  */
 function merged(list: SourcePassage[], tokens: string[]): SourcePassage[] {
   const taken = new Set<string>();
@@ -160,7 +160,7 @@ function merged(list: SourcePassage[], tokens: string[]): SourcePassage[] {
   for (const x of list) {
     if (out.length >= PASSAGES) break;
     if (taken.has(passageKey(x)) || x.copies?.some((c) => taken.has(passageKey(c)))) continue;
-    if ((perDoc.get(x.documentId) ?? 0) >= (x.verified ? 1 : 2)) continue;
+    if ((perDoc.get(x.documentId) ?? 0) >= (x.verified || x.matched ? 1 : 2)) continue;
     if (coversPassage(out.filter((o) => o.documentId !== x.documentId), x, tokens)) continue;
     for (const c of [x, ...(x.copies ?? [])]) taken.add(passageKey(c));
     perDoc.set(x.documentId, (perDoc.get(x.documentId) ?? 0) + 1);
