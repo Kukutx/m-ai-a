@@ -163,8 +163,18 @@ function Body({ overview: ov, alerts, notReady, toApprove, days, f }: BodyProps)
   );
   return (
     <>
-      <Welcome overview={ov} lines={lines} days={days} f={f} />
-      {can("config:read") ? <SetupCard /> : null}
+      {/* From 1600 px the greeting and the getting-started steps side by side, as tall as each other, so neither is a
+          screen-wide card of short lines; the greeting alone once the steps are done. */}
+      <div className="flex flex-col gap-8 wide-page:flex-row">
+        <div className="min-w-0 flex-1">
+          <Welcome overview={ov} lines={lines} days={days} f={f} />
+        </div>
+        {can("config:read") ? (
+          <div className="min-w-0 flex-1 empty:hidden">
+            <SetupCard />
+          </div>
+        ) : null}
+      </div>
       <Figures overview={ov} days={days} f={f} />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
         <div className="xl:col-span-3">
@@ -216,7 +226,7 @@ function Welcome({ overview: ov, lines, days, f }: { overview: Overview; lines: 
         : t("{0} things need a look; they are listed below.", f.num(lines.length))
       : t("Nothing needs a person right now.");
   return (
-    <Card>
+    <Card className="h-full">
       <CardHeader>
         <h2 className="font-heading text-2xl font-bold text-heading">{greeting}</h2>
         <p className="max-w-prose text-foreground">{sentences(lang, period, share, now)}</p>

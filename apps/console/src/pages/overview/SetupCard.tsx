@@ -90,7 +90,7 @@ export function SetupCard() {
   const done = steps.filter((s) => s.done).length;
   if (done === steps.length) return null;
   return (
-    <Card>
+    <Card className="h-full">
       <CardHeader>
         <CardTitle role="heading" aria-level={2}>
           {t("Getting started · {0} of {1} done", done, steps.length)}
