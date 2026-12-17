@@ -2637,7 +2637,7 @@
 "Use a darker shade": "使用更深的色调",
 "White text on this color reaches only {0}:1, so the chat writes dark text on it.": "此颜色上的白色文字对比度只有 {0}:1，因此聊天窗口会改用深色文字。",
 "On the dark theme the chat draws links, outlines and highlights in a lighter shade of this color ({0}:1 as it is), so they stay visible.": "深色主题下，聊天窗口会用此颜色的较浅色调绘制链接、轮廓和高亮（原色为 {0}:1），保证清晰可见。",
-"On hover or tap (default)": "悬停或点按时显示（默认）",
+"On hover or tap": "悬停或点按时显示",
 "Open Texts for visitors": "打开“访客文字”",
 "Appearance": "外观",
 "Style, colors and text of the chat.": "聊天窗口的样式、颜色和文字。",

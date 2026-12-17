@@ -891,7 +891,8 @@ function widgetLook(f, t, assistantsList) {
         header
           ? glyph("wl-avatar img own")
           : h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18)),
-        h("span", { class: "wl-name", text: name }),
+        // The name on up to two lines, as the chat's own header shows it.
+        h("span", { class: "wl-name", text: name, style: "white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere" }),
       ),
       // The start of the conversation: the greeting and the introduction as messages, or the welcome page. Pictures at
       // an address are frames, as the console shows no image at an address.
@@ -959,8 +960,8 @@ function widgetLook(f, t, assistantsList) {
     label: [row(field(tx("Button text"), f.launcherLabel, labelHelp), labelModeField)],
     /** The chat's own pictures: header, answers, start screen. */
     images: [headerField, messageField, welcomeField],
-    /** The live preview of the button and the header. */
-    preview: h("div", { class: "wl-preview" }, shownIn, stage, caption),
+    /** The live preview of the button and the header; min-width 0 keeps it to its column (nothing in it widens the column). */
+    preview: h("div", { class: "wl-preview", style: "min-width:0" }, shownIn, stage, caption),
     /** The preview in a language: `code()` the language whose texts it shows (null: the main ones), `text(key)` its own. */
     previewIn: (language) => {
       previewLanguage = language;
@@ -1120,7 +1121,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     ),
     feedbackStyle: choice([AS_STYLE(), ["icons", tx("Icons")], ["text", tx("Text (\"Was this answer helpful? Yes / No\")")]], t.feedbackStyle ?? ""),
     messageMeta: choice([AS_STYLE(), ["none", tx("Time only")], ["name-time", tx("Name and time")]], t.messageMeta ?? ""),
-    messageMetaShow: choice([["", tx("On hover or tap (default)")], ["always", tx("Always")]], t.messageMetaShow === "always" ? "always" : ""),
+    messageMetaShow: choice([["", tx("On hover or tap")], ["always", tx("Always")]], t.messageMetaShow === "always" ? "always" : ""),
     messageAvatar: choice([["", tx("Show")], ["hide", tx("Hide")]], t.messageAvatar === "hide" ? "hide" : ""),
     // The style the widget shows: the API gives it also for widgets saved without one (with a picture, the welcome page),
     // and Save sends the one chosen, so a picture left in the hidden field never brings the welcome page back.

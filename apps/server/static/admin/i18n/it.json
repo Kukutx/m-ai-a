@@ -2637,7 +2637,7 @@
 "Use a darker shade": "Usa una tonalità più scura",
 "White text on this color reaches only {0}:1, so the chat writes dark text on it.": "Il testo bianco su questo colore arriva solo a {0}:1, quindi la chat ci scrive in scuro.",
 "On the dark theme the chat draws links, outlines and highlights in a lighter shade of this color ({0}:1 as it is), so they stay visible.": "Nel tema scuro la chat disegna link, contorni ed evidenziazioni in una tonalità più chiara di questo colore (così com'è: {0}:1), perché restino visibili.",
-"On hover or tap (default)": "Al passaggio del mouse o al tocco (predefinito)",
+"On hover or tap": "Al passaggio del mouse o al tocco",
 "Open Texts for visitors": "Apri Testi per i visitatori",
 "Appearance": "Aspetto",
 "Style, colors and text of the chat.": "Stile, colori e testo della chat.",

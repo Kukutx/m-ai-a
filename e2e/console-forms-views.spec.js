@@ -106,10 +106,22 @@ test.describe("the form pattern on the widget and assistant editors", () => {
     test(`the widget editor, every category, at ${width} px`, async ({ page }) => {
       await page.setViewportSize({ width, height: width > 2000 ? 1440 : 768 });
       await signIn(page);
-      await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
-      const dialog = page.locator("dialog[open]");
-      await expect(categories(dialog)).toBeVisible();
-      await everyCategory(dialog, "widget");
+      // An assistant with a long name, for the preview's header below.
+      const long = await (await page.request.post("/v1/admin/assistants", { headers: auth(), data: { name: "Ufficio per le relazioni con il pubblico e i servizi online" } })).json();
+      try {
+        await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
+        const dialog = page.locator("dialog[open]");
+        await expect(categories(dialog)).toBeVisible();
+        await everyCategory(dialog, "widget");
+        // The preview keeps to its column with that name, shown on up to two lines as the chat's own header shows it.
+        await dialog.locator(".sf-nav [role=tab]").first().click();
+        await dialog.getByLabel("Assistant", { exact: true }).selectOption(long.id);
+        const aside = dialog.locator(".sf-aside");
+        await expect(aside.locator(".wl-name")).toHaveText(/servizi online/);
+        expect(await aside.evaluate((a) => a.scrollWidth - a.clientWidth), "the preview wider than its column").toBeLessThanOrEqual(0);
+      } finally {
+        await page.request.delete(`/v1/admin/assistants/${long.id}`, { headers: auth() });
+      }
     });
 
     test(`the assistant editor, new and edited, every category, at ${width} px`, async ({ page }) => {
