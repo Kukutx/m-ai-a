@@ -8,7 +8,7 @@ import { ApiSourceConfig } from "@m-ai-a/protocol";
 import { chunkText } from "../src/knowledge/chunk.js";
 import { renderItem } from "../src/knowledge/connectors/jsonApi.js";
 import { extractDocument } from "../src/knowledge/extract.js";
-import { cutHtml, extractPage, HTML_LIMITS, NO_BASE_URL, parseSitemap } from "../src/knowledge/html.js";
+import { cutHtml, extractPage, HTML_LIMITS, NO_BASE_URL, parseRefresh, parseSitemap } from "../src/knowledge/html.js";
 import { toSearchText } from "../src/knowledge/tokenize.js";
 
 const site = "https://comune.example.it";
@@ -728,6 +728,38 @@ describe("forms", () => {
 <h3>Dettagli</h3><label for="c">Categoria</label><select id="c" name="c"><option>Strade</option><option>Rifiuti</option><option>Verde pubblico</option></select>
 <p>I dati sono trattati secondo l'informativa sulla privacy del Comune e conservati per il tempo necessario alla risposta.</p><button>Invia la segnalazione</button></form></main></body></html>`;
     expect(extractPage(contact, `${site}/segnalazioni`).text).toBe("# Segnala un disservizio\n\nCon questo modulo segnali un guasto o un disservizio al Comune.");
+  });
+});
+
+describe("forwards", () => {
+  const forward = (meta: string, head = "", body = "") =>
+    extractPage(`<!doctype html><html><head><title>Comune di Esempio</title>${head}${meta}</head><body>${body}</body></html>`, `${site}/`).forward;
+  const refresh = (content: string) => forward(`<meta http-equiv="refresh" content="${content}">`);
+
+  it("reads where a start page forwards at once, as a browser parses the refresh", () => {
+    expect(refresh("0;URL=https://comune.example.it/sito/")).toBe(`${site}/sito/`);
+    expect(refresh("0; url=/sito/")).toBe(`${site}/sito/`);
+    expect(refresh(" 0 , URL = 'sito/home.php?id=1#top' ")).toBe(`${site}/sito/home.php?id=1#top`);
+    expect(refresh("0;&quot;/sito/&quot;dopo")).toBe(`${site}/sito/`);
+    expect(refresh("5; url=/sito/")).toBe(`${site}/sito/`);
+    expect(refresh(".5;url=/sito/")).toBe(`${site}/sito/`);
+    expect(forward(`<META HTTP-EQUIV="Refresh" CONTENT="0;URL=/sito/">`)).toBe(`${site}/sito/`);
+    // In the body too; the first one counts, and the page's <base> resolves it.
+    expect(forward("", "", `<meta http-equiv="refresh" content="0;url=/uno/"><meta http-equiv="refresh" content="0;url=/due/">`)).toBe(`${site}/uno/`);
+    expect(forward(`<meta http-equiv="refresh" content="0;url=pagina">`, `<base href="${site}/portale/">`)).toBe(`${site}/portale/pagina`);
+    // "url" not followed by "=" is the address itself.
+    expect(parseRefresh("0; urlo")).toEqual({ delay: 0, url: "urlo" });
+  });
+
+  it("reads no forward for a longer wait, a reload, another scheme, credentials or a refresh that does not parse", () => {
+    for (const content of ["6; url=/sito/", "300", "0", "0;", "0; url=", "0; url=/", "url=/sito/", "; url=/sito/", "x; url=/sito/", "0x; url=/sito/", "0; url=javascript:alert(1)", "0; url=mailto:a@example.com", "0; url=https://user:pass@comune.example.it/sito/"]) {
+      expect(refresh(content), content).toBeNull();
+    }
+    expect(forward(`<meta http-equiv="content-type" content="0; url=/sito/">`)).toBeNull();
+    // One for browsers without scripts only, as a browser with scripts reads it.
+    expect(forward(`<noscript><meta http-equiv="refresh" content="0; url=/senza-script/"></noscript>`)).toBeNull();
+    // A page read without an address (an upload) has none.
+    expect(extractPage(`<meta http-equiv="refresh" content="0;url=https://example.com/">`, NO_BASE_URL).forward).toBeNull();
   });
 });
 

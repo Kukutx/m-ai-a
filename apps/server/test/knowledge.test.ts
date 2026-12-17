@@ -151,6 +151,8 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
   let afterHiddenStatus: number | null = null;
   /** /moved/old.pdf and /moved/alias fail (500) when set. */
   let movedFail = false;
+  /** The requests to /fwd/, as host and path. */
+  const forwardRequests: string[] = [];
   /** Runs before /help/faq answers (to act while a sync is under way). */
   let beforeFaq: (() => Promise<unknown>) | null = null;
   const admin = async (method: string, path: string, body?: unknown, status?: number) => {
@@ -181,7 +183,25 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
       }
       const page = (title: string, body: string, head = "") =>
         send("text/html", `<!doctype html><html><head><title>${title} | Example Help</title>${head}</head><body><nav><a href="/help/">Help</a> <a href="/blog/">Blog</a></nav><main><h1>${title}</h1>${body}</main></body></html>`);
-      if (rq.url === "/robots.txt") return send("text/plain", "User-agent: *\nDisallow: /help/private\n");
+      if (rq.url === "/robots.txt") return send("text/plain", "User-agent: *\nDisallow: /help/private\nDisallow: /fwd/private\n");
+      if (rq.url?.startsWith("/fwd/")) {
+        forwardRequests.push(`${rq.headers.host}${rq.url}`);
+        const refresh = (to: string, delay = 0) => `<meta http-equiv="refresh" content="${delay}; url=${to}">`;
+        const forward = (to: string, delay = 0) => send("text/html", `<!doctype html><html><head><title>Example</title>${refresh(to, delay)}</head><body></body></html>`);
+        const path = rq.url.slice("/fwd/".length);
+        const chain = /^chain\/(\d)$/.exec(path);
+        if (path === "") return forward("/fwd/home");
+        if (path === "home") return page("Forward home", `<p>Reached through the start page's forward.</p>${["loop-a", "chain/0", "other-host", "metadata", "robots-hop", "slow", "texted"].map((p) => `<a href="/fwd/${p}">${p}</a>`).join(" ")}`);
+        if (path === "loop-a") return forward("loop-b");
+        if (path === "loop-b") return forward("loop-a");
+        if (chain) return Number(chain[1]) < 7 ? forward(`/fwd/chain/${Number(chain[1]) + 1}`) : page("End of the chain", "<p>Seven forwards in a row lead here.</p>");
+        if (path === "other-host") return forward(`http://localhost:${(site.address() as AddressInfo).port}/fwd/elsewhere`);
+        if (path === "metadata") return forward("http://169.254.169.254/latest/meta-data/");
+        if (path === "robots-hop") return forward("/fwd/private/page");
+        if (path === "slow") return forward("/fwd/slow-target", 30);
+        if (path === "texted") return page("Page with its own text", "<p>It forwards too, but its own text is what is read.</p>", refresh("/fwd/texted-target"));
+        return page("Should not be read", "<p>A forward led here that the crawl should not follow.</p>");
+      }
       if (rq.url === "/help/") return page("Help center", `<p>Start here for questions about orders.</p><a href="faq?utm_source=nav">FAQ</a> <a href="/help/hidden">Hidden</a> <a href="/help/private">Private</a> <a href="/help/nofollow-target" rel="nofollow">x</a> <a href="/help/logo.png">logo</a>`);
       if (rq.url === "/help/faq") {
         const respond = () => page("FAQ", `<p>Orders ship within two working days from our warehouse.</p><a href="/help/deep#a">Deep</a> <a href="/help/gone">Gone</a> <a href="/help/members">Members</a>`);
@@ -759,6 +779,22 @@ describe.skipIf(!DB)("knowledge sources (postgres)", () => {
     await ingestSource(s.ingest, tenantId, src.id);
     expect((await admin("GET", `/sources/${src.id}/documents`)).map((d: { title: string }) => d.title)).not.toContain("After hidden");
     afterHiddenStatus = null;
+  });
+
+  it("follows a page that only forwards, within the crawl's folder and robots.txt, once each and at most 5 in a row", async () => {
+    const src = await admin("POST", "/sources", { name: "Forwarding site", type: "website", url: `${base}/fwd/` }, 201);
+    forwardRequests.length = 0;
+    await ingestSource(s.ingest, tenantId, src.id);
+    // Not followed, and never asked for: another host, a metadata address, a page robots.txt disallows, a forward
+    // after 30 seconds, the forward of a page with its own text, the sixth forward in a row. Each loop page once.
+    expect(await admin("GET", `/sources/${src.id}`)).toMatchObject({ status: "succeeded", lastError: null });
+    const titles = (await admin("GET", `/sources/${src.id}/documents`)).map((d: { title: string }) => d.title).sort();
+    expect(titles).toEqual(["Forward home", "Page with its own text"]);
+    const host = new URL(base).host;
+    expect(forwardRequests.sort()).toEqual(
+      ["", "home", "loop-a", "loop-b", "chain/0", "chain/1", "chain/2", "chain/3", "chain/4", "chain/5", "other-host", "metadata", "robots-hop", "slow", "texted"].map((p) => `${host}/fwd/${p}`).sort(),
+    );
+    await admin("DELETE", `/sources/${src.id}`, undefined, 204);
   });
 
   it("embeds unchanged documents again when an embedding model is added or changed", async () => {

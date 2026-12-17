@@ -15,7 +15,7 @@ import { extractDocument, parseLlmsTxt, UnsupportedDocumentError } from "./extra
 import { crawl, crawlScope, fetchRobots, inScope, normalizeUrl, RobotsUnreachable, robotsAllows } from "./crawl.js";
 import { API_READER_VERSION, bodyFieldsLabel, openHeaders, syncApi, type ApiPageRecord } from "./connectors/jsonApi.js";
 import { HTML_LIMITS_TEXT, parseSitemap } from "./html.js";
-import { blockedBy, conditionalHeaders, safeFetch } from "./safeFetch.js";
+import { blockedBy, conditionalHeaders, MAX_REDIRECTS, safeFetch } from "./safeFetch.js";
 import { privateNetworkMessage } from "../lib/outbound.js";
 import { sourceChanged, sourceSuggests } from "../suggestions/queue.js";
 import { dropStaleItems, FEED_MAX_ITEMS, feedChanged, feedItems, readFeed, shownPrint, skippedNote, storeFeedItems, touchFeedItems } from "../suggestions/feed.js";
@@ -979,6 +979,21 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         decide(undefined);
       };
     };
+    /** Pages a forward led to (see visit), with how many forwards in a row led there. */
+    const forwarded = new Map<string, number>();
+    /**
+     * A page with no text of its own whose `<meta http-equiv="refresh">` forwards at once, as some sites' start pages
+     * do, leads on to that address as one more link: a website crawl reads it only within its folder and robots.txt,
+     * once, through the same guard, and follows at most MAX_REDIRECTS such forwards in a row, as HTTP redirects. Such
+     * a page stores no document, so it is never remembered, and every sync reads it again.
+     */
+    const forwardOf = (url: string, to: string): string | null => {
+      const target = normalizeUrl(to);
+      const hops = (forwarded.get(url) ?? 0) + 1;
+      if (!target || hops > MAX_REDIRECTS) return null;
+      if (!forwarded.has(target)) forwarded.set(target, hops);
+      return target;
+    };
     /** Fetch, extract and store one page; returns its links (for website crawls). */
     const visit = async (url: string): Promise<string[]> => {
       lease.check(); // outside the per-page catch: a lost lease ends the run, it is not a page failure
@@ -1017,7 +1032,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         if (!page) return [];
         const externalId = page.canonical ?? res.url;
         let storedHash: string | null = null;
-        if (!page.noindex && page.text.trim().length >= 20) {
+        const hasText = page.text.trim().length >= 20;
+        if (!page.noindex && hasText) {
           if (seen.has(externalId)) {
             // Another url of this crawl stored the same document (a shared canonical url): point here too.
             storedHash = hashes.get(externalId) ?? null;
@@ -1038,7 +1054,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         }
         // Which document the page stored is always remembered (a later failure of this url keeps it);
         // its validators only for a page read without a redirect, with all its links (not one read in part).
-        const links = page.links ?? [];
+        const forward = !hasText && page.forward ? forwardOf(url, page.forward) : null;
+        const links = forward ? [...(page.links ?? []), forward] : (page.links ?? []);
         const stored = storedHash ? { externalId, hash: storedHash } : null;
         const replayable = res.url === url && links.length <= MAX_REPLAY_LINKS && !page.truncated;
         await lease.write((tx) => rememberPage(tx, sourceId, url, stored, replayable, links, res.headers));

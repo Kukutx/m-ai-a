@@ -16,6 +16,12 @@ export interface ExtractedPage {
   /** When the page is one event (schema.org Event markup): its first and last day (YYYY-MM-DD); end null for one day. */
   eventStart: string | null;
   eventEnd: string | null;
+  /**
+   * Where the page's `<meta http-equiv="refresh">` sends the reader within FORWARD_DELAY_MAX seconds: an http or
+   * https address other than the page's own, resolved as a browser does; null for none, and for a page read without
+   * an address (NO_BASE_URL).
+   */
+  forward: string | null;
 }
 
 /** The base address of HTML that has none (a Word file, an API field, an uploaded page): its relative links lead nowhere. */
@@ -261,6 +267,7 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   // Read before the walk below removes parts of the tree.
   const event = pageEvent(root, html, dates.published);
   const ctx = linkContext(root, baseUrl);
+  const forward = pageForward(root, ctx);
   const landmark = mainLandmark(root);
   const main = contentRoot(root, landmark, html);
   removeAll(leftOut(main, landmark));
@@ -284,7 +291,62 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
     ...dates,
     eventStart: event?.start ?? null,
     eventEnd: event?.end ?? null,
+    forward,
   };
+}
+
+/** A refresh that waits longer than this, in seconds, moves on later (or reloads the page): it is not a forward. */
+export const FORWARD_DELAY_MAX = 5;
+
+/** The address the page's first `<meta http-equiv="refresh">` forwards to without waiting long (see ExtractedPage). */
+function pageForward(root: HTMLElement, ctx: LinkContext): string | null {
+  if (!ctx.page) return null;
+  const content = root
+    .querySelectorAll("meta[http-equiv]")
+    .find((m) => m.getAttribute("http-equiv")!.trim().toLowerCase() === "refresh")
+    ?.getAttribute("content");
+  const refresh = content ? parseRefresh(content) : null;
+  if (!refresh?.url || refresh.delay > FORWARD_DELAY_MAX) return null;
+  let u: URL;
+  try {
+    u = new URL(refresh.url, ctx.base ?? ctx.page);
+  } catch {
+    return null;
+  }
+  if ((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password) return null;
+  const p = ctx.page;
+  // The page itself (a reload) is no forward.
+  if (u.origin === p.origin && u.pathname === p.pathname && u.search === p.search) return null;
+  return u.href;
+}
+
+/**
+ * A refresh's `content` as HTML reads it (the "shared declarative refresh steps"): a delay in seconds (digits, then
+ * any digits and dots), then `;`, `,` or a space, then the address, optionally after `URL=` and in quotes. Null when
+ * it does not parse; `url` null for a reload of the page.
+ */
+export function parseRefresh(content: string): { delay: number; url: string | null } | null {
+  const space = /^[\t\n\f\r ]*/;
+  let rest = content.replace(space, "");
+  const time = /^(\d*)[\d.]*/.exec(rest)!;
+  if (!time[1] && !rest.startsWith(".")) return null;
+  const delay = time[1] ? Number(time[1]) : 0;
+  rest = rest.slice(time[0].length);
+  if (!rest) return { delay, url: null };
+  if (!/^[;,\t\n\f\r ]/.test(rest)) return null;
+  rest = rest.replace(space, "").replace(/^[;,]/, "").replace(space, "");
+  if (!rest) return { delay, url: null };
+  // `URL=` is skipped only whole; quotes are taken off after it, or when the address starts with one.
+  const named = /^url[\t\n\f\r ]*=[\t\n\f\r ]*/i.exec(rest);
+  if (!named && /^u/i.test(rest)) return { delay, url: rest };
+  if (named) rest = rest.slice(named[0].length);
+  const quote = rest[0] === "'" || rest[0] === '"' ? rest[0] : "";
+  if (quote) {
+    rest = rest.slice(1);
+    const end = rest.indexOf(quote);
+    if (end !== -1) rest = rest.slice(0, end);
+  }
+  return { delay, url: rest };
 }
 
 /** schema.org types of an event: Event and its subtypes (MusicEvent, ExhibitionEvent…), and Festival. */
