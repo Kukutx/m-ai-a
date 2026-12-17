@@ -4,7 +4,7 @@ Three kinds of callers use the admin API and console:
 
 - **API keys** (`ga_admin_…`) for automation, CI and break-glass access. They hold every permission and act as an owner, except approving the tools of MCP servers, which only a person does ([mcp.md](mcp.md#approving-tools)). Create them in *Settings*. On the sign-in page the key is under **Other ways to sign in**; on a new installation, where no account has a password and no single sign-on is set up, the key form comes first.
 - **People who sign in with single sign-on**: your identity provider, through OpenID Connect.
-- **People who sign in with a password of the console's own**, where their organization allows it, with two-step verification (an authenticator app or a passkey) for owners and admins.
+- **People who sign in with a password of the console's own**, where their organization allows it, with two-step verification (an authenticator app or a passkey) for owners and admins, or for everyone where the organization's sign-in policy asks for it.
 
 Each person has one role, whichever way they sign in.
 
@@ -93,7 +93,9 @@ Per client address there are also limits on sign-ins (30 per 15 minutes), forgot
 
 ## Two-step verification
 
-**Who must use one.** Owners and admins who sign in with a password. A new owner or admin sets it up at their first sign-in. Someone promoted to owner or admin without one may choose **Later** for 7 days, then must. Other roles may add one in **My account**, and are then asked for it at every password sign-in. Single sign-on asks for none (see above).
+**Who must use one.** Owners and admins who sign in with a password. A new owner or admin sets it up at their first sign-in. Someone promoted to owner or admin without one may choose **Later** for 7 days, then must. Other roles may add one in **My account**, and are then asked for it at every password sign-in.
+
+An organization's **sign-in policy** (1.0.54, [api.md](api.md#sign-in-policy)) may ask everyone. Each person without a factor then gets the policy's days to set one up, choosing **Later** at each password sign-in until then. It may also give a promotion fewer days, down to none. Nobody is locked out: the set-up is offered at sign-in. The policy cannot give more than 7 days. Single sign-on asks for none (see above).
 
 **Kinds.**
 
@@ -113,7 +115,7 @@ In the account menu, every person who signs in with a password can:
 - add, replace or remove the authenticator app, add, rename or remove passkeys, and make new recovery codes, each after confirming with the current password or a code;
 - see their sessions and sign out the others.
 
-Owners and admins cannot remove their last second factor. Adding or removing a factor ends the person's other sessions. The person is told by e-mail of each change to their password or factors.
+Owners and admins, and everyone where the sign-in policy asks for it, cannot remove their last second factor. Adding or removing a factor ends the person's other sessions. The person is told by e-mail of each change to their password or factors.
 
 ## Passwords and single sign-on
 
@@ -135,7 +137,7 @@ Each organization has its own switch: **Allow passwords in this organization** (
 
 **Single sign-on.** Authorization code flow with PKCE (S256), `state` and `nonce`. The ID token is verified against the provider's published keys (cached, refreshed when the provider rotates keys): signature (asymmetric algorithms only), issuer, audience, expiry and nonce. The first sign-in links the invitation by **verified** e-mail address; after that the person is recognised by issuer and subject, so a later e-mail change at the provider cannot take over another account. Requests to the provider use the same SSRF protection as crawling; for an identity provider on your internal network set `OUTBOUND_ALLOW_PRIVATE_NETWORKS=true`. After the provider redirects back, the console receives a one-time code (valid for 60 seconds) and exchanges it for a session.
 
-**Sessions.** Either way, the console gets a session token (`ga_cs_…`) that it keeps in tab storage and sends as a bearer token, like an API key. The admin API reads no cookie for it, so it is not exposed to cross-site request forgery ([ADR 0007](adr/0007-console-accounts.md)); the new console's session in the browser, a preview, is the one exception ([below](#the-console-session-in-the-browser)). Sessions last `CONSOLE_SESSION_HOURS` (default 12) and end on sign-out, when the person's role changes or they are disabled, when their password changes (their other sessions), and for password sessions when their organization turns passwords off. Each session records how it was opened (single sign-on or password, and the second factor used).
+**Sessions.** Either way, the console gets a session token (`ga_cs_…`) that it keeps in tab storage and sends as a bearer token, like an API key. The admin API reads no cookie for it, so it is not exposed to cross-site request forgery ([ADR 0007](adr/0007-console-accounts.md)); the new console's session in the browser, a preview, is the one exception ([below](#the-console-session-in-the-browser)). Sessions last `CONSOLE_SESSION_HOURS` (default 12; an organization's [sign-in policy](api.md#sign-in-policy) may set less) and end on sign-out, when the person's role changes or they are disabled, when their password changes (their other sessions), and for password sessions when their organization turns passwords off. Each session records how it was opened (single sign-on or password, and the second factor used).
 
 **Audit.** Sign-ins (with the method and factor), refused sign-ins (with the reason), held attempts, sign-outs, set-password links, password and factor changes, resets and unlocks are written to the [audit log](api.md#audit-log), along with every change people make. Passwords, codes and passkey answers are never recorded. Sign-in entries keep the person's IP address and browser for `AUDIT_RETENTION_DAYS` (400 days by default).
 
