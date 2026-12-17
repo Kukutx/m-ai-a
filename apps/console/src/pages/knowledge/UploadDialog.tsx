@@ -55,6 +55,7 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
         </DialogHeader>
         <form
           id="upload-form"
+          noValidate
           className={FORM_STACK}
           onSubmit={(e) => {
             e.preventDefault();
@@ -71,6 +72,7 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
               <Input
                 {...p}
                 type="file"
+                required
                 multiple
                 accept={ACCEPT}
                 onChange={(e) => {

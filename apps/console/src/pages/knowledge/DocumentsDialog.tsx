@@ -291,10 +291,9 @@ function PushForm({ source: s, onDirty, onSaved }: { source: KnowledgeSource; on
         required
         rows={8}
         dir="auto"
-        placeholder={t("Markdown or plain text")}
         value={form.content}
         onChange={(content) => set({ content })}
-        hint={t("A document with the same title replaces the one there.")}
+        hint={t("Markdown or plain text. A document with the same title replaces the one there.")}
         refused={refused}
       />
       {save.error ? <ErrorNotice error={save.error} labels={labels} /> : null}

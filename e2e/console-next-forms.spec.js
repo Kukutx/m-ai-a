@@ -79,6 +79,16 @@ const audit = (root) =>
       if (!shown(c) || c.type === "checkbox" || c.type === "radio") continue;
       const head = c.closest('[data-slot="field"]')?.querySelector(':scope > [data-slot="field-head"]');
       if (!head?.querySelector("label")) found.push(`${named(c)}: its label is not in the field's head`);
+      // One rule with the classic console: optional said in the label (or its group's legend), required by
+      // `required` and never by «*» or «(required)», and no placeholder that repeats the label or gives an instruction.
+      const label = (c.labels?.[0]?.textContent ?? "").trim();
+      const legend = c.closest("fieldset")?.querySelector(":scope > legend")?.textContent ?? "";
+      const exempt = c.disabled || c.readOnly || c.closest("[data-all-optional]");
+      if (!exempt && !c.required && !/\((optional|facoltativ[oaie])\)/i.test(`${label} ${legend}`)) found.push(`${named(c)}: not required, and its label does not say «(facoltativo)»`);
+      if (/\*\s*$|\((required|obbligatori[oaie])\)/i.test(label)) found.push(`${named(c)}: required said in the label, not by \`required\``);
+      const example = (c.getAttribute("placeholder") ?? "").trim();
+      if (example && (example.toLowerCase() === label.toLowerCase() || /[.!:]$|=|\b(optional|required|leave|empty|enter|write|choose|select|separated|facoltativ\w*|obbligatori\w*|lascia|vuoto|scrivi|inserisci|scegli|separat\w*)\b/i.test(example)))
+        found.push(`${named(c)}: its placeholder «${example}» repeats the label or gives an instruction`);
       const placeholder = (c.getAttribute("placeholder") ?? "").trim().toLowerCase();
       // As words: a placeholder «id» is not repeated by «identify».
       const within = (text, part) => new RegExp(`(^|[^\\p{L}\\p{N}])${part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "u").test(text);
@@ -344,4 +354,56 @@ test("Knowledge's API source form on a phone, text at 125 %, in Italian: on the 
   await openAdvanced(dialog);
   expect(await audit(dialog)).toEqual([]);
   expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
+});
+
+test("Knowledge's other forms at 1366 px: documents, upload, search, a verified answer, on the pattern", async ({ page, request, baseURL }) => {
+  await setUp(request, baseURL);
+  const admin = { authorization: `Bearer ${seed(preview.state).adminKey}` };
+  const made = await request.post("/v1/admin/sources", { headers: admin, data: { name: "Forms audit answers", type: "answers", url: null, access: ["public"], maxPages: 1 } });
+  expect(made.ok()).toBe(true);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signIn(page);
+  await openFromMenu(page, "knowledge");
+  const row = (name) => page.locator("tr, li").filter({ hasText: name }).filter({ visible: true }).first();
+
+  await row("Getting started (demo)").getByRole("button", { name: "Documents" }).click();
+  const documents = page.getByRole("dialog", { name: "Getting started (demo) · documents" });
+  await expect(documents.getByRole("textbox", { name: "Title", exact: true })).toBeVisible();
+  expect(await audit(documents.locator("form"))).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(documents).toBeHidden();
+
+  await row("Getting started (demo)").getByRole("button", { name: "More actions for Getting started (demo)" }).click();
+  await page.getByRole("menuitem", { name: "Upload files" }).click();
+  const upload = page.getByRole("dialog", { name: "Upload to Getting started (demo)" });
+  await expect(upload).toBeVisible();
+  expect(await audit(upload)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(upload).toBeHidden();
+
+  await page.getByRole("button", { name: "Test search" }).first().click();
+  const search = page.getByRole("dialog", { name: "Test search" });
+  await expect(search).toBeVisible();
+  expect(await audit(search)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(search).toBeHidden();
+
+  await row("Forms audit answers").getByRole("button", { name: "Answers", exact: true }).click();
+  const answers = page.getByRole("dialog", { name: "Forms audit answers · verified answers" });
+  await answers.getByRole("button", { name: "Add an answer" }).click();
+  await expect(answers.getByRole("textbox", { name: "Question" })).toBeFocused();
+  expect(await audit(answers.locator("form").filter({ has: page.getByRole("textbox", { name: "Question" }) }))).toEqual([]);
+  await page.keyboard.press("Escape");
+  const leave = page.getByRole("button", { name: "Leave without saving" });
+  if (await leave.isVisible().catch(() => false)) await leave.click();
+  if (await answers.isVisible().catch(() => false)) await page.keyboard.press("Escape");
+  await expect(answers).toBeHidden();
+
+  await openFromMenu(page, "insights");
+  const write = page.getByRole("button", { name: /^Write the answer/ }).first();
+  await write.scrollIntoViewIfNeeded();
+  await write.click();
+  const verify = page.getByRole("dialog", { name: "Save as verified answer" });
+  await expect(verify.getByRole("textbox", { name: "Answer", exact: true })).toBeVisible();
+  expect(await audit(verify)).toEqual([]);
 });

@@ -582,7 +582,7 @@ function AnswerEditor({
         rows={8}
         maxLength={VERIFIED_ANSWER_MAX}
         dir="auto"
-        placeholder={t("The answer, as the assistant should give it. Markdown is fine.")}
+        hint={t("As the assistant should give it. Markdown is fine.")}
         value={draft.answer}
         onChange={(text) => setDraft((d) => ({ ...d, answer: text }))}
         refused={refused}

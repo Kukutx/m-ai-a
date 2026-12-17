@@ -110,14 +110,23 @@ function HeadersField({ form, path, value, onChange, names, unreadable, wrong, e
     <AreaField
       form={form}
       path={path}
-      label={t("Headers (JSON, stored encrypted)")}
+      label={t("Headers (optional)")}
       rows={2}
       spellCheck={false}
       autoComplete="off"
-      placeholder={names?.length ? t("Configured: {0}. Leave empty to keep.", names.join(", ")) : example}
+      placeholder={example}
       value={value}
       onChange={onChange}
-      hint={unreadable ? <span className="text-destructive">{t("Headers not readable: enter them again.")}</span> : t("For example an API key or bearer token. Never shown again after saving.")}
+      hint={
+        unreadable ? (
+          <span className="text-destructive">{t("Headers not readable: enter them again.")}</span>
+        ) : names?.length ? (
+          t("Configured: {0}. Leave empty to keep them.", names.join(", "))
+        ) : (
+          t("A JSON object, stored encrypted and never shown again: for example an API key or bearer token.")
+        )
+      }
+      more={names?.length && !unreadable ? t("A JSON object, stored encrypted and never shown again: for example an API key or bearer token.") : undefined}
       refused={marked}
     />
   );
