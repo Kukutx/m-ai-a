@@ -2931,5 +2931,21 @@
 "Security contact published": "Contatto per la sicurezza pubblicato",
 "No security contact is set, so the server publishes no security.txt and the page /security names no one to write to. Set it in Settings, Vendor details; on a server shared by several organizations, the operator of the server sets it.": "Non c'è un contatto per la sicurezza: il server non pubblica il file security.txt e la pagina /security non indica a chi scrivere. Impostalo in Impostazioni, Dati del fornitore; su un server condiviso da più organizzazioni lo imposta il gestore del server.",
 "The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address (PUBLIC_BASE_URL).": "L'indirizzo pubblico del server non è https: il suo security.txt non può indicare il proprio indirizzo né la pagina /security con le regole. Chi gestisce il server imposta il suo indirizzo https (PUBLIC_BASE_URL).",
-"Published in security.txt and on the page /security.": "Pubblicato nel file security.txt e nella pagina /security."
+"Published in security.txt and on the page /security.": "Pubblicato nel file security.txt e nella pagina /security.",
+"No longer available": "Non più disponibile",
+"The widget “{0}” was deleted meanwhile.": "Il widget «{0}» è stato eliminato nel frattempo.",
+"The widget “{0}” is no longer available to you: it was deleted, or it is no longer one of your sites.": "Il widget «{0}» non è più disponibile per te: è stato eliminato, oppure non è più tra i tuoi siti.",
+"The assistant “{0}” was deleted meanwhile.": "L'assistente «{0}» è stato eliminato nel frattempo.",
+"The channel “{0}” was deleted meanwhile.": "Il canale «{0}» è stato eliminato nel frattempo.",
+"The channel “{0}” is no longer available to you: it was deleted, or it is no longer one of your sites.": "Il canale «{0}» non è più disponibile per te: è stato eliminato, oppure non è più tra i tuoi siti.",
+"The playbook “{0}” was deleted meanwhile.": "La procedura «{0}» è stata eliminata nel frattempo.",
+"The action “{0}” was deleted meanwhile.": "L'azione «{0}» è stata eliminata nel frattempo.",
+"The MCP server “{0}” was deleted meanwhile.": "Il server MCP «{0}» è stato eliminato nel frattempo.",
+"The source “{0}” was deleted meanwhile.": "La fonte «{0}» è stata eliminata nel frattempo.",
+"The quick reply “{0}” was deleted meanwhile.": "La risposta rapida «{0}» è stata eliminata nel frattempo.",
+"Quick reply “{0}” moved up.": "Risposta rapida «{0}» spostata su.",
+"Quick reply “{0}” moved down.": "Risposta rapida «{0}» spostata giù.",
+"Quick reply “{0}” deleted.": "Risposta rapida «{0}» eliminata.",
+".": ".",
+"; ": "; "
 }
