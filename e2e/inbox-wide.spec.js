@@ -837,40 +837,59 @@ test("on a phone at 20 px the reason takes its own line under the wait, most of 
   }
 });
 
-test("on a phone a request opened from the list shows the way back whole under the bar; a long conversation opens at its newest message", async ({ page }) => {
+test("on a phone a request opened from the list shows the way back whole under the bar, or opens at its newest message with the header wholly scrolled away, never cut by the bar", async ({ page }) => {
   await phoneAt20(page);
-  const short = await oneRequest(made.widgets[0], 208 * MIN, "أريد تجديد بطاقة الهوية الإلكترونية لابني المقيم في الخارج، ما هي الوثائق المطلوبة؟", {
-    handoff_reason: "يريد الشخص تجديد بطاقة الهوية لابنه المقيم في الخارج ويسأل عن الموعد في المكتب",
-  });
-  const long = await oneRequest(made.widgets[0], 209 * MIN, "Una conversazione lunga");
-  const say = (cid, n) =>
-    withTestDatabase(async (sql) => {
-      for (let i = 0; i < n; i++) {
-        const content = i % 2 ? "Ho passato la richiesta a una persona dell'ufficio: ti risponderà qui appena possibile." : `Domanda numero ${i / 2 + 1} sulla carta d'identità di mio figlio che vive all'estero`;
+  const q = "Una domanda sulla carta d'identità di mio figlio che vive all'estero, con i documenti da portare";
+  const a = "Ho passato la richiesta a una persona dell'ufficio: ti risponderà qui appena possibile.";
+  // Two to fourteen messages, then two with a very long newest one: the page a little or much taller than the screen.
+  const threads = [[q, a], [q, a, q], [q, a, q, a], [q, a, q, a, q], Array.from({ length: 14 }, (_, i) => (i % 2 ? a : q)), [q, Array(30).fill(a).join(" ")]];
+  const ids = [];
+  for (const [n, texts] of threads.entries()) {
+    const cid = await oneRequest(made.widgets[0], (208 + n) * MIN, `Carta d'identità ${n + 1}`);
+    ids.push(cid);
+    await withTestDatabase(async (sql) => {
+      for (const [i, content] of texts.entries()) {
         await sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: cid, role: i % 2 ? "assistant" : "user", content, status: "complete", created_at: new Date(Date.now() - 200 * MIN + i * 1000) })}`;
       }
     });
-  await say(short, 2);
-  await say(long, 14);
+  }
   const fromList = async (cid) => {
     const list = await inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[0].id}`);
     await list.locator(`.ib-open[href*="c=${cid}"]`).click();
     const shown = page.locator(`section.page:not(.pending)[data-route*="c=${cid}"]`);
-    await expect(shown.locator(".ib-thread .ib-msg").last()).toBeVisible();
+    await expect(shown.locator(".ib-thread .ib-msg").last()).toBeAttached();
     return shown.evaluate((section) => {
-      const bar = document.querySelector(".mobilebar").getBoundingClientRect();
+      const bar = document.querySelector(".mobilebar").getBoundingClientRect().bottom;
       const back = section.querySelector(".ib-back").getBoundingClientRect();
+      const head = section.querySelector(".ib-head").getBoundingClientRect();
       const last = [...section.querySelectorAll(".ib-thread .ib-msg")].at(-1).getBoundingClientRect();
       const form = section.querySelector(".ib-composer").getBoundingClientRect();
-      return { scrolled: scrollY > 0, backWhole: back.top >= bar.bottom - 0.5 && back.bottom <= innerHeight, backGone: back.bottom <= bar.bottom + 0.5, newestInSight: last.bottom <= form.top + 1 };
+      return {
+        taller: document.scrollingElement.scrollHeight > innerHeight,
+        scrolled: scrollY > 0,
+        backWhole: back.top >= bar - 0.5 && back.bottom <= innerHeight,
+        headGone: head.bottom <= bar + 0.5,
+        newestStarts: last.top < form.top - 20,
+        newestWhole: last.bottom <= form.top + 1,
+      };
     });
   };
   try {
-    // Short: at its top, the way back and the title whole under the bar (not scrolled under it to reach the end).
-    expect(await fromList(short)).toMatchObject({ scrolled: false, backWhole: true });
-    // Long: at its newest message, the header wholly scrolled away rather than cut by the bar.
-    expect(await fromList(long)).toMatchObject({ scrolled: true, backGone: true, newestInSight: true });
+    const seen = [];
+    for (const [n, cid] of ids.entries()) {
+      const r = await fromList(cid);
+      seen.push(r);
+      // At its top with the way back whole, or at its newest message with the header wholly gone: never between.
+      if (r.scrolled) expect(r, `${threads[n].length} messages`).toMatchObject({ headGone: true, newestWhole: true });
+      else expect(r, `${threads[n].length} messages`).toMatchObject({ backWhole: true });
+    }
+    // Three messages: at the top, the page taller than the screen (so the end would have cut the header).
+    expect(seen[1]).toMatchObject({ taller: true, scrolled: false });
+    // Fourteen: at the newest message.
+    expect(seen[4]).toMatchObject({ scrolled: true });
+    // A very long newest message: at the top, where it starts.
+    expect(seen[5]).toMatchObject({ scrolled: false, newestStarts: true });
   } finally {
-    await drop([short, long]);
+    await drop(ids);
   }
 });
