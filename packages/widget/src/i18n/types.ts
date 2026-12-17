@@ -220,6 +220,8 @@ export interface Strings {
   handoffWaitingFor: string;
   /** Above the input instead, while nobody from the team can answer now or the request has no limit (1.0.53): it waits for the team, nobody is waited for. */
   requestLeft: string;
+  /** Under it, while a request waits with no limit within the hours (1.0.53): the team answers here once someone is there, at no set time. */
+  answerWhenBack: string;
   /** The visitor cancelled their request for a person (1.0.47). */
   handoffCancelled: string;
   /** What stays of an answered card (1.0.47): the visitor asked for a person, or said No. */

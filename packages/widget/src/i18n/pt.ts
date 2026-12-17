@@ -154,6 +154,7 @@ export default {
   handoffMeanwhile: "Enquanto isso, você pode escrever ao assistente: a resposta de um atendente aparecerá aqui.",
   handoffWaitingFor: "Aguardando um atendente há {n} min",
   requestLeft: "Solicitação deixada para a equipe",
+  answerWhenBack: "A equipe vai responder aqui quando alguém estiver disponível.",
   handoffCancelled: "Você cancelou sua solicitação.",
   offerYes: "Você pediu para falar com um atendente.",
   offerNo: "Você escolheu continuar com o assistente.",

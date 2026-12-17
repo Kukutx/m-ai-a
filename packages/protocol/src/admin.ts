@@ -2436,7 +2436,10 @@ export const AdminConversation = z.object({
   waitingSince: Timestamp.nullable().optional(),
   /** The open request was recorded outside the operator hours (1.0.47): nobody could answer it then. Absent otherwise. */
   handoffOutsideHours: z.boolean().optional(),
-  /** What the visitor left with the leave-a-contact form (1.0.49) for the latest request; absent: none. */
+  /**
+   * What the visitor left with the leave-a-contact form (1.0.49) for the latest request; absent: none, or (1.0.53) the
+   * caller may not reply to visitors (as the channel's name and address).
+   */
   handoffContact: HandoffContactLeft.optional(),
   /** How the latest request ended, as the visitor's Conversation says it (1.0.47: also `expired` and `cancelled`); null while waiting, handled or none. */
   handoffEnded: z.enum(["resolved", "released", "expired", "cancelled"]).nullable().optional(),

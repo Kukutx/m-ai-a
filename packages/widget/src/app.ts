@@ -1275,13 +1275,14 @@ class App {
     }
     const minutes = Math.max(0, Math.floor((this.client.now() - since) / 60_000));
     const t = this.env.t;
-    // Outside operator hours (1.0.49): when the team is back, not the minutes waited. While nobody can answer now or
-    // nothing limits the wait (1.0.53): the request is left for the team, nobody is waited for.
+    // Outside operator hours (1.0.49): when the team is back, not the minutes waited. While nothing limits the wait (1.0.53):
+    // the request is left for the team, nobody is waited for; the team answers here once someone is there, at no set time.
     const team = availability(this.env);
     const closed = team && !team.open ? team.text : null;
-    const text = this.chat.human.left ? t.requestLeft : minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(this.env.lang).format(minutes)) : t.handoffWaiting;
+    const left = this.chat.human.left;
+    const text = left ? t.requestLeft : minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(this.env.lang).format(minutes)) : t.handoffWaiting;
     if (this.waitText.textContent !== text) this.waitText.textContent = text;
-    this.waitMore.textContent = closed ?? t.handoffMeanwhile;
+    this.waitMore.textContent = left ? ((this.raw?.handoff?.availability?.opensAt && closed) || t.answerWhenBack) : (closed ?? t.handoffMeanwhile);
     this.waitMore.hidden = this.nav.view === "paused";
     this.cancelBtn.hidden = !cancel;
     if (cancel && this.cancelBtn.textContent !== cancel) this.cancelBtn.textContent = cancel;
@@ -1723,6 +1724,9 @@ class App {
     }
     const { human } = this.chat;
     await this.ready().catch(() => {});
+    // With operator hours (1.0.53): whether someone of the team can answer, read again now (it changes at any time), for
+    // what the card offers; not waited for longer than a notice waits.
+    if (this.raw?.handoff?.availability) await Promise.race([this.ready(true).catch(() => {}), new Promise((r) => setTimeout(r, SETTINGS_WAIT_MS))]);
     // Asked first (1.0.47): the card in the conversation; nothing is sent before Yes.
     if (human.confirming()) {
       if (this.nav.view !== "chat") this.renderChat();

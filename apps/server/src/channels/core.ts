@@ -887,11 +887,11 @@ export class ChannelService {
     parts.push({ text: r.message, convert: (x) => toChannelText(x, ctx.markup) });
     let choices: StoredChoice[] | null = null;
     if (r.recorded === false) {
-      const contacts = this.contactLines(ctx, t);
+      const contacts = await this.contactLines(ctx, t);
       if (contacts.length) parts.push({ text: contacts.join("\n"), convert: this.plain(ctx) });
       if (ctx.widget.features.contactForm === true) choices = [{ id: choiceId(), label: t.leaveRequest, action: { type: "leave" } }];
     } else {
-      if (r.url) parts.push({ text: `${t.contactPage}: ${r.url}`, convert: this.plain(ctx) });
+      if (r.url) parts.push({ text: `${await this.pageName(ctx, t)}: ${r.url}`, convert: this.plain(ctx) });
       const conv = ctx.conv;
       if (conv && conv.mode !== "human" && (await this.waiting(conv))) {
         choices = [{ id: choiceId(), label: messages(await this.language(ctx)).handoffCard.cancel, action: { type: "cancel" } }];
@@ -902,9 +902,14 @@ export class ChannelService {
   }
 
   /** The office's contacts as lines (the page, the phone, the e-mail of the handoff settings), as the widget's cards. */
-  private contactLines(ctx: Ctx, t: ReturnType<typeof messages>["channel"]): string[] {
+  private async contactLines(ctx: Ctx, t: ReturnType<typeof messages>["channel"]): Promise<string[]> {
     const h = handoffOf(ctx.assistant.handoff);
-    return [h.url ? `${t.contactPage}: ${h.url}` : null, h.phone ? `${t.phone}: ${h.phone}` : null, h.email ? `${t.email}: ${h.email}` : null].filter((x): x is string => !!x);
+    return [h.url ? `${await this.pageName(ctx, t)}: ${h.url}` : null, h.phone ? `${t.phone}: ${h.phone}` : null, h.email ? `${t.email}: ${h.email}` : null].filter((x): x is string => !!x);
+  }
+
+  /** The contact link's name, as the widget names it: the assistant's own in the person's language (1.0.53), else the channel's. */
+  private async pageName(ctx: Ctx, t: ReturnType<typeof messages>["channel"]): Promise<string> {
+    return (await this.assistantTexts(ctx)).handoffUrlLabel?.trim() || t.contactPage;
   }
 
   /** A question the server did not take: it waits and is asked again; after a minute one line asks to try later. */
@@ -1046,7 +1051,7 @@ export class ChannelService {
     const team = await teamNow(this.s.sql, ctx.t.tenant_id, now);
     const away = team && !team.status.open ? messages(lang).handoffCard : null;
     const back = team && away ? availabilityText(team.status, team.hours.timeZone, lang, now) : null;
-    const contacts = away ? this.contactLines(ctx, messages(lang).channel) : [];
+    const contacts = away ? await this.contactLines(ctx, messages(lang).channel) : [];
     return {
       parts: [
         { text: (away ? [back] : [c.question, c.line]).filter(Boolean).join("\n"), convert: this.plain(ctx) },
@@ -1246,10 +1251,12 @@ export class ChannelService {
     const at = handoffEndedAt(conv) ?? conv.updated_at;
     const source = `end:${conv.id}:${ended}:${at.getTime()}`;
     if (ended === "expired") {
-      // Nobody joined within the limit: the busy line and the office's contacts, as the widget (and the option to leave
-      // the request to the team, with the leave-a-contact form on).
-      const busy = messages(await this.language(ctx)).handoffCard.busy;
-      await this.handoffText(ctx, source, { message: busy, url: null, recorded: false }, [], "ended");
+      // Nobody joined within the limit: that they are busy, or that nobody could answer while nobody of the team is online
+      // now (1.0.53), and the office's contacts, as the widget (and the option to leave the request to the team, with the
+      // leave-a-contact form on).
+      const card = messages(await this.language(ctx)).handoffCard;
+      const team = await teamNow(this.s.sql, ctx.t.tenant_id, new Date());
+      await this.handoffText(ctx, source, { message: team && !team.status.open ? card.none : card.busy, url: null, recorded: false }, [], "ended");
     } else {
       const text = ended === "resolved" ? t.closed : ended === "released" ? t.released : t.cancelled;
       await this.queue(ctx, { source, kind: "ended", parts: [{ text, convert: plain }] });

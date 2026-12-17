@@ -92,6 +92,8 @@ export class Human {
   private askedAt: string | null = null;
   /** The visitor left a contact with the open request (1.0.53): the team gets back to them there, nobody is waited for. */
   contactGiven = false;
+  /** The server's answer to the request: nobody from the team could answer then (1.0.53), until it says the wait's times. */
+  private away = false;
   /** The server is asked at the limit (`checking`: which limit) when no event said the wait ended. */
   private checkTimer = 0;
   private checking: number | null = null;
@@ -116,12 +118,13 @@ export class Human {
   }
 
   /**
-   * The open request waits for the team while nobody is waited for (1.0.53): the server says it has no limit (left outside
-   * the hours or with a contact), or nobody from the team can answer now, as the settings last read say.
+   * The open request waits for the team while nobody is waited for (1.0.53), as the server says: it has no limit (left
+   * outside the hours, while nobody of the team was online or with a contact); until it says the wait's times (a request
+   * of the assistant's), its answer that nobody could answer.
    */
   get left(): boolean {
-    const unlimited = this.waitingSince !== null && !this.expiresAt;
-    return this.waiting && this.mode !== "human" && (this.contactGiven || unlimited || availability(this.d.env)?.open === false);
+    const unlimited = this.waitingSince !== null ? !this.expiresAt : this.away;
+    return this.waiting && this.mode !== "human" && (this.contactGiven || unlimited);
   }
 
   /**
@@ -130,7 +133,8 @@ export class Human {
    */
   asked(r?: Pick<HandoffResult, "expiresAt" | "available" | "opensAt">) {
     if (this.mode === "human") return;
-    if (!this.waiting) this.contactGiven = false;
+    if (!this.waiting) this.contactGiven = this.away = false;
+    if (r?.available !== undefined) this.away = r.available === false;
     this.waiting = true;
     this.lastEnded = null;
     // Servers from 1.0.47 say when the wait ends (null: never). It waits from now, by the server's clock (from the
@@ -302,34 +306,42 @@ export class Human {
     this.d.view.modeChanged();
     if ((joined || back) && notify) {
       const t = this.d.env.t;
-      const text = joined
-        ? t.agentJoined.replace("{name}", agentName ?? "")
-        : ended === "resolved"
-          ? t.handoffClosed
-          : ended === "released"
-            ? t.handoffReleased
-            : ended === "expired"
-              ? this.busyText()
-              : ended === "cancelled"
-                ? t.handoffCancelled
-                : t.backToAssistant;
+      // At the limit, whether someone of the team is online is as the settings say once read again (1.0.53).
+      const text = () =>
+        joined
+          ? t.agentJoined.replace("{name}", agentName ?? "")
+          : ended === "resolved"
+            ? t.handoffClosed
+            : ended === "released"
+              ? t.handoffReleased
+              : ended === "expired"
+                ? this.busyText()
+                : ended === "cancelled"
+                  ? t.handoffCancelled
+                  : t.backToAssistant;
+      // Its text is news like a person's reply: a badge on the closed chat's button.
+      const expired = (said: string) => {
+        if (!joined && ended === "expired") this.d.view.unread(said);
+        return said;
+      };
       this.notice(
         joined
-          ? text
+          ? text()
           : !key
             ? // A message that found the person gone (no event): as the view shows now (paused, by the settings last read).
-              this.d.view.pausedOnScreen() ? t.handoffLeft : text
+              ((said) => (this.d.view.pausedOnScreen() ? t.handoffLeft : said))(expired(text()))
             : // Back to the assistant (closed, handed back): unless the widget was paused meanwhile, which its settings, read
               // when the chat opened, may not say yet. Then the paused view takes the input's place and says what can be done
               // (the request stays in the queue, or try again later); the notice says only what happened, read out with it
               // (nothing for a request nobody took, handed back: the paused text says it all).
-              this.d.view.readPaused().then((said): Notice => (said === null ? text : [ended === "resolved" ? t.handoffClosedPaused : left ? t.handoffLeft : "", said])),
+              this.d.view.readPaused().then((said): Notice => {
+                const x = expired(text());
+                return said === null ? x : [ended === "resolved" ? t.handoffClosedPaused : left ? t.handoffLeft : "", said];
+              }),
         key,
         // At the limit: the office's contacts after the text.
         !joined && ended === "expired" ? { contacts: true } : undefined,
       );
-      // Its text is news like a person's reply: a badge on the closed chat's button.
-      if (!joined && ended === "expired") this.d.view.unread(this.busyText());
     }
   }
 
@@ -491,7 +503,7 @@ export class Human {
     this.waiting = false;
     this.lastEnded = null;
     this.waitingSince = this.expiresAt = this.askedAt = null;
-    this.contactGiven = false;
+    this.contactGiven = this.away = false;
     this.setMode("assistant", null, false);
   }
 

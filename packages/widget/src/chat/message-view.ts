@@ -453,6 +453,8 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
   // for the team or going on with the assistant; no question whether to talk to a person.
   const away = x.nobody;
   const cards = away ? contactCards(d.env) : null;
+  // The contacts' names are the widget's, in its language, in a card that may be in another.
+  if (cards && d.env.lang) cards.lang = d.env.lang;
   const q = h("p", { class: "ga-propose-q", id: `ga-pq-${vm.key}`, text: away ? x.back : x.question });
   const line = away && !cards ? null : h("p", { class: "ga-propose-line", id: `ga-pl-${vm.key}`, text: away ? away.lead : x.line });
   // Nobody can answer, from an older card: that line under the question, in the card's language.
@@ -491,7 +493,9 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
 
 /** The leave-a-contact form under a notice or an answer that offers only the office's contacts (null: the widget has it off). */
 function appendForm(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
-  const form = contactForm({ env: d.env, client: d.client, chat: d.chat, announce: (text) => d.announce(text) }, vm);
+  // A contact left for the open request (1.0.53): known to the newest notice with the form, also after a reload.
+  const given = d.chat.human.contactGiven ? vm === [...d.chat.messages].reverse().find((m) => m.contacts || formAfter(m.handoff)) : undefined;
+  const form = contactForm({ env: d.env, client: d.client, chat: d.chat, announce: (text) => d.announce(text) }, vm, given);
   if (form) wrap.appendChild(form);
 }
 

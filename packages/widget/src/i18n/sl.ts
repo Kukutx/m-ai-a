@@ -154,6 +154,7 @@ export default {
   handoffMeanwhile: "Medtem lahko pišete pomočniku: odgovor operaterja se bo prikazal tukaj.",
   handoffWaitingFor: "Čakanje na operaterja: {n} min",
   requestLeft: "Zahteva puščena ekipi",
+  answerWhenBack: "Ekipa vam bo odgovorila tukaj, ko bo kdo na voljo.",
   handoffCancelled: "Preklicali ste zahtevo.",
   offerYes: "Zaprosili ste za pogovor z operaterjem.",
   offerNo: "Odločili ste se, da nadaljujete s pomočnikom.",

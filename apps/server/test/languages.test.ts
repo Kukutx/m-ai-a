@@ -19,7 +19,7 @@ import {
   visitorLanguage,
 } from "../src/i18n/messages.js";
 import { buildSystemPrompt } from "../src/runs/prompt.js";
-import { handoffResult, handoffToolDef } from "../src/runs/tools.js";
+import { handoffResult, handoffToolDef, proposeToolDef } from "../src/runs/tools.js";
 import { templateTexts } from "../src/templates/assistants.js";
 
 /** Page, session or widget locales a question may arrive with (none included). */
@@ -509,6 +509,21 @@ describe("base answering rules", () => {
     expect(buildSystemPrompt(base)).not.toContain("handoff_to_human");
   });
 
+  it("while nobody from the team can answer (1.0.53): never a promise of a reply; the three variants differ only at the end", () => {
+    const t = { search: true, handoff: true, actions: false };
+    for (const handoffConfirm of [false, true]) {
+      const [someone, recorded, closed] = ([undefined, "recorded", "closed"] as const).map((handoffAway) => buildSystemPrompt({ ...base, tools: t, handoffConfirm, handoffAway, playbooks: [{ name: "certificates", description: "How to ask for a certificate" }] }));
+      expect(recorded).toMatch(/never promise that someone will reply or say when/);
+      expect(recorded).not.toMatch(/replies when someone is available|will reply soon/);
+      if (!handoffConfirm) expect(recorded).toMatch(/offer to leave their request to the team, without promising a reply/);
+      // All before the rule on asking for a person is the same (a provider that caches by prefix reuses it), playbooks too.
+      const head = someone!.slice(0, someone!.indexOf("\nA person from the team:\n"));
+      expect(head).toContain("Playbooks");
+      expect(head).not.toContain("handoff_to_human right away");
+      for (const v of [recorded, closed]) expect(v!.startsWith(`${head}\nA person from the team:\n- When the user explicitly asks`)).toBe(true);
+    }
+  });
+
   it("asks for links with descriptive text, the main action alone on its line (shown as a button)", () => {
     const system = buildSystemPrompt(base);
     expect(system).toMatch(/link as Markdown with short text, in the language of your answer.*never a bare address and never text like "click here"/);
@@ -521,6 +536,18 @@ describe("base answering rules", () => {
     expect(handoffToolDef.description).toMatch(/right away when the user explicitly asks for a person/);
     expect(handoffToolDef.description).toMatch(/offer it first and use it only if they accept/);
     expect(handoffToolDef.description).not.toMatch(/Use it when[^.]*or when you cannot solve/);
+    // One description whoever can answer (1.0.53): it promises no person, and says what shows while nobody can.
+    for (const d of [handoffToolDef.description, proposeToolDef.description]) {
+      expect(d).toMatch(/when nobody from the team can answer now/);
+      expect(d).not.toMatch(/Hand the conversation over to a human/);
+    }
+  });
+
+  it("the texts while nobody from the team can answer (1.0.53): a reply only if someone comes, one form of address, one mood per card", () => {
+    expect(messages("ja").handoffRecordedSoon).toBe("お問い合わせを担当者に引き継ぎました。現在対応できる担当者がいません。まもなく対応できる担当者がいれば、こちらで返信いたします。");
+    for (const text of [messages("zh").handoffCard.busy, messages("zh").handoffCard.none, messages("zh").handoffRecordedSoon]) expect([text.includes("您"), text.includes("你")], text).toEqual([true, false]);
+    expect([messages("sl").handoffCard.leave, messages("sl").handoffCard.stay]).toEqual(["Pustite zahtevo ekipi", "Nadaljujte s pomočnikom"]);
+    expect([messages("sq").handoffCard.leave, messages("sq").handoffCard.stay]).toEqual(["Dua ta lë kërkesën për ekipin", "Dua të vazhdoj me asistentin"]);
   });
 
   it("answers in the question's language with a rule that names no site or language", () => {

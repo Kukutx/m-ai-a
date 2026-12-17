@@ -154,6 +154,7 @@ export default {
   handoffMeanwhile: "その間もアシスタントに質問できます。担当者からの返信はここに表示されます。",
   handoffWaitingFor: "担当者を待っています（{n}分）",
   requestLeft: "担当者にリクエストを残しました",
+  answerWhenBack: "対応できる担当者がいるときに、こちらで返信します。",
   handoffCancelled: "リクエストを取り消しました。",
   offerYes: "担当者と話すことを選びました。",
   offerNo: "アシスタントとの会話を続けることを選びました。",

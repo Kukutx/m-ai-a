@@ -154,6 +154,7 @@ export default {
   handoffMeanwhile: "Ndërkohë mund t'i shkruani asistentit: përgjigjja e operatorit do të shfaqet këtu.",
   handoffWaitingFor: "Në pritje të një operatori prej {n} min",
   requestLeft: "Kërkesa u la për ekipin",
+  answerWhenBack: "Ekipi do t'ju përgjigjet këtu kur dikush të jetë i disponueshëm.",
   handoffCancelled: "E anuluat kërkesën.",
   offerYes: "Kërkuat të flisni me një operator.",
   offerNo: "Zgjodhët të vazhdoni me asistentin.",

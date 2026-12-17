@@ -35,12 +35,17 @@ export function contactProblem(t: Env["t"], email: string, phone: string): [text
   return null;
 }
 
-/** The form under the notice `vm`; null when the widget does not offer it or there is no conversation to leave it on. */
-export function contactForm(d: ContactDeps, vm: ViewMessage): HTMLElement | null {
+/**
+ * The form under the notice `vm`; null when the widget does not offer it or there is no conversation to leave it on.
+ * `given` (1.0.53): a contact was left for the open request; on this notice (true) the line of thanks, not an empty form
+ * again (a reload), and on an older one (false) nothing.
+ */
+export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean): HTMLElement | null {
   if (d.env.cfg?.features.contactForm !== true || !d.env.cfg.handoff?.enabled) return null;
   const kept = forms.get(vm);
   if (kept) return kept;
   const t = d.env.t;
+  if (given !== undefined) return given ? h("p", { class: "ga-contact-sent", text: t.contactFormSent }) : null;
   const n = ++ids;
   const field = (name: string, label: string, input: HTMLElement) =>
     h("label", { class: "ga-contact-field", for: `ga-cf${n}-${name}` }, h("span", { text: label }), input);
@@ -51,6 +56,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage): HTMLElement | null
   const send = h("button", { type: "submit", class: "ga-btn ga-btn-primary", text: t.contactFormSend });
   const cfg = d.env.cfg;
   const privacy = webUrl(cfg.theme.privacyUrl || cfg.privacyAck?.url || null);
+  const note = h("p", { class: "ga-contact-privacy" }, `${t.contactFormPrivacy} `, privacy ? link(t, privacy, "inline", {}, t.privacy) : null);
   const form = h(
     "form",
     { class: "ga-contact-form", novalidate: true, "aria-labelledby": `ga-cf${n}-title` },
@@ -60,20 +66,22 @@ export function contactForm(d: ContactDeps, vm: ViewMessage): HTMLElement | null
     field("phone", t.contactFormPhone, phone),
     field("message", t.contactFormMessage, message),
     error,
-    h("p", { class: "ga-contact-privacy" }, `${t.contactFormPrivacy} `, privacy ? link(t, privacy, "inline", {}, t.privacy) : null),
+    note,
     send,
   );
-  // The error under the field to correct (1.0.53), which alone is marked and described by it.
-  const fail = (text: string, focus: HTMLElement) => {
+  // The error under the field to correct (1.0.53), which alone is marked and described by it; one that is no field's (not
+  // sent, refused by the server) is the form's, before its button, with no field marked.
+  const fail = (text: string, field: HTMLElement | null) => {
     error.textContent = text;
     error.hidden = false;
-    focus.closest("label")!.after(error);
+    if (field) field.closest("label")!.after(error);
+    else note.before(error);
     for (const el of [email, phone]) {
-      if (el === focus) el.setAttribute("aria-describedby", error.id);
+      if (el === field) el.setAttribute("aria-describedby", error.id);
       else el.removeAttribute("aria-describedby");
-      el.setAttribute("aria-invalid", String(el === focus));
+      el.setAttribute("aria-invalid", String(el === field));
     }
-    focus.focus();
+    field?.focus();
   };
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -82,7 +90,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage): HTMLElement | null
     const problem = contactProblem(t, body.email, body.phone);
     if (problem) return fail(problem[0], problem[1] === "email" ? email : phone);
     const id = d.chat.conversationId;
-    if (!id) return fail(t.contactFormFailed, email);
+    if (!id) return fail(t.contactFormFailed, null);
     send.disabled = true;
     error.hidden = true;
     // The form gives way to a line; the focus stays in the chat (the button it was on is gone), and the line is read out
@@ -106,7 +114,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage): HTMLElement | null
         // Not acknowledged here (a newer notice, or asked again after some days): its notice shows; the form keeps what was typed.
         if (d.chat.ackRefused(err)) return;
         if (err instanceof ApiError && err.status === 409 && (err.details as { reason?: unknown } | null)?.reason === "handoff_taken") return closed(t.contactFormTaken);
-        fail(err instanceof ApiError && err.status === 400 ? t.contactFormInvalid : t.contactFormFailed, email);
+        fail(err instanceof ApiError && err.status === 400 ? t.contactFormInvalid : t.contactFormFailed, null);
       });
   });
   forms.set(vm, form);

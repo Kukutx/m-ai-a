@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { expect, expectAccessible, test, withTestDatabase } from "./helpers.js";
+import { expect, expectAccessible, signInAs, test, withTestDatabase } from "./helpers.js";
 import { handoffWidget } from "./handoff-widget.js";
 
 // Operator hours and the leave-a-contact form (1.0.49) as a visitor meets them on a website (the demo page, in
@@ -25,15 +25,20 @@ const ALL_DAY = [{ from: "00:00", to: "24:00" }];
 const openNow = () => ({ timeZone: "UTC", weekly: Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((d) => [d, ALL_DAY])) });
 
 /**
- * The admin key of a tenant of its own, whose team has nobody signed in to the console (other specs leave the seeded
- * tenant's people signed in, which counts as someone online); with `online`, one person who answers in the Inbox has
- * just opened the console.
+ * A tenant of its own, whose team has nobody signed in to the console (other specs leave the seeded tenant's people
+ * signed in, which counts as someone online); with `online`, one person who answers in the Inbox has just opened the
+ * console. `key`: its admin key; `remove()` deletes it with all it has, so later specs find one tenant again.
  */
 async function ownTenant(request, { online = false } = {}) {
   const server = join(import.meta.dirname, "..", "apps", "server");
-  const { createTenantWithKey } = await import(pathToFileURL(join(server, "dist", "platform", "tenants.js")).href);
+  const tenants = await import(pathToFileURL(join(server, "dist", "platform", "tenants.js")).href);
   const name = `Handoff ${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const { key } = await withTestDatabase((sql) => createTenantWithKey(sql, { name, externalId: null, metadata: {}, adminKeyName: "e2e" }));
+  const { tenant, key } = await withTestDatabase((sql) => tenants.createTenantWithKey(sql, { name, externalId: null, metadata: {}, adminKeyName: "e2e" }));
+  const remove = () =>
+    withTestDatabase(async (sql) => {
+      await tenants.updateTenant(sql, tenant.id, { status: "suspended" });
+      expect(await tenants.deleteTenant(sql, tenant.id)).toBe("deleted");
+    });
   if (online) {
     const res = await request.post("/v1/admin/users", { headers: { authorization: `Bearer ${key}` }, data: { email: `agent-${name.replace(/\W/g, "")}@example.com`, name: "Agent Example", role: "agent" } });
     expect(res.status(), await res.text()).toBe(201);
@@ -41,7 +46,7 @@ async function ownTenant(request, { online = false } = {}) {
     const { createLoginCode, redeemLoginCode } = await import(pathToFileURL(join(server, "dist", "auth", "console.js")).href);
     await withTestDatabase(async (sql) => redeemLoginCode(sql, await createLoginCode(sql, id), 1, { ip: null, userAgent: "e2e" }));
   }
-  return key;
+  return { key, remove };
 }
 
 /** The person button pressed; the box the visitor then gets (1.0.53: at once, nothing would reach the team: no card). */
@@ -135,6 +140,27 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     const conv = await w.admin("GET", `/conversations/${id}`);
     expect(conv.handoffContact).toMatchObject({ email: "mario.rossi@example.com", phone: null, message: "Vorrei sapere lo stato della mia pratica." });
     expect(conv.handoffOutsideHours).toBe(true);
+    // A reload (1.0.53): the thanks under the office's contacts again, not an empty form.
+    await page.reload();
+    await page.getByRole("button", { name: "Assistente virtuale" }).click();
+    await expect(panel.locator(".ga-busy").last()).toBeVisible();
+    await expect(panel.locator(".ga-contact-sent")).toHaveText("Grazie: un operatore ti ricontatterà il prima possibile.");
+    await expect(panel.locator(".ga-contact-form")).toHaveCount(0);
+    await expect(panel.locator(".ga-subtitle")).toHaveText("Richiesta lasciata al team");
+    // In the console's Inbox (1.0.53): the contact for those who answer visitors (an agent), never for an editor.
+    for (const [role, sees] of [["agent", true], ["editor", false]]) {
+      const staff = await page.context().newPage();
+      await signInAs(staff, role);
+      await staff.evaluate((hash) => (location.hash = hash), `#/inbox?tab=waiting&c=${id}`);
+      await staff.reload();
+      await expect(staff.locator(".ib-head .ib-head-meta")).toHaveCount(2);
+      if (sees) await expect(staff.locator(".ib-contact")).toContainText("mario.rossi@example.com");
+      else {
+        await expect(staff.locator(".ib-contact")).toHaveCount(0);
+        await expect(staff.getByText("mario.rossi@example.com")).toHaveCount(0);
+      }
+      await staff.close();
+    }
   } finally {
     await w.admin("PUT", "/operator-hours", { hours: null });
     await w.remove();
@@ -142,8 +168,11 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
 });
 
 test("within the hours with nobody online: the card says so, the office's contacts first, then leave the request; nobody is waited for", async ({ page, request }) => {
-  const w = await handoffWidget(request, {}, { adminKey: await ownTenant(request) });
+  const tenant = await ownTenant(request);
+  const w = await handoffWidget(request, {}, { adminKey: tenant.key });
   try {
+    const current = await w.admin("GET", `/widgets/${w.widget.id}`);
+    await w.admin("PATCH", `/widgets/${w.widget.id}`, { features: { ...current.features, contactForm: true } });
     await w.admin("PUT", "/operator-hours", { hours: openNow() });
     // A short screen, where the card with the office's contacts is taller than the chat.
     await page.setViewportSize({ width: 1280, height: 520 });
@@ -167,17 +196,33 @@ test("within the hours with nobody online: the card says so, the office's contac
     await card.getByRole("button", { name: "Lascia la richiesta al team" }).click();
     await expect(panel.locator(".ga-handoff").last()).toContainText("Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile");
     await expect(panel.getByText("Hai lasciato la richiesta al team.")).toBeVisible();
+    // Nobody is waited for (1.0.53): no limit, no minutes; the team answers here once someone is there, at no set time.
     await expect(panel.locator(".ga-wait-text")).toHaveText("Richiesta lasciata al team");
+    await expect(panel.locator(".ga-wait-more")).toHaveText("Il team ti risponderà qui quando qualcuno sarà disponibile.");
     await expect(panel.locator(".ga-wait")).not.toContainText("In attesa di un operatore");
+    const conv = await w.admin("GET", `/conversations/${await w.conversation(page)}`);
+    expect([conv.handoffExpiresAt, conv.waitingSince === null]).toEqual([null, false]);
     await expectAccessible(page);
+    // A contact left with the form after it, then a reload: the thanks again under the request, not an empty form.
+    const form = panel.getByRole("form", { name: "Lascia un recapito" });
+    await form.getByRole("textbox", { name: "E-mail" }).fill("mario.rossi@example.com");
+    await form.getByRole("button", { name: "Invia" }).click();
+    await expect(panel.locator(".ga-contact-sent")).toBeVisible();
+    await page.reload();
+    await page.getByRole("button", { name: "Assistente virtuale" }).click();
+    await expect(panel.locator(".ga-handoff").last()).toContainText("Ho inoltrato la tua richiesta al team.");
+    await expect(panel.locator(".ga-contact-sent")).toHaveText("Grazie: un operatore ti ricontatterà il prima possibile.");
+    await expect(panel.locator(".ga-contact-form")).toHaveCount(0);
+    await expect(panel.locator(".ga-wait")).toBeHidden();
+    await expect(panel.locator(".ga-subtitle")).toHaveText("Richiesta lasciata al team");
   } finally {
-    await w.admin("PUT", "/operator-hours", { hours: null });
-    await w.remove();
+    await tenant.remove();
   }
 });
 
 test("a page in English: the card is all in English, also the line on who answers", async ({ page, request }) => {
-  const w = await handoffWidget(request, {}, { adminKey: await ownTenant(request) });
+  const tenant = await ownTenant(request);
+  const w = await handoffWidget(request, {}, { adminKey: tenant.key });
   try {
     // The widget offers English (a text of its own in it), so its card texts come in English too.
     await w.admin("PATCH", `/widgets/${w.widget.id}`, { texts: { en: { subtitle: "Citizens' help desk" } } });
@@ -191,13 +236,13 @@ test("a page in English: the card is all in English, also the line on who answer
     await expect(card).not.toContainText("nessuno");
     await expect(card.getByRole("button")).toHaveText(["Leave my request for the team", "Continue with the assistant"]);
   } finally {
-    await w.admin("PUT", "/operator-hours", { hours: null });
-    await w.remove();
+    await tenant.remove();
   }
 });
 
 test("within the hours with someone of the team online: the card offers a person, as before", async ({ page, request }) => {
-  const w = await handoffWidget(request, {}, { adminKey: await ownTenant(request, { online: true }) });
+  const tenant = await ownTenant(request, { online: true });
+  const w = await handoffWidget(request, {}, { adminKey: tenant.key });
   try {
     await w.admin("PUT", "/operator-hours", { hours: openNow() });
     await page.goto(`/demo?widget=${w.widget.id}&locale=it`);
@@ -212,6 +257,6 @@ test("within the hours with someone of the team online: the card offers a person
     await card.getByRole("button", { name: YES }).click();
     await expect(panel.locator(".ga-wait-text")).toHaveText("In attesa di un operatore");
   } finally {
-    await w.remove();
+    await tenant.remove();
   }
 });

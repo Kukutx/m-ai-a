@@ -242,12 +242,13 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
     cfg = await config();
     expect(cfg.handoff.availability).toEqual({ open: false, opensAt: null, closesAt: null, recorded: true });
     expect(JSON.stringify(cfg)).not.toMatch(/Operatore|agent@/);
-    // A request is still taken and waits with its limit (after it, the office's contacts); the visitor reads that it was
-    // passed on and nobody is there now, not the assistant's message that someone will reply (1.0.53).
+    // A request is still taken, with no limit on its wait (it waits in the Inbox for someone to come); the visitor reads
+    // that it was passed on and nobody is there now, not the assistant's message that someone will reply (1.0.53).
     const v = await visitor();
     const r = await handoff(v);
     expect(r).toMatchObject({ recorded: true, available: false, opensAt: null, message: messages("it").handoffRecordedSoon, lang: "it" });
-    expect(r.expiresAt).not.toBeNull();
+    expect(r.expiresAt).toBeNull();
+    expect((await admin("GET", `/conversations/${v.conv}`, undefined, 200)).waitingSince).not.toBeNull();
     expect(handoffResult(r, "Italian")).toContain("Nobody from the team is online right now");
     await setHours(null);
     // Without hours: as before, whoever is online.

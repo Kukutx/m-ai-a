@@ -154,6 +154,7 @@ export default {
   handoffMeanwhile: "في هذه الأثناء يمكنك الكتابة إلى المساعد: سيظهر رد الموظف هنا.",
   handoffWaitingFor: "في انتظار موظف منذ {n} د",
   requestLeft: "تم ترك الطلب للفريق",
+  answerWhenBack: "سيرد عليك الفريق هنا عندما يكون أحد متاحًا.",
   handoffCancelled: "تم إلغاء طلبك.",
   offerYes: "طلبت التحدث إلى موظف.",
   offerNo: "اخترت مواصلة المحادثة مع المساعد.",

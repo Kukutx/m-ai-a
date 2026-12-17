@@ -503,7 +503,8 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
         const yes = await handoff(token, conv, { proposalId: messageId });
         expect(yes).toMatchObject({ recorded: true, available: false, opensAt: null, lang: "it" });
         expect(yes.message).toMatch(/^Ho inoltrato la tua richiesta al team\. Al momento non c'è nessuno disponibile/);
-        expect(yes.expiresAt).not.toBeNull();
+        // Nobody is waited for: no limit, the request stays in the Inbox until someone answers it.
+        expect(yes.expiresAt).toBeNull();
         // A typed request: the same card, with no model call.
         const typed = await ask(token, await conversation(token), "operatore per favore");
         expect(typed.of("handoff.proposed")!.data).toMatchObject({ availability: NOBODY, ...AWAY });

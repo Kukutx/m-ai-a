@@ -84,16 +84,17 @@ export async function teamNow(sql: Tx, tenantId: string, now: Date): Promise<Tea
  * Taken over by a person: nothing changes.
  *
  * A new request and one back in the queue wait `handoff.waitMinutes` (1.0.47; see handoffWaits.ts), unless recorded
- * outside the operator hours; an open one keeps its limit. Either starts a wait that every open tab is told of
- * (`conversation.updated`, through `bus`).
+ * outside the operator hours, while nobody of the team is online (1.0.53) or with a contact left; an open one keeps its
+ * limit. Either starts a wait that every open tab is told of (`conversation.updated`, through `bus`).
  *
  * Operator hours (1.0.49), when the organization set them: outside them, a new request is not recorded in `contact` mode
  * (nothing is written or sent; the visitor reads when the team is back and how to reach it), and in `message` mode it is
  * recorded without a limit on the wait and marked (`handoff_outside_at`, the webhook's `outsideHours`). The result then
  * says `recorded`, `available` and `opensAt`; without hours it is as before. Within them while nobody of the team is
- * online (1.0.53), a request waits with its limit as usual, is not `available`, and the visitor reads that it was passed
- * on and that someone replies here if they come online soon, never a promise of a reply. In `contact` mode outside the
- * hours, an assistant that asks first is told so at once (`onlyOpen`): there is nothing to offer.
+ * online (1.0.53), a request is recorded as in `message` mode, without a limit on the wait (it stays in the Inbox until
+ * someone answers or resolves it), is not `available`, and the visitor reads that it was passed on and that someone
+ * replies here if they come online soon, never a promise of a reply. In `contact` mode outside the hours, an assistant
+ * that asks first is told so at once (`onlyOpen`): there is nothing to offer.
  */
 export async function requestHandoff(deps: HandoffDeps, p: HandoffParams & { onlyOpen?: false | undefined }): Promise<HandoffResult>;
 export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promise<HandoffResult | null>;
@@ -105,6 +106,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const hours = team?.hours ?? null;
   const status = team?.scheduled ?? null;
   const outside = !!status && !status.open;
+  // Within the hours with nobody of the team online (1.0.53): nobody is waited for, as outside them.
+  const away = !!team && !outside && !team.status.open;
   // Decided on the locked row: two requests at once notify the team once.
   const state = await sql.begin(async (tx) => {
     const [conv] = await tx<(ConversationRow & { taken: boolean; fresh: boolean; released: boolean; due: boolean | null })[]>`
@@ -144,12 +147,13 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     }
-    // A new wait (a new request, or back in the queue): with the limit, unless recorded outside the operator hours.
+    // A new wait (a new request, or back in the queue): with the limit, unless nobody of the team can answer now or a contact
+    // is with the request (also one left before a hand-back, which the visitor is told of).
     let waiting: ConversationRow | null = null;
     let expires = wait?.handoff_expires_at ?? null;
     if (row && (conv.fresh || conv.released || p.contact)) {
-      // Outside hours, or with a contact left (the team gets back to the visitor): no limit on the wait.
-      if (row.handoff_outside_at || p.contact) {
+      // Outside hours, nobody online, or with a contact left (the team gets back to the visitor): no limit on the wait.
+      if (row.handoff_outside_at || away || row.handoff_contact) {
         expires = null;
         await endWait(tx, row.id);
       } else {

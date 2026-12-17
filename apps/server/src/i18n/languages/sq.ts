@@ -41,7 +41,7 @@ export default {
       cancel: "Anulo kërkesën",
       busy: "Për momentin të gjithë operatorët janë të zënë. Mund të vazhdoni t'i shkruani këtu asistentit.",
       away: "Për të kontaktuar drejtpërdrejt zyrën:",
-      leave: "Lëreni kërkesën për ekipin",
+      leave: "Dua ta lë kërkesën për ekipin",
       stay: "Dua të vazhdoj me asistentin",
       none: "Askush nga ekipi nuk arriti të përgjigjej në kohë. Mund të vazhdoni t'i shkruani këtu asistentit.",
     },

@@ -67,9 +67,9 @@ export const searchToolDef: ToolDef = {
 export const handoffToolDef: ToolDef = {
   name: HANDOFF_TOOL,
   description:
-    "Hand the conversation over to a human from the team. Use it right away when the user explicitly asks for a person. " +
-    "When they ask for an office, or you cannot solve their problem and a person could, offer it first and use it only if they accept. " +
-    "The team receives the transcript, and the user sees a confirmation in the chat: do not repeat or paraphrase it. " +
+    "Pass the user's request to the team. Use it right away when the user explicitly asks for a person. " +
+    "When they ask for an office, or you cannot solve their problem and the team could, offer it first and use it only if they accept. " +
+    "A request passed on reaches the team with the transcript; the user sees in the chat what became of it (and the office's contacts when nobody from the team can answer now): do not repeat or paraphrase it. " +
     "Afterwards, answer only what else the user asked, if anything, in the language of their question.",
   parameters: {
     type: "object",
@@ -86,9 +86,9 @@ export const handoffToolDef: ToolDef = {
 export const proposeToolDef: ToolDef = {
   name: HANDOFF_TOOL,
   description:
-    "Offer the user a person from the team: the chat shows them a card where they choose, and nothing reaches the team unless they accept. " +
-    "Use it right away when the user asks for a person, and when they ask to talk to or write to an office or you cannot solve their problem and a person could. " +
-    "Do not ask them yourself whether they want a person, and do not write the card's question. " +
+    "Offer the user a person from the team, or, when nobody from the team can answer now, show them that with the office's contacts: the chat shows them a card where they choose, and nothing reaches the team unless they accept. " +
+    "Use it right away when the user asks for a person, and when they ask to talk to or write to an office or you cannot solve their problem and the team could. " +
+    "Do not ask them yourself whether they want a person, and do not write the card's text. " +
     "Afterwards, answer only what else the user asked, if anything, in the language of their question.",
   parameters: handoffToolDef.parameters,
 };

@@ -154,6 +154,7 @@ export default {
   handoffMeanwhile: "Între timp puteți scrie asistentului: răspunsul operatorului va apărea aici.",
   handoffWaitingFor: "Se așteaptă un operator de {n} min",
   requestLeft: "Solicitare lăsată echipei",
+  answerWhenBack: "Echipa vă va răspunde aici când va fi cineva disponibil.",
   handoffCancelled: "Ați anulat solicitarea.",
   offerYes: "Ați cerut să vorbiți cu un operator.",
   offerNo: "Ați ales să continuați cu asistentul.",

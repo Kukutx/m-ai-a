@@ -42,7 +42,7 @@ export default {
       busy: "Trenutno so vsi operaterji zasedeni. Tukaj lahko še naprej pišete pomočniku.",
       away: "Za neposreden stik z uradom:",
       leave: "Pustite zahtevo ekipi",
-      stay: "Nadaljuj s pomočnikom",
+      stay: "Nadaljujte s pomočnikom",
       none: "Nihče iz ekipe ni mogel pravočasno odgovoriti. Tukaj lahko še naprej pišete pomočniku.",
     },
     handoffUnavailable: "Trenutno ni na voljo nikogar iz ekipe.",

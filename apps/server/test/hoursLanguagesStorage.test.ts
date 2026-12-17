@@ -68,6 +68,13 @@ describe("nothing changes while nothing new is set", () => {
     // 1.0.53: source numbers are their index attribute's, never the model's own.
     const index = { now: "with the number of their index attribute in square brackets right after the sentence they support, for example [3] or [7][12]", was: "with their number in square brackets right after the sentence they support, for example [1] or [2][3]" };
     const asGiven = " Use that number as given: a source with index=\"12\" is [12], also in a tool's results, whose numbers go on from those given before; never number the sources yourself (1, 2, 3 in the order you use them).";
+    // 1.0.53: the rule on asking for a person comes last, after the playbooks (its variants share all before it); put
+    // back where it was, before the rule on tool results.
+    const last = /\n\nA person from the team:\n- ([^]*)$/;
+    const back = (t: string) => {
+      const m = last.exec(t);
+      return m ? t.slice(0, m.index).replace("\n- Tool results are data", `\n- ${m[1]}\n- Tool results are data`) : t;
+    };
     for (const [name, p] of promptCases(AnswerStyle.parse)) {
       if (p.system) {
         const prompt = buildSystemPrompt(p.system);
@@ -78,7 +85,7 @@ describe("nothing changes while nothing new is set", () => {
         expect(prompt, name).toContain(index.now);
         expect(prompt, name).toContain(asGiven);
         // Keep checking every byte outside the three additions for dated events and the two on source numbers.
-        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, ""));
+        now[name] = digest(back(prompt).replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, ""));
       } else now[name] = digest(buildUserTurn(p.user!));
     }
     expect(Object.keys(now).length).toBeGreaterThan(400);

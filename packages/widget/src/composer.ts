@@ -287,8 +287,9 @@ export class Composer {
   renderDisclaimer() {
     const { cfg, t } = this.d.env;
     // Not set in the console: the widget's own notice, in the visitor's language. While a person from the team answers
-    // (1.0.53): that a person answers, not the notice about answers written by AI.
-    const text = this.d.chat.human.mode === "human" ? t.personFooter : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
+    // (1.0.53): that a person answers, with the assistant's own notice, never the widget's about answers written by AI.
+    const own = cfg?.assistant.disclaimer?.trim();
+    const text = this.d.chat.human.mode === "human" ? [t.personFooter, own].filter(Boolean).join(" ") : own || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
     this.disclaimer.replaceChildren();
     if (text) this.disclaimer.append(text);

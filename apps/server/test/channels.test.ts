@@ -588,6 +588,43 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     }
   });
 
+  it("someone of the team online when asked, nobody by the limit: nobody could answer, not busy; the contact link by its own name (1.0.53)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      {
+        name: "Gone",
+        disclaimer: "AI assistant: answers can be wrong.",
+        handoff: { enabled: true, message: "A person will write to you here.", url: "https://example.com/contact", urlLabel: "Help desk form", label: null, phone: "+1 555 0100", email: null },
+        followUps: false,
+        queryRewrite: false,
+      },
+      201,
+    );
+    const w = await channelWidget("Gone desk", {}, a.id);
+    const day = [{ from: "00:00", to: "24:00" }];
+    const always = { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day };
+    await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: always } }, 200);
+    const user = await createUser(sql, tenantId, { email: "gone-agent@example.com", name: "Agent", role: "agent" });
+    await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null });
+    try {
+      await play([msg("+390073", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390073", w.id).length === 1);
+      await pickOption("+390073", EN.handoffCard.yes, w);
+      await waitFor(() => sentTo("+390073", w.id).length === 2);
+      expect(sentTo("+390073", w.id)[1]).toBe("A person will write to you here.\n\nHelp desk form: https://example.com/contact");
+      const conv = (await threadOf("+390073", w.id))!.conversation_id!;
+      // Everyone of the team left meanwhile; nobody joined within the limit.
+      await sql`UPDATE console_sessions SET last_seen_at = now() - interval '10 minutes' WHERE user_id = ${user!.id}`;
+      await sql`UPDATE handoff_waits SET expires_at = now() - interval '1 second' WHERE conversation_id = ${conv}`;
+      expect(await expireWaits({ sql, bus: s.bus, log: s.log })).toBe(1);
+      await waitFor(() => sentTo("+390073", w.id).length === 3, 10_000, "the end at the limit");
+      expect(sentTo("+390073", w.id)[2]).toBe(`${EN.handoffCard.none}\n\nHelp desk form: https://example.com/contact\nPhone: +1 555 0100`);
+    } finally {
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+    }
+  });
+
   it("says a person joined before their first reply, also when they take over and reply while a pass is under way", async () => {
     await play([msg("+390085", "A question first")]);
     await waitFor(() => sentTo("+390085").length === 1);
