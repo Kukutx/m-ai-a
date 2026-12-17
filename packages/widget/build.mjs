@@ -338,14 +338,14 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // line fading out before the next fades in, its width easing between them, closed under the pointer and kept closed
 // there until the pointer leaves, a question asked only once read and aimed at, the × kept on touch screens with a
 // finger-sized target. Only the widgets with the 1.0.47 button settings fetch it; the loader is unchanged.
-// App 230.75 KB (2026-12-17, 1.0.54; measured 236,144 B, rounded up to the next 256 B; 5,558 B more than 230,586, and
-// 1,741 B more gzip, 71,869 B against 70,128):
+// App 230.75 KB (2026-12-17, 1.0.54; measured 236,187 B, rounded up to the next 256 B; 5,601 B more than 230,586, and
+// 1,759 B more gzip, 71,887 B against 70,128):
 // while nobody from the team can answer, the card with that line, the office's contacts, leaving it and a note on what
 // that leads to, all in the answer's language (from its start when it is taller than the panel, as the notice with the
 // contacts or the form that follows it), one state after a contact left (also after a reload and in other tabs), the
 // footer that says a person answers, the contact link's own text, the contact form's errors under their field or the
 // form, whether someone is online read again at the person button and at the limit, the waiting state from the server's
-// answer (seven more texts in each language); and (1,927 B of the growth) the card's line and contacts kept once
+// answer (seven more texts in each language); and (1,970 B of the growth) the card's line and contacts kept once
 // answered or gone by, the request it leads to in the card's language throughout (the widget's texts in that language
 // fetched for it: the answer chosen, the notice's contacts, the form, the strip, the header), its direction in a panel
 // of the other one, and the input's invitation to say what is needed. The loader is unchanged.

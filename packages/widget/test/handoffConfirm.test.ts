@@ -2189,14 +2189,27 @@ describe("nobody from the team can answer now (1.0.54)", () => {
       expect(w.$$(".ga-contact-form")).toHaveLength(1);
     });
 
-    it("an Arabic card in an Italian panel is written right to left, its past line too", async () => {
-      server({ config: nobody(), runs: [offerRun(RUN_AR)] });
+    it("an Arabic card in an Italian panel is written right to left, and so is what follows it once the request is left", async () => {
+      server({
+        config: nobody(),
+        runs: [offerRun(RUN_AR)],
+        route: (path, method) =>
+          path === HANDOFF && method === "POST"
+            ? json({ message: "أحلتُ طلبك إلى الفريق.", url: PAGE, lang: "ar", requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false, opensAt: null })
+            : undefined,
+      });
       const w = tab();
       await until(() => w.$(".ga-input"));
       w.type("أريد التحدث إلى موظف");
       await until(() => w.$(".ga-msg-assistant .ga-propose"));
       const card = w.$(".ga-msg-assistant .ga-propose")!;
       expect([w.$(".ga-panel")!.getAttribute("dir"), card.getAttribute("lang"), card.getAttribute("dir")]).toEqual(["ltr", "ar", "rtl"]);
+      // Left: the answer chosen, the notice's contacts, the form and the strip, right to left in the same panel.
+      w.button(RUN_AR.leave)!.click();
+      await until(() => w.$(".ga-contact-form") && !w.waitBar().hidden);
+      const said = w.$$(".ga-system").find((e) => e.textContent === STRINGS.ar.offerLeft)!;
+      const dirs = [said, w.$(".ga-handoff .ga-contacts")!, w.$(".ga-contact-form")!, w.waitBar()].map((e) => e.getAttribute("dir"));
+      expect([dirs, w.$(".ga-panel")!.getAttribute("dir")]).toEqual([["rtl", "rtl", "rtl", "rtl"], "ltr"]);
       // An Italian card in it stays left to right.
       server({ config: nobody() });
       const v = tab();

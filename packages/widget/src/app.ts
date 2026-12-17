@@ -1296,7 +1296,7 @@ class App {
     const closed = team && !team.open ? team.text : null;
     const left = this.chat.human.left;
     const text = left ? t.requestLeft : minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(l).format(minutes)) : t.handoffWaiting;
-    this.waitBar.lang = l;
+    Object.assign(this.waitBar, { lang: l, dir: RTL.has(l) ? "rtl" : "ltr" });
     if (this.waitText.textContent !== text) this.waitText.textContent = text;
     // The settings' availability is in the interface's language.
     const more = left ? this.raw?.handoff?.availability?.opensAt && closed : (closed ?? t.handoffMeanwhile);
