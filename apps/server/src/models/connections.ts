@@ -19,7 +19,7 @@ import { OpenAICompatibleChat } from "./openaiCompatible.js";
 import type { ModelRegistry, TenantDeployment, TenantOrder } from "./registry.js";
 import { ModelError, type ChatModel } from "./types.js";
 import { modelProblem, type ModelProblemCode } from "./problems.js";
-import { ApiError } from "../lib/errors.js";
+import { ApiError, refuseOlderRevision } from "../lib/errors.js";
 import { ErrorCode } from "@m-ai-a/protocol";
 import { maskSecrets } from "../lib/secrets.js";
 import { ANTHROPIC_API_URL, dataLocation } from "./location.js";
@@ -56,6 +56,8 @@ export interface ModelConnectionRow {
   output_marking?: string | null;
   /** 048: where it processes the data as an admin set it ('eu', 'non_eu', 'unknown'), or null for the default. */
   region?: string | null;
+  /** 081: see Revision. */
+  revision?: number;
   created_at: Date;
   updated_at: Date;
 }
@@ -105,6 +107,7 @@ export const toModelConnection = (r: ModelConnectionRow, allowPrivate: boolean, 
   ...availabilityOf(dayOf(r.available_until), warnDays, new Date(), timeZone),
   outputMarking: r.output_marking ?? null,
   ...regionOf({ provider: r.provider, baseUrl: r.base_url, model: r.model, region: storedRegion(r.region) }, hostingCountry),
+  revision: r.revision ?? 0,
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
@@ -175,6 +178,8 @@ export async function updateConnection(
   return d.sql.begin(async (tx) => {
     const [c] = await tx<ModelConnectionRow[]>`SELECT * FROM model_connections WHERE tenant_id = ${tenantId} AND id = ${id} FOR NO KEY UPDATE`;
     if (!c) return null;
+    // The revision first: a form opened before a save is refused as such, not for what that save changed.
+    refuseOlderRevision("model connection", patch.revision, c.revision ?? 0);
     check?.(c);
     if (patch.apiKey === undefined && c.api_key_enc) {
       assertKeyStays(c, { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url });
@@ -190,7 +195,7 @@ export async function updateConnection(
     const regionSet = moved.length ? tx`, region = CASE WHEN (${moved.reduce((a, b) => tx`${a} OR ${b}`)}) AND region IS NOT DISTINCT FROM ${region} THEN NULL ELSE ${region} END` : tx``;
     if (!Object.keys(set).length) return c;
     const [row] = await tx<ModelConnectionRow[]>`
-      UPDATE model_connections SET ${tx(set)}${regionSet}, updated_at = now()
+      UPDATE model_connections SET ${tx(set)}${regionSet}, revision = revision + 1, updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING *`;
     return row ?? null;
   });
@@ -477,12 +482,12 @@ export class ConnectionSync {
 
   /** Saved model orders (model_orders), applied after the connections they may name. */
   private async loadOrders(): Promise<void> {
-    const rows = await this.d.sql<{ tenant_id: string; alias: string; deployment_ids: string[]; unused_ids: string[] }[]>`
-      SELECT tenant_id, alias, deployment_ids, unused_ids FROM model_orders ORDER BY tenant_id, alias`;
+    const rows = await this.d.sql<{ tenant_id: string; alias: string; deployment_ids: string[]; unused_ids: string[]; revision: number }[]>`
+      SELECT tenant_id, alias, deployment_ids, unused_ids, revision FROM model_orders ORDER BY tenant_id, alias`;
     const byTenant = new Map<string, Record<string, TenantOrder>>();
     for (const r of rows) {
       const orders = byTenant.get(r.tenant_id) ?? {};
-      orders[r.alias] = { order: r.deployment_ids, unused: r.unused_ids };
+      orders[r.alias] = { order: r.deployment_ids, unused: r.unused_ids, revision: r.revision };
       byTenant.set(r.tenant_id, orders);
     }
     for (const t of this.models.tenantsWithOrders()) if (!byTenant.has(t)) this.models.setTenantOrders(t, {});

@@ -46,6 +46,8 @@ export interface UserRow {
   has_passkey?: boolean;
   /** Set by the caller (SignIns.heldUsers): sign-in attempts are held off or slowed down. */
   held?: boolean;
+  /** 081: see Revision; raised by updateUser only. */
+  revision?: number;
 }
 
 /** The host passkeys are made for (PUBLIC_BASE_URL's), set when the services start; passkeys of another host do not count. */
@@ -77,6 +79,7 @@ export const toConsoleUser = (r: UserRow): ConsoleUser => ({
   ...(r.held !== undefined ? { signInHeld: r.held } : {}),
   // The limit that applies: none for owners and admins, whose stored one comes back if they become limitable again.
   widgetScope: scopable(r.role) ? (r.widget_scope ?? null) : null,
+  revision: r.revision ?? 0,
 });
 
 export async function listUsers(sql: Tx, tenantId: string): Promise<UserRow[]> {
@@ -126,7 +129,7 @@ export async function updateUser(
               THEN now() + make_interval(days => ${SECOND_FACTOR_GRACE_DAYS}) ELSE second_factor_due_at END`
           : sql`second_factor_due_at`
       },
-      updated_at = now()
+      revision = revision + 1, updated_at = now()
     WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING *, ${userExtras(sql, "console_users")}`;
   // A disabled user or a role change takes effect now: end their single sign-on login codes not yet redeemed, their
   // sessions and their sign-ins waiting for a next step (begun under the old role, or before the disable: re-enabling
@@ -202,8 +205,8 @@ export interface SsoRow {
 
 export const ssoRedirectUri = (publicBaseUrl: string) => `${publicBaseUrl.replace(/\/+$/, "")}/auth/oidc/callback`;
 
-/** `key` reads the client secret, to say when it cannot be read. */
-export const toSsoConfig = (r: SsoRow | null, publicBaseUrl: string, key: Buffer, ownerLinked = false): SsoConfig => ({
+/** `key` reads the client secret, to say when it cannot be read; `revision`: ssoRevision's. */
+export const toSsoConfig = (r: SsoRow | null, publicBaseUrl: string, key: Buffer, ownerLinked = false, revision = 0): SsoConfig => ({
   enabled: r?.enabled ?? false,
   issuer: r?.issuer ?? "",
   clientId: r?.client_id ?? "",
@@ -215,7 +218,23 @@ export const toSsoConfig = (r: SsoRow | null, publicBaseUrl: string, key: Buffer
   updatedAt: r ? iso(r.updated_at) : null,
   passwordsOffAt: isoOrNull(r?.passwords_off_at ?? null),
   ownerLinked,
+  revision,
 });
+
+/**
+ * The single sign-on form's revision (081). It is kept on the organization's row, which every save and removal of the
+ * configuration locks first, so that removing it (its own row goes) raises it too: a form opened before a removal is
+ * refused, not saved as a new set-up.
+ */
+export async function ssoRevision(sql: Tx, tenantId: string): Promise<number> {
+  const [t] = await sql<{ sso_revision: number }[]>`SELECT sso_revision FROM tenants WHERE id = ${tenantId}`;
+  return t?.sso_revision ?? 0;
+}
+
+/** Raises ssoRevision: call it in the transaction of each save and each removal, under the organization's row lock. */
+export async function raiseSsoRevision(tx: Tx, tenantId: string): Promise<void> {
+  await tx`UPDATE tenants SET sso_revision = sso_revision + 1 WHERE id = ${tenantId}`;
+}
 
 export async function getSso(sql: Tx, tenantId: string): Promise<SsoRow | null> {
   // A suspended tenant cannot sign in: its SSO configuration is not offered.

@@ -409,6 +409,8 @@ export interface TenantOrder {
   order: string[];
   /** Server deployments left out of the alias. */
   unused: string[];
+  /** The saved order's revision (081), for the console to send back; absent: 0. */
+  revision?: number;
 }
 
 /** Time limits of the short helper calls (ms). */
@@ -947,6 +949,7 @@ export class ModelRegistry {
         alias,
         deployments: c.ids.map(info),
         ...(this.savedOrder(alias) ? { unused: c.unused.map(info), ordered: true } : {}),
+        revision: this.savedOrder(alias)?.revision ?? 0,
         ...(c.dropped.length ? { dropped: c.dropped.map(info) } : {}),
         ...(problems.length ? { problems } : {}),
         search: { embeddings: search(this.embeddings, limit), reranker: search(this.reranker, limit) },

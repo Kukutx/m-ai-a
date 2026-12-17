@@ -29,20 +29,24 @@ const stored = (s: StoredSetting): StoredConsoleTheme => ({
   updatedAt: s.updatedAt,
   updatedBy: s.updatedBy,
   updatedByTenant: s.updatedByTenant,
+  revision: s.revision,
 });
 
 export async function readConsoleTheme(sql: Tx): Promise<StoredConsoleTheme> {
   return stored(await readInstanceSetting(sql, KEY));
 }
 
-/** Saves a theme (null: back to the default); 400 for a name the product does not have; null when a tenant may not change it. */
+/**
+ * Saves a theme (null: back to the default); 400 for a name the product does not have; null when a tenant may not change
+ * it. With `revision`, 409 `changed` when it was saved since.
+ */
 export async function writeConsoleTheme(sql: Tx, patch: ConsoleThemePatch, by: { name: string | null; tenantId: string | null }): Promise<(StoredConsoleTheme & { changed: boolean }) | null> {
   if (patch.name !== undefined && patch.name !== null && !(THEME_NAMES as readonly string[]).includes(patch.name)) {
     throw badRequest("invalid body", [{ path: "name", message: `must be one of ${THEME_NAMES.join(", ")}`, code: "custom", reason: "theme_unknown" }]);
   }
   // The default is stored as nothing, so a later default stays the default.
   const change = patch.name === undefined ? {} : { name: patch.name === DEFAULT_THEME ? null : patch.name };
-  const saved = await writeInstanceSetting(sql, KEY, change, by);
+  const saved = await writeInstanceSetting(sql, KEY, change, by, patch.revision);
   return saved && { ...stored(saved), changed: saved.changed };
 }
 
@@ -50,6 +54,7 @@ export const consoleThemeView = (s: StoredConsoleTheme, editable: boolean, viewe
   name: s.name,
   themes: [...THEME_NAMES],
   editable,
+  revision: s.revision,
   updatedAt: s.updatedAt ? iso(s.updatedAt) : null,
   updatedBy: visibleSaver(s, viewer),
 });

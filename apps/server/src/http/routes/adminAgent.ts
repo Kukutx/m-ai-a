@@ -45,7 +45,7 @@ import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, proposalMark, thread
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { setLocalPasswords } from "../../auth/localPasswords.js";
-import { ApiError, badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
+import { ApiError, badRequest, conflictBecause, forbidden, notFound, refuseOlderRevision } from "../../lib/errors.js";
 import { isSupportedSchema } from "../../lib/jsonSchema.js";
 import { iso, isoOrNull } from "../../lib/time.js";
 import { safeFetch } from "../../knowledge/safeFetch.js";
@@ -78,6 +78,7 @@ import { newId } from "../../lib/ids.js";
 import { listAudit, toAuditEvent } from "../../lib/audit.js";
 import { forgetLogo, mergeBrand, readBrand, toBrand, writeBrand } from "../../lib/brand.js";
 import { actorName, param, REVISION_CHECK, route } from "../define.js";
+import { CURRENT_ON_CONFLICT, savedUnlessChanged } from "../revisionConflict.js";
 import type { AppEnv, Services } from "../env.js";
 
 const tid = (c: Context<AppEnv>) => c.get("tenantId");
@@ -214,9 +215,20 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json({ webhook: toWebhook(w, s.secretsKey), secret }, 201);
     });
 
-  route(app, { method: "patch", path: "/v1/admin/webhooks/{id}", tag: A, summary: "Update a webhook", auth: "admin", body: WebhookPatch, response: { status: 200, schema: Webhook } },
+  route(app, {
+      method: "patch", path: "/v1/admin/webhooks/{id}", tag: A, summary: "Update a webhook",
+      description: `${REVISION_CHECK} A new signing secret, tests and deliveries do not raise it. ${CURRENT_ON_CONFLICT}`,
+      auth: "admin", body: WebhookPatch, response: { status: 200, schema: Webhook },
+    },
     async (c, { body }) => {
-      const w = await updateWebhook(sql, s.secretsKey, tid(c), param(c, "id"), Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));
+      const id = param(c, "id");
+      const w = await savedUnlessChanged(
+        () => updateWebhook(sql, s.secretsKey, tid(c), id, Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined))),
+        async () => {
+          const now = await getWebhook(sql, tid(c), id);
+          return now && toWebhook(now, s.secretsKey, seesWholeAddress(c.get("actor").role));
+        },
+      );
       if (!w) throw notFound("webhook");
       return c.json(toWebhook(w, s.secretsKey));
     });
@@ -351,8 +363,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
 
   // ------------------------------------------------------------------ settings
   const readSettings = async (tenantId: string): Promise<TenantSettings> => {
-    const [t] = await sql<{ retention_days: number | null; daily_token_budget: number | null; weekly_digest: boolean; console_brand: unknown; local_passwords: boolean; inbox_stale_hours: number | null }[]>`
-      SELECT retention_days, daily_token_budget, weekly_digest, console_brand, local_passwords, inbox_stale_hours FROM tenants WHERE id = ${tenantId}`;
+    const [t] = await sql<{ retention_days: number | null; daily_token_budget: number | null; weekly_digest: boolean; console_brand: unknown; local_passwords: boolean; inbox_stale_hours: number | null; settings_revision: number }[]>`
+      SELECT retention_days, daily_token_budget, weekly_digest, console_brand, local_passwords, inbox_stale_hours, settings_revision FROM tenants WHERE id = ${tenantId}`;
     return {
       retentionDays: t?.retention_days ?? null,
       dailyTokenBudget: t?.daily_token_budget ?? null,
@@ -362,6 +374,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       brand: toBrand(t?.console_brand),
       localPasswords: t?.local_passwords ?? true,
       inboxStaleHours: t?.inbox_stale_hours ?? DEFAULT_STALE_HOURS,
+      revision: t?.settings_revision ?? 0,
     };
   };
   route(app, { method: "get", path: "/v1/admin/settings", tag: A, summary: "Tenant settings", auth: "admin", response: { status: 200, schema: TenantSettings } },
@@ -372,7 +385,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Only owners change `retentionDays` and `localPasswords`: from another role, a value other than the saved one is refused with `owner_only` (the same value is accepted). " +
         "Turning `localPasswords` off needs single sign-on enabled (`409 sso_required`) with an enabled owner who has signed in with it (`409 sso_owner_required`); " +
-        "it ends sign-ins waiting for a second factor, set-password links and password sessions. Turning it on clears the passwords people had, unless `keepPasswords: true`.",
+        "it ends sign-ins waiting for a second factor, set-password links and password sessions. Turning it on clears the passwords people had, unless `keepPasswords: true`. " +
+        `${REVISION_CHECK} Operator hours and the take-over greeting have their own. ${CURRENT_ON_CONFLICT}`,
       auth: "admin", body: TenantSettingsPatch, response: { status: 200, schema: TenantSettings },
     },
     async (c, { body }) => {
@@ -383,7 +397,12 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       if (body.weeklyDigest !== undefined) set.weekly_digest = body.weeklyDigest;
       if (body.inboxStaleHours !== undefined) set.inbox_stale_hours = body.inboxStaleHours;
       const brand = body.brand;
-      await sql.begin(async (tx) => {
+      const saves = Object.keys(set).length > 0 || brand !== undefined || body.localPasswords !== undefined;
+      await savedUnlessChanged(() => sql.begin(async (tx) => {
+        // The organization's row first, as every change below takes it: the revision is read where no save can land meanwhile.
+        const [locked] = await tx<{ settings_revision: number }[]>`SELECT settings_revision FROM tenants WHERE id = ${tid(c)} FOR NO KEY UPDATE`;
+        if (!locked) throw notFound("tenant");
+        refuseOlderRevision("organization's configuration", body.revision, locked.settings_revision);
         if (body.retentionDays !== undefined) {
           // Compared under the row lock, so a value changed meanwhile by an owner is not written back.
           const [t] = await tx<{ retention_days: number | null }[]>`SELECT retention_days FROM tenants WHERE id = ${tid(c)} FOR NO KEY UPDATE`;
@@ -400,12 +419,10 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           }
         }
         if (Object.keys(set).length) await tx`UPDATE tenants SET ${tx(set)} WHERE id = ${tid(c)}`;
-        if (brand) {
-          // The brand is merged field by field, under the row lock taken above or here.
-          await tx`SELECT 1 FROM tenants WHERE id = ${tid(c)} FOR NO KEY UPDATE`;
-          await writeBrand(tx, tid(c), mergeBrand(await readBrand(tx, tid(c)), brand));
-        }
-      });
+        // The brand is merged field by field, under the row lock taken above.
+        if (brand) await writeBrand(tx, tid(c), mergeBrand(await readBrand(tx, tid(c)), brand));
+        if (saves) await tx`UPDATE tenants SET settings_revision = settings_revision + 1 WHERE id = ${tid(c)}`;
+      }), () => readSettings(tid(c)));
       if (brand) forgetLogo(tid(c));
       return c.json(await readSettings(tid(c)));
     });
@@ -430,13 +447,17 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Fields left out stay as they are; `null` clears one. `hostingCountry` is an ISO 3166-1 code (EU member states make models on your network count as `eu`). " +
         "403 with `reason: \"platform_operator\"` when the platform API is on: the platform operator sets them there; " +
-        "403 with `reason: \"shared_installation\"` when the installation has more than one tenant: they are every tenant's, so its operator sets them.",
+        "403 with `reason: \"shared_installation\"` when the installation has more than one tenant: they are every tenant's, so its operator sets them. " +
+        `${REVISION_CHECK} A save that changes nothing keeps it. ${CURRENT_ON_CONFLICT}`,
       auth: "admin", body: VendorSettingsPatch, response: { status: 200, schema: VendorSettingsView },
     },
     async (c, { body }) => {
       if (platformApi) throw forbidden("the platform operator manages the vendor settings of this installation", { reason: "platform_operator" });
       // Checked in the write itself: a second organisation created meanwhile leaves the settings unchanged.
-      const saved = await writeVendor(sql, body, { name: actorName(c), tenantId: tid(c) });
+      const saved = await savedUnlessChanged(
+        () => writeVendor(sql, body, { name: actorName(c), tenantId: tid(c) }),
+        async () => vendorView(await readVendor(sql), await tenantMayChangeVendor(sql, platformApi), tid(c)),
+      );
       if (!saved) throw forbidden("the vendor settings are shared by every organisation on this installation: its operator sets them", { reason: "shared_installation" });
       return c.json(vendorView(saved, true, tid(c)));
     });
@@ -458,12 +479,16 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Fields left out stay as they are; `null` clears one; `texts` replaces every version in other languages. Images are addresses on this server that start with `/` (the console shows no " +
         "image from another site). 403 with `reason: \"platform_operator\"` when the platform API is on, and with `reason: \"shared_installation\"` " +
-        "when the installation has more than one tenant: its operator sets the page then.",
+        "when the installation has more than one tenant: its operator sets the page then. " +
+        `${REVISION_CHECK} A save that changes nothing keeps it. ${CURRENT_ON_CONFLICT}`,
       auth: "admin", body: SignInPagePatch, response: { status: 200, schema: SignInPageView },
     },
     async (c, { body }) => {
       if (platformApi) throw forbidden("the platform operator manages the sign-in page of this installation", { reason: "platform_operator" });
-      const saved = await writeSignInPage(sql, body, { name: actorName(c), tenantId: tid(c) });
+      const saved = await savedUnlessChanged(
+        () => writeSignInPage(sql, body, { name: actorName(c), tenantId: tid(c) }),
+        async () => signInPageView(await readSignInPage(sql), await tenantMayChangeVendor(sql, platformApi), tid(c)),
+      );
       if (!saved) throw forbidden("the sign-in page is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
       return c.json(signInPageView(saved, true, tid(c)));
     });
@@ -482,12 +507,16 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "patch", path: "/v1/admin/settings/console-theme", tag: A, summary: "Change the consoles' theme",
       description:
         "`name`: one of `themes` (400 with `reason: \"theme_unknown\"` otherwise); `null` goes back to the default. Pages opened afterwards use it. " +
-        "403 with `reason: \"platform_operator\"` or `\"shared_installation\"` as for the sign-in page.",
+        "403 with `reason: \"platform_operator\"` or `\"shared_installation\"` as for the sign-in page. " +
+        `${REVISION_CHECK} A save that changes nothing keeps it. ${CURRENT_ON_CONFLICT}`,
       auth: "admin", body: ConsoleThemePatch, response: { status: 200, schema: ConsoleThemeView },
     },
     async (c, { body }) => {
       if (platformApi) throw forbidden("the platform operator manages the theme of this installation", { reason: "platform_operator" });
-      const saved = await writeConsoleTheme(sql, body, { name: actorName(c), tenantId: tid(c) });
+      const saved = await savedUnlessChanged(
+        () => writeConsoleTheme(sql, body, { name: actorName(c), tenantId: tid(c) }),
+        async () => consoleThemeView(await readConsoleTheme(sql), await tenantMayChangeVendor(sql, platformApi), tid(c)),
+      );
       if (!saved) throw forbidden("the theme is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
       forgetConsoleTheme();
       return c.json(consoleThemeView(saved, true, tid(c)));

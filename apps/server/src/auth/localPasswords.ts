@@ -101,7 +101,8 @@ export async function ownerSignedIn(tx: Tx, tenantId: string, issuer: string, re
   await tx`UPDATE sso_configs SET passwords_off_at = now() WHERE tenant_id = ${tenantId}`;
   if (!t.local_passwords) return false;
   await endPasswordWork(tx, tenantId);
-  await tx`UPDATE tenants SET local_passwords = false WHERE id = ${tenantId}`;
+  // A change of the organization's settings, as their form shows them: a form opened before it is refused, not saved over it.
+  await tx`UPDATE tenants SET local_passwords = false, settings_revision = settings_revision + 1 WHERE id = ${tenantId}`;
   return true;
 }
 

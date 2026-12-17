@@ -41,11 +41,13 @@ export interface StoredVendor {
   updatedBy: string | null;
   /** The tenant of whoever saved them; null for the platform operator. */
   updatedByTenant: string | null;
+  /** See Revision. */
+  revision: number;
 }
 
 export { PLATFORM_OPERATOR };
 
-const stored = (s: StoredSetting): StoredVendor => ({ vendor: toVendor(s.value), updatedAt: s.updatedAt, updatedBy: s.updatedBy, updatedByTenant: s.updatedByTenant });
+const stored = (s: StoredSetting): StoredVendor => ({ vendor: toVendor(s.value), updatedAt: s.updatedAt, updatedBy: s.updatedBy, updatedByTenant: s.updatedByTenant, revision: s.revision });
 
 export async function readVendor(sql: Tx): Promise<StoredVendor> {
   return stored(await readInstanceSetting(sql, KEY));
@@ -59,11 +61,11 @@ export const hostingCountry = async (sql: Tx): Promise<string | null> => (await 
 
 /**
  * Applies a change in one statement (writeInstanceSetting): fields left out stay, null clears one. null when a tenant
- * may not change them (another tenant exists).
+ * may not change them (another tenant exists). With `revision`, 409 `changed` when they were saved since.
  */
 export async function writeVendor(sql: Tx, patch: VendorSettingsPatch, by: { name: string | null; tenantId: string | null }): Promise<(StoredVendor & { changed: boolean }) | null> {
   const change = Object.fromEntries(FIELDS.filter((k) => patch[k] !== undefined).map((k) => [k, patch[k]]));
-  const saved = await writeInstanceSetting(sql, KEY, change, by);
+  const saved = await writeInstanceSetting(sql, KEY, change, by, patch.revision);
   return saved && { ...stored(saved), changed: saved.changed };
 }
 
@@ -77,6 +79,7 @@ export const vendorView = (s: StoredVendor, editable: boolean, viewer: string | 
   vendor: s.vendor,
   editable,
   hostingInEu: s.vendor.hostingCountry ? isEuCountry(s.vendor.hostingCountry) : null,
+  revision: s.revision,
   updatedAt: s.updatedAt ? iso(s.updatedAt) : null,
   updatedBy: visibleSaver(s, viewer),
   countries: COUNTRIES,

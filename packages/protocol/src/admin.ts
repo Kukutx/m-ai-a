@@ -416,11 +416,16 @@ export const OperatorHoursStatus = z.object({
 export type OperatorHoursStatus = z.infer<typeof OperatorHoursStatus>;
 
 /** GET /v1/admin/operator-hours: the schedule (null = always open) and, with one, its status now. */
-export const OperatorHoursView = z.object({ hours: OperatorHours.nullable(), status: OperatorHoursStatus.nullable() });
+export const OperatorHoursView = z.object({
+  hours: OperatorHours.nullable(),
+  status: OperatorHoursStatus.nullable(),
+  /** See Revision (1.0.55): every save of the hours raises it, also one that removes them. */
+  revision: Revision.default(0),
+});
 export type OperatorHoursView = z.infer<typeof OperatorHoursView>;
 
 /** PUT /v1/admin/operator-hours: the whole schedule, or null for always open. */
-export const OperatorHoursInput = z.object({ hours: OperatorHours.nullable() });
+export const OperatorHoursInput = z.object({ hours: OperatorHours.nullable(), ...EditRevision });
 export type OperatorHoursInput = z.infer<typeof OperatorHoursInput>;
 
 export const DEFAULT_REFUSAL_MESSAGE = "Sorry, I can't help with that. Is there something else I can help you with?";
@@ -2188,6 +2193,8 @@ export const ModelAliasInfo = z.object({
   unused: z.array(ModelDeploymentInfo).optional(),
   /** True when this tenant saved an order for the alias. */
   ordered: z.boolean().optional(),
+  /** The saved order's `revision` (see Revision, 1.0.55), to send with PUT /v1/admin/model-orders/{alias}; 0 without one. */
+  revision: Revision.default(0),
   /** Models listed for `private` that are not used: outside this network and not trusted for private data. */
   dropped: z.array(ModelDeploymentInfo).optional(),
   problems: z.array(ModelAliasProblem).optional(),
@@ -2212,6 +2219,8 @@ export type ModelAliasInfo = z.infer<typeof ModelAliasInfo>;
 export const ModelOrderInput = z.object({
   order: z.array(z.string().min(1).max(200)).max(100),
   unused: z.array(z.string().min(1).max(200)).max(100).default([]),
+  /** The order's `revision` as it was read; 0 when the alias had no saved order. Omitted: no check. */
+  ...EditRevision,
 });
 export type ModelOrderInput = z.infer<typeof ModelOrderInput>;
 
@@ -2219,6 +2228,8 @@ export const ModelOrder = z.object({
   alias: z.string(),
   order: z.array(z.string()),
   unused: z.array(z.string()),
+  /** See Revision (1.0.55). Going back to the usual order deletes it: the alias then reads 0 in GET /v1/admin/models. */
+  revision: Revision.default(0),
   updatedAt: Timestamp,
 });
 export type ModelOrder = z.infer<typeof ModelOrder>;
@@ -2314,6 +2325,8 @@ export const ModelConnection = z.object({
   region: Region.optional(),
   /** True when `region` is the default for its address (no setting saved). Absent before 1.0.45. */
   regionAuto: z.boolean().optional(),
+  /** See Revision (1.0.55). Tests and model lists leave it as it is. */
+  revision: Revision.default(0),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -2363,7 +2376,7 @@ export const ModelConnectionInput = z.object({
   region: ModelConnectionFields.region.default(null),
 });
 export type ModelConnectionInput = z.infer<typeof ModelConnectionInput>;
-export const ModelConnectionPatch = z.object(ModelConnectionFields).partial();
+export const ModelConnectionPatch = z.object(ModelConnectionFields).partial().extend(EditRevision);
 export type ModelConnectionPatch = z.infer<typeof ModelConnectionPatch>;
 
 /** Connection details to try before saving; `connectionId` reuses a saved connection's key when `apiKey` is left out. */
@@ -2912,6 +2925,8 @@ export const Webhook = z.object({
   enabled: z.boolean(),
   /** Saved under another SECRET_KEY, so it cannot be read: rotate it. Left out before 1.0.43. */
   secretUnreadable: z.boolean().optional(),
+  /** See Revision (1.0.55). A new signing secret, tests and deliveries leave it as it is. */
+  revision: Revision.default(0),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -2930,7 +2945,7 @@ export const WebhookInput = z.object({
   enabled: WebhookFields.enabled.default(true),
 });
 export type WebhookInput = z.infer<typeof WebhookInput>;
-export const WebhookPatch = z.object(WebhookFields).partial();
+export const WebhookPatch = z.object(WebhookFields).partial().extend(EditRevision);
 /** Returned once on creation / rotation: verify deliveries with it. */
 export const CreatedWebhook = z.object({ webhook: Webhook, secret: z.string() });
 
@@ -3113,13 +3128,16 @@ export const SignInPagePatch = z
     /** Replaces every version; null or `{}` removes them. A version in `language` is kept but not used (the main texts are). */
     texts: ByLanguage(SignInPageVersion).nullable(),
   })
-  .partial();
+  .partial()
+  .extend(EditRevision);
 export type SignInPagePatch = z.infer<typeof SignInPagePatch>;
 
 export const SignInPageView = z.object({
   page: SignInPage,
   /** False when this caller cannot change it here: the operator does (PATCH /v1/platform/sign-in-page), with the platform API on or more than one tenant. */
   editable: z.boolean(),
+  /** See Revision (1.0.55): raised by every save that changes it, here or by the operator. */
+  revision: Revision.default(0),
   updatedAt: Timestamp.nullable(),
   /** Who saved it last, as the console names people (or "platform operator"); null when a person of another tenant did. */
   updatedBy: z.string().nullable(),
@@ -3135,7 +3153,8 @@ export const ConsoleThemePatch = z
     /** null = the default theme. */
     name: z.string().trim().min(1).max(40).regex(/^[a-z0-9-]+$/, because("must be the name of one of the themes, such as institutional", "theme_unknown")).nullable(),
   })
-  .partial();
+  .partial()
+  .extend(EditRevision);
 export type ConsoleThemePatch = z.infer<typeof ConsoleThemePatch>;
 
 export const ConsoleThemeView = z.object({
@@ -3145,6 +3164,8 @@ export const ConsoleThemeView = z.object({
   themes: z.array(z.string()),
   /** False when this caller cannot change it here: the operator does (PATCH /v1/platform/console-theme), with the platform API on or more than one tenant. */
   editable: z.boolean(),
+  /** See Revision (1.0.55): raised by every save that changes it, here or by the operator. */
+  revision: Revision.default(0),
   updatedAt: Timestamp.nullable(),
   /** Who saved it last, as the console names people (or "platform operator"); null when a person of another tenant did. */
   updatedBy: z.string().nullable(),
@@ -3213,16 +3234,19 @@ export const TenantSettings = z.object({
    * inbox, longest first. Nothing is closed by itself: the request may hold a contact to call back. Default 24.
    */
   inboxStaleHours: z.number().int().min(1).max(720).optional(),
+  /** See Revision (1.0.55): every save of these settings raises it. Operator hours and the take-over greeting have their own. */
+  revision: Revision.default(0),
 });
 export type TenantSettings = z.infer<typeof TenantSettings>;
-export const TenantSettingsPatch = TenantSettings.omit({ serverDefaults: true })
+export const TenantSettingsPatch = TenantSettings.omit({ serverDefaults: true, revision: true })
   .extend({
     brand: ConsoleBrandPatch,
     localPasswords: z.boolean(),
     /** With `localPasswords: true`: keep the passwords people had before; without it they are cleared and people get a new link. */
     keepPasswords: z.boolean(),
   })
-  .partial();
+  .partial()
+  .extend(EditRevision);
 
 // ---------------------------------------------------------------------------
 // Vendor settings: who supplies and runs this installation (one set per installation)
@@ -3270,7 +3294,8 @@ export const VendorSettingsPatch = z
       .refine((v) => COUNTRY_CODES.includes(v), because("must be an ISO 3166-1 country code such as IT", "country"))
       .nullable(),
   })
-  .partial();
+  .partial()
+  .extend(EditRevision);
 export type VendorSettingsPatch = z.infer<typeof VendorSettingsPatch>;
 
 export const VendorSettingsView = z.object({
@@ -3279,6 +3304,8 @@ export const VendorSettingsView = z.object({
   editable: z.boolean(),
   /** The hosting country is an EU member state; null without a country. */
   hostingInEu: z.boolean().nullable(),
+  /** See Revision (1.0.55): raised by every save that changes them, here or by the operator. */
+  revision: Revision.default(0),
   updatedAt: Timestamp.nullable(),
   /** Who saved them last, as the console names people (or "platform operator"); null when a person of another tenant did. */
   updatedBy: z.string().nullable(),
@@ -3770,6 +3797,8 @@ export const ConsoleUser = z.object({
    * those of other sites are hidden, as if they did not exist. null (or absent, from older servers): every site.
    */
   widgetScope: z.array(Id).nullable().optional(),
+  /** See Revision (1.0.55): raised by changes of name, role, status and sites; sign-ins, passwords and second factors leave it. */
+  revision: Revision.default(0),
 });
 export type ConsoleUser = z.infer<typeof ConsoleUser>;
 /** At most this many sites in one person's scope. */
@@ -3787,7 +3816,7 @@ export const ConsoleUserPatch = z.object({
   role: Role,
   disabled: z.boolean(),
   widgetScope: WidgetScope,
-}).partial();
+}).partial().extend(EditRevision);
 
 /**
  * A quick reply for the inbox (1.0.51): text a person inserts into a reply and edits before sending. `{operator}` is
@@ -3834,7 +3863,7 @@ const GREETING_VARIABLES = /\{(?!operator\})[^{}\n]*\}/;
  * language (`it`, `en`…), with `{operator}` for the name visitors see (else 400 `greeting_variable`); a language
  * without one gets the built-in text (`defaults`). Off: nothing is sent.
  */
-export const TakeoverGreetingInput = z.object({
+const TakeoverGreetingFields = z.object({
   enabled: z.boolean(),
   texts: z
     .record(
@@ -3843,7 +3872,8 @@ export const TakeoverGreetingInput = z.object({
     )
     .default({}),
 });
-export const TakeoverGreeting = TakeoverGreetingInput.extend({
+export const TakeoverGreetingInput = TakeoverGreetingFields.extend(EditRevision);
+export const TakeoverGreeting = TakeoverGreetingFields.extend({
   /**
    * The built-in text of each language the server speaks, in the form of address (tu or Lei) of the organization's
    * assistants when they all use one, else in each language's usual form. Each take-over uses its own assistant's.
@@ -3851,6 +3881,12 @@ export const TakeoverGreeting = TakeoverGreetingInput.extend({
   defaults: z.record(z.string(), z.string()),
 });
 export type TakeoverGreeting = z.infer<typeof TakeoverGreeting>;
+/** GET and PUT /v1/admin/saved-replies/greeting: the greeting and its revision. */
+export const TakeoverGreetingView = TakeoverGreeting.extend({
+  /** See Revision (1.0.55): every save of the greeting raises it. */
+  revision: Revision.default(0),
+});
+export type TakeoverGreetingView = z.infer<typeof TakeoverGreetingView>;
 
 
 /** `PUT /v1/admin/me/public-name` (1.0.51): the name visitors see when this person answers; null: their first name. */
@@ -3913,6 +3949,8 @@ export const SsoConfig = z.object({
    * changed (needed to turn passwords off). Left out before 1.0.44.
    */
   ownerLinked: z.boolean().optional(),
+  /** See Revision (1.0.55): every save raises it, and so does removing single sign-on. */
+  revision: Revision.default(0),
 });
 export type SsoConfig = z.infer<typeof SsoConfig>;
 /**
@@ -3929,6 +3967,7 @@ export const SsoConfigInput = z.object({
   clientSecret: z.string().min(1).max(2000).optional(),
   allowedDomains: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, "a domain like example.com")).max(50).default([]),
   autoProvisionRole: Role.exclude(["owner"]).nullable().default(null),
+  ...EditRevision,
 });
 
 export const ConsoleLogin = z.object({ token: z.string(), expiresAt: Timestamp, user: ConsoleUser });

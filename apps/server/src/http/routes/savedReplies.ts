@@ -5,13 +5,14 @@
  */
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import { SavedReply, SavedReplyExamples, SavedReplyInput, SavedReplyOrder, SavedReplyPatch, TakeoverGreeting, TakeoverGreetingInput } from "@m-ai-a/protocol";
+import { SavedReply, SavedReplyExamples, SavedReplyInput, SavedReplyOrder, SavedReplyPatch, TakeoverGreetingInput, TakeoverGreetingView } from "@m-ai-a/protocol";
 import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
 import { assistantForms, readGreeting, teamForm } from "../../inbox/greeting.js";
 import { examplesFor } from "../../inbox/savedReplyExamples.js";
 import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
-import { badRequest, forbidden, notFound, refuseOlderRevision } from "../../lib/errors.js";
+import { badRequest, forbidden, notFound, refuseOlderRevision, savedMeanwhile } from "../../lib/errors.js";
+import { CURRENT_ON_CONFLICT, savedUnlessChanged } from "../revisionConflict.js";
 import { newId } from "../../lib/ids.js";
 import { iso } from "../../lib/time.js";
 import { param, REVISION_CHECK, route } from "../define.js";
@@ -115,24 +116,28 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json(toReply(row), 201);
     });
 
+  /** The greeting as its form reads it, with its revision (081). */
+  const greetingView = async (tenantId: string): Promise<TakeoverGreetingView> => {
+    const [t] = await sql<{ g: unknown; greeting_revision: number }[]>`SELECT takeover_greeting AS g, greeting_revision FROM tenants WHERE id = ${tenantId}`;
+    return { ...readGreeting(t?.g, await assistantForms(sql, tenantId)), revision: t?.greeting_revision ?? 0 };
+  };
+
   route(app, {
       method: "get", path: "/v1/admin/saved-replies/greeting", tag: A, summary: "The greeting sent on taking a request over",
       description:
         "1.0.51. What a person says to the visitor by themselves on taking a request over, as that person: on by default with `defaults`, " +
         "in the team's form of address (tu or Lei), the same in every conversation and in the example quick replies: the organization's assistants' when they all use one, else formal.",
-      auth: "admin", response: { status: 200, schema: TakeoverGreeting },
+      auth: "admin", response: { status: 200, schema: TakeoverGreetingView },
     },
-    async (c) => {
-      const [t] = await sql<{ g: unknown }[]>`SELECT takeover_greeting AS g FROM tenants WHERE id = ${tid(c)}`;
-      return c.json(readGreeting(t?.g, await assistantForms(sql, tid(c))));
-    });
+    async (c) => c.json(await greetingView(tid(c))));
 
   route(app, {
       method: "put", path: "/v1/admin/saved-replies/greeting", tag: A, summary: "Change the greeting sent on taking a request over",
       description:
         "1.0.51. `enabled` false: nothing is sent. `texts`: the organization's own text per language, with `{operator}` for the name visitors see (another variable: `400`, " +
-        "`reason: greeting_variable`); a language without one gets the built-in text. Needs `config:write`. A text that speaks as the AI assistant is refused (`400`, `reason: speaks_as_ai`).",
-      auth: "admin", body: TakeoverGreetingInput, response: { status: 200, schema: TakeoverGreeting },
+        "`reason: greeting_variable`); a language without one gets the built-in text. Needs `config:write`. A text that speaks as the AI assistant is refused (`400`, `reason: speaks_as_ai`). " +
+        `${REVISION_CHECK} ${CURRENT_ON_CONFLICT}`,
+      auth: "admin", body: TakeoverGreetingInput, response: { status: 200, schema: TakeoverGreetingView },
     },
     async (c, { body }) => {
       if (!can(c.get("actor").role, "config:write")) throw forbidden("only people who set up the console change the take-over greeting", { reason: "team_reply" });
@@ -140,8 +145,16 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
         if (mentionsAi(text) || voiceProblems(text, null).includes("speaks_as_ai")) throw badRequest(`the ${language} greeting speaks as the AI assistant: a person sends it`, { reason: "speaks_as_ai", language });
       }
       const value = { enabled: body.enabled, texts: body.texts };
-      await sql`UPDATE tenants SET takeover_greeting = ${sql.json(value)} WHERE id = ${tid(c)}`;
-      return c.json(readGreeting(value, await assistantForms(sql, tid(c))));
+      const sent = body.revision ?? null;
+      // Checked in the update itself, on the row as it locks it: of two saves sent from the same revision, one is saved.
+      const [saved] = await savedUnlessChanged(async () => {
+        const rows = await sql<{ greeting_revision: number }[]>`
+          UPDATE tenants SET takeover_greeting = ${sql.json(value)}, greeting_revision = greeting_revision + 1
+          WHERE id = ${tid(c)} AND (${sent}::int IS NULL OR greeting_revision = ${sent}::int) RETURNING greeting_revision`;
+        if (!rows.length) throw savedMeanwhile("greeting", (await greetingView(tid(c))).revision);
+        return rows;
+      }, () => greetingView(tid(c)));
+      return c.json({ ...readGreeting(value, await assistantForms(sql, tid(c))), revision: saved?.greeting_revision ?? 0 });
     });
 
   route(app, {

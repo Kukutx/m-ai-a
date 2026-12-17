@@ -49,7 +49,7 @@ import {
   WidgetTextVersion as WidgetTextVersionSchema,
 } from "@m-ai-a/protocol";
 import { storedText } from "../i18n/messages.js";
-import { refuseOlderRevision } from "../lib/errors.js";
+import { refuseOlderRevision, savedMeanwhile } from "../lib/errors.js";
 import { storedName } from "../attachments/names.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import { newId } from "../lib/ids.js";
@@ -669,10 +669,27 @@ export async function operatorOnline(sql: Tx, tenantId: string): Promise<boolean
   return r?.online ?? false;
 }
 
-/** Saves a tenant's operator hours, as parsed by OperatorHours (null = always open). False when there is no such tenant. */
-export async function saveOperatorHours(sql: Tx, tenantId: string, hours: OperatorHoursValue | null): Promise<boolean> {
-  const rows = await sql`UPDATE tenants SET operator_hours = ${hours === null ? null : sql.json(hours as never)} WHERE id = ${tenantId} RETURNING id`;
-  return rows.length > 0;
+/** A tenant's operator hours as their form reads them: the schedule (see tenantOperatorHours) and its revision (081). */
+export async function operatorHoursForm(sql: Tx, tenantId: string): Promise<{ hours: OperatorHoursValue | null; revision: number }> {
+  const [t] = await sql<{ id: string; operator_hours: unknown; operator_hours_revision: number }[]>`
+    SELECT id, operator_hours, operator_hours_revision FROM tenants WHERE id = ${tenantId}`;
+  return { hours: t ? operatorHoursOf(t) : null, revision: t?.operator_hours_revision ?? 0 };
+}
+
+/**
+ * Saves a tenant's operator hours, as parsed by OperatorHours (null = always open), and raises their revision: the new
+ * one, or null when there is no such tenant. `revision`: as the caller read it; checked in the update itself, on the row
+ * as it locks it, so of two saves sent from the same revision one is saved and the other refused (409 `changed`).
+ */
+export async function saveOperatorHours(sql: Tx, tenantId: string, hours: OperatorHoursValue | null, revision?: number): Promise<number | null> {
+  const [r] = await sql<{ operator_hours_revision: number }[]>`
+    UPDATE tenants SET operator_hours = ${hours === null ? null : sql.json(hours as never)}, operator_hours_revision = operator_hours_revision + 1
+    WHERE id = ${tenantId} AND (${revision ?? null}::int IS NULL OR operator_hours_revision = ${revision ?? null}::int)
+    RETURNING operator_hours_revision`;
+  if (r) return r.operator_hours_revision;
+  const [t] = await sql<{ operator_hours_revision: number }[]>`SELECT operator_hours_revision FROM tenants WHERE id = ${tenantId}`;
+  if (!t) return null;
+  throw savedMeanwhile("schedule", t.operator_hours_revision);
 }
 
 export async function createTenant(sql: Tx, name: string): Promise<string> {

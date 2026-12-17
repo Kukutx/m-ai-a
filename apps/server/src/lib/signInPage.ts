@@ -53,16 +53,19 @@ export function toSignInPage(raw: unknown): SignInPage {
 export interface StoredSignInPage extends Omit<StoredSetting, "value"> {
   page: SignInPage;
 }
-const stored = (s: StoredSetting): StoredSignInPage => ({ page: toSignInPage(s.value), updatedAt: s.updatedAt, updatedBy: s.updatedBy, updatedByTenant: s.updatedByTenant });
+const stored = (s: StoredSetting): StoredSignInPage => ({ page: toSignInPage(s.value), updatedAt: s.updatedAt, updatedBy: s.updatedBy, updatedByTenant: s.updatedByTenant, revision: s.revision });
 
 export async function readSignInPage(sql: Tx): Promise<StoredSignInPage> {
   return stored(await readInstanceSetting(sql, KEY));
 }
 
-/** Applies a change (fields left out stay; null clears one); null when a tenant may not change it (another tenant exists). */
+/**
+ * Applies a change (fields left out stay; null clears one); null when a tenant may not change it (another tenant exists).
+ * With `revision`, 409 `changed` when it was saved since.
+ */
 export async function writeSignInPage(sql: Tx, patch: SignInPagePatch, by: { name: string | null; tenantId: string | null }): Promise<(StoredSignInPage & { changed: boolean }) | null> {
   const change = Object.fromEntries(FIELDS.filter((k) => patch[k] !== undefined).map((k) => [k, patch[k]]));
-  const saved = await writeInstanceSetting(sql, KEY, change, by);
+  const saved = await writeInstanceSetting(sql, KEY, change, by, patch.revision);
   return saved && { ...stored(saved), changed: saved.changed };
 }
 
@@ -83,6 +86,7 @@ export async function signInPageFor(sql: Tx, s: StoredSignInPage, tenantId: stri
 export const signInPageView = (s: StoredSignInPage, editable: boolean, viewer: string | null): SignInPageView => ({
   page: s.page,
   editable,
+  revision: s.revision,
   updatedAt: s.updatedAt ? iso(s.updatedAt) : null,
   updatedBy: visibleSaver(s, viewer),
 });

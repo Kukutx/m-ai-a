@@ -35,10 +35,11 @@ import {
   type ConnectionDeps,
   type ModelConnectionRow,
 } from "../../models/connections.js";
-import { deleteModelOrder, listModelOrders, saveModelOrder } from "../../models/order.js";
+import { deleteModelOrder, getModelOrder, listModelOrders, saveModelOrder } from "../../models/order.js";
 import { defaultRegion, euSettingUntrue } from "../../models/region.js";
 import { hostingCountry } from "../../lib/vendor.js";
-import { param, route } from "../define.js";
+import { param, REVISION_CHECK, route } from "../define.js";
+import { CURRENT_ON_CONFLICT, savedUnlessChanged } from "../revisionConflict.js";
 import { seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import type { AppEnv, Services } from "../env.js";
 
@@ -147,7 +148,8 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         "without `apiKey` is a 400 with `details[].reason: \"secret_origin_changed\"` at `apiKey` (1.0.45). The same `private_external` rule as on create applies to the result when the change sets `provider`, `baseUrl`, `aliases` or `trustedPrivate`. " +
         "A `region` set holds for its address and model: a change of `baseUrl` or `model` goes back to the default for the new address, unless it sets another `region` too; `region: null` goes back to the default. " +
         "The `region_outside_eu` rule of create applies to the result (with the stored region when the change does not set one) when the change sets `provider`, `baseUrl`, `model` or `region`; " +
-        "the address rules of create (`bedrock_address_required`, `bedrock_address_path`) apply to the result always.",
+        "the address rules of create (`bedrock_address_required`, `bedrock_address_path`) apply to the result always. " +
+        `${REVISION_CHECK} Tests and model lists do not raise it; the revision is checked before the rules above. ${CURRENT_ON_CONFLICT}`,
       auth: "admin", body: ModelConnectionPatch, response: { status: 200, schema: ModelConnection },
     },
     async (c, { body }) => {
@@ -178,7 +180,10 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         }
       };
       try {
-        const row = await updateConnection(deps, tid(c), current.id, body, check);
+        const row = await savedUnlessChanged(() => updateConnection(deps, tid(c), current.id, body, check), async () => {
+          const now = await getConnection(sql, tid(c), current.id);
+          return now && toModelConnection(now, deps.allowPrivate, deps.key, s.cfg.MODEL_EXPIRY_WARNING_DAYS, "UTC", await hostingCountry(sql), seesWholeAddress(c.get("actor").role));
+        });
         if (!row) throw notFound("model connection");
         await s.connections.refresh();
         return c.json(toModelConnection(row, deps.allowPrivate, deps.key, s.cfg.MODEL_EXPIRY_WARNING_DAYS, "UTC", await hostingCountry(sql)));
@@ -242,7 +247,9 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         "their usual order and the quotes-only mode always stays last. `unused`: server deployments this tenant leaves out of the alias. " +
         "Unknown ids are ignored, so a removed model needs no clean-up. An order that leaves no model able to answer now (one with " +
         "its key, at an address this server may call; the quotes-only mode counts only when the alias has nothing else) is a 400 with `reason: \"no_model_left\"`. " +
-        "Other replicas load the change within 15 seconds.",
+        "Other replicas load the change within 15 seconds. " +
+        `${REVISION_CHECK} An alias without a saved order has revision 0 (GET /v1/admin/models gives each alias's); going back to the usual order deletes the order. ` +
+        "The `409 changed` also carries `details.current`: the saved order as GET /v1/admin/model-orders lists it, or null when there is none (1.0.55).",
       auth: "admin", body: ModelOrderInput, response: { status: 200, schema: ModelOrder },
     },
     async (c, { body }) => {
@@ -250,7 +257,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       const problem = s.models.forTenant(tid(c)).orderProblem(alias, body);
       if (problem === "unknown_alias") throw notFound("model alias");
       if (problem) throw badRequest("the alias would be left with no model", [{ path: "unused", message: "keep at least one model for this alias", code: "custom", reason: problem }]);
-      const saved = await saveModelOrder(sql, tid(c), alias, body);
+      const saved = await savedUnlessChanged(() => saveModelOrder(sql, tid(c), alias, body), () => getModelOrder(sql, tid(c), alias));
       await s.connections.refresh();
       return c.json(saved);
     });

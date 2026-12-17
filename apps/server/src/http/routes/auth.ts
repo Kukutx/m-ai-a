@@ -50,12 +50,13 @@ import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogo
 import { readSignInPage, signInPageFor } from "../../lib/signInPage.js";
 import { readConsoleTheme } from "../../lib/consoleTheme.js";
 import { deriveKey, oldSaltKey } from "../../lib/crypto.js";
-import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
+import { badRequest, conflictBecause, forbidden, notFound, refuseOlderRevision, unauthorized } from "../../lib/errors.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
 import { defaultLanguage } from "../../i18n/messages.js";
 import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
 import { visitorNameOf } from "../../runs/handoff.js";
-import { param, route } from "../define.js";
+import { param, REVISION_CHECK, route } from "../define.js";
+import { CURRENT_ON_CONFLICT, savedUnlessChanged } from "../revisionConflict.js";
 import type { AppEnv, Services } from "../env.js";
 import { matchesEtag } from "../middleware.js";
 import { manageable } from "./accounts.js";
@@ -356,7 +357,8 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Changing the role or disabling ends the user's sessions. A change that would leave the organization without an enabled owner is refused (409, `reason: last_owner`). " +
         "A role that can do more, more sites for a person (every site after some, or a site not had), or enabling a person, is confirmed again " +
-        "on a session in the browser's cookie.",
+        "on a session in the browser's cookie. " +
+        `${REVISION_CHECK} Sign-ins, passwords, second factors and unlocking do not raise it. ${CURRENT_ON_CONFLICT}`,
       auth: "admin", body: ConsoleUserPatch, response: { status: 200, schema: ConsoleUser },
     },
     async (c, { body }) => {
@@ -364,11 +366,17 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       if (body.role && !canManageRole(c.get("actor").role, body.role)) throw forbidden("only owners can grant the owner role");
       const tenantId = c.get("tenantId");
       const widgetScope = await knownSites(tenantId, body.widgetScope);
-      const updated = await sql.begin(async (tx) => {
+      const current = async () => {
+        const now = await getUser(sql, tenantId, u.id);
+        return now && toConsoleUser({ ...now, held: (await signIns(s).heldUsers([now])).has(now.id) });
+      };
+      const updated = await savedUnlessChanged(() => sql.begin(async (tx) => {
         // Two owners demoting each other at once: the second sees the first one's change.
         await lockTenantUsers(tx, tenantId);
         const now = await getUser(tx, tenantId, u.id);
         if (!now) throw notFound("user");
+        // Under the organization's lock, which every change of a person's name, role, status or sites takes first.
+        refuseOlderRevision("person", body.revision, now.revision ?? 0);
         // The role read before the lock may have changed meanwhile (promoted to owner).
         if (!canManageRole(c.get("actor").role, now.role)) throw forbidden("only owners can manage owners");
         const next = { role: body.role ?? now.role, disabled: body.disabled ?? now.disabled };
@@ -384,7 +392,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         const grants = (now.disabled && !next.disabled) || permissionsOf(next.role).some((p) => !had.includes(p)) || widensSites(sitesOf(now.role, now.widget_scope), sites);
         if (grants) await c.get("confirm")?.("users.grant", tx);
         return updateUser(tx, tenantId, u.id, { ...body, ...(body.role === now.role ? { role: undefined } : {}), widgetScope });
-      });
+      }), current);
       return c.json(toConsoleUser(updated!));
     });
 

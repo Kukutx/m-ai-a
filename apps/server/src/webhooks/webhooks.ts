@@ -4,6 +4,7 @@ import type { Logger } from "pino";
 import type { Webhook, WebhookEventType, WebhookInput } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { encrypt } from "../lib/crypto.js";
+import { refuseOlderRevision } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
@@ -22,6 +23,8 @@ export interface WebhookRow {
   events: WebhookEventType[];
   enabled: boolean;
   secret: string;
+  /** 081: see Revision; a new secret leaves it. */
+  revision?: number;
   created_at: Date;
   updated_at: Date;
 }
@@ -34,6 +37,7 @@ export const toWebhook = (r: WebhookRow, key: Buffer, whole = true): Webhook => 
   events: r.events,
   enabled: r.enabled,
   secretUnreadable: isUnreadable(key, r.secret),
+  revision: r.revision ?? 0,
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
@@ -61,19 +65,29 @@ export async function createWebhook(sql: Tx, key: Buffer, tenantId: string, w: W
   return rows[0]!;
 }
 
+/**
+ * Saves the fields sent (`revision`: as the caller read it, 409 `changed` when it was saved since), or a new signing
+ * `secret`, which leaves the revision as it is. Read and written under the row lock: a save or a new secret that lands
+ * meanwhile is not written back over.
+ */
 export async function updateWebhook(
   sql: Tx,
   key: Buffer,
   tenantId: string,
   id: string,
-  p: Partial<WebhookInput> & { secret?: string },
+  p: Partial<WebhookInput> & { secret?: string; revision?: number | undefined },
 ): Promise<WebhookRow | null> {
-  const c = await getWebhook(sql, tenantId, id);
+  if (!("savepoint" in sql)) return (sql as Sql).begin((tx) => updateWebhook(tx, key, tenantId, id, p));
+  // NO KEY UPDATE: the id never changes.
+  const [c] = await sql<WebhookRow[]>`SELECT * FROM webhooks WHERE tenant_id = ${tenantId} AND id = ${id} FOR NO KEY UPDATE`;
   if (!c) return null;
+  refuseOlderRevision("webhook", p.revision, c.revision ?? 0);
+  const edits = p.url !== undefined || p.description !== undefined || p.events !== undefined || p.enabled !== undefined;
   const rows = await sql<WebhookRow[]>`
     UPDATE webhooks SET url = ${p.url ?? c.url}, description = ${p.description ?? c.description},
       events = ${p.events ?? c.events}, enabled = ${p.enabled ?? c.enabled},
-      secret = ${p.secret ? encrypt(key, p.secret) : c.secret}, updated_at = now()
+      secret = ${p.secret ? encrypt(key, p.secret) : c.secret},
+      revision = revision + ${edits ? 1 : 0}, updated_at = now()
     WHERE tenant_id = ${tenantId} AND id = ${id}
     RETURNING *`;
   return rows[0] ?? null;

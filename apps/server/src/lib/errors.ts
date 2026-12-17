@@ -58,9 +58,11 @@ export const conflict = (message: string) => new ApiError(ErrorCode.Conflict, me
  * client read, `stored` the one read under the row lock the write holds. Nothing to check when nothing was sent.
  */
 export function refuseOlderRevision(what: string, sent: number | undefined, stored: number): void {
-  if (sent !== undefined && sent !== stored)
-    throw conflictBecause(`the ${what} was saved by someone else since it was read: read it again`, "changed", { revision: stored });
+  if (sent !== undefined && sent !== stored) throw savedMeanwhile(what, stored);
 }
+/** The refusal of refuseOlderRevision, for a check made in the write itself (`stored`: the revision saved now). */
+export const savedMeanwhile = (what: string, stored: number) =>
+  conflictBecause(`the ${what} was saved by someone else since it was read: read it again`, "changed", { revision: stored });
 /** The widget is paused (1.0.45): what visitors could start is refused; a conversation with a person goes on. */
 export const widgetPaused = () => new ApiError(ErrorCode.WidgetPaused, "this assistant is paused by its administrators: try again later");
 /** The widget is for signed-in users only and the caller is anonymous. */
