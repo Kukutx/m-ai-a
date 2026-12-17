@@ -23,7 +23,7 @@ import { answerFor, firstQuestion, mergeLines, VISITOR_WORDS } from "../../../kn
 import { api } from "../../../session/api";
 import { useQueryKey, useSession } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
-import { CheckField } from "../../../shell/form";
+import { CheckField, FORM_STACK } from "../../../shell/form";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { useTestSets } from "../../../testSets";
 import { AreaField, focusRefused, labelsIn, refusedOf, SelectField } from "../../../shell/formFields";
@@ -191,7 +191,7 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
               {t("Loading…")}
             </div>
           ) : (
-            <form id="verify-form" ref={box} className="flex flex-col gap-6" onSubmit={(e) => void submit(e)}>
+            <form id="verify-form" ref={box} className={FORM_STACK} onSubmit={(e) => void submit(e)}>
               <SelectField
                 form={FORM}
                 path="sourceId"

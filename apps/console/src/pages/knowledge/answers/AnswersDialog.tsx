@@ -31,6 +31,7 @@ import { useQueryKey } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { dateTime, isOne, listOf } from "../../../words";
+import { FORM_STACK } from "../../../shell/form";
 import { AreaField, focusRefused, labelsIn, refusedOf } from "../../../shell/formFields";
 import { useKnowledgeRights } from "../rights";
 
@@ -538,7 +539,7 @@ function AnswerEditor({
   return (
     <form
       ref={form}
-      className="flex flex-col gap-6"
+      className={FORM_STACK}
       aria-labelledby="answer-form-title"
       onSubmit={(e) => {
         e.preventDefault();

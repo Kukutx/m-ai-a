@@ -20,7 +20,7 @@ import { useQueryKey } from "../../session/session";
 import { ErrorNotice, errorWords, LoadError } from "../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { dateTime, isOne } from "../../words";
-import { FormRow } from "../../shell/form";
+import { FORM_STACK, FormRow } from "../../shell/form";
 import { AreaField, focusRefused, labelsIn, refusedOf, TextField } from "../../shell/formFields";
 import { useKnowledgeRights } from "./rights";
 
@@ -270,7 +270,7 @@ function PushForm({ source: s, onDirty, onSaved }: { source: KnowledgeSource; on
   return (
     <form
       ref={box}
-      className="flex flex-col gap-6"
+      className={FORM_STACK}
       aria-labelledby="document-form-title"
       onSubmit={(e) => {
         e.preventDefault();

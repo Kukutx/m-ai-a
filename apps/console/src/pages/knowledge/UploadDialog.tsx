@@ -15,7 +15,7 @@ import { formats } from "../../format";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
-import { FormField } from "../../shell/form";
+import { FORM_STACK, FormField } from "../../shell/form";
 import { isOne } from "../../words";
 import { uploadProblem } from "./sourceWords";
 
@@ -55,7 +55,7 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
         </DialogHeader>
         <form
           id="upload-form"
-          className="flex flex-col gap-6"
+          className={FORM_STACK}
           onSubmit={(e) => {
             e.preventDefault();
             if (upload.isPending) return;

@@ -13,6 +13,7 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertTriangle, ExternalLink } from "lucide-react";
 import { api } from "../../session/api";
 import { ErrorNotice } from "../../shell/ErrorNotice";
+import { FORM_STACK } from "../../shell/form";
 import { SelectField, TextField } from "../../shell/formFields";
 
 interface Found {
@@ -51,7 +52,7 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
             {t("The passages the assistant would read for this question.")}
           </DialogDescription>
         </DialogHeader>
-        <form id="search-form" className="flex flex-col gap-6" onSubmit={run}>
+        <form id="search-form" className={FORM_STACK} onSubmit={run}>
           <SelectField
             form={FORM}
             path="assistant"
