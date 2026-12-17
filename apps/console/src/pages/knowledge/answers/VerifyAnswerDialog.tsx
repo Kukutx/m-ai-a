@@ -18,8 +18,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle } from "lucide-react";
-import { answerFor, firstQuestion, mergeLines } from "../../../knowledge/answers";
+import { AlertCircle, AlertTriangle } from "lucide-react";
+import { answerFor, firstQuestion, mergeLines, VISITOR_WORDS } from "../../../knowledge/answers";
 import { api } from "../../../session/api";
 import { useQueryKey, useSession } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
@@ -27,7 +27,6 @@ import { CheckField, FORM_STACK } from "../../../shell/form";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { useTestSets } from "../../../testSets";
 import { AreaField, focusRefused, labelsIn, refusedOf, SelectField } from "../../../shell/formFields";
-import { VisitorNote } from "./VisitorNote";
 import { ANSWERS_FIRST, QUESTION_LINES, QUESTION_LINES_MORE } from "./words";
 
 const FORM = "verify";
@@ -218,7 +217,14 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
                   more={t(QUESTION_LINES_MORE)}
                   refused={refused}
                 />
-                <VisitorNote id="verify-visitor" show={visitors} />
+                <p role="status" className="flex items-start gap-2 text-sm font-medium not-empty:mt-3">
+                  {visitors ? (
+                    <>
+                      <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+                      {t(VISITOR_WORDS)}
+                    </>
+                  ) : null}
+                </p>
               </div>
               <AreaField
                 form={FORM}

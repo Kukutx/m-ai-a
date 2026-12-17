@@ -18,7 +18,6 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle } from "lucide-react";
 import { api, ApiError } from "../../session/api";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
-import { HelpLine } from "./HelpLine";
 import { FORM_STACK, FormRow } from "../../shell/form";
 import { AreaField, SelectField, TextField, type Refused } from "../../shell/formFields";
 import { apiValue, feedValue, parseHeaders, type ApiForm, type FeedForm, type Pagination } from "./sourceForm";
@@ -410,9 +409,6 @@ export function FeedSettings({ form, value: fd, onChange, source, currentUrl, he
   return (
     <FieldSet className={FORM_STACK}>
       <FieldLegend>{t("Feed settings")}</FieldLegend>
-      <HelpLine id="feed-settings-about" helpName={t("Feed settings")} more={t("An item shows only while the assistant's sources answer it. A feed that fails or returns an empty list keeps its last items for 7 days.")}>
-        {t("At most 100 items are read, by rank.")}
-      </HelpLine>
       <HeadersField
         form={form}
         path={f("headers")}

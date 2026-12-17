@@ -19,7 +19,6 @@ import { useQueryKey } from "../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords } from "../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { useKnowledgeRights } from "./rights";
-import { HelpLine } from "./HelpLine";
 import { ANSWERS_FIRST } from "./answers/words";
 import { Advanced, FORM_STACK, FormRow, Note } from "../../shell/form";
 import { AreaField, fieldId, focusRefused, labelsIn, refusedOf, SelectField, TextField, type Refused } from "../../shell/formFields";
@@ -149,6 +148,10 @@ export function SourceDialog({
   const urlHint: Partial<Record<SourceType, [string, string?]>> = {
     website: [t("The start page: links are followed on the same site, under its folder."), t("Pages that robots.txt excludes are skipped.")],
     sitemap: [t("A sitemap.xml or llms.txt file.")],
+    suggestions: [
+      t("At most 100 items are read, by rank."),
+      t("An item shows only while the assistant's sources answer it. A feed that fails or returns an empty list keeps its last items for 7 days."),
+    ],
   };
   const sync = syncChoices({ t, lang }, form.sync, feed);
   const wide = api_ || feed;
@@ -178,9 +181,9 @@ export function SourceDialog({
                 />
               )}
               {editing || rights.editApi ? null : (
-                <HelpLine id="source-api-note" more={t("They keep the credentials of another service, which the server then calls, and every visitor sees a feed's items.")}>
-                  {t("API sources and feeds: only Owners and Admins can add or test them.")}
-                </HelpLine>
+                <p id="source-api-note" className="text-sm text-muted-foreground">
+                  {t("API sources and feeds: only Owners and Admins can add, change or test them.")}
+                </p>
               )}
               {pushed ? null : (
                 <TextField

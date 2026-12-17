@@ -260,7 +260,7 @@ test.describe("Knowledge, computer", () => {
     await row.getByRole("button", { name: "More actions for Getting started (demo)" }).click();
     await page.getByRole("menuitem", { name: "Upload files" }).click();
     const dialog = page.getByRole("dialog", { name: "Upload to Getting started (demo)" });
-    await dialog.getByLabel("Files").setInputFiles([
+    await dialog.getByLabel("Files", { exact: true }).setInputFiles([
       // Its own text each run, so the file is saved again (the same text would be "unchanged").
       { name: "e2e-faq.md", mimeType: "text/markdown", buffer: Buffer.from(`# E2E FAQ\n\nThe e2e office opens at nine and closes at five, every working day of the week (run ${Date.now()}).\n`) },
       { name: "e2e-empty.txt", mimeType: "text/plain", buffer: Buffer.from("") },
@@ -286,8 +286,8 @@ test.describe("Knowledge, computer", () => {
 
       // Add one.
       await dialog.getByRole("button", { name: "Add an answer" }).click();
-      await expect(dialog.getByLabel("Question")).toBeFocused();
-      await dialog.getByLabel("Question").fill("When is the e2e office open?\nE2E opening hours");
+      await expect(dialog.getByLabel("Question", { exact: true })).toBeFocused();
+      await dialog.getByLabel("Question", { exact: true }).fill("When is the e2e office open?\nE2E opening hours");
       await dialog.getByLabel("Answer", { exact: true }).fill("From nine to five.");
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog.getByText("Saved.")).toBeVisible();
@@ -298,7 +298,7 @@ test.describe("Knowledge, computer", () => {
       await dialog.getByRole("button", { name: "Edit the answer to my tax code is wrong help" }).click();
       const mark = "A visitor's words: rewrite them as the team would ask.";
       await expect(dialog.getByText(mark, { exact: false })).toBeVisible();
-      await dialog.getByLabel("Question").fill("How do I correct my tax code?");
+      await dialog.getByLabel("Question", { exact: true }).fill("How do I correct my tax code?");
       await expect(dialog.getByText(mark, { exact: false })).toHaveCount(0);
       await expectScreenOk(page);
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -350,7 +350,7 @@ test.describe("Knowledge, computer", () => {
       // Reloading takes the other's wording and keeps this person's answer; then the save goes through.
       await dialog.getByRole("button", { name: "Reload and keep my changes" }).click();
       await expect(dialog.getByText("Reloaded as saved by the other person, with your changes kept.", { exact: false })).toBeVisible();
-      await expect(dialog.getByLabel("Question")).toHaveValue("When is the e2e desk open?\nE2E desk hours");
+      await expect(dialog.getByLabel("Question", { exact: true })).toHaveValue("When is the e2e desk open?\nE2E desk hours");
       await expect(dialog.getByLabel("Answer", { exact: true })).toHaveValue("From nine to one, Monday to Friday.");
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog.getByText("Saved.")).toBeVisible();

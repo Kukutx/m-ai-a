@@ -52,12 +52,11 @@
   "and 1 more": "e un altro",
   "answer": "risposta",
   "API (JSON)": "API (JSON)",
-  "They keep the credentials of another service, which the server then calls, and every visitor sees a feed's items.": "Conservano le credenziali di un altro servizio, che il server poi interroga, e gli elementi di un feed li vede ogni visitatore.",
   "API settings": "Impostazioni dell'API",
   "Ask whoever manages the server to allow it.": "Chiedi a chi gestisce il server di consentirlo.",
   "Ask whoever runs the site to renew or fix its certificate.": "Chiedi a chi gestisce il sito di rinnovare o correggere il certificato.",
   "Assistants use the copy read on {0}.": "Gli assistenti usano la copia letta il {0}.",
-  "At most 100 items are read, by rank.": "Si leggono al massimo 100 elementi, per posizione.",
+  "At most 100 items are read, by rank.": "Si leggono al massimo i primi 100 elementi per posizione.",
   "automatic update": "aggiornamento automatico",
   "Changes apply from the next sync; access applies at once.": "Le modifiche valgono dal prossimo aggiornamento; l'accesso vale subito.",
   "Changing who can read it applies to all stored documents immediately.": "Cambiare chi può leggerla vale subito per tutti i documenti salvati.",
@@ -262,7 +261,7 @@
   "the question is too long ({0} of {1} characters)": "la domanda è troppo lunga ({0} caratteri, massimo {1})",
   "The question lines are too long together ({0} of {1} characters): remove some.": "Le righe della domanda insieme sono troppo lunghe ({0} di {1} caratteri): rimuovine alcune.",
   "The response is not a list of items.": "La risposta non è un elenco di elementi.",
-  "API sources and feeds: only Owners and Admins can add or test them.": "Fonti API e feed: solo proprietari e amministratori possono aggiungerli o provarli.",
+  "API sources and feeds: only Owners and Admins can add, change or test them.": "Fonti API e feed: solo proprietari e amministratori possono aggiungerli, modificarli o provarli.",
   "The saved headers cannot be read: they were saved under another server key.": "Le intestazioni salvate non sono leggibili: sono state salvate con un'altra chiave del server.",
   "The secure connection failed: the certificate of the site is not valid.": "La connessione sicura non è riuscita: il certificato del sito non è valido.",
   "The server there answered with error {0}.": "Il server di destinazione ha risposto con l'errore {0}.",
@@ -350,6 +349,5 @@
   "Questions offered to visitors, never searched.": "Domande proposte ai visitatori, mai cercate.",
   "A JSON object of texts, sent with each request (GET). Stored encrypted and never shown again: to change them, write them all again.": "Un oggetto JSON di testi, inviato con ogni richiesta (GET). Le intestazioni vengono salvate cifrate e non vengono più mostrate: per cambiarle, scrivile di nuovo tutte.",
   "An item shows only while the assistant's sources answer it. A feed that fails or returns an empty list keeps its last items for 7 days.": "Un elemento si vede solo finché le fonti dell'assistente vi rispondono. Un feed che non risponde o restituisce un elenco vuoto conserva i suoi ultimi elementi per 7 giorni.",
-  "Word files as .docx. A scanned PDF needs text recognition (OCR) first.": "I file Word in formato .docx. Un PDF scansionato va prima passato al riconoscimento del testo (OCR).",
-  "Until then the answer is not offered as a suggested question.": "Fino ad allora la risposta non viene proposta come domanda suggerita."
+  "Word files as .docx. A scanned PDF needs text recognition (OCR) first.": "I file Word in formato .docx. Un PDF scansionato va prima passato al riconoscimento del testo (OCR)."
 }
