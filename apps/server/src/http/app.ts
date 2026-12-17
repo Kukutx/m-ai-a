@@ -36,6 +36,7 @@ import { publicRoutes } from "./routes/public.js";
 import { channelRoutes } from "./routes/channels.js";
 import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from "./routes/consoleSession.js";
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
+import { chatPageHostGate, chatPageRoutes } from "./chatPage.js";
 import { themedPage } from "./consolePage.js";
 import { pageTheme } from "../lib/consoleTheme.js";
 import { serveDir } from "./static.js";
@@ -148,6 +149,8 @@ export function createApp(s: Services): Hono<AppEnv> {
     c.header("X-Content-Type-Options", "nosniff");
     c.header("Referrer-Policy", "no-referrer");
   });
+  // The chat page's own host (CHAT_PAGE_URL) answers the page alone: nothing of the console or the API lives there.
+  app.use("*", chatPageHostGate(s.cfg));
 
   app.onError((err, c) => {
     const requestId = c.get("requestId");
@@ -233,6 +236,8 @@ export function createApp(s: Services): Hono<AppEnv> {
   app.use("/v1/admin/*", auditTrail(s));
 
   registerRoutes(app, s, widgets);
+  // A widget's chat as a page of its own (1.0.55), framable only on the chat page's host (chatPage.ts).
+  chatPageRoutes(app, s, widgets);
 
   if (s.cfg.SERVE_WIDGET) {
     const widgetDir = resolveWidgetDir(s.cfg.WIDGET_DIST_DIR);

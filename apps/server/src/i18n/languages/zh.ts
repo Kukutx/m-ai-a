@@ -16,6 +16,7 @@ export default {
       executor_lost: "回答已中断，请重试。",
     },
     paused: "助手暂时停用，请稍后再试。",
+    chatPageUnavailable: "此聊天不可用。",
     filesOnly: "我发送了这些文件，没有提问。请简要说明文件的内容，并问我需要什么帮助。",
     handoff: "已将你的请求转给人工客服，我们会尽快回复你。",
     handoffOriginal: "你的请求已转交给工作人员。以下是工作人员的留言（原文）：",

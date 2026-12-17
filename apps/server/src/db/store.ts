@@ -225,12 +225,14 @@ export interface WidgetRow {
   allowed_origins: string[];
   theme: Widget["theme"];
   default_locale: string | null;
-  features: Omit<Widget["features"], "voice" | "attachments" | "attachmentsToPerson" | "helpCenter" | "contactForm"> & {
+  features: Omit<Widget["features"], "voice" | "attachments" | "attachmentsToPerson" | "helpCenter" | "contactForm" | "chatPage"> & {
     voice?: boolean;
     attachments?: boolean;
     attachmentsToPerson?: boolean;
     helpCenter?: boolean;
     contactForm?: boolean;
+    /** 1.0.55; absent = off. */
+    chatPage?: boolean;
   };
   daily_token_budget: number | null;
   identity_secret: string;
@@ -466,6 +468,7 @@ export const toWidget = (r: WidgetRow, key: Buffer): Widget => ({
     attachmentsToPerson: r.features.attachmentsToPerson === true,
     helpCenter: r.features.helpCenter ?? false,
     contactForm: r.features.contactForm === true,
+    chatPage: r.features.chatPage === true,
   },
   dailyTokenBudget: r.daily_token_budget,
   access: r.access,

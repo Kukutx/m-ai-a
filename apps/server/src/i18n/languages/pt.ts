@@ -17,6 +17,7 @@ export default {
       executor_lost: "A resposta foi interrompida. Tente novamente.",
     },
     paused: "O assistente está em pausa por enquanto. Tente novamente mais tarde.",
+    chatPageUnavailable: "Este chat não está disponível.",
     filesOnly: "Enviei estes arquivos sem uma pergunta. Diga brevemente do que se trata e pergunte como pode ajudar.",
     handoff: "Encaminhei sua solicitação a um atendente. Responderemos o mais breve possível.",
     handoffOriginal: "Sua solicitação foi encaminhada à equipe. Esta é a mensagem dela, no idioma original:",

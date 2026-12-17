@@ -24,6 +24,13 @@ const EnvSchema = z.object({
   /** Public URL of this server, used in embed snippets and absolute links. */
   PUBLIC_BASE_URL: z.string().url().default("http://localhost:8787"),
   /**
+   * The chat page's own address (1.0.55): another host name that reaches this server, e.g. https://chat.example.com.
+   * Widgets with their chat page on are served there, their allowed websites may frame them, and that host answers
+   * nothing else. Unset: the chat page is at PUBLIC_BASE_URL and opens only directly, since no page of the console's
+   * host may be framed (ADR 0008).
+   */
+  CHAT_PAGE_URL: z.string().url().optional(),
+  /**
    * The installation's language for visitors: the seed's texts, new widgets and assistants in the console, and the
    * last fallback of every text instead of English. One of the languages both the widget and the server speak.
    */
@@ -434,6 +441,19 @@ export function checkConfig(cfg: Config, env: NodeJS.ProcessEnv = process.env): 
   if (!cfg.SMTP_URL && cfg.MAIL_FROM) errors.push("MAIL_FROM is set but SMTP_URL is not: set both to send console e-mails, or neither");
 
   if (set.TRUST_PROXY_HOPS && !cfg.TRUST_PROXY) warnings.push("TRUST_PROXY_HOPS is set but TRUST_PROXY is off, so X-Forwarded-For is not read");
+
+  if (cfg.CHAT_PAGE_URL) {
+    const page = new URL(cfg.CHAT_PAGE_URL);
+    if (page.protocol !== "https:" && page.protocol !== "http:") errors.push(`CHAT_PAGE_URL must be an http or https address, not ${cfg.CHAT_PAGE_URL}`);
+    else if (page.pathname !== "/" || page.search || page.hash || page.username || page.password) {
+      errors.push(`CHAT_PAGE_URL is the chat page host's address alone, e.g. https://chat.example.com, not ${cfg.CHAT_PAGE_URL}`);
+    } else if (page.hostname === new URL(cfg.PUBLIC_BASE_URL).hostname) {
+      // Cookies do not tell ports apart: the console's would reach a framed page on the same host name.
+      errors.push(`CHAT_PAGE_URL must have a host name of its own, not PUBLIC_BASE_URL's (${page.hostname}), so a framed chat page never shares the console's cookie`);
+    } else if (production && page.protocol === "http:") {
+      warnings.push(`CHAT_PAGE_URL uses http in production (${cfg.CHAT_PAGE_URL}): sites on https cannot frame it; use the https address`);
+    }
+  }
 
   if (production) {
     if (isLocalAddress(cfg.PUBLIC_BASE_URL)) {

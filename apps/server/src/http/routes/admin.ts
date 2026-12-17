@@ -132,6 +132,7 @@ import { actorName, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import type { WidgetCache } from "../middleware.js";
 import { publicSuffixWildcard } from "../../auth/origin.js";
+import { chatPageUrl } from "../chatPage.js";
 import { secretOriginChanged } from "../../lib/storedSecrets.js";
 import { assertChannelReady, connectionDeps, connectionsToUnregister, registerIfStale, unregisterAll } from "../../channels/store.js";
 import { hostingCountry } from "../../lib/vendor.js";
@@ -168,7 +169,14 @@ const wholeAddress = (c: Context<AppEnv>, type: SourceRow["type"]) => !readsWith
 
 const AttachSource = z.object({ sourceId: z.string().min(1).max(64), changeNote: z.string().trim().max(300).optional() });
 const CreatedWidget = z.object({ widget: Widget, identitySecret: z.string(), embedSnippet: z.string() });
-const Snippet = z.object({ html: z.string() });
+const Snippet = z.object({
+  html: z.string(),
+  /**
+   * The widget's chat page (1.0.55), null while it is off: its address, and whether the allowed websites may frame it
+   * (only with the server's chat page host, CHAT_PAGE_URL; else it opens directly only).
+   */
+  chatPage: z.object({ url: z.string(), framable: z.boolean() }).nullable(),
+});
 const UsageQuery = z.object({ days: z.coerce.number().int().min(1).max(90).default(7) });
 const AdminPage = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -496,11 +504,12 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       return c.json(toWidget(w, s.secretsKey));
     });
 
-  route(app, { method: "get", path: "/v1/admin/widgets/{id}/snippet", tag: A, summary: "Embed snippet for a widget", auth: "admin", response: { status: 200, schema: Snippet } },
+  route(app, { method: "get", path: "/v1/admin/widgets/{id}/snippet", tag: A, summary: "Embed snippet and chat page address for a widget", auth: "admin", response: { status: 200, schema: Snippet } },
     async (c) => {
       const w = await getWidget(sql, tid(c), param(c, "id"));
       if (!w) throw notFound("widget");
-      return c.json({ html: snippet(w.id) });
+      const page = w.features.chatPage === true && (w.kind ?? "website") === "website";
+      return c.json({ html: snippet(w.id), chatPage: page ? { url: chatPageUrl(s.cfg, w.id), framable: !!s.cfg.CHAT_PAGE_URL } : null });
     });
 
   route(app, {

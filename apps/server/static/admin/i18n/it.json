@@ -2954,6 +2954,12 @@
 "Quick reply “{0}” moved up.": "Risposta rapida «{0}» spostata su.",
 "Quick reply “{0}” moved down.": "Risposta rapida «{0}» spostata giù.",
 "Quick reply “{0}” deleted.": "Risposta rapida «{0}» eliminata.",
+"Chat page": "Pagina della chat",
+"The chat on a page of its own: for links, QR codes and apps.": "La chat in una pagina a sé: per link, codici QR e app.",
+"Anyone with its address can use it, as on your website. Your allowed websites can show it in a frame only when the server has an address of its own for chat pages.": "Chi ha il suo indirizzo può usarla, come sul tuo sito. I siti consentiti possono mostrarla in un riquadro solo se il server ha un indirizzo apposito per le pagine della chat.",
+"Address of the chat page:": "Indirizzo della pagina della chat:",
+"Your allowed websites can also show it in a frame.": "I siti consentiti possono anche mostrarla in un riquadro.",
+"It opens on its own only: to show it in a frame on your websites, ask whoever runs the server for an address for chat pages.": "Si apre solo da sola: per mostrarla in un riquadro sui tuoi siti, chiedi a chi gestisce il server un indirizzo per le pagine della chat.",
 ".": ".",
 "; ": "; "
 }

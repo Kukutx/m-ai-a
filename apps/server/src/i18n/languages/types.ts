@@ -15,6 +15,8 @@ export interface Messages {
   failed: Record<FailureCode, string>;
   /** run.cancelled of a question cut off by a pause of the widget (reason `widget_paused`): not a failure. */
   paused: string;
+  /** The chat page (1.0.55) of an unknown widget or one whose page is off, and the page's note when no chat came. */
+  chatPageUnavailable: string;
   /**
    * The question the model gets for files sent without words (1.0.50): the visitor's message stays empty, showing the
    * files alone, and the answer comes in the visitor's language.

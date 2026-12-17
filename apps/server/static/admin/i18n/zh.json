@@ -2954,6 +2954,12 @@
 "Quick reply “{0}” moved up.": "快捷回复“{0}”已上移。",
 "Quick reply “{0}” moved down.": "快捷回复“{0}”已下移。",
 "Quick reply “{0}” deleted.": "快捷回复“{0}”已删除。",
+"Chat page": "聊天页面",
+"The chat on a page of its own: for links, QR codes and apps.": "聊天单独成页：用于链接、二维码和应用。",
+"Anyone with its address can use it, as on your website. Your allowed websites can show it in a frame only when the server has an address of its own for chat pages.": "知道地址的人都能使用，和在您的网站上一样。只有当服务器为聊天页面设有单独的地址时，允许的网站才能在框架中显示它。",
+"Address of the chat page:": "聊天页面地址：",
+"Your allowed websites can also show it in a frame.": "允许的网站也可以在框架中显示它。",
+"It opens on its own only: to show it in a frame on your websites, ask whoever runs the server for an address for chat pages.": "它只能单独打开：如需在您的网站中以框架显示，请让服务器管理员为聊天页面设置单独的地址。",
 ".": "。",
 "; ": "；"
 }
