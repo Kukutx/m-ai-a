@@ -159,35 +159,90 @@ const DROP = [
 
 /** A form, or a block that ARIA marks as one (a feedback block written as `<div role="form">`). */
 const FORM = "form,[role=form]";
-/** What a form that is the page's layout leaves out: its fields, hidden ones too, with their texts (a button's, a list's options). */
-const FIELDS = "input,select,textarea,button,option,label";
+/** What a person fills in, picks or reads a result from: by tag, and by the ARIA roles that mean the same. */
+const CONTROLS = [
+  "input,select,textarea,button,output,meter,progress,datalist,[contenteditable]:not([contenteditable=false])",
+  ...["textbox", "searchbox", "combobox", "listbox", "spinbutton"].map((r) => `[role=${r}]`),
+].join(",");
+/**
+ * What a form that is the page's layout leaves out: its controls (hidden fields too) with their texts (a pre-filled
+ * box's, a list's options), their captions, and each `<fieldset>` that holds a control (its legend and choices, as in
+ * a rating block).
+ */
+const FIELDS = `${CONTROLS},label`;
 
 /**
  * A form that holds this share of the content's text or more is the page's layout, not a control. Measured on 293
  * pages of 159 public sites (fields aside, as leftOut counts): a form that wraps the whole page or its whole content
  * holds 99 to 100% of the text; the largest control, a contact form under the page's heading and introduction, 78%;
- * the others (feedback, contact) 42% at most.
+ * the others (cookie choices, feedback, contact) 31% at most.
  */
 const LAYOUT_SHARE_MIN = 0.9;
+/**
+ * A form that holds the content's first `<h1>` (chrome aside) and this share of its text or more is the page's layout,
+ * also with an unmarked footer or side text outside it. A small form around the first `<h1>` (a search box in a top
+ * bar, with the site's name) is not.
+ */
+const HEADING_SHARE_MIN = 0.5;
 
 /**
  * What is left out of `scope`: chrome (DROP) and forms. A form is a control (a search box, a sign-in, a contact or
  * feedback form) and goes whole, unless it is the page's layout, as on systems that wrap the whole page in one form:
- * it holds the content's heading (its first `<h1>`), the page's main landmark, or nearly all of its text (fields
- * aside). Such a form stays, and only its fields go. Each form is judged on its own, one inside another too.
+ * it holds the page's main landmark, nearly all of the content's text, or its first `<h1>` with half of its text
+ * (fields aside). Such a form stays, and only its fields go; so do the fields of a scope that lies inside a form (a
+ * `<main>` inside the page's form). Each form is judged on its own, one inside another too.
  */
 function leftOut(scope: HTMLElement, landmark: HTMLElement | null): HTMLElement[] {
   const chrome = selectInside(scope, DROP);
   const forms = selectInside(scope, FORM);
-  if (!forms.length) return chrome;
-  const fields = new Set(selectInside(scope, FIELDS));
-  const own = new Map(forms.map((form) => [form, 0]));
-  const text = readableLength(scope, new Set([...chrome, ...fields]), own);
-  const aroundHeading = ancestors(selectInside(scope, "h1")[0]);
-  const aroundLandmark = ancestors(landmark);
-  const opened = new Set(forms.filter((form) => aroundHeading.has(form) || aroundLandmark.has(form) || (text > 0 && own.get(form)! >= LAYOUT_SHARE_MIN * text)));
+  const inForm = insideForm(scope);
+  if (!forms.length && !inForm) return chrome;
+  const fields = formFields(scope);
+  const opened = new Set<HTMLElement>();
+  if (forms.length) {
+    const own = new Map(forms.map((form) => [form, 0]));
+    const text = readableLength(scope, new Set([...chrome, ...fields]), own);
+    const share = (form: HTMLElement) => (text > 0 ? own.get(form)! / text : 0);
+    const aroundHeading = ancestors(firstOutside(scope, "H1", new Set(chrome)));
+    const aroundLandmark = ancestors(landmark);
+    for (const form of forms) {
+      if (aroundLandmark.has(form) || share(form) >= LAYOUT_SHARE_MIN || (aroundHeading.has(form) && share(form) >= HEADING_SHARE_MIN)) opened.add(form);
+    }
+  }
   const gone = [...chrome, ...forms.filter((form) => !opened.has(form))];
-  return opened.size ? [...gone, ...fieldsIn(scope, opened, new Set(gone), fields)] : gone;
+  return opened.size || inForm ? [...gone, ...fieldsIn(scope, inForm, opened, new Set(gone), fields)] : gone;
+}
+
+/** Whether `el` lies inside a form (see FORM). */
+function insideForm(el: HTMLElement): boolean {
+  for (let p = el.parentNode; p; p = p.parentNode) if (p.tagName === "FORM" || p.getAttribute?.("role") === "form") return true;
+  return false;
+}
+
+/** The fields in `scope` (FIELDS), and each `<fieldset>` that holds a control: one walk up from each control at most. */
+function formFields(scope: HTMLElement): Set<HTMLElement> {
+  const fields = new Set(selectInside(scope, FIELDS));
+  const holding = new Set<HTMLElement>();
+  for (const control of selectInside(scope, CONTROLS)) {
+    for (let p = control.parentNode; p && p !== scope && !holding.has(p); p = p.parentNode) {
+      holding.add(p);
+      if (p.tagName === "FIELDSET") fields.add(p);
+    }
+  }
+  return fields;
+}
+
+/** The first element named `tag` in `scope`, in the page's order, outside the elements in `skip`: without recursion. */
+function firstOutside(scope: HTMLElement, tag: string, skip: Set<HTMLElement>): HTMLElement | null {
+  const stack: HTMLElement[] = [scope];
+  for (let el = stack.pop(); el; el = stack.pop()) {
+    if (el !== scope && el.tagName === tag) return el;
+    for (let i = el.childNodes.length - 1; i >= 0; i--) {
+      const child = el.childNodes[i]!;
+      if (child.nodeType === NodeType.ELEMENT_NODE && !skip.has(child as HTMLElement)) stack.push(child as HTMLElement);
+    }
+  }
+  return null;
 }
 
 /** The elements around `el`, up to the top. */
@@ -197,16 +252,19 @@ function ancestors(el: HTMLElement | null | undefined): Set<HTMLElement> {
   return all;
 }
 
-/** The fields inside the forms in `opened`, outside the elements in `gone`: one walk down `scope`, without recursion. */
-function fieldsIn(scope: HTMLElement, opened: Set<HTMLElement>, gone: Set<HTMLElement>, fields: Set<HTMLElement>): HTMLElement[] {
+/**
+ * The fields inside the forms in `opened`, or anywhere in `scope` when it lies inside a form, outside the elements in
+ * `gone`: one walk down `scope`, without recursion.
+ */
+function fieldsIn(scope: HTMLElement, inForm: boolean, opened: Set<HTMLElement>, gone: Set<HTMLElement>, fields: Set<HTMLElement>): HTMLElement[] {
   const found: HTMLElement[] = [];
-  const stack: [HTMLElement, boolean][] = [[scope, false]];
+  const stack: [HTMLElement, boolean][] = [[scope, inForm]];
   for (let next = stack.pop(); next; next = stack.pop()) {
-    const [el, inForm] = next;
+    const [el, within] = next;
     for (const child of el.childNodes) {
       if (child.nodeType !== NodeType.ELEMENT_NODE || gone.has(child as HTMLElement)) continue;
-      if (inForm && fields.has(child as HTMLElement)) found.push(child as HTMLElement);
-      else stack.push([child as HTMLElement, inForm || opened.has(child as HTMLElement)]);
+      if (within && fields.has(child as HTMLElement)) found.push(child as HTMLElement);
+      else stack.push([child as HTMLElement, within || opened.has(child as HTMLElement)]);
     }
   }
   return found;
