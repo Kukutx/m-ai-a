@@ -13,8 +13,7 @@ import { ModelError, type EmbeddingModel } from "../models/types.js";
 import { CHUNKER_VERSION, chunkText } from "./chunk.js";
 import { extractDocument, parseLlmsTxt, UnsupportedDocumentError } from "./extract.js";
 import { crawl, crawlScope, fetchRobots, hopAllowed, inScope, landedScope, normalizeUrl, RobotsUnreachable, robotsAllows } from "./crawl.js";
-import { openHeaders, type ApiPageRecord } from "./connectors/jsonApi.js";
-import type { SyncContext } from "./connectors/connector.js";
+import { API_READER_VERSION, bodyFieldsLabel, openHeaders, syncApi, type ApiPageRecord } from "./connectors/jsonApi.js";
 import { connectorOf } from "./connectors/registry.js";
 import { HTML_LIMITS_TEXT, parseSitemap } from "./html.js";
 import { blockedBy, conditionalHeaders, MAX_REDIRECTS, safeFetch, type FetchedDocument } from "./safeFetch.js";
@@ -838,8 +837,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     await acceptanceFailed(deps, tenantId, sourceId, run, "only api and sitemap sources refuse a shorter list", true);
     run = null;
   }
-  const kind = connectorOf(source.type);
-  if (kind.intake !== "read") {
+  if (connectorOf(source.type).intake !== "read") {
     await lease.write((tx) => setSourceStatus(tx, tenantId, sourceId, "succeeded"));
     return;
   }
@@ -894,8 +892,9 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
      */
     const pageErrors = new Map<string, SourceSyncError | null>();
     const startUrl = source.type === "website" ? normalizeUrl(source.url!) : null;
-    /** Kinds that read with validators: those of a complete read, for the next one. */
-    let validators: { key: string; pages: ApiPageRecord[] } | null = null;
+    /** api sources: the settings the read used, and its requests when it was complete. */
+    let apiKey: string | null = null;
+    let apiPages: ApiPageRecord[] | null = null;
     /** List sources: what the last syncs left (the measure of the list, a refused list). */
     const apiState = isListSource(source.type) ? (source.sync_state as ApiSyncState | null) : null;
     /** What the operator should know about this sync (the source's lastError, with the failed pages of crawled sources). */
@@ -1138,45 +1137,72 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
       }
     };
 
-    if (kind.fetch) {
-      // A kind on the connector interface: it reads, this sync stores, measures, removes and reports.
-      const ctx: SyncContext = {
-        sql: deps.sql,
-        log: deps.log,
-        tenantId,
+    if (source.type === "api") {
+      if (!source.config) throw new SyncFailure("the api source has no settings", { code: "settings_missing", params: {} });
+      const timeZone = await organizationTimeZone(deps.sql, tenantId, sourceId);
+      apiKey = apiStateKey(source, timeZone);
+      // Validators are used only while the stored documents are still the ones that read produced.
+      const state = apiState;
+      const known = state?.key === apiKey && state.pages && state.documents === (await documentsDigest(deps.sql, sourceId)) ? state.pages : undefined;
+      let storeFailures = 0;
+      const result = await syncApi(source.url!, { ...source.config, timeZone }, {
         allowPrivate: deps.allowPrivate,
-        ...(deps.secretsKey ? { secretsKey: deps.secretsKey } : {}),
-        ...(deps.apiPageDelayMs !== undefined ? { pageDelayMs: deps.apiPageDelayMs } : {}),
-        state: apiState,
+        headers: openHeaders(deps.secretsKey, source.secret_headers_enc, { kind: "source", id: sourceId, tenantId }, deps.log),
+        maxItems: source.max_pages,
+        known,
+        pageDelayMs: deps.apiPageDelayMs ?? 250,
         check: lease.check,
+        warn: (msg, err) => deps.log.warn({ sourceId, err: (err as Error).message }, `ingest: ${msg}`),
         store: async (doc) => {
-          await upsertDocument(deps, source, doc, lease.fence);
-          seen.add(doc.externalId);
+          lease.check();
+          try {
+            await upsertDocument(deps, source, doc, lease.fence);
+            seen.add(doc.externalId);
+          } catch (err) {
+            if (err instanceof SyncLeaseLost) throw err;
+            failures++;
+            storeFailures++;
+            kept.add(doc.externalId);
+            deps.log.warn({ sourceId, item: doc.externalId, err: (err as Error).message }, "ingest: api item failed");
+          }
         },
-        endsRead: (err) => err instanceof SyncLeaseLost,
-      };
-      const read = await kind.fetch(source, kind.plan ? await kind.plan(source, ctx) : undefined, ctx);
-      if (read.unchanged) {
+      });
+      if (result.unchanged) {
         lease.check();
         await lease.write(async (tx) => {
           // The list of the last complete sync again: nothing refused, nothing to accept.
-          if (kind.list) await saveRefusal(tx, sourceId, null);
-          if (run) await settleAcceptance(tx, tenantId, sourceId, run, { applied: false, reason: "not_needed", items: null, lastComplete: apiState?.goodItems ?? null }, 0);
+          await saveRefusal(tx, sourceId, null);
+          if (run) await settleAcceptance(tx, tenantId, sourceId, run, { applied: false, reason: "not_needed", items: null, lastComplete: state?.goodItems ?? null }, 0);
           await setSourceStatus(tx, tenantId, sourceId, "succeeded");
         });
         if (run) run.settled = true;
-        deps.log.info({ sourceId, requests: read.unchanged.requests }, `ingest: ${source.type} source unchanged (304 Not Modified)`);
+        deps.log.info({ sourceId, requests: result.pages?.length }, "ingest: api source unchanged (304 Not Modified)");
         await emitWebhook(deps.sql, tenantId, "source.synced", { sourceId, status: "succeeded", unchanged: true, failures: 0, skipped: 0 }).catch(() => {});
         return;
       }
-      validators = read.validators ?? null;
-      attempted += read.attempted;
-      failures += read.failures;
-      for (const id of read.kept) kept.add(id);
-      notes.push(...read.notes);
-      partialNotes.push(...read.partialNotes);
-      if (read.partial) keepAll = true;
-      if (read.list) await judgeList(read.list.items, read.partial, read.list.failed);
+      apiPages = result.pages;
+      attempted += result.items;
+      failures += result.failed.length + result.noBody.length;
+      for (const id of [...result.failed, ...result.noBody]) kept.add(id);
+      if (result.failed.length + storeFailures) notes.push(`${result.failed.length + storeFailures} item(s) failed`);
+      if (result.noBody.length) {
+        // Items without text keep their stored copy rather than becoming a bare title.
+        const note = `${result.noBody.length} item(s) have no text in ${bodyFieldsLabel(source.config)} and kept their stored copy`;
+        notes.push(note);
+        deps.log.warn({ sourceId, items: result.noBody.length, sample: result.noBody.slice(0, 5) }, `ingest: ${note}`);
+      }
+      if (result.pageError) {
+        // Items on the pages not read are unknown: prune nothing this time.
+        failures++;
+        keepAll = true;
+        notes.push(`could not read ${result.pageError}, so nothing was removed`);
+        deps.log.warn({ sourceId, err: result.pageError }, "ingest: api page failed");
+        // More items than the limit: the console says it in its language.
+        if (result.itemLimit) partialNotes.push({ code: "page_limit", params: { limit: source.max_pages } });
+      }
+      // Different items: one the API lists twice (pages that shifted while reading) counts once. A failed item or
+      // one without text leaves the read incomplete for an acceptance.
+      await judgeList(result.distinct, result.pageError, failures > 0);
     } else if (source.type === "website") {
       const typed = crawlScope(source.url!);
       // While robots.txt cannot be read, the site's rules are unknown and no page may be read (RFC 9309): the sync
@@ -1357,11 +1383,11 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         const good = prune ? { goodItems: listed.items, scope: apiScopeKey(source) } : previous;
         const refused = refusal ? { ...refusal, ...(await removable(tx, sourceId, keep)) } : null;
         // Validators for the next sync only after a complete, clean read whose documents are all stored.
-        await saveApiState(tx, sourceId, validators && prune && !failures ? validators : null, good, refused, partial);
+        await saveApiState(tx, sourceId, apiKey && apiPages && prune && !failures ? { key: apiKey, pages: apiPages } : null, good, refused, partial);
         if (run && mine && outcome) await auditAcceptance(tx, tenantId, sourceId, run.accept, { ...outcome, applied: outcome.applied && prune }, removed);
       } else await saveApiState(tx, sourceId, null, null, null, partial);
-      // Kinds that read items count their failed items among the notes; crawled pages that failed come first.
-      const note = (kind.unit === "items" ? notes : [...(failures ? [`${failures} page(s) failed`] : []), ...notes]).join("; ").slice(0, 1000) || null;
+      // api sources count their failed items among the notes; crawled pages that failed come first.
+      const note = (source.type === "api" ? notes : [...(failures ? [`${failures} page(s) failed`] : []), ...notes]).join("; ").slice(0, 1000) || null;
       await setSourceStatus(tx, tenantId, sourceId, "succeeded", note);
     });
     if (run) run.settled = true;
@@ -1619,6 +1645,13 @@ async function saveRefusal(tx: Tx, sourceId: string, refused: ApiSyncState["refu
     UPDATE knowledge_sources
     SET sync_state = NULLIF((coalesce(sync_state, '{}'::jsonb) - 'refused') || ${tx.json((refused ? { refused } : {}) as never)}::jsonb, '{}'::jsonb)
     WHERE id = ${sourceId}`;
+}
+
+/** Validators stay valid while the url, settings, item limit, headers, readers, chunker and time zone of event days are the same. */
+export function apiStateKey(source: SourceRow, timeZone: string | null): string {
+  const key = [API_READER_VERSION, PAGE_READER_VERSION, CHUNKER_VERSION, source.url, source.config, source.max_pages, source.secret_headers_enc ?? ""];
+  // Added only when set, so the validators of a source without one stay valid across the upgrade.
+  return sha256Hex(JSON.stringify(timeZone ? [...key, timeZone] : key));
 }
 
 /**

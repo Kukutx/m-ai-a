@@ -98,6 +98,8 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/playbooks",
   "GET /v1/admin/playbooks/{id}",
   "GET /v1/admin/readiness",
+  // The kinds of knowledge source and the schemas of their settings: no visitor text, no secret.
+  "GET /v1/admin/source-kinds",
   "GET /v1/admin/sources",
   "GET /v1/admin/sources/{id}",
   "GET /v1/admin/sources/{id}/answers",

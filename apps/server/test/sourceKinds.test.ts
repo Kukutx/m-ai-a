@@ -13,13 +13,15 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTenant, insertAdminKey, isPushedSource, readsWithHeaders, type SourceRow } from "../src/db/store.js";
+import { createTenant, getSource, insertAdminKey, isPushedSource, readsWithHeaders, type SourceRow } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import { issueDetail } from "../src/http/define.js";
 import type { Services } from "../src/http/env.js";
 import { isListSource } from "../src/knowledge/apiSyncState.js";
 import { apiConnector } from "../src/knowledge/connectors/api.js";
+import type { SyncContext } from "../src/knowledge/connectors/connector.js";
 import { openHeaders } from "../src/knowledge/connectors/jsonApi.js";
+import { documentsDigest } from "../src/knowledge/ingest.js";
 import { connectorOf, sourceKinds } from "../src/knowledge/connectors/registry.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -117,11 +119,43 @@ describe.skipIf(!DB)("the kinds of source through the admin API (postgres)", () 
     expect(r.status, r.text).toBe(status);
     return r.body;
   };
+  let failing = false;
+  const ITEMS = [1, 2, 3].map((id) => ({ id, name: `Item ${id}`, text: `Text of item number ${id}, long enough to index.` }));
+  /** A sync's context around the api connector: documents "stored" in a list, item `failId` refused, a lost lease as `ends`. */
+  const context = (state: SyncContext["state"], failId: string | null = null, ends = false) => {
+    const stored: string[] = [];
+    let checks = 0;
+    const ctx: SyncContext = {
+      sql,
+      log: createLogger("silent"),
+      tenantId,
+      allowPrivate: true,
+      secretsKey: s.secretsKey,
+      pageDelayMs: 0,
+      state,
+      check: () => void checks++,
+      store: async (doc) => {
+        if (doc.externalId === failId) throw ends ? new Error("lease lost") : new Error("could not store");
+        stored.push(doc.externalId);
+      },
+      endsRead: (err) => ends && (err as Error).message === "lease lost",
+    };
+    return { ctx, stored, checks: () => checks };
+  };
   /** The 400 details the protocol gave before 1.0.55, when it checked an api source's `config` itself. */
   const protocolDetails = (config: unknown) => z.object({ config: ApiSourceConfig }).safeParse({ config }).error!.issues.map(issueDetail);
 
   beforeAll(async () => {
-    site = createServer((_rq, rs) => rs.writeHead(200, { "content-type": "application/json" }).end("[]"));
+    site = createServer((rq, rs) => {
+      const u = new URL(rq.url ?? "/", "http://x");
+      if (u.pathname !== "/items") return rs.writeHead(200, { "content-type": "application/json" }).end("[]");
+      // Two items a page, three in all; page 2 fails while `failing`, and every page has its validator.
+      const page = Number(u.searchParams.get("page") ?? "1");
+      if (page === 2 && failing) return rs.writeHead(500).end("busy");
+      const etag = `"p${page}"`;
+      if (rq.headers["if-none-match"] === etag) return rs.writeHead(304, { etag }).end();
+      rs.writeHead(200, { "content-type": "application/json", etag }).end(JSON.stringify({ data: ITEMS.slice((page - 1) * 2, page * 2) }));
+    });
     await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
     sql = createSql(DB!, 5);
@@ -224,5 +258,57 @@ describe.skipIf(!DB)("the kinds of source through the admin API (postgres)", () 
     expect((await admin("PUT", `/sources/${of("answers").id}/documents`, doc, 400)).error.message).toMatch(/PUT \/answers/);
     expect((await admin("PUT", `/sources/${of("website").id}/documents`, doc, 400)).error.message).toMatch(/only be pushed to manual sources/);
     expect((await admin("POST", `/sources/${of("api").id}/files`, undefined, 400)).error.message).toMatch(/only be added to manual sources/);
+  });
+
+  it("reads an api source through its connector as the sync's own branch does", async () => {
+    const config = { itemsPath: "data", fields: { id: "id", title: "name", body: "text" }, pagination: { type: "page", size: 2 } };
+    const made = await admin("POST", "/sources", { name: "Paged", type: "api", url: `${base}/items`, config }, 201);
+    const source = (await getSource(sql, tenantId, made.id))!;
+    const api = apiConnector;
+
+    // A complete read: every item stored, its list measured, the validators kept for the next read.
+    failing = false;
+    let run = context(null);
+    const plan = await api.plan!(source, run.ctx);
+    const read = await api.fetch!(source, plan, run.ctx);
+    expect(run.stored).toEqual(["1", "2", "3"]);
+    expect(run.checks()).toBeGreaterThan(0);
+    expect(read).toMatchObject({ attempted: 3, failures: 0, kept: [], partial: null, notes: [], partialNotes: [], list: { items: 3, failed: false } });
+    expect(read.validators!.key).toBe(plan.key);
+    expect(read.validators!.pages.map((p) => p.etag)).toEqual(['"p1"', '"p2"']);
+
+    // The same validators while the documents are as that read left them: nothing changed, nothing stored.
+    const state = { key: plan.key, pages: read.validators!.pages, documents: await documentsDigest(sql, source.id) };
+    run = context(state);
+    const again = await api.fetch!(source, await api.plan!(source, run.ctx), run.ctx);
+    expect(again.unchanged).toEqual({ requests: 2 });
+    expect(run.stored).toEqual([]);
+    // Other documents since: the validators no longer count.
+    run = context({ ...state, documents: "other" });
+    expect((await api.plan!(source, run.ctx)).known).toBeUndefined();
+
+    // An item that could not be stored is kept as it was and makes the read incomplete for an acceptance.
+    run = context(null, "2");
+    const oneFailed = await api.fetch!(source, await api.plan!(source, run.ctx), run.ctx);
+    expect(run.stored).toEqual(["1", "3"]);
+    expect(oneFailed).toMatchObject({ attempted: 3, failures: 1, kept: ["2"], partial: null, notes: ["1 item(s) failed"], list: { items: 3, failed: true } });
+
+    // A lost lease ends the read.
+    run = context(null, "2", true);
+    await expect(api.fetch!(source, await api.plan!(source, run.ctx), run.ctx)).rejects.toThrow("lease lost");
+
+    // A page that fails: read in part, nothing to remove, said once; no validators of a read in part.
+    failing = true;
+    run = context(null);
+    const partial = await api.fetch!(source, await api.plan!(source, run.ctx), run.ctx);
+    expect(run.stored).toEqual(["1", "2"]);
+    expect(partial.partial).toMatch(/page 2|HTTP 500|500/);
+    expect(partial).toMatchObject({ attempted: 2, failures: 1, kept: [], partialNotes: [], list: { items: 2, failed: true }, validators: null });
+    expect(partial.notes).toEqual([`could not read ${partial.partial}, so nothing was removed`]);
+    failing = false;
+
+    // No settings: the sync fails with its code before any request.
+    run = context(null);
+    await expect(api.plan!({ ...source, config: null }, run.ctx)).rejects.toMatchObject({ syncError: { code: "settings_missing" } });
   });
 });

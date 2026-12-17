@@ -1,13 +1,13 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, safely, savedMeanwhile, technicalDetails, accessChooser, showHint, helpLine, formActions, ask } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, safely, savedMeanwhile, secretInput, technicalDetails, accessChooser, showHint, helpLine, formActions, ask } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
 import { answersDialog } from "./answers.js";
 import { outboundProblem } from "./webhooks.js";
 
 export async function knowledge(main) {
-  const list = await api("GET", "/sources");
+  const [list] = await Promise.all([api("GET", "/sources"), loadKinds()]);
   // Edit reads the item as saved now, not as this page read it: a save made meanwhile shows in the form, and after
   // Cancel the advice «close this window and open it again» shows it. Deleted meanwhile, it says so and the list is
   // drawn again.
@@ -44,7 +44,7 @@ export async function knowledge(main) {
                     "td",
                     { "data-label": tx("Source") },
                     h("strong", { dir: "auto", text: s.name }),
-                    h("div", { class: "muted small" }, s.url ? address(`${SOURCE_TYPES[s.type] ?? s.type}: ${s.url}`) : (SOURCE_TYPES[s.type] ?? s.type)),
+                    h("div", { class: "muted small" }, s.url ? address(`${typeName(s.type)}: ${s.url}`) : typeName(s.type)),
                     s.syncIntervalHours ? h("div", { class: "muted small", text: plural(s.syncIntervalHours, tx("Re-syncs every hour"), tx("Re-syncs every {0} hours", s.syncIntervalHours)) }) : null,
                     readsWithHeaders(s) && !canEditApi() ? h("div", { class: "muted small", text: tx("Only the Owner and Admin roles can change it.") }) : null,
                     (s.config ?? s.feed)?.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
@@ -562,14 +562,26 @@ async function searchTester() {
   );
 }
 
+/** The kinds of source as the server describes them (GET /v1/admin/source-kinds), read once per page load. */
+let kinds = [];
+let kindsRequest = null;
+const loadKinds = () =>
+  (kindsRequest ??= api("GET", "/source-kinds").then(
+    (k) => (kinds = k),
+    (err) => {
+      kindsRequest = null;
+      throw err;
+    },
+  ));
+const kindOf = (type) => kinds.find((k) => k.type === type) ?? null;
 /** Sources filled from the console or the API, never crawled. */
-const isPushed = (s) => s.type === "manual" || s.type === "answers";
+const isPushed = (s) => (kindOf(s.type)?.intake ?? "read") !== "read";
 /** Adding, changing, syncing and deleting knowledge needs knowledge:write; read-only roles only look. */
 const canEdit = () => allowed("knowledge:write");
 /** API sources keep credentials and the server calls them: adding, changing and testing one needs config:write (sync and delete do not). */
 const canEditApi = () => allowed("config:write");
 /** Sources the server reads with stored request headers: API sources and feeds of suggested questions (same roles). */
-const readsWithHeaders = (s) => s.type === "api" || s.type === "suggestions";
+const readsWithHeaders = (s) => !!kindOf(s.type)?.credentials;
 const SOURCE_STATUS = { idle: tx("ready"), queued: tx("queued"), running: tx("updating"), succeeded: tx("up to date"), failed: tx("update failed") };
 const SOURCE_TYPES = {
   website: tx("Website (follow links)"),
@@ -580,6 +592,10 @@ const SOURCE_TYPES = {
   manual: tx("Manual / API push"),
   answers: tx("Verified answers"),
 };
+/** A kind's name: the console's own words where it has them, else the server's (a kind this console has no code for). */
+const typeName = (type) => SOURCE_TYPES[type] ?? (kindOf(type) ? tx(kindOf(type).title) : type);
+/** The longest interval a kind's sources may be read at, in hours; null: no limit beyond the list's. */
+const maxHoursOf = (type) => kindOf(type)?.schedule?.maxHours ?? null;
 const DESCRIPTION_HINT = () => tx("In a few words: it helps search pick the right source.");
 /** What a source holds, in the admin's words (empty = none). */
 const descriptionInput = (value) =>
@@ -589,7 +605,7 @@ function sourceForm(done) {
   const f = {
     name: h("input", { name: "name", required: true, maxlength: 200, placeholder: tx("Help center") }),
     description: descriptionInput(null),
-    type: h("select", { name: "type" }, Object.entries(SOURCE_TYPES).map(([value, text]) => h("option", { value, text, disabled: readsWithHeaders({ type: value }) && !canEditApi() }))),
+    type: h("select", { name: "type" }, kinds.map((k) => h("option", { value: k.type, text: typeName(k.type), disabled: k.credentials && !canEditApi() }))),
     url: h("input", { name: "url", type: "url", maxlength: 2048, placeholder: "https://example.com/help/" }),
     maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: "200" }),
     // New sites refresh daily, as the manual recommends; Sync now stays available.
@@ -614,6 +630,8 @@ function sourceForm(done) {
   if (apiNote) f.type.setAttribute("aria-describedby", apiNote.id);
   const apiBox = apiSettings(null, () => f.url.value.trim());
   const feedBox = feedSettings(null, () => f.url.value.trim());
+  // Kinds with settings this console has no form of its own for: drawn from their schema.
+  const schemaBoxes = new Map(kinds.filter((k) => k.config && k.type !== "api").map((k) => [k.type, schemaSettings(k, null)]));
   const access = accessChooser(["public"], tx("Who can read it"));
   const accessField = access.el;
   const descriptionField = field(tx("Description"), f.description, DESCRIPTION_HINT());
@@ -625,29 +643,34 @@ function sourceForm(done) {
   };
   // Crawl settings only for crawled sources.
   const showType = () => {
+    const kind = kindOf(f.type.value);
     const pushed = isPushed({ type: f.type.value });
     const isApi = f.type.value === "api";
     const isFeed = f.type.value === "suggestions";
-    for (const el of [urlField, pagesField, syncField]) el.hidden = pushed;
+    const schemaBox = schemaBoxes.get(f.type.value) ?? null;
+    urlField.hidden = !kind?.address;
+    for (const el of [pagesField, syncField]) el.hidden = pushed;
     // A feed's items are public suggestions: no access tags, and no description for search.
     accessField.hidden = isFeed;
     descriptionField.hidden = isFeed;
-    f.url.required = !pushed;
+    f.url.required = !!kind?.address;
     f.url.placeholder = isApi ? "https://example.com/api/v1/news" : isFeed ? "https://example.com/api/content-feed/v1/ricerche_popolari" : "https://example.com/help/";
     // The start page and how a site is crawled: only for crawled sites.
-    showHint(urlField, !isApi && !isFeed);
-    pagesField.firstChild.textContent = isApi || isFeed ? tx("Max items") : tx("Max pages");
+    showHint(urlField, !isApi && !isFeed && !schemaBox);
+    pagesField.firstChild.textContent = kind?.unit === "items" ? tx("Max items") : tx("Max pages");
     // At most 100 items of a feed are read: the top of the list.
     f.maxPages.max = isFeed ? 100 : 5000;
     if (isFeed && Number(f.maxPages.value) > 100) f.maxPages.value = "100";
-    // A feed read weekly would lose its items between reads: daily instead.
-    const sync = isFeed && Number(f.sync.value) > FEED_MAX_SYNC_HOURS ? 24 : Number(f.sync.value);
-    f.sync.replaceChildren(...syncOptions(sync, isFeed));
+    // A feed read weekly would lose its items between reads: daily instead (a kind's longest interval, its default then).
+    const maxHours = maxHoursOf(f.type.value);
+    const sync = maxHours && Number(f.sync.value) > maxHours ? (kind?.schedule?.defaultHours ?? 24) : Number(f.sync.value);
+    f.sync.replaceChildren(...syncOptions(sync, maxHours));
     f.sync.value = String(sync);
     apiBox.show(isApi);
     feedBox.show(isFeed);
-    typeHint.textContent = PUSHED_HINTS[f.type.value] ?? "";
-    typeHint.hidden = !pushed && !isApi && !isFeed;
+    for (const [type, box] of schemaBoxes) box.show(type === f.type.value);
+    typeHint.textContent = PUSHED_HINTS[f.type.value] ?? (schemaBox && kind ? tx(kind.description) : "");
+    typeHint.hidden = !pushed && !isApi && !isFeed && !schemaBox;
   };
   f.type.addEventListener("change", showType);
   showType();
@@ -657,18 +680,19 @@ function sourceForm(done) {
       onsubmit: (e) =>
         busySubmit(e, async () => {
           const pushed = isPushed({ type: f.type.value });
+          const schemaBox = schemaBoxes.get(f.type.value);
           msg.replaceChildren();
           try {
             const created = await api("POST", "/sources", {
               name: f.name.value.trim(),
               description: f.description.value.trim() || null,
               type: f.type.value,
-              url: pushed ? null : f.url.value.trim(),
+              url: kindOf(f.type.value)?.address ? f.url.value.trim() : null,
               // A feed's items are for everyone (the chooser is hidden).
               access: f.type.value === "suggestions" ? ["public"] : access.tags(),
               maxPages: Number(f.maxPages.value),
               syncIntervalHours: pushed ? null : Number(f.sync.value) || null,
-              ...(f.type.value === "api" ? { config: apiBox.value() } : {}),
+              ...(f.type.value === "api" ? { config: apiBox.value() } : schemaBox ? { config: schemaBox.value() } : {}),
               ...(f.type.value === "suggestions" ? { feed: feedBox.value() } : {}),
             });
             dlg.close();
@@ -687,6 +711,7 @@ function sourceForm(done) {
     urlField,
     apiBox.el,
     feedBox.el,
+    ...[...schemaBoxes.values()].map((b) => b.el),
     h("div", { class: "two" }, accessField, pagesField),
     syncField,
     msg,
@@ -697,16 +722,17 @@ function sourceForm(done) {
 }
 
 const SYNC_OPTIONS = [[0, tx("Only when I click Sync")], [6, tx("Every 6 hours")], [24, tx("Daily")], [168, tx("Weekly")]];
-/** A feed's items show for 7 days after a read: the server wants it read again a day before (144 hours at most). */
-const FEED_MAX_SYNC_HOURS = 144;
-/** The choices of Keep in sync, the current one included; a feed is never read weekly. */
-function syncOptions(current, feed) {
-  const offered = feed ? SYNC_OPTIONS.filter(([v]) => v <= FEED_MAX_SYNC_HOURS) : SYNC_OPTIONS;
+/**
+ * The choices of Keep in sync, the current one included, up to the kind's longest interval (`maxHours`: a feed's items
+ * show for 7 days after a read, so the server wants it read again a day before, 144 hours at most: never weekly).
+ */
+function syncOptions(current, maxHours) {
+  const offered = maxHours ? SYNC_OPTIONS.filter(([v]) => v <= maxHours) : SYNC_OPTIONS;
   const opts = offered.some(([v]) => v === (current ?? 0)) ? offered : [...offered, [current, plural(current, tx("Every hour"), tx("Every {0} hours", current))]];
   return opts.map(([v, t]) => h("option", { value: String(v), text: t }));
 }
-function syncSelect(current, feed = false) {
-  const sel = h("select", { name: "syncIntervalHours" }, syncOptions(current, feed));
+function syncSelect(current, maxHours = null) {
+  const sel = h("select", { name: "syncIntervalHours" }, syncOptions(current, maxHours));
   sel.value = String(current ?? 0);
   return sel;
 }
@@ -717,7 +743,7 @@ function sourceEdit(s) {
     description: descriptionInput(s.description),
     url: h("input", { name: "url", type: "url", maxlength: 2048, value: s.url ?? "" }),
     maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: String(s.maxPages) }),
-    sync: syncSelect(s.syncIntervalHours, s.type === "suggestions"),
+    sync: syncSelect(s.syncIntervalHours, maxHoursOf(s.type)),
   };
   // A feed's items are public suggestions: no access to choose.
   const access = s.type === "suggestions" ? null : accessChooser(s.access, tx("Who can read it"));
@@ -725,7 +751,9 @@ function sourceEdit(s) {
   // The revision the page read: a save over a newer one is asked about first (see savedMeanwhile).
   const rev = { revision: s.revision };
   const crawled = !isPushed(s);
-  const apiBox = s.type === "api" ? apiSettings(s, () => f.url.value.trim()) : s.type === "suggestions" ? feedSettings(s, () => f.url.value.trim()) : null;
+  const kind = kindOf(s.type);
+  const apiBox =
+    s.type === "api" ? apiSettings(s, () => f.url.value.trim()) : s.type === "suggestions" ? feedSettings(s, () => f.url.value.trim()) : kind?.config ? schemaSettings(kind, s) : null;
   apiBox?.show(true);
   const form = h(
     "form",
@@ -735,7 +763,8 @@ function sourceEdit(s) {
           msg.replaceChildren();
           try {
             const body = { name: f.name.value.trim(), description: f.description.value.trim() || null, access: access ? access.tags() : s.access };
-            if (crawled) Object.assign(body, { url: f.url.value.trim(), maxPages: Number(f.maxPages.value), syncIntervalHours: Number(f.sync.value) || null });
+            if (crawled) Object.assign(body, { maxPages: Number(f.maxPages.value), syncIntervalHours: Number(f.sync.value) || null });
+            if (kind?.address) body.url = f.url.value.trim();
             if (apiBox) body[s.type === "suggestions" ? "feed" : "config"] = apiBox.value();
             if (!(await savedMeanwhile("PATCH", `/sources/${s.id}`, body, rev, { ask: tx("Someone else saved this source meanwhile. Replace their version with yours? To see their changes, close this window and open the source again."), notSaved: tx("Not saved. To see their changes, close this window and open the source again.") }, msg))) return;
             dlg.close();
@@ -748,10 +777,10 @@ function sourceEdit(s) {
     field(tx("Name"), f.name),
     // A feed's items are public suggestions: no description for search, no access tags.
     s.type === "suggestions" ? null : field(tx("Description"), f.description, DESCRIPTION_HINT()),
-    crawled ? field(tx("URL"), f.url) : null,
+    kind?.address ? field(tx("URL"), f.url) : null,
     apiBox?.el,
     access ? h("div", {}, access.el, h("p", { class: "muted small", style: "margin:4px 0 0", text: tx("A change applies to every stored document at once.") })) : null,
-    crawled ? h("div", { class: "two" }, field(apiBox ? tx("Max items") : tx("Max pages"), f.maxPages), field(tx("Keep in sync"), f.sync)) : null,
+    crawled ? h("div", { class: "two" }, field(kind?.unit === "items" ? tx("Max items") : tx("Max pages"), f.maxPages), field(tx("Keep in sync"), f.sync)) : null,
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
@@ -791,6 +820,96 @@ function apiReadProblem(code, status, seconds) {
     default:
       return null;
   }
+}
+
+/** A field's name in words, for a schema that gives it no title: `titleColumn` → "Title column". */
+const wordsOf = (name) => {
+  const w = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
+  return w.charAt(0).toUpperCase() + w.slice(1);
+};
+
+/**
+ * Settings of a kind this console has no form of its own for, drawn from the JSON Schema of its settings
+ * (GET /v1/admin/source-kinds): text and addresses, numbers, choices, yes or no, lists (one item a line), groups of
+ * them, and anything else as JSON. A field's label is its schema title (else its name in words) and its hint its
+ * description, in the console's language where the catalog has them. A write-only field (a credential) is never
+ * shown back: left empty, the saved one stays. Each input is named `config.<path>`, as the server's 400 names it.
+ */
+export function schemaSettings(kind, s) {
+  const saved = s?.config ?? {};
+  const rows = [];
+  /** Each field's input, whether its schema requires it, and how its value is read (undefined: left out). */
+  const inputs = [];
+  const draw = (schema, path, value) => {
+    for (const [name, prop] of Object.entries(schema.properties ?? {})) {
+      const at = [...path, name];
+      const type = Array.isArray(prop.type) ? prop.type.find((t) => t !== "null") : prop.type;
+      const label = tx(prop.title ?? wordsOf(name));
+      const hint = prop.description ? tx(prop.description) : undefined;
+      const required = (schema.required ?? []).includes(name);
+      const current = value?.[name] ?? (s ? undefined : prop.default);
+      if (type === "object" && prop.properties && !prop.writeOnly) {
+        rows.push(h("p", { class: "small", style: "margin:12px 0 4px", text: label }));
+        draw(prop, at, current);
+        continue;
+      }
+      const attrs = { name: `config.${at.join(".")}` };
+      let input;
+      let read;
+      if (prop.writeOnly) {
+        // Never shown back: on a saved source, left empty it keeps what is stored.
+        const keep = s ? tx("Leave empty to keep what is stored.") : "";
+        input = type === "string" ? secretInput({ ...attrs, placeholder: keep }) : h("textarea", { ...attrs, class: "mono", rows: 2, value: "", placeholder: keep || "{ }" });
+        read = () => (input.value.trim() ? (type === "string" ? input.value : parseJson(input.value, input)) : undefined);
+      } else if (Array.isArray(prop.enum)) {
+        input = h("select", attrs, [...(required ? [] : [h("option", { value: "", text: "" })]), ...prop.enum.map((v) => h("option", { value: String(v), text: String(v) }))]);
+        input.value = current === undefined ? "" : String(current);
+        read = () => (input.value === "" ? undefined : (prop.enum.find((v) => String(v) === input.value) ?? input.value));
+      } else if (type === "boolean") {
+        input = h("input", { ...attrs, type: "checkbox", checked: current === true });
+        read = () => input.checked;
+      } else if (type === "integer" || type === "number") {
+        input = h("input", { ...attrs, type: "number", step: type === "integer" ? 1 : "any", value: current ?? "", ...(prop.minimum !== undefined ? { min: prop.minimum } : {}), ...(prop.maximum !== undefined ? { max: prop.maximum } : {}) });
+        read = () => (input.value === "" ? undefined : Number(input.value));
+      } else if (type === "array" && prop.items?.type === "string") {
+        input = h("textarea", { ...attrs, rows: 3, value: Array.isArray(current) ? current.join("\n") : "" });
+        read = () => {
+          const lines = input.value.split("\n").map((l) => l.trim()).filter(Boolean);
+          return lines.length ? lines : undefined;
+        };
+      } else if (type === "string") {
+        input = h("input", { ...attrs, ...(prop.format === "uri" ? { type: "url" } : {}), ...(prop.maxLength ? { maxlength: prop.maxLength } : {}), value: current ?? "" });
+        read = () => (input.value.trim() ? input.value.trim() : undefined);
+      } else {
+        input = h("textarea", { ...attrs, class: "mono", rows: 3, value: current === undefined ? "" : JSON.stringify(current, null, 2) });
+        read = () => (input.value.trim() ? parseJson(input.value, input) : undefined);
+      }
+      inputs.push({ path: at, input, read, required: required && !prop.writeOnly && type !== "boolean" });
+      rows.push(field(label, input, hint));
+    }
+  };
+  draw(kind.config?.schema ?? {}, [], saved);
+  const el = h("div", {}, ...rows);
+  return {
+    el,
+    /** The settings as the kind takes them: fields left empty are left out. */
+    value() {
+      const out = {};
+      for (const { path, read } of inputs) {
+        const v = read();
+        if (v === undefined) continue;
+        let at = out;
+        for (const k of path.slice(0, -1)) at = at[k] ??= {};
+        at[path.at(-1)] = v;
+      }
+      return out;
+    },
+    /** Shown (and its required fields enforced) only for its kind. */
+    show(on) {
+      el.hidden = !on;
+      for (const { input, required } of inputs) input.required = on && required;
+    },
+  };
 }
 
 /**

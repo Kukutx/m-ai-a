@@ -1,6 +1,6 @@
 /**
- * Every kind of knowledge source, by type. The kinds not moved onto the connector interface yet (no `fetch`) are read
- * by ingest.ts's own branches; their entries say what the rest of the server asks about them.
+ * Every kind of knowledge source, by type. Their syncs still run ingest.ts's own branches (an api source's too, until
+ * ingest.ts reads the kinds that have `fetch` through them); the entries say what the rest of the server asks about them.
  */
 import { z } from "zod";
 import type { SourceKindInfo, SourceType } from "@m-ai-a/protocol";

@@ -971,6 +971,7 @@
 "Steps": "步骤",
 "Stopped by a guardrail: {0}{1}": "被防护规则拦截：{0}{1}",
 "Store it in your backend only. It signs the user tokens that tell the assistant who is signed in. Never put it in browser code.": "只存放在你的后端。它用来签名用户令牌，告诉助手当前登录的是谁。绝不要放进浏览器代码。",
+"Leave empty to keep what is stored.": "留空则保留已保存的内容。",
 "Stored. Leave empty to keep it.": "已保存。留空则保持不变。",
 "Style": "样式",
 "Subject id": "访客 ID",

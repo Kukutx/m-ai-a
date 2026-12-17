@@ -971,6 +971,7 @@
 "Steps": "Passaggi",
 "Stopped by a guardrail: {0}{1}": "Fermata da una protezione: {0}{1}",
 "Store it in your backend only. It signs the user tokens that tell the assistant who is signed in. Never put it in browser code.": "Conservalo solo nel tuo backend. Firma i token utente che dicono all'assistente chi ha effettuato l'accesso. Non inserirlo mai nel codice eseguito dal browser.",
+"Leave empty to keep what is stored.": "Lascia vuoto per mantenere quello salvato.",
 "Stored. Leave empty to keep it.": "Salvato. Lascia vuoto per mantenerlo.",
 "Style": "Stile",
 "Subject id": "ID del visitatore",

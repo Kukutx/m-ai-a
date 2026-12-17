@@ -1,22 +1,14 @@
 /**
  * `api` sources: a JSON REST API read on a schedule, each item a document (jsonApi.ts reads it). Its list is
- * measured against the last complete sync, and its request headers are kept sealed.
+ * measured against the last complete sync, and its request headers are kept sealed. Until ingest.ts reads every kind
+ * that has `fetch` through its connector, an api source's sync still runs ingest.ts's own branch, which this one
+ * mirrors (sourceKinds.test.ts holds it to the same results).
  */
 import { ApiSourceConfig, type ApiSourceSettings } from "@m-ai-a/protocol";
-import type { SourceRow } from "../../db/store.js";
-import { sha256Hex } from "../../lib/crypto.js";
-import { CHUNKER_VERSION } from "../chunk.js";
-import { documentsDigest, organizationTimeZone, PAGE_READER_VERSION } from "../ingest.js";
+import { apiStateKey, documentsDigest, organizationTimeZone } from "../ingest.js";
 import { SyncFailure } from "../syncErrors.js";
 import type { SourceConnector, SourceRead } from "./connector.js";
-import { API_READER_VERSION, bodyFieldsLabel, openHeaders, sealHeaders, storedSettings, syncApi, type ApiPageRecord } from "./jsonApi.js";
-
-/** Validators stay valid while the url, settings, item limit, headers, readers, chunker and time zone of event days are the same. */
-function apiStateKey(source: SourceRow, timeZone: string | null): string {
-  const key = [API_READER_VERSION, PAGE_READER_VERSION, CHUNKER_VERSION, source.url, source.config, source.max_pages, source.secret_headers_enc ?? ""];
-  // Added only when set, so the validators of a source without one stay valid across the upgrade.
-  return sha256Hex(JSON.stringify(timeZone ? [...key, timeZone] : key));
-}
+import { bodyFieldsLabel, openHeaders, sealHeaders, storedSettings, syncApi, type ApiPageRecord } from "./jsonApi.js";
 
 interface ApiPlan {
   /** The organization's time zone for event days that carry none. */
