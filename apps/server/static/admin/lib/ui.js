@@ -3,7 +3,8 @@
 import { LANG, LANGS, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
-import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, splitQuestion } from "./words.js";
+import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
+import { route } from "./nav.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -357,9 +358,9 @@ const FIELD_LABELS = () => ({
   mcpServerIds: tx("MCP servers"),
   playbookIds: tx("Playbooks"),
 });
-/** How many items a list names that no longer exist (`details[].missing`), and their names as one text. */
+/** How many items a list names that no longer exist (`details[].missing`), and their names as one text, each in quotes. */
 const gone = (d) => (Array.isArray(d.missing) ? d.missing.length : 0);
-const goneNames = (d) => new Intl.ListFormat(LANG, { type: "conjunction" }).format(d.names ?? d.missing ?? []);
+const goneNames = (d) => (gone(d) === 1 ? (d.names ?? d.missing)[0] : nameList(d.names ?? d.missing, LANG, (n) => tx("“{0}”", n)));
 /** Items a list names that were deleted meanwhile (1.0.52): per reason, the text for one item and for several. */
 const GONE = {
   unknown_source: [(n) => tx("The source “{0}” was deleted. Untick it and save again.", n), (n) => tx("These sources were deleted: {0}. Untick them and save again.", n)],
@@ -989,19 +990,60 @@ export async function savedMeanwhile(method, path, body, base, texts, msg) {
  */
 export function showError(what) {
   const id = `dlg-msg-${++dialogMessages}`;
-  const body = what instanceof Error ? errorNotice(what) : h("p", { class: "notice error pre", text: what });
+  const deleted = what instanceof DeletedMeanwhile;
+  const body = deleted ? h("p", { class: "notice pre", text: what.message }) : what instanceof Error ? errorNotice(what) : h("p", { class: "notice error pre", text: what });
   body.id = id;
   // A refusal by a rule (the last owner, an owner-only action, a clash) is not a failure: its title and a plain notice
-  // say so, and the Close in the title bar is the only button.
+  // say so, and the Close in the title bar is the only button. Nor is an item someone else deleted meanwhile.
   const refused = what instanceof ApiError && (what.status === 403 || what.status === 409);
   if (refused) body.classList.remove("error");
   const dlg = modal(
-    refused ? tx("This cannot be done") : tx("Something went wrong"),
-    h("div", {}, body, refused ? null : h("div", { class: "row end" }, h("button", { class: "btn", type: "button", text: tx("Close"), onclick: () => dlg.close() }))),
+    deleted ? tx("No longer available") : refused ? tx("This cannot be done") : tx("Something went wrong"),
+    h("div", {}, body, refused || deleted ? null : h("div", { class: "row end" }, h("button", { class: "btn", type: "button", text: tx("Close"), onclick: () => dlg.close() }))),
   );
   dlg.setAttribute("aria-describedby", id);
   dlg.classList.add("narrow", "shown-error");
+  // The page is drawn again without the item once the notice is read, unless the person went to another page meanwhile.
+  const page = location.hash;
+  if (deleted) dlg.addEventListener("close", () => location.hash === page && route());
   return dlg;
+}
+
+/**
+ * An item someone else deleted after the page listed it: the read a button makes before its dialog (Edit, Tools; see
+ * opener) answers 404. Not a failure: showError says it in a plain notice, its message naming the item and its kind,
+ * and draws the page again when the notice closes, so the item's row goes.
+ */
+export class DeletedMeanwhile extends Error {}
+
+/**
+ * Reads one item for its dialog: a 404 (deleted meanwhile) throws DeletedMeanwhile with `gone`, the sentence naming it.
+ * A site (a widget, a channel) also answers 404 to a person limited to some sites once it is no longer one of theirs
+ * (server: http/siteScope.ts). Its reads give `hidden`, which says both, for a person limited to some sites now: asked
+ * again, as their sites may have changed since the page loaded.
+ */
+export async function readItem(path, gone, hidden) {
+  try {
+    return await api("GET", path);
+  } catch (err) {
+    if (!(err instanceof ApiError && err.status === 404 && err.code === "not_found")) throw err;
+    throw new DeletedMeanwhile(hidden && (await someSitesOnly()) ? hidden : gone);
+  }
+}
+/** Whether the person signed in is limited to some sites; not known (no answer), the words that say both. */
+const someSitesOnly = () => api("GET", "/me").then((me) => !!me?.widgetScope, () => true);
+
+/**
+ * Deletes one item of a list. One already gone (404 not_found: most likely deleted meanwhile) is done as well: the page
+ * is drawn again without it, as after any delete. Any other failure is thrown, so the page says so.
+ */
+export async function deleteItem(path) {
+  try {
+    return await api("DELETE", path);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404 && err.code === "not_found") return null;
+    throw err;
+  }
 }
 
 const working = new WeakSet();
@@ -1044,7 +1086,8 @@ export function busySubmit(event, action) {
 
 /**
  * Wraps an async click handler: the clicked button is busy while it runs (see busy), and a failure
- * is shown to the person instead of being lost.
+ * is shown to the person instead of being lost. The handler does not call busy() on that button itself: it would find
+ * it busy, and do nothing.
  */
 export const safely = (handler) => async (event) => {
   const button = event?.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;

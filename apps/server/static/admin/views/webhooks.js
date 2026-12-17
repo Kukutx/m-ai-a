@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ webhooks
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, errorNotice, field, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, field, fmtDate, guardUnsaved, h, headRow, markField, modal, readOnly, safely, technicalDetails, helpLine, formActions } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { secretBox } from "./widgets.js";
 
@@ -117,7 +117,7 @@ export async function webhooks(main) {
                           text: tx("Delete"),
                           onclick: safely(async () => {
                             if (!(await confirmAction(tx("Delete this webhook?"), tx("Delete")))) return;
-                            await api("DELETE", `/webhooks/${w.id}`);
+                            await deleteItem(`/webhooks/${w.id}`);
                             route();
                           }),
                         })
