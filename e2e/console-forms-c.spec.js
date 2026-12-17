@@ -179,9 +179,10 @@ test("Knowledge: a row keeps its main action and «⋯» on a narrower screen, a
     const id = await source(page, made, { name: broken, type: "website", url: "https://forms-c-broken.invalid/", syncIntervalHours: null });
     await expect.poll(async () => (await (await page.request.get(`/v1/admin/sources/${id}`, { headers: auth() })).json()).status, { timeout: 30_000 }).toBe("failed");
     await signIn(page);
+    // The page opened from the menu at the desktop's width (on a narrow screen the menu folds away), then made narrower.
+    await openPage(page, "knowledge");
     for (const width of [1024, 768]) {
       await page.setViewportSize({ width, height: 1024 });
-      await openPage(page, "knowledge");
       const actions = shownPage(page).locator("tr", { hasText: name }).locator("td.row");
       // Only the main action (Edit, for one who may) and «⋯» show; the wide set is not shown, so Tab does not reach it.
       await expect(actions.locator(".btn:visible")).toHaveCount(2);
@@ -322,8 +323,9 @@ test("Conversations: a long channel name takes two lines at most and shows whole
     const { run } = await call("POST", `/v1/conversations/${conv.id}/runs`, { content: "Opening hours?" }, token);
     await expect.poll(async () => (await call("GET", `/v1/runs/${run.id}`, undefined, token)).status, { timeout: 30_000 }).not.toMatch(/^(queued|running)$/);
     await signIn(page);
-    await page.setViewportSize({ width: 768, height: 1024 });
+    // Opened from the menu at the desktop's width (on a narrow screen the menu folds away), then made narrower.
     await openPage(page, "conversations");
+    await page.setViewportSize({ width: 768, height: 1024 });
     const name = shownPage(page).locator("td span[title]", { hasText: "Help desk of the example website" }).first();
     await expect(name).toBeVisible({ timeout: 15_000 });
     // The whole name (the site's, then its assistant's) on hover.
