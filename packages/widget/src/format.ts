@@ -38,9 +38,9 @@ export const maskedData = (t: Strings, text: string) => text.replace(/\[(?:email
 
 /** In how long, in words of `lang` («tra 42 secondi», «in 2 minutes»); null where the browser cannot say it. */
 export function retryWhen(lang: string, seconds: number): string | null {
-  const [n, unit]: [number, Intl.RelativeTimeFormatUnit] = seconds < 100 ? [seconds, "second"] : seconds < 6000 ? [Math.ceil(seconds / 60), "minute"] : [Math.ceil(seconds / 3600), "hour"];
+  const unit = seconds < 100 ? 1 : seconds < 6000 ? 60 : 3600;
   try {
-    return new Intl.RelativeTimeFormat(lang, { numeric: "always" }).format(n, unit);
+    return new Intl.RelativeTimeFormat(lang).format(Math.ceil(seconds / unit), unit < 60 ? "second" : unit < 3600 ? "minute" : "hour");
   } catch {
     return null;
   }

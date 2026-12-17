@@ -471,15 +471,6 @@ export class Client {
     return changed;
   }
 
-  /**
-   * The tag this browser's anonymous visitor had before 1.0.55, when the server named them by the browser's id itself
-   * (`anon:<id>`; now a tag of it): the same visitor, whose state is kept when their session comes in the new form.
-   */
-  private before(): string | null {
-    const id = this.get("anon");
-    return id && "a" + hash(`anon:${id}`);
-  }
-
   /** The state kept in the browser is a signed-in user's ("u…") or a refused visitor's ("r…"); see own. */
   private signedOrRefused(): boolean {
     return /^[ur]/.test(this.get("who") ?? "");
@@ -499,7 +490,10 @@ export class Client {
     const who = refused ?? (s.subject.kind === "user" ? "u" : "a") + hash(s.subject.id);
     const was = this.get("who");
     if (s.subject.kind === "user") this.set("anon", null);
-    if (was && was !== who && !(!refused && s.subject.kind === "anonymous" && was === this.before())) {
+    // Before 1.0.55 the server named an anonymous visitor by the browser's id itself (`anon:<id>`, now a tag of it): the
+    // same visitor, whose state stays when their session comes in the new form.
+    const id = this.get("anon");
+    if (was && was !== who && !(!refused && id && was === "a" + hash(`anon:${id}`))) {
       for (const k of OWN) this.set(k, null);
       this.onIdentity?.(!this.me);
     }
@@ -700,10 +694,8 @@ export class Client {
       this.set("session", null);
       this.onSignInRequired?.();
     }
-    // Seconds, or a date (RFC 9110), by the server's clock.
-    const ra = res.headers.get("retry-after")?.trim() ?? "";
-    const wait = /^\d+$/.test(ra) ? Number(ra) : ra ? (Date.parse(ra) - this.now()) / 1000 : NaN;
-    return new ApiError(res.status, code, message, Number.isFinite(wait) && wait > 0 ? Math.ceil(wait) : null, res.headers.get("x-request-id"), details);
+    const ra = Number(res.headers.get("retry-after"));
+    return new ApiError(res.status, code, message, Number.isFinite(ra) && ra > 0 ? ra : null, res.headers.get("x-request-id"), details);
   }
 
   /** The visitor read the privacy notice of this version: recorded on the conversation (see PrivacyAck). */

@@ -228,14 +228,11 @@ describe("too many requests", () => {
     expect(errorText(it_, await limited({}), "it")).toBe(it_.errorRateLimited);
   });
 
-  it("a wait in minutes or hours reads so; a date in Retry-After counts too", async () => {
+  it("a wait in minutes or hours reads so", async () => {
     expect(retryWhen("it", 99)).toBe("tra 99 secondi");
     expect(retryWhen("it", 150)).toBe("tra 3 minuti");
     expect(retryWhen("en", 3600)).toBe("in 60 minutes");
     expect(retryWhen("en", 86_400)).toBe("in 24 hours");
-    const err = await limited({ "retry-after": new Date(Date.now() + 120_000).toUTCString() });
-    expect(err.retryAfter).toBeGreaterThanOrEqual(119);
-    expect(err.retryAfter).toBeLessThanOrEqual(121);
     expect((await limited({ "retry-after": "soon" })).retryAfter).toBeNull();
   });
 });

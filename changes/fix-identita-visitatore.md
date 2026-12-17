@@ -9,6 +9,6 @@
 
 ### Fixes
 
-- **Too many requests says when to try again.** After «too many messages» the widget says, in the visitor's language, when they can try again («Puoi riprovare tra 42 secondi», «in 2 minutes»), from the server's `Retry-After` (seconds or a date), instead of «wait a moment».
+- **Too many requests says when to try again.** After «too many messages» the widget says, in the visitor's language, when they can try again («Puoi riprovare tra 42 secondi», «in 2 minutes»), from the server's `Retry-After`, instead of «wait a moment».
 - **A session refused in one tab stays in the others.** When the server refuses a tab's session (expired, say), the tab drops only that session; the one the other tabs of the browser share is kept, so they start no new one.
 - **The answer stream reads every line end and closes when it stops.** Lines ending with a lone CR, as the event-stream format allows, are read; a stream the widget stops reading (an answer ended, a stop, an error) closes its connection at once instead of when the server ends it.
