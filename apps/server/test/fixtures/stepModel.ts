@@ -20,12 +20,21 @@ export class StepModel implements ChatModel {
   calls = 0;
   /** What each call was given (the tests read what the model saw). */
   readonly seen: ChatRequest[] = [];
+  /** Set by a test: each call waits for it before answering. */
+  gate: Promise<void> | null = null;
+  /** Calls waiting at the gate. */
+  atGate = 0;
   available() {
     return true;
   }
   async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
     this.calls++;
     this.seen.push(req);
+    if (this.gate) {
+      this.atGate++;
+      await this.gate;
+      this.atGate--;
+    }
     const plan = (/steps: (.*)$/.exec(req.question)?.[1] ?? "").split("|").map((s) => s.trim()).filter(Boolean);
     const lastUser = req.messages.map((m) => m.role).lastIndexOf("user");
     const step = req.messages.slice(lastUser).filter((m) => m.role === "assistant" && m.toolCalls?.length).length;

@@ -393,6 +393,32 @@ describe.skipIf(!DB)("a question that waits holds nothing (postgres)", () => {
     }
   });
 
+  it("a run deleted after it went on counts each token once: those before the question when it parked, the rest at its end", async () => {
+    const ledger = async () =>
+      (await sql<{ i: number; o: number }[]>`SELECT coalesce(sum(input_tokens), 0)::int AS i, coalesce(sum(output_tokens), 0)::int AS o FROM usage_ledger WHERE tenant_id = ${tenantId}`)[0]!;
+    const before = { ...(await ledger()), model: model.calls, fast: fast.calls };
+    const { token, conv, runId } = await ask(widgets.shop!, "Please cancel it. steps: cancel_order");
+    await until(() => parked(runId), "parked");
+    let open!: () => void;
+    model.gate = new Promise<void>((r) => (open = r));
+    try {
+      await json(req("POST", `/v1/runs/${runId}/tool-results`, { token, body: { callId: await callIdOf(runId), approved: true } }), 204);
+      // Gone on: the action is done and the model's next step waits; the visitor deletes the conversation meanwhile.
+      await until(async () => model.atGate > 0, "the next step");
+      expect((await req("DELETE", `/v1/conversations/${conv}`, { token })).status).toBe(204);
+    } finally {
+      model.gate = null;
+      open();
+    }
+    await until(async () => s.executor.activeCount === 0, "the run's end");
+    expect((await sql`SELECT 1 FROM runs WHERE id = ${runId}`).length).toBe(0);
+    const after = await ledger();
+    const calls = { model: model.calls - before.model, fast: fast.calls - before.fast };
+    expect(calls.model).toBe(2);
+    // Stub tokens: 10 in and 5 out per model call, 2 and 1 per helper call.
+    expect({ i: after.i - before.i, o: after.o - before.o }).toEqual({ i: 10 * calls.model + 2 * calls.fast, o: 5 * calls.model + calls.fast });
+  });
+
   it("what is parked holds the conversation as the model saw it: masked when the assistant masks personal data", async () => {
     const email = "mario.rossi@example.com";
     const { token, runId } = await ask(widgets.masked!, `I am ${email}, please cancel it. steps: cancel_order`);
