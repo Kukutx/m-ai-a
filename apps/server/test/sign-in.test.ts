@@ -889,6 +889,28 @@ describe.skipIf(!DB)("password sign-in (postgres)", () => {
       expect((await t.auth("/auth/password-link/check", { token: second.token }, { ip: ip() })).status).toBe(200);
     });
 
+    it("lists whose link still works, and until when, never the link itself", async () => {
+      const u = await t.user("editor");
+      const other = await t.user("viewer");
+      const listed = async (id: string) => ((await t.admin("GET", "/users")).body as any[]).find((x) => x.id === id);
+      expect((await listed(u.id)).passwordLink).toBeNull();
+      const made = await t.admin("POST", `/users/${u.id}/password-link`, { purpose: "invite", send: false });
+      secrets.add(made.body.url);
+      expect((await listed(u.id)).passwordLink).toEqual({ purpose: "invite", expiresAt: made.body.expiresAt });
+      expect(JSON.stringify(await listed(u.id))).not.toContain("token");
+      // Someone else's row says nothing of it.
+      expect((await listed(other.id)).passwordLink).toBeNull();
+      // A reset replaces it; used or expired, there is none.
+      const reset = await t.admin("POST", `/users/${u.id}/password-link`, { purpose: "reset", send: false });
+      secrets.add(reset.body.url);
+      expect((await listed(u.id)).passwordLink).toEqual({ purpose: "reset", expiresAt: reset.body.expiresAt });
+      await t.sql`UPDATE console_password_links SET expires_at = now() - interval '1 second' WHERE user_id = ${u.id}`;
+      expect((await listed(u.id)).passwordLink).toBeNull();
+      const again = await issueLink(t.sql, u.id, "invite", "test");
+      expect((await t.auth("/auth/password-link", { token: again.token, password: PW }, { ip: ip() })).status).toBe(200);
+      expect((await listed(u.id)).passwordLink).toBeNull();
+    });
+
     it("ends older links, and refuses expired ones", async () => {
       const u = await t.user("editor");
       await t.admin("POST", `/users/${u.id}/password-link`, { purpose: "invite", send: false });

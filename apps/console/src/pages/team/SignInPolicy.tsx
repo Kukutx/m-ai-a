@@ -1,11 +1,12 @@
 /**
- * The organization's sign-in policy (1.0.54): Standard, Strict or the Owner's own rules, never looser than the server's
- * (GET and PUT /v1/admin/settings/sign-in-policy). Everyone reads the rules; Owners change them. People without
- * two-step verification set it up at their next sign-in, so nobody is locked out.
+ * The organization's sign-in policy (1.0.54), on the Team page under Passwords: Standard, Strict or the Owner's own
+ * rules, never looser than the server's (GET and PUT /v1/admin/settings/sign-in-policy). Everyone who sees the page
+ * reads the rules; Owners change them. People without two-step verification set it up at their next sign-in, so nobody
+ * is locked out.
  */
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { SignInPolicyInput, SignInPolicyView, SignInRules } from "@m-ai-a/protocol";
+import type { Me, SignInPolicyInput, SignInPolicyView, SignInRules } from "@m-ai-a/protocol";
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
 import { FieldDescription, FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
@@ -15,7 +16,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle } from "lucide-react";
 import { api, ApiError } from "../../session/api";
-import { useQueryKey, useSession } from "../../session/session";
+import { useQueryKey } from "../../session/session";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { FactList } from "../../shell/FactList";
 import { Section } from "../../shell/Section";
@@ -62,7 +63,7 @@ function useRefusal() {
   };
 }
 
-export function SignInPolicySection() {
+export function SignInPolicyCard({ me }: { me: Pick<Me, "role"> }) {
   const { t } = useI18n();
   const key = useQueryKey();
   const view = useQuery({
@@ -75,16 +76,14 @@ export function SignInPolicySection() {
   if (view.isError) return view.error instanceof ApiError && view.error.status === 404 ? null : <ErrorNotice error={view.error} retry={() => void view.refetch()} />;
   return (
     <Section title={t("Sign-in policy")} description={t("How people sign in to this organization's console. The rules never go below what this server requires.")}>
-      <Policy view={view.data} />
+      <Policy view={view.data} owner={me.role === "owner"} />
     </Section>
   );
 }
 
-function Policy({ view }: { view: SignInPolicyView }) {
+function Policy({ view, owner }: { view: SignInPolicyView; owner: boolean }) {
   const { t, plural } = useI18n();
-  const { state } = useSession();
   const text = useRulesText();
-  const owner = state.status === "signed-in" && state.me.role === "owner";
   const p = view.policy;
   const names: Record<string, string> = { standard: t("Standard"), strict: t("Strict"), custom: t("Custom"), platform: t("Fixed by the provider") };
   const [editing, setEditing] = React.useState(false);

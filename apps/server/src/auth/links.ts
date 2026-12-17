@@ -29,6 +29,15 @@ export async function issueLink(tx: Tx, userId: string, purpose: LinkPurpose, cr
   return { token, expiresAt: r!.expires_at };
 }
 
+/** The links that still work (unused, unexpired), by person: what the team list shows, never the token. */
+export async function openLinks(sql: Tx, userIds: string[]): Promise<Map<string, { purpose: LinkPurpose; expiresAt: string }>> {
+  if (!userIds.length) return new Map();
+  const rows = await sql<{ user_id: string; purpose: LinkPurpose; expires_at: Date }[]>`
+    SELECT user_id, purpose, expires_at FROM console_password_links
+    WHERE user_id IN ${sql(userIds)} AND used_at IS NULL AND expires_at > now()`;
+  return new Map(rows.map((r) => [r.user_id, { purpose: r.purpose, expiresAt: r.expires_at.toISOString() }]));
+}
+
 export interface LinkRow {
   purpose: LinkPurpose;
   expires_at: Date;
