@@ -5,6 +5,7 @@
  */
 import { ErrorCode, type ClientToolDef, type PageContext } from "@m-ai-a/protocol";
 import { claimAttachments } from "../attachments/attachments.js";
+import { tokenCeilingReached } from "../platform/tokenCeiling.js";
 import { getAssistant, insertMessage, toMessage, touchConversation, type AssistantRow, type ConversationRow, type MessageRow, type RunRow, type WidgetRow } from "../db/store.js";
 import type { Services } from "../http/env.js";
 import { ApiError, conflictBecause, notFound, widgetPaused } from "../lib/errors.js";
@@ -99,8 +100,8 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
   if (!s.executor.accepting) throw refusedRun("draining");
 
   await s.limiter.hit(`run:sub:${p.limits.subject}`, s.cfg.RATE_LIMIT_RUNS_PER_MINUTE, 60);
-  // Past the daily token budget, answers come from the extractive mode, which uses no tokens.
-  const extractiveOnly = await budgetUsedUp(s, widget.tenant_id, widget.id, widget.daily_token_budget);
+  // Past the daily token budget, or the organization's daily token ceiling, answers come from the extractive mode, which uses no tokens.
+  const extractiveOnly = (await budgetUsedUp(s, widget.tenant_id, widget.id, widget.daily_token_budget)) || !!(await tokenCeilingReached(sql, widget.tenant_id));
 
   const assistant = await getAssistant(sql, widget.tenant_id, widget.assistant_id);
   if (!assistant) throw notFound("assistant");

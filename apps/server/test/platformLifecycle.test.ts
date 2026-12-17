@@ -13,7 +13,9 @@ import { runDueDeletions, sendDueRecoveries } from "../src/platform/lifecycleJob
 import { ensurePlatformOrganization } from "../src/platform/organization.js";
 import { approveRecovery } from "../src/platform/recovery.js";
 import { tokenCeilingReached } from "../src/platform/tokenCeiling.js";
-import { consoleApp, type ConsoleApp } from "./fixtures/consoleApp.js";
+import type { DeletionHooks } from "../src/platform/tenants.js";
+import { installDemoGallery } from "../src/templates/gallery.js";
+import { consoleApp, ORIGIN, type ConsoleApp } from "./fixtures/consoleApp.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const PLATFORM = "platform-token-0123456789abcdefghijklmnop";
@@ -165,6 +167,28 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       // The platform log keeps the schedule and the deletion, which the job carried out.
       expect(await platformLog(id)).toEqual(expect.arrayContaining(["tenant.deletion-schedule by system:platform operator", "tenant.delete by system:scheduled job"]));
     });
+
+    it("runs the given hooks in the deleting transaction: a failure after the rows went keeps the organization for the next round", async () => {
+      const { id } = await organisation("Comune di esempio M");
+      await platform("PATCH", `/tenants/${id}`, { status: "suspended" });
+      await platform("DELETE", `/tenants/${id}`, { confirmName: "Comune di esempio M", reason: "Contract ended" });
+      await t.sql`UPDATE tenants SET deletion_scheduled_for = now() - interval '1 second' WHERE id = ${id}`;
+      const seen: string[] = [];
+      const refuse = async () => {
+        throw new Error("certificate refused");
+      };
+      expect(await runDueDeletions(t.s, { beforeDelete: async (_tx, row) => void seen.push(`before ${row.name}`), afterDelete: refuse })).toBe(0);
+      expect((await platform("GET", `/tenants/${id}`)).body).toMatchObject({ status: "suspended", deletion: { reason: "Contract ended" } });
+      expect(await platformLog(id)).not.toContain("tenant.delete by system:scheduled job");
+      // After the rows went, in the same transaction: nothing of the organization is left to see.
+      const afterDelete: DeletionHooks["afterDelete"] = async (tx, row) => {
+        const n = await tx`SELECT 1 FROM tenants WHERE id = ${row.id} UNION ALL SELECT 1 FROM console_users WHERE tenant_id = ${row.id}`;
+        seen.push(`after ${n.length}`);
+      };
+      expect(await runDueDeletions(t.s, { afterDelete })).toBe(1);
+      expect(seen).toEqual(["before Comune di esempio M", "after 0"]);
+      expect(await platformLog(id)).toContain("tenant.delete by system:scheduled job");
+    });
   });
 
   describe("the platform organization", () => {
@@ -217,6 +241,42 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       expect(await tokenCeilingReached(t.sql, id)).toEqual({ ceiling: 1000, used: 1000 });
       // The platform's 30-day figure reads every token read as input, the cache's included.
       expect((await platform("GET", `/tenants/${id}`)).body.usage).toMatchObject({ inputTokens: 400 + 200 + 100 + 5000, outputTokens: 300 });
+    });
+
+    it("turns the organization's answers into quotes once reached, whichever site used the tokens", async () => {
+      const sites = await installDemoGallery({ sql: t.sql, log: t.s.log, embeddings: null, allowPrivate: false }, t.tenantId, {
+        allowedOrigins: [ORIGIN],
+        secretKey: "test-secret-key-0123456789abcdefghijkl",
+      });
+      const post = async (path: string, body: unknown, bearer?: string) =>
+        (await (
+          await t.app.request(path, {
+            method: "POST",
+            headers: { origin: ORIGIN, "content-type": "application/json", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+            body: JSON.stringify(body),
+          })
+        ).json()) as any;
+      /** A visitor's question on the first site; how its answer was made ("budget": quotes because of a limit). */
+      const ask = async (visitor: string) => {
+        const { token } = await post("/v1/sessions", { widgetId: sites[0]!.widgetId, anonymousId: visitor });
+        const conv = await post("/v1/conversations", {}, token);
+        const { run } = await post(`/v1/conversations/${conv.id}/runs`, { content: "How do I return an order?" }, token);
+        for (let i = 0; i < 200; i++) {
+          const [r] = await t.sql<{ finished: boolean; extractive: string | null }[]>`
+            SELECT finished_at IS NOT NULL AS finished, timings->>'extractive' AS extractive FROM runs WHERE id = ${run.id}`;
+          if (r?.finished) return r.extractive;
+          await new Promise((ok) => setTimeout(ok, 25));
+        }
+        throw new Error("the run did not end");
+      };
+      await platform("PUT", `/tenants/${t.tenantId}/token-ceiling`, { dailyTokenCeiling: 1000 });
+      expect(await ask("ceiling-visitor-before-0001")).not.toBe("budget");
+      // Another site of the same organization used the day's tokens.
+      await recordUsage(t.sql, [{ tenantId: t.tenantId, widgetId: sites[1]!.widgetId, source: "answer", unit: "input", quantity: 1000 }]);
+      expect(await ask("ceiling-visitor-after-00001")).toBe("budget");
+      // Removed, the organization's answers come from the model again.
+      await platform("PUT", `/tenants/${t.tenantId}/token-ceiling`, { dailyTokenCeiling: null });
+      expect(await ask("ceiling-visitor-removed-001")).not.toBe("budget");
     });
   });
 
@@ -307,9 +367,10 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       }
       await t.sql`UPDATE tenants SET local_passwords = false WHERE id = ${id}`;
       expect((await start()).body.error.details).toMatchObject({ reason: "passwords_off" });
-      // The customer's own credentials never open the platform API.
+      // The customer's own credentials never open the platform API: only the provider's operators use it.
       const r = await t.app.request(`/v1/platform/tenants/${id}/recoveries`, { headers: { authorization: `Bearer ${owner.token}` } });
-      expect(r.status).toBe(401);
+      expect(r.status).toBe(403);
+      expect(((await r.json()) as { error: { details: unknown } }).error.details).toMatchObject({ reason: "platform_operator" });
     });
   });
 });

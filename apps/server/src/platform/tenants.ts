@@ -211,12 +211,19 @@ const LOOSE_TABLES = ["jobs", "job_turns"] as const;
 
 export type DeleteResult = "deleted" | "not_found" | "active" | "not_due";
 
+/** Work in the deleting transaction: before the tenant's rows go (a log entry that outlives it), and after (a check). */
+export interface DeletionHooks {
+  beforeDelete?: (tx: Tx, t: { id: string; name: string }) => Promise<unknown>;
+  /** After the rows went, before the commit: a throw undoes the whole deletion. */
+  afterDelete?: (tx: Tx, t: { id: string; name: string }) => Promise<unknown>;
+}
+
 /**
  * Delete a tenant and everything it owns. The tenant must be suspended first. With `due`, only once its scheduled
- * deletion time has passed (`not_due` otherwise: none scheduled, cancelled meanwhile, or not yet), and `beforeDelete`
- * runs in the same transaction first (the platform log's entry, which outlives the tenant).
+ * deletion time has passed (`not_due` otherwise: none scheduled, cancelled meanwhile, or not yet). The hooks run in the
+ * same transaction.
  */
-export async function deleteTenant(sql: Sql, id: string, o: { due?: boolean; beforeDelete?: (tx: Tx, t: { id: string; name: string }) => Promise<unknown> } = {}): Promise<DeleteResult> {
+export async function deleteTenant(sql: Sql, id: string, o: { due?: boolean } & DeletionHooks = {}): Promise<DeleteResult> {
   try {
     return await deleteTenantOnce(sql, id, o);
   } catch (err) {
@@ -227,7 +234,7 @@ export async function deleteTenant(sql: Sql, id: string, o: { due?: boolean; bef
   }
 }
 
-function deleteTenantOnce(sql: Sql, id: string, o: { due?: boolean; beforeDelete?: (tx: Tx, t: { id: string; name: string }) => Promise<unknown> }): Promise<DeleteResult> {
+function deleteTenantOnce(sql: Sql, id: string, o: { due?: boolean } & DeletionHooks): Promise<DeleteResult> {
   return sql.begin(async (tx) => {
     const [t] = await tx<{ name: string; status: string; due: boolean }[]>`
       SELECT name, status, coalesce(deletion_scheduled_for <= now(), false) AS due FROM tenants WHERE id = ${id} AND kind = 'customer' FOR UPDATE`;
@@ -240,6 +247,7 @@ function deleteTenantOnce(sql: Sql, id: string, o: { due?: boolean; beforeDelete
     await tx`UPDATE instance_settings SET updated_by = NULL, updated_by_tenant = NULL WHERE updated_by_tenant = ${id}`;
     // Conversations cascade to messages, runs and events; sources to documents and chunks.
     await tx`DELETE FROM tenants WHERE id = ${id}`;
+    await o.afterDelete?.(tx, { id, name: t.name });
     return "deleted";
   }) as Promise<DeleteResult>;
 }

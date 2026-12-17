@@ -10,19 +10,34 @@ import { trySend } from "../lib/mail.js";
 import { recordPlatformLog } from "./log.js";
 import { lifecycleMailText } from "./lifecycleMail.js";
 import { dueRecoveries, endUnsendable, makeRecoveryLink, unsend } from "./recovery.js";
-import { deleteTenant, dueDeletions } from "./tenants.js";
+import { deleteTenant, dueDeletions, type DeletionHooks } from "./tenants.js";
 
 type JobServices = Pick<Services, "sql" | "log" | "mailer" | "cfg">;
 
-/** Deletes the suspended organizations whose scheduled deletion time has passed; returns how many. */
-export async function runDueDeletions(s: JobServices): Promise<number> {
+/**
+ * Deletes the suspended organizations whose scheduled deletion time has passed; returns how many. `hooks` run in each
+ * deleting transaction too (a deletion certificate): the platform log's entry first, then theirs; after the rows went,
+ * theirs, whose throw keeps the organization.
+ */
+export async function runDueDeletions(s: JobServices, hooks: DeletionHooks = {}): Promise<number> {
   let n = 0;
   for (const t of await dueDeletions(s.sql)) {
-    const r = await deleteTenant(s.sql, t.id, {
-      due: true,
-      // In the deleting transaction, before the organization's rows go: the platform log's entry outlives them.
-      beforeDelete: (tx, row) => recordPlatformLog(tx, null, { action: "tenant.delete", status: 200, tenantId: row.id, changes: { name: row.name }, customerLog: false }),
-    });
+    let r: Awaited<ReturnType<typeof deleteTenant>>;
+    try {
+      r = await deleteTenant(s.sql, t.id, {
+        due: true,
+        // In the deleting transaction, before the organization's rows go: the platform log's entry outlives them.
+        beforeDelete: async (tx, row) => {
+          await recordPlatformLog(tx, null, { action: "tenant.delete", status: 200, tenantId: row.id, changes: { name: row.name }, customerLog: false });
+          await hooks.beforeDelete?.(tx, row);
+        },
+        ...(hooks.afterDelete ? { afterDelete: hooks.afterDelete } : {}),
+      });
+    } catch (err) {
+      // Nothing of it was deleted: the next round tries again, and the others go on.
+      s.log.error({ err, tenant: t.id }, "platform: a scheduled deletion failed and is tried again at the next round");
+      continue;
+    }
     if (r === "deleted") {
       n++;
       s.log.warn({ tenant: t.id }, "platform: tenant deleted (its scheduled deletion)");
@@ -61,7 +76,7 @@ export async function sendDueRecoveries(s: JobServices): Promise<number> {
 }
 
 /** One round of both. */
-export const lifecycleRound = (s: JobServices) => async (): Promise<void> => {
-  await runDueDeletions(s);
+export const lifecycleRound = (s: JobServices, hooks: DeletionHooks = {}) => async (): Promise<void> => {
+  await runDueDeletions(s, hooks);
   await sendDueRecoveries(s);
 };
