@@ -3,7 +3,7 @@ import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
-import { advanced, field, row } from "../lib/form.js";
+import { advanced, field, narrow, row } from "../lib/form.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 
 const pctOf = (x) => (x === null || x === undefined ? "—" : `${Math.round(x * 100)}%`);
@@ -103,7 +103,7 @@ function caseForm(suiteId, c, done) {
       name: "history",
       value: (c?.history ?? []).map((t) => `${t.role === "user" ? tx("User") : tx("Assistant")}: ${t.content}`).join("\n"),
       rows: 3,
-      placeholder: tx("Optional, for follow-up questions:\nUser: Do you ship to Canada?\nAssistant: Yes, in 5-7 days."),
+      placeholder: tx("User: Do you ship to Canada?\nAssistant: Yes, in 5-7 days."),
     }),
   };
   f.expectedOutcome.value = c?.expectedOutcome ?? "";
@@ -138,15 +138,14 @@ function caseForm(suiteId, c, done) {
     },
     field(tx("Question"), f.question),
     // What the reference answer is for is a hint, not a placeholder that goes once typing starts.
-    field(tx("Reference answer"), f.expectedAnswer, tx("Optional. An AI model compares the answer with it and gives a score from 1 to 5.")),
+    field(tx("Reference answer (optional)"), f.expectedAnswer, tx("An AI model compares the answer with it and gives a score from 1 to 5.")),
     row(field(tx("Must include"), f.mustInclude), field(tx("Must not include"), f.mustNotInclude)),
-    row(
-      field(tx("Must cite"), f.expectedSources),
-      field(tx("Expected behavior"), f.expectedOutcome, null, tx("Refuse: blocked by a guardrail or refused by the model (a polite “I can only help with…” counts as an answer). Hand off: passed to a person.")),
-    ),
+    // The sources across (a list, one per line); the expected behavior a short choice, one column.
+    field(tx("Must cite"), f.expectedSources),
+    narrow(field(tx("Expected behavior"), f.expectedOutcome, null, tx("Refuse: blocked by a guardrail or refused by the model (a polite “I can only help with…” counts as an answer). Hand off: passed to a person."))),
     // Follow-up questions, restricted knowledge and tags: for some questions only.
     advanced(
-      field(tx("Earlier conversation"), f.history, tx("Lines starting with User: or Assistant: (a line without one continues the turn above).")),
+      field(tx("Earlier conversation (optional)"), f.history, tx("For follow-up questions: lines starting with User: or Assistant: (a line without one continues the turn above).")),
       row(field(tx("Visitor access groups"), f.access, tx("Besides public; for restricted knowledge.")), field(tx("Tags"), f.tags)),
     ),
     msg,
@@ -284,7 +283,7 @@ export async function addToSuite(question, { fromVisitor = false } = {}) {
   }
   const select = h("select", { name: "suite" }, suites.map((x) => h("option", { value: x.id, text: x.name })));
   const q = h("textarea", { name: "question", value: question, rows: 2, maxlength: 4000 });
-  const must = h("textarea", { name: "mustInclude", rows: 2, placeholder: tx("One phrase per line (optional)") });
+  const must = h("textarea", { name: "mustInclude", rows: 2, placeholder: tx("One phrase per line") });
   const msg = h("div");
   const form = h(
     "form",
@@ -302,7 +301,7 @@ export async function addToSuite(question, { fromVisitor = false } = {}) {
     },
     field(tx("Test set"), select),
     field(tx("Question"), q),
-    field(tx("Must include"), must),
+    field(tx("Must include (optional)"), must),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
   );
