@@ -215,10 +215,13 @@ test("a tablet held sideways at 20 px text keeps the reply box's actions on one 
     const send = t.querySelector('[type="submit"]').getBoundingClientRect();
     // Each action's middle within Send's height: one row.
     const off = [...t.children].map((c) => c.getBoundingClientRect()).filter((k) => k.width > 0 && Math.abs(k.top + k.height / 2 - (send.top + send.height / 2)) > send.height / 2);
-    return { offRow: off.length, thread: Math.round(t.closest(".ib-pane").querySelector(".ib-thread").getBoundingClientRect().height) };
+    const pane = t.closest(".ib-pane");
+    return { offRow: off.length, thread: Math.round(pane.querySelector(".ib-thread").getBoundingClientRect().height), form: Math.round(pane.querySelector(".ib-composer").getBoundingClientRect().height) };
   });
   expect(tools.offRow, JSON.stringify(tools)).toBe(0);
-  expect(tools.thread).toBeGreaterThanOrEqual(200);
+  // The messages keep more room than the reply box (in pixels it depends on the bar above, which grows with channels
+  // where requests wait).
+  expect(tools.thread, JSON.stringify(tools)).toBeGreaterThan(tools.form);
 });
 
 test("on a 2560 × 1380 monitor the conversation reads in a column of about 52em: its messages, reply box and actions together, the details beside it", async ({ page }) => {
