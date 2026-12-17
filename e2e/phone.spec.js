@@ -258,8 +258,9 @@ test("on a narrow phone with large text, the line beside the icons shows no stub
   await answer.locator(".ga-meta b").evaluate((b) => b.scrollIntoView());
   expect(await answer.locator(".ga-meta").evaluate((m) => m.scrollTop)).toBe(0);
   expect(await lineSeen(answer)).toEqual(seen);
-  // Where the name fits, it stays (a common phone, the same text).
-  await page.setViewportSize({ width: 412, height: 700 });
+  // Where the name fits, it stays (a large phone, the same text; on a common one it fits or not by a few pixels, as the
+  // default font goes).
+  await page.setViewportSize({ width: 480, height: 700 });
   await expect.poll(async () => (await lineSeen(answer)).text).toMatch(/^Assistente del Comune · IA · \d{2}:\d{2}$/);
 });
 
