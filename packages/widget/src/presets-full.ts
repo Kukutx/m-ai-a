@@ -5,19 +5,16 @@ export const PRESETS: Record<PresetName, Preset> = {
   default: {},
 
   /**
-   * Public administration / Bootstrap Italia: flat header in the brand colour, 4px radii, list rows. Calm inside the
-   * panel (1.0.50): greeting in the text colour, feedback as icons, section titles in capitals in the primary colour.
+   * Public administration / Bootstrap Italia: header in the brand colour, the site's font. Since 1.0.54 a modern chat,
+   * calm and formal: rounded panel, bubbles, cards and pills, quiet section titles, feedback as icons.
    */
   institutional: {
     ...PRESET_BASE.institutional,
     header: "solid",
-    suggestions: "list",
-    messages: "boxed",
     meta: "name-time",
     sections: true,
     tokens: {
       ...PRESET_BASE.institutional.tokens,
-      "--ga-radius-control": "var(--ga-radius-sm)",
       "--ga-font-size": "16px",
       "--ga-line-height": "1.5",
       "--ga-muted": "#5c6f82",
@@ -25,19 +22,10 @@ export const PRESETS: Record<PresetName, Preset> = {
       "--ga-border": "#d9dadb",
       "--ga-surface": "#f5f6f7",
       "--ga-surface-2": "#f5f6f7",
-      "--ga-shadow": "0 8px 30px rgba(0,0,0,.2)",
       // 16px: at 18px a long assistant name wraps when the header also shows its buttons.
       "--ga-title-size": "16px",
       "--ga-title-weight": "700",
       "--ga-heading-weight": "600",
-      "--ga-user-bg": "var(--ga-accent)",
-      "--ga-user-fg": "var(--ga-accent-text)",
-      "--ga-label-color": "var(--ga-accent-link)",
-      "--ga-label-weight": "700",
-      "--ga-label-case": "uppercase",
-      "--ga-label-spacing": ".04em",
-      "--ga-label-size": "var(--ga-fs-xs)",
-      "--ga-disclaimer-align": "start",
     },
     dark: {
       ...PRESET_BASE.institutional.dark,

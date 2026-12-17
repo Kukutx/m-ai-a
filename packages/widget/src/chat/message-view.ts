@@ -150,11 +150,13 @@ export class MessageView {
       const b = this.body;
       // Measured before what came is drawn.
       const left = b.scrollHeight - b.scrollTop - b.clientHeight;
+      // Where the visitor was before this frame's change: at the end, a card drawn now comes fully into view.
+      const atEnd = left < 80;
       // An answer written in full (its icons, rating and quick replies coming) is followed while the view still follows it,
       // else only from the end of the conversation (also where the panel grew meanwhile): never from where the visitor
       // reads, so a long answer does not move when it ends.
       const written = !!this.written();
-      const stick = written ? this.following || left <= 1 : running ? this.following : left < 80;
+      const stick = written ? this.following || left <= 1 : running ? this.following : atEnd;
       for (const m of this.queued) {
         const el = this.els.get(m);
         if (el) fillMessage(this.d, el, m);
@@ -163,6 +165,7 @@ export class MessageView {
       if (stick) this.followAnswer();
       // Followed once written: from then on, from the end only.
       if (written) this.following = false;
+      if (stick || atEnd) this.showCard();
     });
   }
 
@@ -199,6 +202,20 @@ export class MessageView {
       target = question;
       this.following = false;
     }
+    if (target > b.scrollTop) b.scrollTo({ top: target, behavior: "instant" as ScrollBehavior });
+  }
+
+  /**
+   * An offer of a person or an approval card at the end of the conversation (1.0.54): its buttons in view, as far as its
+   * top stays in view. Following an answer stops at its question; the card's answers would be left below the fold.
+   */
+  private showCard() {
+    const b = this.body;
+    const last = this.els.get(this.d.chat.messages[this.d.chat.messages.length - 1]!);
+    const card = last?.querySelector<HTMLElement>(".ga-propose,.ga-confirm");
+    if (!card) return;
+    const top = card.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop - 12;
+    const target = Math.min(b.scrollHeight - b.clientHeight, top);
     if (target > b.scrollTop) b.scrollTo({ top: target, behavior: "instant" as ScrollBehavior });
   }
 
@@ -375,6 +392,8 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   // :first-child rule; placed by CSS.
   const pic = vm.author ? null : answerIcon(d, icon);
   wrap.classList.toggle("ga-with-icon", !!pic);
+  // A person's reply (1.0.54): its bubble in a tint of the theme colour.
+  wrap.classList.toggle("ga-msg-person", !!vm.author);
   if (pic) wrap.appendChild(pic);
 }
 

@@ -560,7 +560,7 @@ describe("the wait, its limit and cancelling (1.0.47)", () => {
     expect(w.waitBar().hidden).toBe(true);
     await tick(1200);
     expect(w.busy()).toEqual([]);
-    expect(w.$<HTMLTextAreaElement>(".ga-input")!.placeholder).toContain("Maria Rossi");
+    expect(w.$<HTMLTextAreaElement>(".ga-input")!.placeholder).toBe(IT.messagePerson);
   });
 });
 

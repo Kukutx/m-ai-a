@@ -1,5 +1,5 @@
 /** Assistant version history: every saved configuration, with what changed and who changed it. */
-import { AssistantConfig, DEFAULT_OFFICIAL_SOURCES, type AssistantVersion, type HandoffConfig } from "@m-ai-a/protocol";
+import { AssistantConfig, DEFAULT_LAW_SOURCES, DEFAULT_OFFICIAL_SOURCES, type AssistantVersion, type HandoffConfig } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { handoffOf, styleOf, type AssistantRow } from "../db/store.js";
 import { iso } from "../lib/time.js";
@@ -89,6 +89,8 @@ function withDefaults(c: Record<string, unknown>): Record<string, unknown> {
     suggestionSources: { feedSourceId: null, verifiedAnswers: false },
     // Before 1.0.50: no official websites.
     officialSources: DEFAULT_OFFICIAL_SOURCES,
+    // Before 1.0.54: no law texts.
+    lawSources: DEFAULT_LAW_SOURCES,
     ...c,
     // Read like the live assistant: a time zone no longer accepted becomes null, the rest of the style applies.
     style: styleOf({ style: (c.style ?? null) as AssistantRow["style"] }),
@@ -125,6 +127,7 @@ export function rowAtVersion(current: AssistantRow, config: AssistantConfig, ver
     main_language: config.mainLanguage,
     suggestion_sources: config.suggestionSources,
     official_sources: config.officialSources,
+    law_sources: config.lawSources,
     version,
   };
 }

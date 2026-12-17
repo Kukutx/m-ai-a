@@ -349,7 +349,20 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // and its dots one item laid out from the line's end (about 240 B with the item in message-view.ts); with rating as text
 // shown always, the copy button under the line rather than cut the name (33 B); quick replies up to the whole width on
 // a narrow panel with large text (40 B); `.ga-msg{position:relative}` taken out (-18 B).
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 226.5 * 1024, look: 27.5 * 1024 };
+// App 226.5 KB (2026-12-17, 1.0.54; measured 231,790 / 70,381 B gzip, 1,204 / 253 B more than 230,586 / 70,128, rounded
+// up to the next 256 B): the start screen's picture beside the greeting, one start at a time under the question whether
+// to continue, list rows of one height, a thinner scrollbar, a new conversation at each open with the way back to the
+// last one, never while a person handles it or while another tab shows it.
+// App 229.75 KB (2026-12-17, 1.0.54; measured 235,243 / 70,687 B gzip, 3,453 / 306 B more than 231,790 / 70,381, rounded
+// up to the next 256 B): the new look (bubbles, pills, the header's round picture, the start's fade, the pill field), the
+// AI notice on one line after the first answer and none while a person answers, the button to the newest content.
+// App 230.25 KB (2026-12-17, 1.0.54; measured 235,392 / 70,748 B gzip with #221's 56 B, 4,806 / 1,074 B more than 1.0.53's 230,586 / 69,674,
+// with under 1 KB over it): the redesign's visible changes after review, the AI notice in full on two lines, the name in the
+// header on two lines at most with room for one, the cancel button under the waiting text, notices
+// closer together and an answer's actions in view before one, Bootstrap Italia's blue for `institutional` without a site colour.
+// App 231.25 KB (2026-12-17, 1.0.54, with #208): the redesign's 230.25 KB and the 1 KB the line under an answer in the row
+// with its copy button added over 1.0.53's 225.5 KB.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 231.25 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
