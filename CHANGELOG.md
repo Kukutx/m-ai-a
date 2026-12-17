@@ -2,6 +2,14 @@
 
 All notable changes are documented here. The project follows [Semantic Versioning](https://semver.org/); the `/v1` HTTP protocol is backward compatible across 1.x.
 
+## 1.0.55 (Unreleased)
+
+### Fixes
+
+- **Answers from official websites link the page under its name and cite it.** The sentence that says where a fact from an official website comes from linked the page with its address as the link's text (`[https://www.inps.it/…](https://www.inps.it/…)`): it now links the page under its name. Answers whose facts all came from an official website could carry no [n] at all, the sentence and its link standing in for the citations: the model is now told that the sentence does not replace them, and cites the official passages with their numbers like any source. A law's article is linked under the act's and the article's name the same way. Nothing to migrate; rolling back restores the earlier wording.
+- **No official search for the organization's own fee.** «How much are the municipality's secretarial fees for the identity card?» searched the official websites, though only the municipality sets them and no official website states them: the rule's list of the organization's own facts left out local fees, and nothing said that a question about only the organization's part of a national procedure (its fee, its booking, its office) is about its own facts. Such a question is now answered from the organization's sources, or says they do not state it and names the office; a question about the national part (the identity card's cost, documents, time) still searches. Nothing to migrate.
+- **Every step in the widget's language.** The widget showed the steps of the official websites and of law texts in the answer's language, not its own (an Italian widget asked in English showed «Checking official websites» beside «Ricerca nelle informazioni del sito»), and the server sent the search, page, person and playbook steps in English to every client, the transcripts included. The widget now shows all its built-in steps in its own language, in its 13 languages, and the server titles every built-in step in the answer's language.
+
 ## 1.0.54 (Unreleased)
 
 ### Before you upgrade

@@ -19,6 +19,15 @@ export interface PromptInput {
 const HISTORY_CHAR_BUDGET = 24_000;
 const HISTORY_MAX_TURNS = 12;
 
+/**
+ * A question about only the organisation's own part of a national procedure (what it charges, its booking, its office)
+ * asks for its own facts, though the procedure is national: no official website states them (the official search tool's
+ * description and the prompt's rule both say so).
+ */
+export const OWN_PART_ONLY =
+  "nor when the question asks only for this organization's own part of a national procedure (a fee or charge it sets, such as its secretarial fees for a document, its booking, its office): " +
+  "an official website cannot state it, so answer from the sources, and if they do not state it, say so and name the office to ask.";
+
 /** The system prompt depends only on the assistant config, so it caches well across requests. */
 export function buildSystemPrompt(
   p: Pick<PromptInput, "assistantName" | "instructions" | "groundedOnly"> & {
@@ -54,8 +63,9 @@ export function buildSystemPrompt(
             (t.search ? "(and search_knowledge does not find the rest either) " : "") +
             "(typically missing: the documents needed, the cost, the time it takes, the steps, who issues it), call search_official_sources for the missing part before answering or saying you don't know. " +
             "Keep this organization's own part (booking, offices, local fees and local steps) from its sources. Do not call it when the sources already answer everything the question asks, " +
-            "and never for this organization's own facts (its offices, opening hours, local services, events, people). " +
-            "Its passages carry official_site: for what you take from them, say that it is not on this organization's site and which website it comes from (its official_site), with the page's link, in the words its result gives, and cite it like any source; " +
+            `and never for this organization's own facts (its offices, opening hours, local services, local fees, events, people), ${OWN_PART_ONLY} ` +
+            "Its passages carry official_site: for what you take from them, say that it is not on this organization's site and which website it comes from (its official_site), with a link to the page under the page's name, in the words its result gives, " +
+            "and cite them with their numbers like any source (that sentence does not replace the numbers); " +
             "that sentence is not about what comes from this organization's own sources, so make clear which part comes from where. Never add a national fee and a local one into one sum the organization's own sources do not state."
           : "",
         t.law

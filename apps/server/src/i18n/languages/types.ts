@@ -39,14 +39,23 @@ export interface Messages {
   draftFailed: string;
   /** Name visitors see for a person on the team who has none of their own. */
   teamName: string;
-  /** The step shown while the official-sites search runs (1.0.50; the widget shows the server's title for it). */
+  /**
+   * The steps shown while an answer is prepared, sent as each tool's title (tool.started) in the answer's language: the
+   * search of the sources, a whole page read, a person contacted, a playbook read. The widget shows its own texts for
+   * these (its stepSearch…), in its language; other clients and the transcripts get these.
+   */
+  searchStep: string;
+  pageStep: string;
+  handoffStep: string;
+  playbookStep: string;
+  /** The step shown while the official-sites search runs (1.0.50; the widget shows its own stepOfficial since 1.0.55). */
   officialStep: string;
   /**
    * The clause an answer says before what it takes from an official website outside the organisation's own site
    * (1.0.50): the model fills in `{source}` (the body, e.g. Normattiva) and `{link}` (the page as a link).
    */
   officialNotOnSite: string;
-  /** The step shown while a law's article is read (1.0.54, read_law_article; the widget shows the server's title). */
+  /** The step shown while a law's article is read (1.0.54, read_law_article; the widget shows its own stepLaw since 1.0.55). */
   lawStep: string;
   /** Said when the answer check took out a part that relied on a law the run did not read (1.0.54). */
   lawNotRead: string;
