@@ -1,6 +1,7 @@
 // The Conversations toolbar of the new console measured in a browser (the review of 1.0.55): on an iPad upright and
-// sideways the search fills the first row and the filters share the second, at most two rows, each across the toolbar
-// (none half empty or ragged), in Italian and in English, with a filter on or none; «Azzera filtri» in line under them.
+// sideways, and upright with the text at 125 %, the search fills the first row and the filters share the second, at
+// most two rows, each across the toolbar (none half empty or ragged), in Italian and in English, with a filter on or
+// none; «Azzera filtri» in line under them.
 // On a phone with the text at 125 %, the search and an icon button beside it, named «Filtri (n)», with the count on a
 // counter and filled while open; the folded filters each with their name above them; nothing wider than the screen.
 // The rules without a browser: apps/console/test/console-filters.test.tsx.
@@ -85,9 +86,11 @@ const clearInLine = (locator, column) =>
     return Math.abs(last.top + last.height / 2 - (text.top + text.height / 2)) <= 6 && text.left > last.right;
   }, column);
 
-for (const [name, use] of [
+for (const [name, use, large] of [
   ["an iPad upright (768 px)", device(devices["iPad Mini"])],
   ["an iPad sideways (1024 px)", device(devices["iPad Mini landscape"])],
+  // The narrow end of the middle width: three filters that each took their own width left the period alone on a row.
+  ["an iPad upright, the text at 125 %", device(devices["iPad Mini"]), true],
 ]) {
   test.describe(`Conversations on ${name}`, () => {
     test.use(use);
@@ -95,6 +98,7 @@ for (const [name, use] of [
     for (const lang of ["it", "en"]) {
       test(`in ${lang}: at most two rows, each across the toolbar`, async ({ page, request, baseURL }) => {
         await setUp(request, baseURL);
+        if (large) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
         await openConversations(page, lang);
         const site = lang === "it" ? "Sito" : "Site";
         const period = page.getByRole("combobox", { name: lang === "it" ? "Ultima attività" : "Last activity" });
