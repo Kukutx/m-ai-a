@@ -2121,7 +2121,8 @@ describe("nobody from the team can answer now (1.0.54)", () => {
       const c = nobody();
       server({
         config: c,
-        runs: [offerRun(RUN_EN)],
+        // The visitor's question after it gets an answer.
+        runs: [offerRun(RUN_EN), answerRun(2)],
         route: (path, method) =>
           path === HANDOFF && method === "POST"
             ? json({ message: "I've passed your request to the team. Nobody is available right now. The team will answer you here when someone is available.", url: PAGE, lang: "en", requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false, opensAt: null })
@@ -2155,6 +2156,37 @@ describe("nobody from the team can answer now (1.0.54)", () => {
       w.type("My passport expired.");
       await until(() => w.$<HTMLTextAreaElement>(".ga-input")!.placeholder !== EN.writeNeed);
       expect(w.$<HTMLTextAreaElement>(".ga-input")!.placeholder).toBe(IT.placeholder);
+    });
+
+    it("a card in a language whose texts come later: the form after it is drawn again in that language once they are here", async () => {
+      const DE = STRINGS.de;
+      let release = () => {};
+      const later = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const RUN_DE = { ...RUN_EN, lang: "de", availability: "Derzeit ist niemand vom Team erreichbar.", leave: "Anfrage für das Team hinterlassen", stay: "Mit dem Assistenten fortfahren", contacts: { page: DE.contactPage, call: DE.contactCall, mail: DE.contactMail, newTab: DE.newTab } };
+      server({
+        config: nobody(),
+        runs: [offerRun(RUN_DE)],
+        route: (path, method) =>
+          path.endsWith("/i18n/de.json")
+            ? later.then(() => languageFile(path)!)
+            : path === HANDOFF && method === "POST"
+              ? json({ message: "Ich habe Ihre Anfrage an das Team weitergeleitet.", url: PAGE, lang: "de", requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false, opensAt: null })
+              : undefined,
+      });
+      const w = tab();
+      await until(() => w.$(".ga-input"));
+      w.type("Ich möchte mit einer Person sprechen");
+      await until(() => w.button(RUN_DE.leave));
+      w.button(RUN_DE.leave)!.click();
+      await until(() => w.$(".ga-contact-form"));
+      // Until the German texts are here, the interface's.
+      expect(w.$(".ga-contact-form")!.getAttribute("lang")).toBe("it");
+      release();
+      await until(() => w.$(".ga-contact-form")?.getAttribute("lang") === "de");
+      expect(w.$(".ga-contact-form b")!.textContent).toBe(DE.contactFormTitle);
+      expect(w.$$(".ga-contact-form")).toHaveLength(1);
     });
 
     it("an Arabic card in an Italian panel is written right to left, its past line too", async () => {
