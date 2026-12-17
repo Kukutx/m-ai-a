@@ -182,10 +182,14 @@ for (const [w, h, px] of [
         const b = getComputedStyle(i.form, "::before");
         return {
           over: !["none", "normal"].includes(b.content) && i.form.dataset.hint === i.placeholder && b.whiteSpace === "nowrap" && b.textOverflow === "ellipsis",
+          // Over the box itself: as wide and as tall as the box (its bottom is the cell's, where the box sits).
+          onBox:
+            Math.abs(parseFloat(b.width) + parseFloat(b.paddingLeft) + parseFloat(b.paddingRight) - i.getBoundingClientRect().width) <= 1 &&
+            Math.abs(parseFloat(b.height) + parseFloat(b.paddingTop) + parseFloat(b.paddingBottom) - i.getBoundingClientRect().height) <= 1,
           own: getComputedStyle(i, "::placeholder").color,
         };
       });
-    expect(await hint()).toEqual({ over: true, own: "rgba(0, 0, 0, 0)" });
+    expect(await hint()).toEqual({ over: true, onBox: true, own: "rgba(0, 0, 0, 0)" });
     await input.focus();
     expect((await hint()).over, "in use, the box's own hint").toBe(false);
     expect((await hint()).own).not.toBe("rgba(0, 0, 0, 0)");
