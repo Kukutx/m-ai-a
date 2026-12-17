@@ -1,0 +1,141 @@
+/**
+ * Support sessions: what an operator holds inside a customer's console while a grant is active. A bearer token
+ * (`ga_sp_…`, only its hash is stored) for the customer's `/v1/admin`, never a cookie. It belongs to the operator's own
+ * console session (bearer, in the platform organization): signing out there removes it (ON DELETE CASCADE).
+ *
+ * Every request reads it again with its grant, its customer and the operator's session: it is refused (401) once any of
+ * them ends: the grant revoked, ended or past its time, the session left, the operator's session ended or the operator
+ * disabled, the customer suspended (unless SUPPORT_WHEN_SUSPENDED) or its rule turned `off`, SUPPORT_ACCESS off.
+ */
+import type { Permission, SupportScope, SupportSessionInfo } from "@m-ai-a/protocol";
+import { SUPPORT_SESSION_PREFIX } from "@m-ai-a/protocol";
+import type { Actor } from "../auth/permissions.js";
+import type { Sql } from "../db/pool.js";
+import { sha256 } from "../lib/crypto.js";
+import { unauthorized } from "../lib/errors.js";
+import { randomToken, ulid } from "../lib/ids.js";
+import { readVendor } from "../lib/vendor.js";
+import type { GrantRow, SupportRules } from "./grants.js";
+import { scopeAllows } from "./scopes.js";
+
+type Tx = Sql | import("postgres").TransactionSql<{}>;
+
+/** What each scope holds, for the console's menu and `GET /v1/admin/me`. The allow-list (scopes.ts) is the gate. */
+export const SCOPE_PERMISSIONS: Record<SupportScope, readonly Permission[]> = {
+  configuration: ["config:read", "analytics:read"],
+  conversations: ["config:read", "analytics:read", "conversations:read"],
+  write: ["config:read", "analytics:read", "knowledge:write", "config:write"],
+};
+
+export interface SessionRow {
+  id: string;
+  grant_id: string;
+  tenant_id: string;
+  operator_id: string;
+  operator_name: string;
+  scope: SupportScope;
+  sites: string[] | null;
+  expires_at: Date;
+  last_seen_at: Date;
+}
+
+/** The support actor of a session: no role of the customer's (`viewer` for any check still reading one), never an owner. */
+export function supportActor(r: SessionRow): Actor {
+  const scope = r.scope;
+  return {
+    type: "support",
+    id: r.operator_id,
+    name: r.operator_name,
+    email: null,
+    role: "viewer",
+    tenantId: r.tenant_id,
+    widgetScope: scope === "write" ? null : r.sites,
+    permissions: new Set(SCOPE_PERMISSIONS[scope]),
+    owner: false,
+    grantId: r.grant_id,
+    supportScope: scope,
+    supportSessionId: r.id,
+    allows: (method: string, path: string) => scopeAllows(scope, method, path),
+  };
+}
+
+/**
+ * Opens a support session on `grant` (locked by `enterable`) for the operator's bearer session `operatorSession` (its
+ * console_sessions.token_hash). It ends when the grant ends or the operator's session does, whichever is first.
+ */
+export async function openSession(
+  tx: Tx,
+  grant: GrantRow,
+  operatorSession: Buffer,
+  meta: { ip: string | null; userAgent: string | null },
+): Promise<{ token: string; expiresAt: Date; id: string }> {
+  const [os] = await tx<{ expires_at: Date }[]>`
+    SELECT expires_at FROM console_sessions
+    WHERE token_hash = ${operatorSession} AND user_id = ${grant.operator_id} AND carrier = 'bearer' AND expires_at > now()`;
+  if (!os) throw unauthorized("your own session has ended: sign in again");
+  const token = SUPPORT_SESSION_PREFIX + randomToken(32);
+  const id = `sps_${ulid()}`;
+  const [row] = await tx<{ expires_at: Date }[]>`
+    INSERT INTO support_sessions (id, token_hash, grant_id, tenant_id, operator_id, operator_session, expires_at, ip, user_agent)
+    VALUES (${id}, ${sha256(token)}, ${grant.id}, ${grant.tenant_id}, ${grant.operator_id}, ${operatorSession},
+      LEAST(${grant.expires_at!}::timestamptz, ${os.expires_at}::timestamptz), ${meta.ip}, ${meta.userAgent?.slice(0, 300) ?? null})
+    RETURNING expires_at`;
+  return { token, expiresAt: row!.expires_at, id };
+}
+
+/** The live session behind a token, or null: every condition in the comment above, read in one query. */
+export async function findSession(sql: Tx, token: string, rules: Pick<SupportRules, "SUPPORT_WHEN_SUSPENDED">): Promise<SessionRow | null> {
+  if (!token.startsWith(SUPPORT_SESSION_PREFIX)) return null;
+  const hash = sha256(token);
+  const [r] = await sql<SessionRow[]>`
+    SELECT s.id, s.grant_id, s.tenant_id, s.operator_id, g.operator_name, g.scope, g.sites, s.expires_at, s.last_seen_at
+    FROM support_sessions s
+      JOIN support_grants g ON g.id = s.grant_id
+      JOIN tenants t ON t.id = s.tenant_id
+      JOIN console_sessions os ON os.token_hash = s.operator_session
+      JOIN console_users u ON u.id = os.user_id
+    WHERE s.token_hash = ${hash}
+      AND s.expires_at > now()
+      AND g.status = 'approved' AND g.expires_at > now()
+      AND g.tenant_id = s.tenant_id AND g.operator_id = s.operator_id
+      AND os.expires_at > now() AND os.carrier = 'bearer' AND u.id = s.operator_id AND NOT u.disabled
+      AND (t.status = 'active' OR ${rules.SUPPORT_WHEN_SUSPENDED})
+      AND NOT EXISTS (SELECT 1 FROM support_policies p WHERE p.tenant_id = s.tenant_id AND p.mode = 'off')`;
+  if (r && Date.now() - r.last_seen_at.getTime() > 60_000) {
+    await sql`UPDATE support_sessions SET last_seen_at = now() WHERE id = ${r.id}`;
+  }
+  return r ?? null;
+}
+
+/** The support actor behind a bearer token (registered for the `ga_sp_` prefix); 401 when it is not live. */
+export async function authenticateSupport(sql: Tx, token: string, rules: Pick<SupportRules, "SUPPORT_WHEN_SUSPENDED">, enabled: boolean): Promise<Actor> {
+  const row = enabled ? await findSession(sql, token, rules) : null;
+  if (!row) throw unauthorized("this support session has ended");
+  return supportActor(row);
+}
+
+/** Ends one support session (leaving it). */
+export async function closeSession(sql: Tx, id: string): Promise<boolean> {
+  const rows = await sql`DELETE FROM support_sessions WHERE id = ${id} RETURNING 1`;
+  return rows.length > 0;
+}
+
+/** What the console's banner says about the support session of `actor`. */
+export async function sessionInfo(sql: Tx, actor: Actor): Promise<SupportSessionInfo | null> {
+  if (actor.type !== "support" || !actor.supportSessionId) return null;
+  const [r] = await sql<(SessionRow & { tenant_name: string })[]>`
+    SELECT s.id, s.grant_id, s.tenant_id, s.operator_id, g.operator_name, g.scope, g.sites, s.expires_at, s.last_seen_at, t.name AS tenant_name
+    FROM support_sessions s JOIN support_grants g ON g.id = s.grant_id JOIN tenants t ON t.id = s.tenant_id
+    WHERE s.id = ${actor.supportSessionId}`;
+  if (!r) return null;
+  const vendor = (await readVendor(sql)).vendor;
+  return {
+    grantId: r.grant_id,
+    scope: r.scope,
+    sites: r.sites,
+    operator: { id: r.operator_id, name: r.operator_name },
+    provider: vendor.legalName,
+    tenantName: r.tenant_name,
+    expiresAt: r.expires_at.toISOString(),
+  };
+}

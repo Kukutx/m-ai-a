@@ -289,6 +289,19 @@ const EnvSchema = z.object({
   DEFAULT_RETENTION_DAYS: z.coerce.number().int().min(0).max(3650).default(0),
   /** Keep audit log entries this many days (0 = forever). */
   AUDIT_RETENTION_DAYS: z.coerce.number().int().min(0).max(3650).default(400),
+  /**
+   * Support access (1.0.55): the provider's operators enter a customer's console through a grant an owner of the
+   * customer approved. Off until its security review has passed: its routes answer 404 and support sessions are refused.
+   */
+  SUPPORT_ACCESS: bool.default(false),
+  /** Hours a support grant lasts, and the most one request or one extension may ask for. */
+  SUPPORT_GRANT_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+  /** The longest a support grant lasts in all, extensions included (hours; 168 = 7 days). */
+  SUPPORT_GRANT_MAX_HOURS: z.coerce.number().int().min(1).max(8760).default(168),
+  /** A support request nobody answered ends after this many hours. */
+  SUPPORT_REQUEST_HOURS: z.coerce.number().int().min(1).max(720).default(72),
+  /** Support access to a suspended organization (off: refused, as its people cannot sign in to approve or watch it). */
+  SUPPORT_WHEN_SUSPENDED: bool.default(false),
   /** Days before a model connection's "available until" date when the console, the overview and the readiness check start warning. */
   MODEL_EXPIRY_WARNING_DAYS: z.coerce.number().int().min(0).max(3650).default(60),
   /** Share of cases (percent) the last quality-test run must pass for the readiness check to count it as passed. */
