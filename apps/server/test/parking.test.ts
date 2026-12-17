@@ -97,7 +97,7 @@ describe.skipIf(!DB)("parked runs (postgres)", () => {
   const INPUT = { orderId: "A-42" };
 
   /** A run as the executor leaves it at a question: its events, the journal row, and the park. `marker` goes in its conversation. */
-  const parkedRun = async (marker: string, opts: { callId?: string } = {}) => {
+  const parkedRun = async (marker: string, opts: { callId?: string; before?: (runId: string, callId: string) => Promise<unknown> } = {}) => {
     const v = ++visitors;
     const token = ((await (await req("POST", "/v1/sessions", { body: { widgetId, anonymousId: `parking-${v}-abcdefghijklmnop` } })).json()) as { token: string }).token;
     const conv = ((await (await req("POST", "/v1/conversations", { token, body: {} })).json()) as { id: string }).id;
@@ -133,6 +133,7 @@ describe.skipIf(!DB)("parked runs (postgres)", () => {
       extractiveOnly: false,
     };
     const timings = { ...newTimings(), queueMs: 5 };
+    await opts.before?.(runId, callId);
     expect(
       await A.park({ runId, tenantId, messageId: m.id, callId, state, total: { inputTokens: 30, outputTokens: 7 }, timings, firstTokenMs: 12, deploymentId: "agent", text: "Step 1.", toolLog: [] }),
     ).toBe(true);
@@ -298,6 +299,15 @@ describe.skipIf(!DB)("parked runs (postgres)", () => {
     expect(await stopping.resumeDue()).toBe(0);
     expect(await holding("M-drain")).toBe(1);
     expect(await B.resume(r.runId)).toBe(true);
+  });
+
+  it("an answer or a stop that came while the run was parking continues it once its park is stored", async () => {
+    const answered = await parkedRun("M-early", { before: (runId, callId) => approve(runId, callId) });
+    expect(startedA.map((j) => j.runId)).toContain(answered.runId);
+    expect(await parkOf(answered.runId)).toBeNull();
+    const stopped = await parkedRun("M-early-stop", { before: (runId) => sql`UPDATE runs SET status = 'cancelled' WHERE id = ${runId}` });
+    expect(startedA.map((j) => j.runId)).toContain(stopped.runId);
+    expect(await parkOf(stopped.runId)).toBeNull();
   });
 
   it("never writes the parked conversation to the log, also when parking or going on fails", async () => {

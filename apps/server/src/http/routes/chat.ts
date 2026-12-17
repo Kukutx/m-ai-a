@@ -595,12 +595,12 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
     async (c) => {
       const run = await ownedRunOr404(c, param(c, "id"));
       if (run.status === "queued" || run.status === "running") {
-        // Local executor aborts now; an executor on another instance sees the status on its next heartbeat.
-        if (!s.executor.cancelLocal(run.id)) {
-          await sql`UPDATE runs SET status = 'cancelled' WHERE id = ${run.id} AND status IN ('queued', 'running')`;
-          // A run parked at a question ends now, stopped (its parked conversation is cleared).
-          await s.parking.resume(run.id);
-        }
+        // Local executor aborts now; an executor on another instance sees the status on its next heartbeat. A run parked
+        // at a question ends now, stopped (its parked conversation is cleared); one parking here at this moment, still
+        // in this executor, when its park is stored (runs/parking.ts).
+        s.executor.cancelLocal(run.id);
+        await sql`UPDATE runs SET status = 'cancelled' WHERE id = ${run.id} AND status IN ('queued', 'running')`;
+        await s.parking.resume(run.id);
       }
       const fresh = await ownedRunOr404(c, run.id);
       return c.json(toRun(fresh), 202);
