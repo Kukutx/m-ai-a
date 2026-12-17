@@ -301,12 +301,16 @@ export interface AuditRow {
   request_id: string | null;
   trace_id: string | null;
   changes: unknown;
+  /** Made through support access (1.0.55): the grant. */
+  support_grant_id?: string | null;
+  /** In the platform log (1.0.55): the customer the entry is about. */
+  about_tenant_id?: string | null;
 }
 
 export const toAuditEvent = (r: AuditRow): AuditEvent => ({
   id: r.id,
   at: r.at.toISOString(),
-  actor: { type: r.actor_type as "api_key" | "user" | "system", id: r.actor_id, name: r.actor_name },
+  actor: { type: r.actor_type as AuditEvent["actor"]["type"], id: r.actor_id, name: r.actor_name, ...(r.support_grant_id ? { grantId: r.support_grant_id } : {}) },
   action: r.action,
   method: r.method,
   route: r.route,
@@ -327,13 +331,13 @@ export async function recordAudit(sql: Tx, e: AuditInput): Promise<AuditRow> {
   return row;
 }
 
-async function insertAudit(sql: Tx, e: AuditInput): Promise<AuditRow> {
+export async function insertAudit(sql: Tx, e: AuditInput): Promise<AuditRow> {
   const [row] = await sql<AuditRow[]>`
     INSERT INTO audit_log (id, tenant_id, actor_type, actor_id, actor_name, action, method, route, target_type, target_id,
-                           status, ip, user_agent, request_id, trace_id, changes)
+                           status, ip, user_agent, request_id, trace_id, changes, support_grant_id, about_tenant_id)
     VALUES (${newId("aud")}, ${e.tenant_id}, ${e.actor_type}, ${e.actor_id}, ${e.actor_name}, ${e.action}, ${e.method}, ${e.route},
             ${e.target_type}, ${e.target_id}, ${e.status}, ${e.ip}, ${e.user_agent}, ${e.request_id}, ${e.trace_id},
-            ${e.changes === null || e.changes === undefined ? null : sql.json(e.changes as never)})
+            ${e.changes === null || e.changes === undefined ? null : sql.json(e.changes as never)}, ${e.support_grant_id ?? null}, ${e.about_tenant_id ?? null})
     RETURNING *`;
   return row!;
 }
@@ -423,6 +427,7 @@ export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
         request_id: c.get("requestId") ?? null,
         trace_id: "trace_id" in ids ? ids.trace_id : null,
         changes,
+        support_grant_id: actor.grantId ?? null,
       };
       let row: AuditRow;
       try {

@@ -22,6 +22,8 @@ import type { Sql } from "../db/pool.js";
 import { bodyDigest, findCookieSession, proofTarget, restoreProof, takeProof, type CookieSession } from "../auth/cookieSession.js";
 import type { AccountRow } from "../auth/signIn.js";
 import { ApiError, badRequest, forbidden } from "../lib/errors.js";
+import { keyActor, personActor } from "../auth/permissions.js";
+import { platformRoleOf } from "../platform/organization.js";
 import { isJsonType } from "./define.js";
 import type { AppEnv, Services } from "./env.js";
 
@@ -158,15 +160,15 @@ export async function cookieAdminAuth(c: Context<AppEnv>, s: Services, token: st
     throw new ApiError(ErrorCode.Conflict, "this browser is signed in to another session now", { reason: "session_changed", session: info });
   }
   c.set("tenantId", session.tenantId);
-  c.set("actor", {
-    type: session.keyId ? "api_key" : "user",
-    id: (session.keyId ?? session.userId)!,
-    name: session.name,
-    email: session.email,
-    role: session.role,
-    tenantId: session.tenantId,
-    widgetScope: session.widgetScope ?? null,
-  });
+  c.set(
+    "actor",
+    session.keyId
+      ? keyActor({ id: session.keyId, name: session.name, tenant_id: session.tenantId })
+      : personActor({
+          id: session.userId!, name: session.name, email: session.email ?? "", role: session.role, tenant_id: session.tenantId,
+          widget_scope: session.widgetScope ?? null, platform_role: await platformRoleOf(s.sql, session.userId!),
+        }),
+  );
   c.set("consoleToken", token);
   c.set("cookieSession", session);
   c.set("confirm", (action, tx) => requireConfirmation(c, s, action, account, tx));

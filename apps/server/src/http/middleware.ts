@@ -4,7 +4,8 @@ import { ErrorCode } from "@m-ai-a/protocol";
 import { hashAdminKey, hasKeyPrefix, ADMIN_KEY_PREFIX } from "../auth/adminKey.js";
 import { CONSOLE_SESSION_PREFIX, findSessionUser } from "../auth/console.js";
 import { isOriginAllowed } from "../auth/origin.js";
-import { scopable } from "../auth/permissions.js";
+import { keyActor, personActor } from "../auth/permissions.js";
+import { adminBearerFor } from "../platform/hooks.js";
 import { findAdminKey, getWidgetById, type WidgetRow } from "../db/store.js";
 import { ApiError, badRequest, forbidden, signInRequired, unauthorized } from "../lib/errors.js";
 import { randomUlid } from "../lib/ids.js";
@@ -263,8 +264,17 @@ export function adminAuth(s: Services): MiddlewareHandler<AppEnv> {
       const user = await findSessionUser(s.sql, token);
       if (!user) throw unauthorized("your console session has expired; sign in again");
       c.set("tenantId", user.tenant_id);
-      c.set("actor", { type: "user", id: user.id, name: user.name, email: user.email, role: user.role, tenantId: user.tenant_id, widgetScope: scopable(user.role) ? (user.widget_scope ?? null) : null });
+      // The row is the person's whole row (u.*), their platform role included.
+      c.set("actor", personActor(user));
       c.set("consoleToken", token);
+      return next();
+    }
+    // A bearer of a kind registered by other work (support sessions): its own lookup decides the caller.
+    const registered = token ? adminBearerFor(token) : null;
+    if (token && registered) {
+      const actor = await registered(s, token, c);
+      c.set("tenantId", actor.tenantId);
+      c.set("actor", actor);
       return next();
     }
     if (!token) {
@@ -280,7 +290,7 @@ export function adminAuth(s: Services): MiddlewareHandler<AppEnv> {
     c.set("tenantId", row.tenant_id);
     c.set("apiKey", row);
     // Admin keys are for automation and break-glass access: they hold every permission.
-    c.set("actor", { type: "api_key", id: row.id, name: row.name, email: null, role: "owner", tenantId: row.tenant_id });
+    c.set("actor", keyActor(row));
     await next();
   };
 }
