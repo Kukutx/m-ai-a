@@ -31,6 +31,7 @@ import { memoryRoutes } from "./routes/memory.js";
 import { helpRoutes } from "./routes/help.js";
 import { searchRoutes } from "./routes/search.js";
 import { playbookRoutes } from "./routes/playbooks.js";
+import { packRoutes } from "./routes/packs.js";
 import { opsRoutes } from "./routes/ops.js";
 import { publicRoutes } from "./routes/public.js";
 import { channelRoutes } from "./routes/channels.js";
@@ -67,6 +68,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   evalRoutes(app, s);
   readinessRoutes(app, s);
   playbookRoutes(app, s);
+  packRoutes(app, s, widgets);
   platformRoutes(app, s);
   mcpRoutes(app, s);
 }

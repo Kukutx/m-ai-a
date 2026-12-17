@@ -101,7 +101,8 @@ const ExportQuery = Days.extend({
   /** CSV only: `semicolon` for spreadsheets that expect `;` (Italian and many other languages). */
   separator: z.enum(["comma", "semicolon"]).default("comma"),
 });
-const RESERVED_TOOL_NAMES = new Set([SEARCH_TOOL, SOURCE_PAGE_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL, LAW_TOOL]);
+/** Tool names the product itself gives the model: no action may take one (an imported pack is checked against them too). */
+export const RESERVED_TOOL_NAMES = new Set([SEARCH_TOOL, SOURCE_PAGE_TOOL, HANDOFF_TOOL, PLAYBOOK_TOOL, REMEMBER_TOOL, FORGET_TOOL, LAW_TOOL]);
 
 const toKey = (r: KeyRow): ApiKey => ({
   id: r.id,
