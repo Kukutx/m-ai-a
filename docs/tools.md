@@ -70,12 +70,24 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
 
 - **What runs.** The model calls `search_official_sources` with a few search words. A model of the assistant (its
   fast model first) that has a web search runs it, limited to the listed websites and their subdomains
-  (Anthropic models: the `web_search` tool with `allowed_domains`); only the addresses and titles of the results are
-  used. The server then reads up to three of those pages itself, like any page (`https` only, no address on its own
+  (Anthropic models: the `web_search` tool with `allowed_domains`), or a search engine the operator set (see *Search
+  engines* below); only the addresses, titles and dates of the results are used. The server then reads up to three of
+  those pages itself, like any page (`https` only, no address on its own
   network, every redirect checked to stay on the listed websites, up to 3 redirects, 4 MB and about 8 seconds per
   request), and gives the model the
   passages that fit the search: a short page whole, of a longer one the best passages, at most 8 passages and 9,000
-  characters a search. With an embedding model the passages are compared by meaning, so a page in another language or
+  characters a search.
+- **Which pages first.** A website's own search results page (`/ricerca?q=…`, `/search/…`, `?search_api_fulltext=…`),
+  found directly or reached by a redirect, is never read: it lists other pages and says nothing itself. Copies of one
+  page that differ only by a session id (`;jsessionid=…`, `?PHPSESSID=…`) are read once, at their address without it.
+  Pages are read, and their passages given, in this order: in the answer's language before others (the page's own
+  `lang`, else its address, `/en/…`); a national body's pages before its local offices' (an embassy, consulate or
+  Italian Cultural Institute on `esteri.it`, a questura on `poliziadistato.it`), whose rules can differ by place; a
+  page updated in the last two years before an older one. A page's date is its own (`article:modified_time`,
+  `dcterms.modified` and the like), else the date the search gave, and is shown to the model with the passage.
+  A page in another language that lists its version in the answer's language (`<link rel="alternate" hreflang="it">`,
+  as multilingual sites such as the identity card's write them) is read in that version, so a page in another
+  language is given only for what no page in the answer's language has. With an embedding model the passages are compared by meaning, so a page in another language or
   in other words still gives the answer; without one, by their words. Pages are read when asked about, so they are
   as current as the website; the pages themselves are not stored, but an answer's citations are stored with it, as
   any answer's: each passage cited, with its title, address and a snippet of up to 240 characters.
@@ -98,8 +110,16 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   evaluations) by `outcome`: `searched`, `no_results`, `failed`, `limit`. Previews and evaluations search too, on a daily count of their own, so tests never use up the
   visitors' searches.
 - **Which models.** Models with a web search (today Anthropic's, also when connected in the console); with none, the
-  tool is not offered. Never for the `private` alias: the search words would reach a search engine. Its tokens count
-  in the run's totals and the daily budget like a helper call's.
+  tool is not offered unless a search engine is set. Never for the `private` alias: the search words would reach a
+  search engine. Its tokens count in the run's totals and the daily budget like a helper call's.
+- **Search engines.** By default the model's own web search finds the pages. The operator can set other engines and
+  their order (`OFFICIAL_SEARCH_ENGINES`, comma-separated: `model`, `searxng`; default `model`): `searxng` is a
+  [SearXNG](https://docs.searxng.org/) server (`SEARXNG_URL`, its JSON format on: `search.formats` with `json`), open
+  source, which asks the engines it is set to use, so any model (a local one, Bedrock) can search. The search words go
+  to that server: run your own, in your network, rather than a public instance. The engines are tried in that order: one that fails (an error, no answer within 10
+  seconds) or cannot search now (no model of the assistant has a web search) gives way to the next; one that finds no
+  page is the answer. The search counts once against the limits, whichever engine answers. A name the server does not
+  know, or `searxng` without its address, stops it at start-up.
 - **Cost.** A search is one short call of the searching model plus the provider's search fee (Anthropic: 10 USD per
   1,000 searches at the time of writing), and the passages are read by the answer as tokens (about 2,500 at most).
 - **Domains.** Host names only, at most 40: a pasted address keeps its host without `www.` (`https://www.Inps.it/x` is
@@ -124,7 +144,8 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   Merito, AgID, Garante privacy); add the region's own site. Normattiva addresses that search indexes rewrite (the URN
   cut at its `;`) are read as Normattiva serves them.
 - **Privacy.** The search words the model writes go to the model provider (as any tool call), which passes them to its
-  search engine. Before they leave the server, e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers
+  search engine, or to the SearXNG server when it searches, which passes them to the engines it uses. Before they
+  leave the server, e-mail addresses, phone numbers, tax codes, IBANs, VAT and card numbers
   are taken out of them, whatever the assistant's masking setting, and so are a signed-in visitor's own e-mail address
   and name, in the forms people write it, in any case, with or without accents: up to six parts, the full name or any
   two or more of its parts next to each other, in any order (`Mario Rossi`, `ROSSI, Mario`, `Giuseppe Rossi` for Mario

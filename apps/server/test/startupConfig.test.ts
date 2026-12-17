@@ -1,7 +1,7 @@
 /**
  * Start-up without stack traces: settings that cannot work and unexpected database errors print
  * lines for people (the stack only with LOG_LEVEL=debug). And the User-Agent of the requests that
- * read knowledge sources (FETCH_USER_AGENT).
+ * read knowledge sources (FETCH_USER_AGENT), and the official-sites search engines (OFFICIAL_SEARCH_ENGINES, SEARXNG_URL).
  */
 import { spawnSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
@@ -9,11 +9,12 @@ import type { AddressInfo } from "node:net";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ConfigError, exitOnConfigProblem, loadConfig } from "../src/config.js";
+import { ConfigError, configWarnings, exitOnConfigProblem, loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { debugLevel, DatabaseStartupError, exitOnDatabaseProblem, prepareDatabase, startupProblem, targetOf } from "../src/db/startup.js";
 import { crawlerNames, parseRobots, robotsAllows } from "../src/knowledge/crawl.js";
 import { DEFAULT_USER_AGENT, fetchUserAgent, safeFetch, setFetchUserAgent } from "../src/knowledge/safeFetch.js";
+import { hasSearchEngine, searchOrder, searxngEngine, useSearchEngines } from "../src/knowledge/searchEngines.js";
 
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
 
@@ -188,5 +189,60 @@ describe("FETCH_USER_AGENT", () => {
       setFetchUserAgent(null);
       await s.sql.end({ timeout: 1 });
     }
+  });
+});
+
+describe("OFFICIAL_SEARCH_ENGINES and SEARXNG_URL", () => {
+  afterAll(() => useSearchEngines(null));
+
+  it("unset or empty keep the models' own search, as before", async () => {
+    for (const env of [{}, { OFFICIAL_SEARCH_ENGINES: "" }, { OFFICIAL_SEARCH_ENGINES: "  " }]) {
+      const cfg = loadConfig({ SECRET_KEY: SECRET, ...env });
+      expect(cfg.OFFICIAL_SEARCH_ENGINES).toEqual([]);
+      expect(cfg.SEARXNG_URL).toBeUndefined();
+      expect(configWarnings(cfg).filter((w) => /SEARXNG|SEARCH_ENGINES/.test(w))).toEqual([]);
+    }
+    const { createServices } = await import("../src/services.js");
+    useSearchEngines([searxngEngine({ baseUrl: "http://searxng.invalid" }), "model"]);
+    const s = createServices(loadConfig({ SECRET_KEY: SECRET, LOG_LEVEL: "silent", DATABASE_URL: "postgres://nobody@127.0.0.1:1/none" }));
+    try {
+      expect(searchOrder()).toEqual(["model"]);
+      expect(hasSearchEngine()).toBe(false);
+    } finally {
+      await s.sql.end({ timeout: 1 });
+    }
+  });
+
+  it("set the order of the engines when the services start", async () => {
+    const { createServices } = await import("../src/services.js");
+    const cfg = loadConfig({ SECRET_KEY: SECRET, LOG_LEVEL: "silent", DATABASE_URL: "postgres://nobody@127.0.0.1:1/none", OFFICIAL_SEARCH_ENGINES: "SearXNG, model", SEARXNG_URL: "http://searxng.internal:8080" });
+    expect(cfg.OFFICIAL_SEARCH_ENGINES).toEqual(["searxng", "model"]);
+    const s = createServices(cfg);
+    try {
+      expect(searchOrder().map((e) => (e === "model" ? e : e.id))).toEqual(["searxng", "model"]);
+    } finally {
+      useSearchEngines(null);
+      await s.sql.end({ timeout: 1 });
+    }
+  });
+
+  it("stop the start with a clear line for an unknown engine or SearXNG without its address", () => {
+    const problems = (env: Record<string, string>) => {
+      try {
+        loadConfig({ SECRET_KEY: SECRET, ...env });
+        return [];
+      } catch (err) {
+        expect(err).toBeInstanceOf(ConfigError);
+        return (err as ConfigError).problems;
+      }
+    };
+    expect(problems({ OFFICIAL_SEARCH_ENGINES: "model,bing" })).toEqual(["OFFICIAL_SEARCH_ENGINES: unknown search engine «bing»: use model or searxng, comma-separated"]);
+    expect(problems({ OFFICIAL_SEARCH_ENGINES: "searxng" })).toEqual([
+      "OFFICIAL_SEARCH_ENGINES names searxng but SEARXNG_URL is not set: set the address of your SearXNG server, or leave searxng out",
+    ]);
+    expect(problems({ OFFICIAL_SEARCH_ENGINES: "searxng", SEARXNG_URL: "not an address" })).toEqual([expect.stringMatching(/^SEARXNG_URL: /)]);
+    // An address without searxng in the order is only a warning: nothing is searched with it.
+    const cfg = loadConfig({ SECRET_KEY: SECRET, SEARXNG_URL: "http://searxng.internal:8080" });
+    expect(configWarnings(cfg)).toContain("SEARXNG_URL is set but OFFICIAL_SEARCH_ENGINES does not name searxng, so it is not used");
   });
 });

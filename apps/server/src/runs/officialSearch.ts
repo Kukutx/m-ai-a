@@ -6,11 +6,12 @@
 import type { OfficialSources } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { embeddingScorer, OFFICIAL_LIMITS, officialPassages, type OfficialPageReader } from "../knowledge/officialSources.js";
+import { hasSearchEngine, searchOrder } from "../knowledge/searchEngines.js";
 import type { Logger } from "../lib/log.js";
 import { metrics } from "../lib/metrics.js";
 import { PII_PLACEHOLDERS, redactPii } from "../lib/pii.js";
 import type { ModelRegistry } from "../models/registry.js";
-import type { SourcePassage, ToolDef } from "../models/types.js";
+import type { SourcePassage, ToolDef, WebResult } from "../models/types.js";
 import { messages } from "../i18n/messages.js";
 import { OWN_PART_ONLY, sourcesBlock, withAnswerLanguage, type PromptClock } from "./prompt.js";
 
@@ -174,11 +175,13 @@ export function countryOfDomains(domains: readonly string[]): string | null {
 /**
  * The alias that searches: the helper alias when one of its models can (cheaper), else the assistant's own; null when
  * neither can, and always for an assistant whose data is kept private (its search words would reach a search engine).
+ * With a search engine set besides the models' own search (searchEngines.ts), the assistant's own alias: the engine
+ * searches, whatever its models can.
  */
 export function officialSearchAlias(models: ModelRegistry, alias: string, aux: string): string | null {
   if (models.dataLimit(alias) !== "external") return null;
   if (aux !== alias && models.canWebSearch(aux)) return aux;
-  return models.canWebSearch(alias) ? alias : null;
+  return models.canWebSearch(alias) || hasSearchEngine() ? alias : null;
 }
 
 /**
@@ -312,13 +315,22 @@ export function officialSearch(deps: OfficialSearchDeps, run: OfficialSearchRun)
       return say("Not searched: today's searches of official websites for this assistant are used up. Answer from the sources you have; if they do not answer, say so and point to the competent office or the official website by name.");
     }
     thisAnswer++;
-    let results;
-    try {
-      const country = countryOfDomains(domains);
-      results = await deps.models.webSearch(run.alias, { query, domains, maxResults: OFFICIAL_LIMITS.results, signal: run.signal, ...(country ? { country } : {}) });
-    } catch (err) {
-      if (run.signal.aborted) throw err;
-      deps.log.warn({ err: (err as Error)?.message ?? String(err), assistantId: run.assistantId }, "official websites search failed");
+    const country = countryOfDomains(domains);
+    const req = { query, domains, maxResults: OFFICIAL_LIMITS.results, signal: run.signal, ...(country ? { country } : {}) };
+    // The engines in the operator's order (searchEngines.ts): one that fails, or cannot search now, gives way to the next.
+    let results: WebResult[] | null = null;
+    let failed: unknown = null;
+    for (const step of searchOrder()) {
+      try {
+        results = step === "model" ? await deps.models.webSearch(run.alias, req) : await step.search(req);
+        if (results) break;
+      } catch (err) {
+        if (run.signal.aborted) throw err;
+        failed = err;
+        deps.log.warn({ err: (err as Error)?.message ?? String(err), engine: step === "model" ? "model" : step.id, assistantId: run.assistantId }, "official websites search failed");
+      }
+    }
+    if (!results && failed) {
       counted("failed");
       return say("The search of official websites failed this time. Answer from the sources you have, and say that official websites could not be checked now if that matters.");
     }
@@ -332,6 +344,7 @@ export function officialSearch(deps: OfficialSearchDeps, run: OfficialSearchRun)
     const found = await officialPassages(results, query, {
       domains,
       signal: run.signal,
+      language: run.language,
       ...(deps.read ? { read: deps.read } : {}),
       ...(meaning ? { meaning } : {}),
       onSkip: (url, why) => deps.log.debug?.({ url, why: (why as Error)?.message ?? String(why) }, "official page not read"),

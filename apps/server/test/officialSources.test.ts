@@ -6,7 +6,7 @@
  */
 import { DEFAULT_OFFICIAL_SOURCES, OfficialDomain, OfficialSources, PUBLIC_ADMINISTRATION_DOMAINS } from "@m-ai-a/protocol";
 import { SignJWT } from "jose";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
@@ -16,8 +16,9 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { chunkText } from "../src/knowledge/chunk.js";
 import { extractDocument } from "../src/knowledge/extract.js";
-import { embeddingScorer, leadInOf, leadIns, OFFICIAL_LIMITS, withLeadIn, officialDocumentId, officialDomainOf, officialPassages, officialUrl, platformOf, publicHost, readOfficialPage, servedAddress, type OfficialPageReader } from "../src/knowledge/officialSources.js";
+import { ageDay, embeddingScorer, isLocalOffice, isSearchPage, pageAlternates, leadInOf, leadIns, OFFICIAL_LIMITS, pathLanguage, withoutSession, withLeadIn, officialDocumentId, officialDomainOf, officialPassages, officialUrl, platformOf, publicHost, readOfficialPage, servedAddress, type OfficialPageReader } from "../src/knowledge/officialSources.js";
 import { FetchBlockedError, type FetchedDocument } from "../src/knowledge/safeFetch.js";
+import { useSearchEngines, type SearchEngine } from "../src/knowledge/searchEngines.js";
 import { createLogger } from "../src/lib/log.js";
 import { AnthropicChat, webResultsOf } from "../src/models/anthropic.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -588,6 +589,225 @@ describe("the passages of the pages found", () => {
   });
 });
 
+describe("which pages of the results are read first", () => {
+  const signal = AbortSignal.timeout(10_000);
+  const now = new Date("2026-12-17T12:00:00Z");
+  /** A page about the CIE fee, in `lang`, with a modified date when given. */
+  const cie = (lang: string, modified?: string, place = "") =>
+    `<!doctype html><html lang="${lang}"><head><title>Carta d'identità ${place}</title>${modified ? `<meta property="article:modified_time" content="${modified}">` : ""}</head><body><main><h1>Carta d'identità ${place}</h1><p>Il costo della carta d'identità elettronica è di euro 16,79 ${place}.</p></main></body></html>`;
+  const run = (results: WebResult[], pages: Record<string, FetchedDocument>, extra: { language?: string; domains?: string[] } = {}) => {
+    const reader = fakeReader(pages);
+    const skipped: string[] = [];
+    const found = officialPassages(results, "costo carta d'identità elettronica", {
+      domains: extra.domains ?? ["interno.gov.it"], signal, now, read: reader.read, language: extra.language ?? "it", onSkip: (u) => skipped.push(u),
+    });
+    return { found, asked: reader.asked, skipped };
+  };
+
+  it("never reads a site's own search results", async () => {
+    for (const u of [
+      "https://www.normattiva.it/ricerca/avanzata/aggiornamenti",
+      "https://www.arera.it/cerca?q=bonus+sociale",
+      "https://www.inps.it/it/it/ricerca.html?q=assegno",
+      "https://www.interno.gov.it/it/search",
+      "https://www.interno.gov.it/notizie?s=carta",
+      "https://www.interno.gov.it/elenco?search_api_fulltext=cie&page=2",
+    ])
+      expect(isSearchPage(new URL(u)), u).toBe(true);
+    for (const u of [
+      "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241~art2",
+      "https://www.mur.gov.it/it/aree-tematiche/ricerca",
+      "https://www.interno.gov.it/it/ricerca-e-sviluppo",
+      "https://www.interno.gov.it/notizie?q=",
+      "https://www.interno.gov.it/atto?id=5&page=2",
+    ])
+      expect(isSearchPage(new URL(u)), u).toBe(false);
+    const search = "https://www.interno.gov.it/it/ricerca?q=carta+identita";
+    const target = "https://www.interno.gov.it/it/temi/cie";
+    const r = run([{ url: search, title: "Risultati" }, { url: target, title: "CIE" }], { [search]: page(search, cie("it")), [target]: page(target, cie("it")) });
+    expect((await r.found).map((f) => f.url)).toEqual([target]);
+    expect(r.asked).toEqual([target]);
+    expect(r.skipped).toEqual([search]);
+    // Nor one a page's address leads to.
+    const moved = "https://www.interno.gov.it/it/temi/cie-vecchia";
+    const m = run([{ url: moved, title: "CIE" }, { url: target, title: "CIE" }], { [moved]: page(search, cie("it")), [target]: page(target, cie("it")) });
+    expect((await m.found).map((f) => f.url)).toEqual([target]);
+    expect(m.skipped).toEqual([moved]);
+  });
+
+  it("reads copies of one page that differ only by a session id once", async () => {
+    expect(withoutSession(new URL("https://www.ilportaledellautomobilista.it/doc/modulo.pdf;jsessionid=AB12CD?x=1")).href).toBe("https://www.ilportaledellautomobilista.it/doc/modulo.pdf?x=1");
+    expect(withoutSession(new URL("https://www.interno.gov.it/p?a=1&PHPSESSID=zz&b=2")).href).toBe("https://www.interno.gov.it/p?a=1&b=2");
+    const urn = "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241~art2";
+    expect(withoutSession(new URL(urn)).href).toBe(urn);
+    const base = "https://www.interno.gov.it/cie/costo";
+    const results = ["AAA", "BBB", "CCC"].map((id) => ({ url: `${base};jsessionid=${id}`, title: "CIE" }));
+    const r = run(results, { [base]: page(base, cie("it")) });
+    expect((await r.found).map((f) => f.url)).toEqual([base]);
+    expect(r.asked).toEqual([base]);
+  });
+
+  it("puts pages in the answer's language first, by their address and by what they declare", async () => {
+    expect(pathLanguage(new URL("https://www.cartaidentita.interno.gov.it/en/home"))).toBe("en");
+    expect(pathLanguage(new URL("https://www.interno.gov.it/pa/temi"))).toBeNull();
+    const en = "https://www.cartaidentita.interno.gov.it/en/cost";
+    const it_ = "https://www.cartaidentita.interno.gov.it/costo";
+    const declared = "https://www.cartaidentita.interno.gov.it/fees";
+    const pages = { [en]: page(en, cie("en")), [it_]: page(it_, cie("it")), [declared]: page(declared, cie("en-GB")) };
+    const results = [{ url: en, title: "Cost" }, { url: declared, title: "Fees" }, { url: it_, title: "Costo" }];
+    // In Italian: the Italian page first; then the page that says it is English; the /en/ page last.
+    expect((await run(results, pages).found).map((f) => f.url)).toEqual([it_, declared, en]);
+    // In English: as the search ranked them.
+    expect((await run(results, pages, { language: "en" }).found).map((f) => f.url)).toEqual([en, declared, it_]);
+    // An answer in an unknown language changes nothing.
+    expect((await run(results, pages, { language: "" }).found).map((f) => f.url)).toEqual([en, declared, it_]);
+  });
+
+  describe("a site in several languages (the identity card's site, as it answered an Italian question in English)", () => {
+    // The real site's shape: Italian pages at the root, English ones under /en/ with other names, each page listing its
+    // versions in its head (hreflang), `lang` with a region.
+    const HOST = "https://www.cartaidentita.interno.gov.it";
+    const versions = (it: string, en: string) =>
+      `<link rel="alternate" href="${HOST}${it}" hreflang="it" />\n<link rel="alternate" href="${HOST}${en}" hreflang="en" />`;
+    const sitePage = (lang: string, title: string, heads: string, sections: [string, string][], modified = "2026-05-04T09:00:00+00:00") =>
+      `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>${title} - CIE</title>\n${heads}\n<meta property="article:modified_time" content="${modified}" /></head>` +
+      `<body><main><h1>${title}</h1>${sections.map(([h, p]) => `<h2>${h}</h2><p>${p}</p>`).join("")}</main></body></html>`;
+    const IT_RELEASE = `${HOST}/richiedi/rilascio-e-rinnovo-in-italia/`;
+    const EN_RELEASE = `${HOST}/en/request-cie/release-and-renew-in-italy/`;
+    const IT_CARD = `${HOST}/la-carta/`;
+    const EN_CARD = `${HOST}/en/about-cie/`;
+    const IT_REQUEST = `${HOST}/richiedi/`;
+    const EN_TIMES = `${HOST}/en/request-cie/delivery-times/`;
+    const pages: Record<string, FetchedDocument | Error> = {
+      [IT_RELEASE]: page(IT_RELEASE, sitePage("it-IT", "Rilascio e rinnovo in Italia", versions("/richiedi/rilascio-e-rinnovo-in-italia/", "/en/request-cie/release-and-renew-in-italy/"), [
+        ["Dove si richiede", "La carta d'identità elettronica si richiede al Comune di residenza o di dimora, su appuntamento."],
+        ["Cosa portare", "Una fototessera recente, la tessera sanitaria e la carta scaduta o la denuncia di smarrimento."],
+      ])),
+      [EN_RELEASE]: page(EN_RELEASE, sitePage("en-GB", "Release and renew in Italy", versions("/richiedi/rilascio-e-rinnovo-in-italia/", "/en/request-cie/release-and-renew-in-italy/"), [
+        ["Where to apply", "The electronic identity card is issued by the municipality of residence, by appointment."],
+        ["What to bring", "A recent photo, the health card and the expired card or the loss report."],
+      ], "2023-01-23T09:52:43+00:00")),
+      [IT_CARD]: page(IT_CARD, sitePage("it-IT", "Cos’è la carta", versions("/la-carta/", "/en/about-cie/"), [
+        ["Validità e costo", "La carta costa 16,79 euro più i diritti fissi stabiliti dal Comune; vale dieci anni per i maggiorenni."],
+      ])),
+      [EN_CARD]: page(EN_CARD, sitePage("en-GB", "About CIE", versions("/la-carta/", "/en/about-cie/"), [
+        ["Validity and costs", "The card costs 16.79 euros plus the fixed fees set by the municipality; it is valid ten years for adults."],
+      ])),
+      [IT_REQUEST]: page(IT_REQUEST, sitePage("it-IT", "Richiedi", versions("/richiedi/", "/en/request-cie/"), [
+        ["Come si fa", "Per richiedere la carta d'identità elettronica si prenota un appuntamento presso il proprio Comune."],
+      ])),
+      // A page with no Italian version.
+      [EN_TIMES]: page(EN_TIMES, sitePage("en-GB", "Delivery times", `<link rel="alternate" href="${EN_TIMES}" hreflang="en-GB" />`, [
+        ["Delivery", "The card is delivered by post within six working days of the application."],
+      ])),
+    };
+    /** Embeddings see the same meaning in both languages: every passage alike, as for a translation. */
+    const sameMeaning = async (_q: string, texts: string[]) => texts.map(() => 0.8);
+    const ask = (results: WebResult[], language: string, served = pages) => {
+      const reader = fakeReader(served);
+      const found = officialPassages(results, "carta d'identità elettronica come si fa", {
+        domains: ["interno.gov.it"], signal, now, read: reader.read, language, meaning: sameMeaning,
+      });
+      return { found, asked: reader.asked };
+    };
+    const urls = (found: SourcePassage[]) => [...new Set(found.map((f) => f.url))];
+
+    it("reads the lists of versions in a page's head", () => {
+      const head = (links: string) => ({ bytes: Buffer.from(`<html lang="en-GB"><head>${links}</head><body><link rel="alternate" hreflang="fr" href="/fr/"></body></html>`), contentType: "text/html" });
+      const base = new URL(EN_RELEASE);
+      const got = pageAlternates(head(versions("/richiedi/rilascio-e-rinnovo-in-italia/", "/en/x/")), base);
+      expect(got.get("it")?.href).toBe(IT_RELEASE);
+      expect(got.get("en")?.href).toBe(`${HOST}/en/x/`);
+      // Any order of attributes, single quotes, a region, a relative address, an escaped «&»; x-default and other links are no language.
+      const other = pageAlternates(head(`<link hreflang='it-IT' rel='alternate' href='/p?a=1&amp;b=2'><link rel="alternate" hreflang="x-default" href="/"><link rel="stylesheet" hreflang="de" href="/de.css"><link rel="alternate" hreflang="sl" href="/slv/">`), base);
+      expect(other.get("it")?.href).toBe(`${HOST}/p?a=1&b=2`);
+      expect(other.get("sl")?.href).toBe(`${HOST}/slv/`);
+      expect([...other.keys()].sort()).toEqual(["it", "sl"]);
+      // Only the head: a link in the body is not the page's.
+      expect(other.has("fr")).toBe(false);
+      expect(pageAlternates({ bytes: Buffer.from(versions("/a/", "/b/")), contentType: "application/pdf" }, base).size).toBe(0);
+    });
+
+    it("answers an Italian question from the Italian pages, also when the search found the English ones", async () => {
+      // As the search ranked them for the question that was answered with two English sources of three.
+      const r = ask([{ url: EN_RELEASE, title: "Release and renew in Italy" }, { url: EN_CARD, title: "About CIE" }, { url: IT_REQUEST, title: "Richiedi" }], "it");
+      const found = await r.found;
+      expect(new Set(urls(found))).toEqual(new Set([IT_REQUEST, IT_RELEASE, IT_CARD]));
+      expect(found.some((f) => f.content.includes("16,79 euro"))).toBe(true);
+      // Titles are the Italian pages' own, never the search's English ones.
+      expect(found.find((f) => f.url === IT_CARD)?.title).toContain("Cos’è la carta");
+      // The Italian page the search found is read first; each English page leads to its Italian version.
+      expect(r.asked[0]).toBe(IT_REQUEST);
+      expect(r.asked).toEqual(expect.arrayContaining([EN_RELEASE, IT_RELEASE, EN_CARD, IT_CARD]));
+    });
+
+    it("gives an Italian page found twice (itself and through its English version) once", async () => {
+      const found = await ask([{ url: EN_RELEASE, title: "Release and renew in Italy" }, { url: IT_RELEASE, title: "Rilascio e rinnovo" }], "it").found;
+      expect(urls(found)).toEqual([IT_RELEASE]);
+      expect(new Set(found.map((f) => f.content)).size).toBe(found.length);
+    });
+
+    it("uses an English page only for what no Italian page has, after the Italian ones", async () => {
+      const found = await ask([{ url: EN_TIMES, title: "Delivery times" }, { url: EN_CARD, title: "About CIE" }], "it").found;
+      expect(urls(found)).toEqual([IT_CARD, EN_TIMES]);
+    });
+
+    it("keeps the English pages for an English answer, and the page as found when its version cannot be read", async () => {
+      const en = await ask([{ url: EN_RELEASE, title: "Release and renew in Italy" }, { url: IT_CARD, title: "Cos'è la carta" }], "en").found;
+      expect(new Set(urls(en))).toEqual(new Set([EN_RELEASE, EN_CARD]));
+      // A version outside the listed websites, or one that cannot be read, leaves the page as found.
+      const served = {
+        ...pages,
+        [EN_CARD]: page(EN_CARD, sitePage("en-GB", "About CIE", `<link rel="alternate" href="https://cie.example.org/la-carta/" hreflang="it" />`, [["Validity and costs", "The card costs 16.79 euros."]])),
+        [IT_RELEASE]: new Error("timeout"),
+      };
+      const r = ask([{ url: EN_CARD, title: "About CIE" }, { url: EN_RELEASE, title: "Release" }], "it", served);
+      expect(new Set(urls(await r.found))).toEqual(new Set([EN_CARD, EN_RELEASE]));
+      expect(r.asked).not.toContain("https://cie.example.org/la-carta/");
+      expect(r.asked).toContain(IT_RELEASE);
+    });
+  });
+
+  it("puts a national body's local offices after its national pages", async () => {
+    expect(isLocalOffice(new URL("https://ambatene.esteri.it/it/servizi-consolari"))).toBe(true);
+    expect(isLocalOffice(new URL("https://consmonaco.esteri.it/visti"))).toBe(true);
+    expect(isLocalOffice(new URL("https://questure.poliziadistato.it/it/Venezia/articolo/123"))).toBe(true);
+    for (const u of ["https://www.esteri.it/it/servizi-consolari", "https://esteri.it/x", "https://www.poliziadistato.it/articolo/passaporto", "https://www.cartaidentita.interno.gov.it/costo", "https://www.ambiente.gov.it/x"])
+      expect(isLocalOffice(new URL(u)), u).toBe(false);
+    const embassy = "https://ambatene.esteri.it/it/carta-identita";
+    const national = "https://www.esteri.it/it/carta-identita";
+    const pages = { [embassy]: page(embassy, cie("it", undefined, "ad Atene")), [national]: page(national, cie("it")) };
+    expect((await run([{ url: embassy, title: "Atene" }, { url: national, title: "Esteri" }], pages, { domains: ["esteri.it"] }).found).map((f) => f.url)).toEqual([national, embassy]);
+  });
+
+  it("puts pages older than two years after newer ones, and dates a page by the search when it says nothing", async () => {
+    expect(ageDay("April 30, 2025", now)).toBe("2025-04-30");
+    expect(ageDay("2013-03-12", now)).toBe("2013-03-12");
+    expect(ageDay("3 months ago", now)).toBe("2026-09-17");
+    expect(ageDay("2 weeks ago", now)).toBe("2026-12-03");
+    // SearXNG's dates carry no zone: read as UTC.
+    expect(ageDay("2026-03-02T00:00:00", now)).toBe("2026-03-02");
+    expect(ageDay("2026-03-02T23:30:00+02:00", now)).toBe("2026-03-02");
+    for (const a of ["yesterday", "", null, "recently", "12/03", "2027-06-01"]) expect(ageDay(a, now), String(a)).toBeNull();
+    const old = "https://www.interno.gov.it/vecchio";
+    const fresh = "https://www.interno.gov.it/nuovo";
+    const undated = "https://www.interno.gov.it/senza-data";
+    const pages = { [old]: page(old, cie("it", "2013-03-12T10:00:00+01:00")), [fresh]: page(fresh, cie("it", "2026-01-10T10:00:00+01:00")), [undated]: page(undated, cie("it")) };
+    const found = await run([{ url: old, title: "2013" }, { url: undated, title: "?", age: "May 2, 2014" }, { url: fresh, title: "2026" }], pages).found;
+    expect(found.map((f) => f.url)).toEqual([fresh, old, undated]);
+    expect(found.find((f) => f.url === undated)).toMatchObject({ published: "2014-05-02", modified: null });
+    expect(found.find((f) => f.url === fresh)?.published).toBeNull();
+    // Its own date counts over the search's.
+    const own = await run([{ url: fresh, title: "2026", age: "2001-01-01" }], pages).found;
+    expect(own[0]).toMatchObject({ modified: expect.stringMatching(/^2026-01-10/), published: null });
+    // Of more results than are read, one the search dates as old is read after the others.
+    const more = ["a", "b", "c"].map((x) => `https://www.interno.gov.it/cie-${x}`);
+    const r = run([{ url: undated, title: "?", age: "3 years ago" }, ...more.map((url) => ({ url, title: "CIE" }))], Object.fromEntries(more.map((u) => [u, page(u, cie("it"))])));
+    await r.found;
+    expect(r.asked).toEqual(more);
+  });
+});
+
 describe("which models search", () => {
   /** A model with a web search, trusted with private data when `trusted`. */
   const searcher = (id: string, trusted: boolean): ChatModel =>
@@ -618,6 +838,21 @@ describe("which models search", () => {
     const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
     models.register({ id: "plain", provider: "test", model: "plain", available: () => true, async *stream() {} } as ChatModel, ["standard"]);
     expect(officialSearchAlias(models, "standard", "standard")).toBeNull();
+  });
+
+  it("offers the search with a search engine set, whatever the models can, never for private data", () => {
+    const models = new ModelRegistry({ deployments: [], aliases: { standard: [], private: [] } });
+    models.register({ id: "plain", provider: "test", model: "plain", available: () => true, async *stream() {} } as ChatModel, ["standard"]);
+    models.register(searcher("dpa", true), ["private"]);
+    try {
+      useSearchEngines([{ id: "searxng", search: async () => [] }, "model"]);
+      expect(officialSearchAlias(models, "standard", "standard")).toBe("standard");
+      expect(officialSearchAlias(models, "private", "private")).toBeNull();
+      useSearchEngines(["model"]);
+      expect(officialSearchAlias(models, "standard", "standard")).toBeNull();
+    } finally {
+      useSearchEngines(null);
+    }
   });
 });
 
@@ -1252,6 +1487,116 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     expect(said).toContain("The search of official websites failed");
     expect(said).not.toContain("No page");
     expect(searchesCounted("failed")).toBe(failed + 1);
+  });
+
+  describe("with search engines besides the model's own", () => {
+    /** An engine that answers `results`, or fails with `fail`, and records what it is asked. */
+    const engine = (results: WebResult[], fail?: Error) => {
+      const asked: WebSearchRequest[] = [];
+      const e: SearchEngine = {
+        id: "searxng",
+        search: async (r) => {
+          asked.push(r);
+          if (fail) throw fail;
+          return results;
+        },
+      };
+      return { e, asked };
+    };
+    /** The tool with these models, the CIE page readable; the passages it gave. */
+    const tool = async (models: ModelRegistry) => {
+      const tenantId = (await sql<{ id: string }[]>`SELECT id FROM tenants LIMIT 1`)[0]!.id;
+      const sources: SourcePassage[] = [];
+      const search = officialSearch(
+        { sql, models, log: createLogger("silent"), read: fakeReader({ [CIE_URL]: page(CIE_URL, CIE_PAGE) }).read },
+        {
+          tenantId, assistantId, conversationId: null, settings: { ...DEFAULT_OFFICIAL_SOURCES, enabled: true, domains: ["interno.gov.it"] },
+          alias: "standard", modelAlias: "standard", sources, signal: new AbortController().signal, language: "it",
+        },
+      );
+      return { search, sources };
+    };
+    const searching = () => {
+      const m = new OfficialModel();
+      m.results = [{ url: CIE_URL, title: "CIE (model)" }];
+      const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
+      models.register(m, ["standard"]);
+      return { m, models };
+    };
+    afterEach(() => useSearchEngines(null));
+
+    it("uses them in the operator's order: the first that answers gives the pages", async () => {
+      const { m, models } = searching();
+      const first = engine([{ url: CIE_URL, title: "CIE (engine)" }]);
+      useSearchEngines([first.e, "model"]);
+      const { search, sources } = await tool(models);
+      expect(await search("costo carta d'identità elettronica")).toContain("16,79");
+      expect(first.asked).toEqual([expect.objectContaining({ query: "costo carta d'identità elettronica", domains: ["interno.gov.it"], country: "IT", maxResults: OFFICIAL_LIMITS.results })]);
+      expect(m.searches).toEqual([]);
+      expect(sources[0]).toMatchObject({ url: CIE_URL });
+    });
+
+    it("gives way to the next when one fails, and says the search failed only when all failed", async () => {
+      const { m, models } = searching();
+      const broken = engine([], new WebSearchFailed("searxng 503"));
+      useSearchEngines([broken.e, "model"]);
+      const searched = searchesCounted("searched");
+      const failed = searchesCounted("failed");
+      const one = await tool(models);
+      expect(await one.search("costo carta d'identità elettronica")).toContain("16,79");
+      expect(broken.asked).toHaveLength(1);
+      expect(m.searches).toHaveLength(1);
+      expect(searchesCounted("searched")).toBe(searched + 1);
+      m.fail = new WebSearchFailed("anthropic web search timed out");
+      const two = await tool(models);
+      const said = await two.search("costo carta d'identità elettronica");
+      expect(said).toContain("The search of official websites failed");
+      expect(two.sources).toEqual([]);
+      expect(searchesCounted("failed")).toBe(failed + 1);
+    });
+
+    it("searches with the engine when no model of the assistant can", async () => {
+      const none = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
+      const only = engine([{ url: CIE_URL, title: "CIE" }]);
+      useSearchEngines(["model", only.e]);
+      const { search } = await tool(none);
+      expect(await search("costo carta d'identità elettronica")).toContain("16,79");
+      expect(only.asked).toHaveLength(1);
+    });
+
+    it("takes an engine's answer of no pages as the answer, without asking the next", async () => {
+      const { m, models } = searching();
+      const empty = engine([]);
+      useSearchEngines([empty.e, "model"]);
+      const noResults = searchesCounted("no_results");
+      const { search } = await tool(models);
+      expect(await search("costo carta d'identità elettronica")).toContain("No page of the official websites matched");
+      expect(m.searches).toEqual([]);
+      expect(searchesCounted("no_results")).toBe(noResults + 1);
+    });
+
+    it("stops when the answer is cancelled, without asking the next", async () => {
+      const { m, models } = searching();
+      const cancel = new AbortController();
+      const cancelling: SearchEngine = {
+        id: "searxng",
+        search: async () => {
+          cancel.abort(new Error("cancelled"));
+          throw new Error("cancelled");
+        },
+      };
+      useSearchEngines([cancelling, "model"]);
+      const tenantId = (await sql<{ id: string }[]>`SELECT id FROM tenants LIMIT 1`)[0]!.id;
+      const search = officialSearch(
+        { sql, models, log: createLogger("silent"), read: fakeReader({}).read },
+        {
+          tenantId, assistantId, conversationId: null, settings: { ...DEFAULT_OFFICIAL_SOURCES, enabled: true, domains: ["interno.gov.it"] },
+          alias: "standard", modelAlias: "standard", sources: [], signal: cancel.signal, language: "it",
+        },
+      );
+      await expect(search("costo carta d'identità elettronica")).rejects.toThrow("cancelled");
+      expect(m.searches).toEqual([]);
+    });
   });
 
   it("gives both passages of a page that start alike (one long lead-in carried to two lists)", async () => {

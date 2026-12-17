@@ -3,6 +3,7 @@ import { OutputMarking, Region } from "@m-ai-a/protocol";
 import { LANGUAGES, type Language } from "./i18n/languages/index.js";
 import { readModelsFile } from "./models/registry.js";
 import { embeddingsBatchWarning } from "./models/openaiCompatible.js";
+import { SEARCH_ENGINE_NAMES } from "./knowledge/searchEngines.js";
 
 const bool = z
   .enum(["true", "false", "1", "0", "yes", "no"])
@@ -267,6 +268,16 @@ const EnvSchema = z.object({
    * collections, text in force), read before the open-data API and the article's page. Unset: no local copy.
    */
   LAW_TEXTS_DIR: z.string().trim().min(1).max(500).optional(),
+  /**
+   * Official websites (1.0.55): the web search engines tried in this order, comma-separated: `model` (the assistant's
+   * models' own search), `searxng` (the SearXNG server at SEARXNG_URL). Empty: the models' own search, as before.
+   */
+  OFFICIAL_SEARCH_ENGINES: z
+    .string()
+    .default("")
+    .transform((v) => v.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)),
+  /** A SearXNG server with its JSON format on, for official websites (OFFICIAL_SEARCH_ENGINES); run your own. */
+  SEARXNG_URL: z.string().url().optional(),
   /** The longest a test of an API or feed source's settings may take in all (ms), its requests included; a sync waits longer. */
   SOURCE_TEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(60_000).default(10_000),
   /** Allow actions, webhooks and MCP servers on private/loopback addresses (self-hosted intranets). */
@@ -432,6 +443,14 @@ export function checkConfig(cfg: Config, env: NodeJS.ProcessEnv = process.env): 
 
   if (cfg.SMTP_URL && !cfg.MAIL_FROM) errors.push("SMTP_URL is set but MAIL_FROM is not: set both to send console e-mails, or neither");
   if (!cfg.SMTP_URL && cfg.MAIL_FROM) errors.push("MAIL_FROM is set but SMTP_URL is not: set both to send console e-mails, or neither");
+
+  for (const name of cfg.OFFICIAL_SEARCH_ENGINES)
+    if (!(SEARCH_ENGINE_NAMES as readonly string[]).includes(name))
+      errors.push(`OFFICIAL_SEARCH_ENGINES: unknown search engine «${name}»: use ${SEARCH_ENGINE_NAMES.join(" or ")}, comma-separated`);
+  if (cfg.OFFICIAL_SEARCH_ENGINES.includes("searxng") && !cfg.SEARXNG_URL)
+    errors.push("OFFICIAL_SEARCH_ENGINES names searxng but SEARXNG_URL is not set: set the address of your SearXNG server, or leave searxng out");
+  if (cfg.SEARXNG_URL && !cfg.OFFICIAL_SEARCH_ENGINES.includes("searxng"))
+    warnings.push("SEARXNG_URL is set but OFFICIAL_SEARCH_ENGINES does not name searxng, so it is not used");
 
   if (set.TRUST_PROXY_HOPS && !cfg.TRUST_PROXY) warnings.push("TRUST_PROXY_HOPS is set but TRUST_PROXY is off, so X-Forwarded-For is not read");
 

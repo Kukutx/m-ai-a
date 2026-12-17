@@ -169,7 +169,7 @@ describe("chunkText on an extreme heading", () => {
     const head = chunks[0]!.heading!.split(" › ")[1]!;
     expect(head.length).toBeLessThanOrEqual(HEADING_MAX);
     expect(head).toMatch(/^parola0 parola1 .* parola[0-9a-z]+…$/);
-    expect(chunks.at(-1)).toEqual({ heading: `Pagina › ${head} › Costi`, content: "Nessun costo." });
+    expect(chunks.at(-1)).toEqual({ heading: `Pagina › ${head} › Costi`, content: "Nessun costo.", section: expect.any(Number) });
     // Every word is in the section's text, once.
     const all = chunks.map((c) => c.content).join(" ").split(/\s+/);
     const found = new Set(all);
@@ -186,7 +186,7 @@ describe("chunkText on an extreme heading", () => {
     expect(long.startsWith(first!.heading!.slice(0, -1))).toBe(true);
     expect(first!.content).toBe(`${long}\n\nTesto.`);
     const ordinary = "Art. 64 – Sistema pubblico per la gestione delle identità digitali e modalità di accesso ai servizi in rete";
-    expect(chunkText(`## ${ordinary}\n\nTesto.`, "Codice")).toEqual([{ heading: ordinary, content: "Testo." }]);
+    expect(chunkText(`## ${ordinary}\n\nTesto.`, "Codice")).toEqual([{ heading: ordinary, content: "Testo.", section: expect.any(Number) }]);
   });
 });
 

@@ -173,6 +173,126 @@ export function servedAddress(raw: string): string {
 /** A page's id among the passages of an answer (citations carry it; it names no document of the index). */
 export const officialDocumentId = (url: string): string => `web_${createHash("sha256").update(url).digest("hex").slice(0, 32)}`;
 
+/** Query parameters that hold the words of a site's own search. */
+const SEARCH_PARAMS = new Set(["q", "query", "search", "s", "keys", "keyword", "keywords", "searchtext", "searchterm", "search_api_fulltext", "fulltext", "testo", "cerca", "ricerca"]);
+/** A site's own search as the first part of its path, after a language or two: /ricerca/…, /cerca, /it/it/ricerca.html. */
+const SEARCH_PATH = /^\/(?:[a-z]{2}\/){0,2}(?:ricerca|cerca|search|risultati-ricerca|search-results|suche|recherche|buscar)(?:\.[a-z]{2,5})?(?:\/|$)/i;
+
+/**
+ * A page of a site's own search results (Normattiva's /ricerca/…, ARERA's /cerca?…, any address with search words in
+ * its query): a list of other pages, never read. Its words were someone's search, not what the site says.
+ */
+export function isSearchPage(u: URL): boolean {
+  for (const [k, v] of u.searchParams) if (v.trim() && SEARCH_PARAMS.has(k.toLowerCase())) return true;
+  return SEARCH_PATH.test(u.pathname);
+}
+
+/** Session ids some servers write into addresses (`;jsessionid=…`, `?PHPSESSID=…`). */
+const SESSION_PARAM = /^(?:jsessionid|phpsessid|sessionid)$/i;
+
+/** The address without a session id: copies of one page (one PDF) that differ only by it are one page. */
+export function withoutSession(u: URL): URL {
+  const v = new URL(u.href);
+  v.pathname = v.pathname.replace(/;(?:jsessionid|phpsessid)=[^/;]*/gi, "");
+  const pairs = v.search.slice(1).split("&");
+  const kept = pairs.filter((p) => !SESSION_PARAM.test(p.split("=")[0]!));
+  // Only when one was there: the other pairs keep their exact text (Normattiva's URNs).
+  if (kept.length !== pairs.length) v.search = kept.length ? `?${kept.join("&")}` : "";
+  return v;
+}
+
+/** Language codes a site puts at the start of its paths (/en/, /it/it/). */
+const PATH_LANGUAGES = new Set(["it", "en", "de", "fr", "es", "pt", "nl", "sl", "hr", "ro", "pl", "el", "uk", "ru", "ar", "zh", "ja", "sq", "cs", "sk", "hu", "bg", "sv", "da", "fi", "et", "lv", "lt", "mt"]);
+
+/** The language of a page by its address: the first part of its path when that is a language code, else null. */
+export function pathLanguage(u: URL): string | null {
+  const first = u.pathname.split("/")[1]?.toLowerCase() ?? "";
+  return PATH_LANGUAGES.has(first) ? first : null;
+}
+
+/** The language a page says it is in: `<html lang>` in its first bytes, else its address (pathLanguage); null when neither says. */
+export function pageLanguage(u: URL, doc: { bytes: Uint8Array; contentType: string }): string | null {
+  if (/html/i.test(doc.contentType)) {
+    const head = Buffer.from(doc.bytes.subarray(0, 16_384)).toString("latin1");
+    const m = /<html\b[^>]*?\slang\s*=\s*["']?([a-z]{2,3})\b/i.exec(head);
+    if (m) return m[1]!.toLowerCase();
+  }
+  return pathLanguage(u);
+}
+
+/** How much of a page is searched for its alternates: its head, up to this many bytes (portals put scripts there). */
+const HEAD_BYTES = 131_072;
+
+/**
+ * The versions of a page in other languages that it lists in its head (`<link rel="alternate" hreflang="it"
+ * href="…">`, as multilingual sites write them), by language code (`it` for `it-IT`); the first one of each.
+ */
+export function pageAlternates(doc: { bytes: Uint8Array; contentType: string }, base: URL): Map<string, URL> {
+  const out = new Map<string, URL>();
+  if (!/html/i.test(doc.contentType)) return out;
+  const text = Buffer.from(doc.bytes.subarray(0, HEAD_BYTES)).toString("utf8");
+  const end = text.search(/<\/head\s*>/i);
+  for (const [tag] of (end >= 0 ? text.slice(0, end) : text).matchAll(/<link\b[^>]*>/gi)) {
+    const attr: Record<string, string> = {};
+    for (const m of tag.matchAll(/\s([a-z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) attr[m[1]!.toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
+    if (!attr.rel?.toLowerCase().split(/\s+/).includes("alternate") || !attr.href) continue;
+    const lang = /^([a-z]{2,3})(?:[-_]|$)/i.exec(attr.hreflang ?? "")?.[1]?.toLowerCase();
+    if (!lang || out.has(lang)) continue;
+    try {
+      out.set(lang, new URL(attr.href.replace(/&amp;/g, "&"), base));
+    } catch {
+      // An address that does not read as one is no alternate.
+    }
+  }
+  return out;
+}
+
+/**
+ * Local offices of national bodies, by the registrable domain they are under: an embassy, a consulate or a cultural
+ * institute abroad (ambatene.esteri.it, consmonaco.esteri.it, iiclondra.esteri.it), the questura of one city
+ * (questure.poliziadistato.it). A visitor asking a national rule wants the national page: these come after it. Add one
+ * with a page that shows it.
+ */
+const LOCAL_OFFICES: Readonly<Record<string, RegExp>> = {
+  "esteri.it": /^(?:amb|cons|iic)[a-z]/,
+  "poliziadistato.it": /^questure$/,
+};
+
+/** True for a page of a local office of a national body (LOCAL_OFFICES). */
+export function isLocalOffice(u: URL): boolean {
+  const p = publicHost(u.hostname);
+  const rule = p && LOCAL_OFFICES[p.domain];
+  if (!p || !rule || p.host === p.domain) return false;
+  return rule.test(p.host.slice(0, -p.domain.length - 1).split(".").at(-1)!);
+}
+
+/** A page older than this (by the date it declares, or the search's) comes after newer ones: rules and fees change. */
+export const OLD_PAGE_DAYS = 730;
+
+/**
+ * The day a search result says its page is from (`age`, as the provider wrote it: «April 30, 2025», «2025-04-30»,
+ * «3 months ago»), YYYY-MM-DD; null when it says nothing that reads as a day.
+ */
+export function ageDay(age: string | null | undefined, now: Date): string | null {
+  const a = age?.trim();
+  if (!a) return null;
+  const rel = /^(\d{1,4})\s+(day|week|month|year)s?\s+ago$/i.exec(a);
+  if (rel) {
+    const d = new Date(now);
+    const n = Number(rel[1]);
+    const unit = rel[2]!.toLowerCase();
+    if (unit === "day") d.setUTCDate(d.getUTCDate() - n);
+    else if (unit === "week") d.setUTCDate(d.getUTCDate() - 7 * n);
+    else if (unit === "month") d.setUTCMonth(d.getUTCMonth() - n);
+    else d.setUTCFullYear(d.getUTCFullYear() - n);
+    return d.toISOString().slice(0, 10);
+  }
+  // An absolute date with a four-digit year (English month names or ISO); anything else is not trusted.
+  if (!/\b(?:19|20)\d{2}\b/.test(a)) return null;
+  const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(a) ? `${a}T00:00:00Z` : /^\d{4}-\d{2}-\d{2}T/.test(a) ? (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(a) ? a : `${a}Z`) : `${a} UTC`);
+  return Number.isFinite(t) && t <= now.getTime() + 86_400_000 ? new Date(t).toISOString().slice(0, 10) : null;
+}
+
 /** Reads one official page. Every request, redirects included, must stay on https and on the domains. */
 export type OfficialPageReader = (url: string, o: { domains: readonly string[]; signal: AbortSignal }) => Promise<FetchedDocument>;
 
@@ -292,37 +412,112 @@ export function withLeadIn(leadIn: string | null, content: string): string {
  * they are ranked by meaning first and their words second; without it (or when it fails) by their words, and a
  * passage none of whose words fits is left out. A page that cannot be read (refused, too large, not a page, no text)
  * is left out; none is an error.
+ *
+ * A site's own search results are never read, and copies of a page that differ only by a session id are one page.
+ * Pages in another language than the answer's (`language`), pages of a national body's local office, and pages older
+ * than OLD_PAGE_DAYS (by the date they declare, else the search's) come after the others, in that order of weight:
+ * they are read and given only when the others leave room. A page without a date of its own carries the search's. A
+ * page in another language that lists its version in the answer's language (hreflang) is read in that version, so the
+ * other language's page is given only where the answer's language has none.
  */
 export async function officialPassages(
   results: WebResult[],
   query: string,
-  o: { domains: readonly string[]; signal: AbortSignal; read?: OfficialPageReader; meaning?: MeaningScorer; onSkip?: (url: string, why: unknown) => void },
+  o: {
+    domains: readonly string[];
+    signal: AbortSignal;
+    read?: OfficialPageReader;
+    meaning?: MeaningScorer;
+    onSkip?: (url: string, why: unknown) => void;
+    /** The answer's language (a code: «it», «en-GB»). */
+    language?: string | null | undefined;
+    now?: Date;
+  },
 ): Promise<SourcePassage[]> {
   const read = o.read ?? readOfficialPage;
+  const now = o.now ?? new Date();
+  const answerIn = o.language?.toLowerCase().split(/[-_]/)[0] || null;
+  /** In another language than the answer's: only when both are known. */
+  const otherLanguage = (lang: string | null) => !!answerIn && !!lang && lang !== answerIn;
   const seen = new Set<string>();
-  const pages: { url: URL; title: string }[] = [];
+  const listed: { url: URL; title: string; day: string | null }[] = [];
   for (const r of results) {
-    const url = officialUrl(servedAddress(r.url), o.domains);
-    if (!url || seen.has(url.href)) continue;
+    const official = officialUrl(servedAddress(r.url), o.domains);
+    if (!official) continue;
+    if (isSearchPage(official)) {
+      o.onSkip?.(official.href, "a search results page");
+      continue;
+    }
+    const url = withoutSession(official);
+    if (seen.has(url.href)) continue;
     seen.add(url.href);
-    pages.push({ url, title: r.title.trim() });
-    if (pages.length >= OFFICIAL_LIMITS.pages) break;
+    listed.push({ url, title: r.title.trim(), day: ageDay(r.age, now) });
   }
+  /** Older than OLD_PAGE_DAYS on `day` (YYYY-MM-DD or an ISO time); false without a day. */
+  const isOld = (day: string | null | undefined) => !!day && now.getTime() - Date.parse(day) > OLD_PAGE_DAYS * 86_400_000;
+  // Weight: another language 4, a local office 2, old 1; the lower, the sooner. Before reading, by what the address and
+  // the search say; after, by what the page says.
+  const before = (p: (typeof listed)[number]) => (otherLanguage(pathLanguage(p.url)) ? 4 : 0) + (isLocalOffice(p.url) ? 2 : 0) + (isOld(p.day) ? 1 : 0);
+  const pages = listed
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => before(a.p) - before(b.p) || a.i - b.i)
+    .slice(0, OFFICIAL_LIMITS.pages)
+    .map((x) => x.p);
   const read_ = await Promise.allSettled(
     pages.map(async (p) => {
-      const doc = await read(p.url.href, { domains: o.domains, signal: o.signal });
-      if (doc.status < 200 || doc.status >= 300) throw new Error(`HTTP ${doc.status}`);
-      const final = officialUrl(doc.url, o.domains);
-      if (!final) throw new FetchBlockedError("an address outside the official websites");
+      /** The page at `url`, as read: refused when it is not a page of the official websites or is a search's results. */
+      const readPage = async (url: URL) => {
+        const doc = await read(url.href, { domains: o.domains, signal: o.signal });
+        if (doc.status < 200 || doc.status >= 300) throw new Error(`HTTP ${doc.status}`);
+        const final = officialUrl(doc.url, o.domains);
+        if (!final) throw new FetchBlockedError("an address outside the official websites");
+        if (isSearchPage(final)) throw new Error("a search results page");
+        return { doc, final };
+      };
+      let { doc, final } = await readPage(p.url);
+      // A page in another language that lists its version in the answer's: that version is read instead (the same
+      // page, in the visitor's language); when it cannot be read, the page as found.
+      let swapped = false;
+      const alternate = otherLanguage(pageLanguage(final, doc)) ? pageAlternates(doc, final).get(answerIn!) : undefined;
+      const target = alternate && officialUrl(alternate.href, o.domains);
+      if (target && !isSearchPage(target)) {
+        const other = await readPage(withoutSession(target)).catch((err: unknown) => {
+          if (o.signal.aborted) throw err;
+          o.onSkip?.(target.href, err);
+          return null;
+        });
+        if (other && !otherLanguage(pageLanguage(other.final, other.doc))) {
+          ({ doc, final } = other);
+          swapped = true;
+        }
+      }
       const text = await extractDocument(doc.bytes, { contentType: doc.contentType, name: final.pathname, baseUrl: final.href, signal: o.signal });
-      return { url: final, title: text.title?.trim() || p.title || shownHost(final.hostname), doc: text };
+      // The search's title and date are of the page it found, not of its version read instead.
+      const published = text.published ?? (text.modified || swapped ? null : p.day);
+      const day = text.modified ?? published;
+      const weight = (otherLanguage(pageLanguage(final, doc)) ? 4 : 0) + (isLocalOffice(final) ? 2 : 0) + (isOld(day) ? 1 : 0);
+      return { url: final, title: text.title?.trim() || (swapped ? "" : p.title) || shownHost(final.hostname), doc: { ...text, published }, weight };
     }),
   );
-  type Candidate = { url: URL; title: string; doc: { published?: string | null; modified?: string | null }; heading: string | null; content: string; leadIn: string | null; fit: number; whole: boolean };
+  type Candidate = {
+    url: URL;
+    title: string;
+    doc: { published?: string | null; modified?: string | null };
+    heading: string | null;
+    content: string;
+    leadIn: string | null;
+    fit: number;
+    whole: boolean;
+    weight: number;
+  };
   const candidates: Candidate[] = [];
+  // A page reached from two results (a redirect, a version in the answer's language) is given once.
+  const given = new Set<string>();
   read_.forEach((r, i) => {
     if (r.status === "rejected") return o.onSkip?.(pages[i]!.url.href, r.reason);
-    const { url, title, doc } = r.value;
+    const { url, title, doc, weight } = r.value;
+    if (given.has(url.href)) return o.onSkip?.(pages[i]!.url.href, "the same page as another result");
+    given.add(url.href);
     if (!doc.text.trim()) return o.onSkip?.(url.href, "no text");
     // Short or long by its whole text: a long page with many small sections is not given as a short one.
     const whole = doc.text.length <= OFFICIAL_LIMITS.wholePage;
@@ -330,7 +525,7 @@ export async function officialPassages(
     const leads = leadIns(chunks);
     const all = chunks.map((c, at) => ({ c, at, leadIn: leads[at] ?? null, fit: fit(query, title, c.heading, c.content) }));
     const kept = whole ? all : [...all].sort((a, b) => b.fit - a.fit || a.at - b.at).slice(0, OFFICIAL_LIMITS.compared).sort((a, b) => a.at - b.at);
-    for (const { c, leadIn, fit: f } of kept) candidates.push({ url, title, doc, heading: c.heading, content: c.content, leadIn, fit: f, whole });
+    for (const { c, leadIn, fit: f } of kept) candidates.push({ url, title, doc, heading: c.heading, content: c.content, leadIn, fit: f, whole, weight });
   });
   let similar: number[] | null = null;
   if (o.meaning && candidates.length) {
@@ -343,17 +538,18 @@ export async function officialPassages(
     if (similar && similar.length !== candidates.length) similar = null;
   }
   const score = (i: number) => (similar ? similar[i]! + 0.25 * candidates[i]!.fit : candidates[i]!.fit);
-  // Pages by their best passage; a page none of whose passages fits (by words, without a model) is left out.
-  const byPage = new Map<string, { at: number[]; best: number; whole: boolean }>();
+  // Pages by their weight, then their best passage; a page none of whose passages fits (by words, without a model) is
+  // left out.
+  const byPage = new Map<string, { at: number[]; best: number; whole: boolean; weight: number }>();
   candidates.forEach((c, i) => {
-    const p = byPage.get(c.url.href) ?? { at: [], best: -Infinity, whole: c.whole };
+    const p = byPage.get(c.url.href) ?? { at: [], best: -Infinity, whole: c.whole, weight: c.weight };
     p.at.push(i);
     if (similar || c.fit > 0) p.best = Math.max(p.best, score(i));
     byPage.set(c.url.href, p);
   });
   const found: SourcePassage[] = [];
   let chars = 0;
-  for (const p of [...byPage.values()].filter((x) => x.best > -Infinity).sort((a, b) => b.best - a.best)) {
+  for (const p of [...byPage.values()].filter((x) => x.best > -Infinity).sort((a, b) => a.weight - b.weight || b.best - a.best)) {
     // A short page whole, in its order, its sections joined up to a passage's length; of a long one, the passages that
     // fit best.
     const chosen: { heading: string | null; content: string; i: number }[] = [];
