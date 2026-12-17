@@ -233,10 +233,13 @@ function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: Re
           <FormField id={`${id}-note`} label={t("Note (optional)")} hint={t("Who decided, and on which document.")}>
             {(p) => <Textarea {...p} rows={2} maxLength={500} dir="auto" value={note} onChange={(e) => setNote(e.target.value)} autoFocus />}
           </FormField>
-          {/* What confirming does, in sight above the buttons and read with «Confirm»: never behind a «?» (GOV.UK). */}
-          <p id={`${id}-recorded`} className="text-sm text-muted-foreground">
-            {t("Your name and today's date are recorded with the confirmation and shown in the list.")}
-          </p>
+          {/* What confirming does, in sight above the buttons and read with «Confirm»: never behind a «?», and with its
+              icon on the tinted surface so it does not read as a second line of the note's hint (GOV.UK warning text,
+              GitHub's notice in a confirmation dialog). */}
+          <Alert variant="info" role="note">
+            <Info aria-hidden="true" />
+            <AlertDescription id={`${id}-recorded`}>{t("Your name and today's date are recorded with the confirmation and shown in the list.")}</AlertDescription>
+          </Alert>
           <div aria-live="polite" className="empty:hidden">
             {changed ? (
               <Alert>

@@ -154,6 +154,10 @@ describe("readiness: confirming an item", () => {
     expect(within(dialog).queryByRole("button", { name: /^More about/ })).toBeNull();
     const recorded = within(dialog).getByText("Your name and today's date are recorded with the confirmation and shown in the list.");
     expect(recorded.closest("[hidden]")).toBeNull();
+    // Not a second line of the note's hint: a note of its own, with its icon.
+    const notice = recorded.closest('[role="note"]');
+    expect(notice?.querySelector("svg")).toBeTruthy();
+    expect(notice?.contains(note)).toBe(false);
     expect(described(within(dialog).getByRole("button", { name: "Confirm" }))).toEqual(["Your name and today's date are recorded with the confirmation and shown in the list."]);
   });
 });
