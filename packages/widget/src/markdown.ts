@@ -41,7 +41,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string): HTMLEl
 const INLINE =
   /\*\*([\s\S]+?)\*\*|\*([^*\s](?:[\s\S]*?[^*\s])?)\*|(!?)\[([^\]\n]*)\]\(((?:[^()\s\uE000]|\([^()\s\uE000]*\))+)(?:\s+"[^"]*")?\)|\[(\d{1,2})\]|(https?:\/\/[^\s<>()\uE000]*[^\s<>().,;:!?'"*\uE000])|([\w.%+-]{1,64}@[a-z\d-]{1,63}(?:\.[a-z\d-]{1,63}){0,6}\.[a-z]{2,24})|(\+?\d(?:[ -]?\d){5,14})/gi;
 /** Words before a phone number that say it is one (in the widget's languages); `fax` after them says it is not. */
-const PHONE_WORD = /tel|phone|cell|mobile|chiam|call|appel|llam|ruf|verde|whatsapp|电话|電話|전화|тел|هاتف/giu;
+const PHONE_WORD = /tel|phone|cell|mobile|chiam|call|appel|llam|ruf|verde|whatsapp|\u7535\u8bdd|\u96fb\u8a71|\u0442\u0435\u043b|\u0647\u0627\u062a\u0641/giu;
 /** Characters a phone number or an e-mail address never touches: with one of them before or after, it is part of something else. */
 const JOINED = /[\p{L}\p{N}_@/+-]/u;
 
