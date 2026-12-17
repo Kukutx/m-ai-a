@@ -196,6 +196,23 @@ describe("unsaved changes: values against what was drawn or saved", () => {
     expect(await left).toBe(true);
   });
 
+  it("a secret shown once is asked about while its dialog is open, and no more once it closed", async () => {
+    const dlg = document.createElement("dialog");
+    dlg.setAttribute("open", "");
+    dlg.append(ui.h("div", { "data-uncopied": "Close without copying the key? It is not shown again." }));
+    document.body.append(dlg);
+    const kept = ui.mayLeave();
+    const ask = [...document.querySelectorAll("dialog")].at(-1)!;
+    expect(ask.textContent).toContain("Close without copying the key?");
+    [...ask.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click();
+    expect(await kept).toBe(false);
+    // Closed after "Close anyway" (modal() removes it at its close event, a moment later): leaving asks nothing.
+    dlg.removeAttribute("open");
+    const left = ui.mayLeave();
+    expect([...document.querySelectorAll("dialog")].filter((d) => d !== dlg && d.open)).toHaveLength(0);
+    expect(await left).toBe(true);
+  });
+
   it("guarding a form twice keeps one state and both saved() work", () => {
     const { form, name } = drawForm();
     const again = ui.guardUnsaved(form);

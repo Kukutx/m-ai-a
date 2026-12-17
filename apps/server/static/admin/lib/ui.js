@@ -711,11 +711,14 @@ export function guardUnsaved(form) {
     settle(form);
   };
 }
+/**
+ * Whether `el` is in a dialog that closed: saved, or let go after the question. Every dialog is modal()'s, which removes
+ * it only at its close event, a moment later (seconds on a busy page); until then what is in it would still be asked about.
+ */
+const inClosedDialog = (el) => !!el.closest("dialog:not([open])");
 function dirtyForms(within = document) {
   for (const f of guarded) if (!f.isConnected) guarded.delete(f);
-  // A form in a dialog that closed has nothing left to save (saved, or let go after the question): every dialog is
-  // modal()'s, which removes it only at its close event, a moment later (seconds on a busy page). Until then it would ask.
-  return [...guarded].filter((f) => f.dataset.dirty && within.contains(f) && !f.closest("dialog:not([open])"));
+  return [...guarded].filter((f) => f.dataset.dirty && within.contains(f) && !inClosedDialog(f));
 }
 /** Whether a guarded form in `within` (default: anywhere) has changes not saved yet. */
 export const hasUnsaved = (within) => dirtyForms(within).length > 0;
@@ -733,7 +736,7 @@ export function markUnsaved(el) {
  * A secret shown once and not copied yet (widgets.js secretBox): it carries the question that names what is lost, in
  * `data-uncopied`, until its Copy works. Leaving it is asked like leaving unsaved changes.
  */
-const uncopiedSecret = (within = document) => within.querySelector("[data-uncopied]");
+const uncopiedSecret = (within = document) => [...within.querySelectorAll("[data-uncopied]")].find((el) => !inClosedDialog(el));
 /** Resolves true when nothing unsaved and no secret shown once would be lost, or the person agrees to lose them. */
 export async function mayLeave(within = document) {
   const dirty = dirtyForms(within);
