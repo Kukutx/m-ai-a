@@ -2350,6 +2350,7 @@
 "less than a minute": "meno di un minuto",
 "ends at {0} if nobody joins": "si chiude alle {0} se nessuno risponde",
 "Request for a person": "Richiesta di un operatore",
+"Open in the Inbox": "Apri nelle richieste",
 "A request for a person ends because nobody joined in time": "Una richiesta di un operatore si chiude perché nessuno ha risposto in tempo",
 "A visitor cancels their request for a person": "Un visitatore annulla la sua richiesta di un operatore",
 "Event date field (optional)": "Campo della data dell'evento (facoltativo)",

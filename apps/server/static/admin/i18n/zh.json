@@ -2350,6 +2350,7 @@
 "less than a minute": "不到一分钟",
 "ends at {0} if nobody joins": "若无人接入，将于 {0} 结束",
 "Request for a person": "联系工作人员的请求",
+"Open in the Inbox": "在收件箱中打开",
 "A request for a person ends because nobody joined in time": "联系工作人员的请求因无人及时接入而结束",
 "A visitor cancels their request for a person": "访客取消了联系工作人员的请求",
 "Event date field (optional)": "活动日期字段（可选）",

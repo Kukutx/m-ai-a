@@ -42,6 +42,8 @@ export function waitState(c) {
   const by = c.mode === "human" ? (c.assignee?.name ? tx("handled by {0}", c.assignee.name) : tx("handled by someone on the team")) : null;
   return [by, endedText(c), waitedText(c)].filter(Boolean).join(" · ");
 }
+/** The Inbox's view of an open request (waiting, or taken over and not ended); null for none or one that ended. */
+const inboxTab = (c) => (c.waitingSince && c.mode !== "human" ? "waiting" : c.mode === "human" && !c.handoffEnded ? "active" : null);
 /** Periods of the "Last activity" filter, in days (1 = since midnight). */
 const PERIODS = () => [["", tx("Any time")], ["1", tx("Today")], ["7", tx("Last 7 days")], ["30", tx("Last 30 days")]];
 const DAY = 86_400_000;
@@ -231,7 +233,15 @@ async function transcript(c) {
     };
     body.replaceChildren(
       c.channel ? h("p", { class: "small muted", dir: "auto", text: personText(c.channel) }) : "",
-      wait ? h("p", { class: "small muted", text: `${tx("Request for a person")}: ${wait}` }) : "",
+      wait
+        ? h(
+            "p",
+            { class: "small muted cv-request" },
+            h("span", { text: `${tx("Request for a person")}: ${wait}` }),
+            // An open request is handled in the Inbox: one step there, on this request.
+            inboxTab(c) ? h("a", { href: `#/inbox?${new URLSearchParams({ tab: inboxTab(c), c: c.id })}`, text: tx("Open in the Inbox") }) : null,
+          )
+        : "",
       ...page.items.flatMap((m, i) => [...linesBefore(m), message(m, i)]),
       ...linesBefore(null),
     );
